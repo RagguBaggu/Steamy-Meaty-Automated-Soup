@@ -11,6 +11,10 @@ find_package(OpenGL REQUIRED)
 
 add_executable(SMASPort
     Source/Platform/main.cpp
+    Source/Core/Bus.cpp
+    Source/Core/Input.cpp
+    Source/Core/PPU.cpp
+    Source/Core/HDMA.cpp
 )
 
 target_include_directories(SMASPort PRIVATE

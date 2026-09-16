@@ -257,3 +257,10 @@ before tackling the biggest codebase:
 - **Dynamic mod-loading mechanism** — deferred to phase 2, once enough of
   the hook surface exists to design it against real cases instead of
   speculation.
+- **`libSoup` mapper-agnosticism beyond LoROM** — every game in this port's
+  roadmap (SMB1/SMBLL/SMB2U/SMB3/SMW, bundled in the SMAS/SMASW cart) is
+  LoROM, so `Soup::Bus` (`Source/Core/Bus.h`) only implements LoROM address
+  decoding. Generalizing it (a `Mapper` strategy for HiROM/SA1/SuperFX/etc.,
+  for reuse in an unrelated future SNES project) is deferred until a second
+  project actually needs it — real requirements should drive that design,
+  not speculation now.

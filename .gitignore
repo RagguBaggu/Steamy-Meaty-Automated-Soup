@@ -8,6 +8,9 @@ CMakeUserPresets.json
 .vscode/
 *.user
 
+# Dear ImGui window-layout state (regenerated per machine)
+imgui.ini
+
 # Extracted/converted game assets (copyrighted, user-supplied ROMs required)
 /Assets/
 *.sfc

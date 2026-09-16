@@ -1,0 +1,849 @@
+#include "Core/PPU.h"
+
+#include <algorithm>
+#include <iterator>
+
+#include "Core/Bus.h"
+#include "Core/HDMA.h"
+
+namespace Soup {
+
+PPU::PPU() = default;
+
+// --- VRAM ---
+
+uint16_t PPU::VRAMIncrement() const {
+    switch (vmain_ & 0x03) {
+        case 0: return 1;
+        case 1: return 32;
+        default: return 128;
+    }
+}
+
+void PPU::LatchVRAMPrefetch() {
+    uint32_t byteAddr = (vramAddress_ & 0x7FFF) * 2u;
+    vramPrefetch_ = static_cast<uint16_t>(vram_[byteAddr] | (vram_[byteAddr + 1] << 8));
+}
+
+void PPU::WriteVRAMPort(uint16_t offset, uint8_t value) {
+    uint32_t byteAddr = (vramAddress_ & 0x7FFF) * 2u;
+    if (offset == 0x2118) {
+        vram_[byteAddr] = value;
+        if (!(vmain_ & 0x80)) {
+            vramAddress_ = (vramAddress_ + VRAMIncrement()) & 0x7FFF;
+        }
+    } else { // 0x2119
+        vram_[byteAddr + 1] = value;
+        if (vmain_ & 0x80) {
+            vramAddress_ = (vramAddress_ + VRAMIncrement()) & 0x7FFF;
+        }
+    }
+    // Note: unlike real hardware, this doesn't refresh the read-prefetch
+    // buffer on writes. Harmless unless ported code reads a VRAM address
+    // immediately after writing it, which normal DMA-driven upload code
+    // never does.
+}
+
+uint8_t PPU::ReadVRAMPort(uint16_t offset) {
+    if (offset == 0x2139) {
+        uint8_t lo = static_cast<uint8_t>(vramPrefetch_ & 0xFF);
+        if (!(vmain_ & 0x80)) {
+            vramAddress_ = (vramAddress_ + VRAMIncrement()) & 0x7FFF;
+            LatchVRAMPrefetch();
+        }
+        return lo;
+    }
+    uint8_t hi = static_cast<uint8_t>(vramPrefetch_ >> 8);
+    if (vmain_ & 0x80) {
+        vramAddress_ = (vramAddress_ + VRAMIncrement()) & 0x7FFF;
+        LatchVRAMPrefetch();
+    }
+    return hi;
+}
+
+// --- CGRAM ---
+
+void PPU::WriteCGRAMPort(uint8_t value) {
+    if (!cgramWriteHigh_) {
+        cgram_[cgramAddress_ * 2] = value;
+        cgramWriteHigh_ = true;
+    } else {
+        cgram_[cgramAddress_ * 2 + 1] = value & 0x7F; // bit 15 doesn't exist
+        cgramWriteHigh_ = false;
+        ++cgramAddress_; // wraps at 256 via uint8_t overflow
+    }
+}
+
+uint8_t PPU::ReadCGRAMPort() {
+    uint8_t value;
+    if (!cgramReadHigh_) {
+        value = cgram_[cgramAddress_ * 2];
+        cgramReadHigh_ = true;
+    } else {
+        value = cgram_[cgramAddress_ * 2 + 1];
+        cgramReadHigh_ = false;
+        ++cgramAddress_;
+    }
+    return value;
+}
+
+uint32_t PPU::DecodeColor(uint16_t bgr555) {
+    uint32_t r5 = bgr555 & 0x1F;
+    uint32_t g5 = (bgr555 >> 5) & 0x1F;
+    uint32_t b5 = (bgr555 >> 10) & 0x1F;
+    uint32_t r8 = (r5 << 3) | (r5 >> 2);
+    uint32_t g8 = (g5 << 3) | (g5 >> 2);
+    uint32_t b8 = (b5 << 3) | (b5 >> 2);
+    return r8 | (g8 << 8) | (b8 << 16) | (0xFFu << 24);
+}
+
+// --- OAM ---
+
+void PPU::WriteOAMAddress(uint16_t offset, uint8_t value) {
+    if (offset == 0x2102) {
+        oamAddress_ = (oamAddress_ & 0x100) | value;
+    } else { // 0x2103; bit 7 (priority rotation) isn't implemented yet
+        oamAddress_ = (oamAddress_ & 0x0FF) | ((value & 0x01) << 8);
+    }
+    oamWriteHigh_ = false;
+    oamReadHigh_ = false;
+}
+
+void PPU::WriteOAMPort(uint8_t value) {
+    size_t byteIndex = (oamAddress_ % 272) * 2;
+    if (!oamWriteHigh_) {
+        oamLatchLow_ = value;
+        oamWriteHigh_ = true;
+    } else {
+        oam_[byteIndex] = oamLatchLow_;
+        oam_[byteIndex + 1] = value;
+        oamWriteHigh_ = false;
+        oamAddress_ = (oamAddress_ + 1) % 272;
+    }
+}
+
+uint8_t PPU::ReadOAMPort() {
+    size_t byteIndex = (oamAddress_ % 272) * 2;
+    uint8_t value;
+    if (!oamReadHigh_) {
+        value = oam_[byteIndex];
+        oamReadHigh_ = true;
+    } else {
+        value = oam_[byteIndex + 1];
+        oamReadHigh_ = false;
+        oamAddress_ = (oamAddress_ + 1) % 272;
+    }
+    return value;
+}
+
+void PPU::GetSpriteSize(bool large, int& width, int& height) const {
+    static constexpr int kPairs[8][2][2] = {
+        {{8, 8}, {16, 16}}, {{8, 8}, {32, 32}}, {{8, 8}, {64, 64}}, {{16, 16}, {32, 32}},
+        {{16, 16}, {64, 64}}, {{32, 32}, {64, 64}}, {{16, 32}, {32, 64}}, {{16, 32}, {32, 32}},
+    };
+    int pair = (obsel_ >> 5) & 0x07;
+    width = kPairs[pair][large ? 1 : 0][0];
+    height = kPairs[pair][large ? 1 : 0][1];
+}
+
+PPU::SpriteInfo PPU::DecodeSprite(int index) const {
+    uint8_t byte0 = oam_[index * 4];
+    uint8_t byte1 = oam_[index * 4 + 1];
+    uint8_t byte2 = oam_[index * 4 + 2];
+    uint8_t byte3 = oam_[index * 4 + 3];
+    uint8_t highByte = oam_[512 + index / 4];
+    int bitPair = (index % 4) * 2;
+    bool xMSB = (highByte >> bitPair) & 1;
+    bool large = (highByte >> (bitPair + 1)) & 1;
+
+    SpriteInfo info{};
+    int x = byte0 | (xMSB ? 0x100 : 0);
+    if (x >= 256) x -= 512; // sign-extend the 9-bit X coordinate
+    info.x = x;
+    info.y = byte1;
+    GetSpriteSize(large, info.width, info.height);
+    info.tileNumber = byte2 | ((byte3 & 0x01) << 8);
+    info.palette = (byte3 >> 1) & 0x07;
+    info.priority = (byte3 >> 4) & 0x03;
+    info.xflip = (byte3 & 0x40) != 0;
+    info.yflip = (byte3 & 0x80) != 0;
+
+    uint16_t base = static_cast<uint16_t>((obsel_ & 0x07) * 0x1000);
+    uint16_t secondBase = static_cast<uint16_t>(base + (((obsel_ >> 3) & 0x03) + 1) * 0x1000);
+    info.charBaseWords = (byte3 & 0x01) ? secondBase : base;
+    // Note: charBaseWords is recomputed from the name bit here rather than
+    // folded into tileNumber, since the two OBJ name tables aren't always
+    // contiguous (secondBase isn't simply base + 0x1000*nameBit).
+    return info;
+}
+
+int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
+        bool& rangeOver, bool& timeOver) const {
+    int count = 0;
+    int tileSlices = 0;
+    rangeOver = false;
+    timeOver = false;
+    for (int i = 0; i < 128; ++i) {
+        const SpriteInfo& s = sprites[i];
+        if (y < s.y || y >= s.y + s.height) {
+            continue; // doesn't touch this scanline
+        }
+        if (count >= 32) {
+            rangeOver = true;
+            break;
+        }
+        int slices = s.width / 8;
+        if (tileSlices + slices > 34) {
+            timeOver = true;
+            break;
+        }
+        outIndices[count++] = i;
+        tileSlices += slices;
+    }
+    return count;
+}
+
+PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
+        const int* activeIndices, int activeCount) const {
+    for (int k = 0; k < activeCount; ++k) {
+        const SpriteInfo& s = sprites[activeIndices[k]];
+        if (x < s.x || x >= s.x + s.width || y < s.y || y >= s.y + s.height) {
+            continue;
+        }
+        int localX = x - s.x;
+        int localY = y - s.y;
+        if (s.xflip) localX = s.width - 1 - localX;
+        if (s.yflip) localY = s.height - 1 - localY;
+
+        int subCol = localX / 8;
+        int subRow = localY / 8;
+        int sub8X = localX % 8;
+        int sub8Y = localY % 8;
+        // OBJ tiles are 4bpp and laid out 16 tiles per row in VRAM.
+        int effectiveTile = (s.tileNumber + subRow * 16 + subCol) & 0x1FF;
+        uint32_t charWordAddr = static_cast<uint32_t>(s.charBaseWords) + effectiveTile * 16; // 4bpp = 16 words/tile
+
+        int colorIndex = 0;
+        for (int planePair = 0; planePair < 2; ++planePair) {
+            uint32_t rowByteAddr = charWordAddr * 2 + planePair * 16 + sub8Y * 2;
+            uint8_t low = vram_[rowByteAddr];
+            uint8_t high = vram_[rowByteAddr + 1];
+            int bit = 7 - sub8X;
+            int p0 = (low >> bit) & 1;
+            int p1 = (high >> bit) & 1;
+            colorIndex |= (p0 << (planePair * 2)) | (p1 << (planePair * 2 + 1));
+        }
+
+        if (colorIndex == 0) {
+            continue; // transparent: a lower-priority sprite might show through
+        }
+
+        int cgramIndex = 128 + s.palette * 16 + colorIndex; // OBJ palettes live in CGRAM's upper half
+        uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
+        return {true, s.priority, DecodeColor(colorWord)};
+    }
+    return {false, 0, 0};
+}
+
+// --- Background geometry helpers ---
+
+// bpp for BG `bg` (0-3 = BG1-4) under the current mode, or -1 if that mode
+// doesn't give this BG a tile-graphics layer at all (e.g. BG4 in Mode 1, or
+// BG3 in Modes 2/4/6 where it's repurposed as an offset-per-tile table).
+int PPU::BppForBG(int bg) const {
+    switch (bgMode_ & 0x07) {
+        case 0: return 2;
+        case 1: return (bg == 0 || bg == 1) ? 4 : (bg == 2 ? 2 : -1);
+        case 2: return (bg == 0 || bg == 1) ? 4 : -1;
+        case 3: return (bg == 0) ? 8 : (bg == 1 ? 4 : -1);
+        case 4: return (bg == 0) ? 8 : (bg == 1 ? 2 : -1);
+        case 5: return (bg == 0) ? 4 : (bg == 1 ? 2 : -1);
+        case 6: return (bg == 0) ? 4 : -1;
+        default: return -1; // Mode 7: not yet supported, needs matrix sampling
+    }
+}
+
+uint16_t PPU::CharBaseWords(int bg) const {
+    uint8_t nba = bgNBA_[bg / 2];
+    uint8_t nibble = (bg % 2 == 0) ? (nba & 0x0F) : (nba >> 4);
+    return static_cast<uint16_t>(nibble * 0x1000);
+}
+
+uint16_t PPU::TilemapBaseWords(int bg) const {
+    return static_cast<uint16_t>((bgSC_[bg] >> 2) * 0x400);
+}
+
+void PPU::GetTilemapDims(int bg, int& tilesWide, int& tilesHigh) const {
+    switch (bgSC_[bg] & 0x03) {
+        case 0: tilesWide = 32; tilesHigh = 32; break;
+        case 1: tilesWide = 64; tilesHigh = 32; break;
+        case 2: tilesWide = 32; tilesHigh = 64; break;
+        default: tilesWide = 64; tilesHigh = 64; break;
+    }
+}
+
+bool PPU::UsesLargeTiles(int bg) const {
+    return (bgMode_ & (0x10 << bg)) != 0;
+}
+
+// --- Rendering ---
+
+PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
+    ApplyMosaic(bg, x, y);
+
+    int bpp = BppForBG(bg);
+    int tilesWide = 0, tilesHigh = 0;
+    GetTilemapDims(bg, tilesWide, tilesHigh);
+    bool use16 = UsesLargeTiles(bg);
+    int tileSize = use16 ? 16 : 8;
+    int mapPixelWidth = tilesWide * tileSize;
+    int mapPixelHeight = tilesHigh * tileSize;
+    uint16_t tilemapBase = TilemapBaseWords(bg);
+    uint16_t charBase = CharBaseWords(bg);
+    int wordsPerTile = bpp * 4;
+
+    int scrolledY = (y + bgVOFSValue_[bg]) & (mapPixelHeight - 1);
+    int tileRow = scrolledY / tileSize;
+    int withinTileY = scrolledY % tileSize;
+    int scrolledX = (x + bgHOFSValue_[bg]) & (mapPixelWidth - 1);
+    int tileCol = scrolledX / tileSize;
+    int withinTileX = scrolledX % tileSize;
+
+    int page = 0;
+    int localCol = tileCol;
+    int localRow = tileRow;
+    if (tilesWide > 32 && tileCol >= 32) { page += 1; localCol -= 32; }
+    if (tilesHigh > 32 && tileRow >= 32) { page += 2; localRow -= 32; }
+
+    uint16_t tilemapWordAddr = static_cast<uint16_t>(tilemapBase + page * 0x400 + localRow * 32 + localCol);
+    uint16_t entry = static_cast<uint16_t>(vram_[tilemapWordAddr * 2] | (vram_[tilemapWordAddr * 2 + 1] << 8));
+    int tileNumber = entry & 0x03FF;
+    int paletteGroup = (entry >> 10) & 0x07;
+    bool priority = (entry & 0x2000) != 0;
+    bool xflip = (entry & 0x4000) != 0;
+    bool yflip = (entry & 0x8000) != 0;
+
+    int subCol = withinTileX / 8;
+    int subRow = withinTileY / 8;
+    int sub8X = withinTileX % 8;
+    int sub8Y = withinTileY % 8;
+    int subGrid = tileSize / 8;
+    if (xflip) subCol = (subGrid - 1) - subCol;
+    if (yflip) subRow = (subGrid - 1) - subRow;
+    if (xflip) sub8X = 7 - sub8X;
+    if (yflip) sub8Y = 7 - sub8Y;
+
+    // 16x16 tiles are 4 adjacent 8x8 characters: N, N+1, N+16, N+17.
+    int effectiveTile = (tileNumber + subRow * 16 + subCol) & 0x03FF;
+    uint32_t charWordAddr = static_cast<uint32_t>(charBase) + effectiveTile * wordsPerTile;
+
+    int colorIndex = 0;
+    for (int planePair = 0; planePair < bpp / 2; ++planePair) {
+        uint32_t rowByteAddr = charWordAddr * 2 + planePair * 16 + sub8Y * 2;
+        uint8_t low = vram_[rowByteAddr];
+        uint8_t high = vram_[rowByteAddr + 1];
+        int bit = 7 - sub8X;
+        int p0 = (low >> bit) & 1;
+        int p1 = (high >> bit) & 1;
+        colorIndex |= (p0 << (planePair * 2)) | (p1 << (planePair * 2 + 1));
+    }
+
+    if (colorIndex == 0) {
+        return {false, false, 0};
+    }
+
+    int cgramIndex;
+    if (bpp == 8) {
+        cgramIndex = colorIndex; // direct 256-color, no palette grouping
+    } else {
+        cgramIndex = paletteGroup * (1 << bpp) + colorIndex;
+        if ((bgMode_ & 0x07) == 0) {
+            // Mode 0 gives each of the 4 BGs its own 32-color CGRAM bank.
+            cgramIndex += bg * 32;
+        }
+    }
+    cgramIndex &= 0xFF;
+    uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
+    return {true, priority, DecodeColor(colorWord)};
+}
+
+namespace {
+int16_t SignExtend13(uint16_t value) {
+    value &= 0x1FFF;
+    return static_cast<int16_t>((value & 0x1000) ? (value | 0xE000) : value);
+}
+} // namespace
+
+PPU::BGPixel PPU::DecodeMode7Layer(int x, int y, bool isBG2) const {
+    int screenX = (m7sel_ & 0x01) ? (kScreenWidth - 1 - x) : x;
+    int screenY = (m7sel_ & 0x02) ? (kScreenHeight - 1 - y) : y;
+
+    // Best-effort transform: rotate/scale around (M7X, M7Y), then pan by
+    // M7HOFS/M7VOFS in map space. Not yet cross-checked against real
+    // hardware/games -- see the class comment in PPU.h.
+    int hofs = SignExtend13(bgHOFSValue_[0]);
+    int vofs = SignExtend13(bgVOFSValue_[0]);
+    int xr = screenX - m7X_;
+    int yr = screenY - m7Y_;
+    int srcX = ((m7A_ * xr + m7B_ * yr) >> 8) + m7X_ + hofs;
+    int srcY = ((m7C_ * xr + m7D_ * yr) >> 8) + m7Y_ + vofs;
+
+    int tileCol, tileRow, localCol, localRow;
+    bool inMap = srcX >= 0 && srcX < 1024 && srcY >= 0 && srcY < 1024;
+    if (!inMap) {
+        int screenOver = (m7sel_ >> 6) & 0x03;
+        if (screenOver == 2) {
+            return {false, false, 0}; // transparent outside the map
+        }
+        if (screenOver == 3) {
+            tileCol = tileRow = 0; // fill with tile 0's graphic, wrapped sub-pixel
+            localCol = ((srcX % 8) + 8) % 8;
+            localRow = ((srcY % 8) + 8) % 8;
+        } else {
+            int wrappedX = ((srcX % 1024) + 1024) % 1024;
+            int wrappedY = ((srcY % 1024) + 1024) % 1024;
+            tileCol = wrappedX / 8;
+            tileRow = wrappedY / 8;
+            localCol = wrappedX % 8;
+            localRow = wrappedY % 8;
+        }
+    } else {
+        tileCol = srcX / 8;
+        tileRow = srcY / 8;
+        localCol = srcX % 8;
+        localRow = srcY % 8;
+    }
+
+    int tilemapByte = vram_[(tileRow * 128 + tileCol) * 2]; // tilemap: low byte
+    int tileNumber;
+    if (setini_ & 0x40) { // EXTBG: bit7 picks BG1 vs BG2, bits0-6 are the tile number
+        bool byteSelectsBG2 = (tilemapByte & 0x80) != 0;
+        if (byteSelectsBG2 != isBG2) {
+            return {false, false, 0}; // this map position belongs to the other layer
+        }
+        tileNumber = tilemapByte & 0x7F;
+    } else {
+        if (isBG2) {
+            return {false, false, 0}; // no BG2 without EXTBG
+        }
+        tileNumber = tilemapByte;
+    }
+    int colorIndex = vram_[(tileNumber * 64 + localRow * 8 + localCol) * 2 + 1]; // chr: high byte, direct 8bpp
+    if (colorIndex == 0) {
+        return {false, false, 0};
+    }
+    uint16_t colorWord = static_cast<uint16_t>(cgram_[colorIndex * 2] | (cgram_[colorIndex * 2 + 1] << 8));
+    return {true, false, DecodeColor(colorWord)};
+}
+
+// --- Windows ---
+
+uint8_t PPU::WindowSetting(int layer, int windowIndex) const {
+    uint8_t reg;
+    int shift;
+    switch (layer) {
+        case 0: reg = w2123_; shift = 0; break;
+        case 1: reg = w2123_; shift = 4; break;
+        case 2: reg = w2124_; shift = 0; break;
+        case 3: reg = w2124_; shift = 4; break;
+        case 4: reg = w2125_; shift = 0; break;
+        default: reg = w2125_; shift = 4; break; // 5 = ColorMath
+    }
+    shift += windowIndex * 2;
+    return (reg >> shift) & 0x03;
+}
+
+bool PPU::WindowExcludes(int layer, int x) const {
+    uint8_t w1 = WindowSetting(layer, 0);
+    uint8_t w2 = WindowSetting(layer, 1);
+    bool w1Enabled = (w1 & 0x02) != 0;
+    bool w2Enabled = (w2 & 0x02) != 0;
+    if (!w1Enabled && !w2Enabled) {
+        return false;
+    }
+
+    bool w1Inside = x >= win1Left_ && x <= win1Right_;
+    bool w1Hide = w1Enabled && ((w1 & 0x01) ? !w1Inside : w1Inside);
+    bool w2Inside = x >= win2Left_ && x <= win2Right_;
+    bool w2Hide = w2Enabled && ((w2 & 0x01) ? !w2Inside : w2Inside);
+
+    if (w1Enabled && !w2Enabled) return w1Hide;
+    if (!w1Enabled && w2Enabled) return w2Hide;
+
+    int logicShift = (layer <= 3) ? (layer * 2) : ((layer - 4) * 2);
+    uint8_t logic = (layer <= 3) ? ((bgWindowLogic_ >> logicShift) & 0x03)
+                                  : ((objColorWindowLogic_ >> logicShift) & 0x03);
+    switch (logic) {
+        case 0: return w1Hide || w2Hide;  // OR
+        case 1: return w1Hide && w2Hide;  // AND
+        case 2: return w1Hide != w2Hide;  // XOR
+        default: return w1Hide == w2Hide; // XNOR
+    }
+}
+
+// --- Color math / mosaic ---
+
+uint32_t PPU::ApplyColorMath(uint32_t colorRGBA) const {
+    int r = static_cast<int>(colorRGBA & 0xFF);
+    int g = static_cast<int>((colorRGBA >> 8) & 0xFF);
+    int b = static_cast<int>((colorRGBA >> 16) & 0xFF);
+    int fr = (fixedColorR_ << 3) | (fixedColorR_ >> 2);
+    int fg = (fixedColorG_ << 3) | (fixedColorG_ >> 2);
+    int fb = (fixedColorB_ << 3) | (fixedColorB_ >> 2);
+
+    bool subtract = (cgadsub_ & 0x80) != 0;
+    bool half = (cgadsub_ & 0x40) != 0;
+    auto combine = [&](int main, int fixed) {
+        int v = subtract ? (main - fixed) : (main + fixed);
+        if (half) v /= 2;
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        return v;
+    };
+
+    r = combine(r, fr);
+    g = combine(g, fg);
+    b = combine(b, fb);
+    return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | 0xFF000000u;
+}
+
+void PPU::ApplyMosaic(int bg, int& x, int& y) const {
+    if (!(mosaic_ & (1 << bg))) {
+        return;
+    }
+    int blockSize = (mosaic_ >> 4) + 1;
+    x -= x % blockSize;
+    y -= y % blockSize;
+}
+
+namespace {
+
+struct PriorityTier {
+    int bg;            // unused when isSprite
+    int priorityValue; // BG: 0/1 (tile priority bit). Sprite: 0-3 (OAM priority field).
+    bool isSprite;
+};
+
+constexpr PriorityTier BG(int bg, int priorityValue) { return {bg, priorityValue, false}; }
+constexpr PriorityTier OBJ(int priorityValue) { return {0, priorityValue, true}; }
+
+// Front-to-back per-mode BG/sprite draw order, transcribed from common SNES
+// hardware documentation (see the PPU.h class comment: not yet verified
+// against real games). Mode 1's BG3-priority bit ($2105 bit3) is the one
+// case where mode alone doesn't decide the order -- games use it to force
+// a HUD/status-bar layer (typically BG3) above everything else.
+int BuildPriorityOrder(uint8_t bgMode, PriorityTier* out) {
+    switch (bgMode & 0x07) {
+        case 0: {
+            PriorityTier tiers[] = {
+                OBJ(3), BG(0, 1), BG(1, 1), OBJ(2), BG(2, 1), BG(3, 1),
+                OBJ(1), BG(0, 0), BG(1, 0), OBJ(0), BG(2, 0), BG(3, 0),
+            };
+            std::copy(std::begin(tiers), std::end(tiers), out);
+            return static_cast<int>(std::size(tiers));
+        }
+        case 1: {
+            if (bgMode & 0x08) {
+                PriorityTier tiers[] = {
+                    BG(2, 1), OBJ(3), BG(0, 1), BG(1, 1), OBJ(2),
+                    BG(0, 0), BG(1, 0), OBJ(1), BG(2, 0), OBJ(0),
+                };
+                std::copy(std::begin(tiers), std::end(tiers), out);
+                return static_cast<int>(std::size(tiers));
+            }
+            PriorityTier tiers[] = {
+                OBJ(3), BG(0, 1), BG(1, 1), OBJ(2),
+                BG(0, 0), BG(1, 0), OBJ(1), BG(2, 1), OBJ(0), BG(2, 0),
+            };
+            std::copy(std::begin(tiers), std::end(tiers), out);
+            return static_cast<int>(std::size(tiers));
+        }
+        case 6: {
+            PriorityTier tiers[] = {OBJ(3), BG(0, 1), OBJ(2), OBJ(1), BG(0, 0), OBJ(0)};
+            std::copy(std::begin(tiers), std::end(tiers), out);
+            return static_cast<int>(std::size(tiers));
+        }
+        default: { // modes 2-5: BG1+BG2 only (BG3 in 2/4/6 is an offset table, not a layer)
+            PriorityTier tiers[] = {
+                OBJ(3), BG(0, 1), OBJ(2), BG(1, 1), OBJ(1), BG(0, 0), OBJ(0), BG(1, 0),
+            };
+            std::copy(std::begin(tiers), std::end(tiers), out);
+            return static_cast<int>(std::size(tiers));
+        }
+    }
+}
+
+} // namespace
+
+void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
+    if (inidisp_ & 0x80) { // force blank
+        for (int i = 0; i < kScreenWidth * kScreenHeight; ++i) {
+            framebufferRGBA[i] = 0xFF000000u;
+        }
+        return; // HDMA doesn't run here -- see the class comment in PPU.h
+    }
+
+    hdma.InitFrame(bus); // does scanline 0's transfer too
+    rangeOverFlag_ = false;
+    timeOverFlag_ = false;
+
+    uint16_t backdropWord = static_cast<uint16_t>(cgram_[0] | (cgram_[1] << 8));
+    uint32_t backdrop = DecodeColor(backdropWord);
+
+    if ((bgMode_ & 0x07) == 7) {
+        // Mode 7 BG1 has no per-tile priority bit; EXTBG adds a second
+        // layer (BG2) with its own single fixed priority, best-effort
+        // slotted between OBJ3 and OBJ2: OBJ3, BG2, OBJ2, BG1, OBJ1, OBJ0.
+        bool bg1Active = (tm_ & 0x01) != 0;
+        bool bg2Active = (setini_ & 0x40) != 0 && (tm_ & 0x02) != 0;
+        bool spritesActive = (tm_ & 0x10) != 0;
+        SpriteInfo sprites[128];
+        if (spritesActive) {
+            for (int i = 0; i < 128; ++i) {
+                sprites[i] = DecodeSprite(i);
+            }
+        }
+        for (int y = 0; y < kScreenHeight; ++y) {
+            if (y > 0) {
+                hdma.RunScanline(bus);
+            }
+            int activeIndices[32];
+            int activeCount = 0;
+            if (spritesActive) {
+                bool rangeOver, timeOver;
+                activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
+                rangeOverFlag_ = rangeOverFlag_ || rangeOver;
+                timeOverFlag_ = timeOverFlag_ || timeOver;
+            }
+            for (int x = 0; x < kScreenWidth; ++x) {
+                SpritePixel sp{};
+                bool spDecoded = false;
+                auto sprite = [&](int prio) -> bool {
+                    if (!spritesActive) return false;
+                    if (!spDecoded) { sp = DecodeSpritePixel(x, y, sprites, activeIndices, activeCount); spDecoded = true; }
+                    return sp.opaque && sp.priority == prio;
+                };
+
+                uint32_t result = backdrop;
+                int winningLayer = 5; // 0 = BG1, 1 = BG2, 4 = OBJ, 5 = backdrop
+                BGPixel bg2 = (bg2Active && !WindowExcludes(1, x)) ? DecodeMode7Layer(x, y, true) : BGPixel{false, false, 0};
+                if (sprite(3) && !WindowExcludes(4, x)) {
+                    result = sp.colorRGBA;
+                    winningLayer = 4;
+                } else if (bg2.opaque) {
+                    result = bg2.colorRGBA;
+                    winningLayer = 1;
+                } else if (sprite(2) && !WindowExcludes(4, x)) {
+                    result = sp.colorRGBA;
+                    winningLayer = 4;
+                } else {
+                    BGPixel bg1 = (bg1Active && !WindowExcludes(0, x)) ? DecodeMode7Layer(x, y, false) : BGPixel{false, false, 0};
+                    if (bg1.opaque) {
+                        result = bg1.colorRGBA;
+                        winningLayer = 0;
+                    } else if (sprite(1) && !WindowExcludes(4, x)) {
+                        result = sp.colorRGBA;
+                        winningLayer = 4;
+                    } else if (sprite(0) && !WindowExcludes(4, x)) {
+                        result = sp.colorRGBA;
+                        winningLayer = 4;
+                    }
+                }
+
+                if (cgadsub_ & (1 << winningLayer)) {
+                    bool insideColorMathWindow = WindowExcludes(5, x);
+                    bool preventOutside = (cgwsel_ & 0x10) != 0;
+                    bool preventInside = (cgwsel_ & 0x20) != 0;
+                    bool prevented = (insideColorMathWindow && preventInside) || (!insideColorMathWindow && preventOutside);
+                    if (!prevented) {
+                        result = ApplyColorMath(result);
+                    }
+                }
+                framebufferRGBA[y * kScreenWidth + x] = result;
+            }
+        }
+        return;
+    }
+
+    // Mode/TM/OAM are read once per frame here rather than per scanline, so
+    // an HDMA channel that targets BGMODE, TM, or OAM (all legal but very
+    // unusual HDMA destinations) won't take effect until the next frame.
+    PriorityTier tiers[12];
+    int tierCount = BuildPriorityOrder(bgMode_, tiers);
+
+    bool bgActive[4];
+    for (int bg = 0; bg < 4; ++bg) {
+        bgActive[bg] = (tm_ & (1 << bg)) != 0 && BppForBG(bg) > 0;
+    }
+    bool spritesActive = (tm_ & 0x10) != 0;
+
+    SpriteInfo sprites[128];
+    if (spritesActive) {
+        for (int i = 0; i < 128; ++i) {
+            sprites[i] = DecodeSprite(i);
+        }
+    }
+
+    for (int y = 0; y < kScreenHeight; ++y) {
+        if (y > 0) {
+            hdma.RunScanline(bus);
+        }
+        int activeIndices[32];
+        int activeCount = 0;
+        if (spritesActive) {
+            bool rangeOver, timeOver;
+            activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
+            rangeOverFlag_ = rangeOverFlag_ || rangeOver;
+            timeOverFlag_ = timeOverFlag_ || timeOver;
+        }
+        for (int x = 0; x < kScreenWidth; ++x) {
+            BGPixel pixels[4]{};
+            bool decoded[4] = {false, false, false, false};
+            SpritePixel spritePixel{};
+            bool spriteDecoded = false;
+
+            uint32_t result = backdrop;
+            int winningLayer = 5; // 0-3 = BG1-4, 4 = OBJ, 5 = backdrop
+            for (int t = 0; t < tierCount; ++t) {
+                if (tiers[t].isSprite) {
+                    if (!spritesActive) {
+                        continue;
+                    }
+                    if (!spriteDecoded) {
+                        spritePixel = DecodeSpritePixel(x, y, sprites, activeIndices, activeCount);
+                        spriteDecoded = true;
+                    }
+                    if (spritePixel.opaque && spritePixel.priority == tiers[t].priorityValue &&
+                        !WindowExcludes(4, x)) {
+                        result = spritePixel.colorRGBA;
+                        winningLayer = 4;
+                        break;
+                    }
+                    continue;
+                }
+                int bg = tiers[t].bg;
+                if (!bgActive[bg]) {
+                    continue;
+                }
+                if (!decoded[bg]) {
+                    pixels[bg] = DecodeBGPixel(bg, x, y);
+                    decoded[bg] = true;
+                }
+                if (pixels[bg].opaque && pixels[bg].priority == (tiers[t].priorityValue != 0) &&
+                    !WindowExcludes(bg, x)) {
+                    result = pixels[bg].colorRGBA;
+                    winningLayer = bg;
+                    break;
+                }
+            }
+
+            if (cgadsub_ & (1 << winningLayer)) {
+                bool insideColorMathWindow = WindowExcludes(5, x);
+                bool preventOutside = (cgwsel_ & 0x10) != 0;
+                bool preventInside = (cgwsel_ & 0x20) != 0;
+                bool prevented = (insideColorMathWindow && preventInside) || (!insideColorMathWindow && preventOutside);
+                if (!prevented) {
+                    result = ApplyColorMath(result);
+                }
+            }
+            framebufferRGBA[y * kScreenWidth + x] = result;
+        }
+    }
+}
+
+// --- Bus wiring ---
+
+void PPU::AttachToBus(Bus& bus) {
+    bus.MapRegister(0x2100, 0x2100, nullptr, [this](uint16_t, uint8_t v) { inidisp_ = v; });
+    bus.MapRegister(0x2101, 0x2101, nullptr, [this](uint16_t, uint8_t v) { obsel_ = v; });
+    bus.MapRegister(0x2105, 0x2105, nullptr, [this](uint16_t, uint8_t v) { bgMode_ = v; });
+    bus.MapRegister(0x2106, 0x2106, nullptr, [this](uint16_t, uint8_t v) { mosaic_ = v; });
+    bus.MapRegister(0x2107, 0x210A, nullptr, [this](uint16_t offset, uint8_t v) {
+        bgSC_[offset - 0x2107] = v;
+    });
+    bus.MapRegister(0x210B, 0x210B, nullptr, [this](uint16_t, uint8_t v) { bgNBA_[0] = v; });
+    bus.MapRegister(0x210C, 0x210C, nullptr, [this](uint16_t, uint8_t v) { bgNBA_[1] = v; });
+    bus.MapRegister(0x210D, 0x2114, nullptr, [this](uint16_t offset, uint8_t v) {
+        // BGxHOFS/VOFS share one write latch across all eight registers;
+        // interleaving writes to different BGs corrupts them, matching
+        // hardware. Exact bit-truncation on the combine is approximated.
+        int reg = offset - 0x210D;
+        int bg = reg / 2;
+        bool isVert = (reg % 2) != 0;
+        uint16_t combined = static_cast<uint16_t>((v << 8) | bgScrollLatch_);
+        if (isVert) {
+            bgVOFSValue_[bg] = combined;
+        } else {
+            bgHOFSValue_[bg] = combined;
+        }
+        bgScrollLatch_ = v;
+    });
+    bus.MapRegister(0x211A, 0x211A, nullptr, [this](uint16_t, uint8_t v) { m7sel_ = v; });
+    bus.MapRegister(0x2133, 0x2133, nullptr, [this](uint16_t, uint8_t v) { setini_ = v; });
+    bus.MapRegister(0x211B, 0x2120, nullptr, [this](uint16_t offset, uint8_t v) {
+        // M7A-M7D/M7X/M7Y share one write latch, separate from the BG
+        // scroll latch above (same two-byte-combine pattern as BGxHOFS/VOFS).
+        uint16_t combined = static_cast<uint16_t>((v << 8) | m7Latch_);
+        switch (offset) {
+            case 0x211B: m7A_ = static_cast<int16_t>(combined); break;
+            case 0x211C: m7B_ = static_cast<int16_t>(combined); break;
+            case 0x211D: m7C_ = static_cast<int16_t>(combined); break;
+            case 0x211E: m7D_ = static_cast<int16_t>(combined); break;
+            case 0x211F: m7X_ = SignExtend13(combined); break;
+            case 0x2120: m7Y_ = SignExtend13(combined); break;
+        }
+        m7Latch_ = v;
+    });
+    bus.MapRegister(0x2115, 0x2115, nullptr, [this](uint16_t, uint8_t v) { vmain_ = v; });
+    bus.MapRegister(0x2116, 0x2116, nullptr, [this](uint16_t, uint8_t v) {
+        vramAddress_ = (vramAddress_ & 0xFF00) | v;
+        LatchVRAMPrefetch();
+    });
+    bus.MapRegister(0x2117, 0x2117, nullptr, [this](uint16_t, uint8_t v) {
+        vramAddress_ = static_cast<uint16_t>((vramAddress_ & 0x00FF) | (v << 8));
+        LatchVRAMPrefetch();
+    });
+    bus.MapRegister(0x2118, 0x2119, nullptr, [this](uint16_t offset, uint8_t v) {
+        WriteVRAMPort(offset, v);
+    });
+    bus.MapRegister(0x2121, 0x2121, nullptr, [this](uint16_t, uint8_t v) {
+        cgramAddress_ = v;
+        cgramWriteHigh_ = false;
+        cgramReadHigh_ = false;
+    });
+    bus.MapRegister(0x2122, 0x2122, nullptr, [this](uint16_t, uint8_t v) { WriteCGRAMPort(v); });
+    bus.MapRegister(0x2102, 0x2103, nullptr, [this](uint16_t offset, uint8_t v) {
+        WriteOAMAddress(offset, v);
+    });
+    bus.MapRegister(0x2104, 0x2104, nullptr, [this](uint16_t, uint8_t v) { WriteOAMPort(v); });
+    bus.MapRegister(0x2123, 0x2123, nullptr, [this](uint16_t, uint8_t v) { w2123_ = v; });
+    bus.MapRegister(0x2124, 0x2124, nullptr, [this](uint16_t, uint8_t v) { w2124_ = v; });
+    bus.MapRegister(0x2125, 0x2125, nullptr, [this](uint16_t, uint8_t v) { w2125_ = v; });
+    bus.MapRegister(0x2126, 0x2126, nullptr, [this](uint16_t, uint8_t v) { win1Left_ = v; });
+    bus.MapRegister(0x2127, 0x2127, nullptr, [this](uint16_t, uint8_t v) { win1Right_ = v; });
+    bus.MapRegister(0x2128, 0x2128, nullptr, [this](uint16_t, uint8_t v) { win2Left_ = v; });
+    bus.MapRegister(0x2129, 0x2129, nullptr, [this](uint16_t, uint8_t v) { win2Right_ = v; });
+    bus.MapRegister(0x212A, 0x212A, nullptr, [this](uint16_t, uint8_t v) { bgWindowLogic_ = v; });
+    bus.MapRegister(0x212B, 0x212B, nullptr, [this](uint16_t, uint8_t v) { objColorWindowLogic_ = v; });
+    bus.MapRegister(0x212C, 0x212C, nullptr, [this](uint16_t, uint8_t v) { tm_ = v; });
+    bus.MapRegister(0x2130, 0x2130, nullptr, [this](uint16_t, uint8_t v) { cgwsel_ = v; });
+    bus.MapRegister(0x2131, 0x2131, nullptr, [this](uint16_t, uint8_t v) { cgadsub_ = v; });
+    bus.MapRegister(0x2132, 0x2132, nullptr, [this](uint16_t, uint8_t v) {
+        uint8_t intensity = v & 0x1F;
+        if (v & 0x20) fixedColorR_ = intensity;
+        if (v & 0x40) fixedColorG_ = intensity;
+        if (v & 0x80) fixedColorB_ = intensity;
+    });
+
+    bus.MapRegister(0x2138, 0x2138, [this](uint16_t) -> uint8_t { return ReadOAMPort(); }, nullptr);
+    bus.MapRegister(0x2139, 0x213A, [this](uint16_t offset) -> uint8_t { return ReadVRAMPort(offset); }, nullptr);
+    bus.MapRegister(0x213B, 0x213B, [this](uint16_t) -> uint8_t { return ReadCGRAMPort(); }, nullptr);
+    bus.MapRegister(0x213E, 0x213E, [this](uint16_t) -> uint8_t {
+        uint8_t v = 0x01; // PPU1 version number (bits0-3); arbitrary nonzero value
+        if (rangeOverFlag_) v |= 0x40;
+        if (timeOverFlag_) v |= 0x80;
+        return v;
+    }, nullptr);
+}
+
+} // namespace Soup

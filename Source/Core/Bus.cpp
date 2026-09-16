@@ -1,0 +1,114 @@
+#include "Core/Bus.h"
+
+namespace Soup {
+
+uint32_t Bus::AddWithinBank(uint32_t address, uint16_t delta) {
+    uint32_t bank = address & 0xFF0000;
+    uint16_t offset = static_cast<uint16_t>(address + delta);
+    return bank | offset;
+}
+
+Bus::Region Bus::Decode(uint32_t address, size_t& indexOut) const {
+    uint8_t bank = static_cast<uint8_t>(address >> 16);
+    uint16_t offset = static_cast<uint16_t>(address);
+
+    if (bank == 0x7E || bank == 0x7F) {
+        indexOut = (bank - 0x7E) * 0x10000u + offset;
+        return Region::WRAM;
+    }
+
+    uint8_t bankLow = bank & 0x7F; // banks $80-$FF mirror $00-$7F's layout
+
+    if (bankLow <= 0x3F) {
+        if (offset < 0x2000) {
+            indexOut = offset; // mirrors the start of WRAM into every bank
+            return Region::WRAM;
+        }
+        if (offset < 0x8000) {
+            indexOut = offset;
+            return Region::Register;
+        }
+    } else if (bankLow >= 0x70 && bankLow <= 0x7D && offset < 0x8000) {
+        indexOut = (bankLow - 0x70) * 0x8000u + offset;
+        return Region::SRAM;
+    }
+
+    // ROM: banks $40-$7D/$C0-$FF (and the $70-$7D upper half) mirror their
+    // $8000-$FFFF half into $0000-$7FFF too, so masking off bit 15 handles
+    // every remaining case uniformly.
+    indexOut = bankLow * 0x8000u + (offset & 0x7FFF);
+    return Region::ROM;
+}
+
+uint8_t Bus::Read8(uint32_t address) const {
+    size_t index = 0;
+    switch (Decode(address, index)) {
+        case Region::WRAM:
+            return wram_[index % kWRAMSize];
+        case Region::ROM:
+            return rom_.empty() ? 0xFF : rom_[index % rom_.size()];
+        case Region::SRAM:
+            return sram_.empty() ? 0xFF : sram_[index % sram_.size()];
+        case Region::Register: {
+            uint16_t offset = static_cast<uint16_t>(index);
+            for (auto it = registers_.rbegin(); it != registers_.rend(); ++it) {
+                if (offset >= it->start && offset <= it->end && it->read) {
+                    return it->read(offset);
+                }
+            }
+            return 0x00; // unclaimed register: no hardware module owns it yet
+        }
+    }
+    return 0x00;
+}
+
+void Bus::Write8(uint32_t address, uint8_t value) {
+    size_t index = 0;
+    switch (Decode(address, index)) {
+        case Region::WRAM:
+            wram_[index % kWRAMSize] = value;
+            return;
+        case Region::ROM:
+            return; // ROM is read-only
+        case Region::SRAM:
+            if (!sram_.empty()) {
+                sram_[index % sram_.size()] = value;
+            }
+            return;
+        case Region::Register: {
+            uint16_t offset = static_cast<uint16_t>(index);
+            for (auto it = registers_.rbegin(); it != registers_.rend(); ++it) {
+                if (offset >= it->start && offset <= it->end && it->write) {
+                    it->write(offset, value);
+                    return;
+                }
+            }
+            return; // unclaimed register: no hardware module owns it yet
+        }
+    }
+}
+
+uint16_t Bus::Read16(uint32_t address) const {
+    uint8_t lo = Read8(address);
+    uint8_t hi = Read8(AddWithinBank(address, 1));
+    return static_cast<uint16_t>(lo | (hi << 8));
+}
+
+void Bus::Write16(uint32_t address, uint16_t value) {
+    Write8(address, static_cast<uint8_t>(value & 0xFF));
+    Write8(AddWithinBank(address, 1), static_cast<uint8_t>(value >> 8));
+}
+
+void Bus::LoadROM(std::vector<uint8_t> romData) {
+    rom_ = std::move(romData);
+}
+
+void Bus::AllocateSRAM(size_t sizeBytes) {
+    sram_.assign(sizeBytes, 0);
+}
+
+void Bus::MapRegister(uint16_t start, uint16_t end, RegisterRead onRead, RegisterWrite onWrite) {
+    registers_.push_back({start, end, std::move(onRead), std::move(onWrite)});
+}
+
+} // namespace Soup
