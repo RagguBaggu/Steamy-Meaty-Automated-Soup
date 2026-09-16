@@ -1,0 +1,14 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+
+# IDE
+.vs/
+.vscode/
+*.user
+
+# Extracted/converted game assets (copyrighted, user-supplied ROMs required)
+/Assets/
+*.sfc
+*.smc
