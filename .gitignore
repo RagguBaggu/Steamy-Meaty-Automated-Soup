@@ -15,3 +15,19 @@ imgui.ini
 /Assets/
 *.sfc
 *.smc
+
+# User-supplied ROM dump used for verification
+/rom/
+
+# Runtime save files
+/Save/
+
+# SNES development reference material -- not ours to redistribute;
+# fork authors can find these on their own.
+/docs/book1.pdf
+/docs/book2.pdf
+*.pdf
+
+# Python bytecode (Tools/Smb1PlayerProbe/compare.py)
+__pycache__/
+*.pyc

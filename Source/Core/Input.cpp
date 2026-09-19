@@ -79,6 +79,13 @@ void Input::Poll() {
     }
 }
 
+void Input::DebugSetState(int player, uint16_t buttons) {
+    if (player < 0 || player > 1) {
+        return;
+    }
+    state_[player] = buttons;
+}
+
 uint16_t Input::ControllerState(int player) const {
     if (player < 0 || player > 1) {
         return 0;
@@ -87,6 +94,18 @@ uint16_t Input::ControllerState(int player) const {
 }
 
 void Input::AttachToBus(Bus& bus) {
+    // $4016/$4017, the manual serial joypad ports. Nothing here reads
+    // controllers serially -- the auto-read latch below is what ported
+    // code uses -- but the ports still have to read back the idle value
+    // hardware gives, because SMAS_CheckWhichControllersArePluggedIn
+    // turns bit 0 of each into the $4218-relative port offset its player
+    // then polls ($4016 through `EOR #$01`, $4017 directly). Bit 0 reads
+    // 1 on both, which is what makes that routine hand player 1 offset 0
+    // and player 2 offset 2. Leaving them as open bus (0) silently sent
+    // player 1 to controller 2's registers, so SMB1 saw no input at all.
+    // The write side is the latch strobe, which needs no state here.
+    bus.MapRegister(0x4016, 0x4017, [](uint16_t) -> uint8_t { return 0x01; },
+                    [](uint16_t, uint8_t) {});
     for (int player = 0; player < 2; ++player) {
         uint16_t loAddress = static_cast<uint16_t>(0x4218 + player * 2);
         bus.MapRegister(loAddress, static_cast<uint16_t>(loAddress + 1),

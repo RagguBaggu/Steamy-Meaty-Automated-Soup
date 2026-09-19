@@ -5,6 +5,7 @@
 
 #include "Core/Bus.h"
 #include "Core/HDMA.h"
+#include "Core/IRQ.h"
 
 namespace Soup {
 
@@ -97,6 +98,18 @@ uint32_t PPU::DecodeColor(uint16_t bgr555) {
     return r8 | (g8 << 8) | (b8 << 16) | (0xFFu << 24);
 }
 
+uint32_t PPU::DirectColor(uint8_t colorIndex, uint8_t paletteGroup) {
+    int c0 = colorIndex & 1, c1 = (colorIndex >> 1) & 1, c2 = (colorIndex >> 2) & 1;
+    int c3 = (colorIndex >> 3) & 1, c4 = (colorIndex >> 4) & 1, c5 = (colorIndex >> 5) & 1;
+    int c6 = (colorIndex >> 6) & 1, c7 = (colorIndex >> 7) & 1;
+    int p0 = paletteGroup & 1, p1 = (paletteGroup >> 1) & 1, p2 = (paletteGroup >> 2) & 1;
+
+    uint32_t r5 = static_cast<uint32_t>((c0 << 2) | (c1 << 3) | (c2 << 4) | (p0 << 1));
+    uint32_t g5 = static_cast<uint32_t>((c3 << 2) | (c4 << 3) | (c5 << 4) | (p1 << 1));
+    uint32_t b5 = static_cast<uint32_t>((c6 << 3) | (c7 << 4) | (p2 << 1));
+    return DecodeColor(static_cast<uint16_t>(r5 | (g5 << 5) | (b5 << 10)));
+}
+
 // --- OAM ---
 
 void PPU::WriteOAMAddress(uint16_t offset, uint8_t value) {
@@ -168,7 +181,17 @@ PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     info.xflip = (byte3 & 0x40) != 0;
     info.yflip = (byte3 & 0x80) != 0;
 
-    uint16_t base = static_cast<uint16_t>((obsel_ & 0x07) * 0x1000);
+    // OBSEL bits0-2 (Name Base Address) step in 8K-WORD units ($2000
+    // words/step -- verified 2026-09-18 against real SMAS(USA) sprite
+    // data and confirmed via a tile editor by the user: with the naive
+    // *$1000 step, OAMSizeAndDataAreaDesignation=$03 read sprite data
+    // from TitleScreenGFX_Section1/2 (VRAM word $3000) instead of the
+    // real logo graphics; with this corrected step ($3000*... i.e.
+    // 3*$2000=$6000), it correctly targets where SMAS_TitleScreenTextGFX
+    // is actually uploaded. Bits3-4 (Name Select, the second table's gap)
+    // step in 4K-WORD units ($1000 words/step) -- a different, smaller
+    // granularity, not a bug.
+    uint16_t base = static_cast<uint16_t>((obsel_ & 0x07) * 0x2000);
     uint16_t secondBase = static_cast<uint16_t>(base + (((obsel_ >> 3) & 0x03) + 1) * 0x1000);
     info.charBaseWords = (byte3 & 0x01) ? secondBase : base;
     // Note: charBaseWords is recomputed from the name bit here rather than
@@ -240,9 +263,9 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
 
         int cgramIndex = 128 + s.palette * 16 + colorIndex; // OBJ palettes live in CGRAM's upper half
         uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
-        return {true, s.priority, DecodeColor(colorWord)};
+        return {true, s.priority, DecodeColor(colorWord), s.palette};
     }
-    return {false, 0, 0};
+    return {false, 0, 0, 0};
 }
 
 // --- Background geometry helpers ---
@@ -352,6 +375,10 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
         return {false, false, 0};
     }
 
+    if (bpp == 8 && (cgwsel_ & 0x01)) {
+        return {true, priority, DirectColor(static_cast<uint8_t>(colorIndex), static_cast<uint8_t>(paletteGroup))};
+    }
+
     int cgramIndex;
     if (bpp == 8) {
         cgramIndex = colorIndex; // direct 256-color, no palette grouping
@@ -432,6 +459,9 @@ PPU::BGPixel PPU::DecodeMode7Layer(int x, int y, bool isBG2) const {
     if (colorIndex == 0) {
         return {false, false, 0};
     }
+    if (cgwsel_ & 0x01) { // direct color mode; Mode 7 tiles have no palette-group bits
+        return {true, false, DirectColor(static_cast<uint8_t>(colorIndex), 0)};
+    }
     uint16_t colorWord = static_cast<uint16_t>(cgram_[colorIndex * 2] | (cgram_[colorIndex * 2 + 1] << 8));
     return {true, false, DecodeColor(colorWord)};
 }
@@ -483,27 +513,34 @@ bool PPU::WindowExcludes(int layer, int x) const {
 
 // --- Color math / mosaic ---
 
-uint32_t PPU::ApplyColorMath(uint32_t colorRGBA) const {
-    int r = static_cast<int>(colorRGBA & 0xFF);
-    int g = static_cast<int>((colorRGBA >> 8) & 0xFF);
-    int b = static_cast<int>((colorRGBA >> 16) & 0xFF);
+uint32_t PPU::FixedColorRGBA() const {
     int fr = (fixedColorR_ << 3) | (fixedColorR_ >> 2);
     int fg = (fixedColorG_ << 3) | (fixedColorG_ >> 2);
     int fb = (fixedColorB_ << 3) | (fixedColorB_ >> 2);
+    return static_cast<uint32_t>(fr) | (static_cast<uint32_t>(fg) << 8) | (static_cast<uint32_t>(fb) << 16) | 0xFF000000u;
+}
+
+uint32_t PPU::ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA) const {
+    int r = static_cast<int>(mainColorRGBA & 0xFF);
+    int g = static_cast<int>((mainColorRGBA >> 8) & 0xFF);
+    int b = static_cast<int>((mainColorRGBA >> 16) & 0xFF);
+    int sr = static_cast<int>(subColorRGBA & 0xFF);
+    int sg = static_cast<int>((subColorRGBA >> 8) & 0xFF);
+    int sb = static_cast<int>((subColorRGBA >> 16) & 0xFF);
 
     bool subtract = (cgadsub_ & 0x80) != 0;
     bool half = (cgadsub_ & 0x40) != 0;
-    auto combine = [&](int main, int fixed) {
-        int v = subtract ? (main - fixed) : (main + fixed);
+    auto combine = [&](int main, int sub) {
+        int v = subtract ? (main - sub) : (main + sub);
         if (half) v /= 2;
         if (v < 0) v = 0;
         if (v > 255) v = 255;
         return v;
     };
 
-    r = combine(r, fr);
-    g = combine(g, fg);
-    b = combine(b, fb);
+    r = combine(r, sr);
+    g = combine(g, sg);
+    b = combine(b, sb);
     return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | 0xFF000000u;
 }
 
@@ -526,6 +563,15 @@ struct PriorityTier {
 
 constexpr PriorityTier BG(int bg, int priorityValue) { return {bg, priorityValue, false}; }
 constexpr PriorityTier OBJ(int priorityValue) { return {0, priorityValue, true}; }
+
+// Result of picking a winning layer for one screen (main or sub) at one
+// pixel. spritePalette is only meaningful when layer == 4 (OBJ) -- real
+// hardware only lets color math see OBJ pixels using palettes 4-7.
+struct LayerWinner {
+    uint32_t color;
+    int layer; // 0-3 = BG1-4, 4 = OBJ, 5 = backdrop
+    int spritePalette;
+};
 
 // Front-to-back per-mode BG/sprite draw order, transcribed from common SNES
 // hardware documentation (see the PPU.h class comment: not yet verified
@@ -575,15 +621,36 @@ int BuildPriorityOrder(uint8_t bgMode, PriorityTier* out) {
 
 } // namespace
 
-void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
+void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq) const {
     if (inidisp_ & 0x80) { // force blank
         for (int i = 0; i < kScreenWidth * kScreenHeight; ++i) {
             framebufferRGBA[i] = 0xFF000000u;
         }
-        return; // HDMA doesn't run here -- see the class comment in PPU.h
+        return; // HDMA/IRQ don't run here -- see the class comment in PPU.h
     }
 
     hdma.InitFrame(bus); // does scanline 0's transfer too
+    irq.InitFrame();
+
+    // INIDISP bits 0-3: master brightness, 0 (black) to 15 (full). Applied
+    // as a linear scale over the finished frame -- this is what every
+    // fade-in/fade-out in SMAS is (the shell steps this register by one
+    // per frame; see Boot::IntroProcess01/03/04), so without it every fade
+    // renders as a hard cut.
+    const uint32_t brightness = inidisp_ & 0x0F;
+    auto applyBrightness = [&]() {
+        if (brightness == 15) {
+            return;
+        }
+        for (int i = 0; i < kScreenWidth * kScreenHeight; ++i) {
+            uint32_t p = framebufferRGBA[i];
+            uint32_t c0 = ((p & 0xFF) * brightness) / 15;
+            uint32_t c1 = (((p >> 8) & 0xFF) * brightness) / 15;
+            uint32_t c2 = (((p >> 16) & 0xFF) * brightness) / 15;
+            framebufferRGBA[i] = (p & 0xFF000000u) | (c2 << 16) | (c1 << 8) | c0;
+        }
+    };
+
     rangeOverFlag_ = false;
     timeOverFlag_ = false;
 
@@ -594,11 +661,17 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
         // Mode 7 BG1 has no per-tile priority bit; EXTBG adds a second
         // layer (BG2) with its own single fixed priority, best-effort
         // slotted between OBJ3 and OBJ2: OBJ3, BG2, OBJ2, BG1, OBJ1, OBJ0.
-        bool bg1Active = (tm_ & 0x01) != 0;
-        bool bg2Active = (setini_ & 0x40) != 0 && (tm_ & 0x02) != 0;
-        bool spritesActive = (tm_ & 0x10) != 0;
+        bool bg1MainActive = (tm_ & 0x01) != 0;
+        bool bg2MainActive = (setini_ & 0x40) != 0 && (tm_ & 0x02) != 0;
+        bool objMainActive = (tm_ & 0x10) != 0;
+        bool bg1SubActive = (ts_ & 0x01) != 0;
+        bool bg2SubActive = (setini_ & 0x40) != 0 && (ts_ & 0x02) != 0;
+        bool objSubActive = (ts_ & 0x10) != 0;
+        bool bg1Needed = bg1MainActive || bg1SubActive;
+        bool bg2Needed = bg2MainActive || bg2SubActive;
+        bool spritesNeeded = objMainActive || objSubActive;
         SpriteInfo sprites[128];
-        if (spritesActive) {
+        if (spritesNeeded) {
             for (int i = 0; i < 128; ++i) {
                 sprites[i] = DecodeSprite(i);
             }
@@ -606,62 +679,75 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
         for (int y = 0; y < kScreenHeight; ++y) {
             if (y > 0) {
                 hdma.RunScanline(bus);
+                irq.RunScanline(bus);
             }
             int activeIndices[32];
             int activeCount = 0;
-            if (spritesActive) {
+            if (spritesNeeded) {
                 bool rangeOver, timeOver;
                 activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
                 rangeOverFlag_ = rangeOverFlag_ || rangeOver;
                 timeOverFlag_ = timeOverFlag_ || timeOver;
             }
             for (int x = 0; x < kScreenWidth; ++x) {
+                // Decoded once per pixel and shared between the main-screen
+                // and sub-screen winner computations below (window exclusion
+                // doesn't depend on which screen a layer lands on).
+                BGPixel bg2 = (bg2Needed && !WindowExcludes(1, x)) ? DecodeMode7Layer(x, y, true) : BGPixel{false, false, 0};
+                BGPixel bg1 = (bg1Needed && !WindowExcludes(0, x)) ? DecodeMode7Layer(x, y, false) : BGPixel{false, false, 0};
                 SpritePixel sp{};
                 bool spDecoded = false;
-                auto sprite = [&](int prio) -> bool {
-                    if (!spritesActive) return false;
-                    if (!spDecoded) { sp = DecodeSpritePixel(x, y, sprites, activeIndices, activeCount); spDecoded = true; }
-                    return sp.opaque && sp.priority == prio;
+                auto spriteWins = [&](int prio) -> bool {
+                    if (!spDecoded) {
+                        sp = spritesNeeded ? DecodeSpritePixel(x, y, sprites, activeIndices, activeCount) : SpritePixel{};
+                        spDecoded = true;
+                    }
+                    return sp.opaque && sp.priority == prio && !WindowExcludes(4, x);
                 };
 
-                uint32_t result = backdrop;
-                int winningLayer = 5; // 0 = BG1, 1 = BG2, 4 = OBJ, 5 = backdrop
-                BGPixel bg2 = (bg2Active && !WindowExcludes(1, x)) ? DecodeMode7Layer(x, y, true) : BGPixel{false, false, 0};
-                if (sprite(3) && !WindowExcludes(4, x)) {
-                    result = sp.colorRGBA;
-                    winningLayer = 4;
-                } else if (bg2.opaque) {
-                    result = bg2.colorRGBA;
-                    winningLayer = 1;
-                } else if (sprite(2) && !WindowExcludes(4, x)) {
-                    result = sp.colorRGBA;
-                    winningLayer = 4;
-                } else {
-                    BGPixel bg1 = (bg1Active && !WindowExcludes(0, x)) ? DecodeMode7Layer(x, y, false) : BGPixel{false, false, 0};
-                    if (bg1.opaque) {
-                        result = bg1.colorRGBA;
-                        winningLayer = 0;
-                    } else if (sprite(1) && !WindowExcludes(4, x)) {
-                        result = sp.colorRGBA;
-                        winningLayer = 4;
-                    } else if (sprite(0) && !WindowExcludes(4, x)) {
-                        result = sp.colorRGBA;
-                        winningLayer = 4;
-                    }
-                }
+                // Front-to-back: OBJ3, BG2, OBJ2, BG1, OBJ1, OBJ0 (best-effort
+                // EXTBG slot, see the class comment).
+                auto computeWinner = [&](bool bg1Active, bool bg2Active, bool objActive) -> LayerWinner {
+                    if (objActive && spriteWins(3)) return {sp.colorRGBA, 4, sp.palette};
+                    if (bg2Active && bg2.opaque) return {bg2.colorRGBA, 1, 0};
+                    if (objActive && spriteWins(2)) return {sp.colorRGBA, 4, sp.palette};
+                    if (bg1Active && bg1.opaque) return {bg1.colorRGBA, 0, 0};
+                    if (objActive && spriteWins(1)) return {sp.colorRGBA, 4, sp.palette};
+                    if (objActive && spriteWins(0)) return {sp.colorRGBA, 4, sp.palette};
+                    return {backdrop, 5, 0};
+                };
 
-                if (cgadsub_ & (1 << winningLayer)) {
+                LayerWinner main = computeWinner(bg1MainActive, bg2MainActive, objMainActive);
+                uint32_t result = main.color;
+                bool colorMathEnabled = (cgadsub_ & (1 << main.layer)) != 0;
+                if (main.layer == 4 && main.spritePalette < 4) {
+                    colorMathEnabled = false; // OBJ color math only sees palettes 4-7
+                }
+                if (colorMathEnabled) {
                     bool insideColorMathWindow = WindowExcludes(5, x);
                     bool preventOutside = (cgwsel_ & 0x10) != 0;
                     bool preventInside = (cgwsel_ & 0x20) != 0;
                     bool prevented = (insideColorMathWindow && preventInside) || (!insideColorMathWindow && preventOutside);
                     if (!prevented) {
-                        result = ApplyColorMath(result);
+                        bool clipOutside = (cgwsel_ & 0x40) != 0;
+                        bool clipInside = (cgwsel_ & 0x80) != 0;
+                        bool clipToBlack = (insideColorMathWindow && clipInside) || (!insideColorMathWindow && clipOutside);
+                        uint32_t mainForMath = clipToBlack ? (main.color & 0xFF000000u) : main.color;
+                        uint32_t subColor = FixedColorRGBA();
+                        if (cgwsel_ & 0x02) {
+                            LayerWinner sub = computeWinner(bg1SubActive, bg2SubActive, objSubActive);
+                            // A transparent sub-screen pixel contributes the
+                            // FIXED color, not CGRAM color 0 -- see the
+                            // Modes 0-6 path below for the real-game evidence.
+                            subColor = (sub.layer == 5) ? FixedColorRGBA() : sub.color;
+                        }
+                        result = ApplyColorMath(mainForMath, subColor);
                     }
                 }
                 framebufferRGBA[y * kScreenWidth + x] = result;
             }
         }
+        applyBrightness();
         return;
     }
 
@@ -671,14 +757,21 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
     PriorityTier tiers[12];
     int tierCount = BuildPriorityOrder(bgMode_, tiers);
 
-    bool bgActive[4];
+    bool bgValid[4]; // this mode gives the BG a tile-graphics layer at all
     for (int bg = 0; bg < 4; ++bg) {
-        bgActive[bg] = (tm_ & (1 << bg)) != 0 && BppForBG(bg) > 0;
+        bgValid[bg] = BppForBG(bg) > 0;
     }
-    bool spritesActive = (tm_ & 0x10) != 0;
+    bool bgActiveMain[4], bgActiveSub[4];
+    for (int bg = 0; bg < 4; ++bg) {
+        bgActiveMain[bg] = bgValid[bg] && (tm_ & (1 << bg)) != 0;
+        bgActiveSub[bg] = bgValid[bg] && (ts_ & (1 << bg)) != 0;
+    }
+    bool spritesActiveMain = (tm_ & 0x10) != 0;
+    bool spritesActiveSub = (ts_ & 0x10) != 0;
+    bool spritesNeeded = spritesActiveMain || spritesActiveSub;
 
     SpriteInfo sprites[128];
-    if (spritesActive) {
+    if (spritesNeeded) {
         for (int i = 0; i < 128; ++i) {
             sprites[i] = DecodeSprite(i);
         }
@@ -687,68 +780,100 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma) const {
     for (int y = 0; y < kScreenHeight; ++y) {
         if (y > 0) {
             hdma.RunScanline(bus);
+            irq.RunScanline(bus);
         }
         int activeIndices[32];
         int activeCount = 0;
-        if (spritesActive) {
+        if (spritesNeeded) {
             bool rangeOver, timeOver;
             activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
             rangeOverFlag_ = rangeOverFlag_ || rangeOver;
             timeOverFlag_ = timeOverFlag_ || timeOver;
         }
         for (int x = 0; x < kScreenWidth; ++x) {
+            // Decoded lazily and shared between the main-screen and
+            // sub-screen winner computations below (a layer's pixel content
+            // doesn't depend on which screen it's being composited for).
             BGPixel pixels[4]{};
             bool decoded[4] = {false, false, false, false};
             SpritePixel spritePixel{};
             bool spriteDecoded = false;
 
-            uint32_t result = backdrop;
-            int winningLayer = 5; // 0-3 = BG1-4, 4 = OBJ, 5 = backdrop
-            for (int t = 0; t < tierCount; ++t) {
-                if (tiers[t].isSprite) {
-                    if (!spritesActive) {
+            // Runs the mode's front-to-back BG/sprite priority stack gated
+            // by `bgActiveMask`/`spritesActiveFlag` (the main screen's $212C
+            // bits or the sub-screen's $212D bits) and returns the winning
+            // color and layer index (0-3 = BG1-4, 4 = OBJ, 5 = backdrop).
+            auto computeWinner = [&](const bool* bgActiveMask, bool spritesActiveFlag) -> LayerWinner {
+                for (int t = 0; t < tierCount; ++t) {
+                    if (tiers[t].isSprite) {
+                        if (!spritesActiveFlag) {
+                            continue;
+                        }
+                        if (!spriteDecoded) {
+                            spritePixel = spritesNeeded
+                                ? DecodeSpritePixel(x, y, sprites, activeIndices, activeCount)
+                                : SpritePixel{};
+                            spriteDecoded = true;
+                        }
+                        if (spritePixel.opaque && spritePixel.priority == tiers[t].priorityValue &&
+                            !WindowExcludes(4, x)) {
+                            return {spritePixel.colorRGBA, 4, spritePixel.palette};
+                        }
                         continue;
                     }
-                    if (!spriteDecoded) {
-                        spritePixel = DecodeSpritePixel(x, y, sprites, activeIndices, activeCount);
-                        spriteDecoded = true;
+                    int bg = tiers[t].bg;
+                    if (!bgActiveMask[bg]) {
+                        continue;
                     }
-                    if (spritePixel.opaque && spritePixel.priority == tiers[t].priorityValue &&
-                        !WindowExcludes(4, x)) {
-                        result = spritePixel.colorRGBA;
-                        winningLayer = 4;
-                        break;
+                    if (!decoded[bg]) {
+                        pixels[bg] = DecodeBGPixel(bg, x, y);
+                        decoded[bg] = true;
                     }
-                    continue;
+                    if (pixels[bg].opaque && pixels[bg].priority == (tiers[t].priorityValue != 0) &&
+                        !WindowExcludes(bg, x)) {
+                        return {pixels[bg].colorRGBA, bg, 0};
+                    }
                 }
-                int bg = tiers[t].bg;
-                if (!bgActive[bg]) {
-                    continue;
-                }
-                if (!decoded[bg]) {
-                    pixels[bg] = DecodeBGPixel(bg, x, y);
-                    decoded[bg] = true;
-                }
-                if (pixels[bg].opaque && pixels[bg].priority == (tiers[t].priorityValue != 0) &&
-                    !WindowExcludes(bg, x)) {
-                    result = pixels[bg].colorRGBA;
-                    winningLayer = bg;
-                    break;
-                }
-            }
+                return {backdrop, 5, 0};
+            };
 
-            if (cgadsub_ & (1 << winningLayer)) {
+            LayerWinner main = computeWinner(bgActiveMain, spritesActiveMain);
+            uint32_t result = main.color;
+            bool colorMathEnabled = (cgadsub_ & (1 << main.layer)) != 0;
+            if (main.layer == 4 && main.spritePalette < 4) {
+                colorMathEnabled = false; // OBJ color math only sees palettes 4-7
+            }
+            if (colorMathEnabled) {
                 bool insideColorMathWindow = WindowExcludes(5, x);
                 bool preventOutside = (cgwsel_ & 0x10) != 0;
                 bool preventInside = (cgwsel_ & 0x20) != 0;
                 bool prevented = (insideColorMathWindow && preventInside) || (!insideColorMathWindow && preventOutside);
                 if (!prevented) {
-                    result = ApplyColorMath(result);
+                    bool clipOutside = (cgwsel_ & 0x40) != 0;
+                    bool clipInside = (cgwsel_ & 0x80) != 0;
+                    bool clipToBlack = (insideColorMathWindow && clipInside) || (!insideColorMathWindow && clipOutside);
+                    uint32_t mainForMath = clipToBlack ? (main.color & 0xFF000000u) : main.color;
+                    uint32_t subColor = FixedColorRGBA();
+                    if (cgwsel_ & 0x02) {
+                        // Hardware rule: with "add sub-screen" set, a pixel
+                        // where the sub-screen has no opaque layer blends
+                        // against the FIXED color ($2132), not CGRAM color 0.
+                        // SMAS's title screen leans on this: main screen is
+                        // BG2 only, characters/logo live on the sub-screen,
+                        // and the whole sky is backdrop-only color math
+                        // against fixed color $55A5 (lit) / $4521 (dark) --
+                        // confirmed from a live Mesen register dump of the
+                        // real ROM; using color 0 here rendered that sky black.
+                        LayerWinner sub = computeWinner(bgActiveSub, spritesActiveSub);
+                        subColor = (sub.layer == 5) ? FixedColorRGBA() : sub.color;
+                    }
+                    result = ApplyColorMath(mainForMath, subColor);
                 }
             }
             framebufferRGBA[y * kScreenWidth + x] = result;
         }
     }
+    applyBrightness();
 }
 
 // --- Bus wiring ---
@@ -826,6 +951,7 @@ void PPU::AttachToBus(Bus& bus) {
     bus.MapRegister(0x212A, 0x212A, nullptr, [this](uint16_t, uint8_t v) { bgWindowLogic_ = v; });
     bus.MapRegister(0x212B, 0x212B, nullptr, [this](uint16_t, uint8_t v) { objColorWindowLogic_ = v; });
     bus.MapRegister(0x212C, 0x212C, nullptr, [this](uint16_t, uint8_t v) { tm_ = v; });
+    bus.MapRegister(0x212D, 0x212D, nullptr, [this](uint16_t, uint8_t v) { ts_ = v; });
     bus.MapRegister(0x2130, 0x2130, nullptr, [this](uint16_t, uint8_t v) { cgwsel_ = v; });
     bus.MapRegister(0x2131, 0x2131, nullptr, [this](uint16_t, uint8_t v) { cgadsub_ = v; });
     bus.MapRegister(0x2132, 0x2132, nullptr, [this](uint16_t, uint8_t v) {

@@ -1,0 +1,2190 @@
+// The scenery sprites: everything in DATA_03C62F/DATA_03CCC4 that is not
+// an enemy, plus the services they share. M3c.
+//
+//   the firebars              IDs $1B-$22, CODE_03D1E1
+//   the girder platforms      IDs $24-$2A, CODE_03CDA3 -> DATA_03CDD4
+//   the girder lifts          IDs $2B/$2C, CODE_03CD8B
+//   the power-up              ID  $2E, SMB1_NorSpr02E_Powerup_MainRt
+//   the vine                  ID  $2F
+//   the goal object           ID  $31 (the castle flag and the fireworks)
+//   the springboard           ID  $32
+//   the bullet-bill launcher  ID  $33, SMB1_ProcessBulletShooters
+//   the warp zone             ID  $34, and SMB1_ProcessWhirlpools
+//   Peach and Toad            ID  $35
+//   the generators' spawn halves (CODE_03C870/CODE_03CA50/CODE_03CAB1)
+//
+// The shared services that had no caller before this step: the "player is
+// standing on this sprite" pass (CODE_03E1E7/CODE_03E21E -> CODE_03E25F),
+// the platform hitbox entries (CODE_03E9D5/CODE_03EA04), and the two
+// platform drawing routines (CODE_03EC5E/CODE_03F5B2).
+//
+// Bowser, his bridge and his fire live in SpritesBowser.cpp.
+//
+// Hand-translated from SMB1/Routine_Macros_SMB1.asm, USA arms only.
+
+#include "Games/SMB1/Game.h"
+
+#include <cstdint>
+
+#include "Core/Bus.h"
+#include "Games/SMB1/Constants.h"
+
+namespace Games::SMB1 {
+namespace {
+
+bool IsNegative(uint8_t value) { return (value & 0x80) != 0; }
+
+// The sprite drawing base: OAM entry $40, i.e. byte 0x100 -- the same
+// two bases SpriteGraphics.cpp uses.
+constexpr uint32_t kSpriteOAMBase = kOAMBuffer + 0x40 * 4;
+constexpr uint32_t kSpriteOAMSizeBase = kOAMTileSizeBuffer + 0x40 * 4;
+
+// Slot-indexed tables these routines share with the rest of the engine.
+constexpr uint16_t kRAM_RandomByte1 = 0x07B7;            // RAM_SMB1_Global_RandomByte1,x
+constexpr uint16_t kRAM_NorSpr_Facing = 0x0047;            // $47,x
+constexpr uint16_t kRAM_NorSpr_OAMProperty = 0x0257;       // $0257,x
+constexpr uint16_t kRAM_NorSpr_Table0203 = 0x0203;         // $0203,x
+constexpr uint16_t kRAM_NorSpr_SubXPos = 0x0402;           // $0402,x
+constexpr uint16_t kRAM_NorSpr_RiderSlot = 0x03A2;         // $03A2,x: who is standing on me
+constexpr uint16_t kRAM_NorSpr_FirebarSpeed = 0x0388;      // $0388,x
+constexpr uint16_t kRAM_PulleyPartnerSlot = 0x03A0;        // $03A0
+constexpr uint16_t kRAM_PlatformCarriedPlayerDir = 0x03A1; // $03A1
+constexpr uint16_t kRAM_PartnerSpriteSlot = 0x06CF;        // $06CF
+constexpr uint16_t kRAM_ScoreSpr_XPosLo = 0x011A;          // RAM_SMB1_Level_ScoreSpr_XPosLo
+constexpr uint16_t kRAM_ScoreSpr_YPosLo = 0x0124;          // RAM_SMB1_Level_ScoreSpr_YPosLo
+constexpr uint16_t kRAM_PlayerEnteredCoinHeavenFlag = 0x02FF;
+
+// The six-entry tables the level's objects fill in, shared between the
+// bullet shooters and (on water levels) the whirlpools.
+constexpr uint16_t kRAM_BulletShooterXPosHi = 0x026B;  // = WhirlpoolXPosHi
+constexpr uint16_t kRAM_BulletShooterXPosLo = 0x0271;  // = WhirlpoolXPosLoLeftBoundary
+constexpr uint16_t kRAM_BulletShooterYPosLo = 0x0277;  // = WhirlpoolXPosLoRightBoundary
+constexpr uint16_t kRAM_BulletShooterTimer = 0x027D;
+constexpr uint16_t kRAM_WhirlpoolXPosHi = kRAM_BulletShooterXPosHi;
+constexpr uint16_t kRAM_WhirlpoolLeftLo = kRAM_BulletShooterXPosLo;
+constexpr uint16_t kRAM_WhirlpoolRightLo = kRAM_BulletShooterYPosLo;
+// Not indexed -- RAM_SMB1_Level_PlayerIsAboveWhirlpoolFlag shares the
+// bullet shooters' first timer byte.
+constexpr uint16_t kRAM_WhirlpoolActiveFlag = 0x027D;
+
+// The cannon's muzzle smoke, one set per launcher slot.
+constexpr uint16_t kRAM_CannonSmokeState = 0x0E9D;  // $0E9D,x
+constexpr uint16_t kRAM_CannonSmokeTimer = 0x0EA2;  // $0EA2,x
+constexpr uint16_t kRAM_CannonSmokeXHi = 0x0EA7;    // $0EA7,x
+constexpr uint16_t kRAM_CannonSmokeXLo = 0x0EAC;    // $0EAC,x
+constexpr uint16_t kRAM_CannonSmokeY = 0x0EB1;      // $0EB1,x
+
+// The vine's bookkeeping.
+constexpr uint16_t kRAM_VineCount = 0x0398;
+constexpr uint16_t kRAM_VineGrowth = 0x0399;
+constexpr uint16_t kRAM_VineSlotTable = 0x039A;
+constexpr uint16_t kRAM_VineStartY = 0x039D;
+
+// $06D7: how many fireworks the goal object still owes, $FF for none.
+constexpr uint16_t kRAM_FireworksRemaining = 0x06D7;
+// $079B: the delay every generator shares, and $06DD the eight "this row
+// already has one" bits the swimming Cheeps and Bullet Bills pick from.
+constexpr uint16_t kRAM_GeneratorDelay = 0x079B;
+constexpr uint16_t kRAM_GeneratorRowsUsed = 0x06DD;
+
+// DATA_03C814 / DATA_03C819 ($03C814, verified byte-exact against rom/,
+// USA `else` arm): how fast each firebar turns, and which way.
+constexpr uint8_t kFirebarSpeed[5] = {0x28, 0x38, 0x28, 0x38, 0x28};
+constexpr uint8_t kFirebarDirection[5] = {0x00, 0x00, 0x10, 0x10, 0x00};
+
+// DATA_03D16C ($03D16C, 99 bytes, verified byte-exact against rom/): the
+// sine table, eleven rows of nine, one row per firebar segment radius.
+constexpr uint8_t kFirebarSine[99] = {
+    0x00, 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x07, 0x08, 0x00, 0x03, 0x06, 0x09, 0x0B, 0x0D, 0x0E,
+    0x0F, 0x10, 0x00, 0x04, 0x09, 0x0D, 0x10, 0x13, 0x16, 0x17, 0x18, 0x00, 0x06, 0x0C, 0x12, 0x16,
+    0x1A, 0x1D, 0x1F, 0x20, 0x00, 0x07, 0x0F, 0x16, 0x1C, 0x21, 0x25, 0x27, 0x28, 0x00, 0x09, 0x12,
+    0x1B, 0x21, 0x27, 0x2C, 0x2F, 0x30, 0x00, 0x0B, 0x15, 0x1F, 0x27, 0x2E, 0x33, 0x37, 0x38, 0x00,
+    0x0C, 0x18, 0x24, 0x2D, 0x35, 0x3B, 0x3E, 0x40, 0x00, 0x0E, 0x1B, 0x28, 0x32, 0x3B, 0x42, 0x46,
+    0x48, 0x00, 0x0F, 0x1F, 0x2D, 0x38, 0x42, 0x4A, 0x4E, 0x50, 0x00, 0x11, 0x22, 0x31, 0x3E, 0x49,
+    0x51, 0x56, 0x58,
+};
+
+// DATA_03D1CF: the sign bits per quadrant (bit 0 = +X, bit 1 = +Y).
+constexpr uint8_t kFirebarQuadrantSigns[4] = {0x01, 0x03, 0x02, 0x00};
+// DATA_03D1D3: where each segment's row starts inside kFirebarSine. The
+// twelfth entry is never reached -- the longest firebar is eleven
+// segments, so the highest index this table produces is $5A + 8 = 98.
+constexpr uint8_t kFirebarRadiusRow[12] = {0x00, 0x09, 0x12, 0x1B, 0x24, 0x2D,
+                                           0x36, 0x3F, 0x48, 0x51, 0x5A, 0x63};
+// DATA_03D1DF: the two extra body points a standing big player is
+// checked at, below the first.
+constexpr uint8_t kFirebarPlayerProbeOffset[2] = {0x0C, 0x18};
+
+// DATA_03CC8F / DATA_03CC92 ($03CC8F, verified against rom/): the X nudge
+// each platform variant gets at init.
+constexpr uint8_t kPlatformXNudgeLo[3] = {0x08, 0x0C, 0xF8};
+constexpr uint8_t kPlatformXNudgeHi[3] = {0x00, 0x00, 0xFF};
+
+// DATA_03E2BA - $01 ($03E2B9): the Y offset CODE_03E2BC adds before it
+// decides the player has fallen off the bottom of a lift. The original
+// indexes from 1, so the leading byte here is never read.
+constexpr uint8_t kPlatformFallOffset[4] = {0x60, 0x80, 0x00, 0x00};
+
+// DATA_05CEDB / DATA_05CEFB / DATA_05CF1B ($05CEDB -- this part of bank
+// $05 is unshifted, verified byte-exact against rom/): the coin-heaven
+// cloud's five tiles and their palettes, four animation frames of eight,
+// plus the X offsets the tiles sit at.
+constexpr uint8_t kCoinHeavenCloudTiles[32] = {
+    0x40, 0x41, 0x41, 0x42, 0x42, 0x00, 0x00, 0x00,
+    0x60, 0x61, 0x61, 0x62, 0x62, 0x00, 0x00, 0x00,
+    0x42, 0x41, 0x41, 0x40, 0x40, 0x00, 0x00, 0x00,
+    0x62, 0x61, 0x61, 0x60, 0x60, 0x00, 0x00, 0x00,
+};
+constexpr uint8_t kCoinHeavenCloudProperties[32] = {
+    0x2A, 0x6A, 0x6A, 0x2A, 0x2A, 0x00, 0x00, 0x00,
+    0x2A, 0x6A, 0x6A, 0x2A, 0x2A, 0x00, 0x00, 0x00,
+    0x6A, 0x2A, 0x2A, 0x6A, 0x6A, 0x00, 0x00, 0x00,
+    0x6A, 0x2A, 0x2A, 0x6A, 0x6A, 0x00, 0x00, 0x00,
+};
+constexpr uint8_t kCoinHeavenCloudXOffset[5] = {0x00, 0x10, 0x20, 0x30, 0x20};
+
+// DATA_03B98D ($03B98D, unshifted, verified against rom/): how far the
+// springboard's top plate has sunk, per frame of the squash.
+constexpr uint8_t kSpringboardPlateOffset[4] = {0x08, 0x10, 0x08, 0x00};
+
+// DATA_03BA2F / DATA_03BA30 ($03BA2F, unshifted, verified against rom/):
+// how tall the vine grows -- $60 when the player arrived on one from the
+// area below, $90 when they hit a block for it.
+constexpr uint8_t kVineHeightFromEntrance = 0x60;
+constexpr uint8_t kVineHeightFromBlock = 0x90;
+
+// DATA_03BAA8 / DATA_03BB1E (USA $03BAA0/$03BB16 -- bank $03's -8 shifted
+// region, verified byte-exact against rom/): the RNG mask the bullet
+// shooters pick a slot with, loosened in the second half of the game, and
+// the Bullet Bill's X speed right then left.
+constexpr uint8_t kBulletShooterRandomMask[2] = {0x0F, 0x07};
+constexpr uint8_t kBulletBillLaunchSpeed[2] = {0x18, 0xE8};
+
+// DATA_03ECEF / DATA_03ECFF ($03ECEF, verified against rom/): the
+// power-up's four tiles per type, and its OAM property.
+constexpr uint8_t kPowerupTiles[16] = {
+    0xE9, 0xEA, 0x78, 0x79, 0xD6, 0xD6, 0xD9, 0xD9,
+    0x8D, 0x8D, 0xE4, 0xE4, 0xE9, 0xEA, 0x78, 0x79,
+};
+constexpr uint8_t kPowerupProperty[4] = {0x2C, 0x28, 0x28, 0x2A};
+
+// DATA_03CA44 / DATA_03CA4A ($03CA44, verified against rom/): where each
+// of the six fireworks goes off, relative to the goal object.
+constexpr uint8_t kFireworkXOffset[6] = {0x00, 0x30, 0x60, 0x60, 0x00, 0x20};
+constexpr uint8_t kFireworkYPosition[6] = {0x60, 0x40, 0x70, 0x40, 0x60, 0x30};
+// DATA_03F53B / DATA_03F53F ($03F53B, verified against rom/): the
+// firework's tile per frame and the palettes its four corners take.
+constexpr uint8_t kFireworkTile[4] = {0x48, 0x4A, 0x4C, 0x4E};
+constexpr uint8_t kFireworkPalette[9] = {0x0C, 0x08, 0x0A, 0x0C, 0x08, 0x0A, 0x0C, 0x08, 0x0A};
+
+// DATA_03C850 / DATA_03C860 / DATA_03C86C ($03C850, verified against
+// rom/, USA `else` arm): the flying Cheep-Cheep generator's spawn
+// distance from the player, its X speeds and its respawn delay.
+constexpr uint8_t kFlyingCheepSpawnDistance[16] = {
+    0x80, 0x30, 0x40, 0x80, 0x30, 0x50, 0x50, 0x70,
+    0x20, 0x40, 0x80, 0xA0, 0x70, 0x40, 0x90, 0x68,
+};
+constexpr uint8_t kFlyingCheepXSpeed[12] = {
+    0x0E, 0x05, 0x06, 0x0E, 0x1C, 0x20, 0x10, 0x0C, 0x1E, 0x22, 0x18, 0x14,
+};
+constexpr uint8_t kFlyingCheepRespawnDelay[4] = {0x10, 0x60, 0x20, 0x48};
+
+// DATA_03CA9F / DATA_03CAA7 / DATA_03CAAF ($03CA9F, verified against
+// rom/): the swimming Cheep-Cheep generator's "which of eight rows is
+// still occupied" bits, the Y each row spawns at, and the two Cheep IDs.
+constexpr uint8_t kSwimCheepRowBit[8] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80};
+constexpr uint8_t kSwimCheepRowY[8] = {0x40, 0x30, 0x90, 0x50, 0x20, 0x60, 0xA0, 0x70};
+constexpr uint8_t kSwimCheepID[2] = {kSpriteID_GreenSwimmingCheepCheep,
+                                     kSpriteID_RedSwimmingCheepCheep};
+
+// DATA_03C970: the four heights Bowser's fire and a generated Cheep can
+// come in at. Shared with SpritesBowser.cpp through kGeneratorSpawnY.
+constexpr uint8_t kGeneratorSpawnY[4] = {0x90, 0x80, 0x70, 0x90};
+// DATA_03C974: which way a generated sprite drifts to reach that height.
+constexpr uint8_t kGeneratorDriftSpeed[2] = {0xFF, 0x01};
+
+// The 0-8 triangle wave CODE_03D346 folds the 32-step angle into.
+uint8_t FoldFirebarAngle(uint8_t angle) {
+    uint8_t folded = static_cast<uint8_t>(angle & 0x0F);
+    if (folded >= 0x09) {
+        folded = static_cast<uint8_t>((folded ^ 0x0F) + 0x01);
+    }
+    return folded;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// CODE_03C946: the long firebar and Bowser both need a second sprite slot
+// to hang their extra OAM entries off. The partner is marked with the
+// owner's slot number plus bit 7 so nothing else claims it, and its
+// number is left in $06CF.
+// ---------------------------------------------------------------------------
+
+void Game::AllocatePartnerSprite(uint8_t slot) {
+    uint8_t partner = 0x00;
+    while (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, partner) != 0) {
+        ++partner;
+    }
+    WriteRam(kRAM_PartnerSpriteSlot, partner);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, partner, static_cast<uint8_t>(slot | 0x80));
+    SlotWrite(kRAM_NorSpr_XPosHi, partner, SlotRead(kRAM_NorSpr_XPosHi, slot));
+    SlotWrite(kRAM_NorSpr_XPosLo, partner, SlotRead(kRAM_NorSpr_XPosLo, slot));
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_YPosHi, partner, 0x01);
+    SlotWrite(kRAM_NorSpr_YPosLo, partner, SlotRead(kRAM_NorSpr_YPosLo, slot));
+}
+
+// ---------------------------------------------------------------------------
+// The firebars' initialization ($03C81E and the four that share its
+// tail). The long one takes a partner slot first, because eleven
+// segments do not fit in six OAM entries. IDs $20-$22, the stationary
+// firebars, have no initialization at all -- they share CODE_03C69D's RTS
+// and so never get a turn rate.
+// ---------------------------------------------------------------------------
+
+void Game::InitFirebar(uint8_t slot) {
+    const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
+    if (id == kSpriteID_LargeClockwiseFirebar) {
+        AllocatePartnerSprite(slot);
+    }
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    const uint8_t index = static_cast<uint8_t>(id - kSpriteID_SlowClockwiseFirebar);
+    SlotWrite(kRAM_NorSpr_FirebarSpeed, slot, kFirebarSpeed[index]);
+    SlotWrite(kRAM_NorSpr_Table0203, slot, kFirebarDirection[index]);
+    // The firebar's centre sits four pixels into its block.
+    SlotWrite(kRAM_NorSpr_YPosLo, slot,
+              static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + 0x04));
+    bool carry = false;
+    SlotWrite(kRAM_NorSpr_XPosLo, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_XPosLo, slot), 0x04, carry));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_XPosHi, slot), 0x00, carry));
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x03);  // CODE_03CBFA
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03D8F1: turn the firebar. $5E/$A1 (the sprite's X and Y speed
+// bytes) are reused as a 16-bit angle accumulator and $0203 says which
+// way it winds; the return value is the accumulator's high byte.
+// ---------------------------------------------------------------------------
+
+uint8_t Game::AdvanceFirebarAngle(uint8_t slot, uint8_t speed) {
+    bool carry;
+    if (SlotRead(kRAM_NorSpr_Table0203, slot) == 0) {
+        carry = false;
+        SlotWrite(kRAM_NorSpr_XSpeed, slot,
+                  AddWithCarry(SlotRead(kRAM_NorSpr_XSpeed, slot), speed, carry));
+        return AddWithCarry(SlotRead(kRAM_NorSpr_YSpeed, slot), 0x00, carry);
+    }
+    carry = true;
+    SlotWrite(kRAM_NorSpr_XSpeed, slot,
+              SubWithBorrow(SlotRead(kRAM_NorSpr_XSpeed, slot), speed, carry));
+    return SubWithBorrow(SlotRead(kRAM_NorSpr_YSpeed, slot), 0x00, carry);
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03D346: one 32-step angle into an X offset, a Y offset and the
+// quadrant's two sign bits. The Y offset is the same table read a
+// quarter-turn along.
+// ---------------------------------------------------------------------------
+
+void Game::DecomposeFirebarAngle(uint8_t angle, uint8_t segment, uint8_t& dx, uint8_t& dy,
+                                 uint8_t& signs) {
+    const uint8_t row = kFirebarRadiusRow[segment];
+    dx = kFirebarSine[row + FoldFirebarAngle(angle)];
+    dy = kFirebarSine[row + FoldFirebarAngle(static_cast<uint8_t>(angle + 0x08))];
+    signs = kFirebarQuadrantSigns[(angle >> 3) & 0x03];
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03D1E1: the firebar's whole frame. It is the only sprite that
+// draws itself tile by tile out of its own main routine, and the only one
+// that runs its own player-contact test once per tile.
+// ---------------------------------------------------------------------------
+
+void Game::FirebarMain(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);  // CODE_03FDCB
+    if ((SlotRead(kTblOffscreenBits, 0x01) & 0x08) != 0) {
+        return;
+    }
+    if (freezeSpritesTimer_ == 0) {
+        const uint8_t turned = AdvanceFirebarAngle(slot, SlotRead(kRAM_NorSpr_FirebarSpeed, slot));
+        SlotWrite(kRAM_NorSpr_YSpeed, slot, static_cast<uint8_t>(turned & 0x1F));
+    }
+    uint8_t angle = SlotRead(kRAM_NorSpr_YSpeed, slot);
+    // The long firebar skips the two angles where its far end would sit
+    // exactly on a block edge.
+    if (SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_LargeClockwiseFirebar &&
+        (angle == 0x08 || angle == 0x18)) {
+        angle = static_cast<uint8_t>(angle + 0x01);
+        SlotWrite(kRAM_NorSpr_YSpeed, slot, angle);
+    }
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);  // CODE_03FD39
+    // The disassembly's own CODE_03D346 call at this point is dead:
+    // CODE_03FD39 has already clobbered A, and the loop below recomputes
+    // $01-$03 before anything reads them.
+
+    const uint8_t centreY = SlotRead(kTblScreenY, 0x01);
+    const uint8_t centreX = SlotRead(kTblScreenXLo, 0x01);
+    uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+    bus_.Write8(kSpriteOAMBase + oam + 1, centreY);
+    bus_.Write8(kSpriteOAMBase + oam, centreX);
+    // CODE_03D2BB for the ball at the centre. $06/$07 hold its screen
+    // position while the contact test runs, and $06 comes back as the
+    // next OAM entry.
+    oam = DrawFirebarTileAndTestPlayer(oam, centreX, centreY);
+
+    const uint8_t length =
+        SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_LargeClockwiseFirebar ? 0x0B : 0x05;
+    for (uint8_t segment = 0; segment < length; ++segment) {
+        uint8_t dx = 0;
+        uint8_t dy = 0;
+        uint8_t signs = 0;
+        DecomposeFirebarAngle(angle, segment, dx, dy, signs);
+        oam = DrawFirebarSegment(oam, dx, dy, signs);
+        if (segment == 0x04) {
+            // Out of this slot's six OAM entries: carry on in the
+            // partner slot's block.
+            const uint8_t partner = ReadRam(kRAM_PartnerSpriteSlot);
+            oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + partner));
+        }
+    }
+}
+
+// CODE_03D25E: place one segment's tile, then fall into CODE_03D2BB.
+uint32_t Game::DrawFirebarSegment(uint32_t oam, uint8_t dx, uint8_t dy, uint8_t signs) {
+    const uint8_t centreX = SlotRead(kTblScreenXLo, 0x01);
+    const uint8_t centreY = SlotRead(kTblScreenY, 0x01);
+
+    uint8_t offset = dx;
+    if ((signs & 0x01) == 0) {
+        offset = static_cast<uint8_t>((offset ^ 0xFF) + 0x01);
+    }
+    const uint8_t tileX = static_cast<uint8_t>(offset + centreX);
+    bus_.Write8(kSpriteOAMBase + oam, tileX);
+
+    // More than $59 pixels of screen away means the segment has wrapped
+    // round the edge, so its tile is parked instead.
+    const uint8_t distance = tileX >= centreX ? static_cast<uint8_t>(tileX - centreX)
+                                              : static_cast<uint8_t>(centreX - tileX);
+    uint8_t tileY;
+    if (distance >= 0x59 || centreY == 0xF8) {
+        tileY = 0xF8;
+    } else {
+        uint8_t yOffset = dy;
+        if ((signs & 0x02) == 0) {
+            yOffset = static_cast<uint8_t>((yOffset ^ 0xFF) + 0x01);
+        }
+        tileY = static_cast<uint8_t>(yOffset + centreY);
+    }
+    bus_.Write8(kSpriteOAMBase + oam + 1, tileY);
+    bus_.Write8(kSpriteOAMSizeBase + oam, tileY >= 0xF0 ? 0x01 : 0x00);
+    return DrawFirebarTileAndTestPlayer(oam, tileX, tileY);
+}
+
+// CODE_03D2BB: the tile itself (CODE_03F48B) plus the player-contact test
+// this one fireball makes. The return value is the next OAM entry, which
+// is what the original leaves in $06.
+uint32_t Game::DrawFirebarTileAndTestPlayer(uint32_t oam, uint8_t tileX, uint8_t tileY) {
+    // CODE_03F48B: a two-frame flicker whose mirroring flips every fourth
+    // frame.
+    const uint8_t phase = static_cast<uint8_t>(frameCounter_ >> 2);
+    bus_.Write8(kSpriteOAMBase + oam + 2, static_cast<uint8_t>((phase & 0x01) ^ 0xBE));
+    bus_.Write8(kSpriteOAMBase + oam + 3, (phase & 0x02) != 0 ? 0xF8 : 0x38);
+
+    if (timers0788_[kTimerStarPower] == 0 && freezeSpritesTimer_ == 0 && playerYPosHi_ == 0x01) {
+        uint8_t probe = 0x00;
+        const uint8_t playerY = playerYPosLo_;
+        uint8_t y = playerY;
+        if (playerCurrentSize_ != 0 || playerIsDuckingFlag_ != 0) {
+            probe = 0x02;  // small, or ducking: only the feet are tested
+            y = static_cast<uint8_t>(y + 0x18);
+        }
+        for (;;) {
+            uint8_t delta = static_cast<uint8_t>(y - tileY);
+            if (IsNegative(delta)) {
+                delta = static_cast<uint8_t>((delta ^ 0xFF) + 0x01);
+            }
+            if (delta < 0x08 && tileX < 0xF0) {
+                const uint8_t playerX = static_cast<uint8_t>(ReadRam(kTblScreenXLo) + 0x04);
+                uint8_t across = static_cast<uint8_t>(playerX - tileX);
+                if (IsNegative(across)) {
+                    across = static_cast<uint8_t>((across ^ 0xFF) + 0x01);
+                }
+                if (across < 0x08) {
+                    // CODE_03D324: burnt. The original writes the knock
+                    // direction to $0047 -- sprite slot 0's facing byte,
+                    // not the player's own $0046 -- and then calls
+                    // CODE_03DF4D with X = 0.
+                    WriteRam(kRAM_NorSpr_Facing, playerX >= tileX ? 0x01 : 0x02);
+                    HurtPlayerFromSprite(0x00);
+                    break;
+                }
+            }
+            if (probe == 0x02) {
+                break;
+            }
+            y = static_cast<uint8_t>(playerY + kFirebarPlayerProbeOffset[probe]);
+            ++probe;
+        }
+    }
+    return oam + 4;
+}
+
+// ---------------------------------------------------------------------------
+// The girder platforms and lifts. Seven platform variants share
+// CODE_03CDA3's frame and split at DATA_03CDD4; the two lifts share
+// CODE_03CD8B's, which is a different shape because a lift is two rows of
+// three tiles and has no behaviour of its own beyond falling.
+// ---------------------------------------------------------------------------
+
+// CODE_03CC95: nudge the sprite's X by one of three signed offsets.
+void Game::NudgePlatformX(uint8_t slot, uint8_t index) {
+    bool carry = false;
+    SlotWrite(kRAM_NorSpr_XPosLo, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_XPosLo, slot), kPlatformXNudgeLo[index], carry));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_XPosHi, slot), kPlatformXNudgeHi[index], carry));
+}
+
+// CODE_03CC50: a platform is six tiles wide in the overworld and four in
+// a castle or once the second half of the game's behaviour is on.
+void Game::FinishPlatformInit(uint8_t slot) {
+    uint8_t hitbox = 0x05;
+    if (currentLevelType_ != 0x03 && useLateStageSpriteBehaviorFlag_ == 0) {
+        hitbox = 0x06;
+    }
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, hitbox);
+}
+
+// SMB1_NorSpr024_PulleyGirderPlatform_InitializationRt ($03CC00): the two
+// halves of a pulley pair find each other through $03A0. The first one to
+// initialize leaves its own slot there and takes $FF (bit 7 set, so its
+// main routine does nothing); the second reads the first's slot as its
+// partner and puts $FF back.
+void Game::InitPulleyGirderPlatform(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_YPosLo, slot,
+              static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - 0x02));
+    if (useLateStageSpriteBehaviorFlag_ == 0) {
+        NudgePlatformX(slot, 0x02);
+    }
+    uint8_t next = 0xFF;
+    const uint8_t pending = ReadRam(kRAM_PulleyPartnerSlot);
+    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, pending);
+    if (IsNegative(pending)) {
+        next = slot;
+    }
+    WriteRam(kRAM_PulleyPartnerSlot, next);
+    SlotWrite(kRAM_NorSpr_Facing, slot, 0x00);
+    NudgePlatformX(slot, 0x00);
+    InitWeighedDownGirderPlatform(slot);
+}
+
+// SMB1_NorSpr029_WeighedDownGirderPlatform_InitializationRt
+void Game::InitWeighedDownGirderPlatform(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_RiderSlot, slot, 0xFF);
+    ClearSpriteYSpeed(slot);  // CODE_03CC4D
+    FinishPlatformInit(slot);
+}
+
+// SMB1_NorSpr028/02A_..._InitializationRt
+void Game::InitHorizontalGirderPlatform(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    ClearSpriteYSpeed(slot);
+    FinishPlatformInit(slot);
+}
+
+// SMB1_NorSpr025_VerticalMovingGirderPlatform_InitializationRt: the
+// sprite's Y in the level data is really the travel distance, signed.
+void Game::InitVerticalGirderPlatform(uint8_t slot) {
+    uint8_t distance = SlotRead(kRAM_NorSpr_YPosLo, slot);
+    uint8_t centre = 0x40;
+    if (IsNegative(distance)) {
+        distance = static_cast<uint8_t>((distance ^ 0xFF) + 0x01);
+        centre = 0xC0;
+    }
+    SlotWrite(kRAM_NorSpr_SubXPos, slot, distance);
+    SlotWrite(kRAM_NorSpr_XSpeed, slot,
+              static_cast<uint8_t>(centre + SlotRead(kRAM_NorSpr_YPosLo, slot)));
+    ClearSpriteYSpeed(slot);
+    FinishPlatformInit(slot);
+}
+
+// SMB1_NorSpr026/027: a screen-wrapping platform is a lift that gets the
+// platform's own hitbox.
+void Game::InitScreenWrappingUpPlatform(uint8_t slot) {
+    InitUpMovingLift(slot);
+    FinishPlatformInit(slot);
+}
+
+void Game::InitScreenWrappingDownPlatform(uint8_t slot) {
+    InitDownMovingLift(slot);
+    FinishPlatformInit(slot);
+}
+
+// SMB1_NorSpr02B_UpMovingGirderPlatformLift_InitializationRt (CODE_03CC6F)
+void Game::InitUpMovingLift(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_SubYSpeed, slot, 0x10);
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0xFF);
+    FinishLiftInit(slot);
+}
+
+// CODE_03CC7B (the disassembly labels it 02D, but it is ID $2C)
+void Game::InitDownMovingLift(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_SubYSpeed, slot, 0xF0);
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
+    FinishLiftInit(slot);
+}
+
+// CODE_03CC84
+void Game::FinishLiftInit(uint8_t slot) {
+    NudgePlatformX(slot, 0x01);
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x04);
+}
+
+// ---------------------------------------------------------------------------
+// $03CD8B: the two lifts' frame.
+// ---------------------------------------------------------------------------
+
+void Game::GirderLiftMain(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    SpriteHitboxFromOffscreenBits(slot, 0x08, 0x04);  // CODE_03E9D5
+    LiftRiderCheck(slot);                             // CODE_03E21E
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    DrawGirderLift(slot);                             // CODE_03F5B2
+    MovePlatformVertically(slot);                     // CODE_03DBD9
+    CarryPlayerWithLift(slot);
+    CullSpriteOffCamera(slot);
+}
+
+// ---------------------------------------------------------------------------
+// $03CDA3: the seven platform variants' frame.
+// ---------------------------------------------------------------------------
+
+void Game::GirderPlatformMain(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    PlatformHitbox(slot);                             // CODE_03EA04
+    PlatformRiderCheck(slot);                         // CODE_03E1E7
+    if (freezeSpritesTimer_ == 0) {
+        DispatchGirderPlatform(slot);                 // CODE_03CDC0
+    }
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    DrawGirderPlatform(slot);                         // CODE_03EC5E
+    CullSpriteOffCamera(slot);
+}
+
+// CODE_03CDC0 -> DATA_03CDD4
+void Game::DispatchGirderPlatform(uint8_t slot) {
+    switch (SlotRead(kRAM_NorSpr_SpriteID, slot)) {
+        case kSpriteID_PulleyGirderPlatform:                  // CODE_03D914
+            PulleyPlatformMain(slot);
+            break;
+        case kSpriteID_VerticalMovingGirderPlatform:          // CODE_03DB54
+            VerticalPlatformMain(slot);
+            break;
+        case kSpriteID_ScreenWrappingUpMovingGirderPlatform:  // CODE_03DBD3
+        case kSpriteID_ScreenWrappingDownMovingGirderPlatform:
+            ScreenWrappingPlatformMain(slot);
+            break;
+        case kSpriteID_HorizontalMovingGirderPlatform:        // CODE_03DB8A
+            HorizontalPlatformMain(slot);
+            break;
+        case kSpriteID_WeighedDownGirderPlatform:             // CODE_03DBB5
+            WeighedDownPlatformMain(slot);
+            break;
+        case kSpriteID_RightMovingGirderPlatform:             // CODE_03DBC1
+            RightMovingPlatformMain(slot);
+            break;
+        default:
+            break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03EA04 / CODE_03E1E7 / CODE_03E21E / CODE_03E25F: the platform half
+// of the player's collision. A platform's hitbox is built from the
+// distance-from-camera test rather than the offscreen mask, and the
+// "player is standing on me" answer goes into $03A2,x, which the movement
+// routines then read to decide whether to drag the player along.
+// ---------------------------------------------------------------------------
+
+// CODE_03EA04
+void Game::PlatformHitbox(uint8_t slot) {
+    if (ComputeHorizontalOffscreenBits(static_cast<uint8_t>(slot + 1)) >= 0xFE) {
+        BlankSpriteHitbox(slot);
+        return;
+    }
+    BuildSpriteHitbox(slot);
+}
+
+// CODE_03E1E7
+void Game::PlatformRiderCheck(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_RiderSlot, slot, 0xFF);
+    if (freezeSpritesTimer_ != 0) {
+        return;
+    }
+    if (IsNegative(SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot))) {
+        return;
+    }
+    if (SlotRead(kRAM_NorSpr_SpriteID, slot) == kSpriteID_PulleyGirderPlatform) {
+        // A pulley pair is one sprite as far as the player is concerned,
+        // so the partner half is tested first and can claim $03A2.
+        PlatformRiderTest(slot, SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot));
+    }
+    PlatformRiderTest(slot, slot);
+}
+
+// CODE_03E201
+void Game::PlatformRiderTest(uint8_t owner, uint8_t tested) {
+    if (SpriteIsFullyOffscreen()) {
+        return;
+    }
+    const uint8_t table = static_cast<uint8_t>(tested + 1);
+    // The original stashes the tested sprite's Y in $00 here, which only
+    // the lift path (CODE_03E21E) ever reads back.
+    if (!HitboxesOverlap(0x00, table)) {
+        return;
+    }
+    ResolvePlayerOnPlatform(owner, tested, table, 0x00);
+}
+
+// CODE_03E21E: a lift is tested twice, the second time against a hitbox
+// shifted a half-screen down, and $00 (2 then 1) records which half was
+// hit so CODE_03E2BC can offset the player back onto it.
+void Game::LiftRiderCheck(uint8_t slot) {
+    if (freezeSpritesTimer_ != 0) {
+        return;
+    }
+    SlotWrite(kRAM_NorSpr_RiderSlot, slot, 0x00);
+    if (SpriteIsFullyOffscreen()) {
+        return;
+    }
+    const uint8_t table = static_cast<uint8_t>(slot + 1);
+    const uint16_t hitbox = static_cast<uint16_t>(kTblHitboxLeft + table * 4);
+    for (uint8_t half = 0x02; half != 0; --half) {
+        // CODE_03E2F7's own test: bit 1 of the sprite's offscreen nibble.
+        if ((SlotRead(kTblOffscreenBits, 0x01) & 0x02) != 0) {
+            return;
+        }
+        if (ReadRam(static_cast<uint16_t>(hitbox + 1)) >= 0x20 && HitboxesOverlap(0x00, table)) {
+            ResolvePlayerOnPlatform(slot, slot, table, half);
+            return;
+        }
+        // Two passes of +$80 leave the hitbox where it started, so only an
+        // early exit above leaves it shifted.
+        WriteRam(static_cast<uint16_t>(hitbox + 1),
+                 static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(hitbox + 1)) + 0x80));
+        WriteRam(static_cast<uint16_t>(hitbox + 3),
+                 static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(hitbox + 3)) + 0x80));
+    }
+}
+
+// CODE_03E25F
+void Game::ResolvePlayerOnPlatform(uint8_t owner, uint8_t tested, uint8_t table, uint8_t half) {
+    const uint16_t sprite = static_cast<uint16_t>(kTblHitboxLeft + table * 4);
+    const uint16_t player = kTblHitboxLeft;
+
+    bool carry = true;
+    // The platform's underside against the player's head: stop a rising
+    // player dead.
+    if (SubWithBorrow(ReadRam(static_cast<uint16_t>(sprite + 3)),
+                      ReadRam(static_cast<uint16_t>(player + 1)), carry) < 0x04 &&
+        IsNegative(playerYSpeed_)) {
+        playerYSpeed_ = 0x01;
+    }
+    carry = true;
+    if (SubWithBorrow(ReadRam(static_cast<uint16_t>(player + 3)),
+                      ReadRam(static_cast<uint16_t>(sprite + 1)), carry) < 0x06 &&
+        !IsNegative(playerYSpeed_)) {
+        // Landed on top. A lift records which of its two halves; anything
+        // else records the slot itself.
+        const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, tested);
+        const uint8_t rider = (id == kSpriteID_UpMovingGirderPlatformLift ||
+                               id == kSpriteID_DownMovingGirderPlatformLift)
+                                  ? half
+                                  : tested;
+        SlotWrite(kRAM_NorSpr_RiderSlot, owner, rider);
+        playerCurrentPhysicsType_ = 0x00;
+        return;
+    }
+
+    // CODE_03E298: a side hit. Which side decides which way out, and the
+    // second subtraction is the original's `CLC : SBC` (a borrow in).
+    carry = true;
+    uint8_t side = 0x01;
+    bool push = true;
+    if (SubWithBorrow(ReadRam(static_cast<uint16_t>(player + 2)), ReadRam(sprite), carry) >= 0x08) {
+        side = 0x02;
+        carry = false;
+        if (SubWithBorrow(ReadRam(static_cast<uint16_t>(sprite + 2)), ReadRam(player), carry) >=
+            0x09) {
+            push = false;
+        }
+    }
+    if (push) {
+        scratch00_ = side;
+        PushPlayerOutOfWall();  // CODE_03E6B5
+    }
+}
+
+// CODE_03E2BC / CODE_03E2CB: put the player on top of the sprite. The
+// $03A2 value a lift stores picks the half-screen offset, and a lift
+// whose row has wrapped to Y 0 drops the player out of the level instead.
+void Game::SnapPlayerToPlatformHalf(uint8_t slot, uint8_t half) {
+    bool carry = false;
+    const uint8_t y = AddWithCarry(SlotRead(kRAM_NorSpr_YPosLo, slot),
+                                  kPlatformFallOffset[half & 0x03], carry);
+    if (y == 0x00) {
+        playerYPosHi_ = 0x02;
+        return;
+    }
+    SnapPlayerToY(slot, y);
+}
+
+void Game::SnapPlayerToPlatform(uint8_t slot) {
+    SnapPlayerToY(slot, SlotRead(kRAM_NorSpr_YPosLo, slot));
+}
+
+// CODE_03E2CE
+void Game::SnapPlayerToY(uint8_t slot, uint8_t y) {
+    if (playerCurrentState_ == 0x0B) {
+        return;
+    }
+    const uint8_t high = SlotRead(kRAM_NorSpr_YPosHi, slot);
+    if (high != 0x01) {
+        return;
+    }
+    bool carry = true;
+    playerYPosLo_ = SubWithBorrow(y, 0x20, carry);
+    playerYPosHi_ = SubWithBorrow(high, 0x00, carry);
+    playerYSpeed_ = 0x00;
+    playerSubYSpeed_ = 0x00;
+}
+
+// ---------------------------------------------------------------------------
+// The platform behaviours of DATA_03CDD4.
+// ---------------------------------------------------------------------------
+
+// CODE_03DBDE: the plain "fall by my Y speed" step.
+void Game::MovePlatformVertically(uint8_t slot) {
+    if (freezeSpritesTimer_ != 0) {
+        return;
+    }
+    bool carry = false;
+    SlotWrite(kRAM_NorSpr_SubYPos, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_SubYPos, slot),
+                           SlotRead(kRAM_NorSpr_SubYSpeed, slot), carry));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot,
+              AddWithCarry(SlotRead(kRAM_NorSpr_YPosLo, slot),
+                           SlotRead(kRAM_NorSpr_YSpeed, slot), carry));
+}
+
+// CODE_03DBF6: the lift's half of dragging the player.
+void Game::CarryPlayerWithLift(uint8_t slot) {
+    const uint8_t rider = SlotRead(kRAM_NorSpr_RiderSlot, slot);
+    if (rider == 0x00 || rider == 0xFF) {
+        return;
+    }
+    SnapPlayerToPlatformHalf(slot, rider);
+}
+
+// CODE_03DB81: the platforms' half of the same thing.
+void Game::CarryPlayerOnPlatformTop(uint8_t slot) {
+    if (IsNegative(SlotRead(kRAM_NorSpr_RiderSlot, slot))) {
+        return;
+    }
+    SnapPlayerToPlatform(slot);
+}
+
+// CODE_03DBD3
+void Game::ScreenWrappingPlatformMain(uint8_t slot) {
+    MovePlatformVertically(slot);
+    CarryPlayerOnPlatformTop(slot);
+}
+
+// CODE_03C16B / CODE_03C16F: the platforms' gravity. The weighed-down
+// platform accelerates almost twice as fast as the rest.
+void Game::PlatformGravity(uint8_t slot, uint8_t applyFriction) {
+    const uint8_t accel =
+        SlotRead(kRAM_NorSpr_SpriteID, slot) == kSpriteID_WeighedDownGirderPlatform ? 0x09 : 0x05;
+    UpdateYPosition(static_cast<uint8_t>(slot + 1), applyFriction, accel, 0x0A, 0x03);
+}
+
+// CODE_03DB54: the platform that drifts up and down between two limits.
+void Game::VerticalPlatformMain(uint8_t slot) {
+    if (SlotRead(kRAM_NorSpr_YSpeed, slot) == 0 && SlotRead(kRAM_NorSpr_SubYSpeed, slot) == 0) {
+        SlotWrite(kRAM_NorSpr_SubYPos, slot, 0x00);
+        if (SlotRead(kRAM_NorSpr_YPosLo, slot) < SlotRead(kRAM_NorSpr_SubXPos, slot)) {
+            if ((frameCounter_ & 0x07) == 0) {
+                SlotWrite(kRAM_NorSpr_YPosLo, slot,
+                          static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + 1));
+            }
+            CarryPlayerOnPlatformTop(slot);
+            return;
+        }
+    }
+    // CODE_03DB71
+    if (SlotRead(kRAM_NorSpr_YPosLo, slot) >= SlotRead(kRAM_NorSpr_XSpeed, slot)) {
+        PlatformGravity(slot, 0x01);
+    } else {
+        PlatformGravity(slot, 0x00);
+    }
+    CarryPlayerOnPlatformTop(slot);
+}
+
+// CODE_03DB97: drag the player the same distance the platform moved.
+void Game::CarryPlayerHorizontally(uint8_t displacement) {
+    bool carry = false;
+    playerXPosLo_ = AddWithCarry(playerXPosLo_, displacement, carry);
+    if (IsNegative(displacement)) {
+        playerXPosHi_ = SubWithBorrow(playerXPosHi_, 0x00, carry);
+    } else {
+        playerXPosHi_ = AddWithCarry(playerXPosHi_, 0x00, carry);
+    }
+    WriteRam(kRAM_PlatformCarriedPlayerDir, displacement);
+}
+
+// CODE_03DB8A
+void Game::HorizontalPlatformMain(uint8_t slot) {
+    ParakoopaAccelerate(slot, 0x0E);
+    const uint8_t displacement = ParakoopaMoveHorizontally(slot);
+    if (IsNegative(SlotRead(kRAM_NorSpr_RiderSlot, slot))) {
+        return;
+    }
+    CarryPlayerHorizontally(displacement);
+    SnapPlayerToPlatform(slot);
+}
+
+// CODE_03DBB5: the platform that sinks under the player's weight.
+void Game::WeighedDownPlatformMain(uint8_t slot) {
+    if (IsNegative(SlotRead(kRAM_NorSpr_RiderSlot, slot))) {
+        return;
+    }
+    ApplySpriteGravity(slot, 0x7F, 0x02);  // CODE_03C13E
+    SnapPlayerToPlatform(slot);
+}
+
+// CODE_03DBC1: the platform that only starts moving right once someone
+// stands on it -- and then keeps its speed for good.
+void Game::RightMovingPlatformMain(uint8_t slot) {
+    const uint8_t displacement = MoveSpriteHorizontally(slot);
+    if (IsNegative(SlotRead(kRAM_NorSpr_RiderSlot, slot))) {
+        return;
+    }
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x10);
+    CarryPlayerHorizontally(displacement);
+    SnapPlayerToPlatform(slot);
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03D914: the pulley pair. Only the second half of a pair runs this
+// -- the first's status flags are $FF, whose bit 7 makes it return at
+// once -- and it drives both halves, mirroring every pixel one moves onto
+// the other and rewriting the two ropes' tilemap columns as it goes.
+// ---------------------------------------------------------------------------
+
+void Game::PulleyPlatformMain(uint8_t slot) {
+    if (SlotRead(kRAM_NorSpr_YPosHi, slot) == 0x03) {
+        EraseSprite(slot);
+        return;
+    }
+    const uint8_t flags = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    if (IsNegative(flags)) {
+        return;
+    }
+    const uint8_t partner = flags;
+    const uint8_t rider = SlotRead(kRAM_NorSpr_RiderSlot, slot);
+    if (SlotRead(kRAM_NorSpr_Facing, slot) != 0) {
+        PulleyPlatformFalling(slot, partner);
+        return;
+    }
+    // CODE_03D92F: either half hitting the top of its travel snaps back,
+    // unless the player is on the one that hit -- then the rope snaps.
+    if (0x2D >= SlotRead(kRAM_NorSpr_YPosLo, slot)) {
+        if (partner == rider) {
+            PulleyRopeSnaps(slot, partner);
+            return;
+        }
+        SlotWrite(kRAM_NorSpr_YPosLo, slot, 0x2D + 0x02);
+        StopPulleyPair(slot, partner);
+        return;
+    }
+    if (0x2D >= SlotRead(kRAM_NorSpr_YPosLo, partner)) {
+        if (slot == rider) {
+            PulleyRopeSnaps(slot, partner);
+            return;
+        }
+        SlotWrite(kRAM_NorSpr_YPosLo, partner, 0x2D + 0x02);
+        StopPulleyPair(slot, partner);
+        return;
+    }
+
+    // CODE_03D958
+    const uint8_t startY = SlotRead(kRAM_NorSpr_YPosLo, slot);
+    bool stopped = false;
+    if (IsNegative(rider)) {
+        // Nobody aboard: creep back towards a standstill.
+        bool carry = false;
+        const uint8_t low = AddWithCarry(SlotRead(kRAM_NorSpr_SubYSpeed, slot), 0x05, carry);
+        const uint8_t high = AddWithCarry(SlotRead(kRAM_NorSpr_YSpeed, slot), 0x00, carry);
+        if (IsNegative(high)) {
+            PlatformGravity(slot, 0x00);
+        } else if (high != 0x00) {
+            PlatformGravity(slot, 0x01);
+        } else if (low < 0x0B) {
+            StopPulleyPair(slot, partner);
+            stopped = true;
+        } else {
+            PlatformGravity(slot, 0x01);
+        }
+    } else if (rider == slot) {
+        PlatformGravity(slot, 0x00);
+    } else {
+        PlatformGravity(slot, 0x01);
+    }
+    (void)stopped;
+
+    // CODE_03D98C: whatever this half moved, the other half moves the
+    // opposite way.
+    const uint8_t link = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    bool carry = true;
+    const uint8_t moved = SubWithBorrow(startY, SlotRead(kRAM_NorSpr_YPosLo, slot), carry);
+    carry = false;
+    SlotWrite(kRAM_NorSpr_YPosLo, link,
+              AddWithCarry(moved, SlotRead(kRAM_NorSpr_YPosLo, link), carry));
+    const uint8_t riderNow = SlotRead(kRAM_NorSpr_RiderSlot, slot);
+    if (!IsNegative(riderNow)) {
+        SnapPlayerToPlatform(riderNow);
+    }
+
+    // CODE_03D9A3
+    if (SlotRead(kRAM_NorSpr_YSpeed, slot) == 0 && SlotRead(kRAM_NorSpr_SubYSpeed, slot) == 0) {
+        return;
+    }
+    const uint8_t ySpeed = SlotRead(kRAM_NorSpr_YSpeed, slot);
+    QueuePulleyRopeStripe(slot, ySpeed, (ySpeed & 0x80) == 0);
+    const uint8_t other = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    QueuePulleyRopeStripe(other, static_cast<uint8_t>(ySpeed ^ 0xFF), (ySpeed & 0x80) != 0, true);
+}
+
+// CODE_03DB17: the player rode one half all the way up, so that half is
+// cut loose and falls.
+void Game::PulleyRopeSnaps(uint8_t slot, uint8_t partner) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(partner + 1), 0x01);
+    SetScoreSprite(partner, 0x06);
+    SlotWrite(kRAM_ScoreSpr_XPosLo, partner, ReadRam(kTblScreenXLo));
+    SlotWrite(kRAM_ScoreSpr_YPosLo, partner, playerYPosLo_);
+    SlotWrite(kRAM_NorSpr_Facing, partner, 0x01);
+    // CODE_03DB30 with X = Y = the partner, so only its speeds are cleared.
+    ClearSpriteYSpeed(partner);
+    (void)slot;
+}
+
+// CODE_03DB30
+void Game::StopPulleyPair(uint8_t slot, uint8_t partner) {
+    ClearSpriteYSpeed(slot);
+    SlotWrite(kRAM_NorSpr_YSpeed, partner, 0x00);
+    SlotWrite(kRAM_NorSpr_SubYSpeed, partner, 0x00);
+}
+
+// CODE_03DB3A
+void Game::PulleyPlatformFalling(uint8_t slot, uint8_t partner) {
+    ApplySpriteGravity(slot, 0x20, 0x03);  // CODE_03C123
+    if (IsNegative(SlotRead(kRAM_NorSpr_SpriteStatusFlags, partner))) {
+        ApplySpriteGravity(partner, 0x20, 0x03);
+    }
+    const uint8_t rider = SlotRead(kRAM_NorSpr_RiderSlot, slot);
+    if (!IsNegative(rider)) {
+        SnapPlayerToPlatform(rider);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03DAC2 and the two stripe writes under CODE_03D9B0: the rope a
+// pulley platform hangs from is BG1 tiles, so every pixel it moves has to
+// be pushed into VRAM as a stripe image.
+// ---------------------------------------------------------------------------
+
+// CODE_03DAC2: which tilemap word the rope's next tile belongs in.
+uint16_t Game::ComputePulleyRopeAddress(uint8_t slot, uint8_t sign) {
+    bool carry = false;
+    uint8_t x = AddWithCarry(SlotRead(kRAM_NorSpr_XPosLo, slot), 0x08, carry);
+    if (useLateStageSpriteBehaviorFlag_ == 0) {
+        carry = false;
+        x = AddWithCarry(x, 0x10, carry);
+    }
+    const uint8_t xHigh = AddWithCarry(SlotRead(kRAM_NorSpr_XPosHi, slot), 0x00, carry);
+
+    uint8_t tileY = SlotRead(kRAM_NorSpr_YPosLo, slot);
+    if (!IsNegative(sign)) {
+        tileY = static_cast<uint8_t>(tileY + 0x08);
+    }
+    // TXA/ASL/ROL/PHA/ROL: the row's top two bits become the address's
+    // high bits and the rest its low bits.
+    const uint8_t rotated = static_cast<uint8_t>((tileY << 2) | (tileY >> 7));
+    uint8_t high = static_cast<uint8_t>(0x20 | ((tileY >> 6) & 0x03) | ((xHigh & 0x01) << 2));
+    uint8_t low = static_cast<uint8_t>((rotated & 0xE0) + ((x & 0xF0) >> 3));
+    if (SlotRead(kRAM_NorSpr_YPosLo, slot) >= 0xE8) {
+        low = static_cast<uint8_t>(low & 0xBF);
+    }
+    return static_cast<uint16_t>(low | (high << 8));
+}
+
+// CODE_03D9B0 / CODE_03DA68: one rope column's stripe. `drawRope` false
+// writes the blank tile instead, and `secondHalf` swaps the two tile
+// choices the way the original's second copy of this code does.
+void Game::QueuePulleyRopeStripe(uint8_t slot, uint8_t sign, bool drawRope, bool secondHalf) {
+    const uint16_t address = ComputePulleyRopeAddress(slot, sign);
+
+    // The camera's own column window: a rope tile inside it is left for
+    // the level's column pipeline to draw.
+    const uint8_t windowLowStart = static_cast<uint8_t>(scratch0042_ >> 3);
+    const uint8_t windowHighStart =
+        static_cast<uint8_t>((((scratch0042_ >> 8) & 0x01) << 2) | 0x20);
+    const uint8_t wrapped = static_cast<uint8_t>(windowLowStart + 0x1F);
+    const uint8_t windowLowEnd = static_cast<uint8_t>(wrapped & 0x1F);
+    if ((wrapped & 0x20) != 0) {
+        // The original writes the end window's high byte over $F6, which
+        // is also Level_UseAlternateObjectsFlag.
+        WriteRam(0x00F6, static_cast<uint8_t>(windowHighStart ^ 0x04));
+    }
+    const uint16_t window = static_cast<uint16_t>(windowLowStart | (windowHighStart << 8));
+    const uint16_t windowEnd = static_cast<uint16_t>(windowLowEnd | (ReadRam(0x00F6) << 8));
+    const uint16_t masked = static_cast<uint16_t>(address & 0x241F);
+    if (masked < window && masked >= windowEnd) {
+        return;
+    }
+
+    const uint16_t index = StripeIndex();
+    const uint32_t base = kStripeImageUploadTable + index;
+    auto put = [&](uint32_t offset, uint16_t value) {
+        bus_.Write8(base + offset, static_cast<uint8_t>(value & 0xFF));
+        bus_.Write8(base + offset + 1, static_cast<uint8_t>(value >> 8));
+    };
+    const uint16_t vram = static_cast<uint16_t>(address & 0x1FFF);
+    const uint16_t header = static_cast<uint16_t>((vram << 8) | (vram >> 8));  // XBA
+    put(0x00, header);
+    put(0x02, 0x0300);
+    if (drawRope) {
+        const uint16_t kind = static_cast<uint16_t>(header & 0xF003);
+        const bool atJoint = kind == 0xA000 || kind == 0xB000;
+        if (!secondHalf) {
+            put(0x04, atJoint ? 0x185C : 0x10A2);
+            put(0x06, 0x18A3);
+        } else {
+            put(0x04, 0x10A2);
+            put(0x06, atJoint ? 0x183F : 0x18A3);
+        }
+    } else {
+        put(0x04, 0x0024);
+        put(0x06, 0x0024);
+    }
+    put(0x08, 0xFFFF);
+    SetStripeIndex(static_cast<uint16_t>(index + 0x0008));
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03EC5E / CODE_03F5B2: the platforms' and lifts' six OAM entries.
+// The original writes one value across all six at a time by pointing Y at
+// the field it wants (CODE_03EC4B and friends), which is why the tile and
+// the palette are single stores here too.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// CODE_03EC4B/51/54/57: A into the .YDisp (or, with the caller's Y
+// already nudged, the .Tile or .Prop) of the top `count` entries.
+void FillSpriteOAMField(Soup::Bus& bus, uint32_t oam, uint32_t field, uint32_t count,
+                        uint8_t value) {
+    for (uint32_t entry = 0; entry < count; ++entry) {
+        bus.Write8(kSpriteOAMBase + oam + entry * 4 + field, value);
+    }
+}
+
+} // namespace
+
+void Game::DrawGirderPlatform(uint8_t slot) {
+    if (unknownRAM0743_ != 0) {
+        DrawCoinHeavenPlatform(slot);  // CODE_05CDEB
+        return;
+    }
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+
+    // CODE_03EC22: six tiles, eight pixels apart.
+    uint8_t x = SlotRead(kTblScreenXLo, 0x01);
+    for (uint32_t entry = 0; entry < 6; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4, x);
+        x = static_cast<uint8_t>(x + 0x08);
+    }
+
+    const uint8_t y = SlotRead(kRAM_NorSpr_YPosLo, slot);
+    FillSpriteOAMField(bus_, oam, 1, 4, y);
+    // The last two tiles only exist on the wide platform.
+    const uint8_t tailY =
+        (currentLevelType_ == 0x03 || useLateStageSpriteBehaviorFlag_ != 0) ? 0xF0 : y;
+    bus_.Write8(kSpriteOAMBase + oam + 4 * 4 + 1, tailY);
+    bus_.Write8(kSpriteOAMBase + oam + 5 * 4 + 1, tailY);
+    FillSpriteOAMField(bus_, oam, 2, 6, 0x87);
+    FillSpriteOAMField(bus_, oam, 3, 6, 0x2C);
+    // The original's CODE_03FE1E call here is dead: it is passed the
+    // sprite slot rather than the slot + 1 every other caller uses, and
+    // its result is discarded.
+
+    // CODE_03FEAC/CODE_03FEC5/CODE_03FF3B: each tile's own 8x8-or-16x16
+    // bit, from how far past the camera its absolute X is.
+    uint16_t absoluteX = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
+                                               (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
+    for (uint32_t entry = 0; entry < 6; ++entry) {
+        const uint16_t distance = static_cast<uint16_t>(absoluteX - scratch0042_);
+        bus_.Write8(kSpriteOAMSizeBase + oam + entry * 4, (distance >> 8) != 0 ? 0x01 : 0x00);
+        absoluteX = static_cast<uint16_t>(absoluteX + 0x08);
+    }
+
+    // CODE_03ECE6: a platform that has scrolled off the bottom is parked.
+    if ((SlotRead(kTblOffscreenBits, 0x01) & 0x80) == 0) {
+        return;
+    }
+    const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
+    if (id == kSpriteID_ScreenWrappingDownMovingGirderPlatform ||
+        id == kSpriteID_ScreenWrappingUpMovingGirderPlatform) {
+        return;
+    }
+    if (SlotRead(kRAM_NorSpr_YPosHi, slot) == 0x01 && SlotRead(kTblScreenY, 0x01) < 0xF0) {
+        return;
+    }
+    FillSpriteOAMField(bus_, oam, 1, 6, 0xF0);
+}
+
+void Game::DrawGirderLift(uint8_t slot) {
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+    FillSpriteOAMField(bus_, oam, 2, 6, 0x87);
+    FillSpriteOAMField(bus_, oam, 3, 6, 0x2C);
+
+    // Two rows of three, a half-screen apart -- a lift that has run off
+    // the bottom comes back in at the top.
+    uint8_t x = SlotRead(kTblScreenXLo, 0x01);
+    for (uint32_t column = 0; column < 3; ++column) {
+        bus_.Write8(kSpriteOAMBase + oam + column * 4, x);
+        bus_.Write8(kSpriteOAMBase + oam + (column + 3) * 4, x);
+        x = static_cast<uint8_t>(x + 0x08);
+    }
+    const uint8_t y = SlotRead(kRAM_NorSpr_YPosLo, slot);
+    // The original's two `CPX #$00 : BCS` tests always branch, so the
+    // $F0 arms below them are unreachable.
+    FillSpriteOAMField(bus_, oam, 1, 3, y);
+    const uint8_t lowerY = static_cast<uint8_t>(y + 0x80);
+    for (uint32_t entry = 3; entry < 6; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 1, lowerY);
+    }
+
+    const uint8_t offscreen = SlotRead(kTblOffscreenBits, 0x01);
+    for (uint32_t column = 0; column < 3; ++column) {
+        const uint8_t bit = static_cast<uint8_t>(0x08 >> column);
+        if ((offscreen & bit) != 0) {
+            bus_.Write8(kSpriteOAMSizeBase + oam + column * 4, 0x01);
+            bus_.Write8(kSpriteOAMSizeBase + oam + (column + 3) * 4, 0x01);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_05CDEB ($05CDEB): SMAS's own cloud lift, which replaces the girder
+// platform inside a coin-heaven bonus room. It draws into OAM entries
+// $00-$05 at the very start of the buffer rather than into the sprite's
+// own block, and its six 16x16 tiles' size bits come out of a chain of
+// deliberately overlapping 16-bit stores in $DD-$EA.
+// ---------------------------------------------------------------------------
+
+void Game::DrawCoinHeavenPlatform(uint8_t slot) {
+    WriteRam(kRAM_PlayerEnteredCoinHeavenFlag, 0x04);
+
+    const uint8_t baseX = static_cast<uint8_t>(SlotRead(kTblScreenXLo, 0x01) - 0x08);
+    const uint8_t frameRow = static_cast<uint8_t>(frameCounter_ & 0x18);
+    for (uint32_t tile = 0; tile < 5; ++tile) {
+        const uint32_t entry = kOAMBuffer + (tile + 1) * 4;
+        bus_.Write8(entry, static_cast<uint8_t>(kCoinHeavenCloudXOffset[tile] + baseX));
+        bus_.Write8(entry + 1, static_cast<uint8_t>(SlotRead(kTblScreenY, 0x01) - 0x04));
+        const uint8_t index = static_cast<uint8_t>(frameRow + tile);
+        bus_.Write8(entry + 3, kCoinHeavenCloudProperties[index & 0x1F]);
+        bus_.Write8(entry + 2, kCoinHeavenCloudTiles[index & 0x1F]);
+    }
+
+    // CODE_05CE40: six copies of "how far past the camera is this tile",
+    // stored so that they overlap into the single byte each one is read
+    // back through. The five the size loop reads work out to the same
+    // offsets DATA_05CF1B places the tiles at.
+    const uint16_t absoluteX = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
+                                                    (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
+    const uint16_t d0 = static_cast<uint16_t>(absoluteX - 0x0008 - scratch0042_);
+    const uint16_t highBytes[5] = {
+        static_cast<uint16_t>(d0),          // entry 1: + $00
+        static_cast<uint16_t>(d0 + 0x10),   // entry 2: + $10
+        static_cast<uint16_t>(d0 + 0x20),   // entry 3: + $20
+        static_cast<uint16_t>(d0 + 0x30),   // entry 4: + $30
+        static_cast<uint16_t>(d0 + 0x20),   // entry 5: + $20
+    };
+    for (uint32_t tile = 0; tile < 5; ++tile) {
+        bus_.Write8(kOAMTileSizeBuffer + (tile + 1) * 4,
+                    static_cast<uint8_t>(0x02 | ((highBytes[tile] >> 8) != 0 ? 0x01 : 0x00)));
+    }
+
+    // The extra sixth tile at OAM entry 0 sits between two of the others,
+    // and which gap it fills depends on how wide the cloud is.
+    uint16_t extra;
+    if (useLateStageSpriteBehaviorFlag_ == 0) {
+        bus_.Write8(kOAMBuffer + 5 * 4 + 1, 0xF0);
+        extra = static_cast<uint16_t>(d0 + 0x1C);
+    } else {
+        bus_.Write8(kOAMBuffer + 3 * 4 + 1, 0xF0);
+        bus_.Write8(kOAMBuffer + 4 * 4 + 1, 0xF0);
+        extra = static_cast<uint16_t>(d0 + 0x14);
+    }
+    bus_.Write8(kOAMTileSizeBuffer, (extra >> 8) != 0 ? 0x01 : 0x00);
+    bus_.Write8(kOAMBuffer, static_cast<uint8_t>(extra & 0xFF));
+    bus_.Write8(kOAMBuffer + 1,
+                static_cast<uint8_t>(((frameCounter_ & 0x10) >> 4) + SlotRead(kTblScreenY, 0x01)));
+    bus_.Write8(kOAMBuffer + 2, 0xE7);
+    bus_.Write8(kOAMBuffer + 3, 0x2C);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_NorSpr035_PeachAndToad_MainRt ($03CD09): position bookkeeping and
+// the draw engine, nothing else. The bob SMAS gives them is in
+// CODE_05E9AB, which the draw engine already calls.
+// ---------------------------------------------------------------------------
+
+void Game::PeachAndToadMain(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    DrawGenericSprite(slot);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_NorSpr034_WarpZone_MainRt ($03B839): the invisible sprite sitting
+// at the end of a warp-zone pipe row. It waits for the scroll stop the
+// level's own object put in place and for the player to land back at
+// Y 0, then hands over to the pipe code and erases itself.
+// ---------------------------------------------------------------------------
+
+void Game::WarpZoneMain(uint8_t slot) {
+    if (disableScrollingFlag_ == 0) {
+        return;
+    }
+    const uint8_t landed = static_cast<uint8_t>(playerYPosLo_ & playerYPosHi_);
+    if (landed != 0) {
+        return;
+    }
+    disableScrollingFlag_ = landed;  // = 0
+    ++warpZoneActiveFlag_;
+    EraseSprite(slot);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_ProcessWhirlpools ($03B84E): water levels only, and nothing to do
+// with the sprite slots -- five whirlpools' boundaries live in the same
+// $026B/$0271/$0277/$027D tables the bullet shooters use on land. A
+// player inside one is dragged towards its centre on odd frames and
+// pulled down every frame.
+// ---------------------------------------------------------------------------
+
+void Game::ProcessWhirlpools() {
+    if (currentLevelType_ != 0x00) {
+        return;
+    }
+    WriteRam(kRAM_WhirlpoolActiveFlag, 0x00);
+    AdjustUnderwaterHDMAGradient();
+    if (freezeSpritesTimer_ != 0) {
+        return;
+    }
+    for (int index = 4; index >= 0; --index) {
+        const uint8_t y = static_cast<uint8_t>(index);
+        bool carry = false;
+        const uint8_t rightLo = AddWithCarry(SlotRead(kRAM_WhirlpoolLeftLo, y),
+                                             SlotRead(kRAM_WhirlpoolRightLo, y), carry);
+        const uint8_t high = SlotRead(kRAM_WhirlpoolXPosHi, y);
+        if (high == 0) {
+            continue;
+        }
+        const uint8_t rightHi = AddWithCarry(high, 0x00, carry);
+        carry = true;
+        SubWithBorrow(playerXPosLo_, SlotRead(kRAM_WhirlpoolLeftLo, y), carry);
+        if (IsNegative(SubWithBorrow(playerXPosHi_, SlotRead(kRAM_WhirlpoolXPosHi, y), carry))) {
+            continue;  // left of this whirlpool
+        }
+        carry = true;
+        SubWithBorrow(rightLo, playerXPosLo_, carry);
+        if (IsNegative(SubWithBorrow(rightHi, playerXPosHi_, carry))) {
+            continue;  // right of it
+        }
+        DragPlayerIntoWhirlpool(y);
+        return;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_AdjustUnderwaterHDMAGradient ($048378): a water level's sky
+// gradient breathes, one scanline count nudged up or down every twelve
+// (or twenty-eight) frames through an eight-step cycle.
+// ---------------------------------------------------------------------------
+
+void Game::AdjustUnderwaterHDMAGradient() {
+    // DATA_048360 / DATA_048368 / DATA_048370 ($048360, verified
+    // byte-exact against rom/): which scanline entry each step moves,
+    // how long the step lasts, and which way it moves.
+    static constexpr uint8_t kGradientStepEntry[8] = {0x00, 0x03, 0x06, 0x09,
+                                                     0x09, 0x06, 0x03, 0x00};
+    static constexpr uint8_t kGradientStepLength[8] = {0x0C, 0x0C, 0x0C, 0x1C,
+                                                      0x0C, 0x0C, 0x0C, 0x1C};
+    static constexpr uint8_t kGradientStepDelta[8] = {0x01, 0x01, 0x01, 0x01,
+                                                     0xFF, 0xFF, 0xFF, 0xFF};
+    static constexpr uint16_t kGradientScanlineTable[3] = {0x1520, 0x1560, 0x15A0};
+
+    const uint8_t remaining = static_cast<uint8_t>(ReadRam(0x15E0) - 1);
+    WriteRam(0x15E0, remaining);
+    if (remaining != 0) {
+        return;
+    }
+    const uint8_t step = static_cast<uint8_t>(ReadRam(0x15E2) & 0x07);
+    WriteRam(0x15E0, kGradientStepLength[step]);
+    const uint8_t entry = kGradientStepEntry[step];
+    const uint8_t moved = static_cast<uint8_t>(
+        ReadRam(static_cast<uint16_t>(kGradientScanlineTable[0] + entry)) +
+        kGradientStepDelta[step]);
+    for (uint16_t channel = 0; channel < 3; ++channel) {
+        WriteRam(static_cast<uint16_t>(kGradientScanlineTable[channel] + entry), moved);
+    }
+    WriteRam(0x15E2, static_cast<uint8_t>((step + 1) & 0x07));
+}
+
+// CODE_03B890
+void Game::DragPlayerIntoWhirlpool(uint8_t index) {
+    // The centre: the left edge plus half the width.
+    bool carry = false;
+    const uint8_t half = static_cast<uint8_t>(SlotRead(kRAM_WhirlpoolRightLo, index) >> 1);
+    const uint8_t centreLo = AddWithCarry(SlotRead(kRAM_WhirlpoolLeftLo, index), half, carry);
+    const uint8_t centreHi = AddWithCarry(SlotRead(kRAM_WhirlpoolXPosHi, index), 0x00, carry);
+
+    if ((frameCounter_ & 0x01) != 0) {
+        carry = true;
+        SubWithBorrow(centreLo, playerXPosLo_, carry);
+        if (IsNegative(SubWithBorrow(centreHi, playerXPosHi_, carry))) {
+            // Right of centre: drift left.
+            carry = true;
+            playerXPosLo_ = SubWithBorrow(playerXPosLo_, 0x01, carry);
+            playerXPosHi_ = SubWithBorrow(playerXPosHi_, 0x00, carry);
+        } else if ((enabledJoypadMask_ & 0x01) != 0) {
+            // Left of centre, and the level has not disabled rightward
+            // movement: drift right.
+            carry = false;
+            playerXPosLo_ = AddWithCarry(playerXPosLo_, 0x01, carry);
+            playerXPosHi_ = AddWithCarry(playerXPosHi_, 0x00, carry);
+        }
+    }
+    // CODE_03B8DB: and down, hard, every frame.
+    WriteRam(kRAM_WhirlpoolActiveFlag, 0x01);
+    UpdateYPosition(0x00, 0x00, 0x10, 0x00, 0x01);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_NorSpr032_RedSpringboard_MainRt ($03B991): the plate squashes over
+// four frames ($070E counts them, one every fourth frame through $078E),
+// and the launch speed is chosen on the second -- holding a jump button
+// down that was not already held turns the bounce into the tall one.
+// ---------------------------------------------------------------------------
+
+void Game::SpringboardMain(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    const uint8_t phase = unknownRAM070E_;
+    if (freezeSpritesTimer_ == 0 && phase != 0) {
+        const uint8_t frame = static_cast<uint8_t>(phase - 1);
+        if ((frame & 0x02) != 0) {
+            playerYPosLo_ = static_cast<uint8_t>(playerYPosLo_ - 2);
+        } else {
+            playerYPosLo_ = static_cast<uint8_t>(playerYPosLo_ + 2);
+        }
+        // The plate's own Y: its resting X speed byte plus the squash.
+        SlotWrite(kRAM_NorSpr_YPosLo, slot,
+                  static_cast<uint8_t>(SlotRead(kRAM_NorSpr_XSpeed, slot) +
+                                       kSpringboardPlateOffset[frame & 0x03]));
+        if (frame >= 0x01) {
+            const uint8_t jump = static_cast<uint8_t>(controllerABXYHeld_ & (kPad2_A | kPad1_B));
+            if (jump != 0 && (jump & copyOfControllerABXYHeld_) == 0) {
+                unknownRAM06DB_ = 0xF4;  // the tall bounce
+            }
+        }
+        if (frame == 0x03) {
+            playerYSpeed_ = unknownRAM06DB_;
+            unknownRAM070E_ = 0x00;
+            soundCh3_ = kSound0063_Springboard;
+        }
+    }
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    DrawGenericSprite(slot);
+    CullSpriteOffCamera(slot);
+    // CODE_03B9EE: one squash frame every four game frames.
+    if (unknownRAM070E_ != 0 && timers0788_[0x06] == 0) {
+        timers0788_[0x06] = 0x04;
+        ++unknownRAM070E_;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The vine. Its initialization is called from the block code and from
+// level entry rather than from the sprite list, always into slot 9; its
+// main routine grows it one tile at a time, writes the block it grows
+// through into the Map16 buffer, and hands the player a climbable
+// surface.
+// ---------------------------------------------------------------------------
+
+// SMB1_NorSpr02F_Vine_InitializationRt ($03B9FD)
+void Game::InitializeVineSprite(uint8_t bounceSlot) {
+    const uint8_t slot = 0x09;
+    SlotWrite(kRAM_NorSpr_SpriteID, slot, kSpriteID_Vine);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, SlotRead(kRAM_BounceSpr_XPosHi, bounceSlot));
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, SlotRead(kRAM_BounceSpr_XPosLo, bounceSlot));
+    uint8_t y = SlotRead(kRAM_BounceSpr_YPosLo, bounceSlot);
+    if (y == 0x00) {
+        y = 0xF0;
+    }
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, y);
+    const uint8_t count = ReadRam(kRAM_VineCount);
+    if (count == 0) {
+        WriteRam(kRAM_VineStartY, y);
+    }
+    WriteRam(static_cast<uint16_t>(kRAM_VineSlotTable + count), slot);
+    WriteRam(kRAM_VineCount, static_cast<uint8_t>(count + 1));
+    soundCh3_ = kSound0063_HitVineBlock;
+}
+
+// SMB1_NorSpr02F_Vine_MainRt ($03BA31)
+void Game::VineMain(uint8_t slot) {
+    if (slot != 0x09) {
+        return;
+    }
+    const uint8_t height =
+        growVineAtLevelEntranceFlag_ != 0 ? kVineHeightFromEntrance : kVineHeightFromBlock;
+    uint8_t grown = ReadRam(kRAM_VineGrowth);
+    if (height != grown) {
+        // One pixel every other frame; the USA arm's SBC leaves the
+        // borrow in, so this is a plain decrement.
+        if ((frameCounter_ & 0x01) != 0) {
+            bool carry = true;
+            SlotWrite(kRAM_NorSpr_YPosLo, 0x09,
+                      SubWithBorrow(SlotRead(kRAM_NorSpr_YPosLo, 0x09), 0x01, carry));
+            ++grown;
+            WriteRam(kRAM_VineGrowth, grown);
+        }
+    }
+    if (grown < 0x08) {
+        return;
+    }
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    DrawVineSprite(0x00);  // CODE_05DA72
+    if ((ReadRam(kTblOffscreenBits + 1) & 0x0F) == 0x0F) {
+        // Scrolled clean off: give the slot back and forget the vine.
+        EraseSprite(0x09);
+        WriteRam(kRAM_VineCount, 0x00);
+        WriteRam(kRAM_VineGrowth, 0x00);
+        return;
+    }
+    if (grown < 0x20) {
+        return;
+    }
+    // CODE_03BA7F: once the vine is four blocks tall it starts writing
+    // its own climbable tile into the Map16 buffer above itself.
+    ProbeLevelTile(0x01, 0x1B, 0x0A);
+    const uint8_t row = scratch02_;
+    if (row >= 0xD0) {
+        return;
+    }
+    const uint16_t address = static_cast<uint16_t>((scratch06_ | (scratch07_ << 8)) + row);
+    if (ReadRam(address) == 0x00) {
+        WriteRam(address, 0x2A);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_05DA72 ($05DA72): the vine is nine 16x16 tiles stacked upwards
+// from the sprite's own position, with however many its growth counter
+// has not reached yet parked off screen.
+// ---------------------------------------------------------------------------
+
+void Game::DrawVineSprite(uint8_t vineIndex) {
+    const uint8_t slot = ReadRam(static_cast<uint16_t>(kRAM_VineSlotTable + vineIndex));
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+
+    // CODE_05DAFF: ten entries' Y, sixteen pixels apart, each with its own
+    // 16x16 size bit. The first is one pixel above the screen position.
+    uint8_t y = static_cast<uint8_t>(SlotRead(kTblScreenY, 0x01) - 1);
+    for (uint32_t entry = 0; entry < 10; ++entry) {
+        uint8_t drawn = y;
+        // CODE_05DB2A: a vine grown from a block is hidden above the
+        // status bar, one grown at level entry is not.
+        if (growVineAtLevelEntranceFlag_ == 0 && IsNegative(drawn) == false && drawn < 0xF0) {
+            // The original's test is `BPL` then `CMP #$F0 / BCS`, so only
+            // a positive Y below $F0 is replaced.
+            drawn = 0xF0;
+        }
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 1, drawn);
+        const uint16_t absoluteX = static_cast<uint16_t>(ReadRam(0x0223) | (ReadRam(0x0082) << 8));
+        const uint16_t distance = static_cast<uint16_t>(absoluteX - scratch0042_);
+        bus_.Write8(kSpriteOAMSizeBase + oam + entry * 4,
+                    static_cast<uint8_t>(0x02 | ((distance >> 8) != 0 ? 0x01 : 0x00)));
+        y = static_cast<uint8_t>(y + 0x10);
+    }
+
+    const uint8_t x = SlotRead(kTblScreenXLo, 0x01);
+    for (uint32_t entry = 0; entry < 9; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4, x);
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3, 0x1B);
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 2, 0x2C);
+    }
+    bus_.Write8(kSpriteOAMBase + oam + 9 * 4 + 2, 0x2C);  // the DEX/BPL runs ten times
+    if (vineIndex == 0) {
+        bus_.Write8(kSpriteOAMBase + oam + 2, 0x2A);  // the tip
+    }
+
+    // CODE_05DADB: park the tiles the vine has not grown into yet.
+    uint8_t first = static_cast<uint8_t>((ReadRam(kRAM_VineGrowth) >> 4) + 1);
+    for (uint8_t entry = first; entry < 0x09; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 1, 0xF0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The power-up. It lives in sprite slot 9 and keeps its state in that
+// slot's own status-flag byte ($32): bit 7 clear is the rise out of the
+// block, bit 7 set is the mushroom/flower/star behaving like a sprite.
+// ---------------------------------------------------------------------------
+
+// SMB1_NorSpr02E_Powerup_MainRt ($03BDCB)
+void Game::PowerupMain() {
+    const uint8_t slot = 0x09;
+    uint8_t state = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    if (state == 0) {
+        return;
+    }
+    if (IsNegative(state)) {
+        // CODE_03BDD6: out of the block and moving.
+        if (freezeSpritesTimer_ == 0) {
+            const uint8_t type = ReadRam(kRAM_Powerup_PowerupType);
+            if (type == 0x00 || type == 0x03) {
+                SpriteWalkerMain(slot);                  // a mushroom walks
+                HandleNormalSpriteLevelCollision(slot);
+            } else if (type == 0x02) {
+                BouncingParakoopaMain(slot);             // a star bounces
+                BounceParakoopa(slot);
+            }
+        }
+        DrawAndTestPowerup(slot, false);
+        return;
+    }
+
+    // CODE_03BDFD: still rising, one pixel every fourth frame, seventeen
+    // of them before it starts moving.
+    if ((frameCounter_ & 0x03) == 0) {
+        SlotWrite(kRAM_NorSpr_YPosLo, slot,
+                  static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - 1));
+        const uint8_t before = state;
+        state = static_cast<uint8_t>(state + 1);
+        SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, state);
+        if (before >= 0x11) {
+            SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x10);
+            state = 0x80;
+            SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, state);
+            SlotWrite(kRAM_NorSpr_OAMProperty, slot, 0x00);  // ASL of $80
+            SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);       // ROL of $00 with the carry
+        }
+    }
+    if (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) < 0x06) {
+        return;  // still inside the block, nothing to draw
+    }
+    DrawAndTestPowerup(slot, false);
+}
+
+// CODE_03BE29/CODE_03BE68: the shared "draw it and let the player touch
+// it" tail. `wrapped` is the CODE_03BE29 arm, which nudges a power-up
+// that has wrapped round the left edge so its hitbox lands correctly.
+void Game::DrawAndTestPowerup(uint8_t slot, bool wrapped) {
+    uint8_t savedLo = 0;
+    uint8_t savedHi = 0;
+    if (wrapped) {
+        savedLo = SlotRead(kRAM_NorSpr_XPosLo, slot);
+        savedHi = SlotRead(kRAM_NorSpr_XPosHi, slot);
+        const uint16_t absolute = static_cast<uint16_t>(savedLo | (savedHi << 8));
+        if (absolute < scratch0042_) {
+            const uint16_t moved = static_cast<uint16_t>(absolute + 0x000C);
+            SlotWrite(kRAM_NorSpr_XPosLo, slot, static_cast<uint8_t>(moved & 0xFF));
+            SlotWrite(kRAM_NorSpr_XPosHi, slot, static_cast<uint8_t>(moved >> 8));
+        }
+    }
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeSpriteHitboxAndOffscreen(slot);
+    DrawPowerupSprite();
+    PlayerSpriteContact(slot);
+    CullSpriteOffCamera(slot);
+    if (wrapped) {
+        SlotWrite(kRAM_NorSpr_XPosLo, slot, savedLo);
+        SlotWrite(kRAM_NorSpr_XPosHi, slot, savedHi);
+    }
+}
+
+// CODE_03ED03: the power-up's four tiles. The star flashes by cycling its
+// palette, and the mushroom's second column is the first one mirrored.
+void Game::DrawPowerupSprite() {
+    const uint32_t oam = static_cast<uint32_t>(ReadRam(kSpriteOAMIndexTable + 0x0A) + 0x08);
+    const uint8_t y = static_cast<uint8_t>(SlotRead(kTblScreenY, 0x01) + 0x08);
+    const uint8_t x = SlotRead(kTblScreenXLo, 0x01);
+    const uint8_t type = static_cast<uint8_t>(ReadRam(kRAM_Powerup_PowerupType) & 0x03);
+    const uint8_t property =
+        static_cast<uint8_t>(kPowerupProperty[type] ^ SlotRead(kRAM_NorSpr_OAMProperty, 0x09));
+
+    // CODE_03ED2D: two pairs of tiles, drawn through the shared
+    // two-tile writer.
+    for (int pair = 1; pair >= 0; --pair) {
+        const uint32_t entry = kOAMBuffer + oam + static_cast<uint32_t>(1 - pair) * 8;
+        const uint8_t rowY = (pair == 1) ? y : static_cast<uint8_t>(y + 0x08);
+        for (int column = 0; column < 2; ++column) {
+            const uint8_t tile = kPowerupTiles[type * 4 + (1 - pair) * 2 + column];
+            bus_.Write8(entry + column * 4, static_cast<uint8_t>(x + column * 8));
+            bus_.Write8(entry + column * 4 + 1, rowY == 0xF9 ? 0xF0 : rowY);
+            bus_.Write8(entry + column * 4 + 2, tile);
+            bus_.Write8(entry + column * 4 + 3, property);
+        }
+    }
+
+    if (type == 0x00 || type == 0x03) {
+        return;  // a mushroom keeps one palette
+    }
+    // CODE_03ED44: the flower and the star cycle two palettes, and the
+    // star's lower half lags behind its upper.
+    uint8_t cycled = static_cast<uint8_t>(frameCounter_ & 0x06);
+    if (cycled == 0x06) {
+        cycled = 0x0E;
+    }
+    const uint8_t flashing =
+        static_cast<uint8_t>((cycled | SlotRead(kRAM_NorSpr_OAMProperty, 0x09)) ^ 0x28);
+    for (uint32_t entry = 0; entry < (type == 0x01 ? 4u : 2u); ++entry) {
+        bus_.Write8(kOAMBuffer + oam + entry * 4 + 3, flashing);
+    }
+    // CODE_03ED72: the right-hand tile of each row is the left mirrored.
+    for (uint32_t entry = 1; entry < 4; entry += 2) {
+        bus_.Write8(kOAMBuffer + oam + entry * 4 + 3,
+                    static_cast<uint8_t>(bus_.Read8(kOAMBuffer + oam + entry * 4 + 3) | 0x40));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_ProcessBulletShooters ($03BAAA): the cannons. They are not sprite
+// list entries -- the level's objects fill six slots of $026B/$0271/$0277
+// and this sweeps sprite slots 0-2 looking for a free one to put a
+// launcher into, six frames of firing at a time.
+// ---------------------------------------------------------------------------
+
+void Game::ProcessBulletShooters() {
+    if (currentLevelType_ == 0x00) {
+        return;  // water levels use the same tables for whirlpools
+    }
+    for (int slotIndex = 2; slotIndex >= 0; --slotIndex) {
+        const uint8_t slot = static_cast<uint8_t>(slotIndex);
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0) {
+            const uint8_t mask = kBulletShooterRandomMask[useLateStageSpriteBehaviorFlag_ != 0 ? 1 : 0];
+            const uint8_t shooter = static_cast<uint8_t>(SlotRead(kRAM_RandomByte1 + 1, slot) & mask);
+            if (shooter < 0x06 && SlotRead(kRAM_BulletShooterXPosHi, shooter) != 0) {
+                const uint8_t timer = SlotRead(kRAM_BulletShooterTimer, shooter);
+                if (timer != 0) {
+                    // `SBC #$00` with the carry the CMP left set.
+                    SlotWrite(kRAM_BulletShooterTimer, shooter, static_cast<uint8_t>(timer - 1));
+                } else if (freezeSpritesTimer_ == 0) {
+                    SpawnBulletShooter(slot, shooter);
+                    continue;
+                }
+            }
+        }
+        // CODE_03BB07
+        if (SlotRead(kRAM_NorSpr_SpriteID, slot) != kSpriteID_BulletBillLauncher) {
+            continue;
+        }
+        CullSpriteOffCamera(slot);
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0) {
+            continue;
+        }
+        ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+        BulletShooterMain(slot);
+    }
+}
+
+// CODE_03BAD5
+void Game::SpawnBulletShooter(uint8_t slot, uint8_t shooter) {
+    SlotWrite(kRAM_BulletShooterTimer, shooter, 0x0E);
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, SlotRead(kRAM_BulletShooterXPosHi, shooter));
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, SlotRead(kRAM_BulletShooterXPosLo, shooter));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot,
+              static_cast<uint8_t>(SlotRead(kRAM_BulletShooterYPosLo, shooter) - 0x08));
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x09);
+    SlotWrite(kRAM_NorSpr_SpriteID, slot, kSpriteID_BulletBillLauncher);
+}
+
+// CODE_03BB20: the launcher's frame. Status 0 is "aiming" -- it waits
+// until the player is between $28 and $50 pixels away, then fires.
+void Game::BulletShooterMain(uint8_t slot) {
+    if (freezeSpritesTimer_ != 0) {
+        DrawBulletShooter(slot);
+        return;
+    }
+    if (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) == 0x00) {
+        if ((ReadRam(kTblOffscreenBits + 1) & 0x0C) == 0x0C) {
+            EraseSprite(slot);
+            return;
+        }
+        uint8_t facing = 0x01;
+        if (!IsNegative(static_cast<uint8_t>(PlayerXRelativeToSprite(slot)))) {
+            facing = 0x02;
+        }
+        SlotWrite(kRAM_NorSpr_Facing, slot, facing);
+        SlotWrite(kRAM_NorSpr_XSpeed, slot, kBulletBillLaunchSpeed[facing - 1]);
+        // $00 is the distance the check above left behind, added to with
+        // the carry its own high-byte SBC produced: a launcher fires only
+        // while the player is between $28 and $50 pixels to one side, and
+        // gives its slot back otherwise.
+        bool carry = playerRelativeCarry_;
+        if (AddWithCarry(scratch00_, 0x28, carry) < 0x50) {
+            EraseSprite(slot);
+            return;
+        }
+        SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x01);
+        timers0788_[kTimerNorSpr0792 + slot] = 0x0A;
+        soundCh3_ = kSound0063_CannonShoot;
+        // CODE_03C283 is entered with A still holding the sound number,
+        // so that is what lands in $0E9D,x.
+        StartCannonSmoke(slot, kSound0063_CannonShoot);
+    }
+    // CODE_03BB5B
+    if ((ReadRam(kTblOffscreenBits + 1) & 0xF0) == 0xF0) {
+        EraseSprite(slot);
+        return;
+    }
+    if ((SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0) {
+        // CODE_03C11B: a shell falls slower than anything else.
+        ApplySpriteGravity(slot,
+                           SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) == 0x05 ? 0x20 : 0x3D,
+                           0x03);
+    }
+    if (ReadRam(0x0E67) == 0) {
+        MoveSpriteHorizontally(slot);
+        DrawCannonSmoke(slot);  // CODE_03C202
+    }
+    DrawBulletShooter(slot);
+}
+
+// CODE_03BB78
+void Game::DrawBulletShooter(uint8_t slot) {
+    ComputeOffscreenFlags(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    ComputeSpriteHitboxAndOffscreen(slot);
+    PlayerSpriteContact(slot);
+    DrawGenericSprite(slot);
+}
+
+// CODE_03C283: remember where the muzzle was, so the smoke can be drawn
+// there for the next three eighths of a second.
+void Game::StartCannonSmoke(uint8_t slot, uint8_t state) {
+    SlotWrite(kRAM_CannonSmokeState, slot, state);
+    SlotWrite(kRAM_CannonSmokeTimer, slot, 0x00);
+    SlotWrite(kRAM_CannonSmokeXLo, slot, SlotRead(kRAM_NorSpr_XPosLo, slot));
+    SlotWrite(kRAM_CannonSmokeXHi, slot, SlotRead(kRAM_NorSpr_XPosHi, slot));
+    SlotWrite(kRAM_CannonSmokeY, slot,
+              static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + 0x08));
+}
+
+// CODE_03C202: three frames of smoke, then the tile is parked.
+void Game::DrawCannonSmoke(uint8_t slot) {
+    if (SlotRead(kRAM_CannonSmokeState, slot) == 0) {
+        return;
+    }
+    const uint8_t timer = static_cast<uint8_t>(SlotRead(kRAM_CannonSmokeTimer, slot) + 1);
+    SlotWrite(kRAM_CannonSmokeTimer, slot, timer);
+    const uint8_t frame = static_cast<uint8_t>(timer >> 3);
+    if (frame == 0x03) {
+        // CODE_03C26A: done. The tile lives at OAM entry slot*12.
+        SlotWrite(kRAM_CannonSmokeState, slot, 0x00);
+        const uint32_t entry = static_cast<uint32_t>(slot * 8 + slot * 4);
+        bus_.Write8(kSpriteOAMBase + entry + 1, 0xF0);
+        bus_.Write8(kSpriteOAMSizeBase + entry, 0x00);
+        return;
+    }
+    const uint8_t tile = static_cast<uint8_t>(frame * 2 + 0x40);
+    const uint16_t absolute = static_cast<uint16_t>(SlotRead(kRAM_CannonSmokeXLo, slot) |
+                                                   (SlotRead(kRAM_CannonSmokeXHi, slot) << 8));
+    uint16_t x = static_cast<uint16_t>(absolute - scratch0042_);
+    // $0EB5 decides which side of the muzzle the puff drifts to.
+    x = IsNegative(ReadRam(0x0EB5)) ? static_cast<uint16_t>(x - 0x000C)
+                                    : static_cast<uint16_t>(x + 0x000C);
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+    bus_.Write8(kSpriteOAMBase + oam, static_cast<uint8_t>(x & 0xFF));
+    bus_.Write8(kSpriteOAMBase + oam + 1, SlotRead(kRAM_CannonSmokeY, slot));
+    bus_.Write8(kSpriteOAMBase + oam + 2, tile);
+    bus_.Write8(kSpriteOAMBase + oam + 3, 0x2D);
+    bus_.Write8(kSpriteOAMSizeBase + oam,
+                SlotRead(kRAM_CannonSmokeXHi, slot) != 0 ? 0x03 : 0x02);
+}
+
+// ---------------------------------------------------------------------------
+// The goal object: the flag on the castle at the end of a castle level,
+// the routine that pays the remaining time into the score, and the
+// fireworks that go off if the timer's ones digit was 1, 3 or 6.
+// ---------------------------------------------------------------------------
+
+// SMB1_NorSpr031_GoalObject_MainRt ($03D7AF) -> DATA_03D7BC
+void Game::GoalObjectMain(uint8_t slot) {
+    spriteToRandomlyGenerate_ = 0x00;
+    switch (unknownRAM0746_) {
+        case 0x01:  // CODE_03D7C6
+        case 0x02:
+            CountTimerIntoScoreStart(slot);
+            break;
+        case 0x03:  // CODE_03D7FE
+            CountTimerIntoScore();
+            break;
+        case 0x04:  // CODE_03D830
+            RaiseCastleFlag(slot);
+            break;
+        default:
+            // State 0 is an RTS, and the `CMP #$05 : BCS` guard makes
+            // state 5 (CODE_03D883) unreachable.
+            break;
+    }
+}
+
+// CODE_03D7C6: how many fireworks, from the timer's last digit.
+void Game::CountTimerIntoScoreStart(uint8_t slot) {
+    const uint8_t ones = timerDigits_[2];
+    uint8_t count;
+    uint8_t stored;
+    if (ones == 0x01) {
+        count = 0x05;
+        stored = ones;
+    } else if (ones == 0x03) {
+        count = 0x03;
+        stored = ones;
+    } else if (ones == 0x06) {
+        count = 0x00;
+        stored = ones;
+    } else {
+        count = 0x00;
+        stored = 0xFF;  // no fireworks
+    }
+    WriteRam(kRAM_FireworksRemaining, stored);
+    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, count);
+    if ((bus_.Read8(0x2143) & 0x7F) != kSound0063_AddTimerToScore) {
+        soundCh3_ = kSound0063_AddTimerToScore;
+    }
+    ++unknownRAM0746_;
+}
+
+// CODE_03D7FE: one point of timer per frame, fifty points of score.
+void Game::CountTimerIntoScore() {
+    if (timerDigits_[0] == 0 && timerDigits_[1] == 0 && timerDigits_[2] == 0) {
+        // CODE_03D7F4
+        soundCh3_ = kSound0063_FinishAddTimerToScore;
+        unknownRAM0E1A_ = kSound0063_FinishAddTimerToScore;
+        ++unknownRAM0746_;
+        return;
+    }
+    // CODE_03D809: $014A = $FF takes one off the timer digits.
+    addToScoreBuffer_[5] = 0xFF;
+    AddToScore(0x23);
+    addToScoreBuffer_[5] = 0x05;
+    AwardFiftyPoints();
+}
+
+// CODE_03D818, also the fireworks' own score
+void Game::AwardFiftyPoints() {
+    AddToScore(currentCharacter_ == 0 ? 0x0B : 0x11);
+    BufferScoreStripe(static_cast<uint8_t>((currentCharacter_ << 4) | 0x04));
+}
+
+// CODE_03D830: the flag climbs the castle, and the fireworks start once
+// it is up.
+void Game::RaiseCastleFlag(uint8_t slot) {
+    disableSpriteOAMResetFlag_ = 0x01;
+    if (SlotRead(kRAM_NorSpr_YPosLo, slot) >= 0x72) {
+        SlotWrite(kRAM_NorSpr_YPosLo, slot,
+                  static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - 1));
+        DrawCastleFlag(slot);
+        return;
+    }
+    const uint8_t remaining = ReadRam(kRAM_FireworksRemaining);
+    if (remaining == 0x00 || IsNegative(remaining)) {
+        // CODE_03D877: no more fireworks, so hold the flag for six
+        // frames and move on.
+        DrawCastleFlag(slot);
+        timers0788_[kTimerNorSpr07A2 + slot] = 0x06;
+        ++unknownRAM0746_;
+        return;
+    }
+    spriteToRandomlyGenerate_ = kSpriteID_FireworksGenerator;
+    DrawCastleFlag(slot);
+}
+
+// CODE_03D84C
+void Game::DrawCastleFlag(uint8_t slot) {
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+    bus_.Write8(kSpriteOAMBase + oam + 1, SlotRead(kTblScreenY, 0x01));
+    bus_.Write8(kSpriteOAMBase + oam + 2,
+                static_cast<uint8_t>(((frameCounter_ & 0x18) >> 2) + 0x04));
+    bus_.Write8(kSpriteOAMBase + oam + 3, 0x0B);
+    bus_.Write8(kSpriteOAMBase + oam, SlotRead(kTblScreenXLo, 0x01));
+    bus_.Write8(kSpriteOAMSizeBase + oam, 0x02);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_NorSpr016_FireworksGenerator_MainRt ($03D761): one firework. Its
+// Y speed byte counts eight frames per animation frame, its X speed byte
+// is the frame, and after four of them the slot is given back and 500
+// points are paid.
+// ---------------------------------------------------------------------------
+
+void Game::FireworksGeneratorMain(uint8_t slot) {
+    const uint8_t countdown = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YSpeed, slot) - 1);
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, countdown);
+    if (countdown == 0) {
+        SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x08);
+        const uint8_t frame = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_XSpeed, slot) + 1);
+        SlotWrite(kRAM_NorSpr_XSpeed, slot, frame);
+        if (frame == 0x01) {
+            soundCh1_ = kSound0060_LouderFireworksBang;
+        } else if (frame >= 0x04) {
+            // CODE_03D794: gone. Its four tiles are parked and the
+            // points are awarded.
+            SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x00);
+            const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+            for (uint32_t entry = 0; entry < 4; ++entry) {
+                bus_.Write8(kSpriteOAMSizeBase + oam + entry * 4, 0x03);
+            }
+            addToScoreBuffer_[4] = 0x05;
+            AwardFiftyPoints();  // CODE_03D818 with the hundreds digit set
+            return;
+        }
+    }
+    // CODE_03D77C
+    ComputeScreenPosition(static_cast<uint8_t>(slot + 1), 0x01);
+    WriteRam(0x03BA, SlotRead(kTblScreenY, 0x01));
+    WriteRam(0x03AF, SlotRead(kTblScreenXLo, 0x01));
+    DrawFireworkSprite(slot, SlotRead(kRAM_NorSpr_XSpeed, slot));
+}
+
+// CODE_03F548: four 16x16 tiles round the burst's centre, mirrored into
+// the four quadrants.
+void Game::DrawFireworkSprite(uint8_t slot, uint8_t frame) {
+    const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
+    // The original writes the tile through CODE_03EC51 with Y nudged one
+    // entry on, so it lands in the .Tile field of entries 0-3.
+    const uint8_t tile = kFireworkTile[frame & 0x03];
+    for (uint32_t entry = 0; entry < 4; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 2, tile);
+    }
+
+    const uint8_t centreY = ReadRam(0x03BA);
+    const uint8_t centreX = ReadRam(0x03AF);
+    const uint8_t topY = static_cast<uint8_t>(centreY - 0x10);
+    const uint8_t bottomY = static_cast<uint8_t>(topY + 0x10);
+    const uint8_t leftX = static_cast<uint8_t>(centreX - 0x08);
+    const uint8_t rightX = static_cast<uint8_t>(leftX + 0x10);
+    bus_.Write8(kSpriteOAMBase + oam + 1, topY);
+    bus_.Write8(kSpriteOAMBase + oam + 2 * 4 + 1, topY);
+    bus_.Write8(kSpriteOAMBase + oam + 1 * 4 + 1, bottomY);
+    bus_.Write8(kSpriteOAMBase + oam + 3 * 4 + 1, bottomY);
+    bus_.Write8(kSpriteOAMBase + oam, leftX);
+    bus_.Write8(kSpriteOAMBase + oam + 1 * 4, leftX);
+    bus_.Write8(kSpriteOAMBase + oam + 2 * 4, rightX);
+    bus_.Write8(kSpriteOAMBase + oam + 3 * 4, rightX);
+    for (uint32_t entry = 0; entry < 4; ++entry) {
+        bus_.Write8(kSpriteOAMSizeBase + oam + entry * 4, 0x02);
+    }
+
+    const uint8_t palette =
+        kFireworkPalette[static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YSpeed, slot) - 1) % 9];
+    static constexpr uint8_t kQuadrantFlip[4] = {0x20, 0xA0, 0x60, 0xE0};
+    for (uint32_t entry = 0; entry < 4; ++entry) {
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3,
+                    static_cast<uint8_t>(palette | kQuadrantFlip[entry]));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The generators' spawn halves (DATA_03CBCC). Each is reached from the
+// generator sprite's own initialization, which the sprite engine re-runs
+// out of $06CB every time a slot comes free.
+// ---------------------------------------------------------------------------
+
+// CODE_03C870: the flying Cheep-Cheeps of worlds 2-3 and 7-3. They are
+// thrown from off screen, ahead of or behind the player depending on how
+// fast they are running.
+void Game::SpawnFlyingCheepCheep(uint8_t slot) {
+    if (ReadRam(kRAM_GeneratorDelay) != 0) {
+        return;
+    }
+    InitSpriteHitboxAndDirection(slot, 0x09);  // CODE_03C707
+    WriteRam(kRAM_GeneratorDelay,
+             kFlyingCheepRespawnDelay[SlotRead(kRAM_RandomByte1 + 1, slot) & 0x03]);
+    const uint8_t limit = useLateStageSpriteBehaviorFlag_ != 0 ? 0x04 : 0x03;
+    if (slot >= limit) {
+        return;  // only the first few slots may hold a flying Cheep
+    }
+
+    // CODE_03C895
+    uint8_t scatter = static_cast<uint8_t>(SlotRead(kRAM_RandomByte1, slot) & 0x03);
+    const uint8_t pick = scatter;
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0xFB);
+    uint8_t speedRow = 0x00;
+    if (playerXSpeed_ != 0) {
+        speedRow = 0x04;
+        if (playerXSpeed_ >= 0x19) {
+            speedRow = 0x08;
+        }
+    }
+    // CODE_03C8AF
+    scatter = static_cast<uint8_t>(speedRow + scatter);
+    uint8_t spread = pick;
+    if ((SlotRead(kRAM_RandomByte1 + 1, slot) & 0x03) != 0) {
+        spread = static_cast<uint8_t>(SlotRead(kRAM_RandomByte1 + 2, slot) & 0x0F);
+    }
+    // CODE_03C8C3
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, kFlyingCheepXSpeed[scatter % 12]);
+    SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);
+    uint8_t distanceIndex = scatter;
+    if (playerXSpeed_ == 0 && (spread & 0x02) == 0) {
+        distanceIndex = spread;
+        SlotWrite(kRAM_NorSpr_XSpeed, slot,
+                  static_cast<uint8_t>((SlotRead(kRAM_NorSpr_XSpeed, slot) ^ 0xFF) + 1));
+        SlotWrite(kRAM_NorSpr_Facing, slot, 0x02);
+    } else if (playerXSpeed_ == 0) {
+        distanceIndex = spread;
+    }
+    // CODE_03C8E7
+    bool carry = false;
+    if ((distanceIndex & 0x02) != 0) {
+        SlotWrite(kRAM_NorSpr_XPosLo, slot,
+                  AddWithCarry(playerXPosLo_, kFlyingCheepSpawnDistance[distanceIndex & 0x0F],
+                               carry));
+        SlotWrite(kRAM_NorSpr_XPosHi, slot, AddWithCarry(playerXPosHi_, 0x00, carry));
+    } else {
+        carry = true;
+        SlotWrite(kRAM_NorSpr_XPosLo, slot,
+                  SubWithBorrow(playerXPosLo_, kFlyingCheepSpawnDistance[distanceIndex & 0x0F],
+                                carry));
+        SlotWrite(kRAM_NorSpr_XPosHi, slot, SubWithBorrow(playerXPosHi_, 0x00, carry));
+    }
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, 0xF8);
+}
+
+// CODE_03CA50: a firework, placed relative to the goal object it belongs
+// to.
+void Game::SpawnFirework(uint8_t slot) {
+    if (ReadRam(kRAM_GeneratorDelay) != 0) {
+        return;
+    }
+    WriteRam(kRAM_GeneratorDelay, 0x20);
+    const uint8_t remaining = static_cast<uint8_t>(ReadRam(kRAM_FireworksRemaining) - 1);
+    WriteRam(kRAM_FireworksRemaining, remaining);
+    uint8_t goal = 0x0A;
+    do {
+        --goal;
+    } while (SlotRead(kRAM_NorSpr_SpriteID, goal) != kSpriteID_GoalObject);
+
+    bool carry = true;
+    const uint8_t baseLo = SubWithBorrow(SlotRead(kRAM_NorSpr_XPosLo, goal), 0x30, carry);
+    const uint8_t baseHi = SubWithBorrow(SlotRead(kRAM_NorSpr_XPosHi, goal), 0x00, carry);
+    const uint8_t index = static_cast<uint8_t>(
+        (remaining + SlotRead(kRAM_NorSpr_SpriteStatusFlags, goal)) % 6);
+    carry = false;
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, AddWithCarry(baseLo, kFireworkXOffset[index], carry));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, AddWithCarry(baseHi, 0x00, carry));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, kFireworkYPosition[index]);
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);  // the LSR of $01
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x08);
+}
+
+// CODE_03CAB1: the swimming Cheep-Cheeps of a water level, and the Bullet
+// Bills of everything else.
+void Game::SpawnGeneratedSwimmerOrBullet(uint8_t slot) {
+    if (ReadRam(kRAM_GeneratorDelay) != 0) {
+        return;
+    }
+    if (currentLevelType_ != 0x00) {
+        // CODE_03CB0E: only one Bullet Bill at a time.
+        for (uint8_t other = 0; other < 0x09; ++other) {
+            if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, other) != 0 &&
+                SlotRead(kRAM_NorSpr_SpriteID, other) == kSpriteID_BulletBill) {
+                return;
+            }
+        }
+        soundCh3_ = kSound0063_BulletShoot;
+        SpawnGeneratedSprite(slot, kSpriteID_BulletBill);
+        return;
+    }
+    if (slot >= 0x03) {
+        return;
+    }
+    uint8_t which = SlotRead(kRAM_RandomByte1, slot) >= 0xAA ? 0x01 : 0x00;
+    if (currentWorld_ != 0x01) {
+        ++which;
+    }
+    SpawnGeneratedSprite(slot, kSwimCheepID[which & 0x01]);
+}
+
+// CODE_03CAD7: pick a row that has nothing in it yet, put the sprite
+// there and run its own initialization.
+void Game::SpawnGeneratedSprite(uint8_t slot, uint8_t id) {
+    SlotWrite(kRAM_NorSpr_SpriteID, slot, id);
+    if (ReadRam(kRAM_GeneratorRowsUsed) == 0xFF) {
+        WriteRam(kRAM_GeneratorRowsUsed, 0x00);
+    }
+    uint8_t row = static_cast<uint8_t>(SlotRead(kRAM_RandomByte1, slot) & 0x07);
+    while ((kSwimCheepRowBit[row] & ReadRam(kRAM_GeneratorRowsUsed)) != 0) {
+        row = static_cast<uint8_t>((row + 1) & 0x07);
+    }
+    WriteRam(kRAM_GeneratorRowsUsed,
+             static_cast<uint8_t>(kSwimCheepRowBit[row] | ReadRam(kRAM_GeneratorRowsUsed)));
+    // CODE_03C9E8: put it a little right of the camera's right edge.
+    const uint8_t y = kSwimCheepRowY[row];
+    PlaceGeneratedSprite(slot, y);
+    SlotWrite(kRAM_NorSpr_SubYPos, slot, y);
+    WriteRam(kRAM_GeneratorDelay, 0x20);
+    InitializeSprite(slot);
+}
+
+// CODE_03C9E8 -> CODE_03CA32
+void Game::PlaceGeneratedSprite(uint8_t slot, uint8_t y) {
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, y);
+    bool carry = false;
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, AddWithCarry(unknownRAM071D_, 0x20, carry));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, AddWithCarry(unknownRAM071B_, 0x00, carry));
+    FinishGeneratedSprite(slot);
+}
+
+// CODE_03CA32
+void Game::FinishGeneratedSprite(uint8_t slot) {
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x08);
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SubXPos, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x00);
+}
+
+} // namespace Games::SMB1

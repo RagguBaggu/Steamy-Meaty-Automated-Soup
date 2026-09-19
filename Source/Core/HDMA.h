@@ -25,14 +25,19 @@ class Bus;
 //
 // Scope: direct and indirect addressing, transfer modes 0-7 (5 is
 // implemented as its true a,b,a,b pattern; 6/7 are hardware-documented
-// duplicates of 2/3). NOT implemented: plain (non-H-Blank) DMA via $420B
-// -- ported code can just call Bus::Write8 in a loop for one-shot uploads,
-// since that isn't tied to scanline timing the way HDMA is -- and the
-// internal "current table pointer"/line-counter registers ($43n8-$43nA)
-// aren't exposed as CPU-writable (real games essentially never touch them
-// directly).
+// duplicates of 2/3). The internal "current table pointer"/line-counter
+// registers ($43n8-$43nA) aren't exposed as CPU-writable (real games
+// essentially never touch them directly).
+//
+// This class also OWNS the eight channels' CPU-visible registers, which
+// the SNES shares between H-Blank DMA and plain general-purpose DMA: the
+// sibling Soup::DMA (Core/DMA.h) maps the transfer-size pair $43n5/$43n6
+// and MDMAEN ($420B) and runs one-shot transfers off these same channel
+// fields -- so a ported routine that sets up $43n0-$43n6 and hits $420B
+// works exactly as on hardware.
 class HDMA {
 public:
+    friend class DMA;
     void AttachToBus(Bus& bus);
 
     // Call once per frame, before rendering scanline 0 (mirrors hardware's
@@ -51,6 +56,7 @@ private:
         uint8_t destination = 0;    // $43n1: target register is $2100 + destination
         uint16_t sourceAddress = 0; // $43n2/$43n3: table start, reloaded at every InitFrame
         uint8_t sourceBank = 0;     // $43n4
+        uint16_t transferSize = 0;  // $43n5/$43n6: general-DMA byte count (mapped/used by Soup::DMA; unused by HDMA)
         uint8_t indirectBank = 0;   // $43n7: bank for indirect-mode data (CPU-set, stable per frame)
 
         // Internal/live state, not CPU-visible:

@@ -2,12 +2,20 @@
 
 ## Goal
 
-Port Super Mario All-Stars (and All-Stars + World) to a native, moddable C++
-application, using the hand-written disassembly in this repo as the porting
-blueprint. Primary design pressure is **end-user moddability**, following the
-Ship of Harkinian (SoH) model: a readable, hand-translated decomp running
-against a small hardware-abstraction library, with an ImGui-based settings/
+Port Super Mario All-Stars to a native, moddable C++ application, using the
+hand-written disassembly in this repo as the porting blueprint. Primary
+design pressure is **end-user moddability**, following the Ship of
+Harkinian (SoH) model: a readable, hand-translated decomp running against a
+small hardware-abstraction library, with an ImGui-based settings/
 enhancement layer over the game's own UI.
+
+**Scope: SMAS only — not Super Mario World or the combined SMASW shell**,
+despite the disassembly's name and this doc's earlier framing. Leaving SMW
+out frees up SRAM space its save data would otherwise occupy for a
+longer-term goal: randomizer support, specifically an Archipelago
+multiworld integration (its own in-cart state needs — tracking received/
+sent item checks, etc. — is why that space matters). No concrete design
+for that exists yet; it's a direction, not a committed spec.
 
 ## Why not a static recompiler
 
@@ -40,7 +48,7 @@ trees that stay next to the disassembly they came from.
 │                       (settings, enhancements, debug tools)  │
 ├─────────────────────────────────────────────────────────────┤
 │  Ported Game Logic    Hand-translated C++, one module per    │
-│  (Games/SMB1, SMW…)   game, mirrors the disassembly 1:1      │
+│  (Games/SMB1, SMAS…)  game, mirrors the disassembly 1:1      │
 ├─────────────────────────────────────────────────────────────┤
 │  Core (libSoup)        SNES hardware abstraction:            │
 │                         - PPU reimplementation (BG layers,   │
@@ -77,6 +85,19 @@ fidelity is what keeps those working without game-specific hacks, while
 staying a normal, inspectable renderer that can support resolution scaling
 and texture-pack overrides later.
 
+### Asset pipeline (as built, 2026-09-17)
+
+The extract step exists and runs inside the app: `Source/Assets/`
+(`AssetManifest` = one table of every blob by SNES address; `RomImporter`
+= validation + extraction from the player's own SMAS (USA) ROM at first
+boot or whenever a file is missing; `AssetStore` = runtime loading through
+an ordered search-path list, overlay directories first -- the mod hook,
+stubbed -- and mapping of ROM-resident blobs into `Soup::Bus`'s sparse
+ROM so ported code and general DMA address them at their original
+locations). No pack format yet: `Assets/<Game>/<name>.bin` loose files.
+The "convert to portable formats" and "pack" steps below remain future
+work.
+
 ### Audio strategy
 
 Per your call: emulate the APU as a black box by default, but design the
@@ -87,12 +108,36 @@ path, so it isn't a dead end:
   stable identifier (pulled straight from each game's `SPC700/` disassembly —
   see `SMW/SPC700/Engine.asm` in the disassembly checkout, `samples.asm`,
   `level_music.asm`, etc.).
-- `Soup::Audio::ISongProvider` resolves a song ID to a PCM stream. The
-  default provider is a black-box SPC700+DSP core (e.g. blargg's
-  `Snes_Spc`/`Game_Music_Emu`, which — bonus — also emulates the NES's 2A03,
-  so it can double as the engine for user-supplied `.nsf` tracks without a
-  second dependency) fed the extracted original engine binary and BRR
-  samples. This ships first and guarantees note-for-note original audio.
+- `Soup::Audio::ISongProvider` (`Source/Core/ISongProvider.h`) resolves a
+  song ID to a PCM stream, split into `PlayMusic`/`PlaySoundEffect` per
+  SMAS's own verified runtime protocol (`ROUTINE_SMAS_PlaySoundEffectsAndMusic`
+  — see the `smas_apu_comm_protocol` memory note). The default provider
+  (`Soup::Audio::SpcSongProvider`) wraps `Snes_Spc`, blargg's real SPC700+DSP
+  core, fed the extracted original engine binary and BRR samples directly
+  into emulated APU RAM (bypassing the universal SPC700 IPL boot handshake,
+  which needs nothing SMAS-specific to emulate) and driven via the same
+  live port-write API (`write_port`/`read_port`) real hardware's $2140-$2143
+  ports use — see `Source/Core/APU.h`. This ships first and guarantees
+  note-for-note original audio, echo and SFX-over-music layering included.
+  In practice (as of 2026-09-17) the ports are passed through wholesale
+  (`ISongProvider::EmulatesPorts`: every CPU write including the 0 idle
+  byte, reads returning the engine's echo, because the real engine only
+  reacts to port *changes*), the game's own mid-title-screen sample-bank
+  swaps run the real byte-acknowledged upload handshake against the
+  engine's resident receiver (`UploadApuData`), and the SPC is advanced in
+  lockstep with the game loop -- one frame's worth of samples per
+  `RunFrame`, pushed into an SDL audio stream -- rather than on the audio
+  thread's own clock. Only the power-on IPL boot upload is bypassed.
+  `Snes_Spc` is **vendored directly** under `ThirdParty/snes_spc/` rather
+  than pulled from vcpkg's `libgme` package: that package only installs
+  `gme/gme.h`, a high-level "media player" API (`gme_open_file`,
+  `gme_start_track`, `gme_play`) built around loading and playing a
+  complete track linearly — it has no way to feed live port writes into a
+  running instance, which is what driving the APU the way real hardware's
+  CPU does actually requires. The low-level classes that do support this
+  (`Snes_Spc`, `Spc_Dsp`, `Spc_Cpu`, `Spc_Filter`) exist in the same
+  game-music-emu source tree but aren't part of what vcpkg exposes, so
+  they're copied in directly instead (see `ThirdParty/snes_spc/README.md`).
 - Later, additional providers can be registered per song slot without
   touching ported gameplay code:
   - **Tracker modules** (MOD/XM/IT/S3M-style SNES/NES-style remixes) via
@@ -205,10 +250,11 @@ checked out as siblings.
 /Source/
   /Core/            libSoup: PPU, memory bus, input, save data, audio providers
   /Games/
-    /SMB1/ /SMBLL/ /SMB2U/ /SMB3/ /SMW/   one module per game, ported 1:1 from
-                                            the matching disassembly folder
+    /SMB1/ /SMBLL/ /SMB2U/ /SMB3/   one module per game, ported 1:1 from
+                                      the matching disassembly folder
     /SMAS/          menu/wrapper shell — mirrors how SMAS/RomMap incsrc's the
-                     four component games; SMASW variant adds SMW
+                     four component games (not the SMASW variant — SMW is
+                     out of scope for this port)
   /Platform/        SDL2 windowing/input/audio-out, OpenGL renderer backend
   /UI/              ImGui overlay, CVar config system, menus
 /Tools/              asset extraction + resource-pack packer (extends the
@@ -230,11 +276,9 @@ before tackling the biggest codebase:
 4. **SMB3** — bigger and more PPU/HDMA-feature-heavy than 1–3.
 5. **SMAS shell** — once all four components run, port the ~10k line
    `Routine_Macros_SMAS.asm` wrapper (menu, game select) that glues them
-   together, matching the disassembly's own structure.
-6. **SMW** (~104k lines, heaviest Mode 7/HDMA/overworld usage) — largest
-   single effort, can start in parallel once `libSoup`'s PPU is proven out
-   by steps 1–4.
-7. **SMASW shell**.
+   together, matching the disassembly's own structure. This is the last
+   step — SMW and the SMASW shell are out of scope for this port (see
+   "Goal" above).
 
 ## Modding story
 
@@ -250,6 +294,152 @@ before tackling the biggest codebase:
   persisted config), layered over the game's native menus rather than
   replacing them — same split SoH uses between native UI and ImGui overlay.
 
+## Cross-game enhancements (future goals, gated on a faithful port)
+
+A set of opt-in "fun" modes the user wants, all of which mix content
+between the four bundled games. **None of this is started, and none of it
+should start before all four games are ported faithfully** — see
+"Sequencing" at the end of this section for why that gate is hard rather
+than cautious.
+
+The user has explicitly authorized exceeding real SNES limits for these
+modes (see "Relaxing the hardware ceiling" below). That permission applies
+to the enhancement path only; the faithful path stays byte-exact.
+
+### The four modes
+
+1. **Foreign enemies.** Any game's enemies loose in any game — an SMB3
+   Boom Boom in SMB1. This is *behaviour*, not just art, which makes it
+   the most expensive of the four: each game has its own RAM map, its own
+   sprite-slot table layout, its own collision conventions and its own
+   physics constants, and the ported behaviour routines read all of that
+   directly (SMB1's do so through `SlotRead`/`SlotWrite` on raw
+   addresses). Needs a per-game-pair adapter: a foreign enemy runs against
+   its *own* game's slot layout and constants, and the adapter translates
+   its collision queries and its output position into the host game's
+   terms. Also needs the tile atlas and palette allocation below.
+
+2. **Level shuffle within a game.** Cheaper than it looks. The port
+   already resolves world/level → sublevel → object and sprite streams
+   through the `kROM_LevelData_*` pointer tables in `Constants.h`
+   (`Game::LoadLevelHeader`), so the shuffle is a permutation of that
+   mapping. The real work is the fix-ups, not the permutation: the header
+   byte carries both the sublevel and its area type
+   (`(hdr & 0x60) >> 5`), so a level has to travel with its header; and
+   pipe/vine destinations are patched by `$XE` sprite-list entries
+   (`Game::ApplySublevelChangeEntry`), so inter-level links have to be
+   rewritten to match the permutation or a pipe will drop the player into
+   the wrong game's bonus room.
+
+3. **Level shuffle across all four games.** Much harder than (2), because
+   the object-stream *format* differs per game — SMB1's decoder alone is
+   `CODE_03A295` with 47 `SMB1_ExtObjXX` handlers, and SMB2U/SMB3 have
+   their own — as do the Map16 sets, the tilesets and the physics. Two
+   approaches, and the second is both cheaper and already half-built:
+   a common intermediate level representation every game's loader can
+   emit and consume (large, lossy, lots of new format work), **or** run
+   each level under its own game's engine and switch engines at level
+   boundaries. `Games::SMAS::Cartridge` already dispatches every frame and
+   the IRQ on `$7FFF00` exactly the way the shell's own NMI/IRQ pointer
+   tables do — that *is* an engine switch at a game boundary. The open
+   question for that route is carrying the run's state (lives, score,
+   power-up, character) across a switch, since each game keeps it in its
+   own RAM and its own save-buffer layout.
+
+4. **Random player character across games.** SMB2U's Peach in SMB1 2-3.
+   Same art-versus-behaviour fork as the enemies: SMB1/SMBLL already
+   track `currentCharacter_` and index score digits and stripe uploads by
+   it (`BufferScoreStripe((character << 4) | 0x04)`), so *cosmetic*
+   substitution is close to the atlas problem alone. But SMB2U's four
+   characters have genuinely different physics — Peach's float, Luigi's
+   jump, Toad's dig speed — and reproducing those means SMB1's
+   thirteen-state player machine (`DATA_03AF28`) gaining hooks its
+   original never had. Decide which of the two is being promised before
+   building it.
+
+### Shared prerequisites
+
+- **An OBJ tile atlas.** Every 8x8 tile index in the port is currently an
+  absolute number baked into a transcribed table (in SMB1: fifteen tables
+  across `SpriteGraphics.cpp`, `SpritesEnemies.cpp`, `SpritesScenery.cpp`,
+  `SpritesBowser.cpp`, `PlayerGraphics.cpp`). One indirection per drawing
+  routine — resolve a per-sprite-asset local index through an atlas rather
+  than reading the table value straight out — gives every sprite its own
+  tile namespace. Encouragingly, VRAM is *not* the constraint: SMB1's
+  entire OBJ set (enemies, player poses, shells, hammers, lava, fireworks,
+  power-ups) references only 159 distinct 8x8 indices against a 512-tile
+  OBJ character area, and because `Soup::DMA` is software the VBlank
+  bandwidth budget that would forbid uploading a sprite's tiles on spawn
+  does not exist. The engine already treats OBJ graphics as swappable
+  banks (SMB1's per-tileset uploads, `kTilesetCompanions`) and already
+  DMAs the player's graphics every frame, so on-demand residency
+  generalizes an existing model rather than fighting one.
+
+- **OBJ palette allocation.** The tight budget, and the reason (1) and (4)
+  are hard even in their cosmetic forms. Eight OBJ palettes of sixteen
+  colours, total, shared between the enemies and the level's own per-world
+  recolouring (a Goomba is brown overworld and blue underground), and the
+  palette number is packed into the OAM property byte alongside the flip
+  and priority bits — so it is a literal in the drawing code (`0x2C`,
+  `0x28`, `0x21`, `0x1B`, `0x0B`, …), not a separate field. Three options:
+  refcount-allocate palette slots the way tiles would be allocated (works
+  until a busy screen exhausts them), remap foreign sprites onto the
+  nearest host palette (always works, subtly wrong colours), or raise the
+  ceiling (below).
+
+- **Per-sprite assets in the pipeline.** `AssetManifest` already names
+  blobs individually and `AssetStore` already has an ordered mod-overlay
+  search path, so "one enemy's tiles and palette as an addressable asset"
+  has a home. Splitting the games' packed sprite sheets into per-enemy
+  assets is extraction work, not design work.
+
+- **Somewhere to keep the seed and the choices.** These modes need
+  persistent per-save state (which permutation, which character, which
+  enemy substitutions) and share the SRAM budget freed by dropping SMW —
+  the same budget earmarked for Archipelago state. Worth laying out once,
+  for both, rather than twice.
+
+### Relaxing the hardware ceiling
+
+The user has decided authenticity loses to fun **in the enhancement path**.
+Concretely, the limits worth relaxing are:
+
+- **More than 8 OBJ palettes.** The direct fix for the palette squeeze.
+- **More than 512 OBJ tiles.** Note this is not a CVar: the tile index is
+  nine bits *in the OAM entry itself*, so widening it is a change to the
+  port's OAM representation in `Soup::PPU`, not a limit check to skip.
+- **The per-scanline sprite and tile limits** (32 sprites / 34 8x8 slivers),
+  if foreign sprites are larger than their hosts.
+
+Two constraints on how, both non-negotiable:
+
+- **The faithful path stays the default and stays byte-exact.** Byte-exact
+  comparison against the real cartridge in Mesen is this project's main
+  verification tool (see M1/M2f). Anything that perturbs the default path
+  costs us the ability to attribute a divergence to a translation bug
+  rather than to our own abstraction.
+- **Each relaxation is an explicit, individually labelled CVar**, not one
+  "enhanced mode" switch, so a bug report can name which ceiling was up.
+
+### Sequencing
+
+Faithful port of all four games first, then this. The gate is hard for two
+specific reasons, not out of caution:
+
+1. Introducing the atlas indirection before the games are byte-exact would
+   mean debugging our own abstraction instead of our translation, and would
+   blunt the one tool that has caught every real bug so far (M2f's physics
+   compare; M3c's `CODE_03C5FF`-vs-`CODE_03C5FC` sprite-list bug).
+2. The atlas and palette namespaces can only be designed once the *union*
+   of all four games' tile-size and palette demands is known, which means
+   after all four are translated. Designing it against SMB1 alone would be
+   speculation.
+
+The one thing worth doing *while* porting is free and already house style:
+keep every tile number and every palette literal in a named table rather
+than inline, so the faithful path becomes the identity mapping and the
+atlas is a layer on top of it instead of a rewrite of it.
+
 ## Open decisions (not yet settled)
 
 - **Renderer backend beyond OpenGL** (D3D11/Metal, like SoH) — punt until
@@ -258,9 +448,16 @@ before tackling the biggest codebase:
   the hook surface exists to design it against real cases instead of
   speculation.
 - **`libSoup` mapper-agnosticism beyond LoROM** — every game in this port's
-  roadmap (SMB1/SMBLL/SMB2U/SMB3/SMW, bundled in the SMAS/SMASW cart) is
-  LoROM, so `Soup::Bus` (`Source/Core/Bus.h`) only implements LoROM address
-  decoding. Generalizing it (a `Mapper` strategy for HiROM/SA1/SuperFX/etc.,
-  for reuse in an unrelated future SNES project) is deferred until a second
-  project actually needs it — real requirements should drive that design,
-  not speculation now.
+  roadmap (SMB1/SMBLL/SMB2U/SMB3, bundled in the SMAS cart) is LoROM, so
+  `Soup::Bus` (`Source/Core/Bus.h`) only implements LoROM address decoding.
+  Generalizing it (a `Mapper` strategy for HiROM/SA1/SuperFX/etc., for reuse
+  in an unrelated future SNES project) is deferred until a second project
+  actually needs it — real requirements should drive that design, not
+  speculation now.
+- **Randomizer / Archipelago integration** — the motivating reason SMW is
+  out of scope (see "Goal"): freed SRAM space is meant to hold randomizer
+  state (item/location check tracking, etc.). No design work has started —
+  no SRAM byte layout, no client/protocol plan. Revisit once the SMAS shell
+  itself is far enough along to need it. The cross-game enhancement modes
+  above need persistent per-save state too and share the same freed SRAM,
+  so lay the byte map out once for both.

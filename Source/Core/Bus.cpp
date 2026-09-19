@@ -1,5 +1,7 @@
 #include "Core/Bus.h"
 
+#include <algorithm>
+
 namespace Soup {
 
 uint32_t Bus::AddWithinBank(uint32_t address, uint16_t delta) {
@@ -46,7 +48,7 @@ uint8_t Bus::Read8(uint32_t address) const {
         case Region::WRAM:
             return wram_[index % kWRAMSize];
         case Region::ROM:
-            return rom_.empty() ? 0xFF : rom_[index % rom_.size()];
+            return rom_.empty() ? 0xFF : rom_[index]; // Decode never yields an index >= kROMSize
         case Region::SRAM:
             return sram_.empty() ? 0xFF : sram_[index % sram_.size()];
         case Region::Register: {
@@ -99,8 +101,21 @@ void Bus::Write16(uint32_t address, uint16_t value) {
     Write8(AddWithinBank(address, 1), static_cast<uint8_t>(value >> 8));
 }
 
-void Bus::LoadROM(std::vector<uint8_t> romData) {
-    rom_ = std::move(romData);
+size_t Bus::ROMIndex(uint32_t snesAddress) {
+    uint8_t bankLow = static_cast<uint8_t>(snesAddress >> 16) & 0x7F;
+    return static_cast<size_t>(bankLow) * 0x8000u + (snesAddress & 0x7FFFu);
+}
+
+void Bus::MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size) {
+    if (rom_.empty()) {
+        rom_.assign(kROMSize, 0xFF); // open bus everywhere nothing has been mapped
+    }
+    size_t index = ROMIndex(snesAddress);
+    if (index >= kROMSize) {
+        return;
+    }
+    size_t copyable = std::min(size, kROMSize - index);
+    std::copy(data, data + copyable, rom_.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
 void Bus::AllocateSRAM(size_t sizeBytes) {

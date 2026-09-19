@@ -1,0 +1,251 @@
+#include "Assets/AssetManifest.h"
+
+#include <array>
+#include <cstring>
+
+namespace Assets {
+
+namespace {
+
+constexpr Kind R = Kind::RomRange;
+constexpr Kind S = Kind::SpcUploadStream;
+
+constexpr std::array kManifest = {
+    // ------------------------------------------------------------------
+    // SMAS shell. Title/game-select assets: Routine_Macros_SMAS.asm's
+    // InitializeCurrentGamemode DMA sequence (lines 2580-2819) plus the
+    // GameMode00/02 uploads; see Games::SMAS::Boot::TitleScreenAssets.
+    // ------------------------------------------------------------------
+    // Mode 0 (splash + title), CODE_0085BE's DMA order. Section2 lands
+    // right after Section1 in VRAM via auto-increment.
+    Entry{Game::SMAS, "SMAS_TitleScreenGFX_Section1", 0x018000, 0x8000, R}, // whole bank $01
+    Entry{Game::SMAS, "SMAS_TitleScreenGFX_Section2", 0x3DCC00, 0x1400, R},
+    // 0xC00, not 0x800: Mesen tracing showed the per-frame 0x800-byte DMA
+    // reads from a source offset that slides up to 0x400.
+    Entry{Game::SMAS, "SMAS_TriangleTransitionalEffectGFX", 0x029000, 0xC00, R},
+    Entry{Game::SMAS, "SMAS_SplashScreenGFX", 0x028000, 0x1000, R},
+    Entry{Game::SMAS, "SMAS_TriangleTransitionalEffectTilemap", 0x02C000, 0x800, R},
+    Entry{Game::SMAS, "SMAS_TitleScreenTilemap", 0x3C8000, 0x800, R},
+    // Mode 1 (game-select init), CODE_008643's DMA order.
+    Entry{Game::SMAS, "SMAS_BoxArtGFX_Section1", 0x2B8000, 0x8000, R}, // whole bank $2B
+    Entry{Game::SMAS, "SMAS_BoxArtGFX_Section2", 0x2C8000, 0x5800, R},
+    Entry{Game::SMAS, "SMAS_GameSelectScreenTilemap", 0x02F000, 0x1000, R},
+    Entry{Game::SMAS, "SMAS_GameSelectScreenPalette", 0x3CB400, 0x200, R},
+    // SMAS_FileSelectGFX_Main (line 8812): controller-icon tiles plus the
+    // disassembly's "blank fallback" data concatenated after them, to the
+    // end of bank $2C -- the exact split isn't determinable from source.
+    Entry{Game::SMAS, "SMAS_FileSelectGFX", 0x2CD800, 0x2800, R},
+    // Real title/splash colors (Dark first, Light once the lights come on)
+    // and the "SUPER MARIO ALL-STARS" logo characters (VRAM $6000).
+    Entry{Game::SMAS, "SMAS_TitleScreenPalette_Dark", 0x02C800, 0x200, R},
+    Entry{Game::SMAS, "SMAS_TitleScreenPalette_Light", 0x02CA00, 0x200, R},
+    Entry{Game::SMAS, "SMAS_TitleScreenTextGFX", 0x02A000, 0x2000, R},
+    // DATATABLE_SMAS_PremadeSaveFileData: one save file's worth of default
+    // template bytes (SMB1 9 + SMBLL 8 + SMB2U 9 + SMB3 262 = 0x120), the
+    // repair source for VerifySaveDataIsValid.
+    Entry{Game::SMAS, "SMAS_PremadeSaveFileData", 0x008DE3, 0x120, R},
+    // Audio (see the smas_audio_extraction memory note and RomImporter):
+    // the boot image, then the two sample banks the title screen swaps
+    // between (SMAS_SPCEngine_RandomChatterSampleData at $3BA251 -- the
+    // tail of the boot upload -- and ROUTINE_RT01_SMAS_UploadMainSampleData
+    // at $0B8000). Both target the same APU RAM ($3C00 table, $4000 bank).
+    Entry{Game::SMAS, "SMAS_SPCEngine", 0, 0, Kind::SpcBootImage},
+    Entry{Game::SMAS, "SMAS_RandomChatterSamples", 0x3BA251, 0x5DAF, S}, // to the end of bank $3B
+    Entry{Game::SMAS, "SMAS_MainSamples", 0x0B8000, 0x8000, S},
+
+    // ------------------------------------------------------------------
+    // SMB1. Graphics: SMAS/AsarScripts/AssetPointersAndFiles.asm's
+    // SMB1_GFXPointersStart table -- raw uncompressed 4bpp/2bpp planar
+    // tiles, DMA'd to VRAM as-is by the game (no decompression anywhere in
+    // SMB1). Region-independent, but they assume a full SMAS cart.
+    // ------------------------------------------------------------------
+    Entry{Game::SMB1, "SMB1_GFX_BG_BonusRoomLuigi", 0x08F000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_BonusRoomMario", 0x08E000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Castle", 0x08A000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Cave", 0x098000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_DeathScreen1", 0x08D000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_DeathScreen2", 0x09F800, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_DottedHills", 0x089800, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_FinalCastle1", 0x09E800, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_FinalCastle2", 0x09F000, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_HillsAndTrees", 0x06A000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Mushrooms", 0x089000, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Night", 0x09E000, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Pillars", 0x08B800, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Underwater", 0x088000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_UnderwaterCastle", 0x099000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_BG_Waterfalls", 0x08B000, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_Ending", 0x2FD000, 0x3000, R}, // $2FD000-$2FFFFF then $308000-$309FFF: contiguous in ROM-file order
+    Entry{Game::SMB1, "SMB1_GFX_FG_BG_Castle", 0x09A000, 0x2000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_Cave", 0x09D000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_Grassland", 0x09C000, 0x1000, R},
+    // _SMASU and _USA are two names for the same ROM range in the
+    // disassembly's table; kept as one entry here.
+    Entry{Game::SMB1, "SMB1_GFX_FG_SMB1_GlobalTiles", 0x068000, 0x2000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_SMB1_TitleLogo", 0x06B000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_SMBLL_GlobalTiles", 0x108000, 0x2000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_SMBLL_TitleLogo", 0x10B000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_FG_Snow", 0x08C000, 0x1000, R},
+    Entry{Game::SMB1, "SMB1_GFX_Layer3", 0x0CF800, 0x0800, R},
+    Entry{Game::SMB1, "SMB1_GFX_Player_Luigi", 0x0AC000, 0x4000, R},
+    Entry{Game::SMB1, "SMB1_GFX_Player_Mario", 0x0A8000, 0x4000, R},
+    Entry{Game::SMB1, "SMB1_GFX_SMB1_AnimatedTiles", 0x06C000, 0x4000, R},
+    Entry{Game::SMB1, "SMB1_GFX_SMBLL_AnimatedTiles", 0x10C000, 0x4000, R},
+    Entry{Game::SMB1, "SMB1_GFX_Sprite_GlobalTiles", 0x078000, 0x4000, R},
+    Entry{Game::SMB1, "SMB1_GFX_Sprite_PeachAndToad", 0x1EC000, 0x4000, R},
+    // Palettes (Routine_Macros_SMB1.asm, label addresses): SMB1 stores
+    // palettes as a shared color pool addressed through two index tables
+    // -- per-level 16 slot indices -> word offset -> 32-byte window.
+    Entry{Game::SMB1, "SMB1_LevelPaletteIndexes", 0x0497CD, 0x220, R}, // 34 levels x 16 slot indices
+    Entry{Game::SMB1, "SMB1_PaletteOffsetTable", 0x04AE3F, 0x84, R},   // 66 word offsets into the pool
+    Entry{Game::SMB1, "SMB1_PaletteColorPool", 0x04AEC3, 0x7C0, R},    // DATA_04AEC3 + DATA_04B623 (the last three rows), up to DATA_04B683
+    Entry{Game::SMB1, "SMB1_BackAreaFlashColors", 0x0499ED, 0x10, R},  // DATA_0499ED, 8 colors
+    Entry{Game::SMB1, "SMB1_PlayerPalettes", 0x0499FD, 0x80, R},       // DATA_0499FD, 4 palettes x 16 colors
+    // Static tilemaps: the ending screen (incbin Tilemap_1AE800.bin) and
+    // the Layer 3 cloud background (SMB1_Layer3CloudBGTilemap, 192 words).
+    Entry{Game::SMB1, "SMB1_EndScreenTilemap", 0x1AE800, 0x800, R},
+    Entry{Game::SMB1, "SMB1_Layer3CloudBGTilemap", 0x04BD09, 0x180, R},
+    // DATATABLE_SMB1_LevelData (line 36206, placed at $04C11C): the whole
+    // NES-format level table -- per-world level-ID pointers, packed
+    // level-ID/tileset bytes, sprite- and object-stream pointer tables,
+    // and the streams themselves, through DATA_04D70D's last byte.
+    Entry{Game::SMB1, "SMB1_LevelData", 0x04C11C, 0x165A, R},
+    // UNK_05D272 (line 32384): world*4+level -> real sublevel index, read
+    // by SMASSMB1Reset when the shell hands over a world/level.
+    Entry{Game::SMB1, "SMB1_WorldLevelIndexTable", 0x05D272, 0x34, R},
+    // ADDRESS RULE for bank $03: the disassembly's DATA_/CODE_ label names
+    // are NOT the USA ROM's addresses everywhere -- region-specific code
+    // sizes shift the USA build by -13 bytes between ~$038EBD and the
+    // FREE_BYTES pad after CODE_039D06 (~$039D5x), and by -8 between
+    // ~$03ABD5 and the pad at ~$03C3B0; bank $05 is -81 bytes from
+    // somewhere after $05D850. Every address below was located in the
+    // USA ROM by byte signature (scratch findsig.py), not taken from the
+    // label. The label is named in the comment for cross-reference.
+    //
+    // DATA_0399C5..DATA_039AE8 (line 3149), USA at $0399B8: the ROM-
+    // resident stripe images SMB1_VBlankRoutine's DATA_0382DE/DATA_0382F1
+    // pointer table selects (the "THANK YOU MARIO!"-style cutscene text),
+    // up to the next routine CODE_039B2A. Read by address through the bus.
+    Entry{Game::SMB1, "SMB1_StripeImages", 0x0399B8, 0x165, R},
+    // DATA_038F27..DATA_0390F1 (line 2409), USA at $038F1A: the status-bar
+    // / level-preview / game-over text stripes (DATA_038F27), the extra
+    // 2-player text (DATA_03903D), the MARIO/LUIGI name patches
+    // (DATA_0390C7/D1/DB), the warp-zone digits (DATA_0390E5) and the
+    // block-offset table (DATA_0390F1), up to CODE_039109.
+    Entry{Game::SMB1, "SMB1_TextStripes", 0x038F1A, 0x1E2, R},
+    // DATA_039445/DATA_039449 + DATA_03944D..DATA_0397D5 (line 3036), USA
+    // at $039438: the Map16 pointer table (4 lo + 4 hi bytes) and the four
+    // metatile -> 4-tile tables CODE_03923A converts columns through, up
+    // to the stripe images above.
+    Entry{Game::SMB1, "SMB1_Map16Tables", 0x039438, 0x580, R},
+    // DATA_03A331..DATA_03A416 (line 4550), USA at $03A331 (unshifted): the
+    // column framework tables CODE_03A436 lays down before the objects --
+    // scenery pattern offsets/patterns, decoration patterns, ground shapes.
+    Entry{Game::SMB1, "SMB1_ColumnFrameworkTables", 0x03A331, 0x105, R},
+    // DATA_048ED6 (line 20511): the 110-byte tile table the alternate
+    // object loader's CODE_048F44 (SMAS-only extended objects) fills
+    // columns from.
+    Entry{Game::SMB1, "SMB1_AlternateObjectTable", 0x048ED6, 0x6E, R},
+    // DATA_04B683 (line 23133): the tile-behaviour map CODE_04973C expands
+    // into $7F3000 -- {position, behaviour|flags} words, $FFFF-terminated,
+    // up to the level data at $04C000.
+    Entry{Game::SMB1, "SMB1_TileBehaviorMap", 0x04B683, 0x97D, R},
+    // DATA_04823E..DATA_048594 (line 19176): the sky-gradient HDMA data
+    // SMB1_InitializeGradientHDMA copies into $1400-$15FF (index tables,
+    // R/G/B scanline+pointer tables, R/G/B colour bytes) plus the
+    // underwater window HDMA table DATA_0483A5 and its two entries, up to
+    // CODE_048596.
+    Entry{Game::SMB1, "SMB1_GradientHDMATables", 0x04823E, 0x358, R},
+    // DATA_049564 (line 21373): the 7-byte HDMA table that drives BG2's X
+    // from $7F2000/$7F20F0 on water levels (CODE_04956B). Read by the
+    // HDMA hardware, so it has to be on the bus.
+    Entry{Game::SMB1, "SMB1_UnderwaterLayer2HDMATable", 0x049564, 0x7, R},
+    // DATA_04927E + CODE_0492C6 (data, line 21020): per level-preview
+    // image, its word offset into the stripe images and its tileset |
+    // flags byte, up to CODE_0492E7.
+    Entry{Game::SMB1, "SMB1_LevelPreviewTables", 0x04927E, 0x69, R},
+    // SMB1_LevelPreviewStripeImages (line 22124, $049DAD): the sky fill
+    // stripe then the 15 level-type images, up to DATA_04AD6F; then the
+    // two extra stripes DATA_04AD6F/DATA_04AD9B up to DATA_04AE3F.
+    Entry{Game::SMB1, "SMB1_LevelPreviewStripeImages", 0x049DAD, 0xFC2, R},
+    Entry{Game::SMB1, "SMB1_LevelPreviewExtraStripes", 0x04AD6F, 0xD0, R},
+    // DATA_05E7B3/E7E5/E817/E849 (line 35011), USA at $05E762 (bank $05
+    // is -81 bytes from somewhere after $05D850): the four 25-word tileset
+    // upload tables (bank, pointer, VRAM address, size), up to
+    // SMB1_UploadTilesetGraphicsRt.
+    Entry{Game::SMB1, "SMB1_TilesetUploadTables", 0x05E762, 0xC8, R},
+    // DATA_05EBED + DATA_05EC92 (line 35462), USA at $05EB9C: the five
+    // sprites the level-preview screen shows, per world*5+level, in a
+    // normal table and a hard-mode one. 35 x 5 bytes each, back to back,
+    // running right up to SMB1_LevelIntroTables below.
+    Entry{Game::SMB1, "SMB1_LevelPreviewSpriteTables", 0x05EB9C, 0x14A, R},
+    // DATA_05ED37 + DATA_05ED64 (line 35532), USA at $05ECE6: per
+    // world*5+level, the level-intro flags ($0E22) and preview image
+    // ($0E21) CODE_03F98F loads, up to DATA_05ED91.
+    Entry{Game::SMB1, "SMB1_LevelIntroTables", 0x05ECE6, 0x5A, R},
+    // DATA_05ED91 (line 35556), USA at $05ED40: the five 16-colour player
+    // palettes CODE_03B2C4 cycles through for star power (Mario's four
+    // rows then Luigi's). $9E bytes of table; the last star-power step
+    // reads one byte past it, which is reproduced, so $A0 is mapped.
+    Entry{Game::SMB1, "SMB1_StarPowerPlayerPalettes", 0x05ED40, 0xA0, R},
+    // SMB1_GameOverScreenStripeImage (line 22048, $049C55): the Mario,
+    // Luigi and small-logo images for the game-over screen, each
+    // $FFFF-terminated, back to back up to the level-preview images.
+    Entry{Game::SMB1, "SMB1_GameOverStripeImages", 0x049C55, 0x158, R},
+    // TitleScreenLogoAndMenuStripeImage (line 33175, $05D850): the SMB1
+    // title logo + "1 PLAYER GAME / 2 PLAYER GAME" stripe image, up to
+    // and including its $FFFF terminator (measured in the ROM).
+    Entry{Game::SMB1, "SMB1_TitleScreenLogoStripe", 0x05D850, 0x220, R},
+    // The Layer 2 background interpreter CODE_058000 (line 27078) keeps
+    // ~30 small tables between its handlers ($0581E1 DATA_0581E1 through
+    // DATA_0590E3); they are mapped as one region and read at their label
+    // addresses (Games/SMB1/Layer2.cpp) rather than transcribed one by
+    // one. The code between them is never executed from the blob.
+    Entry{Game::SMB1, "SMB1_Layer2InterpreterTables", 0x0581E1, 0xF41, R},
+    // DATA_0591CE..DATA_05B557.. (line 29466): the Layer 2 Map16 tables,
+    // DATA_0591E4, the per-area command-stream offsets (DATA_05AD04), the
+    // run tables (DATA_05AD48/05B1A5/05B323/05B3E2/05B494) and the command
+    // streams themselves, up to CODE_05C860.
+    Entry{Game::SMB1, "SMB1_Layer2Tables", 0x0591CE, 0x3692, R},
+    // SMB1Bank1FMacros: the SMB1+SMBLL music bank as its upload-block
+    // stream (whole bank $1F), which SMAS_GameMode07 streams into APU RAM
+    // through the real handshake before launching either game.
+    Entry{Game::SMB1, "SMB1_MusicBank", 0x1F8000, 0x8000, S},
+};
+
+} // namespace
+
+std::span<const Entry> Manifest() {
+    return {kManifest.data(), kManifest.size()};
+}
+
+const Entry* FindEntry(std::string_view name) {
+    for (const Entry& entry : kManifest) {
+        if (name == entry.name) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+const char* GameDirectoryName(Game game) {
+    switch (game) {
+        case Game::SMAS: return "SMAS";
+        case Game::SMB1: return "SMB1";
+        case Game::SMBLL: return "SMBLL";
+        case Game::SMB2U: return "SMB2U";
+        case Game::SMB3: return "SMB3";
+    }
+    return "Unknown";
+}
+
+std::filesystem::path RelativePath(const Entry& entry) {
+    return std::filesystem::path(GameDirectoryName(entry.game)) / (std::string(entry.name) + ".bin");
+}
+
+size_t LoRomToFileOffset(uint32_t snesAddress) {
+    uint8_t bankLow = static_cast<uint8_t>(snesAddress >> 16) & 0x7F;
+    return static_cast<size_t>(bankLow) * 0x8000u + (snesAddress & 0x7FFFu);
+}
+
+} // namespace Assets

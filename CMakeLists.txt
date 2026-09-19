@@ -9,23 +9,87 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
 
-add_executable(SMASPort
-    Source/Platform/main.cpp
+# Vendored SPC700+DSP core (see ThirdParty/snes_spc/README.md for why this
+# is vendored rather than a vcpkg dependency). Built as its own target so
+# third-party code isn't held to our own warning settings.
+add_library(snes_spc STATIC
+    ThirdParty/snes_spc/Snes_Spc.cpp
+    ThirdParty/snes_spc/Spc_Cpu.cpp
+    ThirdParty/snes_spc/Spc_Dsp.cpp
+    ThirdParty/snes_spc/Spc_Filter.cpp
+)
+target_include_directories(snes_spc PUBLIC ThirdParty/snes_spc)
+# Upstream always defines this (gme/CMakeLists.txt), even for static builds --
+# it only gates a debug_printf no-op shim and an EXPORT macro this SNES-only
+# subset never actually uses, not real DLL exporting.
+target_compile_definitions(snes_spc PRIVATE BLARGG_BUILD_DLL)
+
+# The asset pipeline's ROM-independent half (manifest + importer): shared
+# by the app's first-boot import and the ExtractAssets tool, with no
+# libSoup dependency so the tool stays standalone. AssetStore (the runtime
+# loader, which does talk to Soup::Bus) is compiled into SMASPort itself.
+add_library(smas_assets STATIC
+    Source/Assets/AssetManifest.cpp
+    Source/Assets/RomImporter.cpp
+)
+target_include_directories(smas_assets PUBLIC Source)
+
+# Everything below Source/Platform: libSoup plus the ported game modules.
+# A library rather than a plain source list so headless tools (the M2f
+# physics probe, and whatever M3 needs) can link the exact same engine
+# the app runs, instead of re-listing every translation unit.
+add_library(smas_engine STATIC
+    Source/Assets/AssetStore.cpp
     Source/Core/Bus.cpp
     Source/Core/Input.cpp
     Source/Core/PPU.cpp
     Source/Core/HDMA.cpp
+    Source/Core/DMA.cpp
+    Source/Core/IRQ.cpp
+    Source/Core/APU.cpp
+    Source/Core/SilentSongProvider.cpp
+    Source/Core/SpcSongProvider.cpp
+    Source/Games/SMAS/SaveData.cpp
+    Source/Games/SMAS/Boot.cpp
+    Source/Games/SMAS/Cartridge.cpp
+    Source/Games/SMB1/Game.cpp
+    Source/Games/SMB1/GameModes.cpp
+    Source/Games/SMB1/LevelLoad.cpp
+    Source/Games/SMB1/LevelGraphics.cpp
+    Source/Games/SMB1/LevelText.cpp
+    Source/Games/SMB1/Layer2.cpp
+    Source/Games/SMB1/Player.cpp
+    Source/Games/SMB1/Collision.cpp
+    Source/Games/SMB1/PlayerGraphics.cpp
+    Source/Games/SMB1/Fireballs.cpp
+    Source/Games/SMB1/LevelEnd.cpp
+    Source/Games/SMB1/Blocks.cpp
+    Source/Games/SMB1/Sprites.cpp
+    Source/Games/SMB1/SpriteCollision.cpp
+    Source/Games/SMB1/SpriteGraphics.cpp
+    Source/Games/SMB1/SpritesEnemies.cpp
+    Source/Games/SMB1/SpritesScenery.cpp
+    Source/Games/SMB1/SpritesBowser.cpp
+    Source/Games/SMB1/RamMap.cpp
 )
 
-target_include_directories(SMASPort PRIVATE
-    Source
+target_include_directories(smas_engine PUBLIC Source)
+
+target_link_libraries(smas_engine PUBLIC
+    SDL3::SDL3
+    snes_spc
+    smas_assets
+)
+
+add_executable(SMASPort
+    Source/Platform/main.cpp
 )
 
 target_link_libraries(SMASPort PRIVATE
     $<IF:$<TARGET_EXISTS:SDL3::SDL3main>,SDL3::SDL3main,>
-    SDL3::SDL3
     imgui::imgui
     OpenGL::GL
+    smas_engine
 )
 
 if(WIN32)
@@ -33,5 +97,25 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:SMASPort>
+    )
+endif()
+
+# Command-line asset extraction (see Tools/ExtractAssets/main.cpp): the
+# same importer the app runs at first boot, for scripted use.
+add_executable(ExtractAssets Tools/ExtractAssets/main.cpp)
+target_link_libraries(ExtractAssets PRIVATE smas_assets)
+
+# The port half of the SMB1 physics compare (milestone M2f): boots the
+# cart headlessly, drives 1-1 with a fixed input script and prints one
+# line of player state per frame, in the same layout the Mesen-side
+# smb1_player_probe.lua prints. See Tools/Smb1PlayerProbe/README.md.
+add_executable(Smb1PlayerProbe Tools/Smb1PlayerProbe/main.cpp)
+target_link_libraries(Smb1PlayerProbe PRIVATE smas_engine)
+
+if(WIN32)
+    add_custom_command(TARGET Smb1PlayerProbe POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:Smb1PlayerProbe>
     )
 endif()

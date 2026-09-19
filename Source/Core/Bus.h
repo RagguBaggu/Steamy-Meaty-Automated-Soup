@@ -29,8 +29,27 @@ public:
     uint16_t Read16(uint32_t address) const;
     void Write16(uint32_t address, uint16_t value);
 
-    void LoadROM(std::vector<uint8_t> romData);
+    // The ROM address space is SPARSE: this port never loads a whole
+    // cartridge image. Instead the asset pipeline (Source/Assets) maps each
+    // extracted blob back in at the SNES address it came from, so ported
+    // code can read a data table exactly as `LDA.l table,x` did and DMA can
+    // take real ROM source addresses -- while anything not extracted reads
+    // as open-bus $FF. `size` bytes starting at LoROM address `snesAddress`
+    // (contiguous in ROM-file order, i.e. a blob may span a bank boundary
+    // the way the original file does).
+    static constexpr size_t kROMSize = 0x400000; // 4 MB LoROM: bank $7F's last byte lands at index 0x3FFFFF
+    static size_t ROMIndex(uint32_t snesAddress); // LoROM address -> flat ROM-file/index offset
+    void MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size);
+
     void AllocateSRAM(size_t sizeBytes);
+
+    // Raw access to the SRAM image, for whole-image persistence (a game
+    // module's own save-file packaging, a debugger, ...) rather than one
+    // byte at a time via Read8/Write8. Empty/null if AllocateSRAM was
+    // never called.
+    size_t SRAMSize() const { return sram_.size(); }
+    const uint8_t* SRAMData() const { return sram_.data(); }
+    uint8_t* SRAMData() { return sram_.data(); }
 
     // Registers a handler for hardware register offsets [start, end], both
     // inclusive. Offsets are bank-relative (e.g. 0x2100 for INIDISP) since

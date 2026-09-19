@@ -1,9 +1,33 @@
 # SMAS PC Port
 
-Native C++ port of Super Mario All-Stars (+ World), hand-translated from the
+Native C++ port of Super Mario All-Stars, hand-translated from the
 `Yoshifanatic1/SMW-SMAS-SMASW-Disassembly` disassembly, following the Ship of
 Harkinian model. Full design rationale, layering, and open decisions:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Scope: SMAS only, not SMW/SMASW.** Despite the disassembly's name and
+some of ARCHITECTURE.md's framing, this port does not include Super Mario
+World or the combined SMASW shell. Skipping SMW frees up the SRAM space
+its save data would otherwise occupy (SMAS's cart has room budgeted for
+it — see `SRAM_Map_SMAS.asm` in the disassembly) for a longer-term goal:
+randomizer support, specifically Archipelago multiworld integration, which
+needs its own in-cart state (received/sent item checks, etc.).
+
+**Future goals, all gated on a faithful port first.** Beyond the
+randomizer: opt-in cross-game modes — foreign enemies loose in other
+games, level shuffle within a game and across all four, and a random
+player character across games (SMB2U's Peach in SMB1 2-3). The user has
+authorized exceeding real SNES limits (extra OBJ palettes, more than 512
+OBJ tiles, the per-scanline caps) for those modes, **but only in the
+enhancement path** — the faithful path stays the default and stays
+byte-exact, because the Mesen comparison is this project's main
+verification tool. Do not start any of it before all four games are
+ported faithfully; see "Cross-game enhancements" in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the prerequisites (an OBJ
+tile atlas, OBJ palette allocation, per-enemy assets) and why the gate is
+hard. The one thing to keep doing meanwhile: every tile number and
+palette literal goes in a named table, never inline, so the faithful path
+is the atlas's identity mapping.
 
 **This repo is the port only.** The disassembly it's ported from lives in a
 separate local checkout (not a submodule, not committed here — it's the
@@ -14,20 +38,284 @@ here.
 
 ## Repo layout
 
-- `Source/Core/` — `libSoup`: SNES hardware abstraction (PPU, memory bus,
-  input, save data, audio provider interface). Not started yet.
+- `Source/Core/` — `libSoup`: SNES hardware abstraction. PPU (register-level,
+  BG modes 0-6 + Mode 7, OBJ, HDMA, windows, full color math, INIDISP
+  brightness), the LoROM memory bus (with a SPARSE ROM: extracted blobs
+  mapped back at their original addresses, see `Source/Assets/`), input
+  (`$4218`/`$4219` byte order fixed 2026-09-17 to match hardware: high
+  byte = B Y Sel St U D L R, low byte = A X L R), general DMA
+  (`Soup::DMA`: `$43n0-$43n6` + `$420B`, both directions, modes 0-7,
+  sharing HDMA's channel registers), HDMA, a V-count raster IRQ
+  (`Soup::IRQ`), and the CPU<->APU comm ports are implemented; see
+  `Source/Core/PPU.h`'s class comment for exact PPU scope. Audio is real
+  as of 2026-09-17: `SpcSongProvider` runs the actual extracted SMAS
+  sound engine on the vendored `Snes_Spc` core, with the four `$2140-2143`
+  ports passed straight through (every write, 0 included, and reads return
+  the engine's own echo -- the engine only reacts to port *changes*), the
+  mid-title-screen sample-bank swaps done via the real byte-acknowledged
+  upload handshake (`ISongProvider::UploadApuData`), and audio rendered in
+  lockstep with the game (one frame's worth of samples per `RunFrame`).
+  `SilentSongProvider` remains the fallback when no engine image is
+  present — see "Audio strategy" in `docs/ARCHITECTURE.md`.
 - `Source/Games/` — one module per game, ported 1:1 from the matching
-  disassembly folder. Not started yet.
-- `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. This is the
-  only ported code that exists so far (Milestone 0: proves window/GL/ImGui
-  come up before any libSoup or game code exists).
+  disassembly folder. `Games::SMAS::SaveData` (SRAM save-file splitting)
+  and `Games::SMAS::Boot` (the real SMAS-shell boot sequence and main
+  loop, hand-translated from `ROUTINE_SMAS_InitAndMainLoop`) exist.
+  `Boot`'s register-level/state-flushing pieces (input polling, PPU
+  register flush, OAM reset/compress, the per-game-mode dispatch shape),
+  `InitializeCurrentGamemode` (per-mode PPU settings, the VRAM graphics/
+  tilemap DMA sequence, the palette-mirror copy -- see
+  `Tools/ExtractTitleScreenAssets`), the real per-frame NMI-equivalent
+  flush (`UploadDataDuringVBlank`: palette-mirror-to-CGRAM,
+  tilemap-buffer-to-VRAM, and OAM-to-hardware DMA; `PlaySoundEffectsAndMusic`:
+  the 4 pending-sound WRAM mirrors to `$2140-2143`), and
+  `GameMode00_SplashAndTitleScreen` (the full splash/title/idle-chatter
+  state machine, ~18 distinct routines once the disassembly's own
+  routine-sharing is accounted for) are genuinely translated -- the
+  title screen is visually confirmed complete against the real ROM
+  (logo, splash coin, palette-flicker light effects, and the "(c)1993
+  Nintendo" line all working; see the `smas_gamemode00_title_screen`
+  memory note, including a real core-`libSoup` OBSEL fix and an OAM
+  sprite-indexing bug found via the user's own emulator debugger).
+  `VerifySaveDataIsValid`'s save-repair mechanism, `GameMode01`-`06`
+  (game-select screen, file-select world/level editing, the erase-file
+  menu, including a shared per-frame "stripe upload" VRAM-write queue,
+  `QueueStripeUpload`/`ProcessStripeUploads`, that GameMode02-05 depend on),
+  `GameMode00`'s per-character idle-chatter animations (Luigi, Toad, Birdo,
+  Pidgit, Mario, Bowser, Peach), and four of GameMode02's own rendering
+  leaves (`UpdateFileSelectCursorPosition`, `UpdateStartingAreaDisplay{World,Level}`,
+  `UpdateControllerTypeDisplay` -- each reduces to 1-2 `QueueStripeUpload`
+  calls) are all now genuinely translated -- `GameMode00` has no remaining
+  logic stubs. Still named stubs: `InitializeFileSelectMenuWindowBuffer`/
+  `DisplayFileSelectWindow` (the file-select window's own border/text/digit
+  tile-buffer content, substantial -- 4 per-game variants) and
+  `UpdateEraseFileMenuDisplay`/`UpdateEraseFileMenuCursor` (the erase-menu
+  popup's slide animation) -- content-transcription work, not state-machine
+  logic, deliberately left for their own pass; and `GameMode07`-`09`
+  (actually loading a selected game -- needs SMB1/etc. game code, a separate
+  porting phase). See `Source/Games/SMAS/Boot.h` and the
+  `smas_finish_game_select_plan`/`smas_boot_call_graph` memory notes for
+  exactly what's real vs. pending.
+  **Subgame handoff (Phase 0 of the SMB1 port, 2026-09-17):**
+  `GameMode07`/`08` are translated for real (music-bank upload through
+  the SPC handshake, SRAM commit, WRAM wipes, `$7FFF00` =
+  `CurrentGameX2`, the `$7FFB00` save-buffer copy); `GameMode09` is a
+  deliberate placeholder that fades the title back into itself until
+  attract demos are ported; `Boot::ResetToTitleScreen` is
+  `SMAS_ResetToSMASTitleScreen`. `Games::SMAS::Cartridge` owns the shell
+  plus the subgame modules and dispatches every frame (and the IRQ) on
+  `$7FFF00` exactly like the shell's NMI/IRQ pointer tables; a return
+  to the shell constructs a fresh `Boot` (its members are the WRAM the
+  original zeroes; SRAM in the Bus survives) and calls
+  `ResetToTitleScreen`. `Games::SMB1::Game` (`Source/Games/SMB1/`) is
+  the SMB1 skeleton: `SMASSMB1Reset`, the main loop's frame bookkeeping
+  (joypad, RNG, its own APU port writer `CODE_048163`, timers, OAM
+  reset/compress), the complete `SMB1_VBlankRoutine` (stripe images,
+  tilemap queues, OAM/palette/graphics DMAs as register-level DMA,
+  mirror flush, IRQ arming) and `SMB1_IRQRoutine`. Verified headlessly:
+  game select -> Start launches SMB1 and its six boot DMAs land
+  byte-exact in VRAM.
+  **SMB1 M1 "a level on screen" (2026-09-18):** `GameModes.cpp` (the
+  title/level state machines, the shared 15-sub-state level loader
+  `CODE_038C25`, the brightness fade, the RAM-page wipes over a
+  register-once address map in `RamMap.cpp`), `LevelLoad.cpp` (the
+  column pipeline `CODE_03A295`: object-stream decoder, all 47
+  `SMB1_ExtObjXX` handlers, the SMAS alternate objects `CODE_048E15`,
+  the Map16 -> tile converter into the `$1A02` stripes), `LevelGraphics.cpp`
+  (tileset uploads, the level-preview screen image, palette build,
+  back-area/fixed colour, sky-gradient HDMA, tile-behaviour map, level
+  music), `LevelText.cpp` (status-bar/preview/game-over text and digit
+  stripes, the SMB1 title logo) and `Layer2.cpp` (the `CODE_058000`
+  Layer 2 background interpreter, its Map16 expansion and the BG2
+  column producer) are translated. The SMB1 title screen, the "WORLD
+  1-1 x5" preview screen and 1-1's first screen (gradient sky, hill,
+  Layer 3 clouds, ground, status bar) are verified byte-exact against
+  the real ROM in Mesen (Map16 buffer, BG1/BG2/BG3 tilemaps, pipeline
+  state; see the `smas_smb1_m1_level_on_screen` memory note).
+  The "Games::SMB1" debug panel has a jump-to-level and a free-scroll
+  step.
+  **SMB1 M2a "the level engine's spine" (2026-09-18):** `Player.cpp`
+  has `CODE_03AD74` (the per-frame level engine), the whole 13-state
+  player machine (`DATA_03AF28`: level entry, vines, pipes, the
+  flagpole grab, the level-end walk, death/restart, enter-level,
+  normal, grow/shrink/dead, the star-power palette cycle), all four
+  physics handlers (`DATA_03B39D`) with `CODE_03B4AD`'s jump impulse
+  and speed/acceleration limits, the horizontal and vertical movement
+  primitives (`CODE_03C0C2`/`CODE_03C193`), `CODE_03AE4E` scrolling and
+  the `CODE_03AE2C` trigger that feeds the column pipeline, the shared
+  screen-position/offscreen bookkeeping, hitboxes, the level timer, the
+  score adder and hurt/kill. Headlessly verified: the player accelerates,
+  clamps at the right top speed, jumps and falls under the right
+  gravity.
+  **SMB1 M2c/M2d "1-1 is playable" (2026-09-18):** `Collision.cpp` has
+  `SMB1_HandlePlayerLevelCollision` in full (the tile probes against the
+  `$0500` Map16 buffer, ground/ceiling/wall responses, coins, pipes and
+  the warp zones, springboards, the flagpole, the castle axe, and the
+  single-block stripe writer that pushes a changed tile into VRAM), and
+  `PlayerGraphics.cpp` has `CODE_03F710` with the pose picker, the
+  grow/shrink animation, the eight-tile OAM write and the per-frame
+  256-byte graphics upload. Between them the player now stands, runs,
+  jumps, lands and **scrolls the level** -- `$0755`, the only input to
+  the scroll decision, is written by the player-drawing routine and
+  nothing else. Verified headlessly; see the plan file and the
+  `smas_smb1_m2_level_engine` memory note.
+  **SMB1 M2b (2026-09-18):** `Fireballs.cpp` has `CODE_03B680` and
+  `SMB1_ProcessPlayerFireballs` (throwing, flight, the one bounce per
+  tile `CODE_03E946` allows, the explosion and both drawing routines),
+  `CODE_03B780`/`CODE_03B793` plus `SMB1_DrawPlayerBreathBubbleSprite`
+  (the underwater breath bubbles), and two primitives M3's sprite engine
+  will share because the fireball is their first caller: `CODE_03EA6F`
+  (the hitbox screen-wrap clamp) and `CODE_03EAB9`/`SMB1_CheckForContact`
+  (the two-axis overlap test). `LevelEnd.cpp` has `CODE_03B8F5` (the flag
+  sliding down the pole and the score it awards),
+  `SMB1_DrawFlagSpriteTile`, `CODE_05CBE5` (the walk into the castle)
+  with `CODE_05CC6C`'s palette fade, and `CODE_048596`. `ProbeLevelTile`
+  now takes a slot (the fireball probes with $0B/$0C), and the parallel
+  sprite-table bases plus `AddWithCarry`/`SubWithBorrow` moved into
+  `Constants.h` so every translation unit shares one copy.
+  **SMB1 M2e "the remaining leaves" (2026-09-18):** `Blocks.cpp` (new)
+  has `CODE_03BE7D` and everything under it -- bumping a block, the
+  `DATA_03BF64` reward dispatch (coin, power-up or vine), breaking a
+  brick into four pieces, the coin sitting on top of a block, both
+  bounce-sprite branches (`CODE_03C027`) and the revert that puts the
+  tile back (`CODE_03C08C`), their drawing (`CODE_03F358`/`CODE_03F3AC`),
+  the nine coin/hammer slots (`CODE_03BCC1`) with the spinning coin and
+  the "200 points" popup (`CODE_05DB49`), and
+  `SMB1_SpawnCastleTilesWithPriority`. `CODE_03B03E`'s debug free
+  movement lives in `Player.cpp`, `CODE_05D7A1`'s skid dust in
+  `PlayerGraphics.cpp`, and `SMB1_DrawLevelPreviewSprites` is finished
+  in `LevelGraphics.cpp` (`CODE_03F922` reads the preview sprite tables
+  for real; only `CODE_03EF1E`, the sprite draw engine, is still M3).
+  Verified headlessly against real level data and staged bumps; the
+  castle stripe is byte-exact. **M2 now has no stubs of its own** --
+  only M2f, the Mesen physics compare, is left. Everything still
+  deliberately stubbed in this area belongs to M3's sprite engine
+  (`CODE_03C3B0`, `CODE_03EF1E`, `CODE_03DCD5`, the hammer sprite,
+  whirlpools, bullet shooters, the vine). No enemies yet.
+  **SMB1 M3a "the sprite engine's spine" (2026-09-18):** `Sprites.cpp`
+  has `CODE_03C3B0` and everything under it -- the castle-maze
+  loop-back check, the sprite-list parser (screen entries, sublevel
+  redirects, the `$37-$3E` multi-spawns), both dispatch tables as
+  switches, the shared per-frame chain and `CODE_03CF08`, which every
+  Koopa, Buzzy Beetle, Goomba and Spiny shares. `SpriteCollision.cpp`
+  has the five collision passes (`CODE_03E9CC`,
+  `SMB1_HandleNormalSpriteLevelCollision`, `CODE_03E0C4`,
+  `CODE_03DE55`, `CODE_03DC03`), `SMB1_KillSprite`, `CODE_03DCD5` and
+  the score popups. `SpriteGraphics.cpp` has the draw engine
+  (`CODE_03EF3C`-`CODE_03F2F6`). 1-1's first Goomba spawns, walks,
+  waddles and stays on the ground, verified through the new
+  `Smb1PlayerProbe --sprites` dump; the M2f physics trace is unchanged.
+  **SMB1 M3b "the enemies" (2026-09-18):** `SpritesEnemies.cpp` has the
+  per-enemy halves of both dispatch tables -- the Hammer Bro and the
+  hammer it throws, the Blooper, the Bullet Bill, both swimming
+  Cheep-Cheeps, the Podoboo, the Piranha Plant, all three Parakoopas,
+  Lakitu (with its Spiny throw and respawn) and the flying-Cheep
+  generator. Verified by sweeping levels with `Smb1PlayerProbe
+  --world/--level`: 2-2 spawns a drifting Blooper, 4-1 a Lakitu **and**
+  the Spiny it throws. **M3b is complete as of 2026-09-18**: the five
+  bank-$05 drawing leaves are in too -- `CODE_05EA89` (the Podoboo's
+  tile), `CODE_05D614`/`CODE_05D69D`/`CODE_05D73C` (the lava column it
+  rises out of and the splash it makes coming down -- *not* stereo
+  panning, as the survey first guessed), `SMB1_DrawHammerSprite`,
+  `CODE_05CB42` (the Bullet Bill and its launcher) and the SMAS
+  shell-spin overlay `CODE_05E8CA`/`CODE_05EA10`/`CODE_05E9AB` (which
+  also carries Peach and Toad's vertical bob) -- plus `CODE_03CEC7`,
+  the Hammer Bro's own answer to hitting a block. Bank $05's shift is
+  per-region: the shell and hammer tables are in the -$51 region, the
+  Bullet Bill's and the Podoboo's sit at their labels. The probe grew
+  `--oam <slot>`, `--run`/`--frames` and `--poke ADDR:VAL@T` (with
+  `Game::DebugPokeRam`) to check all of this; see
+  `Tools/Smb1PlayerProbe/README.md`. `CODE_05CB42`'s launcher arm and
+  the flying Bullet Bill are reachable only once M3c ports
+  `SMB1_ProcessBulletShooters` and the generator, so both were verified
+  by staging. The scenery sprites are M3c.
+  **SMB1 M3c "the scenery sprites" (2026-09-18):** `SpritesScenery.cpp`
+  has the firebars (`CODE_03D1E1` and its own per-tile contact test),
+  all seven girder platforms and both lifts (`DATA_03CDD4`, the pulley
+  pair included, with the rope columns it writes into VRAM every frame)
+  plus the services they needed — `CODE_03E1E7`/`CODE_03E21E`/
+  `CODE_03E25F` (the "player is standing on this" pass), the platform
+  hitbox entries and `CODE_03EC5E`/`CODE_03F5B2`/`CODE_05CDEB` — then the
+  power-up, the vine, the goal object with the timer-into-score countdown
+  and the fireworks, the springboard, the warp zone, the whirlpools, the
+  bullet shooters with their muzzle smoke, Peach and Toad, and three of
+  the four generator spawn halves. `SpritesBowser.cpp` has Bowser's init
+  and main, the bridge destruction and his fire. **A real bug came out of
+  this:** the sprite-list parser advanced three bytes where the ROM
+  advances two on three of its four exits (`CODE_03C5FF`, not
+  `CODE_03C5FC`), so every level's list desynced after its first entry —
+  M3a/M3b only ever checked a level's first enemy, which is why it hid.
+  A sweep of all 32 levels went from 19 with any sprite population to 30.
+  Still open in M3c, all in bank $05: `SMB1_BowserGFXRt` (load-bearing —
+  `CODE_05CCB1` inside it is what launches Bowser's fireball), the bridge
+  segments' drawing (inside the unported bank-$05 OAM shuffle) and
+  `SMB1_CheckIfBowserTouchedLava` (whose only exit is the unported
+  palette-animation engine). Bowser is unreachable from the probe, so his
+  behaviour is translated but unverified until M3h.
+  SMBLL/SMB2U/SMB3: nothing yet (launching them
+  bounces back to the title).
+- `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap, with a
+  smoke-test panel per libSoup piece (PPU render preview, input readback,
+  APU port/provider plumbing), plus the game loop: a fixed-timestep clock
+  at the NTSC SNES's 60.0988 Hz (`kSnesFrameHz`), decoupled from the
+  display refresh (0-4 `RunFrame`s per host frame, catch-up capped), with
+  each game frame's audio pushed to an SDL audio stream whose playback
+  ratio is servoed by +/-1% to hold ~4 frames queued. Loads everything
+  through `Assets::AssetStore` (the "Import ROM" panel appears instead
+  when files are missing), installs `SpcSongProvider`, and owns a
+  `std::optional<Games::SMAS::Cartridge>` that the debug restart buttons
+  re-create.
 - `Source/UI/` — ImGui overlay, CVar config system. Not started yet.
-- `Tools/` — asset extraction / resource-pack packer, extends the existing
-  `ExtractAssets.bat` scripts. Not started yet.
+- `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
+  is the single table of every blob the port needs (name, SNES address,
+  size, kind), transcribed from the disassembly; `RomImporter` pulls
+  them all out of the player's own SMAS (USA) ROM into
+  `Assets/<Game>/<name>.bin` (validating size, internal title and USA
+  region byte; the SPC upload-block streams and the 64KB boot image are
+  the two special kinds); `AssetStore` loads them back through an
+  ordered search-path list (mod overlay directories first, `Assets/`
+  last -- the mod hook, deliberately a stub) and maps every ROM-resident
+  blob into `Soup::Bus`'s sparse ROM at its original address, so ported
+  code reads tables the way `LDA.l table,x` did and DMA takes real ROM
+  source addresses. **No asset bytes live in the repo.** The app runs
+  the import itself at first boot (or any boot with files missing):
+  `main.cpp` shows an "Import ROM" panel (path box, native file dialog)
+  and won't start the game until every manifest entry exists; `--rom
+  <path>` does the same unattended. `Tools/ExtractAssets` is the same
+  importer as a command line (`ExtractAssets <rom> <assets-dir>`) and
+  replaced the six one-off `Tools/Extract*` utilities. Manifest rule:
+  pure data blocks over a few dozen bytes get an entry; small inline
+  constants are transcribed into C++ and byte-checked against the ROM
+  (`rom/` holds the user's dump). The app must still be launched with
+  the repo root as its working directory (`Assets/`, `Save/` resolve
+  relative to cwd).
+- `Tools/` — command-line utilities. `ExtractAssets` is the asset
+  importer (above); `Smb1PlayerProbe` is the port half of M2f's SMB1
+  physics compare — it boots the cart headlessly, drives 1-1 with a
+  fixed input script and prints one line of player state per frame, to
+  be diffed (`compare.py`) against the same script run on the real ROM
+  by `smb1_player_probe.lua` in Mesen. See `Tools/Smb1PlayerProbe/README.md`.
+  **Watch the build conditionals when porting:** `!ROM_SMAS_U` is a
+  different bit from `!ROM_SMAS_E`, so this port always takes the
+  `else` arm of the disassembly's
+  `if !Define_Global_ROMToAssemble&(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB1_E)`
+  -- the `if` arm holds the PAL builds' ~1.2x speed compensation.
+  Both this tool and the app link `smas_engine`, the CMake static
+  library that holds everything under `Source/` except `Source/Platform`.
+- `ThirdParty/snes_spc/` — vendored SPC700+DSP core (see its `README.md`
+  for why this is vendored rather than a vcpkg dependency).
 - `ThirdParty/vcpkg` — vcpkg submodule, used in manifest mode via `vcpkg.json`.
 
-Porting order (smallest/least PPU-exotic first): SMB1 → SMBLL → SMB2U → SMB3 →
-SMAS shell → SMW → SMASW shell. See ARCHITECTURE.md "Porting order" for why.
+Porting order (revised 2026-09-16): **SMAS shell first**, then SMB1 →
+SMBLL → SMB2U → SMB3. Originally planned smallest-game-first (SMB1 →
+SMBLL → SMB2U → SMB3 → SMAS shell, matching ARCHITECTURE.md's "Porting
+order" section, which still describes that older sequencing and the
+older SMW/SMASW-inclusive roadmap in places -- treat this file as
+authoritative on both scope and ordering) — reversed because the shell is
+genuinely the cart's own entry point (`ROUTINE_SMAS_InitAndMainLoop` boots
+first on real hardware and jumps into a subgame only after game-select),
+and porting in that real control-flow order was judged more valuable than
+the "prove each game standalone first" shortcut.
 
 ## Build
 
@@ -45,6 +333,14 @@ cmake --build --preset windows-debug
 Binary lands in `build/windows-debug/Debug/SMASPort.exe` (SDL3.dll is copied
 next to it automatically by the POST_BUILD step in CMakeLists.txt).
 
+There's also a `windows-release` preset (same two commands with that name;
+binary in `build/windows-release/Release/`). Prefer it for actually
+playing: the PPU is a per-pixel software compositor, and although the game
+clock is fixed at 60.0988 Hz regardless of build (a slow Debug render just
+drops video frames and runs game frames in short catch-up bursts, capped
+at 4 per host frame), Debug's render cost makes the picture stutter. The
+"Platform Bootstrap" panel shows the measured game-clock rate.
+
 `build/` is gitignored — CMake caches absolute paths, so **always delete
 `build/` after moving or renaming the repo folder** and reconfigure from
 scratch. vcpkg's own installed-packages tree also lives under
@@ -54,8 +350,44 @@ few minutes to compile SDL3/imgui from source the first time).
 
 ## Status
 
-Milestone 0 only (platform bootstrap window). No libSoup, no ported game
-code, no asset pipeline yet. This repo was split off 2026-09-16 from an
-earlier working copy that had the disassembly checked out alongside the
-port; that original copy's git history was never pushed anywhere and isn't
-part of this repo's history — this repo starts fresh from Milestone 0.
+Past Milestone 0 (platform bootstrap) as of 2026-09-16: libSoup's PPU/Bus/
+Input/HDMA/APU are substantially built (see "Repo layout" above), four
+SMB1 asset-extraction tools exist, and `Games::SMAS::Boot` has the real
+SMAS-shell boot sequence's top-level structure translated. As of
+2026-09-18, the entire splash-screen/title-screen/game-select/erase-file-menu
+*code* path (`GameMode00`-`06`) is translated at the state-machine level --
+see the `smas_finish_game_select_plan` memory note for the full rundown of
+what landed in that pass (following the user's own "finish the logic before
+chasing visual accuracy" framing) and what's deliberately still deferred
+(a family of pure-rendering leaves, and `GameMode00`'s idle-chatter
+animations). Still missing before anything is actually playable: those
+deferred rendering leaves, all SMB1/SMBLL/SMB2U/SMB3 game code
+(`GameMode07`-`09` hand off into this, also unstarted), the rest of the
+resource-pack/mod format, and the UI layer. As of 2026-09-17
+`Source/Platform/main.cpp` has a real fixed-timestep game loop (60.0988
+Hz, lockstep audio), the shell's audio is live end-to-end through the
+real engine on `Snes_Spc`, the asset pipeline is the in-app ROM import
+(`Source/Assets/`), and the SMB1 port has started: Phase 0 (general
+DMA, sparse ROM, the shell handoff, `Cartridge`, the SMB1 skeleton) and
+M1 (a level on screen, 2026-09-18, byte-exact against Mesen) are
+done, and M2 (playable 1-1, no enemies) is **complete** as of
+2026-09-18: M2f's physics compare against the real cartridge in Mesen
+is byte-exact over 300 frames of scripted input (one real bug found and
+fixed -- `CODE_03B5A8` read `$078B` where the ROM reads `$0703`, which
+made a skid decelerate too slowly after nine frames), and the
+level-entry sequence is confirmed against the console too
+(`Smb1PlayerProbe --entry` vs `smb1_level_entry_probe.lua`: identical
+phase for phase, the only gaps being main-loop stalls the console has
+and the port does not, and the preview screen's generic-timer-phase
+length);
+M3 (the sprite engine
+and the full game loop) is planned in eight steps and **M3a/M3b are done**
+(2026-09-18: the spine, the shared collision passes, the draw engine,
+every enemy's behaviour and the bank-$05 drawing leaves -- M3b has no
+stubs left); M3c-M3h and M4 are next -- see the
+`smas_smb1_phase0_infrastructure` / `smas_smb1_m1_level_on_screen` /
+`smas_smb1_m2_level_engine` / `smas_smb1_m3_sprite_engine` memory notes
+and the SMB1 plan. This repo was split off 2026-09-16
+from an earlier working copy that had the disassembly checked out alongside
+the port; that original copy's git history was never pushed anywhere and
+isn't part of this repo's history — this repo starts fresh from Milestone 0.

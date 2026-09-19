@@ -1,0 +1,107 @@
+#include "Games/SMAS/Cartridge.h"
+
+#include "Core/Bus.h"
+#include "Core/IRQ.h"
+
+namespace Games::SMAS {
+
+namespace {
+constexpr uint32_t kCurrentGameX2Address = 0x7FFF00; // RAM_SMAS_Global_CurrentGameX2
+constexpr uint8_t kGameX2SMB1 = 2;
+} // namespace
+
+Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
+                     const ShellAssets& assets)
+    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets),
+      smb1_(bus, ppu, apu, input, irq) {
+    ConstructShell();
+    // SMAS_IRQRoutine's IRQPtrs dispatch: the shell's handler while the
+    // shell runs, the subgame's afterwards. Installed after both modules
+    // exist (Boot's own constructor points Soup::IRQ at itself).
+    irq_.SetHandler([this](Soup::Bus& irqBus) {
+        switch (ActiveGameX2()) {
+            case kGameX2SMB1: smb1_.HandleIRQ(irqBus); break;
+            default: boot_->HandleIRQ(irqBus); break;
+        }
+    });
+}
+
+void Cartridge::ConstructShell() {
+    boot_.emplace(bus_, ppu_, apu_, input_, irq_);
+    if (assets_.hasTitleScreen) {
+        boot_->SetTitleScreenAssets(assets_.titleScreen);
+    }
+    if (assets_.hasPremadeSaveFileData) {
+        boot_->SetPremadeSaveFileData(assets_.premadeSaveFileData.data(), assets_.premadeSaveFileData.size());
+    }
+    if (assets_.hasAudio) {
+        boot_->SetAudioSampleData(assets_.audio);
+    }
+}
+
+void Cartridge::PowerOn() {
+    boot_->Init();
+}
+
+uint8_t Cartridge::ActiveGameX2() const {
+    return bus_.Read8(kCurrentGameX2Address);
+}
+
+void Cartridge::RunFrame() {
+    uint8_t gameX2 = ActiveGameX2();
+    if (gameX2 == 0) {
+        boot_->RunFrame();
+        gameX2 = ActiveGameX2();
+        if (gameX2 != 0) {
+            LaunchGame(gameX2); // GameMode08 just committed the launch
+        }
+        return;
+    }
+    switch (gameX2) {
+        case kGameX2SMB1:
+            smb1_.RunFrame();
+            if (smb1_.TakeExitToShellRequest()) {
+                ReturnToShell();
+            }
+            break;
+        default:
+            ReturnToShell(); // unreachable once every game has a module
+            break;
+    }
+}
+
+void Cartridge::LaunchGame(uint8_t gameX2) {
+    switch (gameX2) {
+        case kGameX2SMB1:
+            smb1_.Init(); // SMB1_InitAndMainLoop_Main -> SMASSMB1Reset
+            break;
+        default:
+            // SMBLL/SMB2U/SMB3: not ported yet. Bounce straight back to the
+            // title screen instead of hanging on a black screen.
+            ReturnToShell();
+            break;
+    }
+}
+
+void Cartridge::DebugLaunchSMB1(uint8_t world, uint8_t level) {
+    bus_.Write8(0x700008, world); // SRAM_SMAS_InitialSelectedWorld
+    bus_.Write8(0x700009, level); // SRAM_SMAS_InitialSelectedLevel
+    // SMAS_CheckWhichControllersArePluggedIn (SMAS, line 2555). Reaching
+    // game select the normal way always runs this, and every subgame's
+    // joypad poll uses the two flags it writes as the $4218-relative
+    // port offset it reads. Jumping straight here would otherwise leave
+    // them at whatever is in SRAM (a fresh save gives $FF) and the
+    // subgame would poll a DMA register instead of a controller.
+    bus_.Write8(0x701FF4, static_cast<uint8_t>(((bus_.Read8(0x4016) & 0x01) ^ 0x01) << 1));
+    bus_.Write8(0x701FF6, static_cast<uint8_t>((bus_.Read8(0x4017) & 0x01) << 1));
+    bus_.Write8(0x7FFF00, kGameX2SMB1);
+    LaunchGame(kGameX2SMB1);
+}
+
+void Cartridge::ReturnToShell() {
+    // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
+    ConstructShell();
+    boot_->ResetToTitleScreen();
+}
+
+} // namespace Games::SMAS

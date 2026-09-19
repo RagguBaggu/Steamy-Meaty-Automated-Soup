@@ -1,0 +1,102 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+#include "Core/ISongProvider.h"
+#include "Snes_Spc.h"
+
+namespace Soup::Audio {
+
+// The default backend: a real SPC700+DSP core (see ThirdParty/snes_spc/
+// README.md) running the actual original sound engine binary, driven the
+// same way real hardware's $2140-$2143 ports work (see Core/APU.h and the
+// smas_apu_comm_protocol memory note) -- so this plays the original music/
+// SFX note-for-note, echo and all, rather than reimplementing the sound
+// engine. EmulatesPorts() is true: every CPU port write/read goes straight
+// to the emulated ports (Snes_Spc::write_port/read_port), no decoding.
+//
+// Until LoadEngine() is called with a real extracted engine image
+// (Tools/ExtractAudio's SMAS_SPCEngine.bin, loaded by Source/Platform/
+// main.cpp), this renders silence, same as SilentSongProvider.
+class SpcSongProvider : public ISongProvider {
+public:
+    SpcSongProvider();
+
+    // Loads a raw SPC700 RAM image (the original engine binary + music
+    // bank + BRR samples, exactly as they'd sit in real APU RAM once the
+    // console's boot upload has finished) at address 0, and points the
+    // CPU at `entryPoint` to begin execution there. The image is retained
+    // so StopAll() can "power-cycle" back to it.
+    //
+    // Real hardware reaches this same state through the universal SPC700
+    // IPL boot handshake (ROUTINE_SMAS_HandleSPCUploads in the
+    // disassembly, driven by SMAS_UploadSMASSPCEngine_Main); this pokes
+    // the end result directly via Snes_Spc's smp_ram()/smp_regs()
+    // accessors instead, since Snes_Spc has no IPL ROM image to run
+    // (Snes_Spc::init() already establishes a safe power-on default
+    // without one). The engine does its own full hardware init on startup,
+    // so nothing the IPL would have left behind is needed. The LATER
+    // mid-game uploads (sample-bank swaps) don't need the IPL at all --
+    // the engine has its own resident receiver -- so those DO run the real
+    // handshake; see UploadApuData.
+    //
+    // `size` must fit within the SPC700's 64KB address space.
+    bool LoadEngine(const uint8_t* ramImage, size_t size, uint16_t entryPoint);
+
+    // Convenience entry points for callers that don't speak the port
+    // protocol themselves (the debug panel): each is a single raw port
+    // write with no follow-up 0, so the real engine will ignore the same
+    // id sent twice in a row. Ported game code goes through the ports.
+    void PlayMusic(uint8_t id) override;
+    void PlaySoundEffect(uint8_t id) override;
+
+    // Power cycle: resets the core and reloads the retained LoadEngine
+    // image, restarting the engine from its entry point.
+    void StopAll() override;
+    void RenderAudio(int16_t* out, size_t frameCount, int sampleRateHz) override;
+
+    bool EmulatesPorts() const override { return true; }
+    void WritePort(int port, uint8_t value) override;
+    uint8_t ReadPort(int port) override;
+
+    // Runs ROUTINE_SMAS_HandleSPCUploads' handshake against the emulated
+    // engine's own resident receiver (Engine.asm CODE_0768/CODE_0FD2,
+    // entered when the CPU writes $FF to port 1): waits for its $AA/$BB
+    // ready signal, then sends each block header (dest to ports 2/3, a
+    // "more data" flag to port 1, a command byte to port 0) and each data
+    // byte (data to port 1, running index to port 0), waiting for the
+    // engine to echo every index back before sending the next, until the
+    // size-0 terminator block. The emulated SPC700 is stepped in 64-clock
+    // slivers between polls, its audio discarded: on the console the CPU
+    // sits in this loop with NMIs off for ~50 frames (state $0A of the
+    // title screen, per the Mesen trace), so nothing else advances there
+    // either -- this port simply doesn't emit those frames of silence,
+    // keeping its video and audio timelines consistent with each other.
+    // Bounded: gives up (leaving APU RAM partially written) if the engine
+    // stops responding, rather than hanging the host.
+    void UploadApuData(const uint8_t* stream, size_t size) override;
+
+private:
+    void ResetToBootImage();
+
+    // Guards every access to spc_ -- Snes_Spc itself has no internal
+    // thread safety. Everything currently runs on the main thread (the
+    // platform layer renders in lockstep with the game), but the
+    // interface still permits a real-time-callback caller.
+    std::mutex mutex_;
+    Snes_Spc spc_;
+    bool engineLoaded_ = false;
+
+    std::vector<uint8_t> bootImage_; // retained LoadEngine image, for StopAll
+    uint16_t bootEntryPoint_ = 0;
+
+    // PlaySoundEffect round-robins across the 3 real SFX ports ($2140/
+    // $2141/$2143) so up to 3 simultaneous requests don't overwrite each
+    // other -- see .cpp.
+    int nextSfxPortIndex_ = 0;
+};
+
+} // namespace Soup::Audio
