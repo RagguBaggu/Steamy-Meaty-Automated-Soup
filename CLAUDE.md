@@ -391,3 +391,14 @@ and the SMB1 plan. This repo was split off 2026-09-16
 from an earlier working copy that had the disassembly checked out alongside
 the port; that original copy's git history was never pushed anywhere and
 isn't part of this repo's history — this repo starts fresh from Milestone 0.
+
+## License
+
+GPL-3.0-or-later, matching the upstream disassembly's license. Full
+rationale, the scope caveat (the GPL covers this port's own work, not
+Nintendo's underlying game), and the third-party component table are in
+[NOTICES.md](NOTICES.md).
+
+Practical rule when adding dependencies: **GPL-3.0-compatible only.** That
+rules out GPL-2.0-only and LGPL-2.1-only components, and anything
+proprietary. Record the new component's license in NOTICES.md's table.
