@@ -516,8 +516,9 @@ the water surface and the real attract demos -- so SMB1 is faithfully
 complete, and `CODE_04EE26` (Toad's per-world scenes) went in the same
 day.
 
-**Known open defect (2026-09-20): Layer 2's hills (BG2) break apart
-during play, and are still being diagnosed.** A rendering pass on
+**Layer 2's hills (BG2) are fixed as of 2026-09-20**, along with the
+water levels' missing background gradient and a power-up that ghosted
+after leaving the camera. A rendering pass on
 2026-09-20 fixed six real bugs found by playing the Release build --
 Layer 3's cloud columns landing in BG1's tilemap (`CODE_048C77` falls
 through, no `RTS`), the flagpole stall (the climb side-step read the
@@ -528,17 +529,33 @@ bug, and the root cause of the garbled pause menu, score popups, coin
 sparkle and bumped block), the IRQ vector being stolen back on every
 `ReturnToShell` (which froze BG3's clouds after any attract demo), and
 the power-up drawn 64 OAM entries low, under the player (the "invisible
-power-ups") -- but the hills are still wrong. The data side is cleared
-by measurement, not argument: `Smb1PlayerProbe --l2check` verifies
-BG2's visible columns against the Map16 table every frame and saw zero
-failures across a full 2520-frame traversal of 1-1. The remaining
-suspect is the compositor, since BG2 is sub-screen only (`TM $11`,
-`TS $06`) and reaches the picture through colour math. **Do not treat
-the hills as a known-good reference while this is open**, and do not
-assume a BG2 change is at fault for a new symptom without re-running
-`--l2check`. See `docs/SMB1_RENDERING_PLAN.md` §R1 (which also lists
-four retracted hypotheses, so they are not re-litigated) and the
-`smas_smb1_rendering_bugs` memory note.
+power-ups"). Three more followed the same day: the water levels' missing
+background gradient (HDMA armed on window 1's edge registers where the
+ROM uses window 2's, so the colour window was empty and `CGWSEL $10`
+suppressed colour math over the whole screen), the hills, and a power-up
+that ghosted at the opposite edge of the screen after leaving the camera
+(`CODE_03ED03` ends `JMP CODE_03F2AF` on both exits; the port just
+returned, so the power-up's OAM tile-size bytes -- which carry X bit 8 --
+were never written).
+
+**The hills were a carry-flag bug, and nothing to do with Layer 2.**
+`CODE_03AE2C`'s `SBC #$20` ran with the carry clear where the ROM's
+`CMP #$20` always leaves it set, so `$073D` drained by 33 pixels per
+column build instead of 32. That one pixel is cumulative, and
+`CODE_049B35`'s `(lo + $20) & $F0` absorbs only 15 pixels of lateness --
+past that the emitter starts two tile columns late and those two keep the
+loader's `$1024` fill forever. One blank band per ~1024 pixels travelled.
+
+**Read the method note in `docs/SMB1_RENDERING_PLAN.md` §R1 before
+trusting any Layer 2 measurement.** `--l2check` reported this defect
+clean five separate times; it matched columns by *content* against a
+table of every Map16 column, and Layer 2 is full of duplicates, so a
+column emitted in the wrong place matched something legitimate and
+passed. It is now positional, and `SOUP_L2_EMIT=1` watches the producer
+directly, which is the instrument to reach for first -- the scripted runs
+scroll almost nowhere (22 emits over 3000 frames), so no VRAM-side check
+could have caught it. See also the `smas_smb1_rendering_bugs` memory
+note.
 
 See the
 `smas_smb1_phase0_infrastructure` / `smas_smb1_m1_level_on_screen` /

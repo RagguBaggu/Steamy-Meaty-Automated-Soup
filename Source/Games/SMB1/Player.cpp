@@ -254,7 +254,27 @@ void Game::TriggerColumnPipeline() {
         if (IsNegative(static_cast<uint8_t>(columnProgress - 0x20))) {
             return; // BMI: less than $20 pixels of scroll banked
         }
-        bool carry = false; // the original's SBC runs with carry clear here
+        // The ROM's SBC here runs with the carry SET, not clear: the
+        // `CMP #$20` two instructions earlier sets carry whenever
+        // A >= $20 unsigned, and the only way to reach the SBC is for the
+        // BMI not to have been taken, which means A is in $20..$9F. So the
+        // subtraction is a plain -$20, never -$21.
+        //
+        // Getting this wrong drained $073D by 33 pixels per column build
+        // instead of 32, so the pipeline asked for a new column one pixel
+        // later every time. That lag is cumulative, and it is what split
+        // Layer 2's hills: CODE_03A295 samples the Layer 2 position only
+        // at the END of each 8-step build, and CODE_049B35 rounds that
+        // sample down with `(lo + $20) & $F0`, which absorbs at most 15
+        // pixels of lateness. Once the drift passes 16 Layer-2 pixels the
+        // emitter starts two tile columns further along than it should,
+        // and the two columns it skipped keep the loader's $1024 fill
+        // forever -- a blank vertical band through the scenery. At one
+        // pixel per 32, that is one band roughly every 1024 pixels of
+        // travel, which is why it showed up further into a level, got
+        // worse the more the player backtracked, and never appeared in a
+        // short scripted run.
+        bool carry = true;
         WriteRam(0x073D, SubWithBorrow(columnProgress, 0x20, carry));
         bus_.Write8(kLevelColumnStripeBuffer, 0x00);
     }

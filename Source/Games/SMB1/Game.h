@@ -820,6 +820,7 @@ private:
                        uint8_t statusForFlips, uint8_t flipOrPriority, uint8_t facing,
                        uint8_t property, uint8_t yPos, uint8_t xPos, uint32_t oam); // CODE_03F12D
     void FinishSpriteOAM(uint8_t slot, uint8_t effectiveID, uint32_t oam); // CODE_03F295/CODE_03F2AF
+    void FinishPowerupOAM(uint32_t oam);                                  // CODE_03ED82 -> CODE_03F2AF
     void DrawPodobooSprite(uint8_t slot);       // CODE_05EA89
     void DrawBulletBillSprite(uint8_t slot);    // CODE_05CB42
     // CODE_05E8CA: true is the carry that makes CODE_03F12D skip its own tiles.

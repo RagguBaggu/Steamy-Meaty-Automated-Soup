@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <cstdlib>
+
 #include "Games/SMB1/Game.h"
 
 #include "Core/Bus.h"
@@ -1140,6 +1143,40 @@ void Game::BufferLayer2Column() {
 }
 
 void Game::EmitLayer2Columns() {
+    // SOUP_L2_EMIT=1: watch the producer itself rather than its output.
+    //
+    // Each call emits a fixed run of tile columns starting wherever the
+    // caller's `(layer2XPos + $20) & $F0` landed, so consecutive calls are
+    // supposed to tile exactly: this call's first column must be the last
+    // call's last column plus one. A gap means columns nobody will ever go
+    // back and write -- they keep the loader's $1024 fill and draw as a
+    // blank vertical band through whatever Layer 2 scenery belonged there.
+    //
+    // This catches the defect at the instant it is created, which the
+    // VRAM-side --l2check cannot: that one only sees the 33 columns
+    // currently on screen, only while gameplay is running, and only if a
+    // scripted run happens to reach the spot. The bug has only ever been
+    // reproduced in continuous play.
+    {
+        static const bool watch = std::getenv("SOUP_L2_EMIT") != nullptr;
+        if (watch) {
+            const uint16_t m16 =
+                static_cast<uint16_t>(unknownRAM0EF7_ | (unknownRAM0EF8_ << 8));
+            const int firstCol = (m16 >> 11) * 32 + ((m16 & 0x07FF) >> 1);
+            const int count = (unknownRAM00BA_ == 0x03) ? 8 : 4;
+            static int previousEnd = -1;
+            const char* verdict = "";
+            if (previousEnd >= 0 && firstCol != previousEnd + 1) {
+                verdict = (firstCol > previousEnd + 1) ? "  <<<< GAP" : "  (overlap)";
+            }
+            std::fprintf(stderr,
+                         "L2EMIT x=%02X%02X cols %d..%d (prev end %d)%s\n",
+                         layer2XPosHi_, layer2XPosLo_, firstCol, firstCol + count - 1,
+                         previousEnd, verdict);
+            std::fflush(stderr);
+            previousEnd = firstCol + count - 1;
+        }
+    }
     // CODE_049BBC (line 21963).
     unknownRAM0EFA_ = 0x0004;
     if (unknownRAM00BA_ == 0x03) {

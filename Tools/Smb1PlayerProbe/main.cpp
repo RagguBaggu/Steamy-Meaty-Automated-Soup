@@ -1052,9 +1052,16 @@ int main(int argc, char** argv) {
         // visible column reports CLEAR. Reporting those is how this check
         // first produced hundreds of meaningless failures.
         const uint8_t l2PlayerState = game.DebugPeekRam(0x000F);
-        const bool l2Playing = armed && game.GameMode() == 1 && game.CurrentState() == 3 &&
-                               (l2PlayerState == 0x08 || l2PlayerState == 0x05 ||
-                                l2PlayerState == 0x04 || l2PlayerState == 0x01);
+        // The player-state list used to be part of this gate, to keep level
+        // reloads from being reported. It also cut the check's coverage to
+        // almost nothing -- a swimming level or a run that ends in a pit
+        // reported a few hundred checked frames out of thousands, and a
+        // check that is not running cannot find anything. The reload noise
+        // is better handled by REPORTING the state and letting the reader
+        // see it: a reload shows the whole visible window failing at once
+        // with hofs snapping to $0000, which is nothing like the two-column
+        // gap this is hunting.
+        const bool l2Playing = armed && game.GameMode() == 1 && game.CurrentState() == 3;
         if (l2check && l2Playing) {
             // Positive control: prove the check is actually reached, and
             // prove it can report. A null result from a gate that never
@@ -1133,7 +1140,8 @@ int main(int argc, char** argv) {
                 }
             }
             if (!problems.empty()) {
-                std::printf("L2 t=%d hofs=%04X%s\n", t, cfg.hofs[1], problems.c_str());
+                std::printf("L2 t=%d hofs=%04X st=%02X n=%d%s\n", t, cfg.hofs[1],
+                            l2PlayerState, static_cast<int>(problems.size()), problems.c_str());
             }
         }
 

@@ -1669,7 +1669,10 @@ void Game::DrawPowerupSprite() {
     }
 
     if (type == 0x00 || type == 0x03) {
-        return;  // a mushroom keeps one palette
+        // A mushroom keeps one palette -- but CODE_03ED03's own exit for
+        // it is `BEQ CODE_03ED82`, which still runs the shared tail.
+        FinishPowerupOAM(oam);
+        return;
     }
     // CODE_03ED44: the flower and the star cycle two palettes, and the
     // star's lower half lags behind its upper.
@@ -1679,7 +1682,12 @@ void Game::DrawPowerupSprite() {
     }
     const uint8_t flashing =
         static_cast<uint8_t>((cycled | SlotRead(kRAM_NorSpr_OAMProperty, 0x09)) ^ 0x28);
-    for (uint32_t entry = 0; entry < (type == 0x01 ? 4u : 2u); ++entry) {
+    // All four entries, every time. CODE_03ED56 stores the flashing
+    // property to $40/$41/$42/$43 unconditionally; the only conditional
+    // part is the *extra* pair of stores to $42/$43 after it, which is
+    // redundant because those two were just written. Writing two entries
+    // for the star left its bottom half on the base palette.
+    for (uint32_t entry = 0; entry < 4u; ++entry) {
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3, flashing);
     }
     // CODE_03ED72: the right-hand tile of each row is the left mirrored.
@@ -1687,6 +1695,25 @@ void Game::DrawPowerupSprite() {
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3,
                     static_cast<uint8_t>(bus_.Read8(kSpriteOAMBase + oam + entry * 4 + 3) | 0x40));
     }
+    FinishPowerupOAM(oam);
+}
+
+// CODE_03ED82: the `JMP CODE_03F2AF` both of CODE_03ED03's exits end on.
+// CODE_03F2AF is the shared tail every other sprite's drawing runs -- the
+// per-tile 8x8/16x16 size bits, and the offscreen mask in $03D1 parking
+// whole tile rows at Y $F0. Leaving it out is why a power-up that walked
+// off the camera stayed drawn: nothing ever hid its four tiles, so they
+// kept being composited at whatever screen X the wrapped 8-bit position
+// happened to give, which is a ghost of the mushroom sliding back into
+// view as the camera scrolls. It also skipped the routine's own
+// "fallen out of the level" erase.
+//
+// Note it enters at CODE_03F2AF, NOT CODE_03F295, so the Piranha Plant
+// palette fixup above it is deliberately not part of this path -- the
+// power-up's ID is never $0D, so passing it through is equivalent.
+void Game::FinishPowerupOAM(uint32_t oam) {
+    const uint8_t slot = 0x09;
+    FinishSpriteOAM(slot, SlotRead(kRAM_NorSpr_SpriteID, slot), oam);
 }
 
 // ---------------------------------------------------------------------------

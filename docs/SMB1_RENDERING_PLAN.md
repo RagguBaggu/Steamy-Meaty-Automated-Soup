@@ -24,8 +24,9 @@ matters.**
 | --- | --- | --- |
 | 1 | Sprite graphics corrupted (§R2) | **Fixed** -- one libSoup bug, see below |
 | 2 | Power-ups invisible (§R3) | **Fixed** -- drawn 64 OAM entries low |
-| 3 | Layer 2's hills split apart (§R1) | **Open, still being diagnosed** |
+| 3 | Layer 2's hills split apart (§R1) | **Fixed** -- a carry-flag bug in the column trigger |
 | 4 | Water levels have no background gradient (§R5) | **Fixed** -- HDMA armed on the wrong window |
+| 5 | Power-up ghosts after leaving the camera (§R6) | **Fixed** -- missing `JMP CODE_03F2AF` |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -218,7 +219,67 @@ Four steps, which found both of today's bugs:
 
 ---
 
-## R1 — Layer 2's hills (the one still open)
+## R1 — Layer 2's hills (FIXED 2026-09-20)
+
+**The cause was not in Layer 2 at all.** `TriggerColumnPipeline`
+(`CODE_03AE2C`) ran the ROM's `SBC #$20` with the carry clear. It is
+always set: the `CMP #$20` two instructions earlier sets carry whenever
+A >= $20 unsigned, and the only way to reach the SBC is for the `BMI` not
+to have been taken, which means A is in `$20..$9F`. The port therefore
+drained `$073D` by **33** pixels per column build instead of 32.
+
+One pixel, cumulative. `CODE_03A295` samples the Layer 2 position only at
+the *end* of each 8-step build, and `CODE_049B35` rounds that sample down
+with `(lo + $20) & $F0`, which absorbs at most 15 pixels of lateness.
+Once the drift passes 16 Layer-2 pixels the emitter starts two tile
+columns further along than it should, and the two it skipped keep the
+loader's `$1024` fill forever. That is one blank band per ~1024 pixels of
+travel, which explains every property of the report: deeper into a level,
+worse with backtracking, present in 2-2 as well, absent from short
+scripted runs.
+
+The user's frame capture settled it. Two columns is the signature -- the
+emitter writes four per call, so this was never a *missed* trigger, only
+a late one:
+
+```
+BG2 tilemap col 8  rows 0-23 = $1024   Map16 abs col 200 row 6 = $1502
+BG2 tilemap col 9  rows 0-23 = $1024   Map16 abs col 201 row 6 = $1503
+```
+
+**`--l2check` had been lying, and this was the fifth false negative on
+this one defect.** It keyed each visible column by its CONTENT and looked
+that up in a table of every Map16 column. Layer 2 is full of duplicated
+columns (plain sky, plain hillside), so a column emitted in the *wrong
+place* matched a legitimate entry and passed. Worse, duplicated content
+was marked ambiguous (`-1`), which skipped that column's own test *and*
+reset `previous`, disabling the sequence test for its neighbour. It is
+now a **positional** check -- BG2 column *n* against Map16 column *n*, no
+lookup, nothing to be ambiguous about -- with `SOUP_L2_SELFTEST=1` to
+corrupt a column on purpose and prove the check can still report. The
+first version of that self-test silently passed because it happened to
+write the value that was already correct there: *a positive control has
+to write something the check cannot mistake for valid.*
+
+`SOUP_L2_EMIT=1` (`Layer2.cpp`) is the better instrument and the one that
+should be reached for first next time. It watches the producer rather
+than its output: consecutive `EmitLayer2Columns` calls must tile exactly,
+so a gap is caught the instant it is created, with no dependence on
+gameplay coverage. That coverage turned out to be the real problem --
+the scripted runs scroll almost nowhere (22 emits over 3000 frames,
+nearly all of them the level-load prefill), so no amount of fixing the
+VRAM-side check would have found this.
+
+**Retracted, for the record**, everything below this line in this section
+described the defect as a compositing problem on the strength of the
+tilemap being "definitively cleared by measurement". The tilemap was
+never cleared; the measurement was broken. The original text is kept
+because the reasoning it contains about BG2 being sub-screen only is
+still true and still useful.
+
+---
+
+## R1 (original text) — Layer 2's hills
 
 **Everything on the data side is now ruled out by measurement, not
 argument.** `Smb1PlayerProbe --l2check` (added 2026-09-20) verifies BG2's
@@ -380,6 +441,34 @@ title-screen gradient was suspected of needing an HDMA table `Boot.cpp`
 never arms. It does not -- the shell writes
 `!RAM_SMAS_Global_HDMAEnable` in three places, one VBlank flush and two
 `STZ`s, and never loads an HDMA channel. The shell runs with HDMA off.
+
+## R6 — Power-up ghosts after leaving the camera (FIXED)
+
+Reported 2026-09-20: a mushroom left alone until it walks off the screen
+reappears briefly at the opposite edge while the camera scrolls, then
+vanishes.
+
+`CODE_03ED03` ends with `JMP CODE_03F2AF` on **both** of its exits -- the
+`BEQ CODE_03ED82` a mushroom takes, and the fall-through after the
+flower/star palette cycling. The port's `DrawPowerupSprite` simply
+returned. `CODE_03F2AF` is the shared tail every other sprite's drawing
+runs: it writes the per-tile size / X-bit-8 bytes (`CODE_03FEAC` ->
+`CODE_03FEE5`/`CODE_03FF3B`) and applies `$03D1`'s offscreen mask.
+
+So the power-up's four entries in the OAM tile-size buffer were **never
+written at all**. A sprite whose distance from the camera goes negative
+has its 8-bit OAM X wrap, and it is bit 8 of X -- carried in that buffer
+-- that pushes it off screen instead. Without it the mushroom is drawn
+at the opposite edge: a ghost.
+
+Verified by staging the mushroom 18 px behind the camera's left edge with
+`--poke`. The OAM X wraps to `$EE..$F3` either way; the size bytes go
+`00 00 00 00` -> `01 01 01 01`.
+
+A second, smaller bug in the same routine: the flashing-palette store was
+written as `type == 1 ? 4 : 2` entries. `CODE_03ED56` writes all four
+unconditionally -- only the *extra*, redundant pair of stores after it is
+conditional -- so the star's bottom half was left on the base palette.
 
 ## R4 — The two empty VRAM ranges (background, not blocking)
 
