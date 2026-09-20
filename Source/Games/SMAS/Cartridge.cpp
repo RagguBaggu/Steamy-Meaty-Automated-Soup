@@ -15,19 +15,29 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets),
       smb1_(bus, ppu, apu, input, irq) {
     ConstructShell();
+}
+
+void Cartridge::ConstructShell() {
+    boot_.emplace(bus_, ppu_, apu_, input_, irq_);
     // SMAS_IRQRoutine's IRQPtrs dispatch: the shell's handler while the
-    // shell runs, the subgame's afterwards. Installed after both modules
-    // exist (Boot's own constructor points Soup::IRQ at itself).
+    // shell runs, the subgame's afterwards.
+    //
+    // This MUST be re-installed here rather than once from the constructor.
+    // Boot's own constructor points Soup::IRQ straight at itself, so every
+    // `boot_.emplace` above silently steals the vector back -- and
+    // ReturnToShell() calls this function. Installing it only once meant
+    // that after any return to the shell (a game over, a completed game, or
+    // an attract demo for an unported game bouncing back) the IRQ vector
+    // stayed on Boot for the rest of the session, so Game::HandleIRQ never
+    // ran again. SMB1's Layer 3 clouds get their scroll ONLY from that
+    // handler's mid-frame $2111 write, so they would freeze while
+    // everything else kept scrolling.
     irq_.SetHandler([this](Soup::Bus& irqBus) {
         switch (ActiveGameX2()) {
             case kGameX2SMB1: smb1_.HandleIRQ(irqBus); break;
             default: boot_->HandleIRQ(irqBus); break;
         }
     });
-}
-
-void Cartridge::ConstructShell() {
-    boot_.emplace(bus_, ppu_, apu_, input_, irq_);
     if (assets_.hasTitleScreen) {
         boot_->SetTitleScreenAssets(assets_.titleScreen);
     }

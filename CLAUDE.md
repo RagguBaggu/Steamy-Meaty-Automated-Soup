@@ -86,14 +86,14 @@ here.
   leaves (`UpdateFileSelectCursorPosition`, `UpdateStartingAreaDisplay{World,Level}`,
   `UpdateControllerTypeDisplay` -- each reduces to 1-2 `QueueStripeUpload`
   calls) are all now genuinely translated -- `GameMode00` has no remaining
-  logic stubs. Still named stubs: `InitializeFileSelectMenuWindowBuffer`/
-  `DisplayFileSelectWindow` (the file-select window's own border/text/digit
-  tile-buffer content, substantial -- 4 per-game variants) and
+  logic stubs. `InitializeFileSelectMenuWindowBuffer`/
+  `DisplayFileSelectWindow` (the file-select window's border/text/digit
+  tile-buffer content, 4 per-game variants) and
   `UpdateEraseFileMenuDisplay`/`UpdateEraseFileMenuCursor` (the erase-menu
-  popup's slide animation) -- content-transcription work, not state-machine
-  logic, deliberately left for their own pass; and `GameMode07`-`09`
-  (actually loading a selected game -- needs SMB1/etc. game code, a separate
-  porting phase). See `Source/Games/SMAS/Boot.h` and the
+  popup's slide animation) landed in the same 2026-09-17 pass, so
+  `GameMode00`-`06` has no named stubs left at all; `GameMode07`-`09`
+  (actually loading a selected game) is the subgame handoff below.
+  See `Source/Games/SMAS/Boot.h` and the
   `smas_finish_game_select_plan`/`smas_boot_call_graph` memory notes for
   exactly what's real vs. pending.
   **Subgame handoff (Phase 0 of the SMB1 port, 2026-09-17):**
@@ -252,6 +252,129 @@ here.
   `SMB1_CheckIfBowserTouchedLava` (whose only exit is the unported
   palette-animation engine). Bowser is unreachable from the probe, so his
   behaviour is translated but unverified until M3h.
+  **SMB1 M3d "the leaves the loop still stubs" (2026-09-18):**
+  `SpritesEffects.cpp` (new) has the score popup (`CODE_038B3D`, its
+  `DATA_038B19` tiles and `DATA_038B31` values, the 1UP's extra life)
+  and the puff of smoke a stomp or a kicked shell leaves
+  (`SMB1_InitializeContactSprite` plus `SMB1_ProcessContactSprites`'s
+  three animation stages). `CODE_03FA6E` (the preview's firework burst),
+  `SMB1_DrawLakituAboveSpinyInLevelPreview` and `CODE_0488BF` (the
+  underwater Layer 2 wobble, which writes its HDMA table over the
+  Layer 3 tilemap queue at `$7F2000` -- the VBlank already knew not to
+  reset that on a water level) went into `LevelGraphics.cpp`,
+  `CODE_05EE8B` (the top score) into `GameModes.cpp`, and `CODE_03EF1E`
+  was split out of `SMB1_GenericSpriteGraphicsRt` as `DrawSpriteFromID`
+  so the preview enters the draw engine where the ROM does -- **the
+  level preview's enemies now actually appear**. `$0EEC` became 16-bit
+  (`CODE_0488BF` reads it with `REP #$30`). Verified headlessly: staged
+  score popups and puffs match the ROM's tables frame for frame, the
+  wave table matches an independent model of `CODE_0488BF` on every
+  frame, and the M2f trace is unchanged. The probe's `--ram` now takes
+  24-bit addresses (read off the bus) and works in `--entry` mode.
+  M3c's three bank-$05 leaves are still open, and are M3h/M4's, not
+  M3d's.
+  **SMB1 M3e "cutscene and game over" (2026-09-18):** `Cutscene.cpp`
+  (new) has `SMB1_GameMode02_Cutscene` and both of `CODE_0388D0`'s
+  state tables -- the Toad cutscene (the bag's graphics, the walk
+  right, Toad breaking out, his speech, the timer into the score, the
+  hand-off to the next world) and the Peach one (the mushroom if the
+  player is small, Peach's own seven-state run, the ending palette and
+  "THANK YOU MARIO!" text, and all three variants of the close-up
+  image) -- plus their bank-$04 halves: the world-8 walk's canned
+  controller script `CODE_04DBDA`, the ten $800-byte ending graphics
+  chunks, `CODE_04D860`/`CODE_04D8C3`, `CODE_04FD43`/`CODE_04FD74`/
+  `CODE_048600` (the Layer 3 slide, "PUSH START", and Start closing the
+  window) and `CODE_04871F`, the circular window's HDMA generator, with
+  `CODE_05DE63` setting it up. `SMB1_GameMode03_GameOverScreen` and
+  `DATA_03A0B0` are there too: the one-player menu, its blinking
+  cursor, the $20-frame confirm with its RAM reset, and the two-player
+  screen. Five new manifest entries carry the data
+  (`SMB1_EndingCutsceneTables`, `SMB1_PeachCloseupTables`,
+  `SMB1_PeachAndToadGfxPointers`, `SMB1_CutsceneWindowHDMATable` and
+  the shared `SMAS_CircleHDMAData` at $0096FF). **Watch the second
+  build conditional here:** the USA build takes the *`if`* arm of
+  `(!ROM_SMAS_U|!ROM_SMAS_J1)` -- the opposite sense from the
+  `(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB1_E)` rule above -- which is what
+  makes the game-over RAM wipe `LDY #$11` and drops Peach state $0F.
+  Verified headlessly: the window table matches an independent model of
+  `CODE_04871F` on every frame of its ramp, the close-up's OAM matches
+  one of `CODE_04DED5` on all nine frames, and the M2f player trace is
+  byte-identical.
+  **SMB1 M3f "pause and save" (2026-09-18):** `Pause.cpp` (new) has
+  `CODE_038555` (the main loop's own pause check, called where the ROM
+  calls it -- before everything else, which is why the first paused
+  frame already shows one step of the iris), `CODE_05DE82` and the four
+  states under `CODE_05DE9D` (the window irising open over the $7FF000
+  HDMA table the ending's circular window also uses, the CONTINUE/SAVE/
+  END menu, the hold, and the close that puts the screen back), the
+  graphics swap at VRAM $7C00 (`CODE_05DE25`/`CODE_05DE44`, new manifest
+  entry `SMAS_PauseMenuGFX` at $38B000), `SMB1_DrawPauseMenuLetters`,
+  the ending's own copy of the menu (`CODE_04862A`/`CODE_048640`, moved
+  out of `Cutscene.cpp`) with `CODE_05EBAB`'s restart-in-hard-mode, and
+  `SMB1_SaveGame_Main` -- the nine save bytes plus their two's-complement
+  checksum, the "the file only ever moves forward" comparison, and
+  `CODE_009041`'s top score. `SMB1_LoadSaveFileData_Main` is **not**
+  ported: its only caller is the standalone-SMB1 file-select screen the
+  SMAS build does not have. Verified headlessly against independent
+  Python models of `CODE_05E104` (all 512 window bytes, every frame),
+  `SMB1_DrawPauseMenuLetters` (5964 OAM bytes) and `SMB1_SaveGame_Main`
+  (20 staged cases, every file summing to zero); the M2f and `--entry`
+  traces are byte-identical A/B. The probe grew `--script`, `--pad2` and
+  a 24-bit `--poke`.
+  **SMB1 M3 complete (2026-09-18):** M3c's last bank-$05 leaves are in --
+  `SMB1_BowserGFXRt` (which is what reaches `CODE_05CCB1`, so Bowser's
+  fireball is live), `CODE_05CFE8`'s woozy stars,
+  `SMB1_DrawCrumblingBridgeSegment`, `CODE_03E4EE`'s last redraw, and
+  `SMB1_CheckIfBowserTouchedLava` with `SMB1_HandlePaletteAnimations`
+  (the coin/question-block cycles, the bonus room, the cave gradient and
+  8-4's thunder) since that is the lava check's only exit. Plus
+  `SMB1_NorSpr035_PeachAndToad_InitializationRt`, `CODE_04DCBB` and the
+  bag half of `SMB1_DrawToadAndRelatedSprites`. **M3g (2-player and hard
+  mode) needed no new code** -- the character swap on death, the second
+  player's save slot and the `$7FFB00` hard-mode flags were already in
+  from M2/M3e/M3f, and an audit of all 37 hard-mode sites in the
+  disassembly found a counterpart for every one the SMAS build reaches
+  (`SMB1_InitializeRAMOnStartup` is dead here, like
+  `SMB1_LoadSaveFileData_Main`). **M3h** turned `SUPPRESS_SPRITES` off in
+  `smb1_player_probe.lua` and gave both probes six sprite column groups
+  for slots 0-5; the 29 player columns stay byte-identical to the M2f
+  trace, so it is a strict superset -- the Mesen half is the user's to
+  run. Verified headlessly against independent models: Bowser's tiles,
+  properties, geometry and animation pick over 210 staged frames (0
+  mismatches) and a falling bridge segment over 22 (0).
+  **`CODE_04EE26` landed 2026-09-19, so SMB1 has nothing left outside
+  M4:** `CutsceneToad.cpp` has the seven per-world scenes Toad puts on
+  once he breaks out of the bag (it is *not* "the castle interior",
+  which is what the survey guessed) plus the chassis they share --
+  `CODE_04FBA4`'s init, `CODE_04FA7B`'s four-state bag, `CODE_04F9FC`'s
+  three-tile Toad, and the `CODE_04F9D5` tail. `CODE_04F6A4` is dead
+  code and is deliberately not translated. Verified by a new
+  `Smb1PlayerProbe --toad` mode against
+  `Tools/Smb1PlayerProbe/toad_model.py`, an independent second
+  transcription: 400 frames x 561 bytes byte-identical across all seven
+  scenes, both player sizes and all 13 world indices -- which found one
+  real bug (world 2's landing branch falls through into
+  `CODE_04EF4C`'s `DEC $0B9F`).
+  **SMB1 M4 "fidelity" (2026-09-19) finishes the faithful SMB1 port.**
+  `SMB1_LevelTileAnimations` ($05E685) went into `LevelGraphics.cpp`
+  (the ?-block/coin/water tiles and the Layer 3 water surface sharing
+  one general-upload slot on an eight-frame cycle) and
+  `SMB1_BufferAnimatedWaterSurfaceTiles` into `LevelText.cpp`; the
+  attract demos are real, with `CODE_038883`'s canned controller script
+  in `GameModes.cpp` and the actual `SMAS_GameMode09_LoadGameDemo` in
+  `Boot.cpp` replacing the old placeholder. Demos 1-3 are
+  SMBLL/SMB2U/SMB3, so `Cartridge` bounces those back to the title the
+  same way game select does. The retail-glitch toggle CVar is
+  deliberately **not** here -- it needs the `Source/UI/` CVar layer,
+  which is its own milestone. Verified headlessly: an independent model
+  of the tile animations over 299 frames (0 mismatches), the two small
+  routines decoded instruction-for-instruction from the cartridge's own
+  bytes, and a new `Smb1PlayerProbe --demo` in which the shell idles
+  into a demo by itself and all 21 script entries match the ROM's
+  tables. Two pre-existing `GameMode08` bugs turned up on the way and
+  are fixed: the low-WRAM wipe was `$0200-$1DFF` where the original's
+  length means `$0200-$1FFF`, and `SRAM $701FF8/$701FF9` (SMB1's
+  hard-mode/world carry-over from `CODE_05EBAB`) were never zeroed.
   SMBLL/SMB2U/SMB3: nothing yet (launching them
   bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap, with a
@@ -381,10 +504,43 @@ phase for phase, the only gaps being main-loop stalls the console has
 and the port does not, and the preview screen's generic-timer-phase
 length);
 M3 (the sprite engine
-and the full game loop) is planned in eight steps and **M3a/M3b are done**
-(2026-09-18: the spine, the shared collision passes, the draw engine,
-every enemy's behaviour and the bank-$05 drawing leaves -- M3b has no
-stubs left); M3c-M3h and M4 are next -- see the
+and the full game loop) was planned in eight steps and **all eight are
+done** as of 2026-09-18: the spine, the shared collision passes, the
+draw engine, every enemy's behaviour and the bank-$05 drawing leaves,
+the scenery sprites and Bowser, the score popup, the contact puff, the
+two preview leaves, the underwater wobble and the top score, the
+cutscene and game-over screen, the pause menu and the SRAM save,
+2-player/hard mode (which needed no new code), and the sprite-aware
+Mesen compare. **M4 (fidelity) landed 2026-09-19** -- animated tiles,
+the water surface and the real attract demos -- so SMB1 is faithfully
+complete, and `CODE_04EE26` (Toad's per-world scenes) went in the same
+day.
+
+**Known open defect (2026-09-20): Layer 2's hills (BG2) break apart
+during play, and are still being diagnosed.** A rendering pass on
+2026-09-20 fixed six real bugs found by playing the Release build --
+Layer 3's cloud columns landing in BG1's tilemap (`CODE_048C77` falls
+through, no `RTS`), the flagpole stall (the climb side-step read the
+facing where the ROM's `LSR` shifts the held direction), the goal
+object's dispatch shifted by one with `CODE_03D883` missing, OBJ sprites
+in the second name table reading $1000 words too high (a real *libSoup*
+bug, and the root cause of the garbled pause menu, score popups, coin
+sparkle and bumped block), the IRQ vector being stolen back on every
+`ReturnToShell` (which froze BG3's clouds after any attract demo), and
+the power-up drawn 64 OAM entries low, under the player (the "invisible
+power-ups") -- but the hills are still wrong. The data side is cleared
+by measurement, not argument: `Smb1PlayerProbe --l2check` verifies
+BG2's visible columns against the Map16 table every frame and saw zero
+failures across a full 2520-frame traversal of 1-1. The remaining
+suspect is the compositor, since BG2 is sub-screen only (`TM $11`,
+`TS $06`) and reaches the picture through colour math. **Do not treat
+the hills as a known-good reference while this is open**, and do not
+assume a BG2 change is at fault for a new symptom without re-running
+`--l2check`. See `docs/SMB1_RENDERING_PLAN.md` §R1 (which also lists
+four retracted hypotheses, so they are not re-litigated) and the
+`smas_smb1_rendering_bugs` memory note.
+
+See the
 `smas_smb1_phase0_infrastructure` / `smas_smb1_m1_level_on_screen` /
 `smas_smb1_m2_level_engine` / `smas_smb1_m3_sprite_engine` memory notes
 and the SMB1 plan. This repo was split off 2026-09-16

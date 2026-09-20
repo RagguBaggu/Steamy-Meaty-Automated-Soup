@@ -211,16 +211,25 @@ void Game::HandleNormalSpriteLevelCollision(uint8_t slot) {
         SpriteWallProbe(slot);
         return;
     }
-    if (status != 0x05 && status < 0x03 && status == 0x02) {
-        // CODE_03E7ED: a stomped enemy that has landed goes to sleep
-        // until its wake timer runs out.
-        timers0788_[kTimerNorSpr07A2 + slot] = (id == kSpriteID_Spiny) ? 0x00 : 0x10;
-        SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x03);
-        SnapSpriteToGround(slot);
-        return;
-    }
-    if (status != 0x05 && status < 0x03) {
-        return;  // status 1: nothing to do
+    // CODE_03E7ED: the order here is the ROM's own -- $05 is tested
+    // before the $03 comparison, so it is the only status at or above
+    // $03 that reaches CODE_03E814. Everything else there ($03 asleep,
+    // $04 flattened) returns and *keeps the status it has*; falling
+    // into CODE_03E814 instead would reach CODE_03E83C's tail and clear
+    // it, standing a stomped Goomba back up.
+    if (status != 0x05) {
+        if (status >= 0x03) {
+            return;  // CODE_03E813
+        }
+        if (status == 0x02) {
+            // A stomped enemy that has landed goes to sleep until its
+            // wake timer runs out.
+            timers0788_[kTimerNorSpr07A2 + slot] = (id == kSpriteID_Spiny) ? 0x00 : 0x10;
+            SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x03);
+            SnapSpriteToGround(slot);
+            return;
+        }
+        // CODE_03E7ED's `CMP #$02 / BNE`: status $01 joins $05 below.
     }
 
     // CODE_03E814: a shell rolling along the ground.
@@ -701,13 +710,21 @@ void Game::StompOrHurtPlayer(uint8_t slot) {
     if (timers0788_[kTimerHurt] != 0) {
         return;
     }
+    // CODE_03E034 and CODE_03DF44 are mirror images: each turns the
+    // sprite round only when it is *already* facing the player, and they
+    // reach that from opposite sides, so their `CMP #$01 / BNE` branches
+    // go to opposite labels. Translating both as "facing != 1" makes an
+    // enemy the player walks into from the left turn around when the
+    // cartridge leaves it walking on.
     if (ReadRam(kTblScreenXLo) >= ReadRam(kTblScreenXLo + 1)) {
         // CODE_03E034: the player is to the right of the sprite.
+        // `BNE CODE_03E03D` -- reverse when it is not facing right.
         if (SlotRead(kRAM_NorSpr_Facing, slot) != 0x01) {
             ReverseSpriteIfNotImmune(slot);
         }
-    } else if (SlotRead(kRAM_NorSpr_Facing, slot) != 0x01) {
-        // CODE_03DF44 -> CODE_03E03D
+    } else if (SlotRead(kRAM_NorSpr_Facing, slot) == 0x01) {
+        // CODE_03DF44: the player is to the left. `BNE CODE_03DF4D`
+        // skips the reverse, so only facing == 1 falls through to it.
         ReverseSpriteIfNotImmune(slot);
     }
     HurtPlayerFromSprite(slot);

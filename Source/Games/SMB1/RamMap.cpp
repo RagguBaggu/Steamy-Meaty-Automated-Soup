@@ -247,8 +247,14 @@ void Game::RegisterRamMap() {
     Reg(0x07FC, hardModeActiveFlag_, "Player_HardModeActiveFlag");
     Reg(0x07FF, unknownRAM07FF_, "$07FF");
     // $0B00-$0FFF
+    Reg16(0x0B6B, unknownRAM0B6B_, "$0B6B");
+    Reg16(0x0B6D, unknownRAM0B6D_, "$0B6D");
+    Reg16(0x0B6F, unknownRAM0B6F_, "$0B6F");
+    Reg16(0x0B71, unknownRAM0B71_, "$0B71");
+    Reg16(0x0B73, unknownRAM0B73_, "$0B73");
     Reg(0x0B75, unknownRAM0B75_, "$0B75");
     Reg(0x0B76, unknownRAM0B76_, "$0B76");
+    Reg(0x0B77, unknownRAM0B77_, "PauseMenuCursorIndex");
     Reg(0x0B9A, unknownRAM0B9A_, "$0B9A");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");
@@ -296,7 +302,7 @@ void Game::RegisterRamMap() {
     Reg(0x0EDE, irqEnableFlag_, "$0EDE");
     Reg(0x0EE0, fixedColorDataMirror_, "FixedColorData1-3Mirror");
     Reg(0x0EE6, unknownRAM0EE6_, "$0EE6");
-    Reg(0x0EEC, unknownRAM0EEC_, "$0EEC");
+    Reg16(0x0EEC, unknownRAM0EEC_, "$0EEC");
     Reg(0x0EE7, unknownRAM0EE7_, "$0EE7");
     Reg(0x0EE8, unknownRAM0EE8_, "$0EE8");
     Reg(0x0EE9, unknownRAM0EE9_, "$0EE9");
@@ -320,6 +326,21 @@ void Game::RegisterRamMap() {
     Reg(0x0F03, unknownRAM0F03_, "$0F03");
     Reg(0x0F8A, unknownRAM0F8A_, "$0F8A");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");
+    Reg(0x0719, cutsceneToadLineToDisplay_, "Cutscene_ToadLineToDisplay");
+    Reg(0x0749, cutsceneToadTextTimer_, "Cutscene_ToadTextTimer");
+    Reg(0x0B9C, cutsceneToadInitializedFlag_, "Cutscene_ToadHasBeenInitializedFlag");
+    Reg(0x0F7D, cutsceneRustlingBagFrame_, "Cutscene_RustlingBagAnimationFrame");
+    Reg(0x0F7E, cutsceneToadPoppedOutFlag_, "Cutscene_ToadPoppedOutOfBagFlag");
+    Reg(0x0F7F, cutsceneToadBreakoutTimer_, "Cutscene_WaitBeforeToadBreaksOutOfBag");
+    Reg(0x0F80, cutsceneCloseupFrame_, "Cutscene_PeachCloseUpAnimationFrame");
+    Reg(0x0F81, cutsceneCloseupTimer_, "$0F81");
+    Reg(0x0F83, endingGfxChunkIndex_, "$0F83");
+    Reg(0x0F84, cutsceneInputIndex_, "$0F84");
+    Reg(0x0F85, cutsceneInputHoldTimer_, "$0F85");
+    Reg(0x0F86, cutsceneInputButtons_, "$0F86");
+    Reg(0x0F87, cutscenePeachState_, "Cutscene_PeachCurrentState");
+    Reg(0x0F88, cutscenePeachStateTimer_, "Cutscene_PeachStateTimer");
+    Reg(0x0F89, cutsceneHeartCounter_, "$0F89");
     Reg(0x0FB4, unknownRAM0FB4_, "$0FB4-$0FB7");
     Reg(0x0FF4, controllerHold1_, "ControllerHold1P1/P2");
     Reg(0x0FF6, controllerPress1_, "ControllerPress1P1/P2");

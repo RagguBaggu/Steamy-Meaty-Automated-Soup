@@ -1,0 +1,375 @@
+# SMB1 rendering defects — diagnosis and fix plan
+
+Three reported defects, from playing the release build:
+
+1. **Sprite graphics corrupted or wrong** — the score popups (100/200/1000/
+   5000/1UP), the coin-collect sparkle, and Mario on the flagpole.
+2. **Power-ups invisible** — mushroom, fire flower, star.
+3. **Layer 2's green hills break apart** — disjointed, split, discontinuous.
+
+This is a separate plan from `HARDWARE_FIDELITY_PLAN.md` because the
+evidence so far points at game code and at a compare that has never been
+aimed at the thing it would catch -- not at the compositor. The one
+exception is §R0.4a, the BG2 raster split, which straddles both.
+
+**Read §R0.4 before trusting any earlier summary of the hills defect: the
+first revision of this plan diagnosed it wrongly and the correction
+matters.**
+
+---
+
+## Status (2026-09-20)
+
+| # | Defect | State |
+| --- | --- | --- |
+| 1 | Sprite graphics corrupted (§R2) | **Fixed** -- one libSoup bug, see below |
+| 2 | Power-ups invisible (§R3) | **Fixed** -- drawn 64 OAM entries low |
+| 3 | Layer 2's hills split apart (§R1) | **Open, still being diagnosed** |
+
+Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
+byte-identical afterwards and the cartridge pixel compare steady at
+216/224 scanlines:
+
+1. Layer 3's cloud columns were written into **BG1's** tilemap --
+   `CODE_048C77` has no `RTS` and falls through into `CODE_048C85`
+   (`LevelText.cpp`). Game code.
+2. The flagpole stall: `PlayerPhysics03_ClimbingVine`'s side-step index
+   read the facing direction, but the ROM's `LSR` shifts **A**, the held
+   direction (`Player.cpp`). Game code.
+3. The goal object's dispatch was shifted by one and `CODE_03D883` was
+   missing, so `$0746` never reached 5 and the level never ended
+   (`SpritesScenery.cpp`). Game code.
+4. **libSoup:** `PPU::DecodeSprite` folded OAM byte 3's name bit into the
+   tile number *and* selected the name table with it, applying the
+   second table's $1000-word offset twice. This was the single root
+   cause of the garbled pause menu, the score popups, the coin sparkle,
+   the bumped block and flagpole Mario. §R0.2's "OBJ tile data is not
+   the problem" was correct and pointed at the right place -- the tiles
+   were right, the *fetch* was wrong.
+5. The IRQ vector was stolen back on every `ReturnToShell()`: `Boot`'s
+   constructor points `Soup::IRQ` at itself, so the dispatcher's
+   `SetHandler` had to move out of `Cartridge`'s constructor and into
+   the end of `ConstructShell()`. This is why BG1/BG3 stopped scrolling
+   after watching an attract demo. Game code.
+6. The power-up was drawn at `kOAMBuffer + oam` where the index from
+   `SpriteOAMIndexTable+$0A` is relative to OAM entry `$40`
+   (`kSpriteOAMBase`, per `CODE_03FF96`), so it landed 64 entries low,
+   underneath the player (`SpritesScenery.cpp`). Game code.
+
+**§R1 is the one still open**, and the sections below it are kept as
+written for the record -- §R2 and §R3 describe how their defects were
+found, not work that remains.
+
+Two user-reported leads on the hills are still unverified: the split is
+reported to worsen after a fire flower or a starman appears, and to
+worsen when backtracking. `$0B76` (the multi-frame graphics upload) is
+**not** involved -- only the pause menu and the ending set it. What a
+fire flower and a star do share is forcing `updateEntirePaletteFlag_`,
+which makes the VBlank re-upload all 512 palette bytes every frame; that
+would *reveal* pre-existing palette-mirror corruption rather than cause
+it. `ApplyStarPowerPalette` itself is clean (it writes mirror
+`$01E0-$01FF` only, CGRAM 240-255, sprite palette 7).
+
+---
+
+## R0 — What is already established
+
+Evidence, gathered 2026-09-19. These are measurements, not hypotheses.
+
+**R0.1 The graphics compares have almost no coverage.** All four
+(`--gfx vram|cgram|oam|screen`) have only ever been run at **one frame of
+one level** — 1-1, `--set power`, frame 200 (and later frame 77). Worse,
+`power` is the only script they have used, and a sprite-slot sweep of its
+entire 720 frames finds **exactly one sprite in it: a Goomba**. No
+power-up, no score popup, no coin sparkle, no flagpole, no castle. So
+*not one of the three reported defects has ever been inside a compare's
+coverage.* This is the single most important fact in this plan: the
+machinery to find these bugs exists and simply has not been aimed at them.
+
+**R0.2 OBJ tile data is not the problem.** OBJ character data lives at
+VRAM word `$7000`+ (tile *n* at `$7000 + n*$10`, confirmed against the
+Mesen Sprite Viewer's own tile addresses: index `$26` → `$7260`, `$22` →
+`$7220`, `$0E` → `$70E0`). In the port that whole region is populated
+(`$7000-$73FF` 705/1024 words non-zero, `$7400-$77FF` 645/1024,
+`$7800-$7FFF` 1445/2048), and the 1-1 frame-200 VRAM compare reported
+**no differing block anywhere in `$7xxx`** — the port's sprite tiles
+matched the cartridge byte-for-byte. Decoding tile `$00` (the bumped
+block) by hand gives a clean, correct 16x16 block.
+
+So for the sprites in §1 the fault is **not the tile bytes**. It is one of:
+- the OAM entry the game writes (tile index, palette, size, priority, or
+  the high-table X bit), or
+- a per-sprite graphics upload that swaps tiles into a shared slot on
+  demand and is not running, or is running with the wrong source or size.
+
+**R0.3 Two VRAM ranges are never written by the port**, while the
+cartridge fills them: words **`$3800-$4FFF`** (6144 words) and
+**`$5400-$57FF`** (1024). With BG1/BG2's character base at word `$1000`
+and 4bpp tiles, `$3800-$4FFF` is BG tiles `$280-$3FF`; with BG3's base at
+`$5000` and 2bpp, `$5400-$57FF` is BG3 tiles `128-255`.
+
+**This is almost certainly NOT the cause of any of the three defects**,
+and the plan deliberately does not start there. In 1-1 the highest tile
+any visible tilemap cell references is BG1 `$300` → word `$4000`, and the
+only cells that reference it sit in tilemap **row 30**, which is off the
+bottom of the 28-row display — it is the one junk word at the end of every
+column stripe (the stripe is 31 words: 4 blank status rows + 26 level
+rows + 1 trailing byte pair, faithful to `CODE_03923A`'s `$3D80`). BG2
+tops out at tile `$15C` and BG3 at `$05C`. So nothing visible in 1-1 reads
+from either empty range. Keep it on the list for other levels; do not
+chase it for these bugs.
+
+**R0.4 Layer 2's tilemap, cell map and Map16 expansion are all CLEAN.**
+An earlier revision of this plan claimed BG2's tilemap was half-written
+(cols 48-63 all `$0000`) and called the hills "already localised". **That
+was wrong, twice, for the same reason: a BG2 column is only written once
+the camera has scrolled near it, so sampling a single frame shows large
+unwritten spans that are entirely normal.** What the measurements actually
+show, across 37 sampled frames at several `--start-screen` positions:
+
+- the **cell map** (`$7ED000`) holds clean, coherent hills -- a proper
+  triangle per screen, `12 13` left slope, `16` interior, `18 1A 1C` right
+  slope, `03 04 05` peak. The interpreter (`CODE_058000`) is fine.
+- the **Map16 expansion** (`$7E2000`, `GenerateLayer2Map16`) is a clean
+  triangular expansion of it, screen after screen.
+- **every visible BG2 tilemap column matches a real Map16 column**, and
+  adjacent columns come from *consecutive* Map16 columns (the apparent
+  jumps are blank columns that match several screens).
+- **no visible column ever still holds the level loader's clear value**
+  (`$0024`, palette 0 -- distinguishable from BG2's real blank `$1024`,
+  palette 4). The only run where it did was one where the player had died
+  and the level was reloading.
+
+So the hills defect is **not** in the cell map, the Map16 expansion, the
+column emitter, or the tilemap. It could not be reproduced from a static
+frame dump at all.
+
+**R0.4a 1-1 is NOT in Layer 3 cloud mode, so BG2 is not split.** Measured:
+`$0ED1 = 00` for the whole level. A second wrong hypothesis went here --
+that BG2 carried clouds above the raster split and hills below it -- and
+it is retracted. In non-cloud mode the VBlank puts the **Layer 2**
+position in `$210F` (BG2HOFS) for the whole frame, and the IRQ at scanline
+`$1F` rewrites `$2111` (BG3HOFS) so BG3 carries the status bar above line
+31 and the clouds below. Both the split line (`$1F`, or `$AF` in cloud
+mode, with `$0EDE = 2`) and the routine's shape are faithful to
+`CODE_0495C0` / `SMB1_IRQRoutine`.
+
+One real but small difference found there: the ROM spins on
+`BIT $4212 / BVC` (wait for H-blank) before writing the scroll register;
+`Game::HandleIRQ` writes immediately. Since `Soup::IRQ` runs once per
+scanline the port is already at a line boundary, so this is worth about
+one scanline at the split -- worth fixing for fidelity, not the cause of
+anything reported.
+
+A third wrong hypothesis, also retracted: that the Layer 2 column producer
+never runs in 1-1 because `CODE_03A2B5` gates it on `$0ED1 == 0`. The gate
+is in the ROM too **and** `$0ED1` is 0 here, so the producer does run, and
+`$0EFC` was observed toggling as the trigger fires.
+
+**R0.4b What the defect actually looks like (from the user's paired
+screenshots, port vs. Mesen at the same spot in 1-1).** The cartridge
+draws one clean triangular hill with its peak at real x≈97. The port draws
+what looks like the same hill split down the middle: **a vertical band of
+sky roughly 2 tile columns wide (real x≈88-104, i.e. at the peak) running
+from the peak all the way down to the ground**, with the slopes on either
+side pushed outward, so it reads as two overlapping peaks. Not a missing
+hill, not a wrong tile -- a narrow vertical seam *through* it.
+
+**And it does not reproduce after a level reload.** Rendering BG2 alone
+(`--hide-bg 1,3,obj`) at `--start-screen 12`, which loads 1-1 right at the
+flagpole where the screenshot was taken, gives a clean triangular hill
+with no seam. Combined with the user's report that it is motion-only and
+worsens with depth, that confirms **the defect accumulates over a
+continuous scroll** -- so every mode this tool has is blind to it, because
+`--start-screen` reloads and an input script cannot scroll far enough.
+
+**R0.5 The tooling is now in place.** Added while fixing the Layer 3
+cloud bug and the flagpole stall:
+- `--hide-bg 1|2|3|4|obj` — re-composite the finished frame with layers
+  masked, to attribute a defect to a layer.
+- `--raw-dump PREFIX` — raw `.vram`/`.cgram`/`.oam`/`.wram` plus `.regs`
+  (BGMODE, TM/TS, per-BG tilemap base, char base, scroll), so a bad pixel
+  decodes offline to a tilemap word and then to a tile number.
+- `--start-screen N` — load a level at screen N via the checkpoint
+  mechanism (`$075B`). **This is what makes the back half of every level
+  reachable**, flagpoles and castles included; teleporting cannot, because
+  the level is a sequential object stream with no seek.
+- `--window FIRST:LAST` — override a script's print window.
+- The three-phase alignment recipe in `Tools/Smb1PlayerProbe/README.md`
+  (trace-frame off-by-one, `(FC & $38) >> 3`, and `$0E74`/`$0E75`/`$0E76`).
+
+---
+
+## The method
+
+Four steps, which found both of today's bugs:
+
+1. **Reproduce headlessly** — a script (plus `--start-screen`) that puts
+   the defect on screen at a known frame.
+2. **Attribute** — `--gfx screen --hide-bg` to establish which layer, or
+   `--gfx oam` filtered to `Y != $F0` for sprites.
+3. **Decode** — `--raw-dump`, then read the bad pixel back to a tilemap
+   word / tile number / OAM entry, and that back to the ROM routine that
+   should have written it.
+4. **Fix and prove** — read the routine against the disassembly, fix, then
+   A/B all seven state traces (`m2f stomp power damage shell bowser` plus
+   `--entry`) to show the change is drawing-only.
+
+---
+
+## R1 — Layer 2's hills (the one still open)
+
+**Everything on the data side is now ruled out by measurement, not
+argument.** `Smb1PlayerProbe --l2check` (added 2026-09-20) verifies BG2's
+**visible** columns against the Layer 2 Map16 table on *every frame* and
+reports only failures, in three distinguishable kinds: `CLEAR` (a visible
+column still holds the loader's `$0024` fill, so the producer never wrote
+it), `ALIEN` (a column matching no Map16 column), and `JUMP` (adjacent
+visible columns from non-consecutive Map16 columns -- the shape of a
+seam). Across `--set power`, `--set m2f` and `--set stomp`, every frame:
+**zero failures** -- and, more importantly, **zero at every
+`--start-screen` from 0 to 12**, i.e. the whole length of 1-1 including
+the end where the user reports the defect is worst.
+
+**The check is gated to live gameplay** (`GameMode()==1 &&
+CurrentState()==3` and a player state of `$08`/`$05`/`$04`/`$01`). Without
+that gate it reported ~350 failures per run at start-screens 4 and 6,
+which looked like a reproduction and was not: they were level *reloads*
+(the whole visible window `CLEAR`, then `hofs` snapping to `$0000`),
+because the `power` script is authored for start-screen 0 and kills the
+player elsewhere. Fourth false positive on this defect; the gate exists so
+it cannot happen a fifth time.
+
+Together with §R0.4 that clears the cell map, the Map16 expansion,
+`EmitLayer2Columns`, the tilemap and the scroll. What is left is the
+**compositor**.
+
+**The clue that reframes it: BG2 is on the SUB screen only.** In an SMB1
+level `TM = $11` (BG1 + OBJ) and `TS = $06` (BG2 + BG3), so the hills
+never reach the screen as a main-screen layer -- they arrive *through
+colour math*. A vertical seam through the hills is therefore as likely to
+be a colour-math or window artifact as anything about BG2 itself, and that
+is a subsystem the manuals review already touched (CGWSEL's main/sub
+enables and clip-to-black bits, CGADSUB's add/sub/half and per-layer
+enables, and the rule that the sub-screen's backdrop is never halved).
+
+Next steps, in order:
+1. **Render BG2's contribution in isolation and compare against the
+   cartridge.** `--hide-bg` masks layers, but because BG2 is sub-screen
+   only, masking BG1/BG3/OBJ does not leave "just the hills" -- it changes
+   what colour math has to work with. Establish what the isolation
+   actually shows before drawing conclusions from it.
+2. **Check the colour-math registers per scanline.** `--raw-dump`'s
+   `.regs` reports CGWSEL/CGADSUB only as of the snapshot; the seam may
+   coincide with a window range or a mid-frame change.
+3. **Then get a cartridge `--gfx screen` at a frame where the seam is
+   visible.** With the tilemap proven clean every frame, any pixel
+   difference in the hill band is compositing, and that is a libSoup
+   question rather than a game-code one -- the first of these defects that
+   would be.
+
+**Method note, earned expensively:** three hypotheses were retracted here
+(a half-written tilemap, a BG2 raster split, and the `$0ED1` producer
+gate), and two of the three came from reading "this region is empty" or
+"these frames match" as a positive finding without first checking the test
+could detect a failure. Before believing a null result: compute what the
+correct answer would look like, and confirm the measurement can tell the
+two apart. `--l2check` exists so this particular question never has to be
+re-litigated by eye.
+
+## R2 — Score popups, coin sparkle, flagpole Mario (FIXED)
+
+Fixed 2026-09-20 by the libSoup OBJ name-table bug in the Status table
+above; all five symptoms had that one cause. The plan below is what
+pointed at it and is kept for the method.
+
+Per §R0.2 the tile bytes are right, so this is OAM or an on-demand upload.
+
+1. **Build the scripts first.** Each defect needs a frame where the sprite
+   is alive:
+   - score popup + coin sparkle: `--set stomp` already stomps a Goomba;
+     confirm the popup slot is populated and extend the window.
+   - flagpole Mario and the flag: `--start-screen 12` reaches 1-1's
+     flagpole in ~90 frames (proven today).
+   - 1UP: stage with `--poke`.
+2. `--gfx oam --at <frame>` against the same frame in Mesen. **Filter by
+   `Y != $F0`** — the port leaves stale `$F0` in a hidden sprite's
+   tile/attr bytes where the cartridge leaves `$00`, so an unfiltered OAM
+   diff shows ~96 meaningless slots.
+3. If OAM matches, the fault is an upload: check the per-sprite graphics
+   routines and their sizes, and re-run `--gfx vram` **at that frame**
+   (not frame 200) to see whether `$7xxx` still matches once these sprites
+   are live.
+4. The Mesen Sprite Viewer captures supplied with the report are the
+   reference for tile index, palette index, size and priority
+   (e.g. sparkle: index `$26`/`$27`/`$36`/`$38`, palette 4 `$C0`, 8x8,
+   priority 2; flagpole Mario: tile `$22`, palette 5 `$D0`, 16x16).
+   Compare the port's OAM fields against those directly.
+
+## R3 — Invisible power-ups (FIXED)
+
+Fixed 2026-09-20: the draw wrote to `kOAMBuffer + oam`, but that index is
+relative to OAM entry `$40`, so the power-up was drawn 64 entries low --
+present, on-screen, and hidden under the player. Step 2's three-way split
+below is exactly the question that separated it.
+
+Never exercised at all (§R0.1), so this starts one step further back.
+
+1. Write a script that bumps a `?`-block holding a power-up and watch
+   sprite ID `$2E` (`kSpriteID_Powerup`) appear in a slot. 1-1's first
+   power-up block is reachable early; `Blocks.cpp`'s `DATA_03BF64` reward
+   dispatch is what spawns it.
+2. Once it spawns, the question splits cleanly:
+   - **Does the sprite exist in a slot with a sane X/Y?** If not, it is
+     `Blocks.cpp`'s reward dispatch, not drawing.
+   - **Does OAM get an entry for it?** If not, it is the draw engine
+     (`SpriteGraphics.cpp`'s `CODE_03EF3C`-`CODE_03F2F6`) or the
+     per-sprite tile/attribute tables.
+   - **Is the OAM entry hidden (`Y = $F0`) or off-screen?** That points at
+     `ComputeScreenPosition`/`ComputeOffscreenFlags` for that sprite.
+3. Only if all three are right does this become a tile-data question.
+
+## R4 — The two empty VRAM ranges (background, not blocking)
+
+`$3800-$4FFF` and `$5400-$57FF` (§R0.3). Nothing in the port *or* in the
+disassembly's literal VRAM-address writes targets either, so the cartridge
+must reach them from a computed address or from a DMA whose size runs past
+its start. Harmless in 1-1; sweep other levels with `--gfx vram` and
+`--start-screen` before spending time here. BG3 tiles 128-255 being empty
+is the more suspicious of the two, since the status bar and Layer 3 both
+live in BG3's character set.
+
+---
+
+## Sequencing
+
+1. **R1 (hills).** Already localised; likely one wrong expression.
+2. **R2's scripts.** Building them unlocks R2 *and* gives the pixel
+   compare real coverage for the first time. Do this before reading any
+   more sprite code.
+3. **R2 (sprite graphics)**, then **R3 (power-ups)** — R3 reuses R2's
+   harness.
+4. **R4** last, and only if a level sweep shows a visible tile
+   referencing an empty range.
+
+## What this plan deliberately does not do
+
+- **It does not rework the renderer.** Every defect here is either a
+  tilemap that was not written (R1), an OAM field or upload (R2/R3), or
+  absent tile data (R4) — all game-code or upload questions. A renderer
+  that drew from a scene description instead of VRAM would not prevent any
+  of them, and would remove the byte-exact cartridge compare that found
+  both of today's bugs. See "Cross-game enhancements" in `ARCHITECTURE.md`
+  for where relaxing hardware limits *does* belong: the enhancement path,
+  as flags over this same compositor.
+- **It does not touch libSoup**, unless a compare proves otherwise. The
+  evidence so far runs the other way: CGRAM byte-identical, OBJ tile data
+  byte-identical, and 216/224 scanlines of 1-1 byte-identical to the
+  cartridge.
+
+  **This one did not hold**, and the correction is worth keeping: §R2's
+  defect *was* a libSoup bug (the OBJ second-name-table fetch). The
+  byte-identical evidence was all about what was *in* VRAM and CGRAM;
+  none of it constrained how the PPU *read* VRAM, which is where the
+  fault was. "The data matches" is not "the renderer is right" -- and
+  §R1's remaining suspect is now the compositor for the same reason.

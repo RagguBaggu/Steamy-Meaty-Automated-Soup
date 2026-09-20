@@ -52,6 +52,17 @@ class IRQ;
 // via $213E's range-over/time-over flags). EXTBG's priority slot (like the
 // rest of Mode 7's tables) is a best-effort guess, not verified against
 // real hardware/games.
+//
+// As of 2026-09-19 the following are taken from the SNES Development
+// Manual (Book I, `docs/book1.pdf`) rather than inferred, each cited at
+// its implementation: VMAIN's "full graphic" VRAM address rotation
+// (bits 2-3), color math's rule that the sub-screen's backdrop is never
+// halved, the two per-scanline OBJ caps dropping opposite ends of the
+// sprite list, OAM priority rotation ($2103 bit 7), OBJ V-position's
+// 8-bit wrap, and the one-line vertical gap between BG and OBJ
+// coordinates. See docs/HARDWARE_FIDELITY_PLAN.md for what is still
+// deliberately missing -- chiefly offset-change mode, overscan,
+// interlace/hi-res, and every register in its §H2 table.
 // INIDISP's master brightness (bits 0-3) is applied as a linear scale over
 // the finished frame -- every fade in SMAS is this register stepping by one
 // per frame, so it has to be honored for fades to be visible at all.
@@ -74,6 +85,47 @@ public:
     // so per-scanline effects driven through `bus` take effect line-by-line.
     void RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq) const;
 
+    // Read-only views for the offline graphics compare (Tools/Smb1PlayerProbe
+    // --gfx), which diffs these against the same three areas dumped from
+    // Mesen. Nothing in the port reads them; they exist so a harness can
+    // see what the game actually uploaded rather than inferring it from
+    // the screen.
+    const uint8_t* DebugVRAM() const { return vram_.data(); }    // 0x10000, byte-addressed
+    const uint8_t* DebugCGRAM() const { return cgram_.data(); }  // 512
+    const uint8_t* DebugOAM() const { return oam_.data(); }      // 544
+
+    // The live layer-enable masks. A harness can read these, mask a layer
+    // out and write $212C/$212D back through the bus before RenderFrame,
+    // which attributes a pixel defect to a layer (Tools/Smb1PlayerProbe
+    // --hide-bg). Bit 0-3 = BG1-BG4, bit 4 = OBJ.
+    uint8_t DebugMainScreen() const { return tm_; }  // $212C
+    uint8_t DebugSubScreen() const { return ts_; }   // $212D
+
+    // The BG configuration the compositor is about to use. Paired with
+    // DebugVRAM() this lets a harness decode a tilemap offline and name the
+    // tile that drew a bad pixel, instead of guessing from the picture.
+    struct DebugBGConfig {
+        uint8_t bgMode;      // $2105
+        uint8_t mainScreen;  // $212C
+        uint8_t subScreen;   // $212D
+        uint8_t sc[4];       // $2107-$210A: tilemap base + size
+        uint8_t nba[2];      // $210B/$210C: character base, two BGs per byte
+        uint16_t hofs[4];    // $210D-$2114, the low 10 bits that matter
+        uint16_t vofs[4];
+        uint8_t obsel;       // $2101: OBJ size pair, name base, name select
+        // The colour-math and window state, for comparing against a
+        // Mesen PPU-viewer reading. SMB1 levels put BG2/BG3 on the SUB
+        // screen only, so the hills and clouds reach the picture through
+        // colour math -- these registers decide what that does.
+        uint8_t cgwsel;      // $2130: main/sub enable, clip-to-black, direct colour
+        uint8_t cgadsub;     // $2131: add/sub, halve, per-layer enable
+        uint8_t w2123, w2124, w2125;             // per-layer window enable/invert
+        uint8_t win1Left, win1Right;             // $2126/$2127
+        uint8_t win2Left, win2Right;             // $2128/$2129
+        uint8_t bgWindowLogic, objColorWindowLogic; // $212A/$212B
+    };
+    DebugBGConfig DebugBG() const;
+
 private:
     // --- VRAM ---
     std::array<uint8_t, 0x10000> vram_{}; // 64 KB, word-addressed by hardware
@@ -85,6 +137,11 @@ private:
     void WriteVRAMPort(uint16_t offset, uint8_t value);
     void LatchVRAMPrefetch();
     uint16_t VRAMIncrement() const;
+
+    // vramAddress_ with VMAIN bits 2-3's "full graphic" bit rotation
+    // applied -- the address the data port actually reads/writes. See the
+    // definition for the manual citation.
+    uint16_t TranslatedVRAMAddress() const;
 
     // --- CGRAM (palette) ---
     std::array<uint8_t, 512> cgram_{}; // 256 BGR555 colors, 2 bytes each
@@ -110,6 +167,7 @@ private:
     bool oamWriteHigh_ = false;
     bool oamReadHigh_ = false;
     uint8_t oamLatchLow_ = 0;
+    bool oamPriorityRotation_ = false; // $2103 bit 7
     uint8_t obsel_ = 0; // $2101: sprite char base + size pair
 
     void WriteOAMAddress(uint16_t offset, uint8_t value);
@@ -120,7 +178,7 @@ private:
         int x, y;           // top-left, screen space (x may be negative)
         int width, height;
         uint16_t charBaseWords;
-        int tileNumber;     // 9-bit
+        int tileNumber;     // 8-bit index within the table charBaseWords picks
         int palette;        // 0-7
         int priority;       // 0-3
         bool xflip, yflip;
@@ -128,6 +186,14 @@ private:
 
     SpriteInfo DecodeSprite(int index) const;
     void GetSpriteSize(bool large, int& width, int& height) const;
+
+    // Maps a priority position (0 = highest) to an OBJ number, honoring
+    // $2103 bit 7's OAM priority rotation. Identity when rotation is off.
+    int SpritePriorityIndex(int n) const;
+
+    // OBJ V-position is 8-bit and wraps at 256, so this is not the same as
+    // `y >= s.y && y < s.y + s.height`.
+    static bool SpriteTouchesScanline(const SpriteInfo& s, int y);
 
     struct SpritePixel {
         bool opaque;
@@ -142,14 +208,21 @@ private:
     SpritePixel DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
         const int* activeIndices, int activeCount) const;
 
-    // Applies the real hardware's per-scanline OBJ limits: at most 32
-    // sprites, and at most 34 8-pixel tile-slices (a sprite contributes
-    // width/8 slices per scanline it occupies, regardless of height).
-    // Sprites are considered in OAM order (index 0 first); once either cap
-    // is hit, later sprites simply don't appear on that scanline, same as
-    // hardware. Writes accepted sprite indices into `outIndices` (must hold
-    // 32) and returns how many; sets `rangeOver`/`timeOver` if either cap
-    // was hit this scanline (readable back via $213E).
+    // Applies the real hardware's per-scanline OBJ limits (Book I §2-20-1):
+    // at most 32 sprites ("33's range over"), and at most 34 8-pixel
+    // tile-slices (a sprite contributes width/8 slices per scanline it
+    // occupies, regardless of height -- "35's time over").
+    //
+    // The two caps drop OPPOSITE ends of the list, which is why this is two
+    // passes: the range cap keeps the first 32 in priority order, while the
+    // tile cap is applied during hardware's reverse-order tile fetch and so
+    // keeps the LAST survivors ("selected from larger OBJ number"). A
+    // sprite hidden behind BG or another sprite still counts; one entirely
+    // off the left edge does not.
+    //
+    // Writes accepted sprite indices into `outIndices` (must hold 32), in
+    // priority order, and returns how many; sets `rangeOver`/`timeOver` if
+    // either cap was hit this scanline (readable back via $213E).
     int BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
         bool& rangeOver, bool& timeOver) const;
 
@@ -233,8 +306,10 @@ private:
     // Blends `mainColorRGBA` against `subColorRGBA` per $2131's add/subtract
     // and half-color bits. The caller picks what `subColorRGBA` is -- the
     // real sub-screen composite (CGWSEL bit 1 = 1) or the fixed color
-    // register (bit 1 = 0, see FixedColorRGBA).
-    uint32_t ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA) const;
+    // register (bit 1 = 0, see FixedColorRGBA). `allowHalve` must be false
+    // when the caller substituted the fixed color for an empty sub-screen
+    // composite: hardware never halves over the sub-screen's backdrop.
+    uint32_t ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA, bool allowHalve) const;
 
     // $2132's R/G/B (5-bit each) expanded to an RGBA8 color, for use as
     // ApplyColorMath's second operand when CGWSEL bit 1 = 0.

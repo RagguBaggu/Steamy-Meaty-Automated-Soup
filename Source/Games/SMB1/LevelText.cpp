@@ -343,7 +343,7 @@ void Game::BufferLayer3TilemapBody() {
     // overworld gets two more cloud columns; either arms the raster IRQ.
     unknownRAM0ED6_ &= 0x80;
     if (currentLevelType_ == 0) {
-        // TODO(M4): SMB1_BufferAnimatedWaterSurfaceTiles (line 20139).
+        BufferAnimatedWaterSurfaceTiles(); // $048C28
         stripeImageToUpload_ = 0x06;
     } else if (currentLevelType_ == 0x01) {
         BufferLayer3CloudTilemap();
@@ -359,6 +359,15 @@ void Game::ComputeLayer3Column() {
     // its bytes swapped: $F3 = screen/page byte, $F4 = pixel byte.
     uint16_t sum = static_cast<uint16_t>((layer3XPosLo_ | (layer3XPosHi_ << 8)) + 0x0120);
     scratchF3_ = (scratchF3_ & 0xFF0000u) | static_cast<uint32_t>(sum >> 8) | (static_cast<uint32_t>(sum & 0xFF) << 8);
+    // CODE_048C77 has no RTS: it FALLS THROUGH into CODE_048C85, which
+    // turns that position into the BG3 tilemap address the stripe actually
+    // needs. Without this the cloud columns keep the raw position as their
+    // VRAM address and land in BG1's tilemap ($00xx/$04xx) instead of
+    // BG3's ($58xx/$5Cxx) -- the status bar's black/white "garbage
+    // columns" were misdirected cloud columns. CODE_048C85 has its own
+    // callers (BufferLayer3CloudRows), which is why it stays a separate
+    // function rather than being inlined here.
+    Layer3ColumnVRAMAddress(); // falls through to CODE_048C85
 }
 
 void Game::Layer3ColumnVRAMAddress() {
@@ -406,6 +415,36 @@ void Game::BufferLayer3CloudTilemap() {
     // $F3/$F4 += $0200: two tile columns on.
     uint16_t f34 = static_cast<uint16_t>(((scratchF3_ & 0xFF) | ((scratchF3_ >> 8) & 0xFF) << 8) + 0x0200);
     scratchF3_ = (scratchF3_ & 0xFF0000u) | (f34 & 0xFF) | (static_cast<uint32_t>(f34 >> 8) << 8);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_BufferAnimatedWaterSurfaceTiles ($048C28, line 20139): a water
+// level's Layer 3 is one row of surface tiles, so instead of the clouds'
+// 28-tile columns it queues two single-tile stripe entries a tile row
+// apart, and alternates between the two tile pairs every other column --
+// which is what makes the surface ripple as the level scrolls.
+//
+// $F3/$F4 is the byte-swapped VRAM word address CODE_048C77 just left
+// there, read here as the plain 16-bit value at $F3 because that is
+// already the order a stripe header wants it in.
+// ---------------------------------------------------------------------------
+
+void Game::BufferAnimatedWaterSurfaceTiles() {
+    const uint16_t x = bus_.Read16(kLevelColumnStripeBuffer);
+    const uint16_t address = static_cast<uint16_t>(scratchF3_ & 0xFFFF);
+    bus_.Write16(kLevelColumnStripeBuffer + 0x02 + x, address);
+    bus_.Write16(kLevelColumnStripeBuffer + 0x08 + x, static_cast<uint16_t>(address + 0x0100));
+    // $F3 ends up two tile rows on, and its bit 9 is what picks the pair.
+    const uint16_t next = static_cast<uint16_t>(address + 0x0200);
+    scratchF3_ = (scratchF3_ & 0xFF0000u) | next;
+    bus_.Write16(kLevelColumnStripeBuffer + 0x04 + x, 0x0100);
+    bus_.Write16(kLevelColumnStripeBuffer + 0x0A + x, 0x0100);
+    const bool secondPair = (next & 0x0200) != 0;
+    bus_.Write16(kLevelColumnStripeBuffer + 0x06 + x, secondPair ? 0x2C2E : 0x2C2C);
+    bus_.Write16(kLevelColumnStripeBuffer + 0x0C + x, secondPair ? 0x2C2F : 0x2C2D);
+    bus_.Write16(kLevelColumnStripeBuffer + 0x0E + x, 0xFFFF);
+    bus_.Write16(kLevelColumnStripeBuffer,
+                 static_cast<uint16_t>(bus_.Read16(kLevelColumnStripeBuffer) + 0x000C));
 }
 
 } // namespace Games::SMB1

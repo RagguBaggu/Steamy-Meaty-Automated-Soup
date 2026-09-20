@@ -34,6 +34,7 @@ constexpr uint32_t kROM_GradientScanlineTables[3] = {0x0483AC, 0x04840E, 0x04847
 constexpr uint32_t kROM_GradientColorTables[3] = {0x0484D2, 0x048512, 0x048552};    // R/G/B colour bytes (4 x 16)
 constexpr uint32_t kROM_UnderwaterWindowHDMATable = 0x0483A5; // DATA_0483A5 -> DATA_048592/DATA_048594
 constexpr uint32_t kROM_UnderwaterLayer2HDMATable = 0x049564; // DATA_049564: BG2 X from $7F2000/$7F20F0
+constexpr uint32_t kROM_UnderwaterWaveTable = 0x048949;    // DATA_048949: 256 signed words, one sine period
 // Bank $05 tables at their USA addresses.
 constexpr uint32_t kROM_TilesetBanks = 0x05E762;         // DATA_05E7B3
 constexpr uint32_t kROM_TilesetPointers = 0x05E794;      // DATA_05E7E5
@@ -144,14 +145,69 @@ void Game::UploadTilesetGraphics() {
     unknownRAM0099_ = 0;
     unknownRAM028D_ = 0;
     unknownRAM028C_ = 0x01;
-    // [M1 decision 2] The ?-block / coin / water tiles at VRAM $1C00 are
-    // animated per frame by SMB1_LevelTileAnimations (line 34792, M4:
-    // frame (FrameCounter>>3)&7 = $800 bytes each, $600 uploaded through
-    // the general-upload slot). Until that runs, put frame 0 up once so
-    // the tiles aren't blank. Not in the original.
+    // Not in the original: LevelTileAnimations only replaces the $1C00
+    // tiles every eighth frame, so without a frame-0 upload here the
+    // ?-blocks and coins are blank for up to seven frames after a load.
+    // (The console has them left over from the previous level; the port
+    // wipes VRAM between loads.)
     bus_.Write8(0x2115, 0x80);
     SetVRAMAddress(0x1C00);
     RunDMA(0, 0x01, 0x18, kROM_GFX_AnimatedTiles, 0x0600);
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_LevelTileAnimations ($05E685, line 34792): the main loop's own
+// per-frame graphics request. Two things share the one general-upload
+// slot, on an eight-frame cycle offset from each other:
+//
+//   frame & 7 == 0   $0600 bytes of SMB1_UncompressedGFX_AnimatedTiles
+//                    to VRAM $1C00 -- the ?-block, coin and water tiles,
+//                    one of eight $0800-byte frames.
+//   frame & 7 == 4   $0040 bytes of SMB1_UncompressedGFX_Layer3+$0300 to
+//                    VRAM $5160 -- the Layer 3 water surface's own tiles.
+//
+// $028D is the "there is a general upload pending" flag the VBlank reads
+// (CODE_0382xx), so this routine only ever fills in the request.
+// ---------------------------------------------------------------------------
+
+void Game::LevelTileAnimations() {
+    if (unknownRAM0B76_ != 0) {
+        return;
+    }
+    unknownRAM028D_ = 0;
+    if ((frameCounter_ & 0x07) == 0) {
+        // CODE_05E68C: `LDA #Tiles&$8000` + eight `ADC #$0800`s + `ADC
+        // #Tiles-$8000` is just the frame's own 16-bit offset, with the
+        // bank kept separately.
+        const uint8_t frame = static_cast<uint8_t>((frameCounter_ & 0x38) >> 3);
+        scratch04_ = frame;
+        const uint32_t pointer =
+            (kROM_GFX_AnimatedTiles & 0xFF0000) |
+            ((kROM_GFX_AnimatedTiles + frame * 0x0800) & 0xFFFF);
+        graphicsUploadPointer_ = pointer;
+        graphicsUploadVRAMAddress_ = 0x1C00;
+        graphicsUploadSize_ = 0x0600;
+        ++unknownRAM028D_;
+        return;
+    }
+    // CODE_05E6CB. The 8-bit `STA` here lands in the *low byte of the
+    // upload pointer*, which the routine then reads back 16-bit two
+    // instructions later -- so $0285 is clobbered on every frame this
+    // branch is taken, including the seven eighths that return right
+    // afterwards. The `AND #$0038` means the high byte it also reads
+    // never matters.
+    const uint8_t phase = static_cast<uint8_t>(frameCounter_ + 0x04);
+    graphicsUploadPointer_ = (graphicsUploadPointer_ & 0xFFFF00) | phase;
+    if ((phase & 0x07) != 0) {
+        return;
+    }
+    const uint16_t offset = static_cast<uint16_t>((phase & 0x0038) << 3);
+    graphicsUploadPointer_ =
+        (kROM_GFX_Layer3 & 0xFF0000) |
+        ((kROM_GFX_Layer3 + 0x0300 + offset) & 0xFFFF);
+    graphicsUploadVRAMAddress_ = 0x5160;
+    graphicsUploadSize_ = 0x0040;
+    ++unknownRAM028D_;
 }
 
 // ---------------------------------------------------------------------------
@@ -243,10 +299,10 @@ void Game::DrawPreviewSpriteRow() {
         }
         if (ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)) ==
             kSpriteID_FireworksGenerator) {
-            DrawFireworksInPreview(slot); // CODE_03FA6E -- M3
+            DrawFireworksInPreview(slot); // CODE_03FA6E
             break;                        // CODE_03F8CD skips the dedup pass
         }
-        DrawPreviewSprite(slot); // CODE_03EF1E -- M3
+        DrawSpriteFromID(slot); // CODE_03EF1E
         // CODE_03F8B3: the preview draws every sprite at the small OAM size.
         const uint32_t oam = bus_.Read8(kSpriteOAMIndexTable + 0x01 + slot);
         for (uint32_t n = 0; n < 6; ++n) {
@@ -255,7 +311,7 @@ void Game::DrawPreviewSpriteRow() {
         WriteRam(static_cast<uint16_t>(kRAM_NorSpr_XPosHi + slot),
                  static_cast<uint8_t>(scratch0042_ >> 8)); // LDA $43
         if (ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)) == kSpriteID_Spiny) {
-            DrawLakituAboveSpinyInPreview(slot); // M3
+            DrawLakituAboveSpinyInPreview(slot);
         }
     }
 
@@ -485,7 +541,9 @@ void Game::InitializeLevelScreen() {
         bus_.Write8(0x4323, static_cast<uint8_t>((kROM_UnderwaterLayer2HDMATable >> 8) & 0xFF));
         bus_.Write8(0x4324, static_cast<uint8_t>(kROM_UnderwaterLayer2HDMATable >> 16));
         bus_.Write8(0x4327, 0x7F);
-        unknownRAM0EEC_ = 0;
+        // The STZ here is in 8-bit mode, so only $0EEC's low byte is
+        // cleared; $0EED keeps whatever the RAM wipe left it.
+        unknownRAM0EEC_ = static_cast<uint16_t>(unknownRAM0EEC_ & 0xFF00);
         unknownRAM0EF3_ = 0;
         hdmaEnableMirror_ |= 0x04;
         subLayers = 0x00;
@@ -781,6 +839,356 @@ void Game::SetLevelMusic() {
     if (unknownRAM00DB_ == 0x21) {
         unknownRAM0EDF_ = a;
     }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0488BF (line 19909): the per-frame half of a water level's wobble.
+// It walks one period of DATA_048949 eight words at a time, turning each
+// into a BG2 X scroll for one scanline, and fills the $7F2000 indirect
+// HDMA table DATA_049564 points at. Thirty-two scanlines are generated
+// and then copied seven times, so the wave repeats every 32 lines and
+// the phase advances four table entries a frame.
+// ---------------------------------------------------------------------------
+
+void Game::UpdateUnderwaterWaveTable() {
+    const uint16_t layer2X =
+        static_cast<uint16_t>(layer2XPosLo_ | (layer2XPosHi_ << 8));
+    uint16_t phase = unknownRAM0EEC_; // $F3
+    for (uint32_t entry = 0; entry < 0x40; entry += 2) { // $F7
+        // The two ROM bytes are recombined as (word * 2) >> 8: the high
+        // byte shifted up one and the low byte's top bit shifted in.
+        const uint8_t lo = bus_.Read8(kROM_UnderwaterWaveTable + phase);
+        const uint8_t hi = bus_.Read8(kROM_UnderwaterWaveTable + phase + 1);
+        uint16_t amount = static_cast<uint16_t>(((hi << 1) & 0xFF) + (lo >> 7));
+        // The `AND #$00FF` throws the high byte away, then the compare
+        // sign extends what is left.
+        amount &= 0x00FF;
+        if (amount >= 0x0080) {
+            amount |= 0xFF00;
+        }
+        amount = static_cast<uint16_t>(amount + layer2X + 0x0008);
+        bus_.Write8(kLayer2TilemapQueue + entry, static_cast<uint8_t>(amount & 0xFF));
+        bus_.Write8(kLayer2TilemapQueue + entry + 1, static_cast<uint8_t>(amount >> 8));
+        phase = static_cast<uint16_t>((phase + 0x0010) & 0x01FF);
+    }
+    unknownRAM0EEC_ = static_cast<uint16_t>((unknownRAM0EEC_ + 0x0004) & 0x01FF);
+
+    // CODE_048929: the same 32 entries for all 240 scanlines.
+    for (uint32_t copy = 0x40; copy < 0x200; copy += 0x40) {
+        for (uint32_t entry = 0; entry < 0x40; ++entry) {
+            bus_.Write8(kLayer2TilemapQueue + copy + entry,
+                        bus_.Read8(kLayer2TilemapQueue + entry));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The two preview-screen sprites that do not go through the draw engine:
+// world 8-4's firework burst (CODE_03FA6E) and the Lakitu that hovers
+// over 4-1's Spiny (SMB1_DrawLakituAboveSpinyInLevelPreview).
+// ---------------------------------------------------------------------------
+
+// DATA_03FA11 ($03FA11, verified byte-exact against rom/): the three
+// two-tile rows Lakitu's cloud and body are drawn from.
+namespace {
+constexpr uint8_t kPreviewLakituTiles[6] = {0xB9, 0xB8, 0xBB, 0xBA, 0xBC, 0xBC};
+} // namespace
+
+// CODE_03FA6E (line 18055): six tiles of firework plus the two-tile
+// "x5" style pair at a fixed spot. Both the screen X and Y scratch are
+// moved up and left first, and the routine leaves them there.
+void Game::DrawFireworksInPreview(uint8_t slot) {
+    const uint8_t spriteY =
+        static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - 0x08);
+    WriteRam(static_cast<uint16_t>(kTblScreenY + 0x01), spriteY);
+    const uint8_t spriteX =
+        static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(kTblScreenXLo + 0x01)) - 0x10);
+    WriteRam(static_cast<uint16_t>(kTblScreenXLo + 0x01), spriteX);
+
+    const uint32_t oam = kOAMBuffer + 0x40 * 4 + 0x90;
+    const uint32_t size = kOAMTileSizeBuffer + 0x90;
+    const uint8_t middleX = static_cast<uint8_t>(spriteX + 0x08);
+    const uint8_t rightX = static_cast<uint8_t>(middleX + 0x08);
+    bus_.Write8(oam + 0 * 4, spriteX);   // [$40]
+    bus_.Write8(oam + 2 * 4, spriteX);   // [$42]
+    bus_.Write8(oam + 4 * 4, middleX);   // [$44]
+    bus_.Write8(oam + 1 * 4, rightX);    // [$41]
+    bus_.Write8(oam + 3 * 4, rightX);    // [$43]
+    bus_.Write8(oam + 5 * 4, rightX);    // [$45]
+
+    const uint8_t lowerY = static_cast<uint8_t>(spriteY + 0x10);
+    const uint8_t upperY = static_cast<uint8_t>(lowerY - 0x18);
+    bus_.Write8(oam + 0 * 4 + 1, spriteY);
+    bus_.Write8(oam + 1 * 4 + 1, spriteY);
+    bus_.Write8(oam + 2 * 4 + 1, lowerY);
+    bus_.Write8(oam + 3 * 4 + 1, lowerY);
+    bus_.Write8(oam + 4 * 4 + 1, upperY);
+    bus_.Write8(oam + 5 * 4 + 1, upperY);
+
+    // The two zeroed size slots are [$04]/[$05], not [$44]/[$45]: the
+    // original indexes the tile-size buffer with the wrong pair here and
+    // leaves the two upper tiles at whatever size they had.
+    bus_.Write8(size + 0x04 * 4, 0x00);
+    bus_.Write8(size + 0x05 * 4, 0x00);
+    for (uint32_t n = 0; n < 4; ++n) {
+        bus_.Write8(size + (0x40 + n) * 4, 0x02);
+    }
+    for (uint32_t n = 0; n < 6; ++n) {
+        bus_.Write8(oam + n * 4 + 3, 0x61);
+    }
+    bus_.Write8(oam + 4 * 4 + 2, 0xC5);
+    bus_.Write8(oam + 5 * 4 + 2, 0xC4);
+    bus_.Write8(oam + 0 * 4 + 2, 0xEE);
+    bus_.Write8(oam + 1 * 4 + 2, 0xC0);
+    bus_.Write8(oam + 2 * 4 + 2, 0xE2);
+    bus_.Write8(oam + 3 * 4 + 2, 0xE0);
+
+    // The fixed pair at [$7C]/[$7D], written without the Y index.
+    const uint32_t fixed = kOAMBuffer + 0x7C * 4;
+    bus_.Write8(fixed + 0 * 4, 0x70);
+    bus_.Write8(fixed + 1 * 4, 0x78);
+    bus_.Write8(fixed + 0 * 4 + 1, 0x98);
+    bus_.Write8(fixed + 1 * 4 + 1, 0x98);
+    bus_.Write8(fixed + 0 * 4 + 2, 0x86);
+    bus_.Write8(fixed + 1 * 4 + 2, 0x87);
+    bus_.Write8(fixed + 0 * 4 + 3, 0x21);
+    bus_.Write8(fixed + 1 * 4 + 3, 0x21);
+    bus_.Write8(kOAMTileSizeBuffer + 0x7C * 4, 0x02);
+    bus_.Write8(kOAMTileSizeBuffer + 0x7D * 4, 0x02);
+}
+
+// SMB1_DrawLakituAboveSpinyInLevelPreview (line 18004): three rows of
+// two tiles stacked upward from $28 pixels above the Spiny, walking the
+// $64/$65 OAM pair eight bytes at a time.
+void Game::DrawLakituAboveSpinyInPreview(uint8_t slot) {
+    uint8_t rowY = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - 0x28);
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, rowY);
+    scratchE2_ = static_cast<uint16_t>(scratchE2_ & 0x00FF); // STZ $E3
+
+    const uint8_t spriteX = ReadRam(static_cast<uint16_t>(kTblScreenXLo + 0x01));
+    for (uint32_t row = 0; row < 3; ++row) {
+        const uint32_t oam = kOAMBuffer + 0x64 * 4 + row * 8;
+        bus_.Write8(oam + 0, spriteX);
+        bus_.Write8(oam + 4, static_cast<uint8_t>(spriteX + 0x08));
+        bus_.Write8(oam + 1, rowY);
+        bus_.Write8(oam + 5, rowY);
+        rowY = static_cast<uint8_t>(rowY + 0x08);
+        SlotWrite(kRAM_NorSpr_YPosLo, slot, rowY);
+        bus_.Write8(oam + 3, 0x2A);
+        bus_.Write8(oam + 7, 0x2A);
+        const uint8_t tile = static_cast<uint8_t>(scratchE2_ >> 8);
+        bus_.Write8(oam + 2, kPreviewLakituTiles[tile]);
+        bus_.Write8(oam + 6, kPreviewLakituTiles[tile + 1]);
+        scratchE2_ = static_cast<uint16_t>(scratchE2_ + 0x0200);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SMB1_HandlePaletteAnimations ($05E410), reached every frame through
+// SMB1_CheckIfBowserTouchedLava. Three things live here: the coin and
+// brick cycle every eight frames, a per-area-class animation (the
+// bonus room's flashing, the cave's rolling gradient, 8-4's thunder)
+// and, every four frames, the question-block cycle.
+//
+// The tables are in bank $05's -$51 region, so DATA_05E330 is at
+// $05E2DF; all six were byte-checked against rom/ before transcription.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// DATA_05E330 / DATA_05E348 / DATA_05E360 / DATA_05E378: three colours
+// per step, three steps. The first three tables are the coin's (entries
+// $13-$15, $05-$07 and $16-$18); DATA_05E360 is the question block's.
+constexpr uint16_t kCoinPalette[12] = {
+    0x1BDF, 0x027F, 0x0139, 0x0000, 0x4BFF, 0x1F5F, 0x0D9C, 0x0000, 0x7FFF, 0x4BFF, 0x19FF, 0x0000,
+};
+constexpr uint16_t kCoinPaletteB[12] = {
+    0x1ADA, 0x0DF3, 0x050D, 0x0000, 0x2B5E, 0x1E77, 0x1170, 0x0000, 0x3BDF, 0x2EFB, 0x1DD3, 0x0000,
+};
+constexpr uint16_t kQuestionBlockPalette[12] = {
+    0x477F, 0x3298, 0x15B1, 0x0000, 0x671B, 0x4A34, 0x2D4D, 0x0000, 0x7E97, 0x6DB0, 0x54EA, 0x0000,
+};
+constexpr uint16_t kCoinPaletteC[12] = {
+    0x035F, 0x0259, 0x3800, 0x0000, 0x03FF, 0x02BC, 0x0016, 0x0000, 0x7FFF, 0x47FF, 0x00DF, 0x0000,
+};
+// DATA_05E390: the cave's rolling gradient, eight steps of eight words
+// (the disassembly notes the last four bytes of each row are unused).
+constexpr uint16_t kCavePalette[64] = {
+    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
+    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
+    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
+    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
+    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
+    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
+    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
+    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
+};
+// DATA_05E528-DATA_05E568: the bonus room's five cycling colours.
+constexpr uint16_t kBonusRoomPalette[5][8] = {
+    {0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230},
+    {0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF},
+    {0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38},
+    {0x69C9, 0x6187, 0x5945, 0x5103, 0x69C9, 0x69C9, 0x69C9, 0x5946},
+    {0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4},
+};
+// DATA_05E578 / DATA_05E5B8: 8-4's sky, and the two colours the flash
+// leaves behind it.
+constexpr uint16_t kThunderSky[32] = {
+    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
+};
+constexpr uint16_t kThunderPair[16] = {
+    0x0077, 0x017A, 0x0098, 0x019B, 0x00B9, 0x01BC, 0x00FB, 0x01FE,
+    0x00DA, 0x01DD, 0x00B9, 0x01BC, 0x0098, 0x019B, 0x0077, 0x017A,
+};
+
+constexpr uint16_t kRAM_PaletteAnimationFrameCounter = 0x0E74;
+constexpr uint16_t kRAM_CoinPaletteAnimationFrameCounter = 0x0E75;
+constexpr uint16_t kRAM_QuestionBlockPaletteFrameCounter = 0x0E76;
+constexpr uint16_t kRAM_ThunderActive = 0x0EB7;   // $0EB7
+constexpr uint16_t kRAM_ThunderRed = 0x0EB8;      // $0EB8/$0EB9/$0EBA: the flash, fading two a frame
+constexpr uint16_t kRAM_ThunderGreen = 0x0EB9;
+constexpr uint16_t kRAM_ThunderBlue = 0x0EBA;
+
+} // namespace
+
+void Game::HandlePaletteAnimations() {
+    const uint8_t counter = static_cast<uint8_t>(ReadRam(kRAM_PaletteAnimationFrameCounter) + 1);
+    WriteRam(kRAM_PaletteAnimationFrameCounter, counter);
+    if ((counter & 0x07) == 0) {
+        // CODE_05E41D: the coin and brick colours, three steps.
+        uint8_t step = static_cast<uint8_t>(ReadRam(kRAM_CoinPaletteAnimationFrameCounter) + 1);
+        if (step == 0x03) {
+            step = 0x00;
+        }
+        WriteRam(kRAM_CoinPaletteAnimationFrameCounter, step);
+        const uint32_t x = static_cast<uint32_t>(step) * 4;
+        for (uint32_t i = 0; i < 3; ++i) {
+            bus_.Write16(kPaletteMirror + (0x13 + i) * 2, kCoinPalette[x + i]);
+            bus_.Write16(kPaletteMirror + (0x05 + i) * 2, kCoinPaletteC[x + i]);
+            bus_.Write16(kPaletteMirror + (0x16 + i) * 2, kCoinPaletteB[x + i]);
+        }
+        if (unknownRAM0E20_ == 0) {
+            // CODE_05E46F: and then whichever animation this area has.
+            // Areas $00 and $1B leave for CODE_05E4C7, which is the RTL
+            // itself -- they skip the question block as well.
+            const uint8_t area = unknownRAM00DB_;
+            if (area == 0x00 || area == 0x1B) {
+                return;
+            }
+            if (area == 0x21) {
+                ThunderEffect(); // CODE_05E5D8
+                return;
+            }
+            if (area == 0x09) {
+                BonusRoomPaletteAnimation(); // CODE_05E4C9
+                return;
+            }
+            if (area == 0x19 || area == 0x1A) {
+                CavePaletteAnimation(); // CODE_05E4F6
+                return;
+            }
+            updateEntirePaletteFlag_ = 0x01; // CODE_05E48D
+        }
+    }
+    QuestionBlockPaletteAnimation(); // CODE_05E492
+}
+
+// CODE_05E492: the question block, every fourth frame, three steps.
+void Game::QuestionBlockPaletteAnimation() {
+    if ((ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x03) != 0) {
+        return; // CODE_05E4C7
+    }
+    uint8_t step = static_cast<uint8_t>(ReadRam(kRAM_QuestionBlockPaletteFrameCounter) + 1);
+    if (step == 0x03) {
+        step = 0x00;
+    }
+    WriteRam(kRAM_QuestionBlockPaletteFrameCounter, step);
+    const uint32_t x = static_cast<uint32_t>(step) * 4;
+    for (uint32_t i = 0; i < 3; ++i) {
+        bus_.Write16(kPaletteMirror + (0x19 + i) * 2, kQuestionBlockPalette[x + i]);
+    }
+    updateEntirePaletteFlag_ = 0x01;
+}
+
+// CODE_05E4C9: the bonus room's five colours, stepping on bits 3-5 of
+// the frame counter.
+void Game::BonusRoomPaletteAnimation() {
+    const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) >> 2;
+    static constexpr uint32_t kEntry[5] = {0x73, 0x74, 0x7D, 0x7E, 0x7F};
+    for (uint32_t i = 0; i < 5; ++i) {
+        bus_.Write16(kPaletteMirror + kEntry[i] * 2, kBonusRoomPalette[i][x / 2]);
+    }
+    updateEntirePaletteFlag_ = 0x01; // CODE_05E48D
+    QuestionBlockPaletteAnimation();
+}
+
+// CODE_05E4F6: the cave's six-colour gradient rolling one step.
+void Game::CavePaletteAnimation() {
+    const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) * 2;
+    for (uint32_t i = 0; i < 6; ++i) {
+        bus_.Write16(kPaletteMirror + (0x73 + i) * 2, kCavePalette[(x / 2 + i) % 64]);
+    }
+    updateEntirePaletteFlag_ = 0x01;
+    QuestionBlockPaletteAnimation();
+}
+
+// CODE_05E5D8: 8-4's storm. The sky cycles from DATA_05E578, and one in
+// sixteen frames sets off a flash that fades back over ~8 frames.
+void Game::ThunderEffect() {
+    const uint8_t counter = ReadRam(kRAM_PaletteAnimationFrameCounter);
+    const uint32_t x = counter & 0x38;
+    const uint32_t y = x >> 1;
+    for (uint32_t i = 0; i < 4; ++i) {
+        bus_.Write16(kPaletteMirror + (0x71 + i) * 2, kThunderSky[(x / 2 + i) % 32]);
+    }
+    bus_.Write16(kPaletteMirror + 0x7E * 2, kThunderPair[(y / 2) % 16]);
+    bus_.Write16(kPaletteMirror + 0x7F * 2, kThunderPair[(y / 2 + 1) % 16]);
+
+    // Peach and Toad standing there means the level is over, so the
+    // storm stops.
+    if (SlotRead(kRAM_NorSpr_SpriteID, 0x00) == kSpriteID_PeachAndToad) {
+        updateEntirePaletteFlag_ = 0x01;
+        QuestionBlockPaletteAnimation();
+        return;
+    }
+    if (ReadRam(kRAM_ThunderActive) == 0) {
+        if ((randomBytes_[1] & 0x0F) != 0) {
+            updateEntirePaletteFlag_ = 0x01;
+            QuestionBlockPaletteAnimation();
+            return;
+        }
+        if (playerCurrentState_ == 0x08) {
+            soundCh3_ = kSound0063_Thunder;
+        }
+        // CODE_05E625
+        WriteRam(kRAM_ThunderRed, 0x11);
+        WriteRam(kRAM_ThunderGreen, 0x1F);
+        WriteRam(kRAM_ThunderBlue, 0x1F);
+        WriteRam(kRAM_ThunderActive, static_cast<uint8_t>(ReadRam(kRAM_ThunderActive) + 1));
+    } else {
+        // CODE_05E637: red fades two a frame, green and blue four.
+        WriteRam(kRAM_ThunderRed, static_cast<uint8_t>(ReadRam(kRAM_ThunderRed) - 2));
+        WriteRam(kRAM_ThunderGreen, static_cast<uint8_t>(ReadRam(kRAM_ThunderGreen) - 4));
+        WriteRam(kRAM_ThunderBlue, static_cast<uint8_t>(ReadRam(kRAM_ThunderBlue) - 4));
+        if (ReadRam(kRAM_ThunderRed) == 0x03) {
+            WriteRam(kRAM_ThunderActive, 0x00);
+        }
+    }
+    // CODE_05E65F: the three components packed back into one BGR555
+    // colour -- red << 10, green << 5, blue. The blue is ORed in as a
+    // *word* ($0EBA/$0EBB) where the other two are masked to a byte
+    // first; $0EBB is nothing else's, so it stays zero.
+    const uint16_t red = static_cast<uint16_t>(ReadRam(kRAM_ThunderRed) << 10);
+    const uint16_t green = static_cast<uint16_t>(ReadRam(kRAM_ThunderGreen) << 5);
+    const uint16_t blue = static_cast<uint16_t>(
+        ReadRam(kRAM_ThunderBlue) | (ReadRam(static_cast<uint16_t>(kRAM_ThunderBlue + 1)) << 8));
+    bus_.Write16(kPaletteMirror + 0x71 * 2, static_cast<uint16_t>(red | green | blue));
+
+    updateEntirePaletteFlag_ = 0x01; // CODE_05E682 -> CODE_05E48D
+    QuestionBlockPaletteAnimation();
 }
 
 } // namespace Games::SMB1

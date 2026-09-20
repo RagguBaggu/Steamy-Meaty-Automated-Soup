@@ -70,6 +70,10 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/SpritesEnemies.cpp
     Source/Games/SMB1/SpritesScenery.cpp
     Source/Games/SMB1/SpritesBowser.cpp
+    Source/Games/SMB1/SpritesEffects.cpp
+    Source/Games/SMB1/Cutscene.cpp
+    Source/Games/SMB1/CutsceneToad.cpp
+    Source/Games/SMB1/Pause.cpp
     Source/Games/SMB1/RamMap.cpp
 )
 

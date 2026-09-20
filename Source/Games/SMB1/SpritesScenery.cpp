@@ -1638,6 +1638,15 @@ void Game::DrawAndTestPowerup(uint8_t slot, bool wrapped) {
 // CODE_03ED03: the power-up's four tiles. The star flashes by cycling its
 // palette, and the mushroom's second column is the first one mirrored.
 void Game::DrawPowerupSprite() {
+    // NB the base is kSpriteOAMBase (OAM entry $40), not kOAMBuffer
+    // (entry 0): CODE_03ED03 reaches the shared two-tile writer
+    // CODE_03FF96, which stores through `SMB1_OAMBuffer[$40].Tile,y`,
+    // so the index this routine reads out of SpriteOAMIndexTable is
+    // relative to entry $40 like every other normal sprite's. Using
+    // kOAMBuffer here put the power-up 64 entries low -- straight on
+    // top of the player's own eight entries, which the player's draw
+    // then overwrote every frame. The power-up spawned, moved and could
+    // be collected; it just never appeared.
     const uint32_t oam = static_cast<uint32_t>(ReadRam(kSpriteOAMIndexTable + 0x0A) + 0x08);
     const uint8_t y = static_cast<uint8_t>(SlotRead(kTblScreenY, 0x01) + 0x08);
     const uint8_t x = SlotRead(kTblScreenXLo, 0x01);
@@ -1648,7 +1657,7 @@ void Game::DrawPowerupSprite() {
     // CODE_03ED2D: two pairs of tiles, drawn through the shared
     // two-tile writer.
     for (int pair = 1; pair >= 0; --pair) {
-        const uint32_t entry = kOAMBuffer + oam + static_cast<uint32_t>(1 - pair) * 8;
+        const uint32_t entry = kSpriteOAMBase + oam + static_cast<uint32_t>(1 - pair) * 8;
         const uint8_t rowY = (pair == 1) ? y : static_cast<uint8_t>(y + 0x08);
         for (int column = 0; column < 2; ++column) {
             const uint8_t tile = kPowerupTiles[type * 4 + (1 - pair) * 2 + column];
@@ -1671,12 +1680,12 @@ void Game::DrawPowerupSprite() {
     const uint8_t flashing =
         static_cast<uint8_t>((cycled | SlotRead(kRAM_NorSpr_OAMProperty, 0x09)) ^ 0x28);
     for (uint32_t entry = 0; entry < (type == 0x01 ? 4u : 2u); ++entry) {
-        bus_.Write8(kOAMBuffer + oam + entry * 4 + 3, flashing);
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3, flashing);
     }
     // CODE_03ED72: the right-hand tile of each row is the left mirrored.
     for (uint32_t entry = 1; entry < 4; entry += 2) {
-        bus_.Write8(kOAMBuffer + oam + entry * 4 + 3,
-                    static_cast<uint8_t>(bus_.Read8(kOAMBuffer + oam + entry * 4 + 3) | 0x40));
+        bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3,
+                    static_cast<uint8_t>(bus_.Read8(kSpriteOAMBase + oam + entry * 4 + 3) | 0x40));
     }
 }
 
@@ -1847,22 +1856,45 @@ void Game::DrawCannonSmoke(uint8_t slot) {
 // SMB1_NorSpr031_GoalObject_MainRt ($03D7AF) -> DATA_03D7BC
 void Game::GoalObjectMain(uint8_t slot) {
     spriteToRandomlyGenerate_ = 0x00;
+    // DATA_03D7BC, indexed by $0746 -- five entries, 0 through 4. The
+    // `CMP #$05 : BCS` guard above it only rules out index 5 and higher,
+    // which the table does not have; every index it *does* have is
+    // reachable, CODE_03D883 included. Getting that wrong shifted every
+    // state from 2 up by one and dropped CODE_03D883 entirely, so $0746
+    // stalled and CODE_03B32B -- which advances the level only on
+    // `$0746 == 5` -- never fired.
     switch (unknownRAM0746_) {
         case 0x01:  // CODE_03D7C6
-        case 0x02:
             CountTimerIntoScoreStart(slot);
             break;
-        case 0x03:  // CODE_03D7FE
+        case 0x02:  // CODE_03D7FE
             CountTimerIntoScore();
             break;
-        case 0x04:  // CODE_03D830
+        case 0x03:  // CODE_03D830
             RaiseCastleFlag(slot);
             break;
+        case 0x04:  // CODE_03D883
+            GoalObjectFinish(slot);
+            break;
         default:
-            // State 0 is an RTS, and the `CMP #$05 : BCS` guard makes
-            // state 5 (CODE_03D883) unreachable.
+            // Index 0 is an RTS, and $0746 >= 5 is the guard's no-op.
             break;
     }
+}
+
+// CODE_03D883: the last state. Hold while the six-frame timer
+// RaiseCastleFlag set is still running and while $07B1 is busy, then take
+// $0746 to 5 -- the value CODE_03B32B waits for before it loads the next
+// level.
+void Game::GoalObjectFinish(uint8_t slot) {
+    DrawCastleFlag(slot);
+    if (timers0788_[kTimerNorSpr07A2 + slot] != 0) {
+        return;
+    }
+    if (timers0788_[0x29] != 0) { // $07B1
+        return;
+    }
+    ++unknownRAM0746_;
 }
 
 // CODE_03D7C6: how many fireworks, from the timer's last digit.
@@ -1900,7 +1932,13 @@ void Game::CountTimerIntoScore() {
         ++unknownRAM0746_;
         return;
     }
-    // CODE_03D809: $014A = $FF takes one off the timer digits.
+    CountTimerIntoScoreStep();
+}
+
+// CODE_03D809: $014A = $FF takes one off the timer digits, and fifty
+// points go on the score. The cutscene's own "add timer to score" state
+// enters here, past CODE_03D7FE's test.
+void Game::CountTimerIntoScoreStep() {
     addToScoreBuffer_[5] = 0xFF;
     AddToScore(0x23);
     addToScoreBuffer_[5] = 0x05;

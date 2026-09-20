@@ -2664,7 +2664,9 @@ void Boot::GameMode08_LoadSelectedGame() {
     for (uint32_t addr = 0x000010; addr <= 0x0000FF; ++addr) {
         bus_.Write8(addr, 0x00);
     }
-    for (uint32_t addr = 0x000200; addr <= 0x001DFF; ++addr) {
+    // `LDA #(RAMBankMirrorEnd-$0200)-RAMBankMirrorStart` is $1E00 from
+    // $0200, i.e. through $1FFF -- not $1DFF.
+    for (uint32_t addr = 0x000200; addr <= 0x001FFF; ++addr) {
         bus_.Write8(addr, 0x00);
     }
     // (PLB x3: the original unwinds its stack here; the JMP below never
@@ -2686,26 +2688,73 @@ void Boot::GameMode08_LoadSelectedGame() {
         uint8_t x = static_cast<uint8_t>((bus_.Read8(0x70000E) << 2) | lastPlayedGame);
         bus_.Write8(0x7FFB05, bus_.Read8(0x700490 + x));
     }
+    // SRAM_SMAS_Global_UnusedRAM701FF8/9, which SMB1's CODE_05EBAB uses
+    // to park a finished game's progress while the ending's "continue"
+    // restarts world 1 in hard mode. A new game clears them.
+    bus_.Write8(0x701FF8, 0x00);
+    bus_.Write8(0x701FF9, 0x00);
+    // The !SMASGames_SMB3 arm: RAM_SMB3_Global_FurthestReachedWorld
+    // ($7FFF02) from the chosen save chunk's first byte. SMB3 is not
+    // ported, but the write is the shell's and costs nothing.
+    bus_.Write8(0x7FFF02, bus_.Read8(0x700010 + saveFileIndex));
     // `JMP [ScratchRAM03]` -> SMB1_InitAndMainLoop_Main etc.: Cartridge
     // sees the nonzero $7FFF00 after this frame and starts that module.
 }
 
+// SMAS_GameMode09_LoadGameDemo_Main ($008238): the title screen's idle
+// timeout, which launches one of the four games in attract mode. Almost
+// the same hand-off as GameMode08, but the save file comes from a
+// premade one in ROM rather than SRAM, and the game is picked by a
+// counter in SRAM that advances every time.
+//
+// The USA build takes the *if* arm of (!ROM_SMAS_U|!ROM_SMAS_E|
+// !ROM_SMAS_J1|!ROM_SMAS_J2), which skips the SEI / force-blank / HDMA
+// preamble the other builds do and wraps the demo counter with `AND #$03`
+// instead of `CMP #$05`.
 void Boot::GameMode09_LoadGameDemo() {
-    // Placeholder (see Boot.h): fade back into the title screen instead of
-    // launching a demo. Mirrors the field set ResetToTitleScreen leaves
-    // behind minus the RAM/APU power-cycle (nothing ran that would need
-    // one).
-    musicCh1_ = 0;
-    soundCh1_ = 0;
-    soundCh2_ = 0;
-    soundCh3_ = 0;
-    gameMode_ = 0;
-    titleScreenState_ = 0x03;
-    screenDisplayRegister_ = 0x01;
-    irqEnableFlag_ = 1;
-    bus_.Write8(0x701FF2, 0x00); // SRAM_SMAS_Global_RunningDemoFlag
-    bus_.Write8(0x7FFF00, 0x00); // RAM_SMAS_Global_CurrentGameX2
-    splashScreenDisplayTimer_ = 0x81;
+    // The demo that runs is the *old* counter (PHA before the INC); the
+    // stored one is already the next.
+    const uint8_t demo = bus_.Read8(0x701FF0); // SRAM_SMAS_TitleScreen_CurrentGameDemo
+    bus_.Write8(0x701FF0, static_cast<uint8_t>((demo + 1) & 0x03));
+    currentlySelectedSaveFile_ = 0;
+    bus_.Write8(0x701FF2, 0x01); // SRAM_SMAS_Global_RunningDemoFlag
+    for (uint32_t x = 0; x < 16; ++x) {
+        bus_.Write8(0x700490 + x, hardModeWorldSelectedTable_[x]);
+    }
+    // SMAS_InitializeSelectedRAM_Main over all of bank $7F.
+    for (uint32_t addr = 0x7F0000; addr <= 0x7FFFFF; ++addr) {
+        bus_.Write8(addr, 0x00);
+    }
+    // RAM_SMAS_Global_CurrentGameX2 = (demo + 1) * 2 -- the same index
+    // Cartridge dispatches every frame on. Demos 1-3 are SMBLL/SMB2U/
+    // SMB3, which are not ported: Cartridge bounces those straight back
+    // to the title screen, exactly as picking them in game select does.
+    bus_.Write8(0x7FFF00, static_cast<uint8_t>((demo + 1) * 2));
+    // (SMAS_GameInitAndMainPointers into ScratchRAM03-05, and the
+    // `JMP [ScratchRAM03]` at the end. The disassembly flags that jump
+    // as a latent glitch: SMAS_InitializeSelectedRAM's `STZ.b $02` runs
+    // with a 16-bit accumulator, so it clears $03 as well and the low
+    // byte of the entry point is lost. It is harmless only because all
+    // four games' InitAndMainLoop entries have a $00 low byte. Nothing
+    // to reproduce here -- the port dispatches on $7FFF00.)
+    for (uint32_t addr = 0x000010; addr <= 0x0000FF; ++addr) {
+        bus_.Write8(addr, 0x00);
+    }
+    for (uint32_t addr = 0x000200; addr <= 0x001FFF; ++addr) {
+        bus_.Write8(addr, 0x00);
+    }
+
+    // The premade save file: $106 bytes from SMAS_PremadeSaveFileData
+    // ($008DE3) at this demo's offset. The four offsets are only 9, 8
+    // and 9 bytes apart, so demos 0-2 read straight on through the ones
+    // after them -- deliberate, the subgame only looks at its own head.
+    static constexpr uint16_t kPremadeSaveFileOffsets[4] = {0x0000, 0x0009, 0x0011, 0x001A};
+    const uint16_t offset = kPremadeSaveFileOffsets[demo & 0x03];
+    for (uint32_t x = 0; x < 0x0106; ++x) {
+        bus_.Write8(0x7FFB00 + x, bus_.Read8(0x008DE3 + offset + x));
+    }
+    bus_.Write8(0x7FFB00, 0x00); // RAM_SMAS_Global_InitialWorld
+    bus_.Write8(0x7FFB01, 0x00); // RAM_SMAS_Global_InitialLevel
 }
 
 void Boot::ResetToTitleScreen() {

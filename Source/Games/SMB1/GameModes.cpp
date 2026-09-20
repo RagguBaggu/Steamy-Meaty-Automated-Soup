@@ -67,6 +67,24 @@ void Game::CopyTopScoreFromSRAM() {
     }
 }
 
+// CODE_05EE8B (line 35601): once a frame, if the current player has
+// passed the top score, the top score becomes their score. The compare
+// is a six-digit SBC chain from the ones digit up; only its final carry
+// matters.
+void Game::UpdateTopScore() {
+    const uint32_t base = (currentCharacter_ != 0) ? 6u : 0u;
+    bool carry = true;
+    for (int digit = 5; digit >= 0; --digit) {
+        SubWithBorrow(scoreDigits_[base + digit], topScoreDigits_[digit], carry);
+    }
+    if (!carry) {
+        return; // BCC: still behind
+    }
+    for (uint32_t digit = 0; digit < 6; ++digit) {
+        topScoreDigits_[digit] = scoreDigits_[base + digit];
+    }
+}
+
 void Game::LoadSaveBufferIntoPlayerRAM() {
     // CODE_05C95B: the shell's $7FFB00 save chunk -> player RAM, then the
     // top score from SRAM.
@@ -301,14 +319,8 @@ void Game::ProcessGameMode() {
     }
 }
 
-void Game::GameMode02_Cutscene() {
-    // TODO: SMB1_GameMode02_Cutscene (line 1394): DATA_0388EC (Toad) /
-    // DATA_0388FA (Peach) state tables -- M3.
-}
-
-void Game::GameMode03_GameOverScreen() {
-    // TODO: SMB1_GameMode03_GameOverScreen (line 4144) -- M3.
-}
+// GameMode02_Cutscene and GameMode03_GameOverScreen live in
+// Cutscene.cpp, which owns both of their state tables.
 
 // ---------------------------------------------------------------------------
 // Title screen: SMB1_GameMode00_TitleScreen (line 947) -> DATA_0386AC.
@@ -408,12 +420,56 @@ void Game::TitleScreen_RestartTitle() {
     ++unknownRAM0774_;
 }
 
+// CODE_038883 (line 1360): the attract demo's canned controller script.
+// Two parallel tables -- one hold time per entry, one button set -- and
+// $07FB picks which of the two scripts runs. $0717 is the index, $0718
+// the frames left on the current entry; a hold time of 0 ends the demo.
+//
+// Bank $05's -$51 region: the four tables are at $05EDDF/$05EDF4/
+// $05EE0A/$05EE21, not at their labels (content-searched in rom/, which
+// also confirms the USA build takes the `else` arm of
+// (!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB1_E) here).
 bool Game::TitleScreen_ReadDemoInput() {
-    // TODO: CODE_038883 (line 1360): feeds the attract demo from
-    // DATA_05EE30/45/5B/72 through $0717/$0718; carry set = demo over.
-    // M4 (attract demos). Until then the demo never ends and presses
-    // nothing.
-    return false;
+    // DATA_05EE30 / DATA_05EE45 / DATA_05EE5B / DATA_05EE72, transcribed
+    // as one run because neither hold-time table has a terminator of its
+    // own: each one's index walks off the end into the first byte of the
+    // next table, which is the $00 that stops the demo. (Same shape as
+    // DATA_03EE8E's 97-byte run in the sprite draw engine.)
+    static constexpr uint8_t kDemoScript[91] = {
+        0x58, 0x01, 0x80, 0x02, 0x81, 0x41, 0x80, 0x01, 0x42, 0xC2, 0x02,
+        0x80, 0x41, 0xC1, 0x41, 0xC1, 0x01, 0xC1, 0x01, 0x02, 0x80, 0x00,
+        0x9B, 0x10, 0x18, 0x05, 0x2C, 0x20, 0x1C, 0x0E, 0x60, 0x10, 0x20,
+        0x28, 0x30, 0x20, 0x10, 0x80, 0x20, 0x30, 0x2C, 0x01, 0xFF, 0x00,
+        0x01, 0x80, 0x01, 0x02, 0x01, 0x80, 0x01, 0x80, 0x01, 0x02, 0x80,
+        0x02, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x02, 0x01,
+        0x00, 0xA0, 0x08, 0x08, 0x40, 0x30, 0x10, 0x08, 0x10, 0x18, 0x1C,
+        0x20, 0x58, 0x10, 0x40, 0x38, 0x40, 0x20, 0x50, 0x30, 0x30, 0x48,
+        0x80, 0xFF, 0x00,
+    };
+    constexpr uint8_t kButtons0 = 0;   // DATA_05EE30
+    constexpr uint8_t kFrames0 = 21;   // DATA_05EE45
+    constexpr uint8_t kButtons1 = 43;  // DATA_05EE5B
+    constexpr uint8_t kFrames1 = 66;   // DATA_05EE72
+
+    uint8_t index = ReadRam(0x0717);
+    const uint8_t buttons = unknownRAM07FB_ != 0 ? kButtons1 : kButtons0;
+    const uint8_t frames = unknownRAM07FB_ != 0 ? kFrames1 : kFrames0;
+    if (ReadRam(0x0718) == 0) {
+        // A new entry. The INX happens before the index is used, so
+        // entry 0 of either hold-time table is a dummy that is never
+        // read -- both are $00, which would end the demo immediately.
+        ++index;
+        WriteRam(0x0717, index);
+        const uint8_t hold = kDemoScript[frames + index];
+        WriteRam(0x0718, hold);
+        if (hold == 0) {
+            return true; // SEC: the demo is over
+        }
+    }
+    // CODE_0388A4: hold this entry's buttons for one more frame.
+    controllerHold1_[0] = kDemoScript[buttons + index];
+    WriteRam(0x0718, static_cast<uint8_t>(ReadRam(0x0718) - 1));
+    return false; // CLC
 }
 
 void Game::SetCurrentWorld(uint8_t world) {

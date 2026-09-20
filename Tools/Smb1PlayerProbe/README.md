@@ -1,4 +1,4 @@
-# SMB1 physics compare (milestone M2f)
+# SMB1 physics compare (milestones M2f and M3h)
 
 Physics is where a one-bit transcription error is invisible on screen but
 wrong within a few frames, so M2 ends with a frame-by-frame comparison of
@@ -84,8 +84,10 @@ and three flags that shape the run itself:
 | --- | --- |
 | `--world N --level N` | 1-based, via `DebugLaunchSMB1` |
 | `--run [--frames N]` | replaces the physics script with "run right, jumping every 40 frames", which is how to get the camera far enough into a level for its later sprites to spawn. A survey tool -- **not** part of the M2f compare |
-| `--poke ADDR:VAL@T` | writes one WRAM byte (both hex) at the start of trace frame T, repeatable. For staging a state the script cannot reach: a kicked shell, a hammer already in flight |
-| `--ram ADDR[,ADDR...]` | extra WRAM columns (hex) appended to whichever mode is running, for watching bookkeeping the fixed column sets do not cover -- `$0739` (the sprite-list index), `$079B` (the generator delay), a sprite's own timers |
+| `--poke ADDR:VAL@T` | writes one byte (both hex) at the start of trace frame T, repeatable. For staging a state the script cannot reach: a kicked shell, a hammer already in flight, a save file that already holds a later world. An address wider than 16 bits goes straight to the bus, which is how SRAM (`70xxxx`) is staged |
+| `--pad2` | mirrors the script onto port 2, which the pause menu needs when `$0753` says Luigi |
+| `--script F:BTNS[,F:BTNS...]` | replaces the physics script with an explicit one, same button letters (`S` is Start). How the pause menu is driven: `--script 20:S,25:,60:D,65:,80:S` opens it, moves the cursor down and confirms |
+| `--ram ADDR[,ADDR...]` | extra memory columns (hex) appended to whichever mode is running, `--entry` included, for watching bookkeeping the fixed column sets do not cover -- `$0739` (the sprite-list index), `$079B` (the generator delay), a sprite's own timers. An address wider than 16 bits is read straight off the bus, which is the only way to reach the `$7E`/`$7F` buffers (`7F2000` for a water level's HDMA wave table, `7E2000` for the Layer 2 tiles) |
 
 Worked example -- the spinning-shell overlay, which needs a shell that
 has been kicked:
@@ -98,14 +100,27 @@ turns 1-1's Goomba into a green Koopa with the "kicked" status bit held
 on, and the dump then shows `$0F49` = 1 and the shell's four tiles in OAM
 entries 2-5.
 
-## Two things the design has to work around
+## M3h: the same compare, with the enemies in it
 
-**Enemies.** The port has no sprite engine until M3, so the real ROM's
-first Goomba would reach the player partway through the script's
-scrolling section and make everything after it diverge for a reason that
-is not a physics bug. The Lua probe therefore clears every normal-sprite
-slot each frame (`SUPPRESS_SPRITES`), giving the reference machine the
-same empty sprite population the port has. Turn it off once M3 lands.
+Until M3 the port had no sprite engine, so the real ROM's first Goomba
+would reach the player partway through the script's scrolling section
+and make everything after it diverge for a reason that was not a physics
+bug. The Lua probe therefore cleared every normal-sprite slot each frame
+(`SUPPRESS_SPRITES`).
+
+M3 landed, so **`SUPPRESS_SPRITES` is now `false`** and both traces carry
+six more column groups -- `$0010`/`$001C`/`$0029`/`$0079`/`$021A`/`$0238`
+for normal-sprite slots 0-5, in that order. 1-1's Goomba spawns at trace
+frame 126 and walks left; the script never reaches it, so the 29 player
+columns are byte-identical to the M2f-era trace and any disagreement
+lands in the sprite columns instead. `compare.py` needs no change -- it
+matches columns by the name in the `HDR` line, so the two sides only have
+to agree with each other.
+
+Setting `SUPPRESS_SPRITES` back to `true` still logs the sprite columns,
+it just zeroes them on the Mesen side every frame -- so the player
+columns reproduce an M2f-era trace while all 36 sprite columns disagree.
+Only do that to re-check a physics-only question.
 
 **Frame alignment.** Both probes anchor on the same in-game condition —
 the first frame with `$0770` = 1, `$0772` = 3 and `$000F` = 8 — but they
@@ -115,3 +130,522 @@ around the real auto-joypad read). `compare.py` picks the shift in
 [-3, +3] that lines up the controller-mirror columns `$000A`/`$000B`/
 `$000C` and reports it, so a constant one-frame offset shows up as a
 labelled shift rather than as 240 bogus differences.
+
+## M3i: `--stomp`, the contact compare
+
+M3h's compare watches the Goomba but never touches it -- the m2f script
+runs at full speed and sails clean over its head, so every *contact*
+path stayed unverified. `--stomp` is a second 300-frame input script
+that walks toward 1-1's first Goomba, **stops**, and jumps as it walks
+in underneath:
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --stomp > port.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py port.txt "D:\SMAS Disassembly\tools\mesen\logN.txt"
+```
+
+On the Lua side set `SCRIPT_SET = "stomp"` (it ships that way); `"m2f"`
+restores the verified physics script. The two script tables are
+duplicated exactly as before and **must stay in sync** -- `SCRIPTS.m2f`
+/ `SCRIPTS.stomp` in the Lua against `kScript` / `kStompScript` in
+`main.cpp`, with `SCRIPT_LENGTHS` against `kScriptLength` /
+`kStompScriptLength` (both 300). The column list is unchanged, so
+`compare.py` needs no changes and the sprite columns already carry the
+Goomba.
+
+**Why it stops instead of walking into it.** The first version closed
+head-on, and at a combined ~1.7px per frame the window in which the
+jump actually stomps was only 8 frames wide (185-192). That is narrow
+enough that the console missed it on the first run, landing just past
+the Goomba -- the two sides need only disagree by a handful of frames
+somewhere in the 190-frame approach. Standing still drops the closing
+speed to ~0.7px/frame and widens the window to roughly **frames
+186-238**, so small divergences no longer decide whether contact
+happens at all. The jump at 210 sits near its centre, with ~24 frames of
+margin either side.
+
+Outside that window the failure modes are: too early, the player lands
+before the Goomba arrives and is killed on the ground (state `$000F`
+goes `$08` -> `$0B`); too late (239+), the Goomba reaches him before the
+jump starts, same death.
+
+What a clean run looks like: at t=244 the Goomba's status (`$0029`)
+becomes `$04`, the player's Y speed (`$00A0`) flips to `$FB` (the
+bounce), the Goomba **stops moving** -- its X freezes at `$120` -- the
+player lands at t=268, and the slot-exists flag (`$0010`) clears at
+t=270. No death anywhere in the trace.
+
+**This script found a real bug.** `CODE_03E7ED`'s two comparisons were
+inverted in the port: the ROM tests `CMP #$05` *before* `CMP #$03 /
+BCS`, so `$05` is the only status at or above `$03` that reaches
+`CODE_03E814`, and `$01` -- not `$03`/`$04` -- is what falls through to
+it. The port had status `$04` (flattened) falling into `CODE_03E814`,
+which reaches `CODE_03E83C`'s tail and clears the status to `$00`, so a
+stomped Goomba stood straight back up and kept walking. Invisible to
+every earlier check, because nothing had ever stomped anything.
+
+## M3j: the interaction scripts (`--set power|damage|shell`)
+
+M3i reaches a stomp. These three reach the rest of the contact code: a
+power-up, taking damage, and kicking a shell.
+
+| set | level | events |
+| --- | --- | --- |
+| `power` | 1-1 | t=487 block `$E8`->`$27` (`$FC` t=500), t=640 collected, t=647 `$0754` 1->0, grow ends t=684 |
+| `damage` | 1-1 | t=238 hurt (`$07AE`, player Y `$B0`), t=253 `$0754` 0->1 |
+| `shell` | **3-2** | t=228 `$0029` `$04` (shell), t=252 `$84` + `$005E` `$30` (kicked), t=325 gone |
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --set power > port.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py port.txt "D:\SMAS Disassembly\tools\mesen\logN.txt"
+```
+
+On the Lua side set `SCRIPT_SET` to the same name. **`shell` runs in 3-2** --
+set the starting world/level in the SMAS file-select first; the Lua reads
+`$075F`/`$0760` and prints `WRONG LEVEL` rather than arming anywhere else.
+
+## Bowser (`--set bowser`)
+
+Bowser is the one major subsystem with no execution coverage at all, and
+he cannot be reached by play: `--run` cannot survive a castle (1-4 gets
+to X `$167`, 8-4 to `$124`), and the file-select picks a **world, not a
+level**, so no console run can start in an x-4 either.
+
+So he is **staged**. Writing his ID to `$06CD`
+(`Level_SpriteToSpawnFromGeneratorObject`) makes the next empty slot
+spawn him through `CODE_03C4C7` and run the real initialisation
+dispatch, exactly as a generator object would -- this is a spawn path
+the game itself uses, not a hand-built sprite. The script is the
+verified stomp: its first 244 frames clear 1-1's Goomba out of the way,
+and Bowser is staged at frame 280 once that slot is free.
+
+His main routine then runs for real, and **compares IDENTICAL against
+the cartridge** (240 frames, 79 columns). A clean run shows HP
+(`$0283`) `$05`, `$0363` toggling `00`/`01` as he turns, `$0364`
+counting `$20` down to `$00` and reloading, and `$014C` cycling his
+three tile rows while he walks right and bobs.
+
+**The RNG is staged too** (`$07B7`-`$07BD`, all seven bytes of one
+shift register). Bowser is the first thing any script reads the RNG
+through -- his wander range and jump delay are both
+`DATA_03D55A[RandomByte1,x & 3]` -- and the two sides reach the anchor
+with the register at different points in the *same* sequence (the first
+run measured the cartridge 86 frames behind, a 100% match at that
+offset), because the console stalls during level entry. Staging it is
+the same move as `damage`'s bigness: the RNG is not under test.
+
+**What this does not reach:** the bridge, the axe and the lava check all
+need castle geometry, so they stay unverified. Closing that gap needs a
+run that can *start* in an x-4 -- which the file-select cannot do, so it
+would need either a save staged into 8-4 or the level staged before the
+loader runs. That is its own piece of work.
+
+Bowser's ten columns are kept in their own list (`kBowserColumns` /
+`BOWSER_COLS`) rather than added to `kInteractionColumns`, so
+`power`/`damage`/`shell` keep the exact 77 columns their console logs
+hold and stay comparable.
+
+### Align the frame-counter phase before reading a diff
+
+`$0009`'s absolute value depends on how long the title screen was up, so
+`compare.py` rebases it to a delta -- which means a *phase* difference is
+invisible, while anything the game gates on `frameCounter & N` runs on
+that phase. `compare.py` prints a `NOTE` when the two sides' phases
+differ; `--start-frame` shifts the port's.
+
+This is not hypothetical: `shell` compares `IDENTICAL` at
+`--start-frame 79` and disagrees from the stomp frame onward at 78.
+**Check the NOTE and align the phase before reading any diff as a port
+bug.** It is also why the event frames quoted above move by a frame or
+two between runs.
+
+### What these three found
+
+All three compare `IDENTICAL` against the cartridge (`log8`/`log9`/
+`log10`). Getting there cost three real bugs, none of which any earlier
+script could reach:
+
+| bug | why nothing caught it |
+| --- | --- |
+| `CODE_03DF44`/`CODE_03E034` are mirror images; the port tested `!= 1` in both, turning an enemy round when the cartridge leaves it walking | needs contact *from the left* while big |
+| `CODE_03B580`'s airborne arm pre-set the speed index to 1 and then fell into `CODE_03B5A8`'s own `INY`, landing on 2 and clamping to `$10`/`$F0` | needs a jump taken below `$19`; M2f jumps at `$28` or from rest |
+| `CODE_03AEF9`'s screen-edge clamp tested `==` where the ROM's `BEQ` means "zero unless" | needs the player pinned against the camera's left edge |
+
+The last one is worth a note for diagnosis: `power` stopped moving at
+X `$143`, which looked exactly like a tile collision, but `$0755`
+(screen X) was `$15` -- the player was against the *camera's* left edge,
+and SMB1 never scrolls back. Instrumenting `PushPlayerOutOfWall`, the
+side-probe loop and the landing probe printed nothing at all, which is
+what ruled the tile path out. **When the player stops moving, check
+`$0755` before assuming geometry.**
+
+### Aim with walls, not with timing
+
+A jump only bumps the `$E8` block at level X `$150` for a **12-frame
+window** of jump frames (474-483 as scripted); a few frames either side
+hits a brick instead. The first version of `power` took that jump on the
+way past, ~300 frames into the level, and **the console bumped a brick.**
+
+The fix is not a better guess at the frame. The player now walks *past*
+the blocks into the first pipe, which stops him at exactly X `$1B2`
+however he got there -- a wall is the one position that cannot drift --
+and only then turns back left to jump. That cuts the drift-exposed
+stretch from ~300 frames to ~78 without touching the window's width.
+Collection reuses the same wall: the mushroom walks right off the brick
+row, and the player, wedged at the pipe again, is stood where it has to
+arrive.
+
+The same rule is why `damage` works standing still and why `shell` waits
+for the Koopa. **If an event's outcome depends on a frame count, the
+compare is measuring the harness.**
+
+### Staged starting state
+
+`damage` needs a big player. Reaching that by play costs ~700 frames of
+pipe-jumping whose jump *phase* decides whether the third Goomba is
+stomped or walked into -- a coin flip the compare would report as a
+divergence. So bigness is **staged**: `$0754` = 0 and `$0756` = 1 at
+trace frame 0, written by both sides at the same frame (the port's
+`ScriptPoke`, the Lua's `POKES`), exactly as the M3e/M3f checks staged
+their states. `damage` is then the stomp script's own approach with the
+jump removed -- identical input through t=180, which is verified
+byte-exact against the cartridge.
+
+This stages a *precondition*, never the behaviour under test.
+
+### The reporting window
+
+The Script Window's log pane is a ring buffer that drops the **oldest**
+lines, so logging a 720-frame script would cost the `HDR` line and with
+it the comparison. Each set carries a window -- the trace frames it
+actually logs. Frames outside it still run:
+
+| set | script length | logged rows |
+| --- | --- | --- |
+| `m2f` / `stomp` | 300 | 300 |
+| `power` | 720 | 260 |
+| `damage` | 320 | 120 |
+| `shell` | 400 | 141 |
+
+### Extra columns
+
+The three interaction sets append 12 columns to the 65 (`m2f` and
+`stomp` keep exactly the 65, so `log6`/`log7` stay comparable): slot
+`$09`'s exists/ID/status/X/Y, `$0754` size, `$0756` power-up, `$070B`
+grow, `$07AE` hurt timer, `$005E` slot 0's X speed (a kicked shell's
+`$30`/`$D0`), and `$0645`, the Map16 byte of the `$150` block.
+
+**Slot `$09` is the trap.** `Blocks.cpp` puts a power-up in sprite slot
+`$09`, outside slots 0-5 -- the mushroom looked like it spawned nowhere
+until those columns went in. A green Koopa's ID is `$00`, identical to
+"empty", so scan slots by the **exists flag** (`$0010`), never by a
+non-zero ID.
+
+### Keeping the two halves in sync
+
+Five scripts, lengths, windows, staged pokes and two column lists are
+duplicated across `main.cpp` and the Lua, and `compare.py` only ever
+sees the finished traces -- a script differing by one frame produces a
+plausible-looking diff that is really a harness bug:
+
+```
+py -3.13 Tools\Smb1PlayerProbe\check_sync.py
+```
+
+Run it after touching either side.
+
+## `--gfx`: the graphics compare
+
+The six state compares cover **no rendering at all** -- not OAM, not
+VRAM, not palettes. A graphics bug is invisible to them, which is how
+the player's pose could sit on the wrong frame through six byte-exact
+traces. `--gfx` closes that gap.
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --gfx vram --at 200 > port.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py port.txt "D:\SMAS Disassembly\tools\mesen\logN.txt"
+```
+
+On the Lua side set `GFX_MODE` to the same area and `GFX_AT` to the same
+frame. Both run the chosen script set silently to that frame, dump once,
+and stop -- so this is a *snapshot*, not a trace, and `compare.py` reads
+it unchanged (the row index stands in for the frame).
+
+| area | rows | what a row is |
+| --- | --- | --- |
+| `vram` | 256 | one 256-byte block, as 16 rolling checksums |
+| `cgram` | 32 | 16 raw bytes |
+| `oam` | 34 | 16 raw bytes |
+| `screen` | 224 | one **scanline of rendered pixels**, as 16 checksums |
+
+VRAM is checksummed rather than dumped raw so all 64K fits in 256 lines,
+under the log pane's ~300-line ring buffer. A differing row names the
+block and the column narrows it to 16 bytes; `--at` can then be pointed
+at the interesting frame. The checksum is `h = h*31 + byte` kept 8-bit --
+arithmetic only, so the Lua half needs no bitwise operators.
+
+**The probe had no DMA controller until this went in.** It only ever
+read WRAM, so nothing missed it: with no `Soup::DMA` on the bus every
+`$420B` write was dropped and not a single transfer ran, leaving VRAM,
+CGRAM and OAM permanently empty -- which is exactly what the first
+`--gfx` dump showed. All six state compares stay IDENTICAL with DMA
+attached, so none of them depended on it.
+
+### `--gfx screen`: the pixel compare
+
+`vram`/`cgram`/`oam` close the gap between "the state is right" and "the
+right bytes were uploaded". They do **not** close the gap to "the right
+picture came out": all three can be byte-exact while the compositor
+still puts a layer one line out, picks the wrong colour-math operand, or
+drops a sprite that should have kept its per-scanline slot. `screen` is
+the only compare in this tool that looks at rendered pixels.
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --gfx screen --at 200 --set power --ppm frame.ppm > port.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py port.txt "D:\SMAS Disassembly\tools\mesen\logN.txt"
+```
+
+Lua side: `GFX_MODE = "screen"`, same `GFX_AT` and `SCRIPT_SET`. It reads
+`emu.getScreenBuffer()`.
+
+**Compared in BGR555, not RGB888.** Both sides shift each channel down to
+the 5 bits CGRAM actually holds before checksumming, so the two
+emulators' 5->8 bit expansions can't disagree. The checksum is the VRAM
+mode's `h = h*31 + v` kept 8-bit, folded over R, G and B separately so
+two channels can't cancel out.
+
+Three non-data lines come out ahead of the 224 rows (`compare.py` skips
+them -- they have their own field counts, so read them by eye):
+
+| line | what it is |
+| --- | --- |
+| `BUF <n> <height> <rowOffset>` | Mesen only. **Mesen hands back the full 239-line field with the 224-line display centred in it**, so the Lua reads from row `(height - 224) / 2` = 7, not row 0. Getting this wrong costs exactly 7 scanlines of alignment and makes the whole diff meaningless -- it is what the first run did |
+| `BRI <v>` | `$1201`, the game's own INIDISP mirror. The two emulators apply master brightness at different points (this port scales the 8-bit value, hardware the 5-bit one), so a frame mid-fade can differ for that reason alone. `$0F` for all of gameplay |
+| `PIX 112 <16 words>` | 16 raw BGR555 pixels from mid-screen. **Read this first if everything disagrees:** matching colours but differing checksums means alignment, differing colours means the two sides' pixel format or palette handling disagrees -- most likely the Lua reading ARGB where Mesen handed back ABGR, which shows up as swapped red and blue |
+
+### Three phases have to be aligned, not one
+
+A graphics compare is only as good as its phase alignment, and there are
+**three** independent phases. Every one of them has been mistaken for a
+rendering bug at least once.
+
+**1. The trace frame itself can be off by one.** The console reaches the
+arming condition a frame later than the port does -- the same level-entry
+main-loop stalls `--entry` already documents. Symptom: the *ground* (the
+only full-width, high-contrast BG1 content) differs on every row while
+the sky and the status-bar text match, because everything else on BG1
+early in a level is blank sky and is scroll-invariant. Diagnosis: read
+`BG1 ... HOFS` out of `--raw-dump`'s `.regs` and compare the port at
+`--at N` and `--at N-1`. In the frame-77 run the console's frame 77 lined
+up with the port's frame **76** (HOFS `$0A`, not `$0B`), which alone took
+the compare from 171 to 187 rows.
+
+**2. The animated-tile frame is `(FC & $38) >> 3`, a 64-frame period --
+NOT `FC & 7`.** `SMB1_LevelTileAnimations` uploads on `frameCounter & 7
+== 0`, but *which* of the eight `$0800`-byte frames it uploads comes from
+`frameCounter & $38`. So two `FC` values that agree mod 8 can still be on
+different animation frames: `$E8` and `$E0` are both `0 mod 8` and are
+animation frames 5 and 4. `--start-frame` is the knob, but it does **not**
+move `FC` by a predictable amount -- the level-entry sequence's length
+changes with it too -- so sweep it and read `FC` back rather than
+computing it.
+
+**3. The palette animation runs off `$0E74`, not `$0009`.**
+`SMB1_HandlePaletteAnimations` keeps its own frame counter at `$0E74`,
+with the coin's step at `$0E75` (advancing every 8 frames) and the
+question block's at `$0E76` (every 4). `$0E74` counts from the level
+load, so it carries the *whole* level-entry gap: in the frame-77 run the
+console was **16 frames ahead** of the port on it. Nothing about
+`--start-frame` fixes that, so poke it directly:
+
+```
+--poke E74:37@76 --poke E75:01@76 --poke E76:01@76
+```
+
+`$0E74` is poked to one short of a multiple of 8 so that the snapshot
+frame is the one the coin branch fires on -- **poking `$0E75` alone does
+nothing**, because the step counter only picks a colour set when its
+trigger fires; between triggers the palette mirror holds the last set
+written. With this done, `--gfx cgram` came back **IDENTICAL, all 512
+bytes**, which is what proved the palette animation itself correct: before
+it, 12 entries differed, and every one of them was a legitimate entry of
+the right table (`kCoinPalette`, `kCoinPaletteB`, `kCoinPaletteC`,
+`kQuestionBlockPalette`) at a different step. **That is the shape to look
+for**: if a differing colour is still a valid entry of the table that owns
+it, the code is right and the phase is wrong.
+
+**Also: `GFX_AT` on the Lua side and `--start-frame` on the port side are
+not the same thing.** `GFX_AT` / `--at` is the snapshot frame and has to
+agree on both sides; `--start-frame` is only when the port presses Start
+on the title screen, and exists to move `FC`.
+
+**Only 217 of 224 rows were comparable in the first run**, because the
+Lua dumped buffer rows 0-223 while the visible window starts at 7 -- the
+bottom 7 scanlines fell off the end. Fixed by the `rowOffset` above.
+
+**The checksum is weak where a row has few colours.** It is `h = h*31 + v`
+kept to 8 bits over 48 values, so a row drawn in three colours -- the
+status bar's digits, say -- visits very little of the state space and
+collides freely: three *consecutive* rows of a legible glyph came out
+`00 00 00`. Differing checksums still prove differing pixels, which is
+what the compare is for; equal checksums in a low-colour region prove
+much less than they look like they do. Read `--ppm` before concluding
+anything about such a band.
+
+**Reading a value back out of a band, without the console's pixels.**
+When a band differs and you want to know *what* the console drew, splice:
+the port can render the same glyphs at the same place with different
+content by being run at a different frame, and the cells are a pure
+function of the 8x8 blocks in them (verified -- the same digit extracted
+from two different columns is pixel-identical, because the status bar's
+backdrop is uniform across those rows). Extract each digit's block from
+runs at frames where the port shows it, paste candidate triples into the
+band, recompute the two cells and compare. That is how the console's TIME
+was read off as **384** against the port's `398` -- which is also the
+proof that the port draws those digits *correctly*, since its own glyphs
+reproduce the console's checksums exactly.
+
+### The frame-77 run, for reference
+
+The best alignment found for the 2026-09-19 logs (`GFX_AT = 77`):
+
+```
+Smb1PlayerProbe --gfx screen --at 76 --set power --start-frame 51 \
+    --poke E74:37@76 --poke E75:00@76 --poke E76:01@76
+```
+
+**216 of 224 rows byte-identical**, and the remaining 8 are one 32px-wide
+band holding the TIME display, explained above. `--gfx cgram` at the same
+alignment is **IDENTICAL, all 512 bytes**.
+
+The TIME difference is not a rendering fault but it *is* a real finding:
+the console's level timer reads 384 where the port's reads 398, so the
+console has ~16 timer ticks (~278 frames, ~4.6 s) more level time behind
+it at the same arming point. That is the level-entry length gap `--entry`
+already flagged ("the preview screen's generic-timer-phase length"), now
+with a number on it. Worth chasing separately -- it is behavioural, and
+nothing in the pixel compare can align it.
+
+`--ppm <file>` writes the same frame as a plain P6 image (no encoder, no
+dependency). A checksum mismatch says "scanline 98, pixels 64-79"; the
+image says what that actually looked like.
+
+The two checksum implementations are duplicated across C++ and Lua the
+same way the script tables are, and carry the same keep-in-sync risk.
+They were verified equal at the time of writing by running the Lua
+arithmetic over the port's own `--ppm` pixels: all 224 rows and the
+`PIX` line matched.
+
+### `--hide-bg` and `--raw-dump`: reading a pixel back to its cause
+
+A row of differing checksums says *where* the picture is wrong. These two
+say *what drew it*, without touching game code.
+
+`--hide-bg <list>` (with `--gfx screen`) re-writes `$212C`/`$212D` with
+the named layers masked off just before the render, so the same finished
+frame is composited without them. The list takes `1`-`4` and `obj`,
+comma-separated or run together (`--hide-bg 12obj`). The game has already
+finished its frame, so this changes only what the compositor draws, never
+what it computed; the effective masks are printed to stderr after the
+render in case HDMA wrote them back mid-frame.
+
+This is how the status bar's garbage columns were attributed. The status
+bar's *text* is BG3, so BG3 was the obvious suspect -- but hiding BG3 left
+the black/white blocks in place and hiding BG1 removed them, which pointed
+at the level layer and, from there, at the real cause (Layer 3 cloud
+columns landing in BG1's tilemap; see `docs/HARDWARE_FIDELITY_PLAN.md`).
+**Check `TM`/`TS` before assuming which layer you are looking at**: in an
+SMB1 level BG3 is on the *sub*-screen only (`TM $11`, `TS $06`), so the
+status bar reaches the screen through colour math, not as a main-screen
+layer.
+
+`--raw-dump <prefix>` writes `<prefix>.vram` (64 KB), `.cgram`, `.oam`,
+`.wram` (the low 128 KB) and `.regs` -- the BG config as text:
+
+```
+BGMODE 09          mode 1, BG3-priority bit set
+TM 11  TS 06       main = BG1 + OBJ; sub = BG2 + BG3
+BG1 SC 01 NBA 1 HOFS 00A1 VOFS 0000    tilemap word $0000, 64x32, chars $1000
+BG2 SC 09 NBA 1 HOFS 0050 VOFS 00F8    tilemap word $0800
+BG3 SC 59 NBA 5 HOFS 0000 VOFS 0000    tilemap word $5800, chars $5000
+```
+
+The `--gfx` dumps are checksums because Mesen's log pane is small; on this
+side nothing stops us keeping the bytes. With the bases above, a bad pixel
+decodes offline to a tilemap word, and a tilemap word to a tile number and
+palette -- which is how `$0853` was identified as a cloud tile sitting in
+BG1's tilemap rather than anything the status bar had done.
+
+`--window FIRST:LAST` overrides a named script's own print window, for
+when the question is "what did RAM look like at frame 130" rather than
+"does this match the console". Note that a good deal of SMB1's RAM lives
+in C++ members rather than in the `Bus`, so `--ram` cannot see it; a
+one-off `std::fprintf` in the routine is still the way to trace those.
+
+## `--toad`: the Toad scene on its own
+
+`Smb1PlayerProbe --toad --world N [--frames N]` runs `CODE_04EE26` -- the
+per-world scene Toad puts on after breaking out of the bag -- with nothing
+else in the frame. The level underneath is only there to give the scene a
+booted `Game` to live in: the trace stages the pair sprite by hand
+(`Game::DebugStageToadScene`), drives the frame counter off the trace
+index and holds the RNG at a fixed pattern, so the whole thing is a pure
+function of (world, size) that a model can reproduce exactly.
+
+`toad_model.py` in this directory is that model -- a second transcription
+of $04EE26-$04FD28, written from the disassembly and the ROM's own tables
+rather than from `CutsceneToad.cpp`. It prints the identical layout, so:
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --toad --world 2 --frames 400 > port.txt
+py -3.13 Tools\Smb1PlayerProbe\toad_model.py --world 2 --frames 400 > model.txt
+diff port.txt model.txt
+```
+
+`--world` is 1-based and goes up to 13 (`DATA_04EE45` has 13 entries for
+seven scenes; 8-13 reuse the earlier ones). `--poke 754:00@0` makes the
+player small, which is `CODE_04FBA4`'s only branch on anything -- pass
+`--size 0` to the model to match.
+
+This found one real bug: `CODE_04EF2B`, world 2's landing branch, does not
+branch away at its end -- it falls straight into `CODE_04EF4C`'s
+`DEC $0B9F`, so the `$28` it has just written is decremented on the same
+frame. The port had translated the branch as if it ended there.
+
+## M4: the animated tiles and the attract demo
+
+Two more checks, both headless.
+
+`tile_anim_check.py` models `SMB1_LevelTileAnimations` ($05E685), which
+is a pure function of the frame counter, so it runs off an ordinary
+player trace with the graphics-request bytes appended:
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --ram 9,285,286,287,288,289,28A,28B,28D > anim.txt
+py -3.13 Tools\Smb1PlayerProbe\tile_anim_check.py anim.txt
+```
+
+**Watch the one-frame shift**: the main loop increments `$0009` *after*
+this routine runs, so the frame it saw is the one the previous trace row
+reported. The model shifts its input accordingly; without that it is
+wrong from the first upload on.
+
+`--demo` is the attract demo end to end. It boots the cart and holds no
+buttons at all, so the SMAS shell's title screen times out into
+`SMAS_GameMode09_LoadGameDemo` by itself, and the trace prints one line
+per change of `$7FFF00` / the shell's game mode / the demo counter /
+`SRAM_RunningDemoFlag` / SMB1's game mode and state / `$0717` / `$0718` /
+`$07FB` / the controller mirror. The title takes about 2800 frames to
+idle out, and each demo is roughly 2700 frames, so `--frames 20000` is
+enough to see the counter go all the way round:
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --demo --frames 20000
+```
+
+Demos 1-3 are SMBLL/SMB2U/SMB3, which are not ported, so `Cartridge`
+bounces those back to the title on the frame they launch -- expected,
+not a bug. Demo 0 plays SMB1, and the twenty-one entries of
+`DATA_05EE30`/`DATA_05EE45` show up in `$0718`/`$0FF4` one after another
+(each `$0718` is the table value minus one, because the routine
+decrements it on the frame it loads it).

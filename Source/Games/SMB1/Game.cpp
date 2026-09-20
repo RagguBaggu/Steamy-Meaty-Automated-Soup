@@ -195,11 +195,11 @@ void Game::RunFrame() {
 
     if (!skipGameLogic) {
         // CODE_038205
-        // TODO: SMB1_LevelTileAnimations_Main (line 34792) -- M4.
-        // TODO: CODE_038555 (pause detection, line 781) -- M3.
-        // TODO: CODE_05EE8B (line 35601, score digit handling).
+        LevelTileAnimations(); // SMB1_LevelTileAnimations ($05E685)
+        CheckForPauseButton(); // CODE_038555
+        UpdateTopScore();      // CODE_05EE8B
         if (currentLevelType_ == 0) {
-            // TODO: CODE_0488BF (line 19909, underwater-level per-frame work).
+            UpdateUnderwaterWaveTable(); // CODE_0488BF
         }
 
         bool fellThroughToTimers = true;
@@ -223,11 +223,13 @@ void Game::RunFrame() {
         }
 
         // CODE_03825F
+        bool runPauseMenu = false;
         if (fadeDirection_ != 0) {
             FadeStep(); // CODE_03C29E
             fellThroughToTimers = false;
         } else if (displayPauseMenuFlag_ & 1) {
-            // CODE_0382CD: TODO CODE_0385F3 + CODE_05DE9D (pause menu) -- M3.
+            // CODE_0382CD: the pause menu runs instead of the game.
+            runPauseMenu = true;
             fellThroughToTimers = false;
         }
 
@@ -242,13 +244,24 @@ void Game::RunFrame() {
             if ((podobooAnimationFrameCounter_ & 0x18) == 0x18) {
                 podobooAnimationFrameCounter_ = 0;
             }
-            // TODO: SMB1_CheckIfBowserTouchedLava_Main (also drives the palette animations) -- M3/M4.
+            CheckIfBowserTouchedLava(); // also drives the palette animations
             if (copyOfDisableSpriteOAMResetFlag_ != 0 && !(disableSpriteOAMResetFlag_ & 1)) {
                 ResetSpriteOAM();
             }
             ProcessGameMode();
             if (unknownRAM1680_ & 0x80) {
-                // CODE_0382CD: TODO CODE_0385F3 + CODE_05DE9D (pause menu) -- M3.
+                // CODE_0382CD again: at the ending the menu runs *after*
+                // the cutscene's own state machine, not instead of it.
+                runPauseMenu = true;
+            }
+        }
+
+        if (runPauseMenu) {
+            // CODE_0382CD
+            HideAllSprites();  // CODE_0385F3
+            ProcessPauseMenu(); // CODE_05DE9D
+            if (exitToShellRequested_) {
+                return; // "END": JML SMAS_ResetToSMASTitleScreen_Main
             }
         }
     }

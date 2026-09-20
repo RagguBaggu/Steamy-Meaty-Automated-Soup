@@ -1288,11 +1288,12 @@ private:
     // original then JMPs into the subgame's entry point; here the nonzero
     // $7FFF00 is the launch signal Games::SMAS::Cartridge acts on.
     void GameMode08_LoadSelectedGame();
-    // SMAS_GameMode09_LoadGameDemo_Main (8574): PLACEHOLDER by decision --
-    // the attract-mode demos need the subgames' demo playback, deferred
-    // until SMB1 is playable. For now this behaves like the tail of
-    // ResetToTitleScreen so the idle fade-out is followed by the title
-    // re-initialising and fading back in.
+    // SMAS_GameMode09_LoadGameDemo_Main (8574): the title screen's idle
+    // timeout. The same hand-off as GameMode08, except the game comes
+    // from a counter in SRAM that advances every time and the save file
+    // is a premade one in ROM. Demos 1-3 are SMBLL/SMB2U/SMB3, which are
+    // not ported, so Cartridge bounces those back to the title the same
+    // way picking them in game select does.
     void GameMode09_LoadGameDemo();
 
     // SMAS_CompressOAMTileSizeBuffer_Main: packs oamTileSizeBuffer_'s 128

@@ -121,6 +121,16 @@ public:
     // reach on its own (a kicked shell, say).
     void DebugPokeRam(uint16_t address, uint8_t value);
 
+    // Debug: stage and then step CODE_04EE26 on its own, which is the
+    // only way to see a world's Toad scene without playing that world's
+    // castle to the end. `DebugStageToadScene` puts the pair sprite
+    // where the cutscene would have left it and clears the scene's RAM
+    // so the next step runs CODE_04FBA4; each `DebugStepToadScene(n)`
+    // then sets the frame counter to `n` and runs one frame of the
+    // scene. The RNG is left wherever the caller put it.
+    void DebugStageToadScene(uint8_t world);
+    void DebugStepToadScene(uint8_t frame);
+
 private:
     // --- RAM address map (RamMap.cpp) ---
     void RegisterRamMap();
@@ -161,6 +171,7 @@ private:
     void HideAllSprites();            // CODE_0385F3 (line 868) incl. the $0E67 short form
     void HideAllSpritesUnconditionally(); // CODE_0385F8
     void ClearRAMPages(uint8_t upTo); // CODE_039F3E (line 3919)
+    void UpdateTopScore();                      // CODE_05EE8B (line 35601)
     void CopyTopScoreFromSRAM();      // CODE_05C994 (line 31263)
     void LoadSaveBufferIntoPlayerRAM();// CODE_05C95B (line 31243)
     void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn (SMAS, line 2555)
@@ -174,6 +185,108 @@ private:
     void GameMode01_Level();          // SMB1_GameMode01_Level (line 6188)
     void GameMode02_Cutscene();       // SMB1_GameMode02_Cutscene (line 1394)
     void GameMode03_GameOverScreen(); // SMB1_GameMode03_GameOverScreen (line 4144)
+
+    // --- the end-of-castle cutscene (Cutscene.cpp): CODE_0388D0's two
+    // state tables, DATA_0388EC (Toad) and DATA_0388FA (Peach), plus
+    // their bank-$04 halves. ---
+    void CutsceneStateDispatch();                  // CODE_0388D0
+    void PeachCutscene_State01_LoadPeachGraphics();// line 1614 -> CODE_04DE54
+    void ToadCutscene_State01_LoadToadGraphics();  // line 1620 -> CODE_04ECCA/CODE_04ED07
+    void Cutscene_LatchWalkTarget();               // CODE_0389E8
+    void Cutscene_WalkRight();                     // line 1641 (shared)
+    void BumpCutsceneScrollFlag();                 // INC $0204
+    uint8_t CutsceneScriptedInput();               // CODE_04DBDA: returns the buttons
+    void QueueEndingGraphicsChunk();               // CODE_04DD55
+    void StartEndingGraphicsUpload();              // CODE_04DE54
+    void ToadCutscene_State03_WaitForToadToBreakOutOfBag(); // line 1713
+    void ToadCutscene_State04_SayFamousLine();     // line 1729
+    void ToadCutscene_FinishSpeech();              // CODE_038AD3's tail
+    void PeachCutscene_State03_CheckIfPlayerIsSmall();        // line 1455
+    void SpawnMushroomDuringPeachCutscene();                  // $04DE2D
+    void PeachCutscene_State04_WaitForPlayerToFinishGrowing();// line 1471
+    void PeachCutscene_State06_PreparePeachToStandUp();       // line 1493
+    void PeachCutscene_State07_PeachRunsTowardsPlayer();      // line 1502
+    void ProcessPeachMovement();                   // SMB1_ProcessPeachMovement ($04DC5F)
+    void PeachCutscene_State08_InitializeCloseupImage();      // line 1515
+    void LoadEndingPaletteAndText();               // CODE_04D860
+    void BufferEndingText();                       // CODE_04D8C3
+    void PeachCutscene_State09_ProcessCloseupImage();         // line 1527
+    void DrawCloseupImage(uint8_t variant);        // $04DE94/$04DFC9/$04E0F6
+    uint16_t EmitCloseupTiles(uint16_t source, uint16_t y, bool offsetByCharacter); // CODE_04DED5
+    void DrawCutsceneHeart();                      // CODE_04DF64's tail
+    void FixUpLuigiCloseupTiles();                 // CODE_04E221
+    void ScrollEndingLayer3();                     // CODE_04FD43
+    void EndingWaitForStart();                     // CODE_048600
+    void BufferPushStartText();                    // CODE_04FD74
+    void Cutscene_AddTimerToScore();               // line 1581 (shared)
+    void Cutscene_Finish();                        // line 1795 (shared)
+    void SetUpCutsceneWindow();                    // CODE_05DE63
+    void FillCutsceneWindowTable();                // CODE_05E282
+    void ArmCutsceneWindowHDMA();                  // CODE_05E21F
+    void GrowCutsceneWindow();                     // CODE_04871F
+    void DrawToadAndRelatedSprites();              // SMB1_DrawToadAndRelatedSprites ($04ED7A)
+    void DrawCutscenePairColumn(uint16_t position, uint8_t y); // CODE_04FCFD
+    void DrawPeachInFinalCastle();                 // CODE_04DCBB
+
+    // --- Toad out of the bag (CutsceneToad.cpp): CODE_04EE26's seven
+    // per-world scenes and the chassis they share. ---
+    void DrawToadBreakingOutOfBag();               // CODE_04EE26
+    void InitializeToadScene();                    // CODE_04FBA4 + DATA_04FBE4
+    void AdvanceBagBreakout();                     // CODE_04FA7B + DATA_04FAA7
+    void ToadJumpSoundOnce();                      // CODE_04FD66
+    void StepToadLanding();                        // CODE_04FD29
+    void FinishToadScene();                        // CODE_04F9D5
+    void DrawToadPose(uint8_t pose, uint8_t band); // CODE_04F9FC
+    void ApplyToadGravity();                       // the shared JSL CODE_03C18F
+    void ToadScene_World1();                       // CODE_04EE61
+    void ToadScene_World2();                       // CODE_04EEE4
+    void ToadScene_World3();                       // CODE_04EF85
+    void ToadScene_World3_DrawOne();               // CODE_04F017
+    void ToadScene_World3_DrawThree();             // CODE_04F031
+    void ToadScene_World3_ArmsWide(uint8_t band);  // CODE_04F091
+    void ToadScene_World3_ArmsMid(uint8_t band);   // CODE_04F0ED
+    void ToadScene_World3_ArmsNarrow(uint8_t band);// CODE_04F124
+    void ToadScene_World4();                       // CODE_04F15A
+    void ToadScene_World4_RaiseStack();            // CODE_04F1D7
+    void ToadScene_World4_DrawBanner();            // CODE_04F2AB
+    void ToadScene_World5();                       // CODE_04F3A1
+    void ToadScene_World5_DrawSpin();              // CODE_04F586
+    void ToadScene_World5_DrawFinale();            // CODE_04F412
+    void ToadScene_World6();                       // CODE_04F5FA
+    void ToadScene_World6_DrawJump(uint8_t band);  // CODE_04F6F9
+    void ToadScene_World6_DrawSwim();              // CODE_04F74C
+    void ToadScene_World7();                       // CODE_04F896
+    void ToadScene_World7_Draw(uint8_t phase);     // CODE_04F8DC
+    void EndingPauseMenuInitialize();              // CODE_04862A
+    void EndingPauseMenuProcess();                 // CODE_048640
+    void RestartInHardMode();                      // CODE_05EBAB
+
+    // Game over (DATA_03A0B0).
+    void GameOver_State00_InitializeRAM();         // $03A0B6
+    void GameOver_State02_Process();               // CODE_03A0CF
+    void DrawGameOverCursor();                     // CODE_03A142
+    void GameOver_Confirm();                       // CODE_03A181
+    void GameOver_StartNextTurn();                 // CODE_03A1EF
+    void TwoPlayerGameOver();                      // CODE_03A1E4 -> CODE_048650
+
+    // --- the pause menu and the save file (Pause.cpp) ---
+    void CheckForPauseButton();        // CODE_038555 (line 781)
+    void OpenPauseMenu();              // CODE_05DE82 (line 33899)
+    void InitializePauseWindow();      // CODE_05DEB6
+    void QueuePauseMenuGraphics();     // CODE_05DE25
+    void QueueSpriteGraphicsRestore(); // CODE_05DE44
+    void ProcessPauseMenu();           // CODE_05DE9D (line 33915) + DATA_05DEAE
+    void PauseMenu_State00_OpenWindow();  // CODE_05E104
+    void PauseMenu_State01_Menu();        // CODE_05DEE8
+    void PauseMenu_State02_WaitToClose();  // CODE_05E200
+    void PauseMenu_State03_CloseWindow(); // CODE_05E16E
+    void FinishPauseMenu();               // CODE_05E1D1
+    void RewriteWindowSpan();             // the shared tail of CODE_05E104/CODE_05E16E
+    void DrawPauseMenuLetters();          // SMB1_DrawPauseMenuLetters ($05E04E)
+    void DrawPauseMenuCursor();           // CODE_05E0D9/CODE_05DF5E
+    void SaveGame();                      // SMB1_SaveGame_Main ($008ECF)
+    void StoreSaveByte(uint16_t& index, uint16_t& checksum, uint8_t value); // SMB1_StoreDataToSaveFileAndUpdateTempChecksum
+    void StoreTopScoreToSRAM();           // CODE_009041
 
     // Title screen (DATA_0386AC).
     void TitleScreen_State00_Initialize();      // CODE_039D91 (line 3738)
@@ -283,6 +396,16 @@ private:
     void DrawPreviewSpriteRow();                // CODE_03F885 (line 17785)
     bool SetUpPreviewSprite(uint8_t slot, uint16_t entry); // CODE_03F922 (line 17876)
     void DrawHammerAbovePreviewBro(uint8_t slot);         // CODE_03FB36
+    void DrawFireworksInPreview(uint8_t slot);            // CODE_03FA6E (line 18055)
+    void DrawLakituAboveSpinyInPreview(uint8_t slot);     // SMB1_DrawLakituAboveSpinyInLevelPreview (line 18004)
+    // --- palette animations (LevelGraphics.cpp) ---
+    void HandlePaletteAnimations();        // SMB1_HandlePaletteAnimations ($05E410)
+    void QuestionBlockPaletteAnimation();  // CODE_05E492
+    void BonusRoomPaletteAnimation();      // CODE_05E4C9
+    void CavePaletteAnimation();           // CODE_05E4F6
+    void ThunderEffect();                  // CODE_05E5D8
+
+    void UpdateUnderwaterWaveTable();                     // CODE_0488BF (line 19909)
     void LoadLevelPreviewGraphics();            // CODE_0492E7 (line 21065)
     void PrimeLayer2();                         // CODE_0494EA
     void InitializeLevelScreen();               // CODE_04956B (line 21380)
@@ -308,6 +431,8 @@ private:
     void ComputeLayer3Column();                 // CODE_048C77: $F3/$F4 from CurrentLayer3XPos + $120
     void Layer3ColumnVRAMAddress();             // CODE_048C85: $F3 = page ($58/$5C), $F4 = $80 + column
     void BufferLayer3CloudTilemap();            // SMB3_BufferLayer3CloudTilemap (line 20060): two cloud columns into the $7F2002 queue
+    void BufferAnimatedWaterSurfaceTiles();     // SMB1_BufferAnimatedWaterSurfaceTiles (line 20139): the rippling water surface
+    void LevelTileAnimations();                 // SMB1_LevelTileAnimations ($05E685, line 34792): the per-frame ?-block/coin and water-surface graphics requests
 
     // --- the level engine (Player.cpp): CODE_03AD74 and everything the
     // player itself reaches -- the 13-state player machine, the four
@@ -349,6 +474,7 @@ private:
     void ApplyPlayerGravity();                  // CODE_03C105 -> CODE_03C164
     void UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, uint8_t friction, uint8_t maxSpeed); // CODE_03C193
     void ScrollLevel();                         // CODE_03AE4E
+    void ScrollScreenBy(uint8_t amount);        // CODE_03AE82: ScrollLevel's second half
     void TriggerColumnPipeline();               // CODE_03AE2C: the tail of CODE_03AD74
     void ComputeScreenPosition(uint8_t slot, uint8_t entry);  // CODE_03FD58, reached via CODE_03FD13 and friends
     void ComputeOffscreenFlags(uint8_t slot, uint8_t entry);  // CODE_03FDDB, reached via CODE_03FD9C and friends
@@ -606,6 +732,14 @@ private:
     void BowserFireMain(uint8_t slot);                      // CODE_03D70B
     void BowserFireGeneratorMain(uint8_t slot);             // SMB1_NorSpr015_..._MainRt
     void DrawBowserFireSprite(uint8_t slot);                // CODE_05CD01
+    void DrawBowser(uint8_t slot);                          // SMB1_BowserGFXRt ($05D053)
+    void DrawBowserWoozyStars();                            // CODE_05CFE8
+    void DrawCrumblingBridgeSegments(uint8_t slot);         // SMB1_DrawCrumblingBridgeSegment ($05C9D3)
+    void DrawOneBridgeSegment(uint8_t segment, uint8_t oamOffset); // CODE_05CA2E
+    uint8_t WriteBridgeColumnX(uint8_t value, uint8_t y);   // CODE_05CAD3
+    void WriteBridgeColumnY(uint8_t value, uint8_t y);      // CODE_05CABD
+    void CheckIfBowserTouchedLava();                        // SMB1_CheckIfBowserTouchedLava ($05D472)
+    void DrawLavaSplash();                                  // CODE_05D4F2
 
     void PeachAndToadMain(uint8_t slot);                    // $03CD09
     void WarpZoneMain(uint8_t slot);                        // SMB1_NorSpr034_..._MainRt
@@ -622,8 +756,10 @@ private:
     void StartCannonSmoke(uint8_t slot, uint8_t state);     // CODE_03C283
     void DrawCannonSmoke(uint8_t slot);                     // CODE_03C202
     void GoalObjectMain(uint8_t slot);                      // SMB1_NorSpr031_..._MainRt
+    void GoalObjectFinish(uint8_t slot);                    // CODE_03D883: $0746 4 -> 5
     void CountTimerIntoScoreStart(uint8_t slot);            // CODE_03D7C6
     void CountTimerIntoScore();                             // CODE_03D7FE
+    void CountTimerIntoScoreStep();                         // CODE_03D809: its unconditional tail
     void AwardFiftyPoints();                                // CODE_03D818
     void RaiseCastleFlag(uint8_t slot);                     // CODE_03D830
     void DrawCastleFlag(uint8_t slot);                      // CODE_03D84C
@@ -678,6 +814,7 @@ private:
 
     // --- the sprite draw engine (SpriteGraphics.cpp) ---
     void DrawGenericSprite(uint8_t slot);       // SMB1_GenericSpriteGraphicsRt ($03EEEF)
+    void DrawSpriteFromID(uint8_t slot);        // CODE_03EF1E: its tail, and the preview's entry point
     void DrawSpriteTiles(uint8_t slot);         // CODE_03EF3C: pick tiles, palette and flips
     void EmitSpriteOAM(uint8_t slot, uint8_t tileIndex, uint8_t frame, uint8_t effectiveID,
                        uint8_t statusForFlips, uint8_t flipOrPriority, uint8_t facing,
@@ -690,14 +827,18 @@ private:
     void EmitShellSpinTilePair(uint8_t& tileIndex, uint8_t rowY, uint32_t& entry); // CODE_05EA10
     void DrawPeachAndToadWobble(uint8_t slot, uint32_t oam);  // CODE_05E9AB
 
+    // --- the score popup and the contact puff (SpritesEffects.cpp) ---
+    void DrawScoreSprite(uint8_t slot);         // CODE_038B3D (line 1843)
+    void InitializeContactSprite(uint8_t slot); // SMB1_InitializeContactSprite ($05D2B1)
+    void ProcessContactSprites();               // SMB1_ProcessContactSprites (line 32451)
+    void LoadContactSpritePosition(uint8_t entry);                      // CODE_05D458
+    void AdvanceContactSpriteFrame(uint8_t entry);                      // the shared INC
+    void ContactSpriteStage0(uint8_t entry, uint32_t oam, uint32_t size); // CODE_05D339
+    void ContactSpriteStage1(uint8_t entry, uint32_t oam, uint32_t size); // CODE_05D374
+    void ContactSpriteStage2(uint8_t entry, uint32_t oam, uint32_t size); // CODE_05D3B4
+
     // Leaves owned by later milestones (named stubs until then).
     void RunDebugMovement();                    // CODE_03B03E (the SMAS debug flag's arm)
-    void ProcessContactSprites();               // SMB1_ProcessContactSprites (line 32451) -- M3d
-    void InitializeContactSprite(uint8_t slot); // SMB1_InitializeContactSprite -- M3d
-    void DrawScoreSprite(uint8_t slot);         // CODE_038B3D (line 1843) -- M3d
-    void DrawPreviewSprite(uint8_t slot);       // CODE_03EF1E in the level preview -- M3d
-    void DrawFireworksInPreview(uint8_t slot);  // CODE_03FA6E -- M3d
-    void DrawLakituAboveSpinyInPreview(uint8_t slot); // SMB1_DrawLakituAboveSpinyInLevelPreview -- M3d
 
     Soup::Bus& bus_;
     Soup::PPU& ppu_;
@@ -946,10 +1087,16 @@ private:
     uint8_t unknownRAM07FF_ = 0;                // $07FF: $A5 once the RAM has been initialised
 
     // ---- $0B00-$0FFF ----
-    uint8_t unknownRAM0B75_ = 0;                // $0B75
+    uint16_t unknownRAM0B6B_ = 0;               // $0B6B: frames left in the pause window's open/close animation
+    uint16_t unknownRAM0B6D_ = 0;               // $0B6D: the window's left edge, 2 pixels a frame
+    uint16_t unknownRAM0B6F_ = 0;               // $0B6F: its right edge
+    uint16_t unknownRAM0B71_ = 0;               // $0B71: the first scanline of the open span, as a $7FF000 byte offset
+    uint16_t unknownRAM0B73_ = 0;               // $0B73: one past its last
+    uint8_t unknownRAM0B75_ = 0;                // $0B75: the pause menu's own state (DATA_05DEAE)
     uint8_t unknownRAM0B76_ = 0;                // $0B76: remaining $800-byte chunks of a multi-frame graphics upload
     uint8_t unknownRAM0B9A_ = 0;                // $0B9A
     uint8_t unknownRAM0BA5_ = 0;                // $0BA5
+    uint8_t unknownRAM0B77_ = 0;                // $0B77: the pause menu's cursor index (0 continue, 1 save, 2 end)
     uint8_t unknownRAM0B78_ = 0;                // RAM_SMB1_Global_BlinkingCursorFrameCounter $0B78
     uint8_t unknownRAM0B7A_ = 0;                // $0B7A: the level engine is driving the controller, not the player
     uint8_t unknownRAM0E1A_ = 0;                // $0E1A
@@ -995,7 +1142,7 @@ private:
     uint8_t irqEnableFlag_ = 0;                 // $0EDE
     std::array<uint8_t, 3> fixedColorDataMirror_{}; // $0EE0-$0EE2
     uint8_t unknownRAM0EE6_ = 0;                // $0EE6
-    uint8_t unknownRAM0EEC_ = 0;                // $0EEC: underwater Layer 2 HDMA bookkeeping
+    uint16_t unknownRAM0EEC_ = 0;               // $0EEC/$0EED: the underwater wave table's phase (CODE_0488BF reads it 16-bit)
     uint8_t unknownRAM0EE7_ = 0;                // $0EE7: goal object spawned in this column (1-2)
     uint8_t unknownRAM0EE8_ = 0;                // $0EE8: columns laid so far (ground-tile alternation)
     uint8_t unknownRAM0EE9_ = 0;                // $0EE9: $0EE8 + row, for the castle checkerboard
@@ -1019,6 +1166,23 @@ private:
     uint8_t unknownRAM0F8A_ = 0;                // $0F8A: the game-over menu's confirmation timer
     uint8_t gameOverBlinkingCursorPos_ = 0;     // RAM_SMB1_GameOverScreen_BlinkingCursorPos $0F06
     uint8_t unknownRAM0F82_ = 0;                // $0F82: freeze the level data (ending)
+    // The cutscene's own bytes. $0719/$0749 pace Toad's speech, $0B9C
+    // and $0F7D-$0F89 belong to the ending.
+    uint8_t cutsceneToadLineToDisplay_ = 0;     // RAM_SMB1_Cutscene_ToadLineToDisplay $0719
+    uint8_t cutsceneToadTextTimer_ = 0;         // RAM_SMB1_Cutscene_ToadTextTimer $0749
+    uint8_t cutsceneToadInitializedFlag_ = 0;   // RAM_SMB1_Cutscene_ToadHasBeenInitializedFlag $0B9C
+    uint8_t cutsceneRustlingBagFrame_ = 0;      // RAM_SMB1_Cutscene_RustlingBagAnimationFrame $0F7D
+    uint8_t cutsceneToadPoppedOutFlag_ = 0;     // RAM_SMB1_Cutscene_ToadPoppedOutOfBagFlag $0F7E
+    uint8_t cutsceneToadBreakoutTimer_ = 0;     // RAM_SMB1_Cutscene_WaitBeforeToadBreaksOutOfBag $0F7F
+    uint8_t cutsceneCloseupFrame_ = 0;          // RAM_SMB1_Cutscene_PeachCloseUpAnimationFrame $0F80
+    uint8_t cutsceneCloseupTimer_ = 0;          // $0F81: frames the current close-up frame has been up
+    uint8_t endingGfxChunkIndex_ = 0;           // $0F83: which of CODE_04DD55's ten chunks is next
+    uint8_t cutsceneInputIndex_ = 0;            // $0F84: which scripted (hold, buttons) pair is next
+    uint8_t cutsceneInputHoldTimer_ = 0;        // $0F85: frames left of the current one
+    uint8_t cutsceneInputButtons_ = 0;          // $0F86: the buttons it holds
+    uint8_t cutscenePeachState_ = 0;            // RAM_SMB1_Cutscene_PeachCurrentState $0F87
+    uint8_t cutscenePeachStateTimer_ = 0;       // RAM_SMB1_Cutscene_PeachStateTimer $0F88
+    uint8_t cutsceneHeartCounter_ = 0;          // $0F89: the floating heart's animation counter
     std::array<uint8_t, 4> unknownRAM0FB4_{};   // $0FB4-$0FB7: set to $FF by the flagpole object
     // RAM_SMB1_Global_Controller{Hold1,Hold2,Press1,Press2}P{1,2}
     // ($0FF4-$0FFB): index 0 = player 1, 1 = player 2, exactly the

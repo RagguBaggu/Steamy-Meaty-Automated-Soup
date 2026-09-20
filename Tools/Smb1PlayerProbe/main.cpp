@@ -27,12 +27,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "Assets/AssetStore.h"
 #include "Core/APU.h"
 #include "Core/Bus.h"
+#include "Core/DMA.h"
+#include "Core/HDMA.h"
 #include "Core/IRQ.h"
 #include "Core/Input.h"
 #include "Core/PPU.h"
@@ -69,6 +72,219 @@ constexpr ScriptEntry kScript[] = {
 };
 constexpr int kScriptLength = 300;
 
+// The stomp script (M3i). The M2f script above runs at full speed and
+// sails clean over 1-1's first Goomba, so the compare has never touched
+// a contact path. This one walks -- deliberately not running -- into the
+// same Goomba and jumps so that the descent lands on its head, which
+// reaches CODE_03DF15's stomp-or-hurt decision, CODE_03E012's ordinary
+// stomp, CODE_03E7ED's flattened-enemy branch and the score popup.
+//
+// The player deliberately *stops* and lets the Goomba walk into him
+// rather than closing on it. Walking into it head-on closes at about
+// 1.7px per frame and leaves only an 8-frame window in which the jump
+// stomps -- narrow enough that the console missed it on the first run,
+// landing just past the Goomba. Standing still drops the closing speed
+// to ~0.7px/frame and widens the window to roughly frames 186-238, so a
+// few frames of divergence between the two sides no longer decides
+// whether contact happens at all. Jump at 210 is near its centre.
+// KEEP IN SYNC with the Lua probe's SCRIPTS.stomp.
+constexpr ScriptEntry kStompScript[] = {
+    {0, ""},     // settle: the anchor frame wants no input
+    {20, "R"},   // walk right from rest -- no Y, the approach is slow
+    {180, ""},   // stop at X $118 and let the Goomba come to us
+    {210, "B"},  // jump straight up; the Goomba walks in underneath
+    {224, ""},   // release B; the descent lands on its head at t=244
+};
+constexpr int kStompScriptLength = 300;
+
+// M3j: the three interaction scripts -- a power-up, taking damage, and a
+// shell kick. All three use the stomp script's geometry lesson: the
+// player parks and lets the thing come to him, so no event depends on a
+// few frames of timing. KEEP IN SYNC with the Lua probe's SCRIPTS.
+//
+// power (1-1): stomp the Goomba (it blocks the way), then bump the $E8
+// block at level X $150 and collect the mushroom.
+//
+// **The block is bumped on the way back, not on the way past.** Only a
+// ~12-frame window of jump frames lands under $150 rather than one of
+// the bricks either side, and hanging that on a 300-frame approach is
+// what made the console bump a brick instead. So the player first walks
+// straight past the blocks into the pipe, which stops him at exactly
+// X $1B2 however he got there -- a wall is the one position that cannot
+// drift -- and only then turns back left to jump. That cuts the
+// drift-exposed stretch from ~300 frames to ~78. The window is unchanged
+// at 474-483; the jump sits in its centre.
+//
+// Collection then uses the same wall again: the mushroom emerges on the
+// brick row, walks right, drops off the end, and the player -- back
+// wedged against the pipe -- is stood where it must arrive.
+//   t=487 block bumped ($0645 $E8 -> $27, $FC at t=500), t=640
+//   collected ($0756 0->1), t=647 $0754 1->0, grow ends t=684.
+constexpr ScriptEntry kPowerScript[] = {
+    {0, ""},     {20, "R"},   {180, ""},   {210, "B"},  {224, ""},
+    {275, "R"},  // walk right *past* the blocks into the pipe: X $1B2, t=378
+    {400, "L"},  // then back left -- the pipe has re-anchored the position
+    {478, "LB"}, // jump under the $E8 block (window 474-483, centred)
+    {492, "L"},
+    {518, "R"},  // return to the pipe and wait for the mushroom
+};
+// damage (1-1): big Mario is *staged* (see kDamagePokes), so this is
+// exactly the stomp script's approach with the jump taken out -- walk
+// right, stop at 180, and let 1-1's first Goomba walk into a player who
+// is standing on the ground. Grounded contact is what makes it damage
+// instead of a stomp. Stable for stop frames 170-190.
+//   t=238 hurt ($07AE, player Y $B0), t=253 $0754 0->1 (shrink).
+constexpr ScriptEntry kDamageScript[] = {
+    {0, ""}, {20, "R"}, {180, ""},
+};
+
+// Staged writes a script set applies at the start of a trace frame, the
+// same idea as --poke and the same thing the M3e/M3f checks did. The Lua
+// makes the identical writes at the identical frame, so the comparison
+// stays honest -- this stages a *starting state*, it does not stage the
+// behaviour under test.
+struct ScriptPoke {
+    uint32_t address;
+    uint8_t value;
+    int frame;
+};
+
+// Being big is damage's precondition, not its subject. Reaching it by
+// play costs ~700 frames of pipe-jumping whose jump *phase* decides
+// whether the third Goomba is stomped or walked into -- a coin flip the
+// compare would read as a divergence. Staged, damage reuses the stomp
+// script's own verified approach: identical input through t=180.
+constexpr ScriptPoke kDamagePokes[] = {
+    {0x0754, 0x00, 0},  // CurrentSize = big
+    {0x0756, 0x01, 0},  // CurrentPowerUp = big
+};
+// shell (**5-1**, not 1-1): 1-1 has no Koopa a script can reach, so this
+// needs another level -- and it has to be a *world's first* level,
+// because SMB1's file-select picks a world, not a level. 3-2 was the
+// first candidate found but is unreachable without playing 3-1; 5-1 has
+// a green Koopa from frame 0 and is selectable directly.
+//
+// The same park-and-wait stomp turns it into a shell and the player,
+// landing beside it, kicks it.
+//   t=256 stomped ($0029 $00 -> $04), t=280 kicked ($0029 -> $84 and
+//   $005E -> $30, DATA_03DE51's rightward kick), t=356 gone.
+// Jump window 213-234 for a rightward kick (236+ kicks it left); 223 is
+// centred.
+constexpr ScriptEntry kShellScript[] = {
+    {0, ""},    {20, "R"},  {80, ""},  {223, "B"}, {237, ""},
+};
+
+// The columns the three interaction scripts add on top of the player
+// set. Slot $09 is where Blocks.cpp puts a power-up -- outside the
+// slots 0-5 the sprite columns cover, which is why the mushroom looked
+// invisible at first.
+constexpr uint16_t kInteractionColumns[] = {
+    0x0019, 0x0025, 0x0032, 0x0082, 0x0223, 0x0241,  // slot $09: exists/ID/status/X/Y
+    0x0754, 0x0756, 0x070B, 0x07AE,  // size, power-up, grow animation, hurt timer
+    0x005E,                          // slot 0 X speed -- the kicked shell's $30/$D0
+    0x0645,                          // the $150 power-up block's Map16 byte
+};
+
+// bowser (1-1). He is unreachable by play -- `--run` cannot survive a
+// castle, and the file-select picks a world, not a level, so no console
+// run can start in an x-4 either. So he is *staged*: writing his ID to
+// $06CD (Level_SpriteToSpawnFromGeneratorObject) makes the next empty
+// slot spawn him through CODE_03C4C7 and run the real
+// initialisation dispatch, exactly as a generator object would.
+//
+// The script is the verified stomp: its first 244 frames clear 1-1's
+// Goomba out of the way (byte-exact against the cartridge), and Bowser
+// is staged at 280, once the slot it frees is empty again.
+//
+// His main routine then runs for real -- the first execution of that
+// code anywhere. Expect HP $05, $0363 toggling 00/01 as he turns,
+// $0364 counting $20 down to $00 and reloading, and $014C cycling his
+// three tile rows while he walks right and bobs.
+//
+// What this does NOT reach: the bridge, the axe and the lava check all
+// need castle geometry. Those stay unverified until a run can start in
+// an x-4.
+constexpr ScriptEntry kBowserScript[] = {
+    {0, ""}, {20, "R"}, {180, ""}, {210, "B"}, {224, ""},
+};
+
+constexpr ScriptPoke kBowserPokes[] = {
+    {0x06CD, 0x2D, 280},  // SpriteToSpawnFromGeneratorObject = Bowser
+    // Seed the RNG as well. Bowser is the first thing any compare script
+    // reads it through -- his wander range and his jump delay are both
+    // DATA_03D55A[RandomByte1,x & 3] -- and the two sides arrive at the
+    // anchor with the shift register at *different points in the same
+    // sequence*: the first Bowser run measured the cartridge running
+    // exactly 86 frames behind the port, a 100% match at that offset.
+    // The RNG is not what is under test here, Bowser's response to it
+    // is, so it is staged like damage's bigness. All seven bytes are
+    // needed -- $07B7-$07BD is one shift register, and seeding four
+    // would leave the rest to diverge. The values are a real state
+    // lifted from a port run, not invented.
+    {0x07B7, 0xD2, 280}, {0x07B8, 0xF3, 280}, {0x07B9, 0x56, 280},
+    {0x07BA, 0xB0, 280}, {0x07BB, 0x1D, 280}, {0x07BC, 0x7D, 280},
+    {0x07BD, 0x47, 280},
+};
+
+// Bowser's own state, from SpritesBowser.cpp's table of his RAM. Kept
+// separate from kInteractionColumns so power/damage/shell keep the exact
+// 77 columns their console logs hold.
+constexpr uint16_t kBowserColumns[] = {
+    0x0283,  // CurrentHP
+    0x0363,  // FacingPhase: bit 0 which way he looks, bit 7 breathing
+    0x0364,  // WaitBeforeBreakingNextBridgeSegment
+    0x0365,  // XAcceleration
+    0x0366,  // InitialXPosLo
+    0x0368,  // his slot
+    0x0369,  // BrokenBridgeSegments
+    0x03CA,  // WoozyEffectAnimationFrame
+    0x03CB,  // FeelingWoozyFlag
+    0x014C,  // DATA_05CF74's tile-row pick for this frame
+    // The RNG, because Bowser reads it: his jump delay and his wander
+    // range are both DATA_03D55A[RandomByte1,x & 3]. Nothing in the 65
+    // base columns is RNG-driven, so a divergence here has been
+    // invisible to every compare so far -- and the first Bowser run
+    // disagreed on exactly this, his jump delay coming out $21 in the
+    // port where the cartridge used $11 (index 0 against index 2).
+    0x07B7, 0x07B8, 0x07B9, 0x07BA, 0x07BB, 0x07BC, 0x07BD,  // RandomByte1..7
+};
+
+// A named input script, its length, and the window of trace frames it
+// actually prints. The window matters: the Mesen Script Window's log
+// pane is a ring buffer that silently drops the oldest lines, so a
+// 900-frame script has to report only the ~140 frames its event lives
+// in. HDR is always printed.
+struct NamedScript {
+    const char* name;
+    const ScriptEntry* entries;
+    int count;
+    int length;
+    int printFrom;
+    int printTo;
+    const uint16_t* extraColumns;  // appended to kColumns; nullptr = just the 65
+    int extraColumnCount;
+    int world;  // 0-based; -1 leaves the default (1-1)
+    int level;
+    const ScriptPoke* pokes;
+    int pokeCount;
+};
+
+constexpr NamedScript kNamedScripts[] = {
+    {"m2f", kScript, static_cast<int>(std::size(kScript)), kScriptLength, 0, 299, nullptr, 0, -1,
+     -1, nullptr, 0},
+    {"stomp", kStompScript, static_cast<int>(std::size(kStompScript)), kStompScriptLength, 0, 299,
+     nullptr, 0, -1, -1, nullptr, 0},
+    {"power", kPowerScript, static_cast<int>(std::size(kPowerScript)), 720, 460, 720,
+     kInteractionColumns, static_cast<int>(std::size(kInteractionColumns)), -1, -1, nullptr, 0},
+    {"damage", kDamageScript, static_cast<int>(std::size(kDamageScript)), 320, 200, 320,
+     kInteractionColumns, static_cast<int>(std::size(kInteractionColumns)), -1, -1, kDamagePokes,
+     static_cast<int>(std::size(kDamagePokes))},
+    {"shell", kShellScript, static_cast<int>(std::size(kShellScript)), 420, 240, 380,
+     kInteractionColumns, static_cast<int>(std::size(kInteractionColumns)), 4, 0, nullptr, 0},
+    {"bowser", kBowserScript, static_cast<int>(std::size(kBowserScript)), 520, 280, 520,
+     kBowserColumns, static_cast<int>(std::size(kBowserColumns)), -1, -1, kBowserPokes,
+     static_cast<int>(std::size(kBowserPokes))},
+};
 // The dumped columns, in order. Same list, same order, in the Lua probe.
 constexpr uint16_t kColumns[] = {
     0x0009,  // Global_FrameCounter
@@ -100,6 +316,15 @@ constexpr uint16_t kColumns[] = {
     0x073F,  // CurrentLayer1XPosLo
     0x0770,  // Global_GameMode
     0x0772,  // Level_CurrentState
+    // M3h: the live sprite population, slots 0-5. Same six bases,
+    // same order, in smb1_player_probe.lua -- the physics compare now
+    // runs against a 1-1 with its real enemies in it.
+    0x0010, 0x0011, 0x0012, 0x0013, 0x0014, 0x0015,  // NorSpr_SpriteSlotExistsFlag,0-5
+    0x001C, 0x001D, 0x001E, 0x001F, 0x0020, 0x0021,  // NorSpr_SpriteID,0-5
+    0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E,  // NorSpr_SpriteStatusFlags,0-5
+    0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E,  // NorSpr_XPosHi,0-5
+    0x021A, 0x021B, 0x021C, 0x021D, 0x021E, 0x021F,  // NorSpr_XPosLo,0-5
+    0x0238, 0x0239, 0x023A, 0x023B, 0x023C, 0x023D,  // NorSpr_YPosLo,0-5
 };
 
 // --entry mode. Same list, same order, in smb1_level_entry_probe.lua.
@@ -147,11 +372,45 @@ constexpr int kEntrySettleFrames = 25;
 // It is a survey tool, not part of the M2f compare.
 bool gRunScript = false;
 
+// --pad2 mirrors the script onto port 2 once the script is running,
+// for the paths that read the *other* player's controller -- the pause
+// menu reads the pad belonging to CurrentCharacter, so staging a Luigi
+// save needs one.
+bool gMirrorToPad2 = false;
+
+// --script does the same with an explicit "FRAME:BUTTONS,..." list, for
+// input the fixed physics script has no reason to contain -- Start, to
+// open the pause menu, and the d-pad presses that work it.
+std::vector<ScriptEntry> gCustomScript;
+std::vector<std::string> gCustomButtons;
+
+const NamedScript* gNamedScript = nullptr;
+
 const char* ButtonsFor(int frame) {
+    if (gNamedScript != nullptr) {
+        const char* buttons = gNamedScript->entries[0].buttons;
+        for (int entry = 0; entry < gNamedScript->count; ++entry) {
+            if (gNamedScript->entries[entry].fromFrame > frame) {
+                break;
+            }
+            buttons = gNamedScript->entries[entry].buttons;
+        }
+        return buttons;
+    }
     if (gRunScript) {
         // Run right, jumping on a fixed cadence so a wall or a gap does
         // not park the survey a hundred pixels into the level.
         return (frame % 40) < 14 ? "RYB" : "RY";
+    }
+    if (!gCustomScript.empty()) {
+        const char* custom = "";
+        for (const ScriptEntry& entry : gCustomScript) {
+            if (entry.fromFrame > frame) {
+                break;
+            }
+            custom = entry.buttons;
+        }
+        return custom;
     }
     const char* buttons = kScript[0].buttons;
     for (const ScriptEntry& entry : kScript) {
@@ -190,18 +449,76 @@ int main(int argc, char** argv) {
     std::string saveDir = "Save";
     bool entryMode = false;
     bool spriteMode = false;
+    bool toadMode = false;
+    bool demoMode = false;
+    const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
+    int gfxAtFrame = -1;            // --at N (default: the window's end)
+    const char* ppmPath = nullptr;  // --ppm FILE, with --gfx screen
+    // --hide-bg: layers to force off before the --gfx screen render, as a
+    // comma list of 1-4 (a BG) or 'obj'. Attributes a pixel defect to a
+    // layer without touching game code: if the status bar's garbage
+    // columns survive --hide-bg 3, they are not BG3's.
+    uint8_t hideLayerMask = 0;
+    // --raw-dump PREFIX: PREFIX.vram/.cgram/.oam plus PREFIX.regs, the
+    // BG config as text. The --gfx dumps are checksums because Mesen's
+    // log pane is small; on this side nothing stops us keeping the bytes,
+    // and decoding a tilemap offline is what turns "these pixels are
+    // wrong" into "this tile number is wrong".
+    const char* rawDumpPrefix = nullptr;
+    int windowFrom = -1, windowTo = -1;   // --window FIRST:LAST
+    // --start-screen N: load the level at screen N instead of its
+    // beginning, which is the same mechanism a checkpoint uses
+    // ($075B, read by the loader as it fast-forwards the object
+    // stream). Teleporting the player cannot do this -- the level is a
+    // sequential stream and the column pipeline has no seek -- so this
+    // is the only way to reach the back half of a level, including
+    // every flagpole and castle.
+    int startScreen = -1;
+    // --scroll N: drive the camera N metatiles (16 px each) right through
+    // Game::DebugScrollOneMetatile once the level is running, for a long
+    // continuous scroll that an input script cannot give (the player dies
+    // or gets stuck) and that --start-screen cannot either, since it
+    // RELOADS the level and resets anything that accumulates.
+    //
+    // NOT YET TRUSTWORTHY: as written it outruns the column pipeline. The
+    // layer positions advance 16 px per call but DebugScrollOneMetatile
+    // returns early on alternate calls, so columns are produced at half
+    // the rate the camera moves and even BG1 -- which is byte-exact
+    // against the cartridge -- develops unwritten columns. Any gap it
+    // reports is the harness's, not the game's. Fix the rate first.
+    int scrollMetatiles = 0;
+    // --l2check: every frame, verify BG2's VISIBLE columns against the
+    // Layer 2 Map16 table they are produced from, and report only the
+    // frames that fail. The hills defect is a ~2-column vertical seam
+    // that appears only while scrolling, so any single-frame dump can
+    // miss it entirely; this is the per-frame version. It reports three
+    // distinct failures so they cannot be confused:
+    //   CLEAR  a visible column still holds the loader's $0024 fill
+    //          (palette 0) rather than BG2's own $1024 blank, i.e. the
+    //          column producer never wrote it
+    //   ALIEN  a visible column matches no Map16 column at all
+    //   JUMP   two adjacent visible columns come from non-consecutive
+    //          Map16 columns -- the shape of a seam
+    // Only columns inside the visible window are checked: a column the
+    // camera has not reached yet is legitimately unwritten, which is the
+    // trap that produced three wrong diagnoses before this existed.
+    bool l2check = false;
     int oamSlot = -1;
     struct Poke {
         int frame;
-        uint16_t address;
+        uint32_t address;
         uint8_t value;
     };
     std::vector<Poke> pokes;
-    // --ram: extra WRAM columns appended to whichever mode is running.
-    // A survey aid, like --run and --poke: no Mesen counterpart.
-    std::vector<uint16_t> extraColumns;
+    // --ram: extra memory columns appended to whichever mode is running.
+    // A survey aid, like --run and --poke: no Mesen counterpart. An
+    // address wider than 16 bits is read straight off the bus, which is
+    // how the $7E/$7F buffers (the Map16 page, the HDMA tables) are
+    // reachable at all.
+    std::vector<uint32_t> extraColumns;
     int world = 0;
     int level = 0;
+    bool levelWasGiven = false;
     int startFrame = 80;
     int scriptLength = kScriptLength;
     for (int i = 1; i < argc; ++i) {
@@ -213,8 +530,101 @@ int main(int argc, char** argv) {
             entryMode = true;
         } else if (std::strcmp(argv[i], "--sprites") == 0) {
             spriteMode = true;
+        } else if (std::strcmp(argv[i], "--toad") == 0) {
+            toadMode = true;
+        } else if (std::strcmp(argv[i], "--demo") == 0) {
+            demoMode = true;
+        } else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) {
+            // --script FRAME:BUTTONS[,FRAME:BUTTONS...], same letters as
+            // the fixed script. An empty BUTTONS means "release".
+            const std::string list = argv[++i];
+            size_t at = 0;
+            for (;;) {
+                const size_t comma = list.find(',', at);
+                const std::string item =
+                    list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+                const size_t colon = item.find(':');
+                if (colon == std::string::npos) {
+                    std::fprintf(stderr, "bad --script entry (want FRAME:BUTTONS)\n");
+                    return 2;
+                }
+                gCustomScript.push_back(
+                    ScriptEntry{std::atoi(item.substr(0, colon).c_str()), nullptr});
+                gCustomButtons.push_back(item.substr(colon + 1));
+                if (comma == std::string::npos) {
+                    break;
+                }
+                at = comma + 1;
+            }
+            for (size_t entry = 0; entry < gCustomScript.size(); ++entry) {
+                gCustomScript[entry].buttons = gCustomButtons[entry].c_str();
+            }
+        } else if (std::strcmp(argv[i], "--pad2") == 0) {
+            gMirrorToPad2 = true;
         } else if (std::strcmp(argv[i], "--run") == 0) {
             gRunScript = true;
+        } else if (std::strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) {
+            gfxMode = argv[++i];
+            if (std::strcmp(gfxMode, "vram") != 0 && std::strcmp(gfxMode, "cgram") != 0 &&
+                std::strcmp(gfxMode, "oam") != 0 && std::strcmp(gfxMode, "screen") != 0) {
+                std::fprintf(stderr, "bad --gfx (want vram, cgram, oam or screen)\n");
+                return 2;
+            }
+        } else if (std::strcmp(argv[i], "--ppm") == 0 && i + 1 < argc) {
+            ppmPath = argv[++i];
+        } else if (std::strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
+            // Override the named script's own print window. Each script
+            // ships the window its Mesen half can fit in the log pane; when
+            // the question is "what did RAM look like at frame 130" rather
+            // than "does this match the console", that window is in the way.
+            if (std::sscanf(argv[++i], "%d:%d", &windowFrom, &windowTo) != 2) {
+                std::fprintf(stderr, "--window takes FIRST:LAST\n");
+                return 2;
+            }
+        } else if (std::strcmp(argv[i], "--l2check") == 0) {
+            l2check = true;
+        } else if (std::strcmp(argv[i], "--scroll") == 0 && i + 1 < argc) {
+            scrollMetatiles = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--start-screen") == 0 && i + 1 < argc) {
+            startScreen = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--raw-dump") == 0 && i + 1 < argc) {
+            rawDumpPrefix = argv[++i];
+        } else if (std::strcmp(argv[i], "--hide-bg") == 0 && i + 1 < argc) {
+            for (const char* p = argv[++i]; *p != '\0';) {
+                if (std::strncmp(p, "obj", 3) == 0) {
+                    hideLayerMask |= 0x10;
+                    p += 3;
+                } else if (*p >= '1' && *p <= '4') {
+                    hideLayerMask |= static_cast<uint8_t>(1 << (*p - '1'));
+                    ++p;
+                } else if (*p == ',') {
+                    ++p;
+                } else {
+                    std::fprintf(stderr, "--hide-bg takes a comma list of 1-4 and/or obj\n");
+                    return 2;
+                }
+            }
+        } else if (std::strcmp(argv[i], "--at") == 0 && i + 1 < argc) {
+            gfxAtFrame = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--stomp") == 0) {
+            gNamedScript = &kNamedScripts[1];  // the "stomp" set
+        } else if (std::strcmp(argv[i], "--set") == 0 && i + 1 < argc) {
+            const char* wanted = argv[++i];
+            gNamedScript = nullptr;
+            for (const NamedScript& candidate : kNamedScripts) {
+                if (std::strcmp(candidate.name, wanted) == 0) {
+                    gNamedScript = &candidate;
+                    break;
+                }
+            }
+            if (gNamedScript == nullptr) {
+                std::fprintf(stderr, "unknown --set '%s' (want", wanted);
+                for (const NamedScript& candidate : kNamedScripts) {
+                    std::fprintf(stderr, " %s", candidate.name);
+                }
+                std::fprintf(stderr, ")\n");
+                return 2;
+            }
         } else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             scriptLength = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--oam") == 0 && i + 1 < argc) {
@@ -233,7 +643,7 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "bad --poke (want ADDR:VAL@FRAME)\n");
                 return 2;
             }
-            pokes.push_back(Poke{at, static_cast<uint16_t>(address),
+            pokes.push_back(Poke{at, static_cast<uint32_t>(address),
                                  static_cast<uint8_t>(value)});
         } else if (std::strcmp(argv[i], "--ram") == 0 && i + 1 < argc) {
             const char* list = argv[++i];
@@ -244,7 +654,7 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "bad --ram list (want ADDR[,ADDR...] in hex)\n");
                     return 2;
                 }
-                extraColumns.push_back(static_cast<uint16_t>(address));
+                extraColumns.push_back(static_cast<uint32_t>(address));
                 list += consumed;
                 if (*list == ',') {
                     ++list;
@@ -252,8 +662,10 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--world") == 0 && i + 1 < argc) {
             world = std::atoi(argv[++i]) - 1;
+            levelWasGiven = true;
         } else if (std::strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
             level = std::atoi(argv[++i]) - 1;
+            levelWasGiven = true;
         } else if (std::strcmp(argv[i], "--start-frame") == 0 && i + 1 < argc) {
             // When the probe presses Start on SMB1's title screen. Useful
             // with --entry: the loader's preview wait is on $07B0, which
@@ -263,10 +675,39 @@ int main(int argc, char** argv) {
             startFrame = std::atoi(argv[++i]);
         } else {
             std::fprintf(stderr,
-                         "usage: Smb1PlayerProbe [--entry|--sprites|--oam <slot>] [--ram A[,A]] [--world N] "
-                         "[--level N] [--poke ADDR:VAL@T] [--assets <dir>] [--save <dir>]\n");
+                         "usage: Smb1PlayerProbe [--entry|--sprites|--toad|--oam <slot>] [--ram A[,A]] [--world N] "
+                         "[--level N] [--poke ADDR:VAL@T] [--script F:BTNS[,F:BTNS]] [--stomp] "
+                         "[--assets <dir>] [--save <dir>]\n");
             return 2;
         }
+    }
+
+    // A named script carries its own length, print window, extra columns
+    // and (for "shell") its own level -- each overridable from the
+    // command line.
+    int printFrom = 0;
+    int printTo = scriptLength - 1;
+    if (gNamedScript != nullptr) {
+        if (scriptLength == kScriptLength) {
+            scriptLength = gNamedScript->length;
+        }
+        printFrom = gNamedScript->printFrom;
+        printTo = gNamedScript->printTo;
+        for (int entry = 0; entry < gNamedScript->extraColumnCount; ++entry) {
+            extraColumns.push_back(gNamedScript->extraColumns[entry]);
+        }
+        for (int entry = 0; entry < gNamedScript->pokeCount; ++entry) {
+            const ScriptPoke& staged = gNamedScript->pokes[entry];
+            pokes.push_back(Poke{staged.frame, staged.address, staged.value});
+        }
+        if (gNamedScript->world >= 0 && !levelWasGiven) {
+            world = gNamedScript->world;
+            level = gNamedScript->level;
+        }
+    }
+    if (windowFrom >= 0) {
+        printFrom = windowFrom;
+        printTo = windowTo;
     }
 
     Soup::Bus bus;
@@ -278,6 +719,15 @@ int main(int argc, char** argv) {
     apu.AttachToBus(bus);
     irq.AttachToBus(bus);
     input.AttachToBus(bus);
+    // The RAM-only traces never needed these, so the probe went without
+    // them for a long time: with no DMA on the bus, every $420B write is
+    // dropped and not one transfer runs, leaving VRAM, CGRAM and OAM
+    // permanently empty. Harmless while the compares only read WRAM --
+    // and the reason the first --gfx dump came back all zeros.
+    Soup::HDMA hdma;
+    hdma.AttachToBus(bus);
+    Soup::DMA dma(hdma);
+    dma.AttachToBus(bus);
 
     Assets::AssetStore assets(assetsDir);
     std::string err;
@@ -294,6 +744,51 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge::ShellAssets shellAssets;
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
+
+    if (demoMode) {
+        // The real attract-demo path, end to end: boot the cart and hold
+        // no buttons at all, so the SMAS shell's title screen times out
+        // into SMAS_GameMode09_LoadGameDemo, which picks a game, wipes
+        // RAM, installs a premade save file and sets $7FFF00. Nothing is
+        // staged and nothing is pressed -- everything below is the shell
+        // and SMB1 running by themselves.
+        const int frames = scriptLength == kScriptLength ? 2000 : scriptLength;
+        std::printf("TRACE BEGIN smb1_demo_probe len=%d port\n", frames);
+        std::printf("HDR    n  GAMEX2 SHELLMODE DEMO# RUNDEMO SMB1MODE STATE "
+                    "0717 0718 07FB PADHOLD PLAYERX PLAYERSUB SPEED\n");
+        std::string last;
+        for (int frame = 0; frame < frames; ++frame) {
+            input.DebugSetState(0, 0);
+            input.DebugSetState(1, 0);
+            cart.RunFrame();
+            const uint8_t gameX2 = bus.Read8(0x7FFF00);
+            char row[256];
+            if (gameX2 == 0) {
+                std::snprintf(row, sizeof(row), "   %02X        %02X    %02X      %02X"
+                                                "       --    --   --   --   --      --      --    --",
+                              gameX2, cart.Shell().GameMode(), bus.Read8(0x701FF0),
+                              bus.Read8(0x701FF2));
+            } else {
+                Games::SMB1::Game& g = cart.Smb1();
+                std::snprintf(row, sizeof(row), "   %02X        --    %02X      %02X"
+                                                "       %02X    %02X   %02X   %02X   %02X   %02X      %02X      %02X    %02X",
+                              gameX2, bus.Read8(0x701FF0), bus.Read8(0x701FF2),
+                              g.GameMode(), g.CurrentState(), g.DebugPeekRam(0x0717),
+                              g.DebugPeekRam(0x0718), g.DebugPeekRam(0x07FB),
+                              g.DebugPeekRam(0x0FF4), g.DebugPeekRam(0x0086),
+                              g.DebugPeekRam(0x0400), g.DebugPeekRam(0x0057));
+            }
+            // Only print when something changes; a 2000-frame idle is
+            // mostly the title screen sitting still.
+            if (row != last) {
+                std::printf("%04d%s\n", frame, row);
+                last = row;
+            }
+        }
+        std::printf("TRACE COMPLETE\n");
+        return 0;
+    }
+
     cart.DebugLaunchSMB1(static_cast<uint8_t>(world), static_cast<uint8_t>(level));  // 0-based
     Games::SMB1::Game& game = cart.Smb1();
 
@@ -332,12 +827,20 @@ int main(int argc, char** argv) {
                 for (uint16_t column : kEntryColumns) {
                     std::printf(" %04X", column);
                 }
+                for (uint32_t column : extraColumns) {
+                    std::printf(column > 0xFFFF ? " %06X" : " %04X", column);
+                }
                 std::printf("\n");
             }
 
             std::printf("%03d", n);
             for (uint16_t column : kEntryColumns) {
                 std::printf(" %02X", game.DebugPeekRam(column));
+            }
+            for (uint32_t column : extraColumns) {
+                std::printf(" %02X", column > 0xFFFF
+                                         ? bus.Read8(column)
+                                         : game.DebugPeekRam(static_cast<uint16_t>(column)));
             }
             std::printf("\n");
             ++n;
@@ -354,8 +857,85 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("TRACE BEGIN smb1_%s_probe len=%d port\n",
-                oamSlot >= 0 ? "oam" : (spriteMode ? "sprite" : "player"), scriptLength);
+    if (toadMode) {
+        // CODE_04EE26 on its own. The level underneath is only there to
+        // give the scene a booted Game to run in: the trace stages the
+        // pair sprite by hand and then steps the scene directly, with
+        // the frame counter driven off the trace index and the RNG held
+        // at a fixed pattern, so the whole thing is a pure function of
+        // (world, frame) that a model can reproduce.
+        //
+        // `--world N` picks which of the seven scenes runs (1-based, as
+        // everywhere else); `--frames N` how long to run it for.
+        game.DebugStageToadScene(static_cast<uint8_t>(world));
+        for (uint8_t i = 0; i < 7; ++i) {
+            game.DebugPokeRam(static_cast<uint16_t>(0x07B7 + i), static_cast<uint8_t>(i + 1));
+        }
+        const int frames = scriptLength == kScriptLength ? 240 : scriptLength;
+        std::printf("TRACE BEGIN smb1_toad_probe world=%d len=%d port\n", world + 1, frames);
+        std::printf("HDR    n  B9C B9D B9E B9F BA0 BA1 BA4 BA6 BA7 "
+                    "BB0 BB1 BB2 BB3 BB4 BB5 BB6 BB7 BB8 BB9 BBA BBB "
+                    "F7D F7F 021D 03AE 03CE 0E67 YLO YSP SYS SYP CH1 CH2 OAM...\n");
+        for (int frame = 0; frame < frames; ++frame) {
+            for (const Poke& poke : pokes) {
+                if (poke.frame == frame) {
+                    if (poke.address > 0xFFFF) {
+                        bus.Write8(poke.address, poke.value);
+                    } else {
+                        game.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
+                    }
+                }
+            }
+            game.DebugStepToadScene(static_cast<uint8_t>(frame & 0xFF));
+            std::printf("%03d", frame);
+            for (uint16_t address : {0x0B9C, 0x0B9D, 0x0B9E, 0x0B9F, 0x0BA0, 0x0BA1, 0x0BA4,
+                                     0x0BA6, 0x0BA7, 0x0BB0, 0x0BB1, 0x0BB2, 0x0BB3, 0x0BB4,
+                                     0x0BB5, 0x0BB6, 0x0BB7, 0x0BB8, 0x0BB9, 0x0BBA, 0x0BBB,
+                                     0x0F7D, 0x0F7F, 0x021D, 0x03AE, 0x03CE, 0x0E67, 0x0238,
+                                     0x00A1, 0x043D, 0x041D, 0x1600, 0x1601}) {
+                std::printf(" %02X", game.DebugPeekRam(address));
+            }
+            // The sparkle band (OAM entries $00-$03) and the whole
+            // sprite band ($40-$7F), then their tile-size bytes.
+            for (uint32_t byte = 0x0800; byte < 0x0810; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            for (uint32_t byte = 0x0900; byte < 0x0A00; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            for (uint32_t byte = 0x0D00; byte < 0x0E00; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            std::printf("\n");
+        }
+        std::printf("TRACE COMPLETE\n");
+        return 0;
+    }
+
+    if (gfxMode != nullptr) {
+        // --gfx: one snapshot of what the game actually uploaded -- or, in
+        // `screen` mode, of what it actually drew -- in the row/column
+        // layout compare.py already understands. VRAM goes out as 16
+        // rolling checksums per 256-byte block rather than raw, so the
+        // whole 64K fits in 256 lines -- the Script Window's log pane
+        // drops the oldest lines past roughly 300. A differing row names
+        // the block; the column narrows it to 16 bytes. `screen` uses the
+        // same trick per scanline: a row is a scanline, a column is 16
+        // pixels.
+        if (gfxAtFrame < 0) {
+            gfxAtFrame = printTo;
+        }
+        std::printf("TRACE BEGIN smb1_gfx_probe area=%s at=%d script=%s port\n", gfxMode,
+                    gfxAtFrame, gNamedScript != nullptr ? gNamedScript->name : "custom");
+        std::printf("HDR  n  ");
+        for (int column = 0; column < 16; ++column) {
+            std::printf("%02X ", column);
+        }
+        std::printf("\n");
+    } else {
+    std::printf("TRACE BEGIN smb1_%s_probe len=%d script=%s window=%d-%d port\n",
+                oamSlot >= 0 ? "oam" : (spriteMode ? "sprite" : "player"), scriptLength,
+                gNamedScript != nullptr ? gNamedScript->name : "custom", printFrom, printTo);
     std::printf("HDR  t  ");
     if (oamSlot >= 0) {
         std::printf("ID IDX 0F49 ");
@@ -377,10 +957,11 @@ int main(int argc, char** argv) {
             std::printf("%04X ", column);
         }
     }
-    for (uint16_t column : extraColumns) {
-        std::printf("%04X ", column);
+    for (uint32_t column : extraColumns) {
+        std::printf(column > 0xFFFF ? "%06X " : "%04X ", column);
     }
     std::printf("\n");
+    }
 
     // Generous ceiling: the title screen plus the level load take a few
     // hundred frames before the anchor condition is ever true.
@@ -395,13 +976,115 @@ int main(int argc, char** argv) {
                 startSent = true;
             }
         }
+        // Held until the level is actually running, because SMB1's own
+        // reset and title screen both zero $075B on the way through.
+        if (startScreen >= 0 && !armed) {
+            game.DebugPokeRam(0x075B, static_cast<uint8_t>(startScreen));
+        }
         for (const Poke& poke : pokes) {
             if (armed && poke.frame == t) {
-                game.DebugPokeRam(poke.address, poke.value);
+                // Wider than 16 bits means the bus, the same way --ram
+                // reads it: that is how SRAM ($70xxxx) gets staged.
+                if (poke.address > 0xFFFF) {
+                    bus.Write8(poke.address, poke.value);
+                } else {
+                    game.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
+                }
             }
         }
         input.DebugSetState(0, pad);
+        // Only once the script is running: the title screen's own
+        // 1P/2P menu reads both pads, so mirroring the Start that
+        // starts the game would pick the two-player entry.
+        input.DebugSetState(1, (gMirrorToPad2 && armed) ? pad : 0);
         cart.RunFrame();
+        // Only while the level is actually being played: during a death,
+        // a level reload or a fade, BG2 is legitimately cleared and every
+        // visible column reports CLEAR. Reporting those is how this check
+        // first produced hundreds of meaningless failures.
+        const uint8_t l2PlayerState = game.DebugPeekRam(0x000F);
+        const bool l2Playing = armed && game.GameMode() == 1 && game.CurrentState() == 3 &&
+                               (l2PlayerState == 0x08 || l2PlayerState == 0x05 ||
+                                l2PlayerState == 0x04 || l2PlayerState == 0x01);
+        if (l2check && l2Playing) {
+            const Soup::PPU::DebugBGConfig cfg = ppu.DebugBG();
+            const uint8_t* vram = ppu.DebugVRAM();
+            const uint32_t bg2Base = ((cfg.sc[1] >> 2) & 0x3F) * 0x400u;
+            auto bg2 = [&](int col, int row) {
+                const uint32_t word = bg2Base + (col >= 32 ? 0x400u : 0u) + row * 32u + (col & 31);
+                return static_cast<uint16_t>(vram[word * 2] | (vram[word * 2 + 1] << 8));
+            };
+            // Every Map16 column, keyed by content, with row 31 normalised
+            // the way the emitter forces it blank.
+            auto m16 = [&](int screen, int col) {
+                std::string key;
+                for (int row = 0; row < 32; ++row) {
+                    const uint32_t at = 0x7E2000u + screen * 0x800u + row * 0x40u + col * 2u;
+                    uint16_t v = static_cast<uint16_t>(bus.Read8(at) | (bus.Read8(at + 1) << 8));
+                    if (row == 31) v = 0x0024;
+                    key.push_back(static_cast<char>(v & 0xFF));
+                    key.push_back(static_cast<char>(v >> 8));
+                }
+                return key;
+            };
+            std::map<std::string, int> index; // content -> linear Map16 column, -1 if ambiguous
+            for (int screen = 0; screen < 13; ++screen) {
+                for (int col = 0; col < 32; ++col) {
+                    const std::string key = m16(screen, col);
+                    auto it = index.find(key);
+                    if (it == index.end()) index.emplace(key, screen * 32 + col);
+                    else it->second = -1;
+                }
+            }
+            const int first = (cfg.hofs[1] >> 3) & 63;
+            std::string problems;
+            int previous = -1;
+            for (int step = 0; step < 33; ++step) {
+                const int col = (first + step) & 63;
+                std::string key;
+                bool allClear = true;
+                bool allZero = true;
+                for (int row = 0; row < 32; ++row) {
+                    uint16_t v = bg2(col, row);
+                    if (v != 0x0000) allZero = false;
+                    if (row == 31) v = 0x0024;
+                    if (v != 0x0024) allClear = false;
+                    key.push_back(static_cast<char>(v & 0xFF));
+                    key.push_back(static_cast<char>(v >> 8));
+                }
+                char note[64];
+                auto it = index.find(key);
+                // An all-$0000 column is NEVER WRITTEN -- not even cleared.
+                // It must be tested before the Map16 lookup, because the
+                // level's unused Layer 2 screens are themselves all zeros,
+                // so an unwritten column happily "matches" one of them and
+                // passes as legitimate. That blind spot is why this check
+                // reported the hills clean while they were visibly split.
+                if (allZero) {
+                    std::snprintf(note, sizeof note, " UNWRIT:c%d", col);
+                    problems += note;
+                    previous = -1;
+                } else if (allClear) {
+                    std::snprintf(note, sizeof note, " CLEAR:c%d", col);
+                    problems += note;
+                    previous = -1;
+                } else if (it == index.end()) {
+                    std::snprintf(note, sizeof note, " ALIEN:c%d", col);
+                    problems += note;
+                    previous = -1;
+                } else {
+                    const int linear = it->second;
+                    if (linear >= 0 && previous >= 0 && linear != previous + 1) {
+                        std::snprintf(note, sizeof note, " JUMP:c%d(%d->%d)", col, previous, linear);
+                        problems += note;
+                    }
+                    previous = linear;
+                }
+            }
+            if (!problems.empty()) {
+                std::printf("L2 t=%d hofs=%04X%s\n", t, cfg.hofs[1], problems.c_str());
+            }
+        }
 
         if (!armed) {
             if (game.GameMode() == 1 && game.CurrentState() == 3 &&
@@ -412,6 +1095,205 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        if (gfxMode != nullptr) {
+            if (scrollMetatiles > 0 && t == 0) {
+                for (int step = 0; step < scrollMetatiles; ++step) {
+                    game.DebugScrollOneMetatile();
+                }
+            }
+            // Run silently until the snapshot frame, then dump and stop.
+            if (t < gfxAtFrame) {
+                ++t;
+                continue;
+            }
+            // The animated-tile upload is gated on frameCounter & 7, so
+            // VRAM depends on $0009's phase exactly as the RAM traces do.
+            // The snapshot has no column for it, so report it here.
+            std::printf("FC %02X\n", game.DebugPeekRam(0x0009));
+            if (rawDumpPrefix != nullptr) {
+                auto writeBin = [&](const char* ext, const void* data, size_t size) {
+                    const std::string path = std::string(rawDumpPrefix) + ext;
+                    if (std::FILE* out = std::fopen(path.c_str(), "wb")) {
+                        std::fwrite(data, 1, size, out);
+                        std::fclose(out);
+                        std::fprintf(stderr, "wrote %s\n", path.c_str());
+                    } else {
+                        std::fprintf(stderr, "could not open %s\n", path.c_str());
+                    }
+                };
+                writeBin(".vram", ppu.DebugVRAM(), 0x10000);
+                writeBin(".cgram", ppu.DebugCGRAM(), 512);
+                writeBin(".oam", ppu.DebugOAM(), 544);
+                // Low WRAM too: every stripe the VBlank uploads is built in
+                // WRAM first ($1700 and $1A00), so a bad tilemap word can be
+                // traced back to the stripe that carried it.
+                {
+                    std::vector<uint8_t> wram(0x20000);
+                    for (size_t w = 0; w < wram.size(); ++w) {
+                        wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
+                    }
+                    writeBin(".wram", wram.data(), wram.size());
+                }
+                const Soup::PPU::DebugBGConfig cfg = ppu.DebugBG();
+                const std::string regsPath = std::string(rawDumpPrefix) + ".regs";
+                if (std::FILE* out = std::fopen(regsPath.c_str(), "w")) {
+                    std::fprintf(out, "BGMODE %02X\nTM %02X\nTS %02X\nOBSEL %02X\n",
+                                 cfg.bgMode, cfg.mainScreen, cfg.subScreen, cfg.obsel);
+                    std::fprintf(out, "CGWSEL %02X\nCGADSUB %02X\n"
+                                      "W12SEL %02X\nW34SEL %02X\nWOBJSEL %02X\n"
+                                      "WIN1 %02X-%02X\nWIN2 %02X-%02X\n"
+                                      "WBGLOG %02X\nWOBJLOG %02X\n",
+                                 cfg.cgwsel, cfg.cgadsub, cfg.w2123, cfg.w2124, cfg.w2125,
+                                 cfg.win1Left, cfg.win1Right, cfg.win2Left, cfg.win2Right,
+                                 cfg.bgWindowLogic, cfg.objColorWindowLogic);
+                    for (int b = 0; b < 4; ++b) {
+                        std::fprintf(out, "BG%d SC %02X NBA %X HOFS %04X VOFS %04X\n", b + 1,
+                                     cfg.sc[b], (cfg.nba[b / 2] >> ((b % 2) * 4)) & 0x0F,
+                                     cfg.hofs[b], cfg.vofs[b]);
+                    }
+                    std::fclose(out);
+                    std::fprintf(stderr, "wrote %s\n", regsPath.c_str());
+                }
+            }
+            if (std::strcmp(gfxMode, "screen") == 0) {
+                // The only compare in this tool that looks at rendered
+                // pixels. Everything else here dumps memory, so a bug that
+                // lives purely in the compositor -- a layer one line out,
+                // a colour-math operand, a sprite that loses a
+                // per-scanline slot it should have kept -- is invisible to
+                // all of them.
+                //
+                // Compared in BGR555, not RGBA8: both sides shift each
+                // channel down to the 5 bits CGRAM actually holds, so the
+                // two emulators' 5->8 bit expansions can't disagree.
+                // --hide-bg: re-write $212C/$212D with the named layers
+                // masked out, so the same frame renders without them. The
+                // game has already finished its frame, so this changes only
+                // what the compositor draws, never what it computed. HDMA
+                // could write these registers back mid-frame, so the
+                // effective masks are reported after the render too.
+                if (hideLayerMask != 0) {
+                    const uint8_t keep = static_cast<uint8_t>(~hideLayerMask);
+                    bus.Write8(0x00212C, static_cast<uint8_t>(ppu.DebugMainScreen() & keep));
+                    bus.Write8(0x00212D, static_cast<uint8_t>(ppu.DebugSubScreen() & keep));
+                }
+
+                std::vector<uint32_t> framebuffer(
+                    static_cast<size_t>(Soup::PPU::kScreenWidth) * Soup::PPU::kScreenHeight);
+                ppu.RenderFrame(framebuffer.data(), bus, hdma, irq);
+
+                if (hideLayerMask != 0) {
+                    std::fprintf(stderr, "hid layers %02X; TM/TS after render %02X/%02X\n",
+                                 hideLayerMask, ppu.DebugMainScreen(), ppu.DebugSubScreen());
+                }
+
+                // Master brightness is applied over the finished frame and
+                // the two emulators scale at different points (this port
+                // scales the 8-bit value, hardware the 5-bit one), so a
+                // frame mid-fade can differ for that reason alone. It is
+                // $0F for all of gameplay; reported so a fade is obvious
+                // rather than mysterious. ($1201, the game's own INIDISP
+                // mirror -- what VBlankRoutine last wrote to $2100.)
+                std::printf("BRI %02X\n", game.ScreenDisplayMirror());
+
+                auto pixel555 = [&](int x, int y) {
+                    const uint32_t p = framebuffer[static_cast<size_t>(y) * Soup::PPU::kScreenWidth + x];
+                    const unsigned r5 = (p & 0xFF) >> 3;
+                    const unsigned g5 = ((p >> 8) & 0xFF) >> 3;
+                    const unsigned b5 = ((p >> 16) & 0xFF) >> 3;
+                    return (b5 << 10) | (g5 << 5) | r5;
+                };
+
+                // Calibration line: 16 raw pixels from the middle of the
+                // screen. If the checksums disagree everywhere, read this
+                // first -- matching colours here but differing checksums
+                // means an alignment problem, differing colours here means
+                // the two sides' palette handling disagrees. Has its own
+                // field count, so compare.py skips it as a non-data line.
+                std::printf("PIX %03d", Soup::PPU::kScreenHeight / 2);
+                for (int x = 0; x < 16; ++x) {
+                    std::printf(" %04X", pixel555(x + Soup::PPU::kScreenWidth / 2, Soup::PPU::kScreenHeight / 2));
+                }
+                std::printf("\n");
+
+                // --ppm: the same frame as an image, for looking at rather
+                // than diffing. A checksum mismatch says "scanline 98,
+                // pixels 64-79"; this says what that actually looked like.
+                // P6 because it is three lines of header and raw RGB --
+                // no encoder, no dependency.
+                if (ppmPath != nullptr) {
+                    if (std::FILE* out = std::fopen(ppmPath, "wb")) {
+                        std::fprintf(out, "P6\n%d %d\n255\n", Soup::PPU::kScreenWidth,
+                                     Soup::PPU::kScreenHeight);
+                        for (uint32_t p : framebuffer) {
+                            const unsigned char rgb[3] = {
+                                static_cast<unsigned char>(p & 0xFF),
+                                static_cast<unsigned char>((p >> 8) & 0xFF),
+                                static_cast<unsigned char>((p >> 16) & 0xFF)};
+                            std::fwrite(rgb, 1, 3, out);
+                        }
+                        std::fclose(out);
+                        std::fprintf(stderr, "wrote %s\n", ppmPath);
+                    } else {
+                        std::fprintf(stderr, "could not open %s for writing\n", ppmPath);
+                    }
+                }
+
+                for (int line = 0; line < Soup::PPU::kScreenHeight; ++line) {
+                    std::printf("%03d", line);
+                    for (int group = 0; group < 16; ++group) {
+                        // Same h = h*31 + v checksum the VRAM mode uses,
+                        // folded over each channel separately so two
+                        // channels can't cancel each other out. Arithmetic
+                        // only, so the Lua half needs no bitwise operators.
+                        unsigned h = 0;
+                        for (int x = 0; x < Soup::PPU::kScreenWidth / 16; ++x) {
+                            const unsigned c = pixel555(group * (Soup::PPU::kScreenWidth / 16) + x, line);
+                            h = (h * 31 + (c & 0x1F)) & 0xFF;
+                            h = (h * 31 + ((c >> 5) & 0x1F)) & 0xFF;
+                            h = (h * 31 + ((c >> 10) & 0x1F)) & 0xFF;
+                        }
+                        std::printf(" %02X", h);
+                    }
+                    std::printf("\n");
+                }
+            } else if (std::strcmp(gfxMode, "vram") == 0) {
+                const uint8_t* vram = ppu.DebugVRAM();
+                for (int block = 0; block < 256; ++block) {
+                    std::printf("%03d", block);
+                    for (int group = 0; group < 16; ++group) {
+                        // h = h*31 + byte, kept 8-bit: arithmetic only, so
+                        // the Lua half needs no bitwise operators.
+                        unsigned h = 0;
+                        for (int byte = 0; byte < 16; ++byte) {
+                            h = (h * 31 + vram[block * 256 + group * 16 + byte]) & 0xFF;
+                        }
+                        std::printf(" %02X", h);
+                    }
+                    std::printf("\n");
+                }
+            } else {
+                const bool cg = std::strcmp(gfxMode, "cgram") == 0;
+                const uint8_t* data = cg ? ppu.DebugCGRAM() : ppu.DebugOAM();
+                const int rows = cg ? 32 : 34;
+                for (int row = 0; row < rows; ++row) {
+                    std::printf("%03d", row);
+                    for (int byte = 0; byte < 16; ++byte) {
+                        const int index = row * 16 + byte;
+                        std::printf(" %02X", index < (cg ? 512 : 544) ? data[index] : 0);
+                    }
+                    std::printf("\n");
+                }
+            }
+            std::printf("TRACE COMPLETE\n");
+            return 0;
+        }
+        if (t < printFrom || t > printTo) {
+            // Outside this script's reporting window: run the frame but
+            // do not log it. See NamedScript for why the window exists.
+            ++t;
+            continue;
+        }
         std::printf("%03d", t);
         if (oamSlot >= 0) {
             const uint8_t slot = static_cast<uint8_t>(oamSlot);
@@ -453,8 +1335,10 @@ int main(int argc, char** argv) {
                 std::printf(" %02X", game.DebugPeekRam(column));
             }
         }
-        for (uint16_t column : extraColumns) {
-            std::printf(" %02X", game.DebugPeekRam(column));
+        for (uint32_t column : extraColumns) {
+            std::printf(" %02X", column > 0xFFFF
+                                     ? bus.Read8(column)
+                                     : game.DebugPeekRam(static_cast<uint16_t>(column)));
         }
         std::printf("\n");
         ++t;

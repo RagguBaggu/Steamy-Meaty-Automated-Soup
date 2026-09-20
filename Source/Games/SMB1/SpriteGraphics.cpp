@@ -151,12 +151,28 @@ void Game::DrawGenericSprite(uint8_t slot) {
         DrawBulletBillSprite(slot);  // CODE_05CB42
         return;
     }
+    DrawSpriteFromID(slot);
+}
+
+// ---------------------------------------------------------------------------
+// CODE_03EF1E: the tail SMB1_GenericSpriteGraphicsRt falls into, and the
+// entry point the level preview uses directly -- the preview never draws
+// a Podoboo or a Bullet Bill, so it skips the three cases above.
+// ---------------------------------------------------------------------------
+
+void Game::DrawSpriteFromID(uint8_t slot) {
+    const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
     if (id == kSpriteID_Bowser) {
-        // TODO(M3c): SMB1_BowserGFXRt.
+        DrawBowser(slot); // SMB1_BowserGFXRt
         return;
     }
     if (id == kSpriteID_PeachAndToad) {
-        // TODO(M3c): SMB1_DrawToadAndRelatedSprites / CODE_04DCBB.
+        // CODE_03EF27: world 8 has its own drawing routine for the pair.
+        if (currentWorld_ == 0x07) {
+            DrawPeachInFinalCastle(); // CODE_04DCBB
+        } else {
+            DrawToadAndRelatedSprites(); // SMB1_DrawToadAndRelatedSprites
+        }
         return;
     }
     DrawSpriteTiles(slot);

@@ -21,13 +21,63 @@ uint16_t PPU::VRAMIncrement() const {
     }
 }
 
+PPU::DebugBGConfig PPU::DebugBG() const {
+    DebugBGConfig c{};
+    c.bgMode = bgMode_;
+    c.mainScreen = tm_;
+    c.subScreen = ts_;
+    for (int i = 0; i < 4; ++i) {
+        c.sc[i] = bgSC_[i];
+        c.hofs[i] = bgHOFSValue_[i];
+        c.vofs[i] = bgVOFSValue_[i];
+    }
+    c.nba[0] = bgNBA_[0];
+    c.nba[1] = bgNBA_[1];
+    c.obsel = obsel_;
+    c.cgwsel = cgwsel_;
+    c.cgadsub = cgadsub_;
+    c.w2123 = w2123_;
+    c.w2124 = w2124_;
+    c.w2125 = w2125_;
+    c.win1Left = win1Left_;
+    c.win1Right = win1Right_;
+    c.win2Left = win2Left_;
+    c.win2Right = win2Right_;
+    c.bgWindowLogic = bgWindowLogic_;
+    c.objColorWindowLogic = objColorWindowLogic_;
+    return c;
+}
+
+uint16_t PPU::TranslatedVRAMAddress() const {
+    // VMAIN bits 2-3 ("full graphic", SNES Development Manual Book I
+    // §2-27-6 and Appendix A-8) rotate the low address bits so that a
+    // linear stream of writes -- one DMA straight out of ROM -- scatters
+    // into the bitplane layout a 2/4/8bpp full-screen graphic needs. The
+    // address COUNTER still steps by VRAMIncrement(); only the address the
+    // data port actually lands on is permuted.
+    //
+    // A-8 tabulates all three modes as "the access at sequence position N
+    // lands at VRAM address A". Mode 1 for instance walks 0, 8, 16 ... 248
+    // (32 accesses, +8 each -- hence the manual's "increment by 8, 32
+    // times") and then restarts at 1, 9, 17 ...; the transforms below
+    // reproduce that table exactly for all three modes.
+    uint16_t address = vramAddress_;
+    switch ((vmain_ >> 2) & 0x03) {
+        case 0: break; // no translation
+        case 1: address = static_cast<uint16_t>((address & 0xFF00) | ((address & 0x001F) << 3) | ((address >> 5) & 0x07)); break;
+        case 2: address = static_cast<uint16_t>((address & 0xFE00) | ((address & 0x003F) << 3) | ((address >> 6) & 0x07)); break;
+        default: address = static_cast<uint16_t>((address & 0xFC00) | ((address & 0x007F) << 3) | ((address >> 7) & 0x07)); break;
+    }
+    return static_cast<uint16_t>(address & 0x7FFF);
+}
+
 void PPU::LatchVRAMPrefetch() {
-    uint32_t byteAddr = (vramAddress_ & 0x7FFF) * 2u;
+    uint32_t byteAddr = TranslatedVRAMAddress() * 2u;
     vramPrefetch_ = static_cast<uint16_t>(vram_[byteAddr] | (vram_[byteAddr + 1] << 8));
 }
 
 void PPU::WriteVRAMPort(uint16_t offset, uint8_t value) {
-    uint32_t byteAddr = (vramAddress_ & 0x7FFF) * 2u;
+    uint32_t byteAddr = TranslatedVRAMAddress() * 2u;
     if (offset == 0x2118) {
         vram_[byteAddr] = value;
         if (!(vmain_ & 0x80)) {
@@ -115,9 +165,19 @@ uint32_t PPU::DirectColor(uint8_t colorIndex, uint8_t paletteGroup) {
 void PPU::WriteOAMAddress(uint16_t offset, uint8_t value) {
     if (offset == 0x2102) {
         oamAddress_ = (oamAddress_ & 0x100) | value;
-    } else { // 0x2103; bit 7 (priority rotation) isn't implemented yet
+    } else { // 0x2103
         oamAddress_ = (oamAddress_ & 0x0FF) | ((value & 0x01) << 8);
+        oamPriorityRotation_ = (value & 0x80) != 0; // see SpritePriorityIndex
     }
+    // NOT implemented, deliberately: Book I §2-27-2 also says "The address
+    // which has been set just before every field (beginning with V-BLANK)
+    // will be set again to registers automatically" -- except during forced
+    // blank. That needs a per-FIELD hook, and this class doesn't have one:
+    // RenderFrame() is a per-RENDER hook, which main.cpp skips when no game
+    // frame ran and calls once after several during catch-up. Wiring it to
+    // the game-frame boundary instead is the fix; see
+    // docs/HARDWARE_FIDELITY_PLAN.md §H1.5. Harmless for SMAS and SMB1,
+    // which rewrite $2102/$2103 every frame before their OAM DMA anyway.
     oamWriteHigh_ = false;
     oamReadHigh_ = false;
 }
@@ -175,7 +235,10 @@ PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     info.x = x;
     info.y = byte1;
     GetSpriteSize(large, info.width, info.height);
-    info.tileNumber = byte2 | ((byte3 & 0x01) << 8);
+    // 8-bit index WITHIN the name table. The name bit (byte3 bit 0) picks
+    // which table via charBaseWords below; folding it in here as well
+    // would apply the table's $1000-word offset twice.
+    info.tileNumber = byte2;
     info.palette = (byte3 >> 1) & 0x07;
     info.priority = (byte3 >> 4) & 0x03;
     info.xflip = (byte3 & 0x40) != 0;
@@ -194,34 +257,93 @@ PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     uint16_t base = static_cast<uint16_t>((obsel_ & 0x07) * 0x2000);
     uint16_t secondBase = static_cast<uint16_t>(base + (((obsel_ >> 3) & 0x03) + 1) * 0x1000);
     info.charBaseWords = (byte3 & 0x01) ? secondBase : base;
-    // Note: charBaseWords is recomputed from the name bit here rather than
-    // folded into tileNumber, since the two OBJ name tables aren't always
-    // contiguous (secondBase isn't simply base + 0x1000*nameBit).
+    // charBaseWords carries the name bit, and tileNumber deliberately does
+    // not: the two OBJ name tables are not always contiguous (secondBase is
+    // base + (nameSelect+1)*$1000, not base + $1000*nameBit), so the table
+    // has to be chosen by address rather than by tile index.
     return info;
+}
+
+int PPU::SpritePriorityIndex(int n) const {
+    // OAM priority rotation ($2103 bit 7, Book I §2-20-2): with it set, the
+    // OBJ number in $2102 bits 1-7 becomes priority 1 and the rest follow
+    // it modulo 128, so games can rotate which sprites survive the
+    // per-scanline caps instead of always losing the same ones. With it
+    // clear, priority is plain OAM order from OBJ 0.
+    if (!(oamPriorityRotation_)) {
+        return n;
+    }
+    int base = (oamAddress_ >> 1) & 0x7F;
+    return (base + n) & 0x7F;
+}
+
+bool PPU::SpriteTouchesScanline(const SpriteInfo& s, int y) {
+    // OBJ V-position is 8 bits and wraps at 256 (Book I Appendix A-4:
+    // "V-POSITION (8-BIT) (RANGE 0 ~ 255)"), so a tall sprite parked near
+    // the bottom of the coordinate space reappears at the top of the
+    // screen. A plain `y >= s.y && y < s.y + s.height` can't express that.
+    return ((y - s.y) & 0xFF) < s.height;
 }
 
 int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
         bool& rangeOver, bool& timeOver) const {
-    int count = 0;
-    int tileSlices = 0;
     rangeOver = false;
     timeOver = false;
-    for (int i = 0; i < 128; ++i) {
+
+    // Pass 1 -- "33's Range Over" (Book I §2-20-1): walk sprites in
+    // priority order and keep the first 32 that touch this scanline. The
+    // survivors are "selected from smaller OBJ number", i.e. whoever comes
+    // first in this walk. A sprite hidden behind BG or behind another
+    // sprite still counts; one sitting entirely off the left edge does not
+    // ("If H-position is minus, and the OBJ is not displayed on the screen
+    // area ... 'the number of displayed OBJs' does not count them").
+    int candidates[32];
+    int candidateCount = 0;
+    for (int n = 0; n < 128; ++n) {
+        int i = SpritePriorityIndex(n);
         const SpriteInfo& s = sprites[i];
-        if (y < s.y || y >= s.y + s.height) {
-            continue; // doesn't touch this scanline
+        if (!SpriteTouchesScanline(s, y)) {
+            continue;
         }
-        if (count >= 32) {
+        // H-position $100 (= -256 once sign-extended) is prohibited
+        // (§2-24-2 caution #7), but Appendix A-4 note 3 says that if a game
+        // uses it anyway the sprite still counts toward the limit even
+        // though it never appears -- so it's excluded from the off-left
+        // cull below, not from the count.
+        if (s.x + s.width <= 0 && s.x != -256) {
+            continue;
+        }
+        if (candidateCount >= 32) {
             rangeOver = true;
             break;
         }
-        int slices = s.width / 8;
+        candidates[candidateCount++] = i;
+    }
+
+    // Pass 2 -- "35's Time Over" (Book I §2-20-1): at most 34 eight-pixel
+    // tile slices across the line, counted in 8x8 units regardless of
+    // sprite height. Hardware fetches tiles in REVERSE priority order, so
+    // when this budget runs out the sprites that get dropped are the
+    // high-priority ones at the front of the list -- the manual's "selected
+    // from larger OBJ number". This is the opposite end of the list from
+    // the range cap above, which is why the two passes can't be merged.
+    int keepFrom = 0;
+    int tileSlices = 0;
+    for (int k = candidateCount - 1; k >= 0; --k) {
+        int slices = sprites[candidates[k]].width / 8;
         if (tileSlices + slices > 34) {
             timeOver = true;
+            keepFrom = k + 1;
             break;
         }
-        outIndices[count++] = i;
         tileSlices += slices;
+    }
+
+    // Emit survivors back in priority order: DecodeSpritePixel takes the
+    // first opaque hit, so the highest-priority sprite must come first.
+    int count = 0;
+    for (int k = keepFrom; k < candidateCount; ++k) {
+        outIndices[count++] = candidates[k];
     }
     return count;
 }
@@ -230,11 +352,11 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
         const int* activeIndices, int activeCount) const {
     for (int k = 0; k < activeCount; ++k) {
         const SpriteInfo& s = sprites[activeIndices[k]];
-        if (x < s.x || x >= s.x + s.width || y < s.y || y >= s.y + s.height) {
+        if (x < s.x || x >= s.x + s.width || !SpriteTouchesScanline(s, y)) {
             continue;
         }
         int localX = x - s.x;
-        int localY = y - s.y;
+        int localY = (y - s.y) & 0xFF; // 8-bit V-position wraps; see SpriteTouchesScanline
         if (s.xflip) localX = s.width - 1 - localX;
         if (s.yflip) localY = s.height - 1 - localY;
 
@@ -242,8 +364,17 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
         int subRow = localY / 8;
         int sub8X = localX % 8;
         int sub8Y = localY % 8;
-        // OBJ tiles are 4bpp and laid out 16 tiles per row in VRAM.
-        int effectiveTile = (s.tileNumber + subRow * 16 + subCol) & 0x1FF;
+        // OBJ tiles are 4bpp and laid out 16 tiles per row in VRAM. A large
+        // sprite's tiles wrap INSIDE its 256-tile name table, and the two
+        // axes wrap independently: the column stays within the tile's own
+        // row of 16 (low nibble) and the row within the table (high
+        // nibble). Letting this carry past 8 bits is what used to push
+        // second-table sprites $1000 words too high -- off the end of VRAM
+        // and back round into the BG character data, which is why the pause
+        // menu, the score popups, the power-ups and the bumped block all
+        // drew level graphics instead of their own tiles.
+        int effectiveTile = ((s.tileNumber + subRow * 16) & 0xF0) |
+                            ((s.tileNumber + subCol) & 0x0F);
         uint32_t charWordAddr = static_cast<uint32_t>(s.charBaseWords) + effectiveTile * 16; // 4bpp = 16 words/tile
 
         int colorIndex = 0;
@@ -325,7 +456,16 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     uint16_t charBase = CharBaseWords(bg);
     int wordsPerTile = bpp * 4;
 
-    int scrolledY = (y + bgVOFSValue_[bg]) & (mapPixelHeight - 1);
+    // The +1 is hardware, not a fudge: BG and OBJ vertical coordinates are
+    // offset by one line. Book I Appendix A-10 labels the same physical
+    // rows 1..224 for BG but 0..223 for OBJ and captions it "V coordinate
+    // of BG and OBJ has one-line gap", and Appendix A-4 note 2 says "the
+    // coordinate of the OBJ displayed is shifted down compared to the
+    // coordinate of the BG displayed [non-interlace: 1 dot]". So with
+    // BGnVOFS = V the first displayed scanline shows BG row V+1, while an
+    // OBJ at V-position N has its top row on screen row N (which is why
+    // DecodeSprite leaves sprite Y alone).
+    int scrolledY = (y + 1 + bgVOFSValue_[bg]) & (mapPixelHeight - 1);
     int tileRow = scrolledY / tileSize;
     int withinTileY = scrolledY % tileSize;
     int scrolledX = (x + bgHOFSValue_[bg]) & (mapPixelWidth - 1);
@@ -520,7 +660,7 @@ uint32_t PPU::FixedColorRGBA() const {
     return static_cast<uint32_t>(fr) | (static_cast<uint32_t>(fg) << 8) | (static_cast<uint32_t>(fb) << 16) | 0xFF000000u;
 }
 
-uint32_t PPU::ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA) const {
+uint32_t PPU::ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA, bool allowHalve) const {
     int r = static_cast<int>(mainColorRGBA & 0xFF);
     int g = static_cast<int>((mainColorRGBA >> 8) & 0xFF);
     int b = static_cast<int>((mainColorRGBA >> 16) & 0xFF);
@@ -529,7 +669,12 @@ uint32_t PPU::ApplyColorMath(uint32_t mainColorRGBA, uint32_t subColorRGBA) cons
     int sb = static_cast<int>((subColorRGBA >> 16) & 0xFF);
 
     bool subtract = (cgadsub_ & 0x80) != 0;
-    bool half = (cgadsub_ & 0x40) != 0;
+    // CGADSUB bit 6 halves the result -- except over the sub-screen's
+    // backdrop. The manual is explicit (Book I §2-27-6/§2-27-17): "The back
+    // (color constant) area on the Sub-screen, will not become '1/2'".
+    // `allowHalve` is false exactly where the caller substituted the fixed
+    // color because the sub-screen composite had no opaque pixel.
+    bool half = (cgadsub_ & 0x40) != 0 && allowHalve;
     auto combine = [&](int main, int sub) {
         int v = subtract ? (main - sub) : (main + sub);
         if (half) v /= 2;
@@ -734,14 +879,16 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
                         bool clipToBlack = (insideColorMathWindow && clipInside) || (!insideColorMathWindow && clipOutside);
                         uint32_t mainForMath = clipToBlack ? (main.color & 0xFF000000u) : main.color;
                         uint32_t subColor = FixedColorRGBA();
+                        bool subIsBackdrop = false;
                         if (cgwsel_ & 0x02) {
                             LayerWinner sub = computeWinner(bg1SubActive, bg2SubActive, objSubActive);
                             // A transparent sub-screen pixel contributes the
                             // FIXED color, not CGRAM color 0 -- see the
                             // Modes 0-6 path below for the real-game evidence.
-                            subColor = (sub.layer == 5) ? FixedColorRGBA() : sub.color;
+                            subIsBackdrop = (sub.layer == 5);
+                            subColor = subIsBackdrop ? FixedColorRGBA() : sub.color;
                         }
-                        result = ApplyColorMath(mainForMath, subColor);
+                        result = ApplyColorMath(mainForMath, subColor, !subIsBackdrop);
                     }
                 }
                 framebufferRGBA[y * kScreenWidth + x] = result;
@@ -854,6 +1001,7 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
                     bool clipToBlack = (insideColorMathWindow && clipInside) || (!insideColorMathWindow && clipOutside);
                     uint32_t mainForMath = clipToBlack ? (main.color & 0xFF000000u) : main.color;
                     uint32_t subColor = FixedColorRGBA();
+                    bool subIsBackdrop = false;
                     if (cgwsel_ & 0x02) {
                         // Hardware rule: with "add sub-screen" set, a pixel
                         // where the sub-screen has no opaque layer blends
@@ -865,9 +1013,10 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
                         // confirmed from a live Mesen register dump of the
                         // real ROM; using color 0 here rendered that sky black.
                         LayerWinner sub = computeWinner(bgActiveSub, spritesActiveSub);
-                        subColor = (sub.layer == 5) ? FixedColorRGBA() : sub.color;
+                        subIsBackdrop = (sub.layer == 5);
+                        subColor = subIsBackdrop ? FixedColorRGBA() : sub.color;
                     }
-                    result = ApplyColorMath(mainForMath, subColor);
+                    result = ApplyColorMath(mainForMath, subColor, !subIsBackdrop);
                 }
             }
             framebufferRGBA[y * kScreenWidth + x] = result;

@@ -513,8 +513,21 @@ void Game::ReachedCastleAxe() {
         musicCh1_ = kLevelMusic_StopMusicCommand;
     }
     playerXSpeed_ = 0x18;
-    // TODO(M3): the CODE_03E4EE loop redraws Bowser one last time through
-    // SMB1_BowserGFXRt before the bridge collapses.
+    // CODE_03E4EE: every live Bowser is redrawn once more, at a screen
+    // position computed here rather than by the draw engine -- the axe
+    // has already stopped the sprite loop for this frame.
+    for (uint8_t x = 0; x < 0x09; ++x) {
+        if (SlotRead(kRAM_NorSpr_SpriteID, x) != kSpriteID_Bowser) {
+            continue;
+        }
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, x) != 0x01) {
+            continue;
+        }
+        SlotWrite(kTblScreenXLo, 0x01,
+                  static_cast<uint8_t>(SlotRead(kRAM_NorSpr_XPosLo, x) - layer1XPosLo_));
+        SlotWrite(kTblScreenY, 0x01, SlotRead(kRAM_NorSpr_YPosLo, x));
+        DrawBowser(x); // SMB1_BowserGFXRt
+    }
     EraseCollidedTile();
 }
 

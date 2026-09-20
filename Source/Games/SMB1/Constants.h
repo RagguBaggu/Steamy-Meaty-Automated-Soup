@@ -53,6 +53,11 @@ inline constexpr uint16_t kRAM_NorSpr_YPosLo = 0x0238;
 inline constexpr uint16_t kRAM_NorSpr_SubYPos = 0x041D;
 inline constexpr uint16_t kRAM_NorSpr_SubYSpeed = 0x043D;
 inline constexpr uint16_t kRAM_NorSpr_HitboxSizeIndex = 0x0490;
+
+// The two cutscene bytes that share the $0203 sprite table's first two
+// entries (RAM_SMB1_Cutscene_MaxXPosHi / _CanScrollFlag).
+inline constexpr uint16_t kRAM_Cutscene_MaxXPosHi = 0x0203;
+inline constexpr uint16_t kRAM_Cutscene_CanScrollFlag = 0x0204;
 // The parallel player+sprite tables, by their RAM_Map_SMB1.asm base.
 // Slot 0 is the player; the normal sprites are 1-9 (RAM_SMB1_NorSpr_* is
 // always the matching RAM_SMB1_Player_* address + 1), the two player
@@ -198,7 +203,17 @@ inline constexpr uint32_t kSRAM_ControllerTypeX = 0x700006;
 inline constexpr uint32_t kSRAM_EnableSMASDebugModeFlag = 0x700007;
 inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x700008;
 inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x700009;
+inline constexpr uint32_t kSRAM_CutsceneHeartEyesFlag = 0x70000F; // SRAM_SMB1_Cutscene_HeartEyesFlag
 inline constexpr uint32_t kSRAM_SMB1_TopScoreDigits = 0x701FE0;   // SRAM_SMB1_Global_TopScoreMillionsDigit.. (6)
+// SRAM_SMAS_Global_SaveFileIndexLo/Hi: the byte offset of the save file
+// the shell handed this game, and the base every file is measured from.
+inline constexpr uint32_t kSRAM_SaveFileIndex = 0x700004;
+inline constexpr uint32_t kSRAM_SaveFileBase = 0x700010;
+// SRAM_SMB1_Global_CopyOfHardModeActiveFlag/CopyOfCurrentWorld: where
+// CODE_05EBAB parks the finished game's progress while the ending's
+// "continue" restarts world 1 in hard mode (SRAM_SMAS_Global_UnusedRAM701FF8/9).
+inline constexpr uint32_t kSRAM_CopyOfHardModeActiveFlag = 0x701FF8;
+inline constexpr uint32_t kSRAM_CopyOfCurrentWorld = 0x701FF9;
 inline constexpr uint32_t kSRAM_RunningDemoFlag = 0x701FF2;
 inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
 inline constexpr uint32_t kSRAM_Controller2PluggedInFlag = 0x701FF6;
@@ -234,6 +249,8 @@ inline constexpr uint32_t kStripeImageBank = 0x030000;
 
 // !Define_SMB1_LevelMusic_* (Misc_Defines_SMB1.asm).
 inline constexpr uint8_t kLevelMusic_MarioDied = 0x09;
+inline constexpr uint8_t kLevelMusic_GameOver = 0x0A;
+inline constexpr uint8_t kLevelMusic_SMB1PeachRescued = 0x0E;
 inline constexpr uint8_t kLevelMusic_HaveStar = 0x0D;
 inline constexpr uint8_t kLevelMusic_BowserBattle = 0x04;
 inline constexpr uint8_t kLevelMusic_FinalBowserBattle = 0x05;
@@ -242,6 +259,8 @@ inline constexpr uint8_t kLevelMusic_PassedLevel = 0x0C;
 inline constexpr uint8_t kLevelMusic_SMB1TitleScreen = 0x14;
 inline constexpr uint8_t kLevelMusic_MusicFade = 0x80;
 inline constexpr uint8_t kLevelMusic_StopMusicCommand = 0xF0;
+inline constexpr uint8_t kLevelMusic_LowerVolumeCommand = 0xF1;
+inline constexpr uint8_t kLevelMusic_RestoreVolumeCommand = 0xF2;
 inline constexpr uint8_t kLevelMusic_CopyOfMusicFade = 0xF3;
 // !Define_SMAS_Sound00xx_* (Misc_Defines_SMAS.asm).
 inline constexpr uint8_t kSound0060_HitHead = 0x01;
@@ -253,9 +272,15 @@ inline constexpr uint8_t kSound0060_EnemyProjectileThrow = 0x37;
 inline constexpr uint8_t kSound0060_Stomp1 = 0x13;
 inline constexpr uint8_t kSound0060_Stomp7 = 0x19;
 inline constexpr uint8_t kSound0060_EchoSpinJumpKill = 0x08;
+inline constexpr uint8_t kSound0060_FlyWithCape = 0x09;
 inline constexpr uint8_t kSound0060_Swim = 0x0E;
+inline constexpr uint8_t kSound0060_HurtWhileFlying = 0x0F;
+inline constexpr uint8_t kSound0060_YoshiSpit = 0x20;
+inline constexpr uint8_t kSound0060_SMB2UPickupItem = 0x2B;
 inline constexpr uint8_t kSound0060_ClimbVine = 0x30;
 inline constexpr uint8_t kSound0060_GrabFlagpole = 0x46;
+inline constexpr uint8_t kSound0060_BowserBreathFire = 0x3A;
+inline constexpr uint8_t kSound0060_BlarggRoar = 0x25;
 inline constexpr uint8_t kSound0060_IncreaseMusicTempo = 0xFF;
 inline constexpr uint8_t kSound0061_Jump = 0x01;
 inline constexpr uint8_t kSound0063_Coin = 0x01;
@@ -275,6 +300,11 @@ inline constexpr uint8_t kSound0063_FireSpit = 0x17;
 inline constexpr uint8_t kSound0063_AddTimerToScore = 0x4B;
 inline constexpr uint8_t kSound0063_FinishAddTimerToScore = 0x4C;
 inline constexpr uint8_t kSound0060_LouderFireworksBang = 0x29;
+inline constexpr uint8_t kSound0060_SaveGame = 0x3B;
+inline constexpr uint8_t kSound0060_Pause1 = 0x43;
+inline constexpr uint8_t kSound0063_OverworldTileReveal = 0x15;
+inline constexpr uint8_t kSound0063_Thunder = 0x18;
+inline constexpr uint8_t kSound0063_LemmyWendyLandInLava = 0x20;
 
 // !Joypad_* as SMB1 masks them: "1" bytes are the $4219 half (B Y Sel St
 // U D L R), "2" bytes the $4218 half (A X L R).

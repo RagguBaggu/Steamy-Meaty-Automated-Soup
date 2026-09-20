@@ -68,9 +68,12 @@ constexpr uint8_t kDebugStepLo[2] = {0x03, 0xFD};
 constexpr uint8_t kDebugStepHi[2] = {0x00, 0xFF};
 
 // DATA_03AF0B/DATA_03AF0D: the camera-relative X the player is pinned to
-// at the screen edges, and which d-pad direction that edge cancels.
+// at the screen edges, and -- note the sense -- the one d-pad direction
+// that *keeps* the speed there. CODE_03AEF9 is `CMP / BEQ skip / STZ`,
+// so the speed is zeroed for every direction except this one: at the
+// left edge only holding Right (walking back out) preserves it.
 constexpr uint8_t kEdgeXDisplacement[2] = {0x00, 0x10};
-constexpr uint8_t kEdgeCancelsDirection[2] = {kPad1_Right, kPad1_Left};
+constexpr uint8_t kEdgeKeepsSpeedDirection[2] = {kPad1_Right, kPad1_Left};
 
 // The vine-climb side-step tables DATA_03B417/DATA_03B41B.
 constexpr uint8_t kVineStepLo[4] = {0x0E, 0x04, 0xFC, 0xF2};
@@ -867,9 +870,25 @@ void Game::PlayerPhysics03_ClimbingVine() {
         return;
     }
     timers0788_[0x09] = 0x18;
+    // The ROM's `LSR` here shifts **A**, which still holds the *held*
+    // direction from the test above -- not the Y it has just loaded with
+    // the facing. So bit 0 (Right) picks the step's direction, and the
+    // facing only chooses between the big step and the small turning one:
+    // index 0 = right while facing right (+$0E), 1 = right while facing
+    // left (+$04), 2 = left while facing right (-$04), 3 = left while
+    // facing left (-$0E).
+    //
+    // Reading it as the facing instead is a stall. Stepping right sets the
+    // facing to "left" (on a vine the facing is which SIDE the player
+    // clings to, so the `EOR #$03` below is right), and the next frame the
+    // facing-left branch demands a grown vine -- which a flagpole does not
+    // have -- so no further step ever happens. That is what pinned Mario
+    // to the flagpole at the end of a level: the side probe re-grabbed him
+    // through CODE_03E526 and snapped him back every frame, so he never
+    // walked clear of the pole and $0746 never advanced.
     uint8_t index = 0x00;
-    if ((playerFacingDirection_ & 0x01) == 0) {
-        // Facing left: only step across once the vine has grown enough.
+    if ((held & kPad1_Right) == 0) {
+        // Holding Left: only step across once the vine has grown enough.
         if (ReadRam(0x03AD) < 0x10) {
             return;
         }
@@ -975,11 +994,13 @@ void Game::SetJumpAndGravityValues() {
         // unless the player was already running.
         if (absoluteXSpeed_ >= 0x19) { // the non-PAL arm; the E builds use $1D
             haveIndex = true; // CODE_03B5C0 with Y = 0
-        } else {
-            speedIndex = 1;
-            accelIndex = 1;
-            // falls into CODE_03B5A8's body below
         }
+        // Otherwise `BCC CODE_03B5A8` with Y and $00 still at the 0 the
+        // routine opened with: CODE_03B5A8's own INY/INC $00 is what
+        // makes them 1. Pre-setting them here as well landed on index 2,
+        // which clamped an airborne player to $10/$F0 instead of
+        // $18/$E8 -- visible only on a jump taken below $19, which no
+        // earlier compare script ever took.
     } else {
         speedIndex = 0x01;
         if (currentLevelType_ != 0) {
@@ -1186,25 +1207,7 @@ void Game::ScrollLevel() {
             if (unknownRAM0755_ >= 0x70) {
                 amount = unknownRAM06FF_;
             }
-            unknownRAM0775_ = amount;
-            WriteRam(0x073D, static_cast<uint8_t>(ReadRam(0x073D) + amount));
-            uint16_t layer1 = static_cast<uint16_t>(unknownRAM071C_ | (layer1XPosHi_ << 8));
-            layer1 = static_cast<uint16_t>(layer1 + amount);
-            // Both of these are 16-bit stores in the original.
-            uint16_t layer2 = static_cast<uint16_t>(layer1 >> 1);
-            uint16_t layer3 = static_cast<uint16_t>(layer1 >> 2);
-            layer2XPosLo_ = static_cast<uint8_t>(layer2 & 0xFF);
-            layer2XPosHi_ = static_cast<uint8_t>(layer2 >> 8);
-            layer3XPosLo_ = static_cast<uint8_t>(layer3 & 0xFF);
-            layer3XPosHi_ = static_cast<uint8_t>(layer3 >> 8);
-            unknownRAM071C_ = static_cast<uint8_t>(layer1 & 0xFF);
-            layer1XPosLo_ = unknownRAM071C_;
-            scratch0042_ = static_cast<uint16_t>((scratch0042_ & 0xFF00) | unknownRAM071C_);
-            layer1XPosHi_ = static_cast<uint8_t>(layer1 >> 8);
-            scratch0042_ = static_cast<uint16_t>((scratch0042_ & 0x00FF) | (layer1XPosHi_ << 8));
-            unknownRAM0778_ = static_cast<uint8_t>((unknownRAM0778_ & 0xFE) | (layer1XPosHi_ & 0x01));
-            unknownRAM071B_ = ComputeRightEdgeScreen();
-            timers0788_[0x19] = 0x08; // $07A1
+            ScrollScreenBy(amount); // CODE_03AE82
             scrolled = true;
         }
     }
@@ -1225,12 +1228,37 @@ void Game::ScrollLevel() {
         playerXPosLo_ = SubWithBorrow(ReadRam(static_cast<uint16_t>(0x071C + edge)),
                                       kEdgeXDisplacement[edge], carry);
         playerXPosHi_ = SubWithBorrow(ReadRam(static_cast<uint16_t>(0x071A + edge)), 0x00, carry);
-        if (controllerLeftRightHeld_ == kEdgeCancelsDirection[edge]) {
+        if (controllerLeftRightHeld_ != kEdgeKeepsSpeedDirection[edge]) {
             playerXSpeed_ = 0x00;
         }
     }
     // CODE_03AF05
     WriteRam(0x03A1, 0x00);
+}
+
+// CODE_03AE82: move the camera `amount` pixels right and pull the three
+// layers' scroll positions along with it. Entered on its own by the
+// end-of-castle cutscene, which scrolls without a player to follow.
+void Game::ScrollScreenBy(uint8_t amount) {
+    unknownRAM0775_ = amount;
+    WriteRam(0x073D, static_cast<uint8_t>(ReadRam(0x073D) + amount));
+    uint16_t layer1 = static_cast<uint16_t>(unknownRAM071C_ | (layer1XPosHi_ << 8));
+    layer1 = static_cast<uint16_t>(layer1 + amount);
+    // Both of these are 16-bit stores in the original.
+    uint16_t layer2 = static_cast<uint16_t>(layer1 >> 1);
+    uint16_t layer3 = static_cast<uint16_t>(layer1 >> 2);
+    layer2XPosLo_ = static_cast<uint8_t>(layer2 & 0xFF);
+    layer2XPosHi_ = static_cast<uint8_t>(layer2 >> 8);
+    layer3XPosLo_ = static_cast<uint8_t>(layer3 & 0xFF);
+    layer3XPosHi_ = static_cast<uint8_t>(layer3 >> 8);
+    unknownRAM071C_ = static_cast<uint8_t>(layer1 & 0xFF);
+    layer1XPosLo_ = unknownRAM071C_;
+    scratch0042_ = static_cast<uint16_t>((scratch0042_ & 0xFF00) | unknownRAM071C_);
+    layer1XPosHi_ = static_cast<uint8_t>(layer1 >> 8);
+    scratch0042_ = static_cast<uint16_t>((scratch0042_ & 0x00FF) | (layer1XPosHi_ << 8));
+    unknownRAM0778_ = static_cast<uint8_t>((unknownRAM0778_ & 0xFE) | (layer1XPosHi_ & 0x01));
+    unknownRAM071B_ = ComputeRightEdgeScreen();
+    timers0788_[0x19] = 0x08; // $07A1
 }
 
 // ---------------------------------------------------------------------------
@@ -1539,37 +1567,6 @@ void Game::RunDebugMovement() {
         playerYPosLo_ = AddWithCarry(playerYPosLo_, kFreeMovementSteps[vertical - 1], carry);
         playerYPosHi_ = AddWithCarry(playerYPosHi_, kFreeMovementSteps[vertical + 1], carry);
     }
-}
-
-// ---------------------------------------------------------------------------
-// Leaves that belong to later steps. Each keeps the state machine alive
-// and is named after the routine it will become.
-// ---------------------------------------------------------------------------
-
-void Game::ProcessContactSprites() {
-    // TODO(M3d): SMB1_ProcessContactSprites (line 32451), the puff of
-    // smoke a stomp or a kicked shell leaves behind.
-}
-
-void Game::InitializeContactSprite(uint8_t slot) {
-    (void)slot; // TODO(M3d): SMB1_InitializeContactSprite, its spawn half.
-}
-
-void Game::DrawScoreSprite(uint8_t slot) {
-    (void)slot; // TODO(M3d): CODE_038B3D (line 1843).
-}
-
-void Game::DrawPreviewSprite(uint8_t slot) {
-    (void)slot; // TODO(M3d): CODE_03EF1E driven from the preview screen's
-    // own sprite tables rather than the live ones.
-}
-
-void Game::DrawFireworksInPreview(uint8_t slot) {
-    (void)slot; // TODO(M3d): CODE_03FA6E.
-}
-
-void Game::DrawLakituAboveSpinyInPreview(uint8_t slot) {
-    (void)slot; // TODO(M3d): SMB1_DrawLakituAboveSpinyInLevelPreview (line 18004).
 }
 
 } // namespace Games::SMB1

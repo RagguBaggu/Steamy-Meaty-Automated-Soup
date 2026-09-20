@@ -86,12 +86,19 @@ uint8_t Game::ComputePlayerPose() {
             if (playerXSpeed_ == 0 && controllerLeftRightHeld_ == 0) {
                 return SimplePose(0x02); // standing still
             }
+            // CODE_03FBC0's tail. Note which way round these go: the
+            // *skid* is the one that does not animate. The ROM falls to
+            // CODE_03FBEF (frame 4, animated over three sub-frames via
+            // CODE_03FC19) whenever the speed is under $09 *or* the
+            // facing agrees with the direction of travel -- that is the
+            // ordinary walk/run cycle -- and only reaches `INY` (frame
+            // 3, CODE_03FBDE's SimplePose) when he is moving at $09 or
+            // more against his facing.
             if (absoluteXSpeed_ >= 0x09 &&
                 (movementDirection_ & playerFacingDirection_) == 0) {
-                // Skidding: the turn-around frame, animated.
-                return AnimatedPose(0x04, 0x00); // CODE_03FBEF
+                return SimplePose(0x03); // the turn-around frame
             }
-            return SimplePose(0x03); // walking/running (Y was incremented)
+            return AnimatedPose(0x04, 0x03); // CODE_03FBEF -> CODE_03FC19
         }
     }
 }

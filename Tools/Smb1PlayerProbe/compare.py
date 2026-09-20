@@ -133,6 +133,14 @@ def main():
 
     # $0009's base is arbitrary (it depends on how long the title screen
     # was up), so both sides are rebased before anything is compared.
+    # Keep the raw values first: the phase they are rebased away with is
+    # what `frameCounter & N` effects actually run on.
+    raw_counter = {}
+    if "0009" in port_columns and "0009" in ref_columns:
+        raw_counter = {
+            "port": {t: r[port_columns.index("0009")] for t, r in port_rows.items()},
+            "mesen": {t: r[ref_columns.index("0009")] for t, r in ref_rows.items()},
+        }
     port_rows = rebase(port_rows, port_columns)
     ref_rows = rebase(ref_rows, ref_columns)
 
@@ -156,6 +164,29 @@ def main():
           f"shift {shift:+d})")
     if compared == 0:
         raise SystemExit("no overlapping frames -- check the anchor in both probes")
+
+    # $0009's *absolute* value is arbitrary -- it depends on how long the
+    # title screen was up -- so it is compared as a delta (RELATIVE_COLUMNS)
+    # and its phase never shows up as a difference. But anything the game
+    # gates on `frameCounter & N` (the grow/shrink animation on & 3, the
+    # animated tiles on & 7) runs on that phase, so a phase mismatch looks
+    # exactly like a port bug in some unrelated column. Report it.
+    if raw_counter:
+        overlap = set(raw_counter["port"]) & {t - shift for t in raw_counter["mesen"]}
+        first = min(overlap) if overlap else None
+        if first is not None:
+            # Reported mod 16, the coarsest gate the game actually uses:
+            # the grow/shrink animation is `& 3`, the animated tiles are
+            # `& 7`, and Bowser's facing (CODE_03D59E) is `& $0F`.
+            # Matching mod 16 implies matching mod 4 and mod 8 too.
+            phase = (raw_counter["port"][first] - raw_counter["mesen"][first + shift]) % 16
+            if phase:
+                print(f"NOTE: $0009 phase differs by {phase} (mod 16). Anything gated on "
+                      f"frameCounter & N runs on a different phase")
+                print(f"      (& 3 the grow animation, & 7 the animated tiles, & $0F "
+                      f"Bowser's facing). Sweep --start-frame until this")
+                print(f"      note disappears before reading any column as a bug -- the "
+                      f"mapping is not 1:1, so try a spread of values.")
 
     counts = column_counts(diffs)
     input_bad = sum(counts[c] for c in INPUT_COLUMNS if c in port_columns)

@@ -546,10 +546,14 @@ void Game::InitializeSprite(uint8_t slot) {
         case kSpriteID_RemoveGenerators:
             InitRemoveGenerators(slot);
             break;
+        case kSpriteID_PeachAndToad:            // SMB1_NorSpr035_..._InitializationRt
+            SlotWrite(kRAM_NorSpr_YPosLo, slot, currentWorld_ == 0x07 ? 0x70 : 0xB8);
+            break;
         default:
-            // TODO(M3c): the scenery sprites' initialization routines --
-            // the firebars, the platforms and lifts, Bowser, the
-            // power-up, the vine and Peach/Toad.
+            // The rest of DATA_03C62F is the shared $03C69D RTS. The
+            // power-up's and the vine's own entries are never reached
+            // this way: a block spawns those, and Blocks.cpp calls
+            // InitializePowerupSprite/InitializeVineSprite directly.
             break;
     }
 }

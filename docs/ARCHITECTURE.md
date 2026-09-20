@@ -75,6 +75,57 @@ that knows about SNES hardware concepts. Ported game code calls into it
 routines wrote to PPU registers — but the register-level accuracy lives in
 one place instead of being reimplemented per game.
 
+### libSoup as a reusable library (future goal)
+
+**Intent: libSoup eventually ships as a standalone shared library (DLL),
+reusable by other SNES decomp/port projects, not just this one.** Today
+it's `smas_engine`, a CMake static library holding everything under
+`Source/` except `Source/Platform` — so the layering is already right,
+but the boundary isn't a product yet.
+
+This is a *goal*, not a current milestone, and it changes nothing about
+the porting order: SMAS first, faithfully, then the four games. What it
+does change is how to treat scope decisions inside `Source/Core/`. The
+standing rule:
+
+> When a piece of SNES hardware is out of scope **for SMAS**, that is a
+> reason to defer it — never a reason to design it out. Leave the seam.
+
+Concretely, that applies to:
+
+- **Cartridge coprocessors.** SA-1, Super FX (GSU), DSP1/2/3/4, S-DD1,
+  CX4, SPC7110, OBC1, SGB. SMAS uses none of them, so none is planned
+  work. But a general-purpose libSoup wants them, and the SNES
+  Development Manual Book II (`docs/book2.pdf`) already documents three
+  of the big ones in full — SA-1 in §1, Super FX in §2, DSP1 in §3 —
+  which is a large head start for whoever picks this up. See
+  [HARDWARE_FIDELITY_PLAN.md](HARDWARE_FIDELITY_PLAN.md) §H6 for what
+  that would take and what has to be true of the bus first.
+- **PPU corners SMAS never reaches.** Offset-change mode, overscan,
+  interlace, hi-res modes 5/6, H-pseudo-512. Same rule: deferred in the
+  plan, not designed away.
+- **Cartridge shapes.** The bus is LoROM-with-a-sparse-ROM today. HiROM
+  and ExHiROM mappings, and larger/absent SRAM, are the kind of thing a
+  second consumer would need on day one.
+
+The practical near-term cost of honoring this is small — mostly *don't
+hardcode assumptions that only hold for SMAS*, and keep the public
+headers under `Source/Core/` free of `Games::` types. Two habits worth
+keeping now, because retrofitting them is expensive:
+
+1. **Register-shaped interfaces, not game-shaped ones.** A ported routine
+   should reach hardware the way the original did. The recent
+   `Soup::DMA` work is the model: SMAS's DMAs stopped being hand-written
+   `$2118` loops and became the same six register writes the original
+   makes, which is both more faithful *and* reusable by any other game.
+2. **No `Games::SMAS` knowledge in `Source/Core/`.** Anything
+   SMAS-specific that leaks in (asset names, SRAM layout, the shell's
+   frame shape) is a thing to move up a layer.
+
+Export macros, ABI stability, and versioning are all deferred until
+there's a second consumer — designing a DLL boundary against one caller
+mostly produces the wrong boundary.
+
 ### PPU strategy
 
 Reimplement at register level (BG scroll/tilemaps, OAM, Mode 7 matrix,

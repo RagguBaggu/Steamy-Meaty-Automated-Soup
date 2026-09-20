@@ -40,10 +40,20 @@ constexpr std::array kManifest = {
     Entry{Game::SMAS, "SMAS_TitleScreenPalette_Dark", 0x02C800, 0x200, R},
     Entry{Game::SMAS, "SMAS_TitleScreenPalette_Light", 0x02CA00, 0x200, R},
     Entry{Game::SMAS, "SMAS_TitleScreenTextGFX", 0x02A000, 0x2000, R},
+    // SMAS_CircleHDMAData (Routine_Macros_SMAS.asm line 9020), USA at
+    // $0096FF -- $42 past the disassembly's DATA_0096BD/DATA_00973E
+    // labels. The 129 radii and 257 reciprocals CODE_04871F grows the
+    // ending's circular window with; shared with SMBLL and SMB3.
+    Entry{Game::SMAS, "SMAS_CircleHDMAData", 0x0096FF, 0x283, R},
     // DATATABLE_SMAS_PremadeSaveFileData: one save file's worth of default
     // template bytes (SMB1 9 + SMBLL 8 + SMB2U 9 + SMB3 262 = 0x120), the
     // repair source for VerifySaveDataIsValid.
     Entry{Game::SMAS, "SMAS_PremadeSaveFileData", 0x008DE3, 0x120, R},
+    // DATATABLE_SMAS_PauseMenuGFX: the pause menu's letter tiles, which
+    // CODE_05DE25 uploads over VRAM $7C00 and CODE_05DE44 replaces with
+    // the sprite tiles that normally live there. Shared by SMB1, SMBLL
+    // and SMB3, hence the SMAS name; $38B800 is the next table along.
+    Entry{Game::SMAS, "SMAS_PauseMenuGFX", 0x38B000, 0x800, R},
     // Audio (see the smas_audio_extraction memory note and RomImporter):
     // the boot image, then the two sample banks the title screen swaps
     // between (SMAS_SPCEngine_RandomChatterSampleData at $3BA251 -- the
@@ -160,6 +170,10 @@ constexpr std::array kManifest = {
     // from $7F2000/$7F20F0 on water levels (CODE_04956B). Read by the
     // HDMA hardware, so it has to be on the bus.
     Entry{Game::SMB1, "SMB1_UnderwaterLayer2HDMATable", 0x049564, 0x7, R},
+    // DATA_048949 (line 19983): one period of a sine, 256 signed words,
+    // that CODE_0488BF turns into the $7F2000 indirect table above --
+    // the wobble a water level's Layer 2 scrolls with. Up to CODE_048B49.
+    Entry{Game::SMB1, "SMB1_UnderwaterWaveTable", 0x048949, 0x200, R},
     // DATA_04927E + CODE_0492C6 (data, line 21020): per level-preview
     // image, its word offset into the stripe images and its tileset |
     // flags byte, up to CODE_0492E7.
@@ -192,6 +206,24 @@ constexpr std::array kManifest = {
     // Luigi and small-logo images for the game-over screen, each
     // $FFFF-terminated, back to back up to the level-preview images.
     Entry{Game::SMB1, "SMB1_GameOverStripeImages", 0x049C55, 0x158, R},
+    // The end-of-castle cutscene's bank-$04 data (Games/SMB1/Cutscene.cpp).
+    // DATA_04D883 .. DATA_04DE19's last word, mapped as one region and
+    // read at the label addresses: the ending palettes, the four ending
+    // texts and their pointer table, the world-8 walk's canned
+    // controller script, Peach's state timers, and the ten graphics
+    // chunks the ending streams in. The routines between them
+    // (CODE_04D8C3, CODE_04DBDA, ...) are never executed from the blob.
+    Entry{Game::SMB1, "SMB1_EndingCutsceneTables", 0x04D883, 0x5AA, R},
+    // DATA_04E255 .. DATA_04E2FA's last run: the close-up image's frame
+    // hold times, its per-frame pointer tables and the (Y, X, tile,
+    // property) quadruplets themselves, up to CODE_04ECCA.
+    Entry{Game::SMB1, "SMB1_PeachCloseupTables", 0x04E255, 0xA75, R},
+    // DATA_04ED5A: which half of the Peach/Toad sprite graphics the
+    // Toad cutscene's second upload takes, per world.
+    Entry{Game::SMB1, "SMB1_PeachAndToadGfxPointers", 0x04ED5A, 0x20, R},
+    // DATA_05E27B, USA at $05E22A: the two-entry indirect HDMA table
+    // the cutscene's circular window is driven through.
+    Entry{Game::SMB1, "SMB1_CutsceneWindowHDMATable", 0x05E22A, 0x07, R},
     // TitleScreenLogoAndMenuStripeImage (line 33175, $05D850): the SMB1
     // title logo + "1 PLAYER GAME / 2 PLAYER GAME" stripe image, up to
     // and including its $FFFF terminator (measured in the ROM).

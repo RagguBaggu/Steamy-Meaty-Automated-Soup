@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -778,6 +779,65 @@ int main(int argc, char** argv) {
                 if (ImGui::Button("Scroll +16 px")) {
                     g.DebugScrollOneMetatile();
                 }
+                ImGui::SameLine();
+                // Capture everything needed to reproduce THIS frame's
+                // compositing offline: the tilemap is already proven
+                // correct for the Layer 2 hills, so the remaining suspect
+                // is colour math (BG2 is sub-screen only, CGADSUB = $20 =
+                // backdrop only), and that can only be analysed with the
+                // exact VRAM/CGRAM/register state of a frame where the
+                // defect is on screen.
+                if (ImGui::Button("Capture frame")) {
+                    auto writeBin = [](const char* name, const void* data, size_t size) {
+                        if (std::FILE* out = std::fopen(name, "wb")) {
+                            std::fwrite(data, 1, size, out);
+                            std::fclose(out);
+                        }
+                    };
+                    writeBin("capture.vram", ppu.DebugVRAM(), 0x10000);
+                    writeBin("capture.cgram", ppu.DebugCGRAM(), 512);
+                    writeBin("capture.oam", ppu.DebugOAM(), 544);
+                    {
+                        std::vector<uint8_t> wram(0x20000);
+                        for (size_t w = 0; w < wram.size(); ++w) {
+                            wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
+                        }
+                        writeBin("capture.wram", wram.data(), wram.size());
+                    }
+                    if (std::FILE* out = std::fopen("capture.ppm", "wb")) {
+                        std::fprintf(out, "P6\n%d %d\n255\n", Soup::PPU::kScreenWidth,
+                                     Soup::PPU::kScreenHeight);
+                        for (uint32_t px : framebuffer) {
+                            const unsigned char rgb[3] = {
+                                static_cast<unsigned char>(px & 0xFF),
+                                static_cast<unsigned char>((px >> 8) & 0xFF),
+                                static_cast<unsigned char>((px >> 16) & 0xFF)};
+                            std::fwrite(rgb, 1, 3, out);
+                        }
+                        std::fclose(out);
+                    }
+                    const Soup::PPU::DebugBGConfig cfg = ppu.DebugBG();
+                    if (std::FILE* out = std::fopen("capture.regs", "w")) {
+                        std::fprintf(out,
+                                     "BGMODE %02X\nTM %02X\nTS %02X\nOBSEL %02X\n"
+                                     "CGWSEL %02X\nCGADSUB %02X\n"
+                                     "W12SEL %02X\nW34SEL %02X\nWOBJSEL %02X\n"
+                                     "WIN1 %02X-%02X\nWIN2 %02X-%02X\n"
+                                     "WBGLOG %02X\nWOBJLOG %02X\n",
+                                     cfg.bgMode, cfg.mainScreen, cfg.subScreen, cfg.obsel,
+                                     cfg.cgwsel, cfg.cgadsub, cfg.w2123, cfg.w2124, cfg.w2125,
+                                     cfg.win1Left, cfg.win1Right, cfg.win2Left, cfg.win2Right,
+                                     cfg.bgWindowLogic, cfg.objColorWindowLogic);
+                        for (int b = 0; b < 4; ++b) {
+                            std::fprintf(out, "BG%d SC %02X NBA %X HOFS %04X VOFS %04X\n", b + 1,
+                                         cfg.sc[b], (cfg.nba[b / 2] >> ((b % 2) * 4)) & 0x0F,
+                                         cfg.hofs[b], cfg.vofs[b]);
+                        }
+                        std::fclose(out);
+                    }
+                    std::printf("CAPTURE written (vram/cgram/oam/wram/regs/ppm)\n");
+                    std::fflush(stdout);
+                }
                 static int bumpColumn = 4;
                 static int bumpRow = 6;
                 static int bumpTile = 0xE7;
@@ -944,6 +1004,87 @@ int main(int argc, char** argv) {
         // or in synthetic mode where the checkboxes above poke registers
         // directly.
         if (gameFramesThisHostFrame > 0 || displayMode == DisplayMode::SyntheticTestPattern) {
+            // SOUP_BG2_WATCH=1: report any BG2 column that is visible on
+            // screen while still holding $0000 -- never written, not even
+            // cleared. Such a column draws tile 0 in palette 0, which is
+            // real (wrong) graphics rather than the transparent blank
+            // $1024, and that is the shape of the reported "hills split
+            // apart" defect. Neither the port nor the ROM clears BG2's
+            // second page (CODE_0480EF covers $0800-$0BFF only), so page 1
+            // depends entirely on the column producer having written every
+            // column before the camera reaches it.
+            //
+            // This lives in the app rather than the probe because the
+            // defect has only ever been observed in continuous play, which
+            // no scripted run has been able to reproduce.
+            static const bool bg2Watch = std::getenv("SOUP_BG2_WATCH") != nullptr;
+            // Gated to SMB1 actually running a level: BG2 means something
+            // different on the shell's title screen and menus, where this
+            // otherwise fires constantly at hofs=0000 and drowns out the
+            // real thing. $7FFF00 = CurrentGameX2 ($02 = SMB1), $0772 = the
+            // game mode (1 = in a level), $000F = the player state.
+            // Read SMB1's state through DebugPeekRam, NOT through the bus:
+            // a large part of SMB1's RAM map lives in C++ members rather
+            // than in Soup::Bus, so bus.Read8(0x7E0772) reads unrelated
+            // memory. Both $0772 (CurrentState) and $000F (player state)
+            // are members -- gating on the bus made this watch silently
+            // never fire, which is worse than no watch at all.
+            bool inSmb1Level = false;
+            if (cart && cart->ActiveGameX2() == 0x02) {
+                const Games::SMB1::Game& smb1watch = cart->Smb1();
+                // Use the named accessors, not raw addresses. $0770 is the
+                // GAME MODE (1 = in a level) and $0772 the CURRENT STATE
+                // (3 = gameplay running); comparing $0772 against 1 -- the
+                // game mode's value -- is what made this gate fail for a
+                // whole playthrough while looking plausible. This is the
+                // same pair Smb1PlayerProbe arms on.
+                const uint8_t pstate = smb1watch.DebugPeekRam(0x000F);
+                inSmb1Level = smb1watch.GameMode() == 0x01 &&
+                              smb1watch.CurrentState() == 0x03 &&
+                              (pstate == 0x08 || pstate == 0x05);
+            }
+            if (bg2Watch && gameFramesThisHostFrame > 0 && inSmb1Level) {
+                const Soup::PPU::DebugBGConfig cfg = ppu.DebugBG();
+                const uint8_t* vram = ppu.DebugVRAM();
+                const uint32_t base = ((cfg.sc[1] >> 2) & 0x3F) * 0x400u;
+                const int firstCol = (cfg.hofs[1] >> 3) & 63;
+                // 32 whole columns, plus the 33rd ONLY when the scroll is
+                // not a multiple of 8 and a sliver of it is actually on
+                // screen. Always checking 33 reports the column just past
+                // the right edge, which contributes no pixels -- that alone
+                // produced ~2800 spurious "c32" hits at level start, where
+                // BG2's page 1 is legitimately still unwritten because
+                // CODE_0480EF never clears it.
+                const int columnsOnScreen = (cfg.hofs[1] & 7) != 0 ? 33 : 32;
+                std::string unwritten;
+                for (int step = 0; step < columnsOnScreen; ++step) {
+                    const int col = (firstCol + step) & 63;
+                    bool allZero = true;
+                    for (int row = 0; row < 32 && allZero; ++row) {
+                        const uint32_t word =
+                            base + (col >= 32 ? 0x400u : 0u) + row * 32u + (col & 31);
+                        if (vram[word * 2] || vram[word * 2 + 1]) allZero = false;
+                    }
+                    if (allZero) {
+                        unwritten += " c" + std::to_string(col);
+                    }
+                }
+                if (!unwritten.empty()) {
+                    std::printf("BG2WATCH hofs=%04X unwritten-but-visible:%s\n",
+                                cfg.hofs[1], unwritten.c_str());
+                    std::fflush(stdout);
+                }
+                // Positive control. Without it, "no hits" is ambiguous
+                // between "no defect" and "the gate never passed" -- and
+                // the gate HAS silently failed once already, by reading
+                // SMB1 state off the bus when it lives in C++ members.
+                static int bg2Alive = 0;
+                if ((bg2Alive++ % 120) == 0) {
+                    std::printf("BG2WATCH alive frame=%d hofs=%04X\n",
+                                bg2Alive - 1, cfg.hofs[1]);
+                    std::fflush(stdout);
+                }
+            }
             ppu.RenderFrame(framebuffer.data(), bus, hdma, irq);
             glBindTexture(GL_TEXTURE_2D, ppuTexture);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, Soup::PPU::kScreenWidth, Soup::PPU::kScreenHeight,
