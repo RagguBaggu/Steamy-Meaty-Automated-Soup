@@ -25,6 +25,7 @@ matters.**
 | 1 | Sprite graphics corrupted (§R2) | **Fixed** -- one libSoup bug, see below |
 | 2 | Power-ups invisible (§R3) | **Fixed** -- drawn 64 OAM entries low |
 | 3 | Layer 2's hills split apart (§R1) | **Open, still being diagnosed** |
+| 4 | Water levels have no background gradient (§R5) | **Fixed** -- HDMA armed on the wrong window |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -328,6 +329,57 @@ Never exercised at all (§R0.1), so this starts one step further back.
    - **Is the OAM entry hidden (`Y = $F0`) or off-screen?** That points at
      `ComputeScreenPosition`/`ComputeOffscreenFlags` for that sprite.
 3. Only if all three are right does this become a tile-data question.
+
+## R5 — The water levels' missing gradient (FIXED)
+
+Reported 2026-09-20: in a swimming level the background is flat black
+from the bottom of the status bar down, where the cartridge ramps black
+at the bottom through dark blue to a lighter blue just under Layer 3's
+animated water surface.
+
+`InitializeGradientHDMA`'s underwater branch armed HDMA channel 4 on
+B-address `$26` -- `$2126`/`$2127`, window **1**'s edges -- where the ROM
+writes `!REGISTER_Window2LeftPositionDesignation`, `$2128`. One byte in
+`LevelGraphics.cpp`.
+
+It blanked the entire background rather than merely displacing a curve
+because the same branch enables the colour window on **window 2 only**
+(`$2125 = $80`) and sets `CGWSEL = $10`, *prevent colour math outside the
+colour window*. Animating window 1 leaves window 2's edges at their
+power-on `0/0`, so the colour window is empty, colour math is prevented
+on every pixel, and the COLDATA gradient on channels 5-7 -- which was
+always correct -- never reaches the picture. `CGADSUB = $33` also puts
+the tint on BG1/BG2/OBJ, so the terrain was brown instead of blue too.
+
+A/B, `Smb1PlayerProbe --world 2 --level 2 --gfx screen --at 60 --ppm`,
+sampling x=8 down the frame:
+
+| y | before | after |
+| --- | --- | --- |
+| 0-32 | `#84ADE7` | `#84ADE7` (status bar, unaffected) |
+| 40 | `#000000` | `#4273CE` |
+| 96 | `#000000` | `#002984` |
+| 168 | `#000000` | `#001873` |
+
+The break at y=40 is exactly where the report said the black "cuts off
+right where layer 3 starts".
+
+**The invariant to carry forward:** an HDMA channel's B-address must
+agree with *which window number* the `$2123`-`$2125` enable bits turn on.
+A sweep of every other HDMA setup in the port found one other window
+channel -- `CODE_05E21F`, the cutscene/pause iris -- and it is consistent
+(`$2126` with `$2125 |= $03`, OBJ window 1) and matches the ROM.
+
+This is **not** the same fault as §R1: the hills are a sub-screen layer
+under `CGADSUB $20` with no window enabled at all. It does show that a
+colour-math region error can erase a whole area silently, which is worth
+holding onto while §R1 is open.
+
+Related, and now closed by the same afternoon's reading: the SMAS shell's
+title-screen gradient was suspected of needing an HDMA table `Boot.cpp`
+never arms. It does not -- the shell writes
+`!RAM_SMAS_Global_HDMAEnable` in three places, one VBlank flush and two
+`STZ`s, and never loads an HDMA channel. The shell runs with HDMA off.
 
 ## R4 — The two empty VRAM ranges (background, not blocking)
 

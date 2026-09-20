@@ -784,7 +784,16 @@ void Game::InitializeGradientHDMA(uint8_t index) {
     bus_.Write8(0x0015E0, 0x01);
     if (index == 0x02) {
         bus_.Write8(0x4340, 0x41); // indirect, mode 1
-        bus_.Write8(0x4341, 0x26); // WH0/WH1
+        // $2128/$2129 (WH2/WH3 -- window TWO's edges), not $2126/$2127.
+        // The ROM writes !REGISTER_Window2LeftPositionDesignation here, and
+        // it has to: the colour window is enabled on window 2 only
+        // (ObjectAndColorWindowSettingsMirror = $80 = bit 7, "colour
+        // window 2 enable"). Animating window 1 instead leaves window 2's
+        // edges at 0/0, so the colour window is empty, and CGWSEL = $10
+        // ("prevent colour math OUTSIDE the colour window") then suppresses
+        // the gradient over the whole screen -- a water level renders with
+        // a flat black background instead of the black-to-blue ramp.
+        bus_.Write8(0x4341, 0x28); // WH2/WH3
         bus_.Write8(0x4342, static_cast<uint8_t>(kROM_UnderwaterWindowHDMATable & 0xFF));
         bus_.Write8(0x4343, static_cast<uint8_t>((kROM_UnderwaterWindowHDMATable >> 8) & 0xFF));
         bus_.Write8(0x4344, static_cast<uint8_t>(kROM_UnderwaterWindowHDMATable >> 16));
