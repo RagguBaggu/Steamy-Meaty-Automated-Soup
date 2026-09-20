@@ -1525,9 +1525,16 @@ void Game::DrawVineSprite(uint8_t vineIndex) {
         uint8_t drawn = y;
         // CODE_05DB2A: a vine grown from a block is hidden above the
         // status bar, one grown at level entry is not.
-        if (growVineAtLevelEntranceFlag_ == 0 && IsNegative(drawn) == false && drawn < 0xF0) {
-            // The original's test is `BPL` then `CMP #$F0 / BCS`, so only
-            // a positive Y below $F0 is replaced.
+        // CODE_05DB2A: `BPL` and `BCS` both branch PAST the store, so a
+        // segment is hidden only when its screen Y is NEGATIVE and below
+        // $F0 -- i.e. $80..$EF, which is the vine that has grown off the
+        // top of the screen and wrapped round into the 8-bit Y. Testing
+        // `IsNegative(drawn) == false` inverted it: the segments that
+        // should have been drawn climbing up the screen (Y $00..$7F) were
+        // parked at $F0 instead, and the wrapped ones the ROM hides were
+        // drawn -- a vine sprouting out of the ground below the block,
+        // with its tip wrapping to the top of the screen.
+        if (growVineAtLevelEntranceFlag_ == 0 && IsNegative(drawn) && drawn < 0xF0) {
             drawn = 0xF0;
         }
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 1, drawn);

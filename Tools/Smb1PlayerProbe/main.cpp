@@ -810,6 +810,29 @@ int main(int argc, char** argv) {
             input.DebugSetState(0, 0);
             input.DebugSetState(1, 0);
             cart.RunFrame();
+            // --at N --ppm FILE: render the SHELL's own picture at frame N.
+            // Nothing else in this tool can do that -- every other mode
+            // jumps straight into SMB1 via DebugLaunchSMB1 -- so a report
+            // of "the screen is black" on the title screen had no way to be
+            // checked headlessly.
+            if (ppmPath != nullptr && frame == gfxAtFrame) {
+                std::vector<uint32_t> fb(static_cast<size_t>(Soup::PPU::kScreenWidth) *
+                                         Soup::PPU::kScreenHeight);
+                ppu.RenderFrame(fb.data(), bus, hdma, irq);
+                if (std::FILE* out = std::fopen(ppmPath, "wb")) {
+                    std::fprintf(out, "P6\n%d %d\n255\n", Soup::PPU::kScreenWidth,
+                                 Soup::PPU::kScreenHeight);
+                    for (uint32_t px : fb) {
+                        const unsigned char rgb[3] = {
+                            static_cast<unsigned char>(px & 0xFF),
+                            static_cast<unsigned char>((px >> 8) & 0xFF),
+                            static_cast<unsigned char>((px >> 16) & 0xFF)};
+                        std::fwrite(rgb, 1, 3, out);
+                    }
+                    std::fclose(out);
+                    std::fprintf(stderr, "wrote %s (shell frame %d)\n", ppmPath, frame);
+                }
+            }
             const uint8_t gameX2 = bus.Read8(0x7FFF00);
             char row[256];
             if (gameX2 == 0) {
