@@ -393,7 +393,7 @@ private:
     void ClearTilemapsForPreview();             // CODE_0480EF (line 18927), quirks included
     void InitializeLevelIntroPosition();        // CODE_03F98F (line 17941): $0E21/$0E22 from the world table, park the scroll in $9B-$9D
     void DrawLevelPreviewSprites();             // SMB1_DrawLevelPreviewSprites (line 17763)
-    void DrawPreviewSpriteRow();                // CODE_03F885 (line 17785)
+    void DrawPreviewSpriteRow(uint16_t parkFrom); // CODE_03F885 (line 17785)
     bool SetUpPreviewSprite(uint8_t slot, uint16_t entry); // CODE_03F922 (line 17876)
     void DrawHammerAbovePreviewBro(uint8_t slot);         // CODE_03FB36
     void DrawFireworksInPreview(uint8_t slot);            // CODE_03FA6E (line 18055)
@@ -533,7 +533,7 @@ private:
     uint8_t ApplySizeToPose(uint8_t frame);     // CODE_03FC41
     uint8_t PoseWithSubFrame(uint8_t subFrame, uint8_t index); // CODE_03FC80
     void DrawPlayerTiles(uint8_t rows);         // CODE_03FB58 (line 18160): also sets $0755
-    void DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset); // CODE_03FB7E, the loop alone
+    uint16_t DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset); // CODE_03FB7E, the loop alone (returns Y)
     void WriteOAMTilePair(uint16_t y, uint8_t leftTile, uint8_t rightTile); // CODE_03FF4E
     void SetupPlayerGraphicsUpload();           // CODE_04D800 (line 23487)
     void CopyPlayerOAMForPipe();                // CODE_03FCB6 (line 18370)

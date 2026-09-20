@@ -276,16 +276,27 @@ void Game::DrawLevelPreviewSprites() {
     scratch05_ = 0x60; // screen X
     scratch06_ = 0xFF;
     scratch07_ = 0x04; // four rows of two tiles
-    DrawPlayerTileRows(0xB8, 0xD0); // CODE_03FB7E with X = $B8, Y = $D0
+    // CODE_03FB7E with X = $B8, Y = $D0. Four rows of two tiles carry Y
+    // from $D0 to $F0, and CODE_03F885 below starts its parking loop from
+    // whatever Y it is handed -- which is what keeps the player's own OAM
+    // entries ($34-$3B, bytes $D0-$EF) out of the wipe.
+    const uint16_t parkFrom = DrawPlayerTileRows(0xB8, 0xD0);
 
-    DrawPreviewSpriteRow(); // CODE_03F885
+    DrawPreviewSpriteRow(parkFrom); // CODE_03F885
     PlayerState00_EnterLevelSetup(); // CODE_039FBD
 }
 
 // CODE_03F885 (line 17785): park every sprite OAM slot off screen, then
 // walk the five preview sprites for this level.
-void Game::DrawPreviewSpriteRow() {
-    for (uint32_t y = 0; y < 0x100; ++y) {
+void Game::DrawPreviewSpriteRow(uint16_t parkFrom) {
+    // CODE_03F889 never initialises Y -- `PHX / PHY / LDA #$F0` then
+    // `STA OAMBuffer[$00].YDisp,y / STA OAMBuffer[$40].YDisp,y / INY /
+    // BNE`. It runs from the Y its caller left (the player draw ends on
+    // $F0) up to $FF and stops on the 8-bit wrap, so it parks entries
+    // $3C.. and $7C.. only. Starting from 0 instead wiped the four rows
+    // the player was just drawn into -- which is why the preview screen
+    // had no Mario (or Luigi) head beside the lives counter.
+    for (uint32_t y = parkFrom & 0xFF; y < 0x100; ++y) {
         bus_.Write8(kOAMBuffer + 1 + y, 0xF0);
         bus_.Write8(kOAMBuffer + 0x101 + y, 0xF0);
     }

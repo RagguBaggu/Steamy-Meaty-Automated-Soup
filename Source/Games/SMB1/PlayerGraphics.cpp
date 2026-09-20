@@ -192,7 +192,7 @@ void Game::DrawPlayerTiles(uint8_t rows) {
 // VRAM slot, so the OAM tile numbers never leave 0-7. The level-preview
 // screen jumps straight in here with its own X and Y (SMB1_DrawLevel
 // PreviewSprites), which is why this is not folded into the caller.
-void Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
+uint16_t Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
     uint8_t tile = tileIndex;
     uint16_t y = oamOffset;
     for (uint8_t row = 0; row < scratch07_; ++row) {
@@ -209,6 +209,8 @@ void Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
             bus_.Write8(kOAMTileSizeBuffer + slot * 4, 0x01);
         }
     }
+    // CODE_03FB7E leaves Y past the rows it drew; CODE_03F885 reads it.
+    return y;
 }
 
 // CODE_03FF4E (line 18797): one row of the player -- two 8x8 tiles side
