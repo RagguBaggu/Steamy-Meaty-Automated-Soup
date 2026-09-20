@@ -355,23 +355,26 @@ void Game::Layer2SideCommand(uint16_t id) {
 
 void Game::Layer2ModifyCaveBG() {
     // CODE_058E85: object ids $10+ index the level type's 4-byte quads
-    // (DATA_058DF9 -> DATA_058E01/49/55/85), laid down every two columns
-    // -- the quad pointer advances by 3 per column (three INYs for four
-    // reads), as written.
+    // (DATA_058DF9 -> DATA_058E01/49/55/85), laid down every two columns.
+    //
+    // CODE_058EAB is the LOOP label and the `LDA $EF / SBC #$0010 / ASL /
+    // ASL / TAY` sits inside it, so Y is re-derived from the object id on
+    // every iteration and each column lays down the SAME quad. Hoisting
+    // that out -- leaving the three INYs to carry Y forward -- advanced
+    // the pointer by 3 per column, so every column after the first read a
+    // drifting, wrong quad and long runs walked off into unrelated data.
+    // That is what punched holes through the underwater rock formations.
     uint32_t pointer = 0x050000u | bus_.Read16(kROM_DATA_058DF9 + static_cast<uint32_t>(currentLevelType_ & 0x03) * 2);
     uint16_t x = scratchEB_;
     if (currentLevelType_ < 0x02) {
         x = static_cast<uint16_t>(x + 0x0010);
     }
-    uint16_t y = static_cast<uint16_t>((scratchEF_ - 0x0010) << 2);
     do { // CODE_058EAB
+        const uint16_t y = static_cast<uint16_t>((scratchEF_ - 0x0010) << 2);
         SetL2Cell(x + 0x20, bus_.Read8(pointer + y));
-        ++y;
-        SetL2Cell(x + 0x21, bus_.Read8(pointer + y));
-        ++y;
-        SetL2Cell(x + 0x30, bus_.Read8(pointer + y));
-        ++y;
-        SetL2Cell(x + 0x31, bus_.Read8(pointer + y));
+        SetL2Cell(x + 0x21, bus_.Read8(pointer + y + 1));
+        SetL2Cell(x + 0x30, bus_.Read8(pointer + y + 2));
+        SetL2Cell(x + 0x31, bus_.Read8(pointer + y + 3));
         x = static_cast<uint16_t>(x + 2);
         --scratchF1_;
     } while (!(scratchF1_ & 0x8000));
