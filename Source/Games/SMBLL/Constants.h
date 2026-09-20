@@ -1,0 +1,92 @@
+#pragma once
+
+#include <cstdint>
+
+#include "Games/Common/Arithmetic.h"
+
+// Addresses and IDs shared by the Games::SMBLL::Game translation units.
+//
+// SMBLL's WRAM layout **is** SMB1's: `RAM_Map_SMBLL.asm` names only about
+// forty addresses where `RAM_Map_SMB1.asm` names thousands, and every one
+// it does name agrees with SMB1's. So the values here that address WRAM
+// are deliberately the same as `Games/SMB1/Constants.h`'s, and the names
+// are kept identical on purpose -- a routine copied from the SMB1 module
+// should compile here unchanged wherever the two games agree.
+//
+// The ROM addresses are SMBLL's own, and they are **located** addresses,
+// not the disassembly's label addresses: banks $0D/$0E and bank $0F up to
+// $0FE475 are unshifted, but bank $0F's tail is -$4B from $0FEADE and
+// -$51 from $0FEB8C. Run `py -3.13 Tools/SmbllAlign/shiftmap.py` before
+// adding one; the label address alone is not reliable there.
+namespace Games::SMBLL {
+
+using Games::Common::AddWithCarry;
+using Games::Common::SubWithBorrow;
+
+// ---------------------------------------------------------------------------
+// WRAM the original addresses absolutely and hardware DMAs from, so it
+// stays in Soup::Bus WRAM rather than becoming a C++ member.
+// ---------------------------------------------------------------------------
+inline constexpr uint32_t kOAMBuffer = 0x000800;          // RAM_SMBLL_Global_OAMBuffer, 128 x 4
+inline constexpr uint32_t kUpperOAMBuffer = 0x000A00;     // SMBLL_UpperOAMBuffer, 32 bytes
+inline constexpr uint32_t kOAMTileSizeBuffer = 0x000C00;  // RAM_SMBLL_Global_OAMTileSizeBuffer, 128 x 4
+inline constexpr uint32_t kPaletteMirror = 0x001000;      // RAM_SMBLL_Global_PaletteMirror, 256 words
+inline constexpr uint32_t kStripeImageUploadIndex = 0x001700;
+inline constexpr uint32_t kLayer1TilemapQueue = 0x7F0000;
+inline constexpr uint32_t kLayer2TilemapQueue = 0x7F2000;
+
+// ---------------------------------------------------------------------------
+// SRAM the shell writes before it launches us.
+// ---------------------------------------------------------------------------
+inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x701FF2;
+inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x701FF3;
+inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
+inline constexpr uint32_t kSRAM_Controller2PluggedInFlag = 0x701FF6;
+inline constexpr uint32_t kSRAM_EnableSMASDebugModeFlag = 0x701FF7;
+
+// ---------------------------------------------------------------------------
+// ROM. Graphics first: SMBLL has three blobs of its own in bank $10 and
+// shares the rest with SMB1, because `%SetDuplicateOrNullPointer` in
+// Routine_Macros_SMB1.asm aliases every `SMBLL_UncompressedGFX_*` label
+// onto SMB1's. They are already in the asset manifest under their SMB1_
+// names; the addresses are what matters here.
+// ---------------------------------------------------------------------------
+// SMBLL_UncompressedGFX_FG_GlobalTiles ($108000) through
+// SMBLL_UncompressedGFX_FG_TitleLogo_End ($10C000) -- one contiguous run,
+// which is how CODE_0E8000 DMAs it. SMBLL's own tiles and title logo.
+inline constexpr uint32_t kROM_GFX_FG_GlobalTiles = 0x108000;
+inline constexpr uint16_t kROM_GFX_FG_GlobalTilesSize = 0x4000;
+// Shared with SMB1.
+inline constexpr uint32_t kROM_GFX_Sprite_GlobalTiles = 0x078000;
+inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
+
+// DATA_0FE06D: world*4+level -> real sublevel index, read by CODE_0E8000
+// when the shell hands over a world/level. 13 worlds x 4.
+inline constexpr uint32_t kROM_WorldLevelIndexTable = 0x0FE06D;
+
+// DATA_0FF391 (lo) / DATA_0FF3B3 (hi), located at -$51: the 34 stripe
+// images SMBLL_VBlankRoutine selects between. SMB1 has 19; SMBLL's three
+// extra tilesets are why it has $22.
+inline constexpr uint32_t kROM_StripeImagePointersLo = 0x0FF340;
+inline constexpr uint32_t kROM_StripeImagePointersHi = 0x0FF362;
+inline constexpr uint8_t kStripeImageCount = 0x22;
+// The bank CODE_0D81C5 hard-wires into DMA channel 1's source bank,
+// whatever the pointer says (`LDA.b #DATA_0FF69F>>16`).
+inline constexpr uint32_t kStripeImageBank = 0x0F0000;
+
+// ---------------------------------------------------------------------------
+// Sound and music IDs, from Misc_Defines_SMBLL.asm. SMBLL shares SMAS's
+// sound engine and SMB1's music bank, so these agree with SMB1's.
+// ---------------------------------------------------------------------------
+inline constexpr uint8_t kLevelMusic_MusicFade = 0x80;
+inline constexpr uint8_t kLevelMusic_StopMusicCommand = 0xF0;
+inline constexpr uint8_t kSound0063_Coin = 0x01;
+inline constexpr uint8_t kSound0063_1up = 0x05;
+inline constexpr uint8_t kSound0063_ShootFireball = 0x06;
+inline constexpr uint8_t kSound0063_CannonShoot = 0x4A;
+
+// RAM_SMB1_Level_SpriteOAMIndexTable; SMBLL writes the same fixed slots
+// through DP $0700 as `$62`..`$68` (= $0B45 + $1D..$23).
+inline constexpr uint32_t kSpriteOAMIndexTable = 0x000B45;
+
+} // namespace Games::SMBLL

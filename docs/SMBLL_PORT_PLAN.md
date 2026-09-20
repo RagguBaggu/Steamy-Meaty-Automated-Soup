@@ -59,11 +59,30 @@ the circle HDMA table. Consequences:
 - `SMAS_UploadSMB1MusicBank_Main` **is** `SMAS_UploadSMBLLMusicBank_Main`:
   the same music bank, and `Boot::UploadMusicBank` already handles game
   index 1 (`Boot.cpp:2605`).
-- SMBLL calls into SMB1's code exactly **twice**, both annotated "Call to
-  SMB1 function" in the disassembly: `SMB1_InitializeGradientHDMA_Main`
-  (two sites) and `SMB1_AdjustUnderwaterHDMAGradient_Main` (one). Port a
-  private copy in the SMBLL module and say in the comment that the ROM JSLs
-  into bank `$04`; both are self-contained over `$1400-$15FF`.
+- SMBLL calls into SMB1's bank `$04` at **11 sites, reaching 7 distinct
+  routines**, every one annotated "Call to SMB1 function" in the
+  disassembly. (An earlier draft of this plan said "exactly twice"; that
+  came from grepping for `SMB1_`-prefixed labels, and five of the seven are
+  called by bare address.) All seven are already translated:
+
+  | SMB1 routine | sites | port |
+  | --- | ---: | --- |
+  | `CODE_048596` (one more life, capped at `$7F`) | 4 | `LevelEnd.cpp` |
+  | `SMB1_InitializeGradientHDMA_Main` | 2 | `LevelGraphics.cpp` |
+  | `SMB1_AdjustUnderwaterHDMAGradient_Main` | 1 | `LevelGraphics.cpp` |
+  | `CODE_048000` `ClearTilemapsAfterFadeOut` | 1 | `GameModes.cpp` |
+  | `CODE_0480AE` `ClearLayer3Tilemap` | 1 | `Game.cpp` |
+  | `CODE_0480EF` `ClearTilemapsForPreview` | 1 | `LevelGraphics.cpp` |
+  | `CODE_048163` `WriteSoundRequestsToAPU` | 1 | `Game.cpp` |
+
+  **Duplicate all seven into the SMBLL module rather than calling SMB1's.**
+  They are `Games::SMB1::Game` member functions and several act on
+  per-game state (the lives counter, the sound mirrors), which in this
+  port lives in `Game`'s members rather than in bus WRAM. On hardware the
+  `JSL` runs against the one WRAM the one running game owns; in the port
+  the faithful equivalent is SMBLL's copy acting on SMBLL's members. Only
+  one game runs at a time, so nothing is lost. `Game.cpp`'s comment on
+  `CODE_048163` already says "also called by SMBLL".
 - SMBLL's ending reads `!SRAM_SMB1_Cutscene_HeartEyesFlag` -- SMB1's "beat
   the game" flag -- in four places. That byte already exists.
 

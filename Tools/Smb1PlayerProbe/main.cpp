@@ -40,6 +40,7 @@
 #include "Core/Input.h"
 #include "Core/PPU.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMBLL/Game.h"
 #include "Games/SMAS/SaveData.h"
 
 namespace {
@@ -451,6 +452,7 @@ int main(int argc, char** argv) {
     bool spriteMode = false;
     bool toadMode = false;
     bool demoMode = false;
+    bool smbllMode = false;         // --smbll: boot SMBLL's M0 skeleton
     const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
     int gfxAtFrame = -1;            // --at N (default: the window's end)
     const char* ppmPath = nullptr;  // --ppm FILE, with --gfx screen
@@ -532,6 +534,8 @@ int main(int argc, char** argv) {
             spriteMode = true;
         } else if (std::strcmp(argv[i], "--toad") == 0) {
             toadMode = true;
+        } else if (std::strcmp(argv[i], "--smbll") == 0) {
+            smbllMode = true;
         } else if (std::strcmp(argv[i], "--demo") == 0) {
             demoMode = true;
         } else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) {
@@ -744,6 +748,51 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge::ShellAssets shellAssets;
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
+
+    if (smbllMode) {
+        // SMBLL's M0 skeleton: SMASSMBLLReset, then the main loop and the
+        // VBlank routine with every game-mode leaf still stubbed. What
+        // this checks is that the boot path runs and its three DMAs land
+        // -- SMBLL's own FG tiles and title logo at VRAM $1000 (from bank
+        // $10, NOT SMB1's bank $06), the shared sprite tiles at $6000 and
+        // the shared Layer 3 tiles at $5000, then CODE_0480AE's fill of
+        // the BG3 tilemap at $5800 with tile $0028.
+        const int frames = scriptLength == kScriptLength ? 8 : scriptLength;
+        cart.DebugLaunchSMBLL(0, 0);
+        Games::SMBLL::Game& g = cart.Smbll();
+        std::printf("TRACE BEGIN smbll_boot_probe len=%d port\n", frames);
+        std::printf("HDR    n GAMEX2 MODE STATE FRAME WORLD LEVEL BRIGHT\n");
+        for (int frame = 0; frame < frames; ++frame) {
+            std::printf("%4d %6d %4d %5d %5d %5d %5d %6d\n", frame,
+                        cart.ActiveGameX2(), g.GameMode(), g.CurrentState(),
+                        g.FrameCounter(), g.CurrentWorld(), g.CurrentLevel(),
+                        g.ScreenDisplayMirror());
+            cart.RunFrame();
+        }
+        // Checksum the three VRAM windows the boot DMAs fill, plus the
+        // BG3 tilemap CODE_0480AE writes.
+        const uint8_t* vram = ppu.DebugVRAM();
+        auto window = [&](const char* name, uint32_t wordAddr, uint32_t words) {
+            uint32_t sum = 0;
+            uint32_t nonzero = 0;
+            for (uint32_t i = 0; i < words; ++i) {
+                uint32_t byteAddr = ((wordAddr + i) & 0x7FFF) * 2;
+                uint16_t v = static_cast<uint16_t>(vram[byteAddr] | (vram[byteAddr + 1] << 8));
+                sum = sum * 31u + v;
+                if (v != 0) {
+                    ++nonzero;
+                }
+            }
+            std::printf("VRAM %-14s $%04X x%04X  sum=%08X nonzero=%u\n",
+                        name, wordAddr, words, sum, nonzero);
+        };
+        window("FG+logo", 0x1000, 0x2000);
+        window("Layer3tiles", 0x5000, 0x0400);
+        window("BG3tilemap", 0x5800, 0x0200);
+        window("SpriteTiles", 0x6000, 0x2000);
+        std::printf("TRACE COMPLETE\n");
+        return 0;
+    }
 
     if (demoMode) {
         // The real attract-demo path, end to end: boot the cart and hold
@@ -1014,75 +1063,58 @@ int main(int argc, char** argv) {
                 const uint32_t word = bg2Base + (col >= 32 ? 0x400u : 0u) + row * 32u + (col & 31);
                 return static_cast<uint16_t>(vram[word * 2] | (vram[word * 2 + 1] << 8));
             };
-            // Every Map16 column, keyed by content, with row 31 normalised
-            // the way the emitter forces it blank.
-            auto m16 = [&](int screen, int col) {
-                std::string key;
-                for (int row = 0; row < 32; ++row) {
-                    const uint32_t at = 0x7E2000u + screen * 0x800u + row * 0x40u + col * 2u;
-                    uint16_t v = static_cast<uint16_t>(bus.Read8(at) | (bus.Read8(at + 1) << 8));
-                    if (row == 31) v = 0x0024;
-                    key.push_back(static_cast<char>(v & 0xFF));
-                    key.push_back(static_cast<char>(v >> 8));
-                }
-                return key;
-            };
-            std::map<std::string, int> index; // content -> linear Map16 column, -1 if ambiguous
-            for (int screen = 0; screen < 13; ++screen) {
-                for (int col = 0; col < 32; ++col) {
-                    const std::string key = m16(screen, col);
-                    auto it = index.find(key);
-                    if (it == index.end()) index.emplace(key, screen * 32 + col);
-                    else it->second = -1;
-                }
-            }
+            // POSITIONAL check. The previous version keyed each visible
+            // BG2 column by its CONTENT and looked that up in a table of
+            // every Map16 column, which cannot work: Layer 2 is full of
+            // duplicated columns (plain sky, plain hillside), so a column
+            // emitted in the WRONG PLACE still matches some legitimate entry
+            // and passes. It also marked duplicated content ambiguous (-1),
+            // which skipped that column's own test AND reset `previous`,
+            // disabling the sequence test for its neighbour too. That is why
+            // this check called the hills clean while a capture of the same
+            // level showed two columns of the loader's $1024 fill sitting in
+            // the middle of a hill.
+            //
+            // BG2 column (hofs>>3 + step) & 63 must hold Map16 tile column
+            // (hofs>>3 + step) counted from the start of the level -- the
+            // tilemap is a 64-column sliding window onto that array. Compare
+            // those words directly. No lookup, no keys, nothing to be
+            // ambiguous about.
             const int first = (cfg.hofs[1] >> 3) & 63;
+            const int firstAbs = cfg.hofs[1] >> 3;
             std::string problems;
-            int previous = -1;
             for (int step = 0; step < 33; ++step) {
+                // The 33rd column is only on screen when the scroll is not
+                // a multiple of 8.
+                if (step == 32 && (cfg.hofs[1] & 7) == 0) break;
                 const int col = (first + step) & 63;
-                std::string key;
-                bool allClear = true;
-                bool allZero = true;
+                const int abs = firstAbs + step;
+                const int screen = abs / 32;
+                const int mcol = abs % 32;
+                if (screen >= 13) continue; // past the level's Map16 data
+                int bad = -1;
+                uint16_t got = 0, want = 0;
                 for (int row = 0; row < 32; ++row) {
-                    uint16_t v = bg2(col, row);
-                    if (v != 0x0000) allZero = false;
-                    if (row == 31) v = 0x0024;
-                    if (v != 0x0024) allClear = false;
-                    key.push_back(static_cast<char>(v & 0xFF));
-                    key.push_back(static_cast<char>(v >> 8));
+                    // The emitter forces the bottom row blank rather than
+                    // copying it (CODE_049BBC writes $0024 after the 33-word
+                    // run), so row 31 is expected to differ.
+                    if (row == 31) continue;
+                    const uint16_t v = bg2(col, row);
+                    const uint32_t at = 0x7E2000u + screen * 0x800u + row * 0x40u + mcol * 2u;
+                    const uint16_t w =
+                        static_cast<uint16_t>(bus.Read8(at) | (bus.Read8(at + 1) << 8));
+                    if (v != w) { bad = row; got = v; want = w; break; }
                 }
-                char note[64];
-                auto it = index.find(key);
-                // An all-$0000 column is NEVER WRITTEN -- not even cleared.
-                // It must be tested before the Map16 lookup, because the
-                // level's unused Layer 2 screens are themselves all zeros,
-                // so an unwritten column happily "matches" one of them and
-                // passes as legitimate. That blind spot is why this check
-                // reported the hills clean while they were visibly split.
-                if (allZero) {
-                    std::snprintf(note, sizeof note, " UNWRIT:c%d", col);
+                if (bad >= 0) {
+                    char note[96];
+                    std::snprintf(note, sizeof note, " c%d(abs%d,r%d %04X!=%04X)",
+                                  col, abs, bad, got, want);
                     problems += note;
-                    previous = -1;
-                } else if (allClear) {
-                    std::snprintf(note, sizeof note, " CLEAR:c%d", col);
-                    problems += note;
-                    previous = -1;
-                } else if (it == index.end()) {
-                    std::snprintf(note, sizeof note, " ALIEN:c%d", col);
-                    problems += note;
-                    previous = -1;
-                } else {
-                    const int linear = it->second;
-                    if (linear >= 0 && previous >= 0 && linear != previous + 1) {
-                        std::snprintf(note, sizeof note, " JUMP:c%d(%d->%d)", col, previous, linear);
-                        problems += note;
-                    }
-                    previous = linear;
                 }
             }
             if (!problems.empty()) {
-                std::printf("L2 t=%d hofs=%04X%s\n", t, cfg.hofs[1], problems.c_str());
+                std::printf("L2 t=%d hofs=%04X%s
+", t, cfg.hofs[1], problems.c_str());
             }
         }
 

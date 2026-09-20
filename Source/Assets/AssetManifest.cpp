@@ -243,6 +243,44 @@ constexpr std::array kManifest = {
     // stream (whole bank $1F), which SMAS_GameMode07 streams into APU RAM
     // through the real handshake before launching either game.
     Entry{Game::SMB1, "SMB1_MusicBank", 0x1F8000, 0x8000, S},
+
+    // -------------------------------------------------------------------
+    // SMBLL (Games/SMBLL, docs/SMBLL_PORT_PLAN.md). Graphics need no
+    // entries at all: %SetDuplicateOrNullPointer in Routine_Macros_SMB1.asm
+    // aliases every SMBLL_UncompressedGFX_* label onto SMB1's, and SMBLL's
+    // own three blobs are already mapped above as SMB1_GFX_FG_SMBLL_*
+    // and SMB1_GFX_SMBLL_AnimatedTiles. So do the music bank and the
+    // pause-menu graphics, which the SMAS ROM map also aliases.
+    //
+    // ADDRESS RULE for SMBLL, the counterpart of bank $03's above: banks
+    // $0D and $0E are unshifted throughout, and so is bank $0F up to
+    // $0FE475 -- but $0FEADE..$0FEAF2 is -$4B and $0FEB8C..$0FFC82 is
+    // -$51, exactly as SMB1's bank $05 is. Every address below is the
+    // located one, produced by `py -3.13 Tools/SmbllAlign/shiftmap.py`
+    // (317 of 317 data blocks found, 316 uniquely); the disassembly's
+    // label is named in the comment. Do not take a bank-$0F label address
+    // at face value.
+    //
+    // SMBLL_UncompressedGFX_BG_HillsAndTrees ($10A000). The *content* is
+    // SMB1's, already mapped at $06A000 -- but SMBLL's boot DMA reads one
+    // contiguous $4000-byte run from $108000, straight through this copy,
+    // so the bytes have to exist at SMBLL's address too. Leaving the hole
+    // made the sparse ROM feed $FF into VRAM $2000-$2FFF; the
+    // `Smb1PlayerProbe --smbll` checksum caught it. SMB1 never hit this
+    // because its own run in bank $06 is mapped end to end.
+    Entry{Game::SMBLL, "SMBLL_GFX_BG_HillsAndTrees", 0x10A000, 0x1000, R},
+    // DATA_0FE06D (unshifted): world*4+level -> real sublevel index, read
+    // by CODE_0E8000 when the shell hands over a world/level. Thirteen
+    // worlds (1-8, then 9 and A-D) x 4, where SMB1's has nine.
+    Entry{Game::SMBLL, "SMBLL_WorldLevelIndexTable", 0x0FE06D, 0x34, R},
+    // DATA_0FF391 (lo) + DATA_0FF3B3 (hi), USA at $0FF340 (-$51): the
+    // $22-entry stripe-image pointer table SMBLL_VBlankRoutine indexes,
+    // up to the images themselves. SMB1's equivalent has 19 entries.
+    Entry{Game::SMBLL, "SMBLL_StripeImagePointers", 0x0FF340, 0x44, R},
+    // DATA_0FF3D5..DATA_0FFC91 (line 36540), USA at $0FF384 (-$51): the
+    // ROM-resident stripe images those pointers select, read by address
+    // through the bus the way SMB1_StripeImages is.
+    Entry{Game::SMBLL, "SMBLL_StripeImages", 0x0FF384, 0x8BC, R},
 };
 
 } // namespace

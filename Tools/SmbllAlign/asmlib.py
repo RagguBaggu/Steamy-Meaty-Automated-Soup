@@ -347,6 +347,8 @@ _HEXTOK = re.compile(r"\$([0-9A-Fa-f]+)")
 # A pure arithmetic expression over hex literals -- what an immediate looks
 # like once its defines have been substituted.
 _PURE = re.compile(r"^[$0-9A-Fa-f()+\-*&|<>\s]+$")
+# `$45+$1D`: a hex literal followed by at least one +/- hex term.
+_SUMEXPR = re.compile(r"\$[0-9A-Fa-f]+(?:[+-]\$[0-9A-Fa-f]+)+")
 
 
 def _mask(value, width):
@@ -387,6 +389,14 @@ def canon(line, defines):
                 pass
     else:
         digits = _DIGITS.get(line.width, 6)
+        # Fold `$45+$1D` to `$62` first. One game writes a field as an
+        # offset from a struct base and the other writes the address out,
+        # and they mean the same byte.
+        operand = _SUMEXPR.sub(
+            lambda m: "$%X" % eval(  # noqa: S307 - hex literals and +/- only
+                _HEXTOK.sub(lambda h: str(int(h.group(1), 16)), m.group(0)),
+                {"__builtins__": {}}, {}),
+            operand)
         operand = _HEXTOK.sub(
             lambda m: "$%0*X" % (digits, _mask(int(m.group(1), 16), line.width)),
             operand)

@@ -6,6 +6,7 @@
 
 #include "Games/SMAS/Boot.h"
 #include "Games/SMB1/Game.h"
+#include "Games/SMBLL/Game.h"
 
 namespace Soup {
 class Bus;
@@ -61,6 +62,7 @@ public:
 
     Boot& Shell() { return *boot_; }
     SMB1::Game& Smb1() { return smb1_; }
+    SMBLL::Game& Smbll() { return smbll_; }
     uint8_t ActiveGameX2() const;
 
     // Debug: launch SMB1 at a world/level (0-based) the way the shell's
@@ -68,8 +70,12 @@ public:
     // (SRAM_SMAS_InitialSelectedWorld/Level) and $7FFF00, then the real
     // SMASSMB1Reset path runs. Whatever was running is abandoned.
     void DebugLaunchSMB1(uint8_t world, uint8_t level);
+    // The same for SMBLL. Only the M0 skeleton is translated, so this
+    // reaches SMASSMBLLReset and a running main loop, not a game.
+    void DebugLaunchSMBLL(uint8_t world, uint8_t level);
 
 private:
+    void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void ConstructShell();
     void LaunchGame(uint8_t gameX2);
     void ReturnToShell();
@@ -83,6 +89,7 @@ private:
 
     std::optional<Boot> boot_;
     SMB1::Game smb1_;
+    SMBLL::Game smbll_;
 };
 
 } // namespace Games::SMAS
