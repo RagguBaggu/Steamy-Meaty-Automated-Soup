@@ -31,3 +31,8 @@ imgui.ini
 # Python bytecode (Tools/Smb1PlayerProbe/compare.py)
 __pycache__/
 *.pyc
+
+# SmbllAlign generated reports (derived from the disassembly checkout,
+# regenerated in ~3s by Tools/SmbllAlign/align.py)
+Tools/SmbllAlign/report.md
+Tools/SmbllAlign/report.json

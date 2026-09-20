@@ -1,8 +1,12 @@
 # SMBLL port plan (Super Mario Bros.: The Lost Levels)
 
-Status: **not started.** This is the plan, written 2026-09-20 after a
-measured survey of `SMBLL/` in the disassembly checkout (see the
-`disassembly-checkout-location` memory note). SMB1 is faithfully complete
+Status: **M0 started, 2026-09-20.** `Tools/SmbllAlign/` -- the aligner and
+the shift mapper -- is built, and its findings are folded in below. No
+SMBLL game code is ported yet.
+
+Written after a measured survey of `SMBLL/` in the disassembly checkout
+(see the `disassembly-checkout-location` memory note). SMB1 is faithfully
+complete
 as of 2026-09-19 except the open Layer 2 compositor defect (see
 `docs/SMB1_RENDERING_PLAN.md` R1) -- read "Working alongside the open SMB1
 defect" below before touching anything in `Source/Core/`.
@@ -24,7 +28,7 @@ In a SMAS cart SMBLL occupies:
 | `$0E8000`-`$0EFFFF` | HDMA/palettes/Layer 3/level pointers/level data. SMB1's bank `$04` equivalent, but smaller. |
 | `$0F8000`-`$0FFFFF` | Map16 generation, joypad, music, pause menu, animations, tileset upload. SMB1's bank `$05` equivalent. |
 | `$108000`-`$10FFFF` | Graphics only: SMBLL's own FG global tiles, title logo and animated tiles, plus the shared hills/trees. |
-| `$00C000`-`$00E5C4` | The ending sequence (the "THANK YOU" screens). Roughly SMB1's `Cutscene.cpp` relocated. |
+| `$00C000`-`$00E5C4` | The ending sequence (the "THANK YOU" screens). SMB1's bank-`$04` cutscene code relocated by a constant `$1800` -- Toad's per-world scenes included; see 7. |
 | `$0090AC` | `SMBLL_SaveGame`, in the SMAS shell's own bank. |
 
 Every `CODE_0Dxxxx` / `DATA_0Exxxx` label in the disassembly is therefore a
@@ -97,12 +101,55 @@ Total in-cart SMBLL: ~23,200 instructions, against SMB1's ~22,800. This is a
 whole second engine, but four fifths of it is text the port has already
 translated once.
 
-The bank `$0F` figure is a **lower bound**: a whole-bank sequence diff loses
-alignment once the two banks' sizes drift, and spot checks confirm routines
-that are near-identical get scored as differing (SMBLL's pause window setup
-at `CODE_0FDE22` is SMB1's, but sits at a different offset than the global
-alignment assumed). Do not use these numbers to estimate any individual
-file; use the aligner in section 3.
+Those whole-bank figures are a **lower bound**, because a whole-bank
+sequence diff loses alignment once the two banks' sizes drift. The
+routine-level aligner in section 3 now supersedes them. Its answer, over
+the 910 routines and 22,820 instructions SMBLL has in-cart:
+
+| | routines | instructions | share |
+| --- | ---: | ---: | ---: |
+| identical (normalised text matches exactly) | 450 | 5,643 | 24.7% |
+| near (>=90%) | 121 | 6,098 | 26.7% |
+| diverged (60-90%) | 219 | 8,516 | 37.3% |
+| rewritten (counterpart found, little survives) | 33 | 992 | 4.3% |
+| new (no counterpart at all) | 87 | 1,571 | 6.9% |
+
+**18,498 of 22,820 instructions -- 81.1% -- are verbatim identical to a line
+the port has already translated in `Source/Games/SMB1/`.** Only 1,571
+instructions, 6.9%, have no SMB1 counterpart and must be translated from
+the disassembly the long way.
+
+Per port file, which is how the work actually divides (`verbatim` =
+instructions already translated, `to edit` = the rest):
+
+| port file (SMB1 side) | instrs | verbatim | % | to edit | new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `CutsceneToad.cpp` | 1,748 | 1,428 | 82% | 320 | 0 |
+| `SpritesScenery.cpp` | 2,393 | 2,138 | 89% | 255 | 0 |
+| `Layer2.cpp` | 1,739 | 1,491 | 86% | 248 | 0 |
+| `SpriteGraphics.cpp` | 1,093 | 886 | 81% | 207 | 0 |
+| `LevelLoad.cpp` | 1,938 | 1,704 | 88% | 234 | 0 |
+| `LevelGraphics.cpp` | 1,969 | 1,723 | 88% | 246 | 0 |
+| `Cutscene.cpp` | 1,847 | 1,611 | 87% | 236 | 0 |
+| `GameModes.cpp` | 1,452 | 1,219 | 84% | 233 | 0 |
+| `Player.cpp` | 1,727 | 1,588 | 92% | 139 | 0 |
+| `Pause.cpp` | 720 | 543 | 75% | 177 | 0 |
+| `Sprites.cpp` | 1,078 | 950 | 88% | 128 | 0 |
+| `Collision.cpp` | 592 | 487 | 82% | 105 | 0 |
+| `Blocks.cpp` | 937 | 834 | 89% | 103 | 0 |
+| `SpritesBowser.cpp` | 938 | 834 | 89% | 104 | 0 |
+| `SpriteCollision.cpp` | 1,091 | 1,001 | 92% | 90 | 0 |
+| `SpritesEnemies.cpp` | 1,212 | 1,123 | 93% | 89 | 0 |
+| `Game.cpp` | 757 | 687 | 91% | 70 | 0 |
+| `LevelText.cpp` | 512 | 443 | 87% | 69 | 0 |
+| `LevelEnd.cpp` | 352 | 307 | 87% | 45 | 0 |
+| `SpritesEffects.cpp` | 325 | 281 | 86% | 44 | 0 |
+| `PlayerGraphics.cpp` | 516 | 479 | 93% | 37 | 0 |
+| `Fireballs.cpp` | 452 | 420 | 93% | 32 | 0 |
+| (no SMB1 counterpart) | 1,571 | 0 | 0% | 1,571 | 1,571 |
+
+Regenerate this table with `py -3.13 Tools/SmbllAlign/align.py` whenever
+`Source/Games/SMB1/` changes.
 
 ### 2.2 The reading trap: SMBLL's RAM map is nearly empty
 
@@ -125,32 +172,39 @@ addresses -- SMBLL's WRAM layout is SMB1's.
 
 The disassembly's label addresses drift from real ROM addresses in places
 (SMB1 has documented `-13`, `-8` and `-$51` regions -- see the
-`smas_smb1_m2_level_engine` memory note). Signature-searching every
-spelled-out `DATA_*` block in `SMBLL/` against
-`rom/Super Mario All-Stars (USA).sfc` located **292 of 292** tables in banks
-`$0D`-`$0F` and 25 of 25 in bank `$00`, giving a complete shift map before a
-single line is ported:
+`smas_smb1_m2_level_engine` memory note), and a table transcribed from the
+wrong address produces plausible-looking garbage. `Tools/SmbllAlign/
+shiftmap.py` signature-searches every literal `DATA_*` block against
+`rom/Super Mario All-Stars (USA).sfc`: **317 of 317 blocks located, 316 of
+them with a unique signature**, giving the whole map before a line is
+ported.
 
-| From | Delta | Note |
+| From | To | Delta |
 | --- | --- | --- |
-| `$0D8000` | 0 | whole bank unshifted... |
-| `$0D8D8E` | -383 | ...except this one table; verify by hand, it may be a false match |
-| `$0D8D98` | 0 | |
-| `$0E8000` | 0 | whole bank unshifted |
-| `$0F8000` | 0 | |
-| `$0FEADE` | -75 | |
-| `$0FEB8C` | -81 | the `-$51` region, exactly as in SMB1's bank `$05` |
-| `$0FF3FC` / `$0FF490` / `$0FF6C5` | -118 | three short islands... |
-| `$0FF421` / `$0FF4B5` / `$0FF6EA` | -81 | ...each followed by a return to -81 |
-| `$00C083` | 0 | |
-| `$00C1D2` / `$00C284` / `$00C328` | -164 / -342 / -506 | the "THANK YOU" text tables |
-| `$00C44F` | 0 | |
+| `$00C083` | `$00E263` | 0 |
+| `$0D88B1` | `$0DFE21` | 0 |
+| `$0E83D8` | `$0EF3EF` | 0 |
+| `$0F8256` | `$0FE475` | 0 |
+| `$0FEADE` | `$0FEAF2` | **-75** (`-$4B`) |
+| `$0FEB8C` | `$0FFC82` | **-81** (`-$51`) |
 
-Cross-checking the same tool against SMB1 reproduces its three known shift
-regions, so the method is sound. Two cautions: the tool must report whether
-a match was *unique* in its search window (a handful of SMB1 probes returned
-implausible deltas from short, non-distinctive patterns), and this map
-covers data blocks only -- code addresses inside a shifted region shift with
+So banks `$0D` and `$0E` are unshifted throughout, bank `$00`'s ending is
+unshifted, and bank `$0F`'s tail carries the same `-$4B`/`-$51` pair SMB1's
+bank `$05` does. Running the tool with `--game SMB1` reproduces SMB1's three
+known regions (`-13` from `$038B19`, `-8` at `$03BF8F`, `-75`/`-81` in bank
+`$05`), which is how the method was validated.
+
+**The uniqueness check is not optional, and this is the evidence.** A first
+pass without it reported four shift regions that do not exist: a `-383` in
+bank `$0D` and `-164`/`-342`/`-506` in bank `$00`. All four were short or
+repetitive signatures matching the wrong copy of themselves -- bank `$00`'s
+are the four near-identical "THANK YOU" text tables. The probe now widens a
+signature when it is ambiguous, and reports what stays ambiguous rather
+than inventing a delta. One SMBLL table still does: `DATA_0D8D8E` is ten
+bytes of text that occur ten times in the ROM (`shiftmap.py --at 0D8D8E`
+lists every occurrence).
+
+This map covers data blocks only; code inside a shifted region shifts with
 it.
 
 ### 2.4 The shell is already ready for SMBLL
@@ -166,34 +220,50 @@ cut.
 
 ---
 
-## 3. The first thing to build: the aligner
+## 3. The aligner -- **built, 2026-09-20**
 
-**`Tools/SmbllAlign/` (Python, alongside the existing probe scripts) is M0's
-highest-value deliverable and everything else depends on it.** It does three
-jobs:
+`Tools/SmbllAlign/` exists; see its `README.md`. It is M0's highest-value
+deliverable and the rest of the plan reads off it.
 
-1. **Resolve and normalise.** Parse `RAM_Map_SMB1.asm`, `RAM_Map_SMBLL.asm`,
-   `RAM_Map_SMAS.asm` and `SRAM_Map_SMAS.asm` into a define table; rewrite
-   every `!RAM_*` operand to `$xx` / `$xxxx` / `$xxxxxx` according to the
-   mnemonic's `.b`/`.w`/`.l` width; anonymise branch and data targets.
-2. **Align at routine granularity, not file position.** Anchor on the call
-   graph -- start from the two entry points (`SMBLL_InitAndMainLoop_Main`,
-   `SMBLL_VBlankRoutine`) and SMB1's, walk `JSR`/`JSL`/jump-table targets in
-   parallel, and match callees by position-in-caller plus body similarity.
-   This is what fixes the bank `$0F` under-measurement in 2.1 and what turns
-   "80% identical" into a usable per-routine work list.
-3. **Emit a per-routine report** keyed to the port's own files: for each
-   SMBLL routine, its SMB1 counterpart, the similarity, a unified diff of
-   the normalised instruction streams, and the `Source/Games/SMB1/*.cpp`
-   file that holds the counterpart's translation (the port tags every
-   routine with its `CODE_` address, so this mapping is mechanical).
+- `asmlib.py` reads a `Routine_Macros_*.asm` into normalised routines:
+  **evaluates the build conditionals** (so PAL and Japanese arms never enter
+  the comparison, and the two opposite-sense `!ROM_SMAS_U` rules come out
+  right without a special case), **resolves the RAM defines** to addresses
+  at the operand's `.b`/`.w`/`.l` width, and anonymises branch and data
+  targets.
+- `align.py` matches SMBLL routines to SMB1 routines and reports the
+  per-routine diff and the per-file work list, keyed to the
+  `Source/Games/SMB1/*.cpp` that already holds each counterpart.
+- `shiftmap.py` is 2.3.
 
-Add a fourth mode, the shift mapper from 2.3, since it shares the parser.
+Matching runs five passes to a fixpoint, because a call-graph walk alone
+cannot work here: SMBLL names only two of the routines SMB1 names, so there
+is almost nothing to anchor on. Greedy body similarity finds the big
+distinctive routines first; the call graph and address-order neighbourhood
+then propagate outwards from those into the short routines that similarity
+alone cannot score.
 
-The report is the porting worklist for M1-M4: each entry is either "copy the
-SMB1 function unchanged, retarget addresses" or "copy it and apply these N
-instruction deltas". Regenerate it after every SMB1 bug fix to find which
-SMBLL routines inherited the bug.
+**The check that matters is not the matcher's own score.** Both games lay
+routines out in ROM order, so a correct match set is mostly monotonic, and
+`align.py` reports that independently:
+
+```
+SMBLL $00 -> SMB1 $04: 62/62 pairs (commonest low-word delta $1800 x61)
+  order inversions: 0 of 61
+SMBLL $0D -> SMB1 $03: 542/544 pairs    order inversions: 2 of 541
+SMBLL $0E -> SMB1 $04: 52/54 pairs      order inversions: 0 of 51
+SMBLL $0F -> SMB1 $05: 160/163 pairs    order inversions: 3 of 159
+```
+
+Sixty-one of the sixty-two bank-`$00` pairs sharing a single address delta
+is what a relocated copy looks like, and it is independent confirmation
+that the matching is right.
+
+Usage: `align.py` for the summary, `--file Player.cpp` for one file's work
+list, `--diff 0DB52F` for one routine's instruction diff. Regenerate after
+every SMB1 bug fix: any SMBLL routine whose counterpart is the fixed
+routine and whose class is `identical` or `near` inherited the same bug.
+That is the answer to section 4's one real cost.
 
 ---
 
@@ -266,8 +336,10 @@ one. Each milestone ends with a Mesen byte-comparison, same as SMB1.
 
 ### M0 -- aligner, shift map, assets, skeleton
 
-- `Tools/SmbllAlign/` (section 3) and its report checked in or reproducible.
-- The shift map (2.3) validated table-by-table as entries are added.
+- ~~`Tools/SmbllAlign/` (section 3) and its report~~ **done 2026-09-20**;
+  `report.md`/`report.json` are gitignored and regenerate in ~3 s.
+- ~~The shift map (2.3)~~ **done 2026-09-20**; spot-check each table against
+  it as manifest entries are added, and settle open questions 1-2.
 - Manifest entries (section 5); `RomImporter` extracts them; `AssetStore`
   maps them into the sparse ROM.
 - `Source/Games/Common/` factored out of `SMB1/Constants.h`.
@@ -348,13 +420,18 @@ Source/Games/SMBLL/Game.h  Game.cpp  Constants.h  RamMap.cpp
                     Sprites.cpp  SpriteCollision.cpp  SpriteGraphics.cpp
                     SpritesEnemies.cpp  SpritesScenery.cpp
                     SpritesBowser.cpp  SpritesEffects.cpp
-                    Cutscene.cpp   (bank $00's ending)
+                    Cutscene.cpp  CutsceneToad.cpp   (both from bank $00)
                     Pause.cpp
 ```
 
-`CutsceneToad.cpp` has no SMBLL counterpart -- SMBLL's ending is a single
-sequence in bank `$00`, not SMB1's seven per-world Toad scenes. Do not
-create the file.
+**`CutsceneToad.cpp` does get an SMBLL counterpart**, contrary to what a
+reading of the bank layout suggests. SMBLL's ending in bank `$00` is SMB1's
+bank-`$04` cutscene code relocated by a constant `$1800`, Toad scenes
+included: SMB1's `CODE_04EE26` -- the seven per-world scenes Toad puts on,
+which CLAUDE.md records as its own day's work -- is SMBLL's `CODE_00D626`,
+and the aligner scores them **byte-identical**. `CODE_04FA7B`'s four-state
+bag is identical too; `CODE_04FBA4`'s init is 0.97. At 82% verbatim it is
+one of the cheapest files in the game to port, not an absent one.
 
 ---
 
@@ -377,14 +454,24 @@ of 1-1). Two consequences for this port:
 
 ## 9. Open questions
 
-1. **Does bank `$0D`'s lone `-383` shift at `$0D8D8E` survive scrutiny?** It
-   is the only anomaly in an otherwise unshifted bank and smells like a
-   short-pattern false match. Verify by hand in M0.
-2. **Is `$0FF3FC` / `$0FF490` / `$0FF6C5`'s `-118` real, or three more false
-   matches inside the `-81` region?** Same check.
-3. **How much of SMBLL's bank `$0F` is genuinely different?** 2.1's 66.5% is
-   a floor, not an estimate; the aligner will settle it, and the answer
-   sizes M1 and M4.
+*Questions 1-3 of the original draft are answered: the `-383` and `-118`
+"shift regions" were false matches (2.3), and the aligner settled bank
+`$0F` (2.1). What is left:*
+
+1. **The seven cross-bank matches `align.py` prints.** Each is either a
+   false match or a routine that genuinely moved banks. Two look real on
+   their face -- SMBLL's joypad poll (`CODE_0D96A8` against
+   `SMB1_PollJoypadInputs_Main` in bank `$05`) and its pause check
+   (`CODE_0FD94F` against `CODE_038555` in bank `$03`, similarity 0.85).
+   Settle each with `align.py --diff` in M0.
+2. **`DATA_0D8D8E`.** Ten bytes of text occurring ten times in the ROM, the
+   one table `shiftmap.py` cannot place. It sits inside an otherwise
+   unshifted bank, so the likely answer is delta 0, but confirm it before
+   transcribing anything near it.
+3. **The 87 routines with no SMB1 counterpart** (1,571 instructions) are
+   the whole of SMBLL's genuinely new code. Read them early -- they are
+   where the poison mushroom, the wind and the world 9/A-D machinery
+   live, and they decide how much of M2 and M4 is real work.
 4. **Two-player and hard mode.** SMB1 needed no new code for these (the
    character swap on death and the `$7FFB00` flags were already in). SMBLL
    has its own `!RAM_SMBLL_Global_InitialNoWorld9` at `$7FFB04` in the same
