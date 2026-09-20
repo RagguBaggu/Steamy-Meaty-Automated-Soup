@@ -1056,6 +1056,17 @@ int main(int argc, char** argv) {
                                (l2PlayerState == 0x08 || l2PlayerState == 0x05 ||
                                 l2PlayerState == 0x04 || l2PlayerState == 0x01);
         if (l2check && l2Playing) {
+            // Positive control: prove the check is actually reached, and
+            // prove it can report. A null result from a gate that never
+            // opened looks identical to a clean run, which is the exact
+            // mistake this check has made repeatedly. SOUP_L2_SELFTEST=1
+            // corrupts one word of BG2 every 300th checked frame; if no
+            // failure is reported on those frames, the check is broken.
+            static int l2Frames = 0;
+            ++l2Frames;
+            if (l2Frames % 300 == 0) {
+                std::fprintf(stderr, "L2CHECK alive: %d frames checked\n", l2Frames);
+            }
             const Soup::PPU::DebugBGConfig cfg = ppu.DebugBG();
             const uint8_t* vram = ppu.DebugVRAM();
             const uint32_t bg2Base = ((cfg.sc[1] >> 2) & 0x3F) * 0x400u;
@@ -1082,6 +1093,15 @@ int main(int argc, char** argv) {
             // ambiguous about.
             const int first = (cfg.hofs[1] >> 3) & 63;
             const int firstAbs = cfg.hofs[1] >> 3;
+            static const bool selfTest = std::getenv("SOUP_L2_SELFTEST") != nullptr;
+            if (selfTest && l2Frames % 300 == 0) {
+                // Blank one visible column the way the defect does.
+                const int col = (first + 4) & 63;
+                const uint32_t word =
+                    bg2Base + (col >= 32 ? 0x400u : 0u) + 10 * 32u + (col & 31);
+                const_cast<uint8_t*>(vram)[word * 2] = 0xFF;
+                const_cast<uint8_t*>(vram)[word * 2 + 1] = 0xFF;
+            }
             std::string problems;
             for (int step = 0; step < 33; ++step) {
                 // The 33rd column is only on screen when the scroll is not
@@ -1113,8 +1133,7 @@ int main(int argc, char** argv) {
                 }
             }
             if (!problems.empty()) {
-                std::printf("L2 t=%d hofs=%04X%s
-", t, cfg.hofs[1], problems.c_str());
+                std::printf("L2 t=%d hofs=%04X%s\n", t, cfg.hofs[1], problems.c_str());
             }
         }
 

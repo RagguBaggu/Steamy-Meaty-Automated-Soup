@@ -1,8 +1,12 @@
 # SMBLL port plan (Super Mario Bros.: The Lost Levels)
 
-Status: **M0 started, 2026-09-20.** `Tools/SmbllAlign/` -- the aligner and
-the shift mapper -- is built, and its findings are folded in below. No
-SMBLL game code is ported yet.
+Status: **M0 in progress, 2026-09-20.** Done: the tooling
+(`Tools/SmbllAlign/`), the shift map, the first asset-manifest entries,
+`Games::Common::Arithmetic`, and the `Games::SMBLL::Game` skeleton --
+boot path, main loop, VBlank and IRQ -- with `Cartridge` dispatching
+`$7FFF00 == 4` to it and `Smb1PlayerProbe --smbll` confirming the boot
+DMAs land byte-exact in VRAM. Not done: the rest of the manifest, which
+grows per milestone.
 
 Written after a measured survey of `SMBLL/` in the disassembly checkout
 (see the `disassembly-checkout-location` memory note). SMB1 is faithfully
@@ -127,45 +131,45 @@ the 910 routines and 22,820 instructions SMBLL has in-cart:
 
 | | routines | instructions | share |
 | --- | ---: | ---: | ---: |
-| identical (normalised text matches exactly) | 450 | 5,643 | 24.7% |
-| near (>=90%) | 121 | 6,098 | 26.7% |
-| diverged (60-90%) | 219 | 8,516 | 37.3% |
-| rewritten (counterpart found, little survives) | 33 | 992 | 4.3% |
-| new (no counterpart at all) | 87 | 1,571 | 6.9% |
+| identical (normalised text matches exactly) | 525 | 7,804 | 34.2% |
+| near (>=90%) | 94 | 5,213 | 22.8% |
+| diverged (60-90%) | 178 | 7,361 | 32.3% |
+| rewritten (counterpart found, little survives) | 27 | 888 | 3.9% |
+| new (no counterpart at all) | 86 | 1,554 | 6.8% |
 
-**18,498 of 22,820 instructions -- 81.1% -- are verbatim identical to a line
-the port has already translated in `Source/Games/SMB1/`.** Only 1,571
-instructions, 6.9%, have no SMB1 counterpart and must be translated from
+**18,942 of 22,820 instructions -- 83.0% -- are verbatim identical to a line
+the port has already translated in `Source/Games/SMB1/`.** Only 1,554
+instructions, 6.8%, have no SMB1 counterpart and must be translated from
 the disassembly the long way.
 
 Per port file, which is how the work actually divides (`verbatim` =
 instructions already translated, `to edit` = the rest):
 
-| port file (SMB1 side) | instrs | verbatim | % | to edit | new |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `CutsceneToad.cpp` | 1,748 | 1,428 | 82% | 320 | 0 |
-| `SpritesScenery.cpp` | 2,393 | 2,138 | 89% | 255 | 0 |
-| `Layer2.cpp` | 1,739 | 1,491 | 86% | 248 | 0 |
-| `SpriteGraphics.cpp` | 1,093 | 886 | 81% | 207 | 0 |
-| `LevelLoad.cpp` | 1,938 | 1,704 | 88% | 234 | 0 |
-| `LevelGraphics.cpp` | 1,969 | 1,723 | 88% | 246 | 0 |
-| `Cutscene.cpp` | 1,847 | 1,611 | 87% | 236 | 0 |
-| `GameModes.cpp` | 1,452 | 1,219 | 84% | 233 | 0 |
-| `Player.cpp` | 1,727 | 1,588 | 92% | 139 | 0 |
-| `Pause.cpp` | 720 | 543 | 75% | 177 | 0 |
-| `Sprites.cpp` | 1,078 | 950 | 88% | 128 | 0 |
-| `Collision.cpp` | 592 | 487 | 82% | 105 | 0 |
-| `Blocks.cpp` | 937 | 834 | 89% | 103 | 0 |
-| `SpritesBowser.cpp` | 938 | 834 | 89% | 104 | 0 |
-| `SpriteCollision.cpp` | 1,091 | 1,001 | 92% | 90 | 0 |
-| `SpritesEnemies.cpp` | 1,212 | 1,123 | 93% | 89 | 0 |
-| `Game.cpp` | 757 | 687 | 91% | 70 | 0 |
-| `LevelText.cpp` | 512 | 443 | 87% | 69 | 0 |
-| `LevelEnd.cpp` | 352 | 307 | 87% | 45 | 0 |
-| `SpritesEffects.cpp` | 325 | 281 | 86% | 44 | 0 |
-| `PlayerGraphics.cpp` | 516 | 479 | 93% | 37 | 0 |
-| `Fireballs.cpp` | 452 | 420 | 93% | 32 | 0 |
-| (no SMB1 counterpart) | 1,571 | 0 | 0% | 1,571 | 1,571 |
+| port file (SMB1 side) | instrs | verbatim | % | to edit |
+| --- | ---: | ---: | ---: | ---: |
+| `CutsceneToad.cpp` | 1,748 | 1,432 | 82% | 316 |
+| `SpritesScenery.cpp` | 2,393 | 2,158 | 90% | 235 |
+| `LevelLoad.cpp` | 1,938 | 1,712 | 88% | 226 |
+| `Cutscene.cpp` | 1,847 | 1,627 | 88% | 220 |
+| `LevelGraphics.cpp` | 1,969 | 1,760 | 89% | 209 |
+| `GameModes.cpp` | 1,452 | 1,252 | 86% | 200 |
+| `SpriteGraphics.cpp` | 1,093 | 897 | 82% | 196 |
+| `Pause.cpp` | 720 | 561 | 78% | 159 |
+| `Sprites.cpp` | 1,078 | 965 | 90% | 113 |
+| `Player.cpp` | 1,727 | 1,617 | 94% | 110 |
+| `Collision.cpp` | 592 | 491 | 83% | 101 |
+| `SpritesBowser.cpp` | 938 | 845 | 90% | 93 |
+| `Blocks.cpp` | 937 | 852 | 91% | 85 |
+| `SpritesEnemies.cpp` | 1,212 | 1,132 | 93% | 80 |
+| `SpriteCollision.cpp` | 1,091 | 1,013 | 93% | 78 |
+| `LevelText.cpp` | 512 | 453 | 88% | 59 |
+| `Layer2.cpp` | 1,756 | 1,703 | 97% | 53 |
+| `Game.cpp` | 757 | 706 | 93% | 51 |
+| `LevelEnd.cpp` | 352 | 310 | 88% | 42 |
+| `SpritesEffects.cpp` | 325 | 284 | 87% | 41 |
+| `PlayerGraphics.cpp` | 516 | 479 | 93% | 37 |
+| `Fireballs.cpp` | 452 | 432 | 96% | 20 |
+| (no SMB1 counterpart) | 1,554 | 0 | 0% | 1,554 |
 
 Regenerate this table with `py -3.13 Tools/SmbllAlign/align.py` whenever
 `Source/Games/SMB1/` changes.
@@ -323,9 +327,40 @@ What *is* shared, and stays shared:
 
 ## 5. Assets
 
-No new graphics. What M0 must add to `AssetManifest.cpp` as `Game::SMBLL`
-entries, all found by walking the aligner's data-block list with the shift
-map applied:
+**The manifest grows per milestone, not all at once.** That was the plan's
+first instinct and it is wrong: until a routine is ported, there is nothing
+to check an entry's address and size against, so enumerating twenty-five
+entries up front produces guesses. SMB1's manifest was built the same way,
+one milestone at a time, each entry located by signature.
+
+Four entries are in as of M0, every address produced by `shiftmap.py`
+rather than taken from a label:
+
+| entry | address | why now |
+| --- | --- | --- |
+| `SMBLL_GFX_BG_HillsAndTrees` | `$10A000` | the boot DMA reads straight through it |
+| `SMBLL_WorldLevelIndexTable` | `$0FE06D` | `CODE_0E8000` reads it |
+| `SMBLL_StripeImagePointers` | `$0FF340` (-`$51`) | the VBlank indexes it |
+| `SMBLL_StripeImages` | `$0FF384` (-`$51`) | the VBlank uploads from it |
+
+The hills/trees entry is the one worth remembering: its *content* is SMB1's
+and is already mapped at `$06A000`, but SMBLL's boot DMA reads one
+contiguous `$4000`-byte run from `$108000`, straight through SMBLL's copy,
+so the bytes have to exist at SMBLL's address too. Leaving the hole made
+the sparse ROM feed `$FF` into VRAM `$2000-$2FFF`, and only the probe's
+checksum caught it. **Expect more of these**: any DMA whose length spans
+more than one manifest entry needs the whole run mapped.
+
+Two independent confirmations of the shift map fell out of adding these:
+the extracted `SMBLL_StripeImagePointers` bytes read `$F64E`, which is
+exactly the disassembly's `DATA_0FF69F` minus `$51`; and
+`SMBLL_WorldLevelIndexTable` came out as thirteen worlds x 4 entries,
+matching `DATA_0FE06D` row for row.
+
+### What the later milestones will need
+
+No new graphics at all (1.1). Everything below is data, found by walking
+the aligner's data-block list with the shift map applied:
 
 - The level data: `SMBLL_LevelIDsAndTileset` (`$0EC4A6`), the level-ID
   relative pointer and sprite-list pointer tables (`DATA_0EC4EC` onward,
@@ -346,6 +381,13 @@ Follow CLAUDE.md's rule: blocks over a few dozen bytes get a manifest entry,
 small inline constants get transcribed into C++ and byte-checked against
 `rom/`.
 
+`align.py --tables` prints the SMB1 -> SMBLL table correspondence with a
+vote count and finds about half of them; the rest reach their table through
+a pointer built in scratch RAM, so no instruction names it and there is
+nothing for the tool to match. `align.py --refs <routine>` is the one to
+use while editing: it lists every label reference in a matched routine,
+both sides side by side.
+
 ---
 
 ## 6. Milestones
@@ -359,20 +401,38 @@ one. Each milestone ends with a Mesen byte-comparison, same as SMB1.
   `report.md`/`report.json` are gitignored and regenerate in ~3 s.
 - ~~The shift map (2.3)~~ **done 2026-09-20**; spot-check each table against
   it as manifest entries are added, and settle open questions 1-2.
-- Manifest entries (section 5); `RomImporter` extracts them; `AssetStore`
-  maps them into the sparse ROM.
-- `Source/Games/Common/` factored out of `SMB1/Constants.h`.
-- `Source/Games/SMBLL/` created by copying SMB1's 23 files, renamed to
-  `Games::SMBLL`, with every ROM address retargeted and every routine that
-  the aligner reports as *new* stubbed with a `// TODO M<n>` naming the
-  SMBLL routine. It must compile and link.
-- `Cartridge` gains an `SMBLL::Game` member, the `kGameX2SMBLL` launch case
-  and IRQ dispatch; `Boot::GameMode07/08` already do the rest.
-- `Tools/Smb1PlayerProbe` generalised (or copied) to drive either game.
+- ~~`Source/Games/Common/` factored out of `SMB1/Constants.h`~~ **done**;
+  `AddWithCarry`/`SubWithBorrow` only. Nothing else from that file moves:
+  every address and ID in it is one game's.
+- ~~`Source/Games/SMBLL/`~~ **skeleton done 2026-09-20**: `Game.h`,
+  `Game.cpp`, `Constants.h`, with `SMASSMBLLReset`, `CODE_0E8000`, the
+  main loop, `SMBLL_VBlankRoutine` and `SMBLL_IRQRoutine` translated and
+  every game-mode leaf stubbed `// TODO M<n>`.
+- ~~`Cartridge` gains an `SMBLL::Game` member, the `kGameX2SMBLL` launch
+  case and IRQ dispatch~~ **done**; `DebugLaunchSMB1` generalised to
+  `DebugLaunchGame` so SMBLL gets the same headless entry point.
+- ~~`Tools/Smb1PlayerProbe` generalised to drive either game~~ **done**
+  for the boot path: `--smbll` boots the cart into SMBLL and checksums the
+  VRAM windows. It will need the state columns when M1 starts.
+- **Still open:** the rest of the asset manifest. Four entries are in (see
+  section 5); the remainder grows per milestone.
+
+**Not done the way this plan first described it, deliberately.** The
+original M0 said to copy SMB1's 23 files, rename them, and retarget every
+address up front. That would put ~700 KB of C++ in the tree that claims to
+be SMBLL while still reading SMB1's addresses, and it buys nothing:
+`align.py` already says which SMB1 function to copy, so copying a file at
+the moment its milestone starts is just as cheap and never leaves untrue
+code behind. SMB1's own Phase 0 was scoped the same way.
 
 **Done when:** selecting SMBLL in game select and pressing Start reaches
 `SMBLL::Game::Init()` and its boot DMAs land byte-exact in VRAM, the way
-SMB1's Phase 0 was verified.
+SMB1's Phase 0 was verified. **Met 2026-09-20:** `Smb1PlayerProbe --smbll`
+checksums the four VRAM windows the boot path fills -- the FG+logo run,
+the Layer 3 tiles, the sprite tiles, and `CODE_0480AE`'s fill of the BG3
+tilemap with tile `$0028` -- and all four match the ROM byte for byte.
+SMB1's 300-frame M2f trace is byte-identical before and after, checked
+against a stashed baseline build.
 
 ### M1 -- title screen, level preview, 1-1's first screen
 

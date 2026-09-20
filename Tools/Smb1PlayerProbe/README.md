@@ -649,3 +649,35 @@ not a bug. Demo 0 plays SMB1, and the twenty-one entries of
 `DATA_05EE30`/`DATA_05EE45` show up in `$0718`/`$0FF4` one after another
 (each `$0718` is the table value minus one, because the routine
 decrements it on the frame it loads it).
+
+## `--smbll`: the SMBLL boot check (SMBLL M0)
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll
+```
+
+Boots the cart headlessly, launches SMBLL through
+`Cartridge::DebugLaunchSMBLL` (the same path game select takes: SRAM
+world/level, the controller-plugged-in flags, `$7FFF00` = 4), runs eight
+frames of `Games::SMBLL::Game`, and checksums the four VRAM windows
+SMBLL's boot path fills.
+
+There is nothing to compare against Mesen here, because there is nothing
+on screen yet -- only the boot path, main loop, VBlank and IRQ are
+translated, so the game-mode leaves are stubs. What the checksums *do*
+catch is the boot DMAs reading the wrong bytes, which is the failure mode
+the sparse ROM makes easy. Check them against the cartridge directly:
+
+| window | source |
+| --- | --- |
+| `$1000` x`$2000` | `$108000`+`$4000` -- SMBLL's own FG tiles and title logo, in bank `$10`, **not** SMB1's bank `$06` |
+| `$5000` x`$0400` | `$0CF800`+`$0800` -- the Layer 3 tiles, shared with SMB1 |
+| `$5800` x`$0200` | `CODE_0480AE`'s fill: 512 words of `$0028` |
+| `$6000` x`$2000` | `$078000`+`$4000` -- the sprite tiles, shared with SMB1 |
+
+All four matched on 2026-09-20. The first one did not at first: SMBLL's
+run spans its copy of the hills-and-trees graphics at `$10A000`, which was
+missing from the asset manifest, so the sparse ROM was feeding `$FF` into
+VRAM `$2000-$2FFF`. **Any DMA whose length spans more than one manifest
+entry needs the whole run mapped** -- SMB1 never hit this because its
+equivalent run in bank `$06` is mapped end to end.
