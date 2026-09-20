@@ -803,6 +803,22 @@ int main(int argc, char** argv) {
                             wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
                         }
                         writeBin("capture.wram", wram.data(), wram.size());
+                        // SMB1 splits its RAM between Soup::Bus and C++
+                        // members, and the loop above goes through the bus
+                        // -- so every member-backed address in capture.wram
+                        // is garbage. That is most of the game state worth
+                        // having in a capture (game mode, player state, the
+                        // level loader's sub-state), which made a capture
+                        // useless for anything but rendering. DebugPeekRam
+                        // routes through the member map, so this second
+                        // file is the one to read for game state.
+                        {
+                            std::vector<uint8_t> smb1(0x2000);
+                            for (size_t r = 0; r < smb1.size(); ++r) {
+                                smb1[r] = g.DebugPeekRam(static_cast<uint16_t>(r));
+                            }
+                            writeBin("capture.smb1ram", smb1.data(), smb1.size());
+                        }
                     }
                     if (std::FILE* out = std::fopen("capture.ppm", "wb")) {
                         std::fprintf(out, "P6\n%d %d\n255\n", Soup::PPU::kScreenWidth,

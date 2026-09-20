@@ -46,7 +46,12 @@ constexpr uint8_t kSpriteClippingValues[13][4] = {
 };
 
 // CODE_039FBD's level-entry tables (line 3995-4023), verified against rom/.
-constexpr uint8_t kEntryXPosByExit[2] = {0x28, 0x18};           // DATA_039FA2
+// DATA_039FA2 is only two bytes long, but CODE_039FF1 indexes it with
+// the screen-exit flag and that flag is 2 for a vine, so the ROM reads
+// straight on into DATA_039FA4. The ROM bytes are 28 18 | 38 28 08 00,
+// so entry 2 is $38. Four entries here, indexed the same way its
+// neighbour is, rather than a mask that can never reach the overlap.
+constexpr uint8_t kEntryXPosByExit[4] = {0x28, 0x18, 0x38, 0x28};  // DATA_039FA2 (+DATA_039FA4)
 constexpr uint8_t kEntryIndexByExit[4] = {0x38, 0x28, 0x08, 0x00}; // DATA_039FA4
 constexpr uint8_t kEntryYPos[9] = {0x00, 0x20, 0xB0, 0x50, 0x00, 0x00, 0xB0, 0xB0, 0xF0}; // DATA_039FA8
 constexpr uint8_t kEntryOAMProperty[8] = {0x2E, 0x0E, 0x2E, 0x2E, 0x2E, 0x2E, 0x2E, 0x2E}; // DATA_039FB1
@@ -322,7 +327,7 @@ void Game::PlayerState00_EnterLevelSetup() {
     if (exitKind != 0 && exitKind != 0x01) {
         entrance = kEntryIndexByExit[exitKind & 0x03];
     }
-    playerXPosLo_ = kEntryXPosByExit[exitKind & 0x01];
+    playerXPosLo_ = kEntryXPosByExit[exitKind & 0x03];
     playerYPosLo_ = kEntryYPos[entrance % 9];
     unknownRAM0256_ = kEntryOAMProperty[entrance % 8];
     ComputeHitbox(0, 0);
@@ -570,12 +575,22 @@ void Game::PlayerState07_EnterLevel() {
                 return;
             }
             uint8_t disableInteraction = 0x00;
+            // The held buttons are whatever A holds when CODE_03AFC2 calls
+            // CODE_03AFEA, and the climbing branch leaves A = $08 there:
+            // `LDA #$08 / STA $05B4` stores it but does not reload A, so
+            // the same $08 is the pad value -- UP, which is what makes the
+            // player climb. Only the not-yet-at-the-vine branch keeps
+            // `LDA #!Joypad_DPadR>>8`. Holding Right in both meant the
+            // player never climbed off the bottom of the screen, X never
+            // reached $48, and state $07 never handed over to $08: the
+            // engine kept driving the controller ($0B7A = 1), so the pause
+            // menu would not open either -- a hard lock.
             uint8_t held = kPad1_Right;
             if (playerYPosLo_ >= 0x99) {
                 playerCurrentPhysicsType_ = 0x03;
                 disableInteraction = 0x01;
                 WriteRam(0x05B4, 0x08);
-                held = kPad1_Right;
+                held = kPad1_Up;
             }
             playerDisableObjectInteractionFlag_ = disableInteraction;
             DriveControllerFromEngine(held);
