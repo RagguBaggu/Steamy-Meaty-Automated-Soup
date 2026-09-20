@@ -748,6 +748,30 @@ void Game::Level_State00_InitializeLevelPreview() {
         LoadLevelID();
     }
     ClearRAMPages(0x4B);
+    // ---- DELIBERATE DEVIATION, not a translation fix. ----
+    // `$0254` (DisableAutoPaletteUpdate) is set to 1 by CODE_05CC46 when
+    // the player walks into the castle at the end of a level, so that
+    // CODE_05CC6C can fade the player's palette row to black without
+    // CODE_049A88 immediately putting it back. In the whole disassembly
+    // that address is written exactly once -- there is no clear anywhere,
+    // and `grep` over every .asm confirms one LDA and one STA. The only
+    // RAM wipes that reach it pass $C7/$6F, and both are in the
+    // title-screen init, not in any level transition: this one passes
+    // $4B, which stops at $024B, nine bytes short. BuildLevelPalette
+    // (CODE_0495E2) is no help either -- its `CMP #$01E0` stops one row
+    // before the player's, in the ROM as well as here.
+    //
+    // So after the first castle the flag stays set for the rest of the
+    // run, the player's palette row is never reloaded, and Mario stays
+    // black -- and a star or a fire flower leaves him wearing whatever
+    // colour its own (ungated) writer left behind.
+    //
+    // Flip this to false to restore the literal ROM behaviour before
+    // running a byte-exact comparison against the cartridge.
+    constexpr bool kFixStuckPlayerPaletteAfterCastle = true;
+    if (kFixStuckPlayerPaletteAfterCastle) {
+        disableAutoPaletteUpdate_ = 0;
+    }
     for (size_t x = 0; x <= 0x29; ++x) {
         timers0788_[x] = 0;
     }
