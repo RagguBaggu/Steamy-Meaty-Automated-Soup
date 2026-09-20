@@ -1206,6 +1206,18 @@ int main(int argc, char** argv) {
                 writeBin(".vram", ppu.DebugVRAM(), 0x10000);
                 writeBin(".cgram", ppu.DebugCGRAM(), 512);
                 writeBin(".oam", ppu.DebugOAM(), 544);
+                // SMB1 splits its RAM between the bus and C++ members, so
+                // the .wram dump below (which goes through the bus) is
+                // garbage for anything member-backed -- including $00DB,
+                // the Layer 2 area index that l2_model.py needs. Same file
+                // the app's "Capture frame" writes.
+                {
+                    std::vector<uint8_t> smb1(0x2000);
+                    for (size_t r = 0; r < smb1.size(); ++r) {
+                        smb1[r] = game.DebugPeekRam(static_cast<uint16_t>(r));
+                    }
+                    writeBin(".smb1ram", smb1.data(), smb1.size());
+                }
                 // Low WRAM too: every stripe the VBlank uploads is built in
                 // WRAM first ($1700 and $1A00), so a bad tilemap word can be
                 // traced back to the stripe that carried it.

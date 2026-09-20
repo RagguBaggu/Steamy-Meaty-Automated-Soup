@@ -681,3 +681,60 @@ missing from the asset manifest, so the sparse ROM was feeding `$FF` into
 VRAM `$2000-$2FFF`. **Any DMA whose length spans more than one manifest
 entry needs the whole run mapped** -- SMB1 never hit this because its
 equivalent run in bank `$06` is mapped end to end.
+
+## The Layer 2 model (`l2_model.py`)
+
+SMB1's Layer 2 background goes through five links:
+
+```
+level data -> interpreter (CODE_058000) -> cell map ($7ED000)
+           -> Map16 table ($7E2000) -> BG2 tilemap -> VRAM
+```
+
+`--l2check` only covers **Map16 -> tilemap**. A wrong cell map produces a
+tilemap that matches it perfectly and passes, so `--l2check` reporting zero
+failures says nothing about the first two links. That gap hid a real bug:
+`CODE_058E85` was laying down a drifting quad per column, punching holes
+through every level's background, while `--l2check` reported a clean frame.
+
+`l2_model.py` covers the front of the chain. Rather than transcribing the
+interpreter's ~50 object handlers into Python -- which risks repeating
+whatever misreading is being hunted -- it runs a small 65816 interpreter
+over the **cartridge's own bytes**, entering at `$058000` with the few game
+variables the routine reads seeded, and stops when the terminator writes
+`$FFFF`. The only thing transcribed is the CPU, and an unimplemented opcode
+raises rather than quietly producing plausible cells.
+
+```
+# one area, printed
+py -3.13 l2_model.py <rom.sfc> --area 01 --level-type 0
+
+# one area against a capture or a --raw-dump
+py -3.13 l2_model.py <rom.sfc> --area 01 --level-type 0 --compare capture.wram
+
+# every dump in a directory
+py -3.13 l2_model.py <rom.sfc> --sweep <dir>
+```
+
+To regenerate the sweep's inputs:
+
+```
+for w in 1 2 3 4 5 6 7 8; do for l in 1 2 3 4; do
+  Smb1PlayerProbe --world $w --level $l --gfx vram --at 40 --raw-dump <dir>/w${w}l${l}
+done; done
+```
+
+Each set needs `.wram` (the cell map, at offset `$D000`) and `.smb1ram`
+(the area at `$00DB` and the level type at `$005C`). **`.smb1ram` is the one
+to read game state from** -- `.wram` goes through the bus, and SMB1 splits
+its RAM between the bus and C++ members, so every member-backed address in
+`.wram` is garbage.
+
+Current state: **32 dumps, 27 distinct (area, level type) combinations, 0
+differing.** The same sweep against the pre-fix build reports 238 differing
+cells for 2-2 alone, so the check has a demonstrated positive control.
+
+`l2_stream.py` is the companion: it decodes an area's command stream from
+the cartridge and says which handler each command reaches, which is how a
+failing area gets narrowed to one routine. Object ids `$10`+ all go to
+`CODE_058E85` regardless of area; only `$00-$0F` use the per-area table.
