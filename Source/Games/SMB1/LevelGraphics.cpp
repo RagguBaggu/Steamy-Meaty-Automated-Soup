@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <cstdlib>
+
 #include "Games/SMB1/Game.h"
 
 #include "Core/Bus.h"
@@ -304,9 +307,32 @@ void Game::DrawPreviewSpriteRow(uint16_t parkFrom) {
 
     const uint16_t row = static_cast<uint16_t>(levelPreviewImageToUse_ * 5);
     WriteRam(0x00E2, 0x30); // the running X the sprites are spaced along; $E2 only, not $E3
+    static const bool watchPreview = std::getenv("SOUP_SMB1_PREVIEW") != nullptr;
+    if (watchPreview) {
+        std::fprintf(stderr, "PREVIEW image=%02X row=%u table+%u:",
+                     levelPreviewImageToUse_, row, row);
+        for (uint8_t slot = 0; slot < 5; ++slot) {
+            std::fprintf(stderr, " %02X",
+                         bus_.Read8(kROM_PreviewSprites + row + slot));
+        }
+        std::fprintf(stderr, "\n");
+        std::fflush(stderr);
+    }
     for (uint8_t slot = 0; slot < 5; ++slot) {
         if (!SetUpPreviewSprite(slot, static_cast<uint16_t>(row + slot))) {
+            if (watchPreview) {
+                std::fprintf(stderr, "  slot %u: skipped ($FF)\n", slot);
+            }
             continue;
+        }
+        if (watchPreview) {
+            const uint32_t oamIndex = bus_.Read8(kSpriteOAMIndexTable + 0x01 + slot);
+            std::fprintf(stderr, "  slot %u: $03D1=%02X id=%02X oam=%02X y=%02X\n", slot,
+                         ReadRam(static_cast<uint16_t>(kTblOffscreenBits + 1)),
+                         ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)),
+                         static_cast<unsigned>(oamIndex),
+                         ReadRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot)));
+            std::fflush(stderr);
         }
         if (ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)) ==
             kSpriteID_FireworksGenerator) {
