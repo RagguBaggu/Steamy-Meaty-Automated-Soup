@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <cstdlib>
+
 #include "Games/SMB1/Game.h"
 
 #include "Core/Bus.h"
@@ -909,6 +912,28 @@ void Game::BufferWorldNumberStripe(uint16_t index, uint8_t world, uint8_t level,
     // field): blank, world+1, '-', level+1, all property $20; a hard-mode
     // game replaces the blank with tile $2A. Shared by CODE_038C98,
     // CODE_038D0C (other player) and CODE_0492E7.
+    // SOUP_SMB1_TEXT=1: report every "WORLD w-l" stripe as it is built.
+    // The digits themselves are a faithful copy of CODE_038C98, and a
+    // sweep of all 32 levels entered directly writes the right tiles into
+    // VRAM $5872 every time -- so a missing level digit has to come from
+    // the values arriving here, and the one path a direct level jump does
+    // not exercise is the shell's file-select (which is what fills
+    // SRAM $700009 -> $7FFB01 -> CurrentLevelNumberDisplay).
+    {
+        static const bool watch = std::getenv("SOUP_SMB1_TEXT") != nullptr;
+        if (watch) {
+            std::fprintf(stderr,
+                         "SMB1TEXT world=%02X level=%02X -> tiles %02X '-' %02X   "
+                         "$0E24=%02X CurrentLevel=%02X  SRAM $700008=%02X $700009=%02X  "
+                         "$7FFB00=%02X $7FFB01=%02X $7FFB02=%02X  BRI=%02X palFlag=%02X\n",
+                         world, level, static_cast<uint8_t>(world + 1),
+                         static_cast<uint8_t>(level + 1), unknownRAM0E24_, currentLevel_,
+                         bus_.Read8(0x700008), bus_.Read8(0x700009), bus_.Read8(0x7FFB00),
+                         bus_.Read8(0x7FFB01), bus_.Read8(0x7FFB02),
+                         screenDisplayRegisterMirror_, updateEntirePaletteFlag_);
+            std::fflush(stderr);
+        }
+    }
     uint32_t t = kStripeImageUploadTable + index;
     bus_.Write16(t + 0x00, 0x7258);
     bus_.Write16(t + 0x02, 0x0700);

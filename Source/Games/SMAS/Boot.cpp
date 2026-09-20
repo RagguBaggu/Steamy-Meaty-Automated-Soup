@@ -1798,10 +1798,34 @@ void Boot::GameSelectConfirmFile(int x) {
         if (canDisplayEraseFileMenuFlag_ == 0x04) {
             soundCh3_ = 0x22; // Define_SMAS_Sound0063_MessageBox
         }
-        int world = selectedWorldTable_[x] - 1;
-        bus_.Write8(0x700008, static_cast<uint8_t>(world < 0 ? 0 : world));
-        int level = selectedLevelTable_[x] - 1;
-        bus_.Write8(0x700009, static_cast<uint8_t>(level < 0 ? 0 : level));
+        // CODE_00A59C: `LDA table,x / DEC / BPL + / LDA #$00 / +: STA`.
+        // The BPL tests bit 7 of the EIGHT-BIT result, so $FF decrements to
+        // $FE and clamps to zero. Doing this in `int` does not: $FF - 1 is
+        // 254, which is not negative, and the clamp never fires.
+        //
+        // That mattered for SMB1 specifically. Only Lost Levels tracks a
+        // level select, so ReadGameSelectSaveTables leaves
+        // selectedLevelTable_ at $FF for subgames 0/2/3 -- and this branch
+        // is the one an EXISTING file takes (a "NEW" file is caught by the
+        // $FF world check above and writes 0/0 correctly). So loading a
+        // saved SMB1 file wrote $FE into SRAM_SMAS_Global_InitialSelectedLevel.
+        //
+        // SMB1's own init then reads it: $0E24 and CurrentLevelNumberDisplay
+        // become $FE, so the status bar and the level preview draw tile
+        // $FF where the level digit belongs -- "WORLD 1-" with nothing after
+        // it -- and `(world << 2) + $FE` indexes UNK_05D272 224 bytes past
+        // its end, which is the invalid level data the game-select is known
+        // to be coaxable into loading.
+        uint8_t world = static_cast<uint8_t>(selectedWorldTable_[x] - 1);
+        if ((world & 0x80) != 0) {
+            world = 0;
+        }
+        bus_.Write8(0x700008, world);
+        uint8_t level = static_cast<uint8_t>(selectedLevelTable_[x] - 1);
+        if ((level & 0x80) != 0) {
+            level = 0;
+        }
+        bus_.Write8(0x700009, level);
     }
 
     int file = x >> 2;
