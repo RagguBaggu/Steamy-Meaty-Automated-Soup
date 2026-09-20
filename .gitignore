@@ -36,3 +36,6 @@ __pycache__/
 # regenerated in ~3s by Tools/SmbllAlign/align.py)
 Tools/SmbllAlign/report.md
 Tools/SmbllAlign/report.json
+
+# Smb1PlayerProbe --raw-dump / --ppm output
+capture.*
