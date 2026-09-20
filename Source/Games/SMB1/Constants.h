@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "Games/Common/Arithmetic.h"
+
 // Addresses and IDs shared by the Games::SMB1::Game translation units.
 // Everything here is transcribed from the disassembly's RAM_Map_SMB1.asm,
 // SMAS/SRAM_Map_SMAS.asm, Misc_Defines_SMB1.asm / Misc_Defines_SMAS.asm
@@ -9,19 +11,11 @@
 namespace Games::SMB1 {
 
 // ADC/SBC with an explicit carry, the way every multi-byte position and
-// speed update in this game is written. `carry` is both the flag coming
-// in and the flag going out.
-inline uint8_t AddWithCarry(uint8_t a, uint8_t b, bool& carry) {
-    uint16_t sum = static_cast<uint16_t>(a) + b + (carry ? 1 : 0);
-    carry = sum > 0xFF;
-    return static_cast<uint8_t>(sum);
-}
-
-inline uint8_t SubWithBorrow(uint8_t a, uint8_t b, bool& carry) {
-    uint16_t difference = static_cast<uint16_t>(a) - b - (carry ? 0 : 1);
-    carry = difference <= 0xFF;
-    return static_cast<uint8_t>(difference);
-}
+// speed update in this game is written. They model the CPU rather than
+// this game, so they live in Games/Common and are pulled in here under
+// the names the translation units already use.
+using Games::Common::AddWithCarry;
+using Games::Common::SubWithBorrow;
 
 // WRAM blocks the original addresses absolutely and hardware DMAs from
 // (they stay in Soup::Bus WRAM, see the class comment in Game.h).

@@ -23,8 +23,12 @@ Three normalisations matter, in this order:
    file and `LDA.w $0251,x` in the other. Without this step a diff of
    SMBLL bank $0D against SMB1 bank $03 reports 67% similarity; with it,
    83%. The operand width (`.b`/`.w`/`.l`) decides how much of the
-   address is emitted, so a direct-page `.b` access still normalises to
-   the one byte the assembler would have emitted.
+   address survives, so a direct-page `.b` access still normalises to the
+   one byte the assembler would have emitted -- but the masking happens
+   *after* substitution, and an immediate's whole expression is evaluated
+   first: `AND.b #!Joypad_Start>>8` is `#$10`, not `#$00`. Masking before
+   the shift invents a difference wherever one game writes a constant out
+   and the other names it, which given point 2 is constantly.
 
 3. **Label identities are anonymised.** `JSR.w CODE_03B4AD` and
    `JSR.w CODE_0DB2xx` are the same instruction for alignment purposes;
@@ -337,26 +341,63 @@ def parse(path, defines, rom_to_assemble):
 # Normalisation
 # --------------------------------------------------------------------------
 
+_MASK = {".b": 0xFF, ".w": 0xFFFF, ".l": 0xFFFFFF}
+_DIGITS = {".b": 2, ".w": 4, ".l": 6}
+_HEXTOK = re.compile(r"\$([0-9A-Fa-f]+)")
+# A pure arithmetic expression over hex literals -- what an immediate looks
+# like once its defines have been substituted.
+_PURE = re.compile(r"^[$0-9A-Fa-f()+\-*&|<>\s]+$")
+
+
+def _mask(value, width):
+    return value & _MASK.get(width, 0xFFFFFF)
+
+
 def canon(line, defines):
-    """One instruction as the comparable string described in the docstring."""
+    """One instruction as the comparable string described in the docstring.
+
+    Defines are substituted at full width first and the *result* is then
+    masked to the operand's width, because masking a define before an
+    expression gets to it is wrong: `AND.b #!Joypad_Start>>8` means
+    `#$1000>>8` = `#$10`, not `#($1000&$FF)>>8` = `#$00`. Getting that
+    backwards invents a difference wherever one game writes the constant
+    out and the other names it -- which, given 2.2, is constantly.
+    """
     operand = line.operand or ""
 
     def sub(mo):
         name = mo.group(0)
-        if name not in defines:
-            return name
-        v = defines[name]
-        if line.width == ".b":
-            return "$%02X" % (v & 0xFF)
-        if line.width == ".w":
-            return "$%04X" % (v & 0xFFFF)
-        if line.width == ".l":
-            return "$%06X" % (v & 0xFFFFFF)
-        return "$%06X" % (v & 0xFFFFFF)
+        return "$%06X" % (defines[name] & 0xFFFFFF) if name in defines else name
 
     operand = re.sub(r"![A-Za-z0-9_]+", sub, operand)
-    operand = _ADDRLABEL.sub(lambda m: "LBL", operand)
-    operand = re.sub(r"\b(SMB1|SMBLL)_", "G_", operand)
+
+    # An immediate may be a whole expression (`#$1000>>8`, `#DATA_X>>16`).
+    # Evaluate it when nothing but literals is left, so the two games'
+    # spellings of one constant collapse to the same text.
+    if operand.startswith("#"):
+        head, sep, tail = operand.partition(",")
+        expr = head[1:].strip()
+        if expr and _PURE.match(expr):
+            try:
+                py = _HEXTOK.sub(lambda m: str(int(m.group(1), 16)), expr)
+                operand = "#$%X" % _mask(
+                    eval(py, {"__builtins__": {}}, {}),  # noqa: S307 - literals only
+                    line.width) + sep + tail
+            except Exception:
+                pass
+    else:
+        digits = _DIGITS.get(line.width, 6)
+        operand = _HEXTOK.sub(
+            lambda m: "$%0*X" % (digits, _mask(int(m.group(1), 16), line.width)),
+            operand)
+
+    # Every label reference becomes "LBL". Which table or routine is named
+    # is exactly what differs between the two games, and recovering the
+    # correspondence is the job of the call graph (Segment.calls) and the
+    # table map (Segment.refs), not of the text being compared. Leaving
+    # SMB1's named labels in while SMBLL writes a bare DATA_ address made
+    # every reference to a named table a false difference.
+    operand = _ANYLABEL.sub("LBL", operand)
     operand = re.sub(r"\s+", "", operand)
     return line.mnem + line.width + " " + operand if operand else line.mnem + line.width
 
@@ -368,13 +409,19 @@ def canon(line, defines):
 class Segment:
     """A routine entry label and the instructions that follow it."""
 
-    __slots__ = ("label", "addr", "line", "body", "calls", "is_named", "terminated")
+    __slots__ = ("label", "addr", "line", "body", "refs", "calls", "is_named",
+                 "terminated")
 
     def __init__(self, label, addr, line):
         self.label = label.replace(".", "_")
         self.addr = addr
         self.line = line
         self.body = []       # canonical instruction strings
+        # Parallel to `body`: the DATA_/PTR_ label each instruction names,
+        # or None. `body` anonymises those (the two games' tables are at
+        # different addresses), so this is what recovers which SMBLL table
+        # corresponds to which SMB1 one -- see align.py --tables.
+        self.refs = []
         self.calls = []      # callee labels, in the order they are called
         self.is_named = not self.label.startswith(
             ("CODE_", "DATA_", "UNUSED_", "UNREACHABLE_", "PTR", "POINTER_"))
@@ -443,6 +490,8 @@ def segment(lines, defines, hints=None, ranges=None):
             continue
         if ln.mnem:
             cur.body.append(canon(ln, defines))
+            m = _ANYLABEL.search(ln.operand or "")
+            cur.refs.append(m.group(1) if m else None)
             if ln.mnem in ("JSR", "JSL") and ln.operand:
                 m = _ANYLABEL.search(ln.operand)
                 if m:

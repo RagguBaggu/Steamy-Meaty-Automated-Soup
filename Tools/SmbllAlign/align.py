@@ -412,6 +412,86 @@ def summarise(rows):
     return "\n".join(out)
 
 
+def table_map(ll_segs, pairs):
+    """Which SMBLL data table corresponds to which SMB1 one.
+
+    `Segment.body` anonymises data labels, because the two games keep the
+    same table at different addresses and the alignment must not care. But
+    the correspondence is exactly what the asset manifest needs: SMBLL's
+    counterpart of `SMB1_LevelData` is whatever table its version of the
+    level loader reads. So: align a matched pair's bodies, and wherever an
+    aligned *equal* instruction names a table on both sides, that is one
+    vote for those two tables corresponding.
+
+    Reported with the vote count, because one shared instruction is a
+    coincidence and fifteen are not.
+    """
+    votes = defaultdict(Counter)
+    for a in ll_segs:
+        hit = pairs.get(a.label)
+        if not hit:
+            continue
+        b = hit[0]
+        sm = difflib.SequenceMatcher(None, a.body, b.body, autojunk=False)
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            if op != "equal":
+                continue
+            for k in range(i2 - i1):
+                ra, rb = a.refs[i1 + k], b.refs[j1 + k]
+                if ra and rb:
+                    votes[rb][ra] += 1
+
+    out = []
+    for smb1 in sorted(votes):
+        cands = votes[smb1].most_common()
+        best, n = cands[0]
+        total = sum(c for _, c in cands)
+        out.append({
+            "smb1": smb1, "smbll": best, "votes": n, "total": total,
+            "rivals": [c for c in cands[1:]],
+        })
+    out.sort(key=lambda r: -r["votes"])
+    return out
+
+
+def show_refs(ll_segs, pairs, want):
+    """Every label reference in one matched routine, both sides side by side.
+
+    This is the question that comes up constantly while editing a copied
+    SMB1 function: "this reads `DATA_039445` -- what does SMBLL read
+    here?" `--diff` cannot answer it, because the bodies deliberately
+    anonymise label identities so the alignment does not care about them.
+    """
+    want = want.upper().lstrip("$")
+    hits = [s for s in ll_segs
+            if want in s.label.upper()
+            or (s.addr is not None and "%06X" % s.addr == want)]
+    if not hits:
+        raise SystemExit("no SMBLL routine matching %r" % want)
+    for s in hits:
+        hit = pairs.get(s.label)
+        if not hit:
+            print("%s: no SMB1 counterpart" % s.label)
+            continue
+        b = hit[0]
+        print("=" * 64)
+        print("%s  vs  %s" % (s.label, b.label))
+        sm = difflib.SequenceMatcher(None, s.body, b.body, autojunk=False)
+        seen = set()
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            for k in range(min(i2 - i1, j2 - j1)):
+                ra, rb = s.refs[i1 + k], b.refs[j1 + k]
+                if not ra and not rb:
+                    continue
+                key = (ra, rb, op)
+                if key in seen:
+                    continue
+                seen.add(key)
+                mark = " " if op == "equal" else "~"
+                print("  %s SMB1 %-38s SMBLL %s"
+                      % (mark, rb or "--", ra or "--"))
+
+
 def validate(rows):
     """A confidence check that does not depend on the matcher's own scores.
 
@@ -518,6 +598,12 @@ def main():
                          "this port file, most-divergent first")
     ap.add_argument("--out", default=os.path.join(HERE, "report"),
                     help="report basename (.md and .json are written)")
+    ap.add_argument("--refs", metavar="LABEL|ADDR",
+                    help="print every label reference in one matched routine, "
+                         "SMB1 and SMBLL side by side")
+    ap.add_argument("--tables", action="store_true",
+                    help="print the SMB1 -> SMBLL data-table correspondence "
+                         "(what the asset manifest needs)")
     ap.add_argument("--no-write", action="store_true",
                     help="print the summary only")
     args = ap.parse_args()
@@ -531,6 +617,21 @@ def main():
 
     if args.diff:
         show_diff(ll_segs, b1_segs, pairs, args.diff)
+        return
+
+    if args.refs:
+        show_refs(ll_segs, pairs, args.refs)
+        return
+
+    if args.tables:
+        tm = table_map(ll_segs, pairs)
+        print("%-16s -> %-16s %6s %6s  %s"
+              % ("SMB1 table", "SMBLL table", "votes", "total", "rivals"))
+        for t in tm:
+            print("%-16s -> %-16s %6d %6d  %s"
+                  % (t["smb1"], t["smbll"], t["votes"], t["total"],
+                     ", ".join("%s x%d" % r for r in t["rivals"]) or "--"))
+        print("\n%d tables mapped" % len(tm))
         return
 
     if args.file:
