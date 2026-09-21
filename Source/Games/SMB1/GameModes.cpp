@@ -124,18 +124,36 @@ void Game::CheckWhichControllersArePluggedIn() {
 }
 
 void Game::ClearRAMPages(uint8_t upTo) {
-    // CODE_039F3E (line 3919): clears WRAM pages 7..0 from `upTo` down
-    // to $00 (page 1 only below $50 -- the stack lives above it), resets
-    // the stripe table and a few flags, and once the $0F0B countdown
-    // expires reloads the hard-mode flag from the save buffer.
+    // CODE_039F3E (line 3954): clears WRAM pages 7..0, resets the stripe
+    // table and a few flags, and once the $0F0B countdown expires
+    // reloads the hard-mode flag from the save buffer.
+    //
+    // `upTo` bounds **page 7 only**. The outer loop's body starts at
+    // `CODE_039F4E: STX $07` and falls into the inner loop at
+    // CODE_039F50 without reloading Y, and the inner loop ends on `DEY /
+    // CPY #$FF`, so Y is $FF on entry to every page after the first and
+    // pages 6..0 are wiped in full. That is exactly why `LDY #$4B` is
+    // safe to call on every level load: the lives, world and level the
+    // load must preserve live at $075A-$0760, in page 7 above the bound.
+    // (The NES original's InitializeMemory has the same shape, with a
+    // `cpy #$60` stack guard where this uses #$50.)
+    //
+    // Treating `upTo` as the bound for every page left $xx4C-$xxFF of
+    // pages 0-6 stale across level loads, which is a lot of state: the
+    // bullet-shooter ring buffer at $026B-$0282 (phantom cannons in the
+    // next level), $06CC (a "late stage" flag that is INC'd further down
+    // this very routine's caller and so has to start at zero), and the
+    // player and pipe bookkeeping between $0250 and $02FF.
     if (unknownRAM00DB_ == 0x21) {
         ++fadeDirection_;
     }
     for (int page = 7; page >= 0; --page) {
-        uint16_t base = static_cast<uint16_t>(page << 8);
-        uint16_t end = static_cast<uint16_t>(base + upTo);
-        if (page == 1 && upTo >= 0x50) {
-            end = static_cast<uint16_t>(base + 0x4F);
+        const uint16_t base = static_cast<uint16_t>(page << 8);
+        uint16_t end = static_cast<uint16_t>(base + 0xFF);
+        if (page == 7) {
+            end = static_cast<uint16_t>(base + upTo);
+        } else if (page == 1) {
+            end = static_cast<uint16_t>(base + 0x4F); // the stack is above it
         }
         WipeWRAM(base, end);
     }
@@ -751,30 +769,15 @@ void Game::Level_State00_InitializeLevelPreview() {
         LoadLevelID();
     }
     ClearRAMPages(0x4B);
-    // ---- DELIBERATE DEVIATION, not a translation fix. ----
-    // `$0254` (DisableAutoPaletteUpdate) is set to 1 by CODE_05CC46 when
-    // the player walks into the castle at the end of a level, so that
-    // CODE_05CC6C can fade the player's palette row to black without
-    // CODE_049A88 immediately putting it back. In the whole disassembly
-    // that address is written exactly once -- there is no clear anywhere,
-    // and `grep` over every .asm confirms one LDA and one STA. The only
-    // RAM wipes that reach it pass $C7/$6F, and both are in the
-    // title-screen init, not in any level transition: this one passes
-    // $4B, which stops at $024B, nine bytes short. BuildLevelPalette
-    // (CODE_0495E2) is no help either -- its `CMP #$01E0` stops one row
-    // before the player's, in the ROM as well as here.
-    //
-    // So after the first castle the flag stays set for the rest of the
-    // run, the player's palette row is never reloaded, and Mario stays
-    // black -- and a star or a fire flower leaves him wearing whatever
-    // colour its own (ungated) writer left behind.
-    //
-    // Flip this to false to restore the literal ROM behaviour before
-    // running a byte-exact comparison against the cartridge.
-    constexpr bool kFixStuckPlayerPaletteAfterCastle = true;
-    if (kFixStuckPlayerPaletteAfterCastle) {
-        disableAutoPaletteUpdate_ = 0;
-    }
+    // `$0254` (DisableAutoPaletteUpdate) is set by CODE_05CC46 when the
+    // player walks into the castle, so CODE_05CC6C can fade the player's
+    // palette row to black without CODE_049A88 putting it straight back,
+    // and nothing in the disassembly ever clears it explicitly. This wipe
+    // is the clear: $0254 is in page 2, and the `$4B` above bounds page 7
+    // alone. A deliberate deviation used to zero it here because the wipe
+    // was under-clearing, which is what left Mario pitch black for the
+    // rest of the run after his first castle; with ClearRAMPages correct
+    // the ROM's own behaviour handles it and the deviation is gone.
     for (size_t x = 0; x <= 0x29; ++x) {
         timers0788_[x] = 0;
     }

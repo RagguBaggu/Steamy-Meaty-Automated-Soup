@@ -31,10 +31,11 @@ matters.**
 | 7 | No peace sign in the castle doorway (§R7) | **Fixed** -- `$03CE`'s value was read and thrown away |
 | 8 | Player drawn over the pipe he rises out of (§R7) | **Fixed** -- entrance $08's property read past DATA_039FB1 |
 | 9 | A bonus-room pipe warps to a world visited earlier (§R7) | **Fixed** -- the subgame module was never reconstructed |
-| 10 | Bullet Bill launchers fire twice too often (§R7) | **Fixed** -- `$06CC` is a counter, not a flag |
+| 10 | Bullet Bill launchers fire twice too often (§R7.5) | **Fixed** -- the level-load RAM wipe under-cleared pages 0-6 |
 | 11 | Hammer Bros throw far too early (§R7) | **Fixed** -- the wrong one of two delay tables |
 | 12 | Enemies sometimes fall through the floor (§R7.7) | **Fixed** -- a JSR taken for a JMP, so the shell never snapped to the ground |
-| 13 | Bullet Bill launchers inside pipes (§R7.8) | **Probably retail** -- wants a Mesen check |
+| 13 | Bullet Bill launchers inside pipes (§R7.8) | **Fixed** -- same wipe; the ring buffer is in page 2 |
+| 14 | Player's palette stuck black after a castle | **Fixed** -- same wipe; `$0254` is in page 2, so the deliberate deviation is gone |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -585,36 +586,74 @@ same treatment `Boot` already had and for the same reason. This also
 covers the "wrong momentum entering the bonus room" half of the report,
 and any other stale-state symptom across a debug jump or a game over.
 
-### R7.5 `$06CC` is a counter, not a flag
+### R7.5 The level-load RAM wipe under-cleared pages 0-6
+
+This one went through a wrong answer first, and the wrong answer is worth
+recording because it was self-consistent.
 
 `UseLateStageSpriteBehaviorFlag` (`$06CC`) is `INC`'d once per
-level-preview entry from 5-3 onwards (`CODE_039E95`), and nothing clears
-it — `SMB1_Level_State00_InitializeLevelPreview`'s own wipe stops at
-`$xx4B`, and the only wipe that reaches `$06CC` is the `$FE` one at a
-game start. So by world 8 it is a couple of dozen, and every
-`LDY $06CC / LDA table,y` in the game is reading the routines' own
-opcodes.
+level-preview entry from 5-3 on (`CODE_039E95`) and never stored to
+directly, and `SMB1_Level_State00_InitializeLevelPreview` calls the wipe
+with `LDY #$4B`. Reading that as "the wipe stops at `$064B`" makes
+`$06CC` a *counter*, which would mean the cartridge reads past the
+two-byte tables it indexes. The four such tables were duly widened to
+256-byte windows from their labels — and the cannons then fired hardly
+at all, because `$06CC` had reached 5 and index 5 of the mask table is
+`$6F`.
 
-Fourteen sites read it; ten are `BEQ`/`BNE` and do not care. The four
-that index a table were all collapsed to `!= 0 ? 1 : 0`, which pins them
-to the late-stage entry forever:
+The user's report is what broke it open: index 2 of `DATA_03CE5D` (a
+Hammer Bro's delay between hammers) is `$00`, which would make every
+Hammer Bro from world 6 on throw a hammer every single frame. That does
+not happen on the cartridge, so the counter cannot exceed 1, so the
+wipe must reach `$06CC`.
 
-| table | what it sets | index 0 / 1 / 2 |
-| --- | --- | --- |
-| `DATA_03BAA8` | the cannons' RNG mask | `$0F` / `$07` / `$A5` |
-| `DATA_03C6EB` | a Hammer Bro's first hammer | `$80` / `$50` / `$9E` |
-| `DATA_03CE5D` | between hammers | `$30` / `$1C` / `$00` |
-| `DATA_03D01D` | how often a Blooper turns | `$3F` / `$03` / `$B5` |
+It does. `CODE_039F3E`'s outer loop body is
 
-`$07` is what makes a cannon fire twice as often, so the launchers were
-stuck on the doubled rate for the whole back half of the game instead of
-dropping back to roughly the `$0F` cadence at index 2 (`$A5`, whose bits
-5 and 7 reject three quarters of the draws). All four are now the full
-256 bytes from their label, so any value a `uint8_t` can hold reads what
-the cartridge reads; all verified byte-exact against `rom/`.
+```
+CODE_039F4E:
+	STX $07
+CODE_039F50:
+	CPX #$01 / BNE / CPY #$50 / BCS
+	STA ($06),y
+	DEY / CPY #$FF / BNE CODE_039F50
+	DEX / BPL CODE_039F4E
+```
 
-`DATA_03CEA1` (between jumps) is genuinely two bytes — its index is
-`$00 & RandomByte3,x` and `$00` is only ever 0 or 1.
+and **Y is never reloaded per page**. The inner loop exits when Y wraps
+to `$FF`, so every page after the first starts at `$FF` and is wiped in
+full; `upTo` bounds **page 7 alone**. That is precisely why `#$4B` is
+safe on a level load — the lives, world and level the load has to keep
+live at `$075A-$0760`, in page 7 above the bound. The NES original's
+`InitializeMemory` has the identical shape, with `cpy #$60` where SMAS
+uses `#$50`.
+
+The port applied `upTo` to every page, so `$xx4C-$xxFF` of pages 0-6
+survived every level load. That one defect is the root cause of four
+separate reports:
+
+- `$06CC` stayed at 1 once any level from 5-3 on had been loaded, so
+  earlier levels got the late-stage mask `$07` — the cannons firing at
+  twice their rate (§R7.10's first symptom).
+- `$026B-$0282`, the bullet-shooter ring buffer, kept the previous
+  level's entries — launchers appearing inside pipes (§R7.8).
+- `$0254` (`DisableAutoPaletteUpdate`), set by `CODE_05CC46` when the
+  player walks into a castle and never cleared explicitly anywhere in
+  the disassembly, stayed set for the rest of the run — the player's
+  palette stuck pitch black after the first castle, and a star or fire
+  flower leaving its flashing colour behind. The deliberate deviation
+  that used to zero it is removed; the wipe *is* the ROM's clear.
+- `$0250-$02FF`'s player and pipe bookkeeping — part of the "wrong
+  momentum entering the bonus room" half of §R7.4.
+
+**Method note.** "Nothing in the disassembly ever writes this address"
+is not the same as "nothing ever clears it". Both wrong turns here came
+from taking a `grep` for the label as proof, when the clear was a block
+wipe that no label search can see. Check what a wipe loop actually
+covers before concluding an address is never cleared — and in a wipe
+whose bound is set up *outside* the outer loop, the bound applies to one
+iteration only.
+
+All four tables are back to two entries, indexed by the flag directly.
 
 ### R7.6 A Hammer Bro's first hammer used the wrong table
 
@@ -661,15 +700,15 @@ turns around. Mirroring the poke to the *left* of the player takes the
 other branch and lands cleanly either way, which is why the first
 staging attempt showed nothing.
 
-### R7.8 Bullet Bill launchers inside pipes — probably retail
+### R7.8 Bullet Bill launchers inside pipes (FIXED)
 
-The six launcher slots (`$026B`/`$0271`/`$0277`) are a ring buffer
-written by the cannon object as columns are built (`CODE_03ABB5`,
-`$026A` the index), and **nothing clears them between levels**: the
-loader's wipe stops at `$xx4B`. The original NES SMB1 is the same
-(`InitializeArea`'s `ldy #$4b`, with `Cannon_PageLoc` at `$046B`). So a
-level with fewer than six cannons keeps the previous level's entries,
-and one whose screen number lands near the camera can spawn — which is
-what a launcher inside a pipe looks like. The port matches the cartridge
-here, so this wants a Mesen check before anything is changed; what *was*
-ours is that the slots also survived a relaunch, which §R7.4 fixes.
+The six launcher slots (`$026B`/`$0271`/`$0277`) are a ring buffer the
+cannon object writes as columns are built (`CODE_03ABB5`, `$026A` the
+index), and nothing clears them explicitly — so a level with fewer than
+six cannons kept the previous level's entries, and one whose screen
+number landed near the camera could spawn a launcher out of nowhere.
+This was first written up here as probably-retail on the strength of the
+`$4B` misreading; §R7.5 has the correction. Page 2 is wiped in full on
+every level load, so the ring buffer starts empty, and a capture in 8-3
+that showed all six slots holding a mix of screen numbers from two
+different levels was the port's bug, not the cartridge's.
