@@ -195,8 +195,8 @@ private:
     void BufferGameOverStripe(uint8_t which); // CODE_0D8EB3
     void BufferGameOverText();       // TODO M1: CODE_0E8D2E
     void BufferTitleScreenLogo();    // CODE_0FE893 (new)
-    void SetLevelPalette();          // TODO M1: CODE_0E98C3
-    bool SetLevelPaletteIfNotPending(); // TODO M1: CODE_0E98B8
+    void SetLevelPalette();          // CODE_0E98C3
+    bool SetLevelPaletteIfNotPending(); // CODE_0E98B8, identical
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
     void InitializeLevelScreen();    // TODO M1: CODE_0E9147
     void CheckWhichControllersArePluggedIn(); // TODO M1
@@ -310,6 +310,9 @@ private:
     uint8_t noWorld9Flag_ = 0;                  // $0F2B
     uint8_t unknownRAM0744_ = 0;
     uint8_t playerCurrentPowerUp_ = 0;          // $0756
+    uint8_t unknownRAM0743_ = 0;
+    uint8_t unknownRAM0E22_ = 0;
+    uint8_t disableAutoPaletteUpdate_ = 0;      // $0254
     std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns
     // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
     // caller the way the port threads every other carry.

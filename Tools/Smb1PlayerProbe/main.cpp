@@ -790,6 +790,21 @@ int main(int argc, char** argv) {
         // this is the window that shows M1 progress. The logo reaches it
         // through DATA_0FF391 entry 5, which is $001702 -- the WRAM
         // buffer, read through the bank-$0F WRAM mirror.
+        // CGRAM, so the palette build is visible too: the VBlank DMAs
+        // the $1000 mirror over it whenever $1200 is set.
+        {
+            const uint8_t* cgram = ppu.DebugCGRAM();
+            uint32_t sum = 0;
+            uint32_t nonzero = 0;
+            for (uint32_t i = 0; i < 256; ++i) {
+                uint16_t v = static_cast<uint16_t>(cgram[i * 2] | (cgram[i * 2 + 1] << 8));
+                sum = sum * 31u + v;
+                if (v != 0) {
+                    ++nonzero;
+                }
+            }
+            std::printf("CGRAM  %-14s  256 colours  sum=%08X nonzero=%u\n", "palette", sum, nonzero);
+        }
         window("BG1tilemap", 0x0000, 0x0800);
         window("FG+logo", 0x1000, 0x2000);
         window("Layer3tiles", 0x5000, 0x0400);

@@ -563,6 +563,48 @@ void Game::Loader01_Palette() {
     ++unknownRAM073C_;
 }
 
+bool Game::SetLevelPaletteIfNotPending() {
+    // CODE_0E98B8, identical to SMB1's CODE_049A7D: nothing while a
+    // palette change is pending ($0E22).
+    if (unknownRAM0E22_ != 0) {
+        return false;
+    }
+    SetLevelPalette();
+    return true;
+}
+
+void Game::SetLevelPalette() {
+    // CODE_0E98C3. The aligner scores this 0.93 against SMB1's
+    // CODE_049A88, but **every line it flags is the same address written
+    // a different way** -- `STA.w $1000` for the palette mirror's word 0,
+    // `$11E0`/`$11F0` for words $F0/$F8. Behaviourally it is SMB1's, so
+    // this is SMB1's translation with SMBLL's two tables.
+    uint8_t which = unknownRAM0744_ != 0 ? unknownRAM0744_ : unknownRAM00BA_;
+    uint16_t color;
+    if (unknownRAM0743_ != 0 && !(unknownRAM0744_ & 0x04) && !(playerLifeCount_ & 0x80)) {
+        color = 0x522A; // the bonus room's own colour 0
+    } else {
+        color = static_cast<uint16_t>(bus_.Read16(kROM_BackAreaColors + static_cast<uint32_t>(which) * 2));
+    }
+    bus_.Write16(kPaletteMirror, color);
+    fixedColorDataMirror_[0] = static_cast<uint8_t>((color & 0x001F) + 0x20);
+    fixedColorDataMirror_[1] = static_cast<uint8_t>(((color >> 5) & 0x1F) + 0x40);
+    fixedColorDataMirror_[2] = static_cast<uint8_t>(((color >> 10) & 0x1F) + 0x80);
+    bus_.Write16(kPaletteMirror, 0x0000); // colour 0 itself stays black
+    if (disableAutoPaletteUpdate_ != 0) {
+        return;
+    }
+    uint32_t y = currentCharacter_ != 0 ? 0x20 : 0x00;
+    if (playerCurrentPowerUp_ == 0x02) {
+        y += 0x40;
+    }
+    for (uint32_t i = 0; i < 8; ++i) {
+        bus_.Write16(kPaletteMirror + 0x1E0 + i * 2, bus_.Read16(kROM_PlayerPalettes + y + i * 2));
+        bus_.Write16(kPaletteMirror + 0x1F0 + i * 2, bus_.Read16(kROM_PlayerPalettes + y + 0x10 + i * 2));
+    }
+    ++updateEntirePaletteFlag_;
+}
+
 void Game::BufferScoreDigitsEntry(uint8_t a) {
     // CODE_0D9848. `INC / AND #$0F` first, so a nibble of $0F selects
     // entry 0 rather than falling out of range.

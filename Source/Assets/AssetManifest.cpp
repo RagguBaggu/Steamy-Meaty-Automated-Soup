@@ -304,6 +304,13 @@ constexpr std::array kManifest = {
     // around it were byte-checked against rom/ on 2026-09-21, which is
     // also what settled DATA_0D8D8E (plan question 2).
     Entry{Game::SMBLL, "SMBLL_StatusBarTextStrings", 0x0D8BD4, 0x1A6, R},
+    // DATA_0E9828 / DATA_0E9838: the eight back-area colours CODE_0E98C3
+    // picks colour 0 from, and the four 16-colour player palette rows it
+    // copies into the mirror at $11E0/$11F0. Bank $0E is unshifted, and
+    // both were byte-checked against rom/ on 2026-09-21. SMB1's
+    // counterparts are DATA_0499ED and DATA_0499FD.
+    Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
+    Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
 };
 
 } // namespace

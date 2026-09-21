@@ -749,6 +749,12 @@ are pure boot DMAs and hold at any frame count -- but `BG3tilemap` reads
 `C6A50000` only up to frame 3 and `BC32C82F` after the status-bar stripe
 lands. `BG1tilemap` is the reverse: empty until the logo arrives.
 
+CGRAM is listed too, because the palette build lands there rather than in
+VRAM: it holds one non-zero colour until frame 3 and fifteen after, which
+is `SetLevelPalette`'s two eight-colour player rows (each starting with
+`$0000`, so fourteen) plus the `$7FFF` that
+`TitleScreen_State00_Initialize` puts at mirror word `$81`.
+
 | frames | BG1tilemap | BG3tilemap | what that is |
 | ---: | --- | --- | --- |
 | 3 | `00000000` | `C6A50000` | the boot path alone -- this is the row `rom/` predicts |

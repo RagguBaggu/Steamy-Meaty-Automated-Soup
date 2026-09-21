@@ -45,11 +45,11 @@ void Game::RegisterRamMap() {
     ramMap_.clear();
 
     // Direct page.
+    Reg(0x0009, frameCounter_, "$0009");
     Reg(0x000F, levelEngineState000F_, "$000F");
     Reg(0x001B, disableSpriteOAMResetFlag_, "$001B");
     Reg16(0x0042, scratch0042_, "$0042");
     Reg(0x005C, currentLevelType_, "$005C");
-    Reg(0x0009, frameCounter_, "$0009");
     Reg(0x0096, unknownRAM0096_, "$0096");
     Reg(0x00BA, unknownRAM00BA_, "$00BA");
     Reg(0x00DB, unknownRAM00DB_, "$00DB");
@@ -59,6 +59,7 @@ void Game::RegisterRamMap() {
     Reg(0x00F3, scratch00F3_, "$00F3");
 
     // Pages $02-$06.
+    Reg(0x0254, disableAutoPaletteUpdate_, "$0254");
     Reg(0x028C, unknownRAM028C_, "$028C");
     Reg(0x028D, unknownRAM028D_, "$028D");
     Reg(0x028E, unknownRAM028E_, "$028E");
@@ -82,6 +83,8 @@ void Game::RegisterRamMap() {
     Reg(0x073C, unknownRAM073C_, "$073C");
     Reg(0x073F, layer1XPosLo_, "$073F");
     Reg(0x0740, layer1YPosLo_, "$0740");
+    Reg(0x0743, unknownRAM0743_, "$0743");
+    Reg(0x0744, unknownRAM0744_, "$0744");
     Reg(0x0747, generalTimer0747_, "$0747");
     Reg(0x0751, sublevelStartingScreen_, "$0751");
     Reg(0x0752, triggeredScreenExitFlag_, "$0752");
@@ -124,6 +127,7 @@ void Game::RegisterRamMap() {
     Reg16(0x0E1B, graphicsUploadVRAMAddress_, "$0E1B");
     Reg24(0x0E1D, graphicsUploadPointer_, "$0E1D");
     Reg16(0x0E20, graphicsUploadSize_, "$0E20");
+    Reg(0x0E22, unknownRAM0E22_, "$0E22");
     Reg(0x0E24, unknownRAM0E24_, "$0E24");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
     Reg(0x0E66, unknownRAM0E66_, "$0E66");
@@ -175,11 +179,11 @@ void Game::RegisterRamMap() {
     Reg(0x120B, mainScreenLayersMirror_, "$120B");
     Reg(0x120C, subScreenLayersMirror_, "$120C");
     Reg(0x120D, bgModeAndTileSizeSettingMirror_, "$120D");
+    Reg(0x15E5, unknownRAM15E5_, "$15E5");
     Reg(0x1600, soundCh1_, "$1600");
     Reg(0x1601, soundCh2_, "$1601");
     Reg(0x1602, musicCh1_, "$1602");
     Reg(0x1603, soundCh3_, "$1603");
-    Reg(0x15E5, unknownRAM15E5_, "$15E5");
     Reg(0x1680, unknownRAM1680_, "$1680");
 }
 

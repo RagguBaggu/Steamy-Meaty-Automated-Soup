@@ -83,6 +83,11 @@ inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 inline constexpr uint32_t kROM_StatusBarTextStrings = 0x0D8BD4;
 inline constexpr uint16_t kStatusBarTextGameOverOffset = 0x0165; // DATA_0D8D39
 
+// DATA_0E9828 (8 words) and DATA_0E9838 (4 rows x 16 words): the
+// back-area colours and the player palettes CODE_0E98C3 builds from.
+inline constexpr uint32_t kROM_BackAreaColors = 0x0E9828;
+inline constexpr uint32_t kROM_PlayerPalettes = 0x0E9838;
+
 // DATA_0FE653: the title logo's stripe image, $240 bytes ending in
 // $FFFF, copied into the $1702 buffer by CODE_0FE893.
 inline constexpr uint32_t kROM_TitleScreenLogoStripe = 0x0FE653;
