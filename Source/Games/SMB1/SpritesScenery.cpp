@@ -1887,9 +1887,19 @@ void Game::DrawCannonSmoke(uint8_t slot) {
     const uint16_t absolute = static_cast<uint16_t>(SlotRead(kRAM_CannonSmokeXLo, slot) |
                                                    (SlotRead(kRAM_CannonSmokeXHi, slot) << 8));
     uint16_t x = static_cast<uint16_t>(absolute - scratch0042_);
-    // $0EB5 decides which side of the muzzle the puff drifts to.
-    x = IsNegative(ReadRam(0x0EB5)) ? static_cast<uint16_t>(x - 0x000C)
-                                    : static_cast<uint16_t>(x + 0x000C);
+    // `LDA $0EB5 / BMI` runs with `REP #$20` still in force -- the two
+    // `ADC`/`SBC #$000C` immediates below it in the ROM are three bytes
+    // each, which pins the accumulator at 16 bits. So this is a 16-bit
+    // load of $0EB5 (low) and $0EB6 (high), and the BMI tests bit 15,
+    // i.e. the SIGN OF $0EB6: the integer part of the X movement
+    // CODE_03C0D6 last stored, which is $01 for a cannon firing right
+    // and $FE for one firing left. Reading it as a byte at $0EB5 -- a
+    // byte nothing ever writes, so always zero -- made the puff drift
+    // right whichever way the cannon fired.
+    const uint16_t side = static_cast<uint16_t>(ReadRam(0x0EB5) |
+                                                (ReadRam(0x0EB6) << 8));
+    x = (side & 0x8000) != 0 ? static_cast<uint16_t>(x - 0x000C)
+                             : static_cast<uint16_t>(x + 0x000C);
     const uint32_t oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
     bus_.Write8(kSpriteOAMBase + oam, static_cast<uint8_t>(x & 0xFF));
     bus_.Write8(kSpriteOAMBase + oam + 1, SlotRead(kRAM_CannonSmokeY, slot));

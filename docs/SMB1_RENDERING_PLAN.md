@@ -40,7 +40,7 @@ matters.**
 | 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
 | 17 | Bowser's fire is missing its front tile until it reaches the left edge (§R7.11) | **Fixed** -- X's ninth bit taken from the level-space page |
 | 18 | A cannon's muzzle smoke appears at the far left of the screen (§R7.12) | **Fixed** -- same substitution; the rest of the ninth-bit sites audited |
-| 19 | The muzzle smoke is on the wrong side when a cannon fires left (§R7.13) | **Retail, confirmed on the cartridge** -- no code change; a toggle candidate |
+| 19 | The muzzle smoke is on the wrong side when a cannon fires left (§R7.13) | **Fixed** -- an 8-bit read of a 16-bit `LDA`; I called it retail first, wrongly |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -857,54 +857,63 @@ the firebar decides its size byte from its tile's **Y** against `$F0`
 (`CODE_03D2A8`), which really is what the cartridge does. Everything
 else writes a literal the ROM also writes.
 
-### R7.13 The muzzle smoke's side -- retail, confirmed on the cartridge
+### R7.13 The muzzle smoke's side -- an 8-bit read of a 16-bit LDA
 
-Reported after §R7.12: the puff is on the correct side when a cannon
-fires right and on the wrong side when it fires left. The port is
-faithful here, and the cartridge appears to have the same defect.
+**I got this wrong first and said so confidently; the record of the wrong
+turn matters more than the fix.**
 
-`CODE_03C202` picks the side with `LDA $0EB5 / BMI` -- negative gives
-`-$0C` (left of the muzzle), anything else `+$0C` (right) -- and the
-port matches that, including the sign. **Nothing writes `$0EB5`:**
+`CODE_03C202` picks which side of the muzzle the puff sits on with
+`LDA $0EB5 / BMI`. Nothing in the ROM writes `$0EB5` -- verified against
+`rom/` for every encoding -- so reading it as a byte gives zero forever
+and the `BMI` never takes. I concluded the cartridge had an off-by-one,
+wrote it up as retail, and asked the user to confirm it on hardware.
 
-- Every direct encoding was searched in `rom/` and none exists
-  (`8D B5 0E`, `8D B4 0E`, `9C B5 0E`).
-- The only indexed store into the block is `9D B1 0E` in `CODE_03C283`,
-  and `SMB1_ProcessBulletShooters` runs `LDX #$02 / DEX / BPL`, so X is
-  only ever 0-2 and it reaches `$0EB1-$0EB3`. The smoke's groups are
-  five wide (`$0E9D`/`$0EA2`/`$0EA7`/`$0EAC`/`$0EB1`), so `$0EB5` is
-  slot 4's Y and slots 3-4 do not exist.
-- `$0EB6`, one byte higher, **is** written -- by `CODE_03C0D6`, the
-  shared horizontal-movement primitive, with the sign-extended X speed
-  in whole pixels. That is exactly the value the side test wants, which
-  makes this look like an off-by-one the cartridge shipped with. The
-  smoke is an SMAS addition with no NES counterpart, so it would have
-  been easy to miss.
-- Measured in the port: `$0EB5` reads `$00` for a whole run while
-  `$0EB6` tracks the direction of travel. Zeroed WRAM gives the
-  cartridge the same `$00`, so its `BMI` never takes either.
+They did, and the readings killed the theory: `$7E0EB5` is `$00`
+throughout and `$7E0EB6` is `$01` firing right, `$FE` firing left --
+**and the original puts the smoke on the correct side both ways.** So
+the cartridge is using `$0EB6`, and the only way `LDA $0EB5` reaches it
+is if the load is sixteen bits wide.
 
-**Confirmed on the real cartridge the same day.** The user watched the
-block in Mesen while cannons fired:
+It is. The ROM bytes at that point are
 
-| address | reading |
-| --- | --- |
-| `$7E0EB5` | `$00` throughout |
-| `$7E0EB6` | `$01` firing right, `$FE` firing left |
-| `$7E0EB1`-`$7E0EB3` | each take `$B0` as the three launcher slots fire |
-| `$7E0EB4`, `$7E0EB5` | never written |
+```
+c2 20        REP #$20          ; A -> 16 bits
+a5 e5        LDA $E5
+38 e5 42     SEC : SBC $42
+48           PHA
+ad b5 0e     LDA $0EB5         ; 16-BIT: low $0EB5, high $0EB6
+30 07        BMI +7            ; tests bit 15 = bit 7 of $0EB6
+68 18 69 0c 00   PLA : CLC : ADC #$000C
+80 05        BRA +5
+68 38 e9 0c 00   PLA : SEC : SBC #$000C
+85 e5        STA $E5
+e2 20        SEP #$20
+```
 
-`$01` and `$FE` are exactly `DATA_03BB1E`'s `$18` and `$E8` shifted down
-four and sign-extended, so `$0EB6` carries precisely the answer the side
-test wants and `$0EB5` carries nothing. The `BMI` never takes on
-hardware either, so retail SMAS always puts the puff on the launcher's
-right and it is visibly on the wrong side whenever a cannon fires left.
-`$0EB1`-`$0EB3` being the only slots written also corroborates the
-five-wide-group reading: `$0EB5` is slot 4's Y and slots 3-4 do not
-exist.
+The two three-byte `#$000C` immediates are the proof: a 16-bit immediate
+only assembles that way with M clear, so the accumulator is still 16 bits
+at `ad b5 0e`. The test is therefore on the **sign of `$0EB6`** -- the
+integer part of the X movement `CODE_03C0D6` stored for whichever sprite
+moved last, which for a launcher is `$01` firing right and `$FE` firing
+left (`DATA_03BB1E`'s `$18`/`$E8` shifted down four). `$0EB5` is the
+low half of that word and is meant to be ignored.
 
-No code change -- the faithful path keeps it. Logged as the third
-candidate for the retail-glitch toggle CVar (`smas_retail_bug_toggle_idea`),
-alongside the title screen's fixed-colour literals and the brick-break
-`#$FE`; the corrected behaviour here is a one-word change, reading
-`$0EB6` instead of `$0EB5`.
+Fixed by reading the 16-bit word and testing bit 15. Verified with a
+staged launcher in 1-1 at camera `$01BB`:
+
+| launcher XSpeed | `$0EB6` | smoke X before | after |
+| --- | --- | --- | --- |
+| `$18` (right) | `$01` | `$87` | `$87` |
+| `$E8` (left) | `$FE` | `$87` | `$6F` |
+
+`$87 - $6F = $18`, exactly the two-sided `$0C`. No retail-glitch toggle
+candidate after all, and `$0EB5` needs no further investigation.
+
+**Method note.** Two conclusions today came from stopping at "nothing
+writes this address": this one and §R7.5's counter. "Nothing writes it"
+is a fact about stores; it says nothing about whether the *load* reads
+the byte you think it does. Before calling anything retail, check the
+accumulator width at the load, and prefer the user's description of the
+original's behaviour over a derivation from the listing -- they had said
+plainly that firing right worked and firing left did not, which a
+never-taken branch cannot produce.
