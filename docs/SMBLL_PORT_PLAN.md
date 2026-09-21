@@ -884,12 +884,24 @@ unwrapped them to `RTS` where the caller became same-bank:
 | `CODE_0FDEFE` | `CODE_03AFF4` (`$03`) | the tail of `PlayerState08_Normal`, made a cross-bank routine of its own | 0.81 |
 | `CODE_0FF784` | `CODE_039F3E` (`$03`) | **the level-load RAM wipe** -- read §R7.5 first | 0.82 |
 
-The remaining questions:
+The remaining questions (1 and 3 are settled; kept in place so the
+numbering in older commit messages still resolves):
 
-1. **`DATA_0D8D8E`.** Ten bytes of text occurring ten times in the ROM, the
-   one table `shiftmap.py` cannot place. It sits inside an otherwise
-   unshifted bank, so the likely answer is delta 0, but confirm it before
-   transcribing anything near it.
+1. ~~**`DATA_0D8D8E`.**~~ **Settled 2026-09-21, delta 0.** It came up while
+   reading `CODE_0D8DBF`, which uses it as one of three consecutive
+   ten-byte name tables. All five tables in that neighbourhood --
+   `DATA_0D8D7A`, `DATA_0D8D84`, `DATA_0D8D8E`, `DATA_0D8DA3` and
+   `DATA_0D8DAD` -- match the ROM byte for byte at their label addresses,
+   and `DATA_0D8DA3`'s last pair reads `65 65`, the USA arm, where the
+   Japanese arm has `7F 7F`. So the neighbourhood is unshifted and the
+   build-arm selection is confirmed from the bytes as well.
+
+   Its contents are `15 20 1E 20 12 20 10 20 12 20`: tiles
+   `$15 $1E $12 $10 $12` with property `$20` interleaved -- **LUIGI**,
+   which is why it occurs ten times across the cart's four games and why
+   a ten-byte signature could not be unique. It is also an independent
+   check on `CODE_0D8A32`, whose inline `LDA #$15 / STA $1706 ...` writes
+   those same five tiles.
 2. **The 86 routines with no SMB1 counterpart** (1,554 instructions) are
    the whole of SMBLL's genuinely new code. Read them early -- they are
    where the poison mushroom, the wind and the world 9/A-D machinery live,
