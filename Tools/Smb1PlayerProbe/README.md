@@ -753,8 +753,12 @@ lands. `BG1tilemap` is the reverse: empty until the logo arrives.
 | ---: | --- | --- | --- |
 | 3 | `00000000` | `C6A50000` | the boot path alone -- this is the row `rom/` predicts |
 | 4 | `00000000` | `BC32C82F` | + the status-bar text (loader sub-state `$02`) |
-| 5 | `00000000` | `924AF9A5` | + the WORLD n-n stripe (sub-state `$03`) |
-| 26 | `82A72CD2` | `924AF9A5` | + the title logo (sub-state `$0D`, frame 16) |
+| 5 | `00000000` | `B547607D` | + the score stripe and the WORLD n-n stripe (sub-state `$03`) |
+| 26 | `ECE8E4F6` | `B547607D` | + the title logo (`$0D`) and the top score (`$0F`) |
+
+BG1's 373 non-zero words at frame 26 are the logo's 367 plus the six
+top-score digits `BufferScoreStripe($FA)` puts on BG1 at VRAM `$02EF` --
+entry 0 is the only one of the six that does not target BG3.
 
 Each jump is one loader sub-state's stripe reaching VRAM on the
 following frame's VBlank, so the frame a window changes on identifies

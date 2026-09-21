@@ -41,6 +41,25 @@ constexpr uint8_t kNameTilesLower[10] = {0xF5, 0x19, 0xF6, 0x19, 0xF7, 0x19, 0xF
 constexpr uint8_t kNameTilesLuigi[10] = {0x15, 0x20, 0x1E, 0x20, 0x12, 0x20, 0x10, 0x20, 0x12, 0x20}; // DATA_0D8D8E
 constexpr uint8_t kGameOverStripeTail[11] = {0x02, 0x03, 0x04, 0x01, 0x06, 0x07, 0x08, 0x05, 0x0B, 0x0C, 0x0D}; // DATA_0D8D98
 
+
+// DATA_0D981F (USA arm) -- four bytes per entry, six entries: the stripe's
+// VRAM low byte, its flags, its digit count, and a pad. Byte-checked
+// against rom/ at $0D981F.
+constexpr uint8_t kScoreStripeHeaders[6][4] = {
+    {0xEF, 0x00, 0x06, 0x00}, {0x62, 0x00, 0x06, 0x00}, {0x62, 0x00, 0x06, 0x00},
+    {0x6D, 0x00, 0x02, 0x00}, {0x6D, 0x00, 0x02, 0x00}, {0x7A, 0x00, 0x03, 0x00},
+};
+// DATA_0D9837 (USA arm), byte-checked at $0D9837. **This differs from
+// SMB1's {$06,$0C,$12,$18,$1E,$24} at indices 2 and 4**: SMB1's entries
+// there address the second player's digit runs, and SMBLL's share the
+// first player's -- the same absence of two-player mirrors that shapes
+// CODE_0D96A8 and CODE_0D8A56.
+constexpr uint8_t kScoreDigitEnds[6] = {0x06, 0x0C, 0x0C, 0x18, 0x18, 0x24};
+// DATA_0DBAFD. SMB1 indexes its equivalent by $0EC3; SMBLL's CODE_0DBB2D
+// reads it unindexed, so only the first byte is ever used here.
+constexpr uint8_t kScoreStripeForCharacter[2] = {0x02, 0x13};
+constexpr uint16_t kRAM_DigitRun = 0x07C8;
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -542,6 +561,72 @@ void Game::Loader01_Palette() {
     playerCurrentPowerUp_ = savedPowerUp;
     unknownRAM0744_ = saved0744;
     ++unknownRAM073C_;
+}
+
+void Game::BufferScoreDigitsEntry(uint8_t a) {
+    // CODE_0D9848. `INC / AND #$0F` first, so a nibble of $0F selects
+    // entry 0 rather than falling out of range.
+    a = static_cast<uint8_t>((a + 1) & 0x0F);
+    if (a >= 0x06) {
+        return;
+    }
+    const uint8_t entry = a;
+    uint8_t vramHi = 0x58;
+    uint8_t attribute = 0x20;
+    if (entry == 0) {
+        vramHi = 0x02; // the title screen's top score, on BG1
+        attribute = 0x08;
+    }
+    scratchF9_ = attribute;
+    const uint16_t x = static_cast<uint16_t>(bus_.Read16(kStripeImageUploadIndex));
+    const uint32_t t = kStripeImageUploadTable + x;
+    const uint8_t count = kScoreStripeHeaders[entry][2];
+    bus_.Write8(t + 0, vramHi);
+    bus_.Write8(t + 1, kScoreStripeHeaders[entry][0]);
+    bus_.Write8(t + 2, kScoreStripeHeaders[entry][1]);
+    bus_.Write8(t + 3, static_cast<uint8_t>((count << 1) - 1));
+    uint8_t digit = static_cast<uint8_t>(kScoreDigitEnds[entry] - count);
+    for (uint8_t i = 0; i < count; ++i) { // CODE_0D988B
+        // ReadRam, not bus_: the digit run starts in topScoreDigits_ and
+        // continues past it into the score/coin/timer digits, which is
+        // exactly what the RAM map exists for.
+        bus_.Write8(t + 4 + i * 2, ReadRam(static_cast<uint16_t>(kRAM_DigitRun + digit + i)));
+        bus_.Write8(t + 5 + i * 2, scratchF9_);
+    }
+    const uint16_t next = static_cast<uint16_t>(x + 4 + count * 2);
+    bus_.Write8(kStripeImageUploadTable + next, 0xFF);
+    bus_.Write16(kStripeImageUploadIndex, next);
+}
+
+void Game::BufferScoreDigits(uint8_t which) {
+    // CODE_0D983D's USA arm: the low nibble's entry via JSR, then the
+    // high nibble's by falling through. There is no `CMP #$FA` guard
+    // here -- that is the PAL arm -- so CODE_0D8BCB's $FA argument goes
+    // through normally: its low nibble lands out of range and its high
+    // nibble wraps to entry 0, the top score.
+    BufferScoreDigitsEntry(which);
+    BufferScoreDigitsEntry(static_cast<uint8_t>(which >> 4));
+}
+
+void Game::BufferScoreStripe(uint8_t which) {
+    // CODE_0DBB30: after the digits, blank a leading zero of the stripe
+    // just written (tile $28, or $24 when it went to BG1).
+    BufferScoreDigits(which);
+    const uint16_t y = static_cast<uint16_t>(bus_.Read16(kStripeImageUploadIndex));
+    if (bus_.Read8(0x0016F6 + y) == 0) {
+        uint8_t blank = 0x28;
+        if (bus_.Read8(0x0016F2 + y) == 0x02) {
+            blank = 0x24;
+        }
+        bus_.Write8(0x0016F6 + y, blank);
+    }
+}
+
+void Game::BufferScoreStripeForCharacter() {
+    // CODE_0DBB2D: `LDA.w DATA_0DBAFD` with no index, so always the
+    // first entry. SMB1's CODE_03BD66 indexes the same two-byte table by
+    // $0EC3 to pick the current player's.
+    BufferScoreStripe(kScoreStripeForCharacter[0]);
 }
 
 void Game::Loader03_WorldNumber() {

@@ -178,7 +178,10 @@ private:
     void Loader0F_Finish();          // CODE_0D8BCB
     void Loader02_StatusBarText();   // CODE_0D8A32 (new) -- the LUIGI patch
     void Loader03_WorldNumber();     // CODE_0D8A56 (new)
-    void BufferScoreStripeForCharacter(); // TODO M1: CODE_0DBB2D (new)
+    void BufferScoreStripeForCharacter(); // CODE_0DBB2D
+    void BufferScoreStripe(uint8_t which); // CODE_0DBB30
+    void BufferScoreDigits(uint8_t which); // CODE_0D983D, USA arm
+    void BufferScoreDigitsEntry(uint8_t a); // CODE_0D9848
     void Loader04_PreviewText();     // CODE_0D8ABF (new)
     void Loader_Wait();              // CODE_0D8ED6, identical
     void LoaderAdvanceAfterWait();   // CODE_0D8EE7
@@ -196,7 +199,6 @@ private:
     bool SetLevelPaletteIfNotPending(); // TODO M1: CODE_0E98B8
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
     void InitializeLevelScreen();    // TODO M1: CODE_0E9147
-    void BufferScoreStripe(uint8_t value);  // TODO M1: CODE_0DBB30
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -257,6 +259,7 @@ private:
     uint8_t scratch00E5_ = 0;                   // $00E5
     uint8_t scratch00E6_ = 0;                   // $00E6
     uint8_t scratch00F3_ = 0;                   // $00F3
+    uint8_t scratchF9_ = 0;                     // $00F9
     uint8_t playerLifeCount_ = 0;               // $075A
     uint8_t unknownRAM0761_ = 0;
     uint8_t unknownRAM075C_ = 0;
