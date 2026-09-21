@@ -18,6 +18,16 @@ namespace {
 
 constexpr uint8_t kScreenDisplay_ForceBlank = 0x80;
 
+// DATA_0D9CF0: the initial RAM_Level_SpriteOAMIndexTable (29 of its 33
+// bytes are copied). Byte-checked against rom/ at file offset 0x69CF0,
+// which also re-confirms the shift map's "bank $0D is unshifted". The
+// bytes are identical to SMB1's DATA_039D70.
+constexpr uint8_t kInitialSpriteOAMIndexTable[33] = {
+    0xD0, 0x00, 0x18, 0x30, 0x48, 0x60, 0x78, 0x90, 0xA8, 0xC0, 0xD8, 0xD8, 0xB0, 0xC0, 0x40, 0x44,
+    0x48, 0x50, 0x54, 0x60, 0x68, 0x70, 0x78, 0x80, 0x88, 0x00, 0x08, 0x10, 0x18, 0x18, 0xFF, 0x23,
+    0x58,
+};
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -299,6 +309,192 @@ void Game::RunTitleScreenEngine() {
     // title screen clears $0EC8.
     if (levelEngineState000F_ == 0x06) {
         unknownRAM0EC8_ = 0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Level mode: the preview, the fade in, and the shared loader.
+// ---------------------------------------------------------------------------
+
+uint8_t Game::ComputeRightEdgeScreen() {
+    // CODE_0DAD3E, identical to SMB1's CODE_03AF0F: $071D = $071C - 1
+    // (with borrow), $071B = $071A + carry; returns $071B.
+    uint16_t sum = static_cast<uint16_t>(unknownRAM071C_ + 0xFF);
+    unknownRAM071D_ = static_cast<uint8_t>(sum & 0xFF);
+    unknownRAM071B_ = static_cast<uint8_t>(layer1XPosHi_ + (sum >> 8));
+    return unknownRAM071B_;
+}
+
+void Game::Level_State00_InitializeLevelPreview() {
+    // CODE_0D9D90. Four real deltas from SMB1's counterpart, all of them
+    // about SMBLL having thirteen worlds instead of eight:
+    //  - the out-of-range world bound is $0D, not $08;
+    //  - the "late stage" test reads $07FB (hard mode active) where SMB1
+    //    reads $076A (the per-level copy);
+    //  - late stage starts at world 3 level 3 (4-4) where SMB1's starts
+    //    at world 4 level 2 (5-3);
+    //  - the two $00DB area numbers that suppress the music fade are $07
+    //    and $41, not $21 and $02.
+    if (currentWorld_ >= 0x0D) {
+        LoadLevelID();
+    }
+    ClearRAMPages(0x4B);
+    for (size_t x = 0; x <= 0x29; ++x) {
+        timers0788_[x] = 0;
+    }
+    uint8_t screen = currentStartingScreen_;
+    if (triggeredScreenExitFlag_ != 0) {
+        screen = sublevelStartingScreen_;
+    }
+    layer1XPosHi_ = screen;
+    unknownRAM0725_ = screen;
+    unknownRAM0728_ = screen;
+    // XBA / AND #$FF00: the screen number becomes the high byte of the
+    // 16-bit Layer 1 position; Layers 2 and 3 scroll at 1/2 and 1/4.
+    uint16_t position = static_cast<uint16_t>(screen << 8);
+    scratch0042_ = position;
+    layer2XPosLo_ = static_cast<uint8_t>((position >> 1) & 0xFF);
+    layer2XPosHi_ = static_cast<uint8_t>((position >> 1) >> 8);
+    layer3XPosLo_ = static_cast<uint8_t>((position >> 2) & 0xFF);
+    layer3XPosHi_ = static_cast<uint8_t>((position >> 2) >> 8);
+    uint8_t a = ComputeRightEdgeScreen();
+    unknownRAM0720_ = (a & 0x01) ? 0x04 : 0x00;
+    unknownRAM0721_ = 0;
+    unknownRAM06A0_ = static_cast<uint8_t>(a << 4);
+    unknownRAM1300_.fill(0xFF);
+    unknownRAM071E_ = 0x0B;
+    LoadLevelHeader();
+    bool lateStage = false;
+    if (hardModeActiveFlag_ != 0) {
+        lateStage = true;
+    } else if (currentWorld_ >= 3) {
+        lateStage = (currentWorld_ != 3) || (currentLevelNumberDisplay_ >= 3);
+    }
+    if (lateStage) {
+        ++useLateStageSpriteBehaviorFlag_;
+    }
+    if (currentStartingScreen_ != 0) {
+        levelEntrancePositionIndex_ = 0x02;
+    }
+    if (unknownRAM00DB_ != 0x07 && unknownRAM00DB_ != 0x41) {
+        musicCh1_ = kLevelMusic_MusicFade;
+    }
+    fadeDirection_ = 0x01;
+    ++currentState_;
+}
+
+void Game::Level_State02_EnterLevel() {
+    // CODE_0D9E5A. Against SMB1's CODE_039ED8: SMBLL **turns the wind
+    // off** on entering a level (`TSB $1601` with
+    // Define_SMAS_Sound0061_TurnOffWind), zeroes $0F04/$0F02, stores
+    // $071A's low bit straight into $0F05 instead of rotating it through
+    // bit 0 of $0778, and calls only CODE_0DA04E where SMB1 calls two
+    // routines.
+    fadeDirection_ = 0x02;
+    soundCh2_ = static_cast<uint8_t>(soundCh2_ | kSound0061_TurnOffWind);
+    screenDisplayRegisterMirror_ = 0;
+    unknownRAM0774_ = 0;
+    unknownRAM0F04_ = 0;
+    unknownRAM0F02_ = 0;
+    WipeWRAM(0x0300, 0x03FF);
+    unknownRAM0759_ = 0;
+    unknownRAM0769_ = 0;
+    unknownRAM0728_ = 0;
+    unknownRAM03A0_ = 0xFF;
+    bus_.Write8(kStripeImageUploadTable, 0xFF);
+    unknownRAM0F05_ = static_cast<uint8_t>(layer1XPosHi_ & 0x01);
+    bus_.Write8(0x000B43, 0x38);
+    bus_.Write8(0x000B42, 0x48);
+    bus_.Write8(0x000B41, 0x58);
+    for (uint32_t x = 0; x <= 0x1C; ++x) {
+        bus_.Write8(kSpriteOAMIndexTable + x, kInitialSpriteOAMIndexTable[x]);
+    }
+    unknownRAM06C9_ = 0xFF; // JSR CODE_0DA04E
+    ++unknownRAM0722_;
+    ++currentState_;
+}
+
+void Game::Level_State03_Gameplay() {
+    ApplyControllerTypeRemap(); // JSL CODE_0FD000
+    Gameplay();                 // CODE_0DAB99
+}
+
+void Game::FadeStep() {
+    // CODE_0DC089, run instead of the game logic while $0E7F is nonzero:
+    // 1 = fade out, 2 = fade in. SMBLL drops SMB1's `$1680 != 0 &&
+    // brightness == 0` shortcut in the fade-out arm and simply
+    // decrements; everything else is SMB1's.
+    if (fadeDirection_ & 0x01) {
+        if (!(screenDisplayRegisterMirror_ & 0x80)) {
+            --screenDisplayRegisterMirror_;
+            if (screenDisplayRegisterMirror_ != 0) {
+                goto mosaic;
+            }
+            bus_.Write8(0x2100, kScreenDisplay_ForceBlank);
+            screenDisplayRegisterMirror_ = kScreenDisplay_ForceBlank;
+            bus_.Write8(0x420C, 0x00);
+            hdmaEnableMirror_ = 0;
+            unknownRAM0B75_ = 0;
+            unknownRAM1680_ = 0;
+            if (bus_.Read8(kSRAM_RunningDemoFlag) != 0) {
+                exitToShellRequested_ = true;
+                return;
+            }
+            ClearTilemapsAfterFadeOut();
+            ClearOAMBuffer();
+            ResetAfterFadeOut();
+        }
+        fadeDirection_ = 0;
+        unknownRAM0774_ = 0x01;
+    } else {
+        if (unknownRAM0E66_ == 0 && unknownRAM000E_ == 0) {
+            unknownRAM000E_ = 0x01;
+            Level_State03_Gameplay();
+        }
+        unknownRAM0E67_ = 0;
+        if (screenDisplayRegisterMirror_ != 0x0F) {
+            ++screenDisplayRegisterMirror_;
+            if (screenDisplayRegisterMirror_ != 0x0F) {
+                goto mosaic;
+            }
+        }
+        fadeDirection_ = 0;
+        unknownRAM0774_ = 0;
+        unknownRAM000E_ = 0;
+    }
+mosaic:
+    if (enableMosaicFadesFlag_ != 0) {
+        ClearOAMBuffer();
+        mosaicSizeAndBGEnableMirror_ =
+            static_cast<uint8_t>(((screenDisplayRegisterMirror_ ^ 0x0F) << 4) | 0x0F);
+        HideMosaicFadeSprites();
+        if (screenDisplayRegisterMirror_ == 0x0F) {
+            enableMosaicFadesFlag_ = 0;
+        }
+    }
+}
+
+// CODE_0D89BD -> DATA_0D89C5, stepping on $073C. Identical in shape to
+// SMB1's CODE_038C25: the title screen enters it with GameMode 0 (it
+// draws 1-1 behind the logo), levels with GameMode 1.
+void Game::LevelLoader() {
+    switch (unknownRAM073C_) {
+        case 0x00: LevelLoader_Sub00(); break;
+        case 0x01: LevelLoader_Sub01_Palette(); break;
+        case 0x02: LevelLoader_Sub02_StatusBarText(); break;
+        case 0x03: LevelLoader_Sub03_WorldNumber(); break;
+        case 0x04: LevelLoader_Sub04_PreviewText(); break;
+        case 0x05: LevelLoader_Sub05_Wait(); break;
+        case 0x06: LevelLoader_Sub06_LevelPreview(); break;
+        case 0x07: LevelLoader_Sub05_Wait(); break;
+        case 0x08: LevelLoader_Sub08_BufferColumns(); break;
+        case 0x09: LevelLoader_Sub09_ScreenSetup(); break;
+        case 0x0A: LevelLoader_Sub0A_BackAreaColor(); break;
+        case 0x0B: ++unknownRAM073C_; break; // CODE_0D8A28, identical
+        case 0x0C: LevelLoader_Sub0C_TitleLogo(); break;
+        case 0x0D: LevelLoader_Sub0D_TitleMenu(); break;
+        case 0x0E: LevelLoader_Sub0E_Finish(); break;
+        default: break;
     }
 }
 

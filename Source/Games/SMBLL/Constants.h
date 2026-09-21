@@ -102,6 +102,10 @@ inline constexpr uint8_t kLevelMusic_StopMusicCommand = 0xF0;
 // difference in CODE_0D9E3F (see align.py --diff 0D9E3F).
 inline constexpr uint8_t kLevelMusic_SMBLLTitleScreen = 0x15;
 inline constexpr uint8_t kSound0060_EchoSpinJumpKill = 0x08;
+// $1601 bit 5. SMBLL's wind is a *sound-engine* effect, so entering a
+// level turns it off through the sound channel rather than a game flag;
+// SMB1 has no counterpart. Misc_Defines_SMBLL.asm line 82.
+inline constexpr uint8_t kSound0061_TurnOffWind = 0x20;
 inline constexpr uint8_t kSound0063_Correct = 0x29;
 inline constexpr uint8_t kSound0063_Coin = 0x01;
 inline constexpr uint8_t kSound0063_1up = 0x05;

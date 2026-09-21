@@ -112,22 +112,46 @@ private:
     uint8_t SplitByTens(uint8_t value);      // CODE_0D8657, identical
     void ClearRAMPages(uint8_t upTo);        // CODE_0FF784 -- bounds page 7 only
     void WipeWRAM(uint16_t from, uint16_t to);
+    uint8_t ComputeRightEdgeScreen();        // CODE_0DAD3E, identical
+    void Level_State00_InitializeLevelPreview(); // CODE_0D9D90
+    void Level_State02_EnterLevel();         // CODE_0D9E5A -- turns the wind off
+    void Level_State03_Gameplay();
+    void FadeStep();                         // CODE_0DC089
+    void LevelLoader();                      // CODE_0D89BD -> DATA_0D89C5
 
     // -- leaves later milestones fill in ------------------------------------
     void LevelTileAnimations();       // TODO M4: CODE_0FF000
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
     void UpdateTopScore();            // TODO M1: CODE_0D98F2
     void UpdateUnderwaterWaveTable(); // TODO M1: CODE_0E834E
-    void FadeStep();                  // TODO M1: CODE_0DC089
     void HandlePaletteAnimations();   // TODO M3: CODE_0FE26D
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
-    void GameMode01_Level();          // TODO M1: CODE_0D8657's neighbour
+    void GameMode01_Level();          // TODO M1
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4
-    void LevelLoader();               // TODO M1: CODE_0D89BD, identical to SMB1's
     void LoadLevelID();               // TODO M1: CODE_0EC34C
-    void Level_State00_InitializeLevelPreview(); // TODO M1: CODE_0D9D90
-    void Level_State02_EnterLevel();  // TODO M1: CODE_0D9E5A
+    void LoadLevelHeader();           // TODO M1 (LevelLoad.cpp)
+    void ClearTilemapsAfterFadeOut(); // TODO M1: CODE_048000, duplicated from SMB1
+    void ClearOAMBuffer();            // TODO M1: CODE_0DC124
+    void ResetAfterFadeOut();         // TODO M1: CODE_0DC14F
+    void HideMosaicFadeSprites();     // TODO M1: CODE_0DC13D
+    void ApplyControllerTypeRemap();  // TODO M2: CODE_0FD000
+    void Gameplay();                  // TODO M2: CODE_0DAB99, the level engine
+    // DATA_0D89C5's fifteen sub-states, all TODO M1 -- they reach into
+    // LevelLoad/LevelGraphics/LevelText, which are the next files.
+    void LevelLoader_Sub00();
+    void LevelLoader_Sub01_Palette();
+    void LevelLoader_Sub02_StatusBarText();
+    void LevelLoader_Sub03_WorldNumber();
+    void LevelLoader_Sub04_PreviewText();
+    void LevelLoader_Sub05_Wait();
+    void LevelLoader_Sub06_LevelPreview();
+    void LevelLoader_Sub08_BufferColumns();
+    void LevelLoader_Sub09_ScreenSetup();
+    void LevelLoader_Sub0A_BackAreaColor();
+    void LevelLoader_Sub0C_TitleLogo();
+    void LevelLoader_Sub0D_TitleMenu();
+    void LevelLoader_Sub0E_Finish();
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -198,6 +222,37 @@ private:
     uint8_t unknownRAM0EF8_ = 0;
     uint8_t unknownRAM0F08_ = 0;
     uint8_t unknownRAM0F09_ = 0;
+    // Level preview / enter-level bookkeeping.
+    uint16_t scratch0042_ = 0;                  // $0042/$0043
+    uint8_t unknownRAM000E_ = 0;
+    uint8_t unknownRAM00DB_ = 0;                // area number
+    uint8_t unknownRAM03A0_ = 0;
+    uint8_t unknownRAM06A0_ = 0;
+    uint8_t unknownRAM06C9_ = 0;
+    uint8_t useLateStageSpriteBehaviorFlag_ = 0; // $06CC
+    uint8_t levelEntrancePositionIndex_ = 0;    // $0710
+    uint8_t unknownRAM071B_ = 0;
+    uint8_t unknownRAM071C_ = 0;
+    uint8_t unknownRAM071D_ = 0;
+    uint8_t unknownRAM071E_ = 0;                // columns left to pre-buffer
+    uint8_t unknownRAM0720_ = 0;                // VRAM tilemap page select
+    uint8_t unknownRAM0721_ = 0;
+    uint8_t unknownRAM0725_ = 0;                // screen being decoded
+    uint8_t unknownRAM0728_ = 0;
+    uint8_t unknownRAM073C_ = 0;                // level-loader sub-state
+    uint8_t sublevelStartingScreen_ = 0;        // $0751
+    uint8_t triggeredScreenExitFlag_ = 0;       // $0752
+    uint8_t unknownRAM0759_ = 0;
+    uint8_t currentStartingScreen_ = 0;         // $075B
+    uint8_t currentLevelNumberDisplay_ = 0;     // $075C
+    uint8_t unknownRAM0769_ = 0;
+    uint8_t unknownRAM0B75_ = 0;
+    uint8_t unknownRAM0E66_ = 0;
+    uint8_t enableMosaicFadesFlag_ = 0;
+    uint8_t unknownRAM0F02_ = 0;
+    uint8_t unknownRAM0F04_ = 0;
+    uint8_t unknownRAM0F05_ = 0;
+    std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns
     // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
     // caller the way the port threads every other carry.
     bool startGameCarry_ = false;

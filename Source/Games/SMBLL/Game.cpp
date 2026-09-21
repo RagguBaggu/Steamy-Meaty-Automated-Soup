@@ -738,7 +738,6 @@ void Game::LevelTileAnimations() {}        // TODO M4: CODE_0FF000
 void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
 void Game::UpdateTopScore() {}             // TODO M1: CODE_0D98F2
 void Game::UpdateUnderwaterWaveTable() {}  // TODO M1: CODE_0E834E
-void Game::FadeStep() {}                   // TODO M1: CODE_0DC089
 void Game::HandlePaletteAnimations() {}    // TODO M3: CODE_0FE26D
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 
@@ -748,10 +747,28 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 void Game::GameMode01_Level() {}           // TODO M1
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
-void Game::LevelLoader() {}                // TODO M1: CODE_0D89BD
 void Game::LoadLevelID() {}                // TODO M1: CODE_0EC34C
-void Game::Level_State00_InitializeLevelPreview() {} // TODO M1: CODE_0D9D90
-void Game::Level_State02_EnterLevel() {}   // TODO M1: CODE_0D9E5A
+void Game::LoadLevelHeader() {}            // TODO M1 (LevelLoad.cpp)
+void Game::ClearTilemapsAfterFadeOut() {}  // TODO M1: CODE_048000
+void Game::ClearOAMBuffer() {}             // TODO M1: CODE_0DC124
+void Game::ResetAfterFadeOut() {}          // TODO M1: CODE_0DC14F
+void Game::HideMosaicFadeSprites() {}      // TODO M1: CODE_0DC13D
+void Game::ApplyControllerTypeRemap() {}   // TODO M2: CODE_0FD000
+void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
+// DATA_0D89C5's sub-states; each lands with its own M1 file.
+void Game::LevelLoader_Sub00() {}
+void Game::LevelLoader_Sub01_Palette() {}
+void Game::LevelLoader_Sub02_StatusBarText() {}
+void Game::LevelLoader_Sub03_WorldNumber() {}
+void Game::LevelLoader_Sub04_PreviewText() {}
+void Game::LevelLoader_Sub05_Wait() {}
+void Game::LevelLoader_Sub06_LevelPreview() {}
+void Game::LevelLoader_Sub08_BufferColumns() {}
+void Game::LevelLoader_Sub09_ScreenSetup() {}
+void Game::LevelLoader_Sub0A_BackAreaColor() {}
+void Game::LevelLoader_Sub0C_TitleLogo() {}
+void Game::LevelLoader_Sub0D_TitleMenu() {}
+void Game::LevelLoader_Sub0E_Finish() {}
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085
