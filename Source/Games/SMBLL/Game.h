@@ -157,7 +157,8 @@ private:
     void Loader03_WorldNumber();     // CODE_0D8A56 (new)
     void Loader06_LevelPreview();    // CODE_0D8AE0 -- skips to $09, not $08
     void Loader09_BufferColumns();   // CODE_0D8B6F
-    void BufferStatusBarText(uint8_t which); // TODO M1: CODE_0D8DBF
+    void BufferStatusBarText(uint8_t which); // CODE_0D8DBF
+    void BufferGameOverStripe(uint8_t which); // CODE_0D8EB3
     void BufferGameOverText();       // TODO M1: CODE_0E8D2E
     void BufferTitleScreenLogo();    // CODE_0FE893 (new)
     void SetLevelPalette();          // TODO M1: CODE_0E98C3
@@ -221,6 +222,11 @@ private:
     uint8_t freeMovementDebugFlag_ = 0;         // $0E73
     uint8_t levelEngineState000F_ = 0;          // $000F
     uint8_t scratch00E4_ = 0;                   // $00E4
+    uint8_t scratch00E5_ = 0;                   // $00E5
+    uint8_t scratch00E6_ = 0;                   // $00E6
+    uint8_t scratch00F3_ = 0;                   // $00F3
+    uint8_t playerLifeCount_ = 0;               // $075A
+    uint8_t unknownRAM0761_ = 0;
     uint8_t unknownRAM075C_ = 0;
     uint8_t unknownRAM0757_ = 0;
     uint8_t unknownRAM0764_ = 0;

@@ -741,6 +741,19 @@ the sparse ROM makes easy. Check them against the cartridge directly:
 | `$5800` x`$0200` | `CODE_0480AE`'s fill: 512 words of `$0028` | `C6A50000` |
 | `$6000` x`$2000` | `$078000`+`$4000` -- the sprite tiles, shared with SMB1 | `4D0BC5FD` |
 
+**Check the boot windows with `--frames 3`.** From M1's text sub-states
+on, the title screen draws over BG3's tilemap on frame 4 and over BG1's
+on frame 16, so the default eight-frame run no longer measures the boot
+path alone. The three ROM-derived graphics windows are unaffected -- they
+are pure boot DMAs and hold at any frame count -- but `BG3tilemap` reads
+`C6A50000` only up to frame 3 and `BC32C82F` after the status-bar stripe
+lands. `BG1tilemap` is the reverse: empty until the logo arrives.
+
+| frames | BG1tilemap | BG3tilemap | what that is |
+| ---: | --- | --- | --- |
+| 3 | `00000000` | `C6A50000` | the boot path alone; the row below is what `rom/` predicts |
+| 26 | `82A72CD2` | `BC32C82F` | plus the status bar (frame 4) and the title logo (frame 16) |
+
 **The expected column is derived from `rom/`, not from a past run**, so
 this gate checks itself. The sum is `sum = sum*31 + word` over
 little-endian words; re-derive all four with:

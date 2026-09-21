@@ -295,6 +295,15 @@ constexpr std::array kManifest = {
     // extends the measured $0F8256-$0FE475 region past its last located
     // block, short of where -$4B begins at $0FEADE.
     Entry{Game::SMBLL, "SMBLL_TitleScreenLogoStripe", 0x0FE653, 0x240, R},
+    // CODE_0D8BD4 (labelled CODE_, used as data): the status-bar and
+    // preview text strings CODE_0D8DBF copies into the $1702 buffer,
+    // indexed by DATA_0D8DA3 (low) + DATA_0D8DAD (high). $1A6 bytes, up
+    // to DATA_0D8D7A. DATA_0D8D39 is *inside* this run -- it is the base
+    // plus $165, which is exactly the offset table's last pair -- so one
+    // entry covers both. Bank $0D is unshifted; the five small tables
+    // around it were byte-checked against rom/ on 2026-09-21, which is
+    // also what settled DATA_0D8D8E (plan question 2).
+    Entry{Game::SMBLL, "SMBLL_StatusBarTextStrings", 0x0D8BD4, 0x1A6, R},
 };
 
 } // namespace

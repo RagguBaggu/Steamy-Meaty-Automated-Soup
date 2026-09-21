@@ -78,6 +78,11 @@ inline constexpr uint16_t kROM_GFX_FG_GlobalTilesSize = 0x4000;
 inline constexpr uint32_t kROM_GFX_Sprite_GlobalTiles = 0x078000;
 inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 
+// CODE_0D8BD4: the status-bar/preview text strings, $1A6 bytes.
+// DATA_0D8D39 is the same run at +$165.
+inline constexpr uint32_t kROM_StatusBarTextStrings = 0x0D8BD4;
+inline constexpr uint16_t kStatusBarTextGameOverOffset = 0x0165; // DATA_0D8D39
+
 // DATA_0FE653: the title logo's stripe image, $240 bytes ending in
 // $FFFF, copied into the $1702 buffer by CODE_0FE893.
 inline constexpr uint32_t kROM_TitleScreenLogoStripe = 0x0FE653;

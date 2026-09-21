@@ -1,6 +1,7 @@
 # SMBLL port plan (Super Mario Bros.: The Lost Levels)
 
-Status: **M0 done, M1 next. Second revision, 2026-09-20.**
+Status: **M0 done and audited; M1 in progress. Second revision,
+2026-09-20, with M1 notes added 2026-09-21.**
 
 The first revision was written on the morning of 2026-09-20, while SMB1
 was "faithfully complete" on paper but had not yet been played. It then

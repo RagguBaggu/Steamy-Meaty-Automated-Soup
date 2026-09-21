@@ -28,6 +28,19 @@ constexpr uint8_t kInitialSpriteOAMIndexTable[33] = {
     0x58,
 };
 
+
+// The six small tables CODE_0D8DBF indexes, all in unshifted bank $0D and
+// all byte-checked against rom/ on 2026-09-21. DATA_0D8D8E is the block
+// shiftmap.py could not place: it is LUIGI (tiles $15 $1E $12 $10 $12,
+// property $20 interleaved), which is why a ten-byte signature matched
+// ten places across the cart.
+constexpr uint8_t kTextStringOffsetLo[10] = {0x00, 0x37, 0x6E, 0x6E, 0xA5, 0xC1, 0xE6, 0xE6, 0x65, 0x65};
+constexpr uint8_t kTextStringOffsetHi[10] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1};
+constexpr uint8_t kNameTilesUpper[10] = {0xE5, 0x19, 0xE6, 0x19, 0xE7, 0x19, 0xE8, 0x19, 0xE9, 0x19}; // DATA_0D8D7A
+constexpr uint8_t kNameTilesLower[10] = {0xF5, 0x19, 0xF6, 0x19, 0xF7, 0x19, 0xF8, 0x19, 0xF9, 0x19}; // DATA_0D8D84
+constexpr uint8_t kNameTilesLuigi[10] = {0x15, 0x20, 0x1E, 0x20, 0x12, 0x20, 0x10, 0x20, 0x12, 0x20}; // DATA_0D8D8E
+constexpr uint8_t kGameOverStripeTail[11] = {0x02, 0x03, 0x04, 0x01, 0x06, 0x07, 0x08, 0x05, 0x0B, 0x0C, 0x0D}; // DATA_0D8D98
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -602,6 +615,129 @@ void Game::InitializePreviewText(uint8_t which) {
     screenDisplayRegisterMirror_ = 0;
     mosaicSizeAndBGEnableMirror_ = 0;
     unknownRAM0774_ = 0;
+}
+
+void Game::BufferStatusBarText(uint8_t which) {
+    // CODE_0D8DBF: copy one of ten text strings out of CODE_0D8BD4 into
+    // the $1702 buffer, then patch in whatever numbers or name that
+    // string needs. 119 instructions, and the aligner's 0.66 against
+    // SMB1's CODE_039109 is real divergence rather than boundary noise.
+    //
+    // The entry index starts as `which * 2`, and the two places that
+    // adjust it for the menu selection test **opposite senses** -- at
+    // CODE_0D8DB7 the ++ happens when $077A is non-zero, at CODE_0D8DCE
+    // when it is zero. That asymmetry is the ROM's.
+    uint8_t y;
+    if (which == 0) {
+        y = (menuSelectionIndex077A_ != 0) ? 1 : 0; // CODE_0D8DB7
+    } else {
+        y = static_cast<uint8_t>(which * 2);
+        if (y >= 0x04) {
+            if (y >= 0x08) {
+                y = 0x08;
+            }
+            if (menuSelectionIndex077A_ == 0) { // CODE_0D8DCE
+                ++y;
+            }
+        }
+    }
+    scratch00F3_ = y;
+    if (currentWorld_ == 0x08 && y == 0x07) {
+        --y;
+        scratch00F3_ = y;
+    }
+    // CODE_0D8DEA: the offset is a 16-bit (hi, lo) pair split across two
+    // parallel byte tables.
+    uint16_t source = static_cast<uint16_t>((kTextStringOffsetHi[y] << 8) | kTextStringOffsetLo[y]);
+    uint16_t out = 0;
+    for (;;) {
+        uint8_t byte = bus_.Read8(kROM_StatusBarTextStrings + source);
+        if (byte == 0xFF) {
+            bus_.Write8(kStripeImageUploadTable + out, 0xFF);
+            break;
+        }
+        bus_.Write8(kStripeImageUploadTable + out, byte);
+        ++source;
+        ++out;
+    }
+    if (which >= 0x04) {
+        BufferGameOverStripe(which); // JMP CODE_0D8EB3
+        return;
+    }
+    if (which == 0x01) {
+        // CODE_0D8E1F: the lives count, split into hundreds/tens/units.
+        uint8_t lives = static_cast<uint8_t>(playerLifeCount_ + 1);
+        if (lives >= 0x0A) {
+            scratch00E4_ = 0;
+            scratch00E5_ = 0;
+            while (lives >= 0x64) {
+                lives = static_cast<uint8_t>(lives - 0x64);
+                ++scratch00E4_;
+            }
+            while (lives >= 0x0A) {
+                lives = static_cast<uint8_t>(lives - 0x0A);
+                ++scratch00E5_;
+            }
+            scratch00E6_ = lives;
+            if (scratch00E4_ != 0) {
+                bus_.Write8(0x170E, scratch00E4_);
+            }
+            bus_.Write8(0x1710, scratch00E5_);
+            lives = scratch00E6_;
+        }
+        // CODE_0D8E56
+        bus_.Write8(0x1712, lives);
+        bus_.Write8(0x172C, static_cast<uint8_t>(currentWorld_ + 1));
+        bus_.Write8(0x1730, static_cast<uint8_t>(currentLevelNumberDisplay_ + 1));
+        return;
+    }
+    // CODE_0D8E68: the name, for `which` of 2 or 3.
+    if (menuSelectionIndex077A_ == 0) {
+        return;
+    }
+    uint8_t a = currentCharacter_; // LDA $0753, before the DEX below
+    if (which == 0x02 && gameMode_ != 0x03) {
+        // CODE_0D8E86 keeps $0753 as-is when $0761 is negative; otherwise
+        // the other player's name is shown.
+        a = (unknownRAM0761_ & 0x80) ? currentCharacter_
+                                     : static_cast<uint8_t>(currentCharacter_ ^ 0x01);
+    }
+    if (!(a & 0x01)) { // LSR / BCC
+        return;
+    }
+    if (scratch00F3_ == 0x04 || scratch00F3_ == 0x06) {
+        for (int i = 9; i >= 0; --i) {
+            bus_.Write8(0x1706 + i, kNameTilesUpper[static_cast<size_t>(i)]);
+            bus_.Write8(0x1714 + i, kNameTilesLower[static_cast<size_t>(i)]);
+        }
+        return;
+    }
+    for (int i = 9; i >= 0; --i) { // CODE_0D8EA9
+        bus_.Write8(0x1706 + i, kNameTilesLuigi[static_cast<size_t>(i)]);
+    }
+}
+
+void Game::BufferGameOverStripe(uint8_t which) {
+    // CODE_0D8EB3: append DATA_0D8D39 -- which is this same string blob
+    // at +$165 -- to whatever is already queued, then stamp one byte from
+    // DATA_0D8D98 chosen by `which - $80`. Callers reaching here pass
+    // $80 and up; nothing in M1 does yet.
+    uint16_t y = static_cast<uint16_t>(bus_.Read16(kStripeImageUploadIndex));
+    uint16_t x = kStatusBarTextGameOverOffset;
+    for (;;) {
+        uint8_t byte = bus_.Read8(kROM_StatusBarTextStrings + x);
+        bus_.Write8(kStripeImageUploadTable + y, byte);
+        ++x;
+        ++y;
+        if (byte == 0xFF) {
+            break;
+        }
+    }
+    bus_.Write16(kStripeImageUploadIndex, y);
+    uint8_t index = static_cast<uint8_t>(which - 0x80);
+    if (index < sizeof(kGameOverStripeTail)) {
+        bus_.Write8(0x0016F9 + y, kGameOverStripeTail[index]);
+    }
 }
 
 void Game::BufferTitleScreenLogo() {
