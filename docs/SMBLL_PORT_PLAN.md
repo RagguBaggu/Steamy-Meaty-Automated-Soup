@@ -1,33 +1,35 @@
 # SMBLL port plan (Super Mario Bros.: The Lost Levels)
 
-Status: **M0 in progress, 2026-09-20.** Done: the tooling
-(`Tools/SmbllAlign/`), the shift map, the first asset-manifest entries,
-`Games::Common::Arithmetic`, and the `Games::SMBLL::Game` skeleton --
-boot path, main loop, VBlank and IRQ -- with `Cartridge` dispatching
-`$7FFF00 == 4` to it and `Smb1PlayerProbe --smbll` confirming the boot
-DMAs land byte-exact in VRAM. Not done: the rest of the manifest, which
+Status: **M0 done, M1 next. Second revision, 2026-09-20.**
+
+The first revision was written on the morning of 2026-09-20, while SMB1
+was "faithfully complete" on paper but had not yet been played. It then
+was, and nineteen defects came out of one day: one in libSoup, one in
+`Cartridge`, and seventeen in SMB1's own game code
+(`docs/SMB1_RENDERING_PLAN.md` §R1-§R7.13). **That changes this plan more
+than anything on the SMBLL side has**, because the porting method here is
+*copy the SMB1 file and edit it* -- so what gets copied, and which
+routines were wrong when, is now load-bearing. Section 6 is new and is
+the heart of this revision; sections 7 (verification) and 10 (open
+questions) are substantially rewritten; the survey in 1-5 stands as
+measured and is refreshed against the finished SMB1.
+
+SMB1 is a **release candidate** as of 2026-09-20, not "complete" -- the
+faithful port is code-complete Phase 0 through M4 and byte-exact wherever
+a compare exists, but that word is held until people other than the
+author have played it. **The same rule applies here**: SMBLL is not
+complete when its stubs are gone, and 6.4 is why.
+
+Done in M0: the tooling (`Tools/SmbllAlign/`), the shift map, four
+asset-manifest entries, `Games::Common::Arithmetic`, and the
+`Games::SMBLL::Game` skeleton -- boot path, main loop, VBlank and IRQ --
+with `Cartridge` dispatching `$7FFF00 == 4` to it and
+`Smb1PlayerProbe --smbll` confirming the boot DMAs land byte-exact in
+VRAM. Eight game-mode leaves are stubbed `// TODO M<n>`; the manifest
 grows per milestone.
 
-**This plan is being reworked around SMB1's new status as a release
-candidate.** It was drafted while SMB1 still had an open Layer 2 defect
-that was believed to be a `Source/Core/` bug, so several sections are
-written to work *around* an unstable reference -- §8 was the clearest
-case and has been rewritten already. That premise is gone: SMB1 is
-code-complete Phase 0 through M4, byte-exact wherever a compare exists,
-and every defect found by playing it is fixed, so `Source/Games/SMB1/`
-is now a settled baseline to align and diff against rather than a moving
-one. Treat anything in here dated before 2026-09-20 as awaiting that
-rework, and re-read it against the current SMB1 sources before acting on
-it. The release-candidate rule applies to this game too when its time
-comes: SMBLL is not "complete" until people outside the project have
-played it.
-
 Written after a measured survey of `SMBLL/` in the disassembly checkout
-(see the `disassembly-checkout-location` memory note). SMB1 is faithfully
-complete as of 2026-09-19 and a release candidate as of 2026-09-20: the
-Layer 2 defect this plan was written alongside turned out to be game code,
-not the compositor, and is fixed (see `docs/SMB1_RENDERING_PLAN.md` §R1,
-and §8 below for what SMBLL inherits from it).
+(see the `disassembly-checkout-location` memory note).
 
 Source of truth: `SMBLL/Routine_Macros_SMBLL.asm` (39,439 lines, vs SMB1's
 38,765), `SMBLL/RAM_Map_SMBLL.asm` (**only 133 lines** -- see 2.2, this is
@@ -46,7 +48,7 @@ In a SMAS cart SMBLL occupies:
 | `$0E8000`-`$0EFFFF` | HDMA/palettes/Layer 3/level pointers/level data. SMB1's bank `$04` equivalent, but smaller. |
 | `$0F8000`-`$0FFFFF` | Map16 generation, joypad, music, pause menu, animations, tileset upload. SMB1's bank `$05` equivalent. |
 | `$108000`-`$10FFFF` | Graphics only: SMBLL's own FG global tiles, title logo and animated tiles, plus the shared hills/trees. |
-| `$00C000`-`$00E5C4` | The ending sequence (the "THANK YOU" screens). SMB1's bank-`$04` cutscene code relocated by a constant `$1800` -- Toad's per-world scenes included; see 7. |
+| `$00C000`-`$00E5C4` | The ending sequence (the "THANK YOU" screens). SMB1's bank-`$04` cutscene code relocated by a constant `$1800` -- Toad's per-world scenes included; see 9. |
 | `$0090AC` | `SMBLL_SaveGame`, in the SMAS shell's own bank. |
 
 Every `CODE_0Dxxxx` / `DATA_0Exxxx` label in the disassembly is therefore a
@@ -101,6 +103,12 @@ the circle HDMA table. Consequences:
   the faithful equivalent is SMBLL's copy acting on SMBLL's members. Only
   one game runs at a time, so nothing is lost. `Game.cpp`'s comment on
   `CODE_048163` already says "also called by SMBLL".
+
+  One of the seven, `SMB1_InitializeGradientHDMA_Main`, was **fixed on
+  2026-09-20** (§R5: the HDMA was armed on window 1's edge registers where
+  the ROM uses window 2's, so the colour window was empty and `CGWSEL $10`
+  suppressed colour math over the whole screen -- the water levels had no
+  background gradient). Duplicate the fixed version; see 6.1.
 - SMBLL's ending reads `!SRAM_SMB1_Cutscene_HeartEyesFlag` -- SMB1's "beat
   the game" flag -- in four places. That byte already exists.
 
@@ -121,7 +129,7 @@ sprite-list format.
 
 ## 2. The four measurements that shape this plan
 
-### 2.1 SMBLL is a modified *copy* of SMB1's engine, ~80% instruction-identical
+### 2.1 SMBLL is a modified *copy* of SMB1's engine, ~83% instruction-identical
 
 Normalising both files (comments and labels stripped, branch and data
 targets made anonymous, **RAM defines resolved to addresses**) and running a
@@ -140,8 +148,9 @@ translated once.
 
 Those whole-bank figures are a **lower bound**, because a whole-bank
 sequence diff loses alignment once the two banks' sizes drift. The
-routine-level aligner in section 3 now supersedes them. Its answer, over
-the 910 routines and 22,820 instructions SMBLL has in-cart:
+routine-level aligner in section 3 supersedes them. Its answer, re-run
+2026-09-20 against the finished SMB1, over the 910 routines and 22,820
+instructions SMBLL has in-cart:
 
 | | routines | instructions | share |
 | --- | ---: | ---: | ---: |
@@ -162,31 +171,36 @@ instructions already translated, `to edit` = the rest):
 | port file (SMB1 side) | instrs | verbatim | % | to edit |
 | --- | ---: | ---: | ---: | ---: |
 | `CutsceneToad.cpp` | 1,748 | 1,432 | 82% | 316 |
-| `SpritesScenery.cpp` | 2,393 | 2,158 | 90% | 235 |
+| `SpritesScenery.cpp` | 2,475 | 2,238 | 90% | 237 |
 | `LevelLoad.cpp` | 1,938 | 1,712 | 88% | 226 |
 | `Cutscene.cpp` | 1,847 | 1,627 | 88% | 220 |
 | `LevelGraphics.cpp` | 1,969 | 1,760 | 89% | 209 |
-| `GameModes.cpp` | 1,452 | 1,252 | 86% | 200 |
-| `SpriteGraphics.cpp` | 1,093 | 897 | 82% | 196 |
+| `GameModes.cpp` | 1,564 | 1,356 | 87% | 208 |
+| `SpriteGraphics.cpp` | 1,150 | 942 | 82% | 208 |
 | `Pause.cpp` | 720 | 561 | 78% | 159 |
+| `Player.cpp` | 1,833 | 1,714 | 94% | 119 |
 | `Sprites.cpp` | 1,078 | 965 | 90% | 113 |
-| `Player.cpp` | 1,727 | 1,617 | 94% | 110 |
 | `Collision.cpp` | 592 | 491 | 83% | 101 |
 | `SpritesBowser.cpp` | 938 | 845 | 90% | 93 |
 | `Blocks.cpp` | 937 | 852 | 91% | 85 |
-| `SpritesEnemies.cpp` | 1,212 | 1,132 | 93% | 80 |
+| `SpritesEnemies.cpp` | 1,245 | 1,163 | 93% | 82 |
 | `SpriteCollision.cpp` | 1,091 | 1,013 | 93% | 78 |
 | `LevelText.cpp` | 512 | 453 | 88% | 59 |
+| `PlayerGraphics.cpp` | 652 | 599 | 92% | 53 |
 | `Layer2.cpp` | 1,756 | 1,703 | 97% | 53 |
 | `Game.cpp` | 757 | 706 | 93% | 51 |
 | `LevelEnd.cpp` | 352 | 310 | 88% | 42 |
 | `SpritesEffects.cpp` | 325 | 284 | 87% | 41 |
-| `PlayerGraphics.cpp` | 516 | 479 | 93% | 37 |
 | `Fireballs.cpp` | 452 | 432 | 96% | 20 |
 | (no SMB1 counterpart) | 1,554 | 0 | 0% | 1,554 |
 
 Regenerate this table with `py -3.13 Tools/SmbllAlign/align.py` whenever
-`Source/Games/SMB1/` changes.
+`Source/Games/SMB1/` changes. The per-file column is derived from where
+each SMB1 label appears in the port, so it moves when SMB1's files do --
+between the first revision and this one, the bug fixes shifted about 400
+instructions between files without changing a single SMBLL measurement.
+Some routines list two to four files; treat the column as a pointer, not
+an assignment.
 
 ### 2.2 The reading trap: SMBLL's RAM map is nearly empty
 
@@ -204,6 +218,13 @@ these two files side by side must resolve `!RAM_SMB1_*` to addresses before
 comparing**, and the SMBLL module's C++ should keep SMB1's member names
 (which came from SMB1's RAM map) rather than inventing new ones from bare
 addresses -- SMBLL's WRAM layout is SMB1's.
+
+That last sentence has a second payoff, new in this revision: it means the
+**Mesen-side Lua trace scripts carry over almost unchanged.**
+`smb1_player_probe.lua` reads WRAM by address, so its column list is
+already right for SMBLL; only the entry conditions (which bank is
+executing, which game-mode values count as "in a level") need retargeting.
+See 7.
 
 ### 2.3 The shift map, measured up front
 
@@ -246,21 +267,21 @@ it.
 
 ### 2.4 The shell is already ready for SMBLL
 
-`Games::SMAS::Boot` ports `SMAS_DisplaySMBLLFileSelectWindow`
-(`Boot.cpp:2235`), the SMBLL branch of the file-select formatter
-(`Boot.h:1175`), and the music-bank upload for game index 1.
-`Games::SMAS::Cartridge` already dispatches on `$7FFF00` and has the
-`kGameX2SMBLL == 4` case stubbed to bounce back to the title
-(`Cartridge.cpp:89`). `Assets::Game::SMBLL` exists in the manifest enum.
-Nothing in the shell needs designing; M0 fills in seams that are already
-cut.
+`Games::SMAS::Boot` ports `SMAS_DisplaySMBLLFileSelectWindow`, the SMBLL
+branch of the file-select formatter, and the music-bank upload for game
+index 1. `Games::SMAS::Cartridge` dispatches `kGameX2SMBLL == 4` to
+`SMBLL::Game` for both `RunFrame` and the IRQ
+(`Cartridge.cpp:47`/`:87`/`:108`), re-`emplace`s the module on every launch
+(`Cartridge.cpp:113` -- see 6.3 item 12 for why that matters), and exposes
+`DebugLaunchSMBLL`. `Assets::Game::SMBLL` exists in the manifest enum.
+Nothing in the shell needs designing.
 
 ---
 
-## 3. The aligner -- **built, 2026-09-20**
+## 3. The aligner
 
-`Tools/SmbllAlign/` exists; see its `README.md`. It is M0's highest-value
-deliverable and the rest of the plan reads off it.
+`Tools/SmbllAlign/` exists; see its `README.md`. It was M0's
+highest-value deliverable and the rest of the plan reads off it.
 
 - `asmlib.py` reads a `Routine_Macros_*.asm` into normalised routines:
   **evaluates the build conditionals** (so PAL and Japanese arms never enter
@@ -289,7 +310,7 @@ SMBLL $00 -> SMB1 $04: 62/62 pairs (commonest low-word delta $1800 x61)
   order inversions: 0 of 61
 SMBLL $0D -> SMB1 $03: 542/544 pairs    order inversions: 2 of 541
 SMBLL $0E -> SMB1 $04: 52/54 pairs      order inversions: 0 of 51
-SMBLL $0F -> SMB1 $05: 160/163 pairs    order inversions: 3 of 159
+SMBLL $0F -> SMB1 $05: 161/164 pairs    order inversions: 3 of 160
 ```
 
 Sixty-one of the sixty-two bank-`$00` pairs sharing a single address delta
@@ -297,10 +318,29 @@ is what a relocated copy looks like, and it is independent confirmation
 that the matching is right.
 
 Usage: `align.py` for the summary, `--file Player.cpp` for one file's work
-list, `--diff 0DB52F` for one routine's instruction diff. Regenerate after
-every SMB1 bug fix: any SMBLL routine whose counterpart is the fixed
-routine and whose class is `identical` or `near` inherited the same bug.
-That is the answer to section 4's one real cost.
+list, `--diff 0DB52F` for one routine's instruction diff, `--refs
+<routine>` for both sides' label references while editing, and `--tables`
+for the SMB1 -> SMBLL table correspondence (it finds about half of them;
+the rest reach their table through a pointer built in scratch RAM, so no
+instruction names it and there is nothing for the tool to match).
+
+**One query this revision leans on**, answering "which SMBLL routine
+inherits this SMB1 routine, and how far has it drifted?":
+
+```
+py -3.13 -c "import json,sys; d=json.load(open('Tools/SmbllAlign/report.json')); \
+  [print(r['smbll'], r['class'], r['similarity'], r['smb1']) \
+   for r in d if r['smb1'] and sys.argv[1] in r['smb1']]" CODE_03EA6F
+```
+
+`report.json` is one record per SMBLL routine: `smbll`, `smb1`, `class`,
+`similarity`, `same_instrs`/`instrs`, `port_files`. The matcher pairs 824
+distinct SMB1 routines; an SMB1 label with no row is one SMBLL inlined,
+merged, or that the matcher gave to a neighbour -- look it up from the
+SMBLL side with `--diff` rather than concluding SMBLL lacks it.
+
+**Regenerate after every SMB1 change.** That is not housekeeping: section 6
+is entirely about the consequences of not doing it.
 
 ---
 
@@ -312,11 +352,11 @@ report.** Decided 2026-09-20 with the user.
 
 Rationale: the disassembly really is two independent copies, and this port's
 whole value is that every routine answers to one place in it; each game must
-stay independently byte-exact against Mesen; and SMB1 is finished and
-verified, so it should not be reopened. The ~20% that differs is spread
-across every subsystem, so a templated single engine would put 200+
-`if constexpr` blocks *inside* routines, and a shared base class would force
-whole-routine overrides anyway (divergences frequently sit mid-routine).
+stay independently byte-exact against Mesen; and SMB1 is a settled baseline,
+so it should not be reopened. The ~17% that differs is spread across every
+subsystem, so a templated single engine would put 200+ `if constexpr` blocks
+*inside* routines, and a shared base class would force whole-routine
+overrides anyway (divergences frequently sit mid-routine).
 
 Accepted costs, stated plainly:
 
@@ -324,18 +364,20 @@ Accepted costs, stated plainly:
 - A bug found later in a routine the two games share must be fixed twice.
   Mitigation: the aligner's report tells you exactly which routines are
   identical, so "which SMBLL routines share this SMB1 routine's text?" is
-  one command.
+  one command (section 3).
+
+That second cost is no longer hypothetical. Nineteen bugs were found in
+SMB1 *after* it was declared complete, and section 6 is what that means in
+practice.
 
 What *is* shared, and stays shared:
 
 - All of `Source/Core/` (libSoup) and `Source/Assets/`.
 - The graphics/tilemap/music manifest entries (1.1) -- SMBLL reads them at
   SMB1's addresses because the ROM aliases them there.
-- Genuinely game-independent helpers currently in
-  `Source/Games/SMB1/Constants.h` (`AddWithCarry`, `SubWithBorrow`, the OAM
-  and stripe struct bases). Move these to a small `Source/Games/Common/`
-  header in M0 and have both modules include it; do **not** move anything
-  whose value differs between the games.
+- `Source/Games/Common/Arithmetic.h` (`AddWithCarry`, `SubWithBorrow`).
+  Nothing else from `SMB1/Constants.h` moves: every address and ID in it is
+  one game's.
 
 ---
 
@@ -347,8 +389,8 @@ to check an entry's address and size against, so enumerating twenty-five
 entries up front produces guesses. SMB1's manifest was built the same way,
 one milestone at a time, each entry located by signature.
 
-Four entries are in as of M0, every address produced by `shiftmap.py`
-rather than taken from a label:
+Four entries are in as of M0 (`AssetManifest.cpp:271-283`), every address
+produced by `shiftmap.py` rather than taken from a label:
 
 | entry | address | why now |
 | --- | --- | --- |
@@ -395,41 +437,261 @@ Follow CLAUDE.md's rule: blocks over a few dozen bytes get a manifest entry,
 small inline constants get transcribed into C++ and byte-checked against
 `rom/`.
 
-`align.py --tables` prints the SMB1 -> SMBLL table correspondence with a
-vote count and finds about half of them; the rest reach their table through
-a pointer built in scratch RAM, so no instruction names it and there is
-nothing for the tool to match. `align.py --refs <routine>` is the one to
-use while editing: it lists every label reference in a matched routine,
-both sides side by side.
+---
+
+## 6. Porting against a *fixed* SMB1
+
+New in this revision, and the reason for it. SMB1 was declared faithfully
+complete on 2026-09-19 and then, on 2026-09-20, nineteen defects were found
+by playing the Release build. Seventeen are in SMB1's own game code. The
+porting method here is to copy an SMB1 file and edit it, so **which copy,
+and which routines were wrong, decides whether SMBLL starts out with
+seventeen known bugs.**
+
+### 6.1 Seed every file from today's `Source/Games/SMB1/`, never from the listing
+
+The rule, stated once:
+
+> When M*n* starts on a file, take the SMB1 file fresh from `main`, copy
+> it, and edit it against `align.py --file <name>.cpp`. Never re-translate
+> a routine from the disassembly because "the listing is the source of
+> truth" -- for these seventeen routines the listing is exactly what
+> produced the bug, and the port's version is the corrected reading.
+
+Three of the nineteen fixes are outside SMB1's module and SMBLL **already
+has them**, because they are shared code:
+
+- **libSoup, `PPU::DecodeSprite`** (§R2): OAM byte 3's name bit was folded
+  into the tile number *and* used to select the name table, applying the
+  second table's `$1000`-word offset twice. Single root cause of the
+  garbled pause menu, score popups, coin sparkle, bumped block and flagpole
+  Mario. `Source/Core/` is shared, so SMBLL never sees it.
+- **`Cartridge`'s IRQ handler registration** (§R2 item 5): `Boot`'s
+  constructor points `Soup::IRQ` at itself, so the dispatcher's
+  `SetHandler` had to move to the end of `ConstructShell()`. Shared.
+- **Per-launch module reconstruction** (§R7.4): `Game`'s C++ members *are*
+  the game's WRAM, and the shell's `GameMode08` wipe only reaches
+  `Soup::Bus`, so a long-lived module inherits the previous playthrough's
+  RAM -- a stale warp-zone flag is exactly how a 1-1 pipe ends up loading
+  3-1. `smbll_` is already a `std::optional` re-`emplace`d per launch
+  (`Cartridge.cpp:113`). **Keep it that way** -- if SMBLL ever grows a
+  restart path that does not go through `Cartridge`, this defect comes
+  straight back.
+
+One of the seven cross-game calls in 1.1 was also fixed:
+`SMB1_InitializeGradientHDMA_Main` (§R5). Duplicate the *fixed* version
+into SMBLL, per 1.1's rule.
+
+**One SMB1 defect is still open and SMBLL will inherit it**: the
+level-preview screen's enemy sprites are drawn into OAM correctly and then
+cleared before the screen is shown, narrowed to a `ResetSpriteOAM` running
+afterwards (`SOUP_SMB1_PREVIEW=1` logs it). SMBLL's preview is the same
+code -- `SMB1_DrawLevelPreviewSprites` -> `CODE_0DF85F`, *identical*. If
+M1's preview shows no enemies, that is this, not a translation error.
+
+### 6.2 Which SMBLL routine inherits which fix
+
+Every 2026-09-20 fix in SMB1 game code, with the SMBLL routine the aligner
+pairs it to. **The class column is the whole point**: `identical` means the
+copy carries the fix for free; `near`/`diverged` means M*n* will be
+hand-editing the very routine that was wrong, so re-check the fix survived
+the edit.
+
+| SMB1 fix | SMB1 routine | SMBLL | class |
+| --- | --- | --- | --- |
+| §R1 hills: `SBC #$20` with carry clear | `CODE_03AE2C` | `CODE_0DAC52` | diverged 0.90 |
+| §R1 the column emitter | `CODE_049B35` | `CODE_0E9970` | near 0.90 |
+| §R2 Layer 3's clouds into BG1's tilemap (no `RTS`) | `CODE_048C77` | `CODE_0E8706` | **identical** |
+| §R2 goal dispatch shifted by one | `CODE_03D883` | `CODE_0DD772` | **identical** |
+| §R2 flagpole stall: `LSR` shifts A, not the facing | `SMB1_PlayerPhysics03_ClimbingVine` | `CODE_0DB197` | **identical** |
+| §R3 power-up drawn 64 OAM entries low | `CODE_03FF96` | `CODE_0DFFAC` | diverged 0.72 |
+| §R6 power-up ghost: missing `JMP` on both exits | `CODE_03ED03` | `CODE_0DEC50` | diverged 0.83 |
+| §R6 the `JMP`'s target | `CODE_03F2AF` | `CODE_0DF29F` | **identical** |
+| §R7.1 hide base rebuilt from the index table | `CODE_03F313` | `CODE_0DF303` | diverged 0.73 |
+| §R7.1 the `$F9 -> $F0` guard writes back | `CODE_03F2FF` | `CODE_0DF2EF` | **identical** |
+| §R7.2 `$03CE` is the forced pose, still live in A | `CODE_05CBE5` | `CODE_0FD2CD` | **identical** |
+| §R7.5 the RAM wipe bounds page 7 only | `CODE_039F3E` | `CODE_0FF784` | diverged 0.82 |
+| §R7.6 the Hammer Bro's first-hammer table | `SMB1_NorSpr005_HammerBro_Initialization` | `CODE_0DC5A1` | diverged 0.82 |
+| §R7.7 shells through the floor (`JSR`, not `JMP`) | `SMB1_HandleNormalSpriteLevelCollision` | `CODE_0DE68D` | diverged 0.88 |
+| §R7.7 the snap to the tile top | `CODE_03E8CA` | `CODE_0DE836` | **identical** |
+| §R7.7 the wrong callee | `CODE_03E851` | `CODE_0DE7BE` | diverged 0.89 |
+| §R7.9 the hitbox clamp's sign test | `CODE_03EA6F` | `CODE_0DE9EB` | **identical** |
+| §R7.10 Bowser's fire drift direction | `CODE_05CCB1` | `CODE_0FD399` | **identical** |
+| §R7.12/13 muzzle smoke: side and ninth bit | `CODE_03C202` | `CODE_0DBFED` | diverged 0.88 |
+| holes punched through Layer 2's cave BG | `CODE_058000` | `CODE_0F8000` | diverged 0.83 |
+| the preview's player head | `SMB1_DrawLevelPreviewSprites` | `CODE_0DF85F` | **identical** |
+| the preview's sprite rows | `CODE_03F922` | `CODE_0DF920` | diverged 0.88 |
+| the player's tile rows | `CODE_03F710` | `CODE_0DF700` | diverged 0.87 |
+
+Ten `identical`, one `near`, twelve `diverged`. Regenerate this table after
+any further SMB1 change; it is one query per row (section 3).
+
+Note `CODE_039F3E -> CODE_0FF784`: **SMBLL's level-load RAM wipe is in bank
+`$0F`**, not `$0D`. It is one of seven cross-bank relocations (10, settled
+question 1) and it is the routine whose misreading caused four separate
+SMB1 symptoms. Read §R7.5 before touching it.
+
+### 6.3 The recurring mistake shapes
+
+Seventeen bugs in one day is a sample, and the sample has a shape. Each of
+these is a real SMB1 defect; each will recur in the ~17% of SMBLL that gets
+hand-edited, and the `diverged` rows above are where to expect them.
+**Run this list against every routine you edit.**
+
+1. **Fall-through is not `RTS`.** `CODE_048C77` has no `RTS` and falls into
+   `CODE_048C85`; `CODE_03E814`'s Spiny branch falls into `CODE_03E83C`'s
+   `JSR CODE_03E8CA`. Read the bytes that physically follow the last
+   instruction, not the next label.
+2. **The accumulator's width at a load.** `LDA $0EB5` under `REP #$20` is a
+   *sixteen-bit* read of `$0EB5/$0EB6` -- the whole §R7.13 wrong turn.
+   `$0EEC` is 16-bit for the same reason. Check the `REP`/`SEP` state; a
+   three-byte immediate nearby is the proof.
+3. **A value still live in A across a branch.** `CODE_03F7C1` is
+   `LDA $03CE / BNE`, and the target's `STA Player_CurrentPose` consumes
+   that same A. Branching on a value and discarding it threw away every
+   forced pose in the game.
+4. **The carry on entry to `ADC`/`SBC`.** `CODE_03AE2C`'s `SBC #$20` runs
+   after a `CMP` that always leaves carry set -- one pixel per column
+   build, and it accumulates into a blank band every ~1024 pixels
+   travelled. `CODE_03DC03`'s `CPY` is load-bearing the same way.
+5. **Sprite OAM indices are relative to entry `$40`** (`kSpriteOAMBase`,
+   per `CODE_03FF96`). And a hide base must be *rebuilt* from
+   `SpriteOAMIndexTable` the way `CODE_03F313` does, not reused from the
+   caller's Y.
+6. **X's ninth bit comes from the post-camera high byte** (`$E5`/`$E6`
+   after `SBC $42`), never from the level-space page. libSoup sign-extends
+   a 9-bit OBJ X, so getting this wrong parks the tile at `screenX - 256`.
+7. **A table read one past its end is reachable, and is the cartridge's own
+   behaviour.** `DATA_039FB1` is eight bytes and index `$08` is reachable;
+   the ROM reads `DATA_039FB9`'s first byte. Reproduce the overrun. Do not
+   clamp it.
+8. **A block wipe no label search can see.** `CODE_039F3E`'s bound covers
+   page 7 *alone*, because Y is never reloaded per page. "Nothing in the
+   disassembly writes this address" says nothing about whether a wipe
+   clears it -- and a bound set up outside the outer loop applies to one
+   iteration only.
+9. **Sign tests in the hitbox clamp.** `CODE_03EA6F` zeroes the right edge
+   when it is *negative*. Inverted, it leaves boxes 220 pixels wide that
+   kill the player from offscreen.
+10. **Which of two similar tables.** The Hammer Bro's init writes
+    `DATA_03C6EB` (`$80`/`$50`), not `DATA_03CE5D`'s throw delay
+    (`$30`/`$1C`).
+11. **A dispatch table shifted by one, or one entry short.** The goal
+    object's, with `CODE_03D883` missing, so `$0746` never reached 5 and no
+    level could end. **Diff the tables before trusting the handlers** --
+    SMBLL adds the poison mushroom and the red Piranha Plants, so its
+    tables genuinely differ and the diff is not optional.
+12. **State that outlives a launch.** `Game`'s members are WRAM; only
+    reconstructing the module clears them.
+
+Two method notes worth carrying over verbatim:
+
+- **"Nothing writes this address" is a fact about stores.** It says nothing
+  about what the *load* reads. Before calling anything retail, check the
+  accumulator width at the load, and prefer the user's description of the
+  original's behaviour over a derivation from the listing -- that is what
+  broke §R7.13 open after it had been written up as a retail glitch twice.
+- **A content-matching check can pass a positional bug forever.**
+  `--l2check` cleared the hills defect five separate times by matching
+  emitted columns against a table of *every* Map16 column; Layer 2 is full
+  of duplicates, so a column in the wrong place matched something
+  legitimate. Checks must be positional. `SOUP_L2_EMIT=1`, watching the
+  producer directly, is the instrument to reach for first -- the scripted
+  runs scroll almost nowhere (22 emits over 3,000 frames), so no VRAM-side
+  check could have caught it at all.
+
+### 6.4 Play the build at the end of every milestone
+
+The single biggest lesson of 2026-09-19/20: **SMB1 passed every automated
+compare it had and still had seventeen bugs, because the compares had never
+been aimed at them.** §R0.1 is blunt about it -- all four graphics compares
+had only ever run at one frame of one level, on the one script whose entire
+720-frame sprite population is a single Goomba.
+
+So each milestone below ends with *two* gates, not one: the Mesen
+byte-comparison it already had, and a session actually playing the Release
+build through the content that milestone unlocked. Do not defer the second
+to the end of the port. And, per the status line, SMBLL reaches "release
+candidate" when its stubs are gone and both gates pass -- not "complete",
+which waits on players outside the project.
 
 ---
 
-## 6. Milestones
+## 7. Verification: what already exists, and what SMBLL needs
+
+`Tools/Smb1PlayerProbe` grew a great deal during SMB1's M2-M4 and the bug
+hunt, and almost all of it is reusable. Its README is the reference; this
+is the map from SMBLL milestone to instrument.
+
+Already generalised to SMBLL:
+
+- `--smbll` boots the cart into SMBLL and checksums the four VRAM windows
+  the boot path fills. This is M0's gate and it passes.
+- `Cartridge::DebugLaunchGame` / `DebugLaunchSMBLL` -- the headless entry
+  point, already game-agnostic.
+
+Reusable once the probe's state columns take a game selector:
+
+| instrument | what it is | SMBLL milestone |
+| --- | --- | --- |
+| `--world`/`--level` sweep | spawn a level and dump its sprite population | M1, M3 |
+| `--entry` | the level-entry phase trace | M1 |
+| `--l2check`, `l2_model.py`, `SOUP_L2_EMIT=1` | Layer 2, positionally (6.3) | M1 |
+| `--gfx vram\|cgram\|oam\|screen` | the four byte/pixel compares | M1, M3 |
+| the player state columns + `compare.py` | M2f's physics trace | M2 |
+| `--set power\|damage\|shell\|bowser`, `--stomp` | the interaction scripts | M2, M3 |
+| `--sprites`, `--oam <slot>` | per-slot sprite and OAM dumps | M3 |
+| `--poke ADDR:VAL@T`, `--script`, `--run`/`--frames`, `--ram` | staging state the probe cannot reach by playing | all |
+| `--pad2` | the second controller | M4, and question 3 |
+| `tile_anim_check.py` | the animated-tile model | M4 |
+| `--demo` | the shell idling into an attract demo | M4 |
+
+**The Mesen half needs less work than it looks.** SMBLL's WRAM layout is
+SMB1's (2.2), so `smb1_player_probe.lua`'s column list is already correct;
+what changes is where it hooks (SMBLL executes in banks `$0D`/`$0E`/`$0F`)
+and the game-mode values it gates on. Budget an SMBLL variant of
+`smb1_player_probe.lua` and `smb1_level_entry_probe.lua`, not a rewrite.
+The user runs these -- see the `mesen_lua_trace_workflow` memory note for
+the hand-off, and `smas_pending_mesen_checks` for the standing queue.
+
+**What has no counterpart yet** and must be built in its milestone: a model
+for anything genuinely SMBLL's own -- the wind, the poison mushroom, the
+world A-D level-ID remap. SMB1's pattern (an independent second
+transcription in Python, diffed against the port frame for frame) found
+real bugs through `toad_model.py` and `l2_model.py` and is worth repeating
+for the wind, which perturbs every physics frame in the levels that have
+it and so would otherwise poison M2's whole trace.
+
+---
+
+## 8. Milestones
 
 Coarser than SMB1's M0-M4 because this is editing a translation, not writing
-one. Each milestone ends with a Mesen byte-comparison, same as SMB1.
+one. Each milestone ends with a Mesen byte-comparison **and** a play session
+(6.4).
 
-### M0 -- aligner, shift map, assets, skeleton
+### M0 -- aligner, shift map, assets, skeleton (**done 2026-09-20**)
 
-- ~~`Tools/SmbllAlign/` (section 3) and its report~~ **done 2026-09-20**;
-  `report.md`/`report.json` are gitignored and regenerate in ~3 s.
-- ~~The shift map (2.3)~~ **done 2026-09-20**; spot-check each table against
-  it as manifest entries are added, and settle open questions 1-2.
-- ~~`Source/Games/Common/` factored out of `SMB1/Constants.h`~~ **done**;
+- `Tools/SmbllAlign/` (section 3) and its report; `report.md`/`report.json`
+  are gitignored and regenerate in ~3 s.
+- The shift map (2.3).
+- `Source/Games/Common/Arithmetic.h` factored out of `SMB1/Constants.h` --
   `AddWithCarry`/`SubWithBorrow` only. Nothing else from that file moves:
   every address and ID in it is one game's.
-- ~~`Source/Games/SMBLL/`~~ **skeleton done 2026-09-20**: `Game.h`,
-  `Game.cpp`, `Constants.h`, with `SMASSMBLLReset`, `CODE_0E8000`, the
-  main loop, `SMBLL_VBlankRoutine` and `SMBLL_IRQRoutine` translated and
-  every game-mode leaf stubbed `// TODO M<n>`.
-- ~~`Cartridge` gains an `SMBLL::Game` member, the `kGameX2SMBLL` launch
-  case and IRQ dispatch~~ **done**; `DebugLaunchSMB1` generalised to
-  `DebugLaunchGame` so SMBLL gets the same headless entry point.
-- ~~`Tools/Smb1PlayerProbe` generalised to drive either game~~ **done**
-  for the boot path: `--smbll` boots the cart into SMBLL and checksums the
-  VRAM windows. It will need the state columns when M1 starts.
-- **Still open:** the rest of the asset manifest. Four entries are in (see
-  section 5); the remainder grows per milestone.
+- `Source/Games/SMBLL/`: `Game.h`, `Game.cpp`, `Constants.h`, with
+  `SMASSMBLLReset`, `CODE_0E8000`, the main loop, `SMBLL_VBlankRoutine` and
+  `SMBLL_IRQRoutine` translated and eight game-mode leaves stubbed
+  `// TODO M<n>`.
+- `Cartridge` gains an `SMBLL::Game` member, the `kGameX2SMBLL` launch case
+  and IRQ dispatch; `DebugLaunchSMB1` generalised to `DebugLaunchGame`.
+- `Smb1PlayerProbe --smbll` checksums the four VRAM windows the boot path
+  fills -- the FG+logo run, the Layer 3 tiles, the sprite tiles, and
+  `CODE_0480AE`'s fill of the BG3 tilemap with tile `$0028`. All four match
+  the ROM byte for byte. SMB1's 300-frame M2f trace is byte-identical
+  before and after, checked against a stashed baseline build.
+
+Left open from M0, deliberately: the rest of the asset manifest, which
+grows per milestone (section 5).
 
 **Not done the way this plan first described it, deliberately.** The
 original M0 said to copy SMB1's 23 files, rename them, and retarget every
@@ -437,39 +699,50 @@ address up front. That would put ~700 KB of C++ in the tree that claims to
 be SMBLL while still reading SMB1's addresses, and it buys nothing:
 `align.py` already says which SMB1 function to copy, so copying a file at
 the moment its milestone starts is just as cheap and never leaves untrue
-code behind. SMB1's own Phase 0 was scoped the same way.
-
-**Done when:** selecting SMBLL in game select and pressing Start reaches
-`SMBLL::Game::Init()` and its boot DMAs land byte-exact in VRAM, the way
-SMB1's Phase 0 was verified. **Met 2026-09-20:** `Smb1PlayerProbe --smbll`
-checksums the four VRAM windows the boot path fills -- the FG+logo run,
-the Layer 3 tiles, the sprite tiles, and `CODE_0480AE`'s fill of the BG3
-tilemap with tile `$0028` -- and all four match the ROM byte for byte.
-SMB1's 300-frame M2f trace is byte-identical before and after, checked
-against a stashed baseline build.
+code behind. SMB1's own Phase 0 was scoped the same way. The rule in 6.1 --
+seed from *today's* SMB1 -- is a second, independent reason not to copy
+early.
 
 ### M1 -- title screen, level preview, 1-1's first screen
 
 `Game.cpp`, `GameModes.cpp`, `LevelLoad.cpp`, `LevelGraphics.cpp`,
-`LevelText.cpp`, `Layer2.cpp`. The whole-file alignment puts `LevelLoad` and
-`Layer2` among the most-identical files, so most of this is address
-retargeting; `GameModes` and `LevelGraphics` carry real deltas (the extra
-worlds, the different tilesets, SMBLL's own title logo and animated tiles).
+`LevelText.cpp`, `Layer2.cpp`. `LevelLoad` and `Layer2` are among the
+most-identical files, so most of this is address retargeting; `GameModes`
+and `LevelGraphics` carry real deltas (the extra worlds, the different
+tilesets, SMBLL's own title logo and animated tiles).
+
+Four of M0's eight stubs are M1's: `ProcessGameMode` (`CODE_0D83D8`),
+`FadeStep` (`CODE_0DC089`), `UpdateTopScore` (`CODE_0D98F2`) and
+`UpdateUnderwaterWaveTable` (`CODE_0E834E`). Two of those four are
+cross-bank relocations (10, settled question 1).
+
+Fixes in scope (6.2): the hills' carry, the column emitter, Layer 3's
+clouds, the Layer 2 cave-BG holes, the preview's player head and sprite
+rows, and -- from 1.1 -- the water gradient's HDMA window. The preview's
+missing *enemies* are the one open SMB1 defect (6.1) and are expected.
 
 **Done when:** the Map16 buffer and the BG1/BG2/BG3 tilemaps for SMBLL 1-1's
-first screen are byte-exact against Mesen, as SMB1's M1 was.
+first screen are byte-exact against Mesen, as SMB1's M1 was; `--l2check`
+has been run **positionally** and `SOUP_L2_EMIT=1` watched across a real
+traversal rather than a scripted stand-still (6.3); and the title screen
+and preview look right in the Release build.
 
 ### M2 -- 1-1 playable
 
 `Player.cpp`, `Collision.cpp`, `PlayerGraphics.cpp`, `Fireballs.cpp`,
 `Blocks.cpp`, `LevelEnd.cpp`. The physics deltas -- Luigi's jump and
-traction, the bounce springboard, wind -- live here, which is the reason to
-run the compare early rather than at the end.
+traction, the high-bounce springboard, wind -- live here, which is the
+reason to run the compare early rather than at the end.
+
+Fixes in scope (6.2): the flagpole stall, the hitbox clamp's sign test, the
+player's tile rows, the forced pose in the castle doorway, and the RAM wipe
+(`CODE_0FF784`), which in SMB1 was the single root cause of four separate
+symptoms including momentum carried through a pipe.
 
 **Done when:** a scripted-input trace matches the real cartridge in Mesen
-over 300+ frames, the way `Tools/Smb1PlayerProbe` plus `compare.py` verified
+over 300+ frames, the way `Smb1PlayerProbe` plus `compare.py` verified
 SMB1's M2f. Run it for **both** characters; Luigi is not a palette swap in
-this game.
+this game. Then play 1-1 through 1-4.
 
 ### M3 -- the sprite engine
 
@@ -478,33 +751,46 @@ this game.
 `SpritesEffects.cpp`. These score among the most-identical in the game, so
 expect this to be the fastest milestone despite its size -- but the poison
 mushroom and the red Piranha Plants are new entries in the dispatch tables,
-so diff the **tables** before trusting the handlers.
+so **diff the tables before trusting the handlers** (6.3 item 11).
 
-**Done when:** a sprite-aware trace passes on hardware, as SMB1's M3h did,
-and a sweep of all 13 worlds' levels spawns a plausible population (SMB1's
-M3c found a real parser bug exactly this way -- see the
-`smas_smb1_m3_sprite_engine` note).
+Fixes in scope (6.2): the power-up's OAM base and both of its ghosts, the
+hide base, the `$F9 -> $F0` guard, shells through the floor, the Hammer
+Bro's first-hammer table, the muzzle smoke, Bowser's fire drift and the
+goal object's dispatch. Nine of the twelve `diverged` rows are in this
+milestone's files -- this is where 6.3 earns its keep.
+
+`HandlePaletteAnimations` (`CODE_0FE26D`) is M3's remaining M0 stub.
+
+**Done when:** a sprite-aware trace passes on hardware, as SMB1's M3h did;
+a sweep of all 13 worlds' levels spawns a plausible population (SMB1's M3c
+found a real sprite-list parser bug exactly this way -- one that hid for
+two milestones because only each level's *first* enemy had ever been
+checked); and a play session reaches a castle and kills a Bowser.
 
 ### M4 -- worlds 9 and A-D, the ending, pause and save
 
 Bank `$00`'s ending (~2,542 instructions, ~81% shared with SMB1's
-`Cutscene.cpp`), `Pause.cpp`, `SMBLL_SaveGame` at `$0090AC`, the
-`NoWorld9Flag` unlock path and `LoadWorldAToDOverworldLevelHack`, plus
-SMBLL's animated tiles. The SMAS shell's attract demo 1 is SMBLL, so
-`Boot::GameMode09` stops bouncing that index and the demo becomes reachable
--- verify it with the probe's `--demo` mode.
+`Cutscene.cpp` and `CutsceneToad.cpp`), `Pause.cpp`, `SMBLL_SaveGame` at
+`$0090AC`, the `NoWorld9Flag` unlock path and
+`LoadWorldAToDOverworldLevelHack`, plus SMBLL's animated tiles.
+`LevelTileAnimations` (`CODE_0FF000`), `CheckForPauseButton` (`CODE_0FD94F`)
+and `ProcessPauseMenu` (`CODE_0FDA33`) are M4's M0 stubs.
+
+The SMAS shell's attract demo 1 is SMBLL, so `Boot::GameMode09` stops
+bouncing that index and the demo becomes reachable -- verify it with the
+probe's `--demo` mode.
 
 **Done when:** SMBLL has no named stubs and the ending, the save and the
 world-9/A-D unlocks are verified against the cartridge.
 
 ---
 
-## 7. Suggested file layout
+## 9. Suggested file layout
 
 Mirror SMB1's exactly, so the aligner's per-file mapping stays one-to-one:
 
 ```
-Source/Games/Common/Arithmetic.h      (new in M0; AddWithCarry etc.)
+Source/Games/Common/Arithmetic.h      (done in M0; AddWithCarry etc.)
 Source/Games/SMBLL/Game.h  Game.cpp  Constants.h  RamMap.cpp
                     GameModes.cpp  LevelLoad.cpp  LevelGraphics.cpp
                     LevelText.cpp  Layer2.cpp  LevelEnd.cpp
@@ -522,60 +808,64 @@ reading of the bank layout suggests. SMBLL's ending in bank `$00` is SMB1's
 bank-`$04` cutscene code relocated by a constant `$1800`, Toad scenes
 included: SMB1's `CODE_04EE26` -- the seven per-world scenes Toad puts on,
 which CLAUDE.md records as its own day's work -- is SMBLL's `CODE_00D626`,
-and the aligner scores them **byte-identical**. `CODE_04FA7B`'s four-state
-bag is identical too; `CODE_04FBA4`'s init is 0.97. At 82% verbatim it is
-one of the cheapest files in the game to port, not an absent one.
+and the aligner scores them **identical**. `CODE_04FA7B`'s four-state bag is
+identical too; `CODE_04FBA4`'s init is 0.97. At 82% verbatim it is one of
+the cheapest files in the game to port, not an absent one.
+
+Add each file to `CMakeLists.txt`'s `smas_engine` source list as its
+milestone starts (`Source/Games/SMBLL/Game.cpp` is already there).
 
 ---
 
-## 8. What SMBLL inherits from SMB1's Layer 2 defect (now fixed)
+## 10. Open questions
 
-This section was written while `docs/SMB1_RENDERING_PLAN.md` §R1 was open
-and the suspect was libSoup's compositor. It was not the compositor: the
-column trigger's `SBC #$20` ran with the carry clear where the ROM's
-`CMP #$20` leaves it set, draining `$073D` by 33 pixels per column build
-instead of 32, and the error is cumulative. Fixed 2026-09-20. What carries
-over to this port:
+**Question 1 of the first revision is settled.** All seven cross-bank
+matches `align.py` prints are real relocations, not false positives --
+checked one by one with `--diff` on 2026-09-20. SMBLL moved these routines
+into different banks and wrapped them `PHB/PHK/PLB ... PLB/RTL`, or
+unwrapped them to `RTS` where the caller became same-bank:
 
-- **Carry the fix into SMBLL's own translation.** `Games::SMBLL` is a
-  separate module, so it gets its own copy of the column trigger: when
-  M1 translates it, make sure the `CMP`/`SBC` carry matches
-  `TriggerColumnPipeline` in `Source/Games/SMB1/Player.cpp` rather than
-  the literal `SBC` the listing suggests.
-- **Do not trust `--l2check`-style content matching.** It passed this
-  defect five separate times because it matched emitted columns against a
-  table of every Map16 column, and Layer 2 is full of duplicates. Checks
-  must be positional, and `SOUP_L2_EMIT=1` watching the producer is the
-  instrument to reach for first -- scripted runs barely scroll, so no
-  VRAM-side check can see the defect at all.
+| SMBLL | SMB1 | what it is | sim |
+| --- | --- | --- | ---: |
+| `CODE_0D96A8` | `SMB1_PollJoypadInputs_Main` (`$05`) | the joypad poll, moved into the engine bank and `RTS` | 0.66 |
+| `CODE_0D98F2` | `CODE_05EE8B` (`$05`) | the top score | 0.78 |
+| `CODE_0E88A6` | `SMB1_ExtObj09_PulleyRope_Main` (`$03`) | the pulley rope, `JSR` -> `JSL` | 0.67 |
+| `CODE_0E8F35` | `CODE_03AD23` (`$03`) | a wrapper that inlines what SMB1 called out to | 0.71 |
+| `CODE_0FD94F` | `CODE_038555` (`$03`) | the main loop's pause check | 0.87 |
+| `CODE_0FDEFE` | `CODE_03AFF4` (`$03`) | the tail of `PlayerState08_Normal`, made a cross-bank routine of its own | 0.81 |
+| `CODE_0FF784` | `CODE_039F3E` (`$03`) | **the level-load RAM wipe** -- read §R7.5 first | 0.82 |
 
----
+The remaining questions:
 
-## 9. Open questions
-
-*Questions 1-3 of the original draft are answered: the `-383` and `-118`
-"shift regions" were false matches (2.3), and the aligner settled bank
-`$0F` (2.1). What is left:*
-
-1. **The seven cross-bank matches `align.py` prints.** Each is either a
-   false match or a routine that genuinely moved banks. Two look real on
-   their face -- SMBLL's joypad poll (`CODE_0D96A8` against
-   `SMB1_PollJoypadInputs_Main` in bank `$05`) and its pause check
-   (`CODE_0FD94F` against `CODE_038555` in bank `$03`, similarity 0.85).
-   Settle each with `align.py --diff` in M0.
-2. **`DATA_0D8D8E`.** Ten bytes of text occurring ten times in the ROM, the
+1. **`DATA_0D8D8E`.** Ten bytes of text occurring ten times in the ROM, the
    one table `shiftmap.py` cannot place. It sits inside an otherwise
    unshifted bank, so the likely answer is delta 0, but confirm it before
    transcribing anything near it.
-3. **The 87 routines with no SMB1 counterpart** (1,571 instructions) are
+2. **The 86 routines with no SMB1 counterpart** (1,554 instructions) are
    the whole of SMBLL's genuinely new code. Read them early -- they are
-   where the poison mushroom, the wind and the world 9/A-D machinery
-   live, and they decide how much of M2 and M4 is real work.
+   where the poison mushroom, the wind and the world 9/A-D machinery live,
+   and they decide how much of M2 and M4 is real work. They are also the
+   only part of the port where 6.3's checklist is the *sole* defence, since
+   there is no corrected SMB1 routine to copy.
+3. **The controller mirrors.** Three of the seven relocations above read a
+   controller mirror directly where SMB1 indexes by `$0753`: `CODE_0FD94F`
+   reads `$0FF6`, `CODE_0FDEFE` reads `$0FF8` (while keeping a separate
+   `LDX $0EC3` index two instructions earlier), and `CODE_0D96A8` writes
+   one pair of mirrors where SMB1's poll writes two. Whether SMBLL's
+   two-player mode simply shares a controller, or the difference is only in
+   which mirror is canonical, is an **M2** question -- the SMAS shell's
+   per-player controller-type setting (`$701FF4`/`$701FF6`) feeds this, and
+   the probe has `--pad2`.
 4. **Two-player and hard mode.** SMB1 needed no new code for these (the
    character swap on death and the `$7FFB00` flags were already in). SMBLL
    has its own `!RAM_SMBLL_Global_InitialNoWorld9` at `$7FFB04` in the same
    save buffer -- audit the hard-mode sites the way SMB1's M3g did rather
-   than assuming the same answer.
+   than assuming the same answer, and settle question 3 in the same pass.
 5. **The retail-glitch CVar** (see the `smas_retail_bug_toggle_idea` note)
    still needs the `Source/UI/` CVar layer, which is its own milestone and
-   is neither blocked by nor blocking this plan.
+   is neither blocked by nor blocking this plan. Note that SMB1's own
+   candidate for it -- the muzzle smoke's side -- **was retracted twice**:
+   it turned out to be a port bug (an 8-bit read of a 16-bit `LDA`), not
+   the cartridge's. Hold anything SMBLL turns up to the same standard,
+   which means asking the user to check it on hardware before writing it
+   down as retail.
