@@ -387,7 +387,12 @@ here.
   through `Assets::AssetStore` (the "Import ROM" panel appears instead
   when files are missing), installs `SpcSongProvider`, and owns a
   `std::optional<Games::SMAS::Cartridge>` that the debug restart buttons
-  re-create.
+  re-create. It also owns **SRAM persistence**: `SaveData::LoadInto` at
+  startup, then a mirror of the 8KB image compared once a second and
+  split out to `Save/` whenever it differs, plus a final flush on a
+  clean exit. (`SaveFrom` was never called at all until 2026-09-20, so
+  saves did not survive closing the app -- see
+  `smas_sram_save_layout`.)
 - `Source/UI/` — ImGui overlay, CVar config system. Not started yet.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,

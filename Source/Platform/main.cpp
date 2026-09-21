@@ -463,6 +463,27 @@ int main(int argc, char** argv) {
     Games::SMAS::SaveData saveData("Save");
     saveData.LoadInto(bus);
 
+    // ...and write it back out again when it changes. LoadInto alone was
+    // the whole of the save wiring for a long time, so SRAM was read at
+    // startup and never persisted: the game wrote a save, the player
+    // closed the app, and every file came back NEW.
+    //
+    // A real cart holds SRAM on a battery and never needs telling. The
+    // closest honest equivalent here is to mirror the 8KB image, compare
+    // once a second, and split it out to Save/ whenever it differs --
+    // which also means a crash or a kill costs at most a second of
+    // progress rather than the session. The final flush below the loop
+    // catches a clean exit.
+    std::vector<uint8_t> sramMirror(bus.SRAMData(), bus.SRAMData() + bus.SRAMSize());
+    auto flushSaveIfDirty = [&]() {
+        if (std::equal(sramMirror.begin(), sramMirror.end(), bus.SRAMData())) {
+            return false;
+        }
+        saveData.SaveFrom(bus);
+        std::copy(bus.SRAMData(), bus.SRAMData() + bus.SRAMSize(), sramMirror.begin());
+        return true;
+    };
+
     // GameMode00-06 (splash/title/game-select/erase-menu) are now fully
     // translated at the state-machine level, so RunFrame() below runs the
     // *real* boot sequence live, at the fixed 60.0988 Hz game clock, for as long as the app
@@ -608,6 +629,7 @@ int main(int argc, char** argv) {
     uint32_t gameFramesThisWindow = 0;
     Uint64 gameRateWindowStartTick = lastHostTick;
     double measuredGameHz = 0.0;
+    Uint64 saveCheckTick = lastHostTick;
 
     bool running = true;
     while (running) {
@@ -1166,6 +1188,16 @@ int main(int argc, char** argv) {
         ImGui::End();
 
         ImGui::Render();
+        // Persist SRAM at most once a second, and only when it actually
+        // changed -- 8KB of std::equal per second is free, and SMAS
+        // writes SRAM rarely (a save, a file erase, a game-select
+        // commit), so in practice this is a handful of writes a session.
+        // `nowTick` is the one this loop already sampled at the top.
+        if (nowTick - saveCheckTick >= perfFrequency) {
+            saveCheckTick = nowTick;
+            flushSaveIfDirty();
+        }
+
         int drawableW, drawableH;
         SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
         glViewport(0, 0, drawableW, drawableH);
@@ -1184,6 +1216,12 @@ int main(int argc, char** argv) {
                 SDL_DelayNS(static_cast<Uint64>((remainingSec - 0.001) * 1e9));
             }
         }
+    }
+
+    // A clean exit gets the last word, so the second since the previous
+    // check is not lost.
+    if (flushSaveIfDirty()) {
+        SDL_Log("SRAM written to Save/ on exit.");
     }
 
     glDeleteTextures(1, &ppuTexture);

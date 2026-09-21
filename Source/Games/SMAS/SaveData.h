@@ -14,7 +14,8 @@ namespace Games::SMAS {
 // handful of cartridge-wide fields (which file is current, the shared
 // SMB1/Lost Levels high score, ...). Real hardware just flashes that whole
 // blob to the cart's SRAM chip. This port instead follows the Ship of
-// Harkinian convention: a Save/ folder next to the executable holding one
+// Harkinian convention: a Save/ folder (resolved against the working
+// directory, which must be the repo root -- see CLAUDE.md) holding one
 // file per SNES save slot (file1.sav-file4.sav) plus a global.sav for the
 // cartridge-wide fields, so a player can find, back up, or delete a single
 // save the way they would on a modern game.
