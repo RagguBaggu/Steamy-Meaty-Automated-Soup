@@ -38,6 +38,7 @@ matters.**
 | 14 | Player's palette stuck black after a castle | **Fixed** -- same wipe; `$0254` is in page 2, so the deliberate deviation is gone |
 | 15 | Something invisible near a Hammer Bro kills the player (§R7.9) | **Fixed** -- an inverted sign test in the hitbox screen clamp |
 | 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
+| 17 | Bowser's fire is missing its front tile until it reaches the left edge (§R7.11) | **Fixed** -- X's ninth bit taken from the level-space page |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -796,3 +797,30 @@ fireball itself (ID `$15`, `SubYPos` = 1 for target `$80`, starting at
 
 With `$01` -- what the ROM picks here -- `$0238+5` climbs `$78` to `$80`
 and stops. With `$FF` it runs `$77 $6D $63 $59 $45` and keeps going.
+
+### R7.11 Bowser's fire missing its front tile (FIXED)
+
+`CODE_05CD65` builds the fireball's two tile-size bytes, whose bit 0 is
+X's ninth bit, from `$E5/$E6` -- the sprite's X **after** `SBC $42`, so
+the high byte of its *screen* X. The port took the first one from
+`NorSpr_XPosHi` instead, the level-space page, which is non-zero
+everywhere on 8-4's bridge. libSoup sign-extends a 9-bit OBJ X
+(`PPU.cpp:234`), so the leading tile was composited at `screenX - 256`
+and sat off the left edge for the whole flight. It reappeared only once
+the fireball had crossed the left edge and `$03AE` wrapped, because
+`screenX - 256` then lands at about -1 -- which is where it belongs by
+that point, so the tile looked like it "arrived late".
+
+The trail tile (`CODE_05CDCE`) had the same substitution, reading
+`$0F6B` where the ROM reads the same post-subtraction `$E6`.
+
+Confirmed under the probe by staging a fireball at level X `$023B` with
+the camera at `$01BB` (screen X `$80`), using `--oam 5`:
+
+```
+--run --frames 430 --oam 5 --poke 15:01@400 --poke 21:15@400   --poke 2E:00@400 --poke 7E:02@400 --poke 21F:3B@400 --poke C1:01@400   --poke 23D:80@400 --poke 422:01@400 --poke 442:01@400
+```
+
+Before, the two size bytes read `03 02` -- the leading tile carrying
+bit 0 and the trailing one not. After, `02 02`, and both tiles sit at
+their real screen X (`$7A` and `$82`).

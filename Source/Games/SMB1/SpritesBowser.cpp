@@ -598,16 +598,23 @@ void Game::DrawBowserFireSprite(uint8_t slot) {
     bus_.Write8(kSpriteOAMBase + oam + 2, kBowserFireTile[frame % 3]);
     bus_.Write8(kSpriteOAMBase + oam + 4 + 2, static_cast<uint8_t>(kBowserFireTile[frame % 3] + 1));
 
-    // The two tile-size bytes, from how far past the camera each is.
+    // The two tile-size bytes. Bit 0 is X's ninth bit, and CODE_05CD65
+    // takes it from the high byte of the *screen* X -- `$E5/$E6` after
+    // `SBC $42` -- not from the sprite's level-space page. Using XPosHi
+    // meant the left tile carried bit 0 for the whole of 8-4 (X is past
+    // $0100 everywhere on the bridge), so libSoup sign-extended its X to
+    // screenX - 256 and drew it off the left edge. It only came into
+    // view on the frames after the fireball crossed the left edge, where
+    // the wrapped byte makes screenX - 256 land at about -1 -- which is
+    // exactly where it is supposed to be by then.
     const uint16_t absolute = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
                                                    (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
     const uint16_t left = static_cast<uint16_t>(absolute - scratch0042_);
     const uint16_t right = static_cast<uint16_t>(left + 0x0008);
     bus_.Write8(kSpriteOAMSizeBase + oam,
-                static_cast<uint8_t>(0x02 | (SlotRead(kRAM_NorSpr_XPosHi, slot) != 0 ? 0x01 : 0x00)));
+                static_cast<uint8_t>(0x02 | ((left >> 8) != 0 ? 0x01 : 0x00)));
     bus_.Write8(kSpriteOAMSizeBase + oam + 4,
                 static_cast<uint8_t>(0x02 | ((right >> 8) != 0 ? 0x01 : 0x00)));
-    (void)left;
 
     if (SlotRead(kRAM_Fire_TrailFlag, slot) != 0) {
         const uint16_t trail = static_cast<uint16_t>(SlotRead(kRAM_Fire_TrailXLo, slot) |
@@ -619,8 +626,11 @@ void Game::DrawBowserFireSprite(uint8_t slot) {
                                          SlotRead(kRAM_Fire_TrailY, slot)));
         bus_.Write8(kSpriteOAMBase + oam + 8 + 2, kBowserFireTrailTile[frame % 6]);
         bus_.Write8(kSpriteOAMBase + oam + 8 + 3, 0x28);
+        // CODE_05CDCE reads the same `$E6` the fireball's own bytes do,
+        // after the trail's `SBC $42` -- so again the screen X's high
+        // byte, not $0F6B's page.
         bus_.Write8(kSpriteOAMSizeBase + oam + 8,
-                    SlotRead(kRAM_Fire_TrailXHi, slot) != 0 ? 0x01 : 0x00);
+                    (trailScreen >> 8) != 0 ? 0x01 : 0x00);
     }
     SlotWrite(kRAM_Fire_Frame, slot,
               static_cast<uint8_t>(SlotRead(kRAM_Fire_Frame, slot) + 1));
