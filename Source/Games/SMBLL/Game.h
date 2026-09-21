@@ -19,11 +19,15 @@ namespace Games::SMBLL {
 // RAM_SMAS_Global_CurrentGameX2 = 4 and returned from via
 // SMAS_ResetToSMASTitleScreen -- see Games::SMAS::Cartridge.
 //
-// **Status: M0 skeleton.** Only the boot path, the main loop's frame
-// bookkeeping, the VBlank routine and the IRQ handler are translated.
-// Every game-mode leaf is a stub marked `TODO M<n>`, so launching SMBLL
-// gets a running main loop and a black screen, not a game. See
-// docs/SMBLL_PORT_PLAN.md.
+// **Status: M0 complete, M1 in progress.** The boot path, the main loop's
+// frame bookkeeping, the VBlank routine and the IRQ handler are
+// translated and audited line-by-line against the disassembly (2026-09-21,
+// one bug found -- see PollJoypadInputs). M1 has added the game-mode
+// dispatcher and the whole title-screen state machine in GameModes.cpp;
+// the leaves it calls are still stubs marked `TODO M<n>`, so the title
+// screen sits in state 0 until LevelLoad/LevelGraphics/LevelText land.
+// Launching SMBLL gets a running main loop and a black screen, not a
+// game. See docs/SMBLL_PORT_PLAN.md.
 //
 // Why this is its own module rather than a parameter on Games::SMB1:
 // SMBLL is a modified *copy* of SMB1's engine in the cartridge, not a
@@ -93,6 +97,22 @@ private:
     // indexes. SMB1's equivalent has 19 entries and lives in bank $03.
     uint16_t StripeImagePointer(uint8_t index) const;
 
+    // -- game modes and the title screen (GameModes.cpp, M1) ----------------
+    void ProcessGameMode();                  // CODE_0D83D8, identical to SMB1's
+    void GameMode00_TitleScreen();           // CODE_0D84B6, identical
+    void TitleScreen_State00_Initialize();   // CODE_0D9D11
+    void TitleScreen_State02_StartTitleMusic(); // CODE_0D9E3F
+    void TitleScreen_State03_Menu();         // CODE_0D84DD
+    void TitleScreen_StartGame();            // CODE_0D85FE
+    void TitleScreen_ResetTopScore();        // CODE_0D8524
+    void TitleScreen_RestartTitle();         // CODE_0D85EC
+    void MenuCursorStep();                   // CODE_0D858F
+    void RunTitleScreenEngine();             // CODE_0D85D2's tail
+    void SetCurrentWorld(uint8_t world);     // CODE_0D8663
+    uint8_t SplitByTens(uint8_t value);      // CODE_0D8657, identical
+    void ClearRAMPages(uint8_t upTo);        // CODE_0FF784 -- bounds page 7 only
+    void WipeWRAM(uint16_t from, uint16_t to);
+
     // -- leaves later milestones fill in ------------------------------------
     void LevelTileAnimations();       // TODO M4: CODE_0FF000
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
@@ -100,8 +120,29 @@ private:
     void UpdateUnderwaterWaveTable(); // TODO M1: CODE_0E834E
     void FadeStep();                  // TODO M1: CODE_0DC089
     void HandlePaletteAnimations();   // TODO M3: CODE_0FE26D
-    void ProcessGameMode();           // TODO M1: CODE_0D83D8
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
+    void GameMode01_Level();          // TODO M1: CODE_0D8657's neighbour
+    void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
+    void GameMode03_GameOverScreen(); // TODO M4
+    void LevelLoader();               // TODO M1: CODE_0D89BD, identical to SMB1's
+    void LoadLevelID();               // TODO M1: CODE_0EC34C
+    void Level_State00_InitializeLevelPreview(); // TODO M1: CODE_0D9D90
+    void Level_State02_EnterLevel();  // TODO M1: CODE_0D9E5A
+    void CheckWhichControllersArePluggedIn(); // TODO M1
+    void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
+    void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
+    void UploadPlayerPose();                  // TODO M2: CODE_0DF700
+    // The four routines the title screen needs that have **no SMB1
+    // counterpart at all** (align.py classes them `new`), so there is
+    // nothing to copy and 6.3's checklist is the only defence:
+    void UpdateTitleScreenMenuOptions();      // TODO M1: CODE_0FFB9A
+    void BufferTitleScreenMenuCursor();       // TODO M1: CODE_0FF368
+    bool AdvanceAttractDemo();                // TODO M1: CODE_0FF760, returns carry
+    // CODE_0DAB80: a title-screen entry that jumps *into* the level
+    // engine at CODE_0DAB9D, past CODE_0DAB99's `JSL CODE_0FD000`. The
+    // fall-through matters -- entering at CODE_0DAB99 instead would run
+    // the controller-type merge the title screen deliberately skips.
+    void TitleScreenLevelEngineEntry();       // TODO M2: CODE_0DAB80
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
@@ -130,6 +171,36 @@ private:
     uint8_t layer1XPosLo_ = 0;                  // $073F
     uint8_t layer1XPosHi_ = 0;                  // $071A
     uint8_t layer1YPosLo_ = 0;                  // $0740
+
+    // Title screen and the game-mode bookkeeping under it.
+    std::array<uint8_t, 6> topScoreDigits_{};   // $07C8-$07CD
+    std::array<uint8_t, 12> unknownRAM07DA_{};  // $07DA-$07E5
+    uint8_t menuSelectionIndex077A_ = 0;        // $077A, the 1P/2P cursor
+    uint8_t hardModeActiveFlag_ = 0;            // $07FB
+    uint8_t useHardModeEnemyBehaviorFlag_ = 0;  // $076A
+    uint8_t canFindHidden1upFlag_ = 0;          // $075D
+    uint8_t playerCurrentCoinCount_ = 0;        // $075E
+    uint8_t playerCurrentSize_ = 0;             // $0754
+    uint8_t freeMovementDebugFlag_ = 0;         // $0E73
+    uint8_t levelEngineState000F_ = 0;          // $000F
+    uint8_t scratch00E4_ = 0;                   // $00E4
+    uint8_t unknownRAM075C_ = 0;
+    uint8_t unknownRAM0757_ = 0;
+    uint8_t unknownRAM0764_ = 0;
+    uint8_t unknownRAM0774_ = 0;
+    uint8_t unknownRAM07FF_ = 0;
+    uint8_t unknownRAM0BA5_ = 0;
+    uint8_t unknownRAM0E1A_ = 0;
+    uint8_t unknownRAM0EC2_ = 0;
+    uint8_t unknownRAM0EC8_ = 0;
+    uint8_t unknownRAM0EF6_ = 0;
+    uint8_t unknownRAM0EF7_ = 0;
+    uint8_t unknownRAM0EF8_ = 0;
+    uint8_t unknownRAM0F08_ = 0;
+    uint8_t unknownRAM0F09_ = 0;
+    // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
+    // caller the way the port threads every other carry.
+    bool startGameCarry_ = false;
 
     // PPU register mirrors the VBlank flushes.
     uint8_t bgModeAndTileSizeSettingMirror_ = 0;   // $120D

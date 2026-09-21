@@ -740,7 +740,25 @@ void Game::UpdateTopScore() {}             // TODO M1: CODE_0D98F2
 void Game::UpdateUnderwaterWaveTable() {}  // TODO M1: CODE_0E834E
 void Game::FadeStep() {}                   // TODO M1: CODE_0DC089
 void Game::HandlePaletteAnimations() {}    // TODO M3: CODE_0FE26D
-void Game::ProcessGameMode() {}            // TODO M1: CODE_0D83D8
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
+
+// ProcessGameMode and the whole title-screen chain are real as of M1;
+// they live in GameModes.cpp. These are the leaves that chain still
+// calls, each waiting on its own M1 file or on M2's level engine.
+void Game::GameMode01_Level() {}           // TODO M1
+void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
+void Game::GameMode03_GameOverScreen() {}  // TODO M4
+void Game::LevelLoader() {}                // TODO M1: CODE_0D89BD
+void Game::LoadLevelID() {}                // TODO M1: CODE_0EC34C
+void Game::Level_State00_InitializeLevelPreview() {} // TODO M1: CODE_0D9D90
+void Game::Level_State02_EnterLevel() {}   // TODO M1: CODE_0D9E5A
+void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
+void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
+void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085
+void Game::UploadPlayerPose() {}                     // TODO M2: CODE_0DF700
+void Game::UpdateTitleScreenMenuOptions() {}         // TODO M1: CODE_0FFB9A (new)
+void Game::BufferTitleScreenMenuCursor() {}          // TODO M1: CODE_0FF368 (new)
+bool Game::AdvanceAttractDemo() { return false; }    // TODO M1: CODE_0FF760 (new)
+void Game::TitleScreenLevelEngineEntry() {}          // TODO M2: CODE_0DAB80 (new)
 
 } // namespace Games::SMBLL

@@ -36,8 +36,26 @@ inline constexpr uint32_t kLayer1TilemapQueue = 0x7F0000;
 inline constexpr uint32_t kLayer2TilemapQueue = 0x7F2000;
 
 // ---------------------------------------------------------------------------
+// WRAM the game-mode code addresses absolutely.
+// ---------------------------------------------------------------------------
+inline constexpr uint32_t kStripeImageUploadTable = 0x001702;
+inline constexpr uint32_t kContactSpriteAnimationFrame = 0x000B25;  // 5 bytes
+
+// ---------------------------------------------------------------------------
+// The $7FFB00 save buffer the shell fills before handing over, and the
+// one byte of it SMBLL adds. +0 world, +1 level, +2 sublevel, +5 the
+// title-screen menu-options index SMB1 does not have.
+// ---------------------------------------------------------------------------
+inline constexpr uint32_t kSaveBuffer = 0x7FFB00;
+inline constexpr uint32_t kDisplayTitleScreenMenuOptionsIndex = 0x7FFB05;
+
+// ---------------------------------------------------------------------------
 // SRAM the shell writes before it launches us.
 // ---------------------------------------------------------------------------
+// SMBLL's own top-score digits: $701FE8, **not** SMB1's $701FE0. The two
+// games keep separate high scores in the same SRAM page.
+inline constexpr uint32_t kSRAM_SMBLL_TopScoreDigits = 0x701FE8;    // 6 digits
+inline constexpr uint32_t kSRAM_RunningDemoFlag = 0x701FF2;
 inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x701FF2;
 inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x701FF3;
 inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
@@ -80,6 +98,11 @@ inline constexpr uint32_t kStripeImageBank = 0x0F0000;
 // ---------------------------------------------------------------------------
 inline constexpr uint8_t kLevelMusic_MusicFade = 0x80;
 inline constexpr uint8_t kLevelMusic_StopMusicCommand = 0xF0;
+// SMBLL's title music is $15 where SMB1's is $14 -- the one real
+// difference in CODE_0D9E3F (see align.py --diff 0D9E3F).
+inline constexpr uint8_t kLevelMusic_SMBLLTitleScreen = 0x15;
+inline constexpr uint8_t kSound0060_EchoSpinJumpKill = 0x08;
+inline constexpr uint8_t kSound0063_Correct = 0x29;
 inline constexpr uint8_t kSound0063_Coin = 0x01;
 inline constexpr uint8_t kSound0063_1up = 0x05;
 inline constexpr uint8_t kSound0063_ShootFireball = 0x06;
