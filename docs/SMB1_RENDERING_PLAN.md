@@ -36,6 +36,7 @@ matters.**
 | 12 | Enemies sometimes fall through the floor (§R7.7) | **Fixed** -- a JSR taken for a JMP, so the shell never snapped to the ground |
 | 13 | Bullet Bill launchers inside pipes (§R7.8) | **Fixed** -- same wipe; the ring buffer is in page 2 |
 | 14 | Player's palette stuck black after a castle | **Fixed** -- same wipe; `$0254` is in page 2, so the deliberate deviation is gone |
+| 15 | Something invisible near a Hammer Bro kills the player (§R7.9) | **Fixed** -- an inverted sign test in the hitbox screen clamp |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -712,3 +713,50 @@ This was first written up here as probably-retail on the strength of the
 every level load, so the ring buffer starts empty, and a capture in 8-3
 that showed all six slots holding a mix of screen numbers from two
 different levels was the port's bug, not the cartridge's.
+
+### R7.9 An invisible hitbox near a Hammer Bro (FIXED)
+
+A capture taken as the player died in 8-3 had two of the nine hammer
+hitboxes reading `L $00 / R $DC` and `L $00 / R $C7` -- boxes nearly as
+wide as the screen -- with `$06BE+1` set, so one of them had indeed hit
+the player. The hammers themselves were drawn correctly (OAM `$25`,
+`$27`, `$28`, `$29`, `$2B`, tile `$44`, sane Y), which is what made the
+killer invisible.
+
+`CODE_03EA6F` collapses a hitbox whose screen X has wrapped. Its
+left-half arm is
+
+```
+	LDA #$00
+	LDX HitboxRightBoundary,y
+	BPL CODE_03EAB1            ; right edge POSITIVE -> skip this store
+	STA HitboxRightBoundary,y  ; right edge NEGATIVE -> also $00
+CODE_03EAB1:
+	STA HitboxLeftBoundary,y
+```
+
+so the right edge is zeroed when it is **negative** -- both edges have
+wrapped, and the whole box collapses onto the screen's left edge. The
+port tested it the other way round, so a box with both edges past `$80`
+kept its right edge: `L $00 / R $DC`, which overlaps the player wherever
+he stands. The `$FF` arm above it was already correct.
+
+Two details are worth recording because they look like bugs and are not.
+`CODE_03E9BF` enters the clamp with X = hammer slot + `$0D` (the hitbox
+index), while the hammer's own position lives at index `$11`, so the
+"which half of the screen" comparison reads a *different* sprite's X --
+`$0226+slot` against `$0085+slot`. Those are zero for hammer slots 0-4,
+which is why the left-half arm is the one that runs. That is the
+cartridge's own behaviour and the port reproduces it. And a hammer's
+screen X of `$D4` is on the right of the screen, not the left; it is
+only the 8-bit sign that makes the clamp treat it as wrapped.
+
+Reproduced under the probe by staging a hammer at screen X `$D4` in 1-1:
+
+```
+--ram FD4,FD6,3A --poke 3A:81@150 --poke 49D:07@150 --poke 8A:00@150       --poke 22B:D4@150 --poke CD:01@150 --poke 249:B0@150 --poke 6AF:00@150
+```
+
+Before, hitbox 1 reads `L $00 / R $AA` -- 170 pixels of invisible death.
+After, `L $00 / R $00`. The clamp is shared with the fireballs and the
+bounce sprites, so this was not only a hammer problem.

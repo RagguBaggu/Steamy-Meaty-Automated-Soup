@@ -225,7 +225,16 @@ void Game::ClampHitboxToScreen(uint8_t slot) {
     if (!IsNegative(leftValue) || leftValue < 0xA0) {
         return;
     }
-    if (!IsNegative(ReadRam(right))) {
+    // `LDA #$00 / LDX HitboxRightBoundary,y / BPL CODE_03EAB1 / STA
+    // HitboxRightBoundary,y`: the branch skips the store, so the right
+    // edge is zeroed when it is NEGATIVE -- both edges wrapped, so the
+    // whole box collapses onto the left screen edge. Testing it the
+    // other way round left boxes like L $00 / R $DC behind: an invisible
+    // hitbox spanning nearly the whole screen. A Hammer Bro's hammer is
+    // where it showed up first, because a hammer thrown to the right
+    // reaches screen X $D4 with both edges past $80 while its own tile
+    // draws correctly.
+    if (IsNegative(ReadRam(right))) {
         WriteRam(right, 0x00);
     }
     WriteRam(left, 0x00);
