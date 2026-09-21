@@ -504,8 +504,17 @@ void Game::SpawnBowserFireFromMouth(uint8_t slot, uint8_t bowserSlot) {
     const uint8_t row = static_cast<uint8_t>(SlotRead(kRAM_RandomByte1, slot) & 0x03);
     SlotWrite(kRAM_NorSpr_SubYPos, slot, row);
     const uint8_t target = kBowserFireY[row];
+    // `LDA target / LDY #$00 / CMP YPosLo,x / BCC + / INY / + LDA
+    // DATA_05CCAF,y`: the CMP sets the carry when the target is at or
+    // below the mouth (a larger Y), and the BCC is what skips the INY --
+    // so index 0 ($FF, drift upwards) is the target-is-ABOVE case and
+    // index 1 ($01) is target-below. Inverted, the fireball drifts away
+    // from its target instead of towards it, never arrives, and keeps
+    // going: with Bowser's mouth above most of the four target heights
+    // that is three fireballs out of four sailing off the top of the
+    // screen while the X movement carries them left.
     SlotWrite(kRAM_NorSpr_SubYSpeed, slot,
-              kBowserFireDrift[target < SlotRead(kRAM_NorSpr_YPosLo, slot) ? 1 : 0]);
+              kBowserFireDrift[target >= SlotRead(kRAM_NorSpr_YPosLo, slot) ? 1 : 0]);
     spriteToRandomlyGenerate_ = 0x00;
     // CODE_03CA32
     SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x08);

@@ -37,6 +37,7 @@ matters.**
 | 13 | Bullet Bill launchers inside pipes (§R7.8) | **Fixed** -- same wipe; the ring buffer is in page 2 |
 | 14 | Player's palette stuck black after a castle | **Fixed** -- same wipe; `$0254` is in page 2, so the deliberate deviation is gone |
 | 15 | Something invisible near a Hammer Bro kills the player (§R7.9) | **Fixed** -- an inverted sign test in the hitbox screen clamp |
+| 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -760,3 +761,38 @@ Reproduced under the probe by staging a hammer at screen X `$D4` in 1-1:
 Before, hitbox 1 reads `L $00 / R $AA` -- 170 pixels of invisible death.
 After, `L $00 / R $00`. The clamp is shared with the fireballs and the
 bounce sprites, so this was not only a hammer problem.
+
+### R7.10 Bowser's fire flying off the top-left corner (FIXED)
+
+`CODE_05CCB1` picks one of four flight heights for each fireball
+(`DATA_05CCAB` = `$90 $80 $70 $90`, indexed by `RandomByte1 & 3` and
+stashed in `SubYPos`), then chooses which way it has to drift to get
+there:
+
+```
+	LDA DATA_05CCAB,y      ; the target height
+	LDY #$00
+	CMP YPosLo,x           ; carry set when target >= the mouth
+	BCC +                  ; target ABOVE the mouth -> keep Y = 0
+	INY                    ; target at or below      -> Y = 1
++	LDA DATA_05CCAF,y      ; $FF = drift up, $01 = drift down
+```
+
+The `BCC` skips the `INY`, so index 0 (`$FF`, upwards) is the
+target-is-above case. The port had the comparison the other way round,
+so every fireball drifted *away* from its target. `CODE_03D70B` only
+stops the drift on `YPosLo == target`, so it never arrives and never
+stops -- and with Bowser's mouth sitting above three of the four target
+heights, three fireballs in four climbed while the X movement carried
+them left.
+
+Bowser is out of the probe's reach, so this was confirmed by staging the
+fireball itself (ID `$15`, `SubYPos` = 1 for target `$80`, starting at
+`$78`) and driving `CODE_03D70B` with each drift value:
+
+```
+--sprites --ram 23D --poke 15:01@150 --poke 21:15@150 --poke 2E:00@150   --poke 7E:00@150 --poke 21F:C0@150 --poke C1:01@150 --poke 23D:78@150   --poke 422:01@150 --poke 442:<01 or FF>@150
+```
+
+With `$01` -- what the ROM picks here -- `$0238+5` climbs `$78` to `$80`
+and stops. With `$FF` it runs `$77 $6D $63 $59 $45` and keeps going.
