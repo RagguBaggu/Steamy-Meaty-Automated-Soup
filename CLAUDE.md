@@ -375,8 +375,12 @@ here.
   are fixed: the low-WRAM wipe was `$0200-$1DFF` where the original's
   length means `$0200-$1FFF`, and `SRAM $701FF8/$701FF9` (SMB1's
   hard-mode/world carry-over from `CODE_05EBAB`) were never zeroed.
-  SMBLL/SMB2U/SMB3: nothing yet (launching them
-  bounces back to the title).
+  SMB1 is a **release candidate** as of 2026-09-20 -- see "Status"
+  below. SMBLL has its M0 skeleton only (`Source/Games/SMBLL/`: boot
+  path, main loop, VBlank and IRQ, `Cartridge` dispatching `$7FFF00 == 4`
+  to it, the boot DMAs verified byte-exact in VRAM via
+  `Smb1PlayerProbe --smbll`; plan in `docs/SMBLL_PORT_PLAN.md`).
+  SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of
@@ -566,6 +570,36 @@ directly, which is the instrument to reach for first -- the scripted runs
 scroll almost nowhere (22 emits over 3000 frames), so no VRAM-side check
 could have caught it. See also the `smas_smb1_rendering_bugs` memory
 note.
+
+**A second play-testing pass the same day fixed thirteen more**, every
+one of them reported by the user playing the Release build and every one
+left with the six `--set` state traces byte-identical: a power-up that
+fell into a hole and reappeared at the top of the screen, the missing
+peace sign in the castle doorway, the player drawn over the pipe he rises
+out of, a bonus-room pipe warping to a world visited earlier, Bullet Bill
+launchers firing twice too often *and* turning up inside pipes, the
+player's palette stuck black after a castle, Hammer Bros throwing far too
+early, enemies falling through the floor, an invisible hitbox near a
+Hammer Bro, Bowser's fire flying off the top-left corner and missing its
+front tile, and the cannons' muzzle smoke at the far left and then on the
+wrong side. Three of those were one root cause -- `CODE_039F3E`'s
+level-load RAM wipe bounded pages 0-6 with the `LDY` that belongs to page
+7 only, so the launcher's ring buffer and `$0254` were never cleared.
+Two conclusions were retracted along the way, both from stopping at
+"nothing writes this address"; the write-ups of all nineteen defects,
+retractions included, are `docs/SMB1_RENDERING_PLAN.md` §R1-§R7.
+
+**SMB1 is a release candidate as of 2026-09-20.** The faithful port is
+code-complete (Phase 0 through M4), byte-exact against the cartridge
+everywhere a compare exists -- the pixel compare now closes at 224/224
+scanlines, not 216 -- and plays start to finish; every defect reported
+from playing the Release build is fixed. It is deliberately *not* called
+complete. That word is being held until people other than the author have
+played it, which waits on the whole project being ready for outside
+testing. One known cosmetic item is still open: the level-preview
+screen's enemy sprites are drawn into OAM correctly and then cleared
+before the screen is shown (`SOUP_SMB1_PREVIEW=1` logs it; narrowed to a
+`ResetSpriteOAM` running afterwards).
 
 See the
 `smas_smb1_phase0_infrastructure` / `smas_smb1_m1_level_on_screen` /

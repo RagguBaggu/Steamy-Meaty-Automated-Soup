@@ -16,6 +16,11 @@ exception is §R0.4a, the BG2 raster split, which straddles both.
 first revision of this plan diagnosed it wrongly and the correction
 matters.**
 
+**All nineteen defects below are fixed as of 2026-09-20, the hills (BG2)
+included, and SMB1 is a release candidate.** What is left in this file is
+the record of how each one was found -- including the two conclusions that
+were retracted, which are kept deliberately.
+
 ---
 
 ## Status (2026-09-20)
@@ -44,7 +49,8 @@ matters.**
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
-216/224 scanlines:
+216/224 scanlines (it has since closed at 224/224 -- every row, every
+dumped byte; see `Tools/Smb1PlayerProbe/README.md` for the recipe):
 
 1. Layer 3's cloud columns were written into **BG1's** tilemap --
    `CODE_048C77` has no `RTS` and falls through into `CODE_048C85`
@@ -464,7 +470,7 @@ full working is in §R0.3.
 - **It does not touch libSoup**, unless a compare proves otherwise. The
   evidence so far runs the other way: CGRAM byte-identical, OBJ tile data
   byte-identical, and 216/224 scanlines of 1-1 byte-identical to the
-  cartridge.
+  cartridge (224/224 since the frame alignment was corrected).
 
   **This one did not hold**, and the correction is worth keeping: §R2's
   defect *was* a libSoup bug (the OBJ second-name-table fetch). The

@@ -10,10 +10,10 @@ grows per milestone.
 
 Written after a measured survey of `SMBLL/` in the disassembly checkout
 (see the `disassembly-checkout-location` memory note). SMB1 is faithfully
-complete
-as of 2026-09-19 except the open Layer 2 compositor defect (see
-`docs/SMB1_RENDERING_PLAN.md` R1) -- read "Working alongside the open SMB1
-defect" below before touching anything in `Source/Core/`.
+complete as of 2026-09-19 and a release candidate as of 2026-09-20: the
+Layer 2 defect this plan was written alongside turned out to be game code,
+not the compositor, and is fixed (see `docs/SMB1_RENDERING_PLAN.md` §R1,
+and §8 below for what SMBLL inherits from it).
 
 Source of truth: `SMBLL/Routine_Macros_SMBLL.asm` (39,439 lines, vs SMB1's
 38,765), `SMBLL/RAM_Map_SMBLL.asm` (**only 133 lines** -- see 2.2, this is
@@ -514,20 +514,26 @@ one of the cheapest files in the game to port, not an absent one.
 
 ---
 
-## 8. Working alongside the open SMB1 defect
+## 8. What SMBLL inherits from SMB1's Layer 2 defect (now fixed)
 
-`docs/SMB1_RENDERING_PLAN.md` R1 is open: Layer 2's hills break apart during
-play, and the remaining suspect is libSoup's compositor (BG2 is sub-screen
-only and reaches the picture through colour math; the data side is cleared
-by `Smb1PlayerProbe --l2check`, zero failures over a 2,520-frame traversal
-of 1-1). Two consequences for this port:
+This section was written while `docs/SMB1_RENDERING_PLAN.md` §R1 was open
+and the suspect was libSoup's compositor. It was not the compositor: the
+column trigger's `SBC #$20` ran with the carry clear where the ROM's
+`CMP #$20` leaves it set, draining `$073D` by 33 pixels per column build
+instead of 32, and the error is cumulative. Fixed 2026-09-20. What carries
+over to this port:
 
-- **SMBLL will inherit it.** Its Layer 2 interpreter is a copy of SMB1's. If
-  the hills look wrong in SMBLL M1, check R1 first and re-run `--l2check`
-  before suspecting the translation.
-- Fixing it is a `Source/Core/` change and will change both games'
-  rendering. Land it before M1's Mesen comparison if possible, so M1's
-  baseline is taken against a fixed compositor.
+- **Carry the fix into SMBLL's own translation.** `Games::SMBLL` is a
+  separate module, so it gets its own copy of the column trigger: when
+  M1 translates it, make sure the `CMP`/`SBC` carry matches
+  `TriggerColumnPipeline` in `Source/Games/SMB1/Player.cpp` rather than
+  the literal `SBC` the listing suggests.
+- **Do not trust `--l2check`-style content matching.** It passed this
+  defect five separate times because it matched emitted columns against a
+  table of every Map16 column, and Layer 2 is full of duplicates. Checks
+  must be positional, and `SOUP_L2_EMIT=1` watching the producer is the
+  instrument to reach for first -- scripted runs barely scroll, so no
+  VRAM-side check can see the defect at all.
 
 ---
 
