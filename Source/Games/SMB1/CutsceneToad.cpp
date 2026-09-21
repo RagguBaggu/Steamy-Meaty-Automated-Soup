@@ -79,10 +79,10 @@ constexpr uint16_t kToadTableState = 0x0BB8; // w4: per-Toad pose bias; w5: spar
 // same trick RAM_SMB1_Cutscene_MaxXPosHi plays with slots 0 and 1);
 // world 3 keeps how far its two outer Toads have spread there.
 constexpr uint16_t kWorld3ArmSpread = 0x021D;
-// $03CE: the forced on-screen player Y that SMB1_DrawPlayer honours
+// $03CE: the forced player pose that SMB1_DrawPlayer honours
 // while it is non-zero -- the same byte the castle walk (CODE_05CBE5)
 // drives.
-constexpr uint16_t kForcedPlayerY = 0x03CE;
+constexpr uint16_t kForcedPlayerPose = 0x03CE;
 
 // ---- bank $04 tables, at their label addresses (every one byte-checked
 // against rom/; bank $04 is unshifted here) ----
@@ -148,11 +148,11 @@ void Game::ToadJumpSoundOnce() {
 // CODE_04FD29: walk the player's forced on-screen Y down toward where he
 // will stand, $08 at a time, and re-arm the tail's countdown each step.
 void Game::StepToadLanding() {
-    const uint8_t forced = ReadRam(kForcedPlayerY);
+    const uint8_t forced = ReadRam(kForcedPlayerPose);
     if (forced < 0xD0 || (forced & 0x08) == 0) {
         return;
     }
-    WriteRam(kForcedPlayerY, static_cast<uint8_t>(forced - 0x08));
+    WriteRam(kForcedPlayerPose, static_cast<uint8_t>(forced - 0x08));
     WriteRam(kToadLandTimer, 0x30);
 }
 
@@ -173,9 +173,9 @@ void Game::FinishToadScene() {
         return;
     }
     WriteRam(kToadLandedFlag, 0x01);
-    WriteRam(kForcedPlayerY, 0xB8);
+    WriteRam(kForcedPlayerPose, 0xB8);
     if (playerCurrentSize_ == 0) {
-        WriteRam(kForcedPlayerY, 0xC8);
+        WriteRam(kForcedPlayerPose, 0xC8);
     }
 }
 
@@ -291,7 +291,7 @@ void Game::InitializeToadScene() {
     soundCh1_ = kSound0060_HurtWhileFlying;
     // A small player stands $10 lower, so Toad starts $10 further down.
     const uint8_t start = static_cast<uint8_t>(((playerCurrentSize_ ^ 0x01) << 4) + 0xE0 + 0x08);
-    WriteRam(kForcedPlayerY, start);
+    WriteRam(kForcedPlayerPose, start);
     WipeWRAM(0x0B9C, 0x0BBE);
     cutsceneToadInitializedFlag_ = static_cast<uint8_t>(cutsceneToadInitializedFlag_ + 1);
     WriteRam(kToadLandTimer, 0xFF); // DEC of the byte just zeroed
@@ -1290,7 +1290,7 @@ void Game::DebugStageToadScene(uint8_t world) {
     SlotWrite(kRAM_NorSpr_SubYPos, 0x00, 0x00);
     SlotWrite(kTblSubYPos, 0x00, 0x00);
     SlotWrite(kTblScreenXLo, 0x01, 0x80);
-    WriteRam(kForcedPlayerY, 0x00);
+    WriteRam(kForcedPlayerPose, 0x00);
     WriteRam(kWorld3ArmSpread, 0x00);
     unknownRAM0E67_ = 0x00;
     cutsceneRustlingBagFrame_ = 0x00;

@@ -27,6 +27,14 @@ matters.**
 | 3 | Layer 2's hills split apart (§R1) | **Fixed** -- a carry-flag bug in the column trigger |
 | 4 | Water levels have no background gradient (§R5) | **Fixed** -- HDMA armed on the wrong window |
 | 5 | Power-up ghosts after leaving the camera (§R6) | **Fixed** -- missing `JMP CODE_03F2AF` |
+| 6 | Power-ups fall into a hole and reappear at the top (§R7) | **Fixed** -- the offscreen hide used the wrong OAM base |
+| 7 | No peace sign in the castle doorway (§R7) | **Fixed** -- `$03CE`'s value was read and thrown away |
+| 8 | Player drawn over the pipe he rises out of (§R7) | **Fixed** -- entrance $08's property read past DATA_039FB1 |
+| 9 | A bonus-room pipe warps to a world visited earlier (§R7) | **Fixed** -- the subgame module was never reconstructed |
+| 10 | Bullet Bill launchers fire twice too often (§R7) | **Fixed** -- `$06CC` is a counter, not a flag |
+| 11 | Hammer Bros throw far too early (§R7) | **Fixed** -- the wrong one of two delay tables |
+| 12 | Enemies sometimes fall through the floor (§R7.7) | **Open** -- flat-ground landing verified correct; needs a capture |
+| 13 | Bullet Bill launchers inside pipes (§R7.8) | **Probably retail** -- wants a Mesen check |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -58,9 +66,10 @@ byte-identical afterwards and the cartridge pixel compare steady at
    (`kSpriteOAMBase`, per `CODE_03FF96`), so it landed 64 entries low,
    underneath the player (`SpritesScenery.cpp`). Game code.
 
-**§R1 is the one still open**, and the sections below it are kept as
-written for the record -- §R2 and §R3 describe how their defects were
-found, not work that remains.
+**§R7.7 (enemies falling through the floor) is the one still open**, with
+§R7.8 waiting on a cartridge check. Every section above it is kept as
+written for the record -- they describe how their defects were found, not
+work that remains.
 
 Two user-reported leads on the hills are still unverified: the split is
 reported to worsen after a fire flower or a starman appears, and to
@@ -514,3 +523,132 @@ live in BG3's character set.
   none of it constrained how the PPU *read* VRAM, which is where the
   fault was. "The data matches" is not "the renderer is right" -- and
   §R1's remaining suspect is now the compositor for the same reason.
+
+---
+
+## R7 — The 2026-09-20 second pass (six fixed, one open, one deferred)
+
+Everything here came out of the user playing the Release build, and each
+fix left all six `--set` state traces byte-identical.
+
+### R7.1 A power-up that falls into a hole reappears at the top
+
+Two separate defects on the same sprite.
+
+`CODE_03F313` rebuilds the OAM index it parks a tile row at *from the
+slot's own entry in `SpriteOAMIndexTable`* — it does not reuse the Y its
+caller handed it. For every other sprite that is the same number, but
+`CODE_03ED03` starts the power-up's tiles eight bytes in (`ADC #$08`),
+so hiding relative to the Y passed in moved all three rows down by one
+and the bottom row's hide landed on OAM the power-up does not own. The
+size bits *do* use the Y that was passed, which is why the horizontal
+ghost (§R6) went away and the vertical one did not.
+`FinishSpriteOAM` now derives the hide base the way `CODE_03F313` does.
+
+Second, `CODE_03F2FF`'s `$02 == $F9 -> $F0` guard writes the corrected
+value **back to `$02`**, and the next row is built from that, so the
+second row of a power-up caught on that scanline lands at `$F8`.
+`DrawPowerupSprite` recomputed row 2 as `y + 8` from the original, which
+put the bottom half of the mushroom on scanline 1. The generic sprite
+engine already threaded this correctly; only the power-up's own copy did
+not.
+
+### R7.2 No peace sign before the palette fades in the castle doorway
+
+`CODE_03F7C1` is `LDA $03CE / BNE CODE_03F7D9`, and `CODE_03F7D9` is the
+`STA Player_CurrentPose` that the pipe arm below it falls into — so **A
+still holds `$03CE`'s value there** and the byte *is* the pose. The port
+read `$03CE`, branched on it and discarded it, which threw away every
+forced pose in the game: the peace sign `CODE_05CBE5` drives from `$F8`
+to `$F0` (`$E8`/`$E0` when big) over its 52-frame doorway pause, and the
+poses Toad's per-world scenes set from bank $04. `$03CE` had also been
+named "the forced on-screen player Y" in `CutsceneToad.cpp`; it is a
+pose, and the values written there ($B8, $C8, $D0, $E0) are tile bases.
+
+### R7.3 The player is drawn over the pipe he rises out of
+
+`DATA_039FB1` (the entrance's OAM property) is eight bytes, but entrance
+index `$08` is reachable — `DATA_039FA4+2`, which screen-exit kind 2
+selects — so the ROM reads one byte past it into `DATA_039FB9` and gets
+`$0E`: priority bits 0, the player composited *behind* BG1. Wrapping the
+index back to 0 gave `$2E` and put him in front. Same family as the
+`kEntryXPosByExit` overlap fixed earlier the same day.
+
+### R7.4 A bonus-room pipe warping to a world visited earlier
+
+`Games::SMB1::Game`'s C++ members **are** SMB1's WRAM, and the shell's
+`GameMode08` wipe (`$0200-$1FFF`) only reaches `Soup::Bus`, so it cannot
+clear them. `Cartridge` held one long-lived module for the whole session,
+so every launch after the first inherited the previous playthrough's RAM
+— a stale warp-zone flag is exactly how a 1-1 pipe ends up loading 3-1.
+The modules are now `std::optional` and reconstructed per launch, the
+same treatment `Boot` already had and for the same reason. This also
+covers the "wrong momentum entering the bonus room" half of the report,
+and any other stale-state symptom across a debug jump or a game over.
+
+### R7.5 `$06CC` is a counter, not a flag
+
+`UseLateStageSpriteBehaviorFlag` (`$06CC`) is `INC`'d once per
+level-preview entry from 5-3 onwards (`CODE_039E95`), and nothing clears
+it — `SMB1_Level_State00_InitializeLevelPreview`'s own wipe stops at
+`$xx4B`, and the only wipe that reaches `$06CC` is the `$FE` one at a
+game start. So by world 8 it is a couple of dozen, and every
+`LDY $06CC / LDA table,y` in the game is reading the routines' own
+opcodes.
+
+Fourteen sites read it; ten are `BEQ`/`BNE` and do not care. The four
+that index a table were all collapsed to `!= 0 ? 1 : 0`, which pins them
+to the late-stage entry forever:
+
+| table | what it sets | index 0 / 1 / 2 |
+| --- | --- | --- |
+| `DATA_03BAA8` | the cannons' RNG mask | `$0F` / `$07` / `$A5` |
+| `DATA_03C6EB` | a Hammer Bro's first hammer | `$80` / `$50` / `$9E` |
+| `DATA_03CE5D` | between hammers | `$30` / `$1C` / `$00` |
+| `DATA_03D01D` | how often a Blooper turns | `$3F` / `$03` / `$B5` |
+
+`$07` is what makes a cannon fire twice as often, so the launchers were
+stuck on the doubled rate for the whole back half of the game instead of
+dropping back to roughly the `$0F` cadence at index 2 (`$A5`, whose bits
+5 and 7 reject three quarters of the draws). All four are now the full
+256 bytes from their label, so any value a `uint8_t` can hold reads what
+the cartridge reads; all verified byte-exact against `rom/`.
+
+`DATA_03CEA1` (between jumps) is genuinely two bytes — its index is
+`$00 & RandomByte3,x` and `$00` is only ever 0 or 1.
+
+### R7.6 A Hammer Bro's first hammer used the wrong table
+
+`SMB1_NorSpr005_HammerBro_InitializationRt` writes `DATA_03C6EB`
+(`$80`/`$50`) to `$07A2,x`; the port wrote `DATA_03CE5D`'s throw delay
+(`$30`/`$1C`) there instead, so every Hammer Bro started throwing two to
+three times too early.
+
+### R7.7 Enemies sometimes fall through the floor — OPEN
+
+Reported for an enemy walking off a block, and for a Parakoopa stomped
+once. Measured so far, so do not re-check: a Goomba dropped 48 pixels in
+1-1 (`--sprites --poke 238:88@150`) falls at a peak `$00A1` of 3, lands
+at `$BA` and snaps to `$B8` — the landing window in `CODE_03E7D6` is
+`(YPosLo & $0F) - 8 <= 4`, five pixels wide, and 3 px/frame cannot step
+over it. So it is not the fall speed and not the window.
+
+What is left: `CODE_03E8D8` skips level collision entirely outside
+`YPosLo` `$06-$C1` (the disassembly's own "glitch" note), and the foot
+probe reads the `$0500` Map16 buffer, so a column that is stale or
+recycled reads as tile 0 and there is nothing to stand on. Next step is
+a capture, then the sprite's `$0238`/`$00A1` and the Map16 column under
+its feet on the frame it passes through.
+
+### R7.8 Bullet Bill launchers inside pipes — probably retail
+
+The six launcher slots (`$026B`/`$0271`/`$0277`) are a ring buffer
+written by the cannon object as columns are built (`CODE_03ABB5`,
+`$026A` the index), and **nothing clears them between levels**: the
+loader's wipe stops at `$xx4B`. The original NES SMB1 is the same
+(`InitializeArea`'s `ldy #$4b`, with `Cannon_PageLoc` at `$046B`). So a
+level with fewer than six cannons keeps the previous level's entries,
+and one whose screen number lands near the camera can spawn — which is
+what a launcher inside a pipe looks like. The port matches the cartridge
+here, so this wants a Mesen check before anything is changed; what *was*
+ours is that the slots also survived a relaunch, which §R7.4 fixes.

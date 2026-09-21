@@ -54,7 +54,14 @@ constexpr uint8_t kSpriteClippingValues[13][4] = {
 constexpr uint8_t kEntryXPosByExit[4] = {0x28, 0x18, 0x38, 0x28};  // DATA_039FA2 (+DATA_039FA4)
 constexpr uint8_t kEntryIndexByExit[4] = {0x38, 0x28, 0x08, 0x00}; // DATA_039FA4
 constexpr uint8_t kEntryYPos[9] = {0x00, 0x20, 0xB0, 0x50, 0x00, 0x00, 0xB0, 0xB0, 0xF0}; // DATA_039FA8
-constexpr uint8_t kEntryOAMProperty[8] = {0x2E, 0x0E, 0x2E, 0x2E, 0x2E, 0x2E, 0x2E, 0x2E}; // DATA_039FB1
+// DATA_039FB1 is eight bytes long, but entrance index $08 is reachable
+// (DATA_039FA4+2, which is what screen-exit kind 2 selects), so the ROM
+// reads one byte past it into DATA_039FB9 and gets $0E -- priority bits
+// 0, i.e. the player composited *behind* BG1. Nine entries here so the
+// overlap is spelled out rather than masked away; wrapping index 8 back
+// to 0 gave $2E and drew the player over the pipe he is rising out of.
+constexpr uint8_t kEntryOAMProperty[9] = {0x2E, 0x0E, 0x2E, 0x2E, 0x2E,
+                                          0x2E, 0x2E, 0x2E, 0x0E}; // DATA_039FB1 (+DATA_039FB9)
 constexpr uint8_t kTimerHundredsByHeader[4] = {0x0E, 0x04, 0x03, 0x02}; // DATA_039FB9
 
 // DATA_03A050 (line 4096): per world, the starting screen to resume a
@@ -329,7 +336,7 @@ void Game::PlayerState00_EnterLevelSetup() {
     }
     playerXPosLo_ = kEntryXPosByExit[exitKind & 0x03];
     playerYPosLo_ = kEntryYPos[entrance % 9];
-    unknownRAM0256_ = kEntryOAMProperty[entrance % 8];
+    unknownRAM0256_ = kEntryOAMProperty[entrance % 9];
     ComputeHitbox(0, 0);
     SetLevelPalette();
 

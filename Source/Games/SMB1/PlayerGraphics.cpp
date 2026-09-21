@@ -330,8 +330,16 @@ void Game::UploadPlayerPose() {
 // CODE_03F7BE..CODE_03F859: the shared tail -- the pipe override, the
 // four tile rows, the fireball pose, and hiding whatever is off screen.
 void Game::DrawPlayerAndHideOffscreenTiles() {
-    if (ReadRam(0x03CE) != 0) {
-        // (the $03CE arm keeps the pose the level-end walk chose)
+    // CODE_03F7C1: `LDA $03CE / BNE CODE_03F7D9`, and CODE_03F7D9 is the
+    // `STA Player_CurrentPose` the pipe arm falls into -- so A is still
+    // $03CE's own value there and the byte *is* the pose. Treating the
+    // branch as "leave the pose alone" threw away every forced pose in
+    // the game: the peace sign the player throws in the castle doorway
+    // (CODE_05CBE5 drives $03CE from $F8 to $F0, $E8/$E0 when big) and
+    // the poses Toad's per-world scenes set from bank $04.
+    const uint8_t forcedPose = ReadRam(0x03CE);
+    if (forcedPose != 0) {
+        playerCurrentPose_ = forcedPose;
     } else if (ReadRam(0x0218) != 0) {
         // CODE_03F7C9: inside a pipe, the player is drawn crouched.
         playerCurrentPose_ = (playerCurrentSize_ != 0) ? 0xE0 : 0xD8;

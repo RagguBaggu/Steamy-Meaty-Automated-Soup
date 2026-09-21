@@ -13,9 +13,17 @@ constexpr uint8_t kGameX2SMBLL = 4;
 
 Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
                      const ShellAssets& assets)
-    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets),
-      smb1_(bus, ppu, apu, input, irq), smbll_(bus, ppu, apu, input, irq) {
+    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets) {
+    ConstructSubgames();
     ConstructShell();
+}
+
+// The subgame modules are kept populated even before a launch, so the
+// debug panels can read their state; LaunchGame replaces them, which is
+// what makes each launch start from zeroed WRAM.
+void Cartridge::ConstructSubgames() {
+    smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
 }
 
 void Cartridge::ConstructShell() {
@@ -35,8 +43,8 @@ void Cartridge::ConstructShell() {
     // everything else kept scrolling.
     irq_.SetHandler([this](Soup::Bus& irqBus) {
         switch (ActiveGameX2()) {
-            case kGameX2SMB1: smb1_.HandleIRQ(irqBus); break;
-            case kGameX2SMBLL: smbll_.HandleIRQ(irqBus); break;
+            case kGameX2SMB1: smb1_->HandleIRQ(irqBus); break;
+            case kGameX2SMBLL: smbll_->HandleIRQ(irqBus); break;
             default: boot_->HandleIRQ(irqBus); break;
         }
     });
@@ -71,14 +79,14 @@ void Cartridge::RunFrame() {
     }
     switch (gameX2) {
         case kGameX2SMB1:
-            smb1_.RunFrame();
-            if (smb1_.TakeExitToShellRequest()) {
+            smb1_->RunFrame();
+            if (smb1_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
             break;
         case kGameX2SMBLL:
-            smbll_.RunFrame();
-            if (smbll_.TakeExitToShellRequest()) {
+            smbll_->RunFrame();
+            if (smbll_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
             break;
@@ -91,14 +99,19 @@ void Cartridge::RunFrame() {
 void Cartridge::LaunchGame(uint8_t gameX2) {
     switch (gameX2) {
         case kGameX2SMB1:
-            smb1_.Init(); // SMB1_InitAndMainLoop_Main -> SMASSMB1Reset
+            // A fresh module first: its members are the WRAM the shell's
+            // GameMode08 wipe would have cleared on hardware, and that
+            // wipe only reaches Soup::Bus here. See the member comment.
+            smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb1_->Init(); // SMB1_InitAndMainLoop_Main -> SMASSMB1Reset
             break;
         case kGameX2SMBLL:
             // SMBLL_InitAndMainLoop_Main -> SMASSMBLLReset. Only the M0
             // skeleton so far: the boot path, main loop, VBlank and IRQ
             // are real, every game-mode leaf is a stub, so this runs but
             // shows a black screen. See docs/SMBLL_PORT_PLAN.md.
-            smbll_.Init();
+            smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smbll_->Init();
             break;
         default:
             // SMB2U/SMB3: not ported yet. Bounce straight back to the
@@ -133,6 +146,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 
 void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
+    ConstructSubgames();
     ConstructShell();
     boot_->ResetToTitleScreen();
 }

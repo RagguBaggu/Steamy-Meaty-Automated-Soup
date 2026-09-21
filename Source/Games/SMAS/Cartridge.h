@@ -61,8 +61,8 @@ public:
     void RunFrame();
 
     Boot& Shell() { return *boot_; }
-    SMB1::Game& Smb1() { return smb1_; }
-    SMBLL::Game& Smbll() { return smbll_; }
+    SMB1::Game& Smb1() { return *smb1_; }
+    SMBLL::Game& Smbll() { return *smbll_; }
     uint8_t ActiveGameX2() const;
 
     // Debug: launch SMB1 at a world/level (0-based) the way the shell's
@@ -77,6 +77,7 @@ public:
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void ConstructShell();
+    void ConstructSubgames();
     void LaunchGame(uint8_t gameX2);
     void ReturnToShell();
 
@@ -87,9 +88,18 @@ private:
     Soup::IRQ& irq_;
     ShellAssets assets_;
 
+    // Optional for the same reason Boot is: a subgame module's C++
+    // members ARE that game's WRAM, and the shell's GameMode08 wipe
+    // ($0200-$1FFF) only reaches Soup::Bus, so it cannot clear them.
+    // Keeping one long-lived module meant every launch after the first
+    // inherited the previous playthrough's RAM -- a stale warp-zone flag
+    // sending a bonus-room pipe off to another world, stale launcher
+    // slots, stale entrance and speed state. Constructing a fresh module
+    // per launch is the power-cycle equivalent, exactly as for Boot;
+    // SRAM lives in the Bus and survives, as on hardware.
     std::optional<Boot> boot_;
-    SMB1::Game smb1_;
-    SMBLL::Game smbll_;
+    std::optional<SMB1::Game> smb1_;
+    std::optional<SMBLL::Game> smbll_;
 };
 
 } // namespace Games::SMAS

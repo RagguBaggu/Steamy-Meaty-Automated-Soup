@@ -564,10 +564,23 @@ void Game::FinishSpriteOAM(uint8_t slot, uint8_t effectiveID, uint32_t oam) {
 
     // CODE_03F2C4: the top three bits of the sprite's offscreen mask say
     // which tile rows have left the screen.
+    //
+    // CODE_03F313 rebuilds the row's OAM index from the slot's own entry
+    // in SpriteOAMIndexTable -- it does NOT reuse the Y it was handed.
+    // For every sprite whose drawing starts at its table entry the two
+    // are the same, but the power-up's drawing starts eight bytes in
+    // (CODE_03ED03's `ADC #$08`), so hiding relative to the Y passed in
+    // moved all three rows down by one and the bottom row's hide landed
+    // on OAM the power-up does not own. That is why a mushroom that fell
+    // into a hole went on being composited -- wrapped round to the top
+    // of the screen -- until the slot was recycled.
+    const uint32_t hideBase = static_cast<uint32_t>(
+        ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 +
+                                      (slot == 0x0A ? 0x09 : slot))));
     uint8_t offscreen = static_cast<uint8_t>(ReadRam(kTblOffscreenBits + 1) >> 5);
     for (int row = 0; row < 3; ++row) {
         if ((offscreen & 0x01) != 0) {
-            const uint32_t rowOam = oam + static_cast<uint32_t>((2 - row) * 8);
+            const uint32_t rowOam = hideBase + static_cast<uint32_t>((2 - row) * 8);
             bus_.Write8(kSpriteOAMBase + rowOam + 1, 0xF0);
             bus_.Write8(kSpriteOAMBase + rowOam + 4 + 1, 0xF0);
             if (row == 2 && SlotRead(kRAM_NorSpr_SpriteID, slot) != kSpriteID_Podoboo &&
