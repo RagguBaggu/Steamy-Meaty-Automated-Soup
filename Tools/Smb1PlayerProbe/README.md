@@ -563,9 +563,26 @@ value.
 
 Both halves now print a `TIME <digits>  frame9 <xx>` line in every
 `--gfx` dump for exactly this reason. **Check it agrees before reading a
-single differing row as a bug.** The 8 rows are still unexplained, but
-the timer is eliminated and the next attempt should start from a run
-whose `TIME` lines match.
+single differing row as a bug.**
+
+With it in place the compare closed the same day: the console at
+`GFX_AT = 76` reports `TIME 398  frame9 D5`, and
+
+```
+Smb1PlayerProbe --gfx screen --at 75 --set power --start-frame 70     --poke E74:37@75 --poke E75:00@75 --poke E76:01@75
+```
+
+is **`IDENTICAL` -- 224 of 224 rows**. Two corrections to the older
+recipe got it there: `--start-frame 70` rather than 51, which is what
+lines the frame-counter phase up (51 gives `frame9 E8`, 19 out), and
+`--at 75` against the console's 76, the one-frame trace offset this
+section already describes. `--at` 74, 76 and 77 each leave 25 rows
+differing, so the alignment is sharp rather than lucky.
+
+**`--start-frame` is not monotonic in the phase.** 48 gives `D6` and 51
+gives `E8`, because changing it changes the *preview screen's length* --
+whose wait is gated on the free-running generic timer. Sweep it and read
+`frame9`; do not interpolate.
 
 `--ppm <file>` writes the same frame as a plain P6 image (no encoder, no
 dependency). A checksum mismatch says "scanline 98, pixels 64-79"; the

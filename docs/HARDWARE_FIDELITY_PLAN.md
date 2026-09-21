@@ -437,13 +437,52 @@ p162)* — writing PC10/PC32 clears port pairs 0/1 and 2/3 to `00` one
 machine cycle later. `snes_spc` models this; just confirm nothing in
 `Soup::APU`'s echo path re-asserts a stale value over it.
 
-### H4.2 Acceptance checklist — `Tools/SpcProbe`
+### H4.2 `Tools/SpcProbe` — deferred, and deliberately
 
-Build the DSP-side twin of `Tools/Smb1PlayerProbe`: boot the cart
-headlessly, run the real SMAS engine, dump the full DSP register file
-plus rendered samples per frame, and diff against a Mesen Lua dump of
-the same. This is the project's established verification method applied
-to the one subsystem that has never had it.
+This section used to call a DSP-register compare "the project's
+established verification method applied to the one subsystem that has
+never had it", and listed it as an open gap. **That was aimed at the
+wrong target.** Reassessed 2026-09-20 after the user asked the obvious
+question, which was the right one:
+
+- **The DSP is not ours.** `ThirdParty/snes_spc` is Shay Green's
+  `Snes_Spc`/`Spc_Dsp` from game-music-emu 0.6.3 — the reference
+  SPC700+S-DSP implementation the emulation scene has validated for two
+  decades. Diffing its register file against Mesen would mostly be
+  comparing two third-party cores to each other, and a disagreement
+  would be as likely to be one of *their* modelling choices as a bug of
+  ours.
+- **The engine is the real one.** `SpcSongProvider` runs SMAS's own
+  extracted sound engine, not a reimplementation, so there is no
+  translated audio code to get wrong.
+- **What is ours is small and indirectly verified.** `Soup::APU`'s
+  `$2140-$2143` mapping was read off `PlaySoundEffectsAndMusic` rather
+  than guessed; every write including zero is forwarded because the
+  engine triggers on port *changes*; reads return the engine's own echo,
+  which is what the game's ack poll consumes — and if that echo were
+  wrong the ack would never clear, which is a hang or a stuck note, not
+  a subtle artefact. The mid-title sample-bank swaps go through the real
+  byte-acknowledged upload handshake, and they work.
+- **Extended play testing has turned up nothing.** Audio faults of the
+  kind this boundary can produce (wrong track, missing SFX, a bank that
+  never swaps, a stuck channel) are loud, not subtle.
+
+So: **not planned work, and it blocks nothing.** The citations below are
+kept for one specific future — if libSoup ever grows its own S-DSP
+instead of vendoring one, so that it can ship standalone without the
+LGPL component (see "libSoup as a reusable DLL" in ARCHITECTURE.md),
+this becomes that implementation's acceptance test on day one. Same
+standing as §H6's coprocessors.
+
+The one genuinely untested thing that *is* ours, if it ever matters:
+whether the same port writes land on the same frames as on hardware. A
+Mesen write callback on `$2140-$2143` against the port's own log would
+settle it in one run, and it is cheap — but nothing observed so far
+suggests it needs doing, and lockstep rendering (one frame of samples
+per `RunFrame`) means small timing differences are inaudible anyway.
+Also already documented as a deliberate deviation: the one-time SPC700
+IPL boot upload is not replayed — the boot image goes straight into
+emulated APU RAM (`Soup::APU`'s class comment).
 
 Book I §3-7 is the reference data:
 
