@@ -391,6 +391,29 @@ CGRAM and OAM permanently empty -- which is exactly what the first
 `--gfx` dump showed. All six state compares stay IDENTICAL with DMA
 attached, so none of them depended on it.
 
+### A caveat for `--gfx vram`: the probe never runs the shell
+
+Every `--set` script reaches SMB1 through `Cartridge::DebugLaunchSMB1`,
+which writes the SRAM selection and `$7FFF00` and calls `Game::Init()`
+directly. It does **not** run the shell's splash, title screen or game
+select, so none of `InitializeCurrentGamemode`'s VRAM uploads happen.
+
+On a console the player always arrives through those screens, so any
+VRAM region the shell fills and SMB1 does **not** overwrite holds shell
+graphics on hardware and zeroes under the probe. `--gfx vram` reports
+that as a differing block, and it is not a port bug.
+
+This cost a whole entry in `docs/SMB1_RENDERING_PLAN.md` (§R0.3/§R4):
+words `$3800-$4FFF` and `$5400-$57FF` looked like ranges the port never
+wrote, and they are in fact `SMAS_BoxArtGFX` left over from game select,
+which the port reproduces byte-for-byte when it boots normally.
+
+**So before reading a `--gfx vram` difference as a bug**, check whether
+SMB1 writes that region at all. The quick test is a capture from the app
+(which does boot through the shell) rather than from the probe: if the
+app matches the console and only the probe is empty, the region is
+shell-era and there is nothing to fix.
+
 ### `--gfx screen`: the pixel compare
 
 `vram`/`cgram`/`oam` close the gap between "the state is right" and "the

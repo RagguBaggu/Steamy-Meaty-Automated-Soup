@@ -118,101 +118,47 @@ So for the sprites in §1 the fault is **not the tile bytes**. It is one of:
 - a per-sprite graphics upload that swaps tiles into a shared slot on
   demand and is not running, or is running with the wrong source or size.
 
-**R0.3 Two VRAM ranges are never written by the port**, while the
-cartridge fills them: words **`$3800-$4FFF`** (6144 words) and
-**`$5400-$57FF`** (1024). With BG1/BG2's character base at word `$1000`
-and 4bpp tiles, `$3800-$4FFF` is BG tiles `$280-$3FF`; with BG3's base at
-`$5000` and 2bpp, `$5400-$57FF` is BG3 tiles `128-255`.
+**R0.3 The two "unwritten" VRAM ranges were a measurement artefact.**
+SETTLED 2026-09-20 against the cartridge; kept here because the way it
+was wrong is the useful part.
 
-**This is almost certainly NOT the cause of any of the three defects**,
-and the plan deliberately does not start there. In 1-1 the highest tile
-any visible tilemap cell references is BG1 `$300` → word `$4000`, and the
-only cells that reference it sit in tilemap **row 30**, which is off the
-bottom of the 28-row display — it is the one junk word at the end of every
-column stripe (the stripe is 31 words: 4 blank status rows + 26 level
-rows + 1 trailing byte pair, faithful to `CODE_03923A`'s `$3D80`). BG2
-tops out at tile `$15C` and BG3 at `$05C`. So nothing visible in 1-1 reads
-from either empty range. Keep it on the list for other levels; do not
-chase it for these bugs.
+The original observation: words **`$3800-`$4FFF`** and **`$5400-$57FF`**
+are never written by the port while the cartridge fills them. Both
+halves were measured correctly and the conclusion was still wrong,
+because the two sides were booted differently -- the port through
+`Smb1PlayerProbe`'s `DebugLaunchSMB1`, the cartridge through the shell.
 
-**R0.4 Layer 2's tilemap, cell map and Map16 expansion are all CLEAN.**
-An earlier revision of this plan claimed BG2's tilemap was half-written
-(cols 48-63 all `$0000`) and called the hills "already localised". **That
-was wrong, twice, for the same reason: a BG2 column is only written once
-the camera has scrolled near it, so sampling a single frame shows large
-unwritten spans that are entirely normal.** What the measurements actually
-show, across 37 sampled frames at several `--start-screen` positions:
+`smb1_vram_gap_probe.lua` dumped the console's VRAM twice, on the SMB1
+title screen and 30 frames into 1-1. The two dumps are **byte-identical**,
+so nothing in the level load fills those ranges. Searching `rom/` for the
+samples places every one of them exactly:
 
-- the **cell map** (`$7ED000`) holds clean, coherent hills -- a proper
-  triangle per screen, `12 13` left slope, `16` interior, `18 1A 1C` right
-  slope, `03 04 05` peak. The interpreter (`CODE_058000`) is fine.
-- the **Map16 expansion** (`$7E2000`, `GenerateLayer2Map16`) is a clean
-  triangular expansion of it, screen after screen.
-- **every visible BG2 tilemap column matches a real Map16 column**, and
-  adjacent columns come from *consecutive* Map16 columns (the apparent
-  jumps are blank columns that match several screens).
-- **no visible column ever still holds the level loader's clear value**
-  (`$0024`, palette 0 -- distinguishable from BG2's real blank `$1024`,
-  palette 4). The only run where it did was one where the player had died
-  and the level was reloading.
+| VRAM byte | source |
+| --- | --- |
+| `$7000` | `SMAS_BoxArtGFX` + `$7000` (`$2BF000`) |
+| `$8000` | + `$8000` (`$2C8000`, its section 2) |
+| `$9800` | + `$9800` |
+| `$AC00` | + `$AC00` |
 
-So the hills defect is **not** in the cell map, the Map16 expansion, the
-column emitter, or the tilemap. It could not be reproduced from a static
-frame dump at all.
+The destination byte address equals the offset into the asset in every
+case, so it is one upload of `SMAS_BoxArtGFX` from offset 0 to VRAM word
+`$0000` -- the game-select screen's box art, put there by the **shell**.
+SMB1 then overwrites the parts it needs and leaves words `$3800-$4FFF`
+and `$5400-$57FF` holding box-art leftovers that no tilemap of its ever
+references.
 
-**R0.4a 1-1 is NOT in Layer 3 cloud mode, so BG2 is not split.** Measured:
-`$0ED1 = 00` for the whole level. A second wrong hypothesis went here --
-that BG2 carried clouds above the raster split and hills below it -- and
-it is retracted. In non-cloud mode the VBlank puts the **Layer 2**
-position in `$210F` (BG2HOFS) for the whole frame, and the IRQ at scanline
-`$1F` rewrites `$2111` (BG3HOFS) so BG3 carries the status bar above line
-31 and the clouds below. Both the split line (`$1F`, or `$AF` in cloud
-mode, with `$0EDE = 2`) and the routine's shape are faithful to
-`CODE_0495C0` / `SMB1_IRQRoutine`.
+**The port does the same thing.** A capture taken from the app, which
+boots through the shell, is byte-identical to `SMAS_BoxArtGFX` over both
+ranges -- the same bytes the cartridge has. Only the probe's runs are
+empty there, because `DebugLaunchSMB1` skips the shell's uploads
+entirely. See "A caveat for `--gfx vram`" in
+`Tools/Smb1PlayerProbe/README.md`.
 
-One real but small difference found there: the ROM spins on
-`BIT $4212 / BVC` (wait for H-blank) before writing the scroll register;
-`Game::HandleIRQ` writes immediately. Since `Soup::IRQ` runs once per
-scanline the port is already at a line boundary, so this is worth about
-one scanline at the split -- worth fixing for fidelity, not the cause of
-anything reported.
-
-A third wrong hypothesis, also retracted: that the Layer 2 column producer
-never runs in 1-1 because `CODE_03A2B5` gates it on `$0ED1 == 0`. The gate
-is in the ROM too **and** `$0ED1` is 0 here, so the producer does run, and
-`$0EFC` was observed toggling as the trigger fires.
-
-**R0.4b What the defect actually looks like (from the user's paired
-screenshots, port vs. Mesen at the same spot in 1-1).** The cartridge
-draws one clean triangular hill with its peak at real x≈97. The port draws
-what looks like the same hill split down the middle: **a vertical band of
-sky roughly 2 tile columns wide (real x≈88-104, i.e. at the peak) running
-from the peak all the way down to the ground**, with the slopes on either
-side pushed outward, so it reads as two overlapping peaks. Not a missing
-hill, not a wrong tile -- a narrow vertical seam *through* it.
-
-**And it does not reproduce after a level reload.** Rendering BG2 alone
-(`--hide-bg 1,3,obj`) at `--start-screen 12`, which loads 1-1 right at the
-flagpole where the screenshot was taken, gives a clean triangular hill
-with no seam. Combined with the user's report that it is motion-only and
-worsens with depth, that confirms **the defect accumulates over a
-continuous scroll** -- so every mode this tool has is blind to it, because
-`--start-screen` reloads and an input script cannot scroll far enough.
-
-**R0.5 The tooling is now in place.** Added while fixing the Layer 3
-cloud bug and the flagpole stall:
-- `--hide-bg 1|2|3|4|obj` — re-composite the finished frame with layers
-  masked, to attribute a defect to a layer.
-- `--raw-dump PREFIX` — raw `.vram`/`.cgram`/`.oam`/`.wram` plus `.regs`
-  (BGMODE, TM/TS, per-BG tilemap base, char base, scroll), so a bad pixel
-  decodes offline to a tilemap word and then to a tile number.
-- `--start-screen N` — load a level at screen N via the checkpoint
-  mechanism (`$075B`). **This is what makes the back half of every level
-  reachable**, flagpoles and castles included; teleporting cannot, because
-  the level is a sequential object stream with no seek.
-- `--window FIRST:LAST` — override a script's print window.
-- The three-phase alignment recipe in `Tools/Smb1PlayerProbe/README.md`
-  (trace-frame off-by-one, `(FC & $38) >> 3`, and `$0E74`/`$0E75`/`$0E76`).
+A third range turned up while measuring and is also settled: words
+`$2800-$2BFF` (bytes `$5000-$57FF`) are the only other fully empty
+256-byte blocks in the port's VRAM at 1-1, and the cartridge has them
+**zero too** -- `SMAS_BoxArtGFX` is non-zero there, so SMB1's own
+foreground-tile upload overwrites it with zeros on both sides.
 
 ---
 
@@ -484,15 +430,13 @@ written as `type == 1 ? 4 : 2` entries. `CODE_03ED56` writes all four
 unconditionally -- only the *extra*, redundant pair of stores after it is
 conditional -- so the star's bottom half was left on the base palette.
 
-## R4 — The two empty VRAM ranges (background, not blocking)
+## R4 — The two empty VRAM ranges (ANSWERED, §R0.3)
 
-`$3800-$4FFF` and `$5400-$57FF` (§R0.3). Nothing in the port *or* in the
-disassembly's literal VRAM-address writes targets either, so the cartridge
-must reach them from a computed address or from a DMA whose size runs past
-its start. Harmless in 1-1; sweep other levels with `--gfx vram` and
-`--start-screen` before spending time here. BG3 tiles 128-255 being empty
-is the more suspicious of the two, since the status bar and Layer 3 both
-live in BG3's character set.
+Settled 2026-09-20: they hold `SMAS_BoxArtGFX` leftovers the shell
+uploads and SMB1 never overwrites, the port matches the cartridge over
+both ranges when booted through the shell, and the apparent gap was the
+probe's `DebugLaunchSMB1` skipping those uploads. Nothing to fix. The
+full working is in §R0.3.
 
 ---
 
