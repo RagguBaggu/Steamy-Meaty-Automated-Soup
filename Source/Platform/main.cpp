@@ -10,6 +10,7 @@
 #include <imgui_impl_opengl3.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -630,6 +631,12 @@ int main(int argc, char** argv) {
     Uint64 gameRateWindowStartTick = lastHostTick;
     double measuredGameHz = 0.0;
     Uint64 saveCheckTick = lastHostTick;
+    // The game is the window's backdrop now, so the debug panels sit on
+    // top of it -- which means there has to be a way to get them out of
+    // the way. F1 does that. ImGui's keyboard nav is disabled (so arrows
+    // and Enter reach the emulated joypad), so F1 is read straight off
+    // the SDL event rather than through ImGui.
+    bool showOverlay = true;
 
     bool running = true;
     while (running) {
@@ -645,6 +652,9 @@ int main(int argc, char** argv) {
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
                 running = false;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F1) {
+                showOverlay = !showOverlay;
             }
         }
 
@@ -1129,23 +1139,35 @@ int main(int argc, char** argv) {
                 0, GL_RGBA, GL_UNSIGNED_BYTE, framebuffer.data());
         }
 
-        // The actual video output, kept in its own dedicated, prominent
-        // window separate from the synthetic-pattern debug controls below
-        // -- previously they shared one window with a stack of checkboxes
-        // sitting right above the image, and (before NavEnableKeyboard was
-        // dropped, above) arrow-key/Enter presses meant for the emulated
-        // game were also moving ImGui's own nav focus between/activating
-        // those checkboxes. This window owns most of the app's default
-        // layout (ImGuiCond_FirstUseEver -- still freely resizable/movable
-        // if the user wants the debug windows more visible instead).
-        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(
-            ImVec2(Soup::PPU::kScreenWidth * 3.0f + 16.0f, Soup::PPU::kScreenHeight * 3.0f + 40.0f),
-            ImGuiCond_FirstUseEver);
-        ImGui::Begin("Game View");
-        ImGui::Image(static_cast<ImTextureID>(ppuTexture),
-            ImVec2(Soup::PPU::kScreenWidth * 3.0f, Soup::PPU::kScreenHeight * 3.0f));
-        ImGui::End();
+        // The video output is the window's own backdrop, drawn into the
+        // main viewport's background draw list -- ImGui renders that
+        // before every window, so the debug panels overlay the game
+        // rather than the game living inside a panel of its own. It used
+        // to be an ImGui::Image in a "Game View" window.
+        //
+        // 256x224 is scaled to the largest whole multiple that fits and
+        // centred, so pixels stay square and crisp against the GL_NEAREST
+        // filter set on the texture; a window too small for 1x falls back
+        // to a fractional fit rather than clipping.
+        {
+            const ImGuiViewport* vp = ImGui::GetMainViewport();
+            const float fitScale = std::min(vp->Size.x / Soup::PPU::kScreenWidth,
+                                            vp->Size.y / Soup::PPU::kScreenHeight);
+            const float scale = fitScale >= 1.0f ? std::floor(fitScale) : fitScale;
+            const float drawW = Soup::PPU::kScreenWidth * scale;
+            const float drawH = Soup::PPU::kScreenHeight * scale;
+            const ImVec2 topLeft(vp->Pos.x + (vp->Size.x - drawW) * 0.5f,
+                                 vp->Pos.y + (vp->Size.y - drawH) * 0.5f);
+            ImGui::GetBackgroundDrawList()->AddImage(
+                static_cast<ImTextureID>(ppuTexture), topLeft,
+                ImVec2(topLeft.x + drawW, topLeft.y + drawH));
+        }
+
+        // Everything from here to ImGui::Render() is the overlay, so F1
+        // can drop the lot and leave just the picture. Built inside a
+        // plain `if` rather than skipped with a `continue`, so the frame
+        // pacing and the SRAM flush at the bottom of the loop still run.
+        if (showOverlay) {
 
         ImGui::Begin("Synthetic PPU test pattern debug");
         ImGui::TextUnformatted(
@@ -1187,6 +1209,8 @@ int main(int argc, char** argv) {
         ImGui::Text("$213E status = $%02X (expect bit6/range-over set: $40-$7F range)", bus.Read8(0x213E));
         ImGui::End();
 
+        } // if (showOverlay)
+
         ImGui::Render();
         // Persist SRAM at most once a second, and only when it actually
         // changed -- 8KB of std::equal per second is free, and SMAS
@@ -1201,7 +1225,7 @@ int main(int argc, char** argv) {
         int drawableW, drawableH;
         SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
         glViewport(0, 0, drawableW, drawableH);
-        glClearColor(0.10f, 0.10f, 0.12f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // letterbox around the picture
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 

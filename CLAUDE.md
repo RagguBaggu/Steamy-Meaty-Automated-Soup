@@ -377,7 +377,12 @@ here.
   hard-mode/world carry-over from `CODE_05EBAB`) were never zeroed.
   SMBLL/SMB2U/SMB3: nothing yet (launching them
   bounces back to the title).
-- `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap, with a
+- `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
+  game is the **window's own backdrop** (the main viewport's ImGui
+  background draw list, scaled to the largest whole multiple of
+  256x224 that fits and centred), with the debug panels overlaying
+  it; **F1 hides the overlay**. It was an `ImGui::Image` inside a
+  "Game View" window until 2026-09-20. There is a
   smoke-test panel per libSoup piece (PPU render preview, input readback,
   APU port/provider plumbing), plus the game loop: a fixed-timestep clock
   at the NTSC SNES's 60.0988 Hz (`kSnesFrameHz`), decoupled from the
