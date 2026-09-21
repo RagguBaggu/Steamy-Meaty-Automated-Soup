@@ -591,8 +591,27 @@ separate reports:
   palette stuck pitch black after the first castle, and a star or fire
   flower leaving its flashing colour behind. The deliberate deviation
   that used to zero it is removed; the wipe *is* the ROM's clear.
-- `$0250-$02FF`'s player and pipe bookkeeping — part of the "wrong
-  momentum entering the bonus room" half of §R7.4.
+- **The player's horizontal speed.** `$005D` (`Player_XSpeed`) is page 0
+  offset `$5D` and `$0046` (`MovementDirection`) is page 0 too, so under
+  the old bound both survived a level load and **entering a pipe carried
+  the player's momentum into the next area** -- he slid off on arrival
+  with nothing held. (`$0700` and `$0705` are page 7 inside the `$4B`
+  bound and were always cleared.)
+
+  Measured both ways with a staged pipe transition in 1-1 -- force
+  player state 3, `$0218 = 1`, `$06DE = 2` at frame 200 with
+  `--script 0:R,199:` so the controller is released before it fires:
+
+  | | `$005D` on arrival | X |
+  | --- | --- | --- |
+  | old bound | `$15`, nothing held | `$002D`, sliding right |
+  | correct bound | `$00` | `$0018`, stationary |
+
+  This is also what made it look entrance-dependent. An entrance that
+  rises out of a pipe runs `PlayerState07_EnterLevel`'s scripted drive,
+  which writes `ControllerHold1P1` (`CODE_03AFEA`) and re-derives the
+  speed from scratch, so the stale value was overwritten there and only
+  the fall-in entrances showed it.
 
 **Method note.** "Nothing in the disassembly ever writes this address"
 is not the same as "nothing ever clears it". Both wrong turns here came
