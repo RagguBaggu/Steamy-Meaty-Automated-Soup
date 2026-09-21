@@ -83,6 +83,9 @@ inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 inline constexpr uint32_t kROM_StatusBarTextStrings = 0x0D8BD4;
 inline constexpr uint16_t kStatusBarTextGameOverOffset = 0x0165; // DATA_0D8D39
 
+// DATA_0E9140: the indirect HDMA table for a water level's Layer 2.
+inline constexpr uint32_t kROM_UnderwaterLayer2HDMATable = 0x0E9140;
+
 // DATA_0E9828 (8 words) and DATA_0E9838 (4 rows x 16 words): the
 // back-area colours and the player palettes CODE_0E98C3 builds from.
 inline constexpr uint32_t kROM_BackAreaColors = 0x0E9828;

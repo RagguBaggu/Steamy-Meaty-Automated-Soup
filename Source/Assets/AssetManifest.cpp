@@ -309,6 +309,13 @@ constexpr std::array kManifest = {
     // copies into the mirror at $11E0/$11F0. Bank $0E is unshifted, and
     // both were byte-checked against rom/ on 2026-09-21. SMB1's
     // counterparts are DATA_0499ED and DATA_0499FD.
+    // DATA_0E9140: the seven-byte indirect HDMA table CODE_0E9147 arms
+    // channel 2 with on a water level -- two $F8-scanline runs pointing
+    // at $7F2000 and $7F20F0. Below the "a few dozen bytes" threshold
+    // CLAUDE.md sets for manifest entries, but the DMA engine reads it
+    // from ROM *by address*, so transcribing it into C++ would not do:
+    // it has to exist in the sparse ROM.
+    Entry{Game::SMBLL, "SMBLL_UnderwaterLayer2HDMATable", 0x0E9140, 0x07, R},
     Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
     Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
 };

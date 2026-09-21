@@ -563,6 +563,97 @@ void Game::Loader01_Palette() {
     ++unknownRAM073C_;
 }
 
+void Game::PrimeLayer2() {
+    // CODE_0E90CB. One delta from SMB1's CODE_0494EA: SMBLL has no
+    // `LDA $005C / BNE` guard before the `$0EFE & 1`, so it always runs.
+    if (unknownRAM009B_ != 0) {
+        unknownRAM009B_ = 0;
+        unknownRAM071C_ = unknownRAM009C_;
+        layer1XPosLo_ = unknownRAM009C_;
+        layer1XPosHi_ = unknownRAM009D_;
+        uint16_t position = static_cast<uint16_t>((unknownRAM009C_ | (unknownRAM009D_ << 8)) >> 1);
+        layer2XPosLo_ = static_cast<uint8_t>(position & 0xFF);
+        layer2XPosHi_ = static_cast<uint8_t>(position >> 8);
+        position = static_cast<uint16_t>(position >> 1);
+        layer3XPosLo_ = static_cast<uint8_t>(position & 0xFF);
+        layer3XPosHi_ = static_cast<uint8_t>(position >> 8);
+        unknownRAM0ED7_ = static_cast<uint8_t>(position & 0xFF);
+    }
+    unknownRAM0EF6_ = static_cast<uint8_t>(layer2XPosHi_ & 0x01);
+    unknownRAM0EFC_ = 0;
+    unknownRAM0EF8_ = 0;
+    GenerateLayer2Map();      // JSL CODE_0F8000
+    ResetLayer2ColumnQueue(); // JSR CODE_0E99E0
+    for (int i = 0; i < 6; ++i) {
+        EmitLayer2Columns();  // JSR CODE_0E9A06
+    }
+    if (unknownRAM00BA_ == 0x03) {
+        return; // castles: two screens of columns are enough
+    }
+    for (int i = 0; i < 4; ++i) {
+        EmitLayer2Columns();
+    }
+    // (The PAL build emits eight more here; USA does not.)
+    if (unknownRAM0ED1_ != 0) {
+        for (int i = 0; i < 6; ++i) {
+            EmitLayer2Columns();
+        }
+    }
+}
+
+void Game::InitializeLevelScreen() {
+    // CODE_0E9147. Three real deltas from SMB1's CODE_04956B:
+    //  - the `$0ED2 = $F8` for level type 1 has no `$00DB != $0A`
+    //    exception here;
+    //  - a bonus room ($0743) switches the Layer 3 cloud split **off**
+    //    rather than arming its IRQ, which SMB1 has no branch for;
+    //  - the IRQ enable value is $01, not SMB1's $02.
+    PrimeLayer2();
+    layer2YPosLo_ = 0;
+    layer2YPosHi_ = 0;
+    uint8_t mainLayers;
+    uint8_t subLayers;
+    if (currentLevelType_ != 0) {
+        if (currentLevelType_ == 0x01) {
+            layer2YPosLo_ = 0xF8;
+        }
+        // CODE_0E9160: the $06 stays in A and becomes the sub-screen
+        // layers two instructions later.
+        bus_.Write8(0x1209, 0x06);
+        subLayers = 0x06;
+        mainLayers = 0x11;
+    } else {
+        // CODE_0E9169: HDMA channel 2 on BG2HOFS, parameters $42 =
+        // indirect + mode 2, through DATA_0E9140 into $7F2000.
+        bus_.Write8(0x4320, 0x42);
+        bus_.Write8(0x4321, 0x0F);
+        bus_.Write8(0x4322, static_cast<uint8_t>(kROM_UnderwaterLayer2HDMATable & 0xFF));
+        bus_.Write8(0x4323, static_cast<uint8_t>((kROM_UnderwaterLayer2HDMATable >> 8) & 0xFF));
+        bus_.Write8(0x4324, static_cast<uint8_t>(kROM_UnderwaterLayer2HDMATable >> 16));
+        bus_.Write8(0x4327, 0x7F);
+        // 8-bit STZ, so only $0EEC's low byte is cleared.
+        unknownRAM0EEC_ = static_cast<uint16_t>(unknownRAM0EEC_ & 0xFF00);
+        unknownRAM0EF3_ = 0;
+        hdmaEnableMirror_ = static_cast<uint8_t>(hdmaEnableMirror_ | 0x04);
+        subLayers = 0x00;
+        mainLayers = 0x17;
+    }
+    // CODE_0E9195
+    mainScreenLayersMirror_ = mainLayers;
+    subScreenLayersMirror_ = subLayers;
+    unknownRAM0ED9_ = static_cast<uint16_t>(unknownRAM0ED9_ & 0xFF00); // 8-bit STZ
+    scanlineToTriggerIRQ_ = 0x1F;
+    if (unknownRAM0ED1_ != 0) {
+        if (unknownRAM0743_ != 0) {
+            unknownRAM0ED1_ = 0; // a bonus room has no cloud layer
+        } else {
+            scanlineToTriggerIRQ_ = 0xAF;
+            irqEnableFlag_ = 0x01;
+        }
+    }
+    BuildLevelPalette(); // JSR CODE_0E91C1
+}
+
 bool Game::SetLevelPaletteIfNotPending() {
     // CODE_0E98B8, identical to SMB1's CODE_049A7D: nothing while a
     // palette change is pending ($0E22).

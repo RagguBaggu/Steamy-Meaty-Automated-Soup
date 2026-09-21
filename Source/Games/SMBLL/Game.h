@@ -198,7 +198,12 @@ private:
     void SetLevelPalette();          // CODE_0E98C3
     bool SetLevelPaletteIfNotPending(); // CODE_0E98B8, identical
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
-    void InitializeLevelScreen();    // TODO M1: CODE_0E9147
+    void InitializeLevelScreen();    // CODE_0E9147
+    void PrimeLayer2();              // CODE_0E90CB
+    void GenerateLayer2Map();        // TODO M1: CODE_0F8000 (Layer2.cpp)
+    void ResetLayer2ColumnQueue();   // TODO M1: CODE_0E99E0, identical
+    void EmitLayer2Columns();        // TODO M1: CODE_0E9A06
+    void BuildLevelPalette();        // TODO M1: CODE_0E91C1
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -262,6 +267,14 @@ private:
     uint8_t scratchF9_ = 0;                     // $00F9
     uint8_t playerLifeCount_ = 0;               // $075A
     uint8_t unknownRAM0761_ = 0;
+    uint8_t unknownRAM009B_ = 0;
+    uint8_t unknownRAM009C_ = 0;
+    uint8_t unknownRAM009D_ = 0;
+    uint8_t unknownRAM0ED7_ = 0;
+    uint8_t unknownRAM0EFC_ = 0;
+    uint8_t unknownRAM0EF3_ = 0;
+    uint16_t unknownRAM0EEC_ = 0;               // 16-bit: CODE_0E834E reads it with REP #$30
+    uint16_t unknownRAM0ED9_ = 0;
     uint8_t unknownRAM075C_ = 0;
     uint8_t unknownRAM0757_ = 0;
     uint8_t unknownRAM0764_ = 0;

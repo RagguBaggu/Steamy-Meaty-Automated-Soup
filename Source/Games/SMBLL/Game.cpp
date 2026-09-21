@@ -772,7 +772,10 @@ void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
 void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
-void Game::InitializeLevelScreen() { ++unknownRAM073C_; } // TODO M1: CODE_0E9147
+void Game::GenerateLayer2Map() {}                    // TODO M1: CODE_0F8000
+void Game::ResetLayer2ColumnQueue() {}               // TODO M1: CODE_0E99E0
+void Game::EmitLayer2Columns() {}                    // TODO M1: CODE_0E9A06
+void Game::BuildLevelPalette() { ++unknownRAM073C_; } // TODO M1: CODE_0E91C1
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085
