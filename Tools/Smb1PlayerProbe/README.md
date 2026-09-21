@@ -437,13 +437,14 @@ emulators' 5->8 bit expansions can't disagree. The checksum is the VRAM
 mode's `h = h*31 + v` kept 8-bit, folded over R, G and B separately so
 two channels can't cancel out.
 
-Three non-data lines come out ahead of the 224 rows (`compare.py` skips
+Four non-data lines come out ahead of the 224 rows (`compare.py` skips
 them -- they have their own field counts, so read them by eye):
 
 | line | what it is |
 | --- | --- |
 | `BUF <n> <height> <rowOffset>` | Mesen only. **Mesen hands back the full 239-line field with the 224-line display centred in it**, so the Lua reads from row `(height - 224) / 2` = 7, not row 0. Getting this wrong costs exactly 7 scanlines of alignment and makes the whole diff meaningless -- it is what the first run did |
 | `BRI <v>` | `$1201`, the game's own INIDISP mirror. The two emulators apply master brightness at different points (this port scales the 8-bit value, hardware the 5-bit one), so a frame mid-fade can differ for that reason alone. `$0F` for all of gameplay |
+| `TIME <digits> frame9 <xx>` | Both sides. The level timer and `$0009`, so the dump proves the two runs are at the same point in the level. Added after a mismatched pair was read as a behavioural gap for a year's worth of a note |
 | `PIX 112 <16 words>` | 16 raw BGR555 pixels from mid-screen. **Read this first if everything disagrees:** matching colours but differing checksums means alignment, differing colours means the two sides' pixel format or palette handling disagrees -- most likely the Lua reading ARGB where Mesen handed back ABGR, which shows up as swapped red and blue |
 
 ### Three phases have to be aligned, not one
@@ -541,13 +542,30 @@ Smb1PlayerProbe --gfx screen --at 76 --set power --start-frame 51 \
 band holding the TIME display, explained above. `--gfx cgram` at the same
 alignment is **IDENTICAL, all 512 bytes**.
 
-The TIME difference is not a rendering fault but it *is* a real finding:
-the console's level timer reads 384 where the port's reads 398, so the
-console has ~16 timer ticks (~278 frames, ~4.6 s) more level time behind
-it at the same arming point. That is the level-entry length gap `--entry`
-already flagged ("the preview screen's generic-timer-phase length"), now
-with a number on it. Worth chasing separately -- it is behavioural, and
-nothing in the pixel compare can align it.
+**The TIME difference was not a finding at all -- the two runs were at
+different frames.** This paragraph used to read that the console's timer
+showed 384 against the port's 398, "~16 timer ticks more level time
+behind it at the same arming point", and pointed at the level-entry
+length gap. `smb1_timer_probe.lua` settled it on 2026-09-20 by logging
+both sides' timer from the frame `$0770` becomes 1:
+
+| | starts at | first drop | period |
+| --- | --- | --- | --- |
+| console | `401` | anchor + 1 | 24 frames |
+| port | `401` | anchor + 0 | 24 frames |
+
+Identical apart from a one-frame phase, which is the level-entry stall
+`--entry` already documents. Both sides read **398** at anchor + 76 and
++ 77; `384` only occurs between anchor + 399 and + 422. So the run that
+produced 384 was about 400 frames into the level, not 77 -- and note
+`GFX_AT` in the Lua is edited per run and is easy to leave at a stale
+value.
+
+Both halves now print a `TIME <digits>  frame9 <xx>` line in every
+`--gfx` dump for exactly this reason. **Check it agrees before reading a
+single differing row as a bug.** The 8 rows are still unexplained, but
+the timer is eliminated and the next attempt should start from a run
+whose `TIME` lines match.
 
 `--ppm <file>` writes the same frame as a plain P6 image (no encoder, no
 dependency). A checksum mismatch says "scanline 98, pixels 64-79"; the

@@ -1290,6 +1290,20 @@ int main(int argc, char** argv) {
                 // mirror -- what VBlankRoutine last wrote to $2100.)
                 std::printf("BRI %02X\n", game.ScreenDisplayMirror());
 
+                // The level timer, so a graphics dump carries proof that
+                // the two sides are at the same point in the level. A
+                // 2026-09-19 note had the console reading TIME 384 where
+                // the port read 398 at "the same" frame and called it a
+                // behavioural gap; the timer traces later showed both
+                // sides tick identically (401 to start, first drop within
+                // a frame of each other, every 24 frames after), and 384
+                // only happens about 400 frames past the anchor -- the two
+                // runs were simply not at the same frame. With this line in
+                // both halves that cannot go unnoticed again.
+                std::printf("TIME %u%u%u  frame9 %02X\n",
+                            game.DebugPeekRam(0x07E9), game.DebugPeekRam(0x07EA),
+                            game.DebugPeekRam(0x07EB), game.FrameCounter());
+
                 auto pixel555 = [&](int x, int y) {
                     const uint32_t p = framebuffer[static_cast<size_t>(y) * Soup::PPU::kScreenWidth + x];
                     const unsigned r5 = (p & 0xFF) >> 3;
