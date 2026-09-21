@@ -766,14 +766,12 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::Loader02_StatusBarText() { ++unknownRAM073C_; }  // CODE_0D8A32 (new)
 void Game::Loader03_WorldNumber() { ++unknownRAM073C_; }    // CODE_0D8A56 (new)
-void Game::Loader04_PreviewText() { ++unknownRAM073C_; }    // CODE_0D8ABF (new)
-void Game::Loader_Wait() { ++unknownRAM073C_; }             // CODE_0D8ED6
 void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
 void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
-void Game::Loader0D_TitleLogo() { ++unknownRAM073C_; }      // CODE_0D8B9D (new)
-void Game::Loader0E_TitleMenu() { ++unknownRAM073C_; }      // CODE_0D8BB3
+void Game::BufferStatusBarText(uint8_t) {}           // TODO M1: CODE_0D8DBF
+void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
+void Game::BufferTitleScreenLogo() {}                // TODO M1: CODE_0FE893
 void Game::SetLevelPalette() {}                      // TODO M1: CODE_0E98C3
 bool Game::SetLevelPaletteIfNotPending() { return true; } // TODO M1: CODE_0E98B8
 void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6

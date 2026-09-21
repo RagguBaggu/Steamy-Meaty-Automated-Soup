@@ -531,6 +531,111 @@ void Game::Loader01_Palette() {
     ++unknownRAM073C_;
 }
 
+void Game::Loader02_StatusBarText() {
+    // CODE_0D8A32 -- **no SMB1 counterpart**. After the status-bar text
+    // is buffered, a Luigi game patches five tiles of the stripe in place
+    // so the name reads LUIGI instead of MARIO.
+    BufferStatusBarText(0x00); // JSR CODE_0D8DBF
+    if (currentCharacter_ != 0) {
+        bus_.Write8(0x1706, 0x15);
+        bus_.Write8(0x1708, 0x1E);
+        bus_.Write8(0x170A, 0x12);
+        // `STA $170E` with the $12 still in A -- the two I's share one
+        // load, so this write is not a separate LDA in the ROM.
+        bus_.Write8(0x170E, 0x12);
+        bus_.Write8(0x170C, 0x10);
+    }
+    ++unknownRAM073C_; // CODE_0D8BC7
+}
+
+void Game::Loader04_PreviewText() {
+    // CODE_0D8ABF -- **no SMB1 counterpart**, though it is the same idea
+    // as SMB1's sub-state $04. SMBLL drops SMB1's two-player branch (the
+    // other player's WORLD stripe) entirely.
+    if (unknownRAM0759_ == 0) {
+        // CODE_0D8ADA: INC once here and once at CODE_0D8BC7, so this
+        // skips the following wait as well.
+        ++unknownRAM073C_;
+        ++unknownRAM073C_;
+        return;
+    }
+    unknownRAM0759_ = 0;
+    HideAllSprites();   // JSR CODE_0D841C (with LDY #$00 first; Y is unused)
+    BufferGameOverText(); // JSL CODE_0E8D2E
+    unknownRAM0ED6_ = 0x01;
+    InitializePreviewText(0x02); // LDA #$02 / JMP CODE_0D8B02
+}
+
+void Game::LoaderAdvanceAfterWait() {
+    // CODE_0D8EE7.
+    timers0788_[0x28] = 0x07; // $07B0
+    ++unknownRAM073C_;
+}
+
+void Game::Loader_Wait() {
+    // CODE_0D8ED6 (sub-states $05 and $08), identical to SMB1's
+    // CODE_039220: wait for $07B0, fade out unless this is the game-over
+    // screen, then move on.
+    if (timers0788_[0x28] != 0) {
+        return;
+    }
+    if (gameMode_ != 0x03) {
+        fadeDirection_ = 0x01;
+    }
+    LoaderAdvanceAfterWait();
+}
+
+void Game::InitializePreviewText(uint8_t which) {
+    // CODE_0D8B02: the preview-screen text plus a black screen behind it.
+    // The $1204-$120A mirrors are bus WRAM in this module, as everywhere
+    // else here.
+    BufferStatusBarText(which);
+    LoaderAdvanceAfterWait();
+    bus_.Write8(0x1204, 0x00);
+    bus_.Write8(0x1205, 0x00);
+    bus_.Write8(0x1206, 0x00);
+    bus_.Write8(0x1209, 0x00);
+    bus_.Write8(0x120A, 0x20);
+    hdmaEnableMirror_ = 0;
+    fadeDirection_ = 0x02;
+    enableMosaicFadesFlag_ = 0;
+    screenDisplayRegisterMirror_ = 0;
+    mosaicSizeAndBGEnableMirror_ = 0;
+    unknownRAM0774_ = 0;
+}
+
+void Game::Loader0D_TitleLogo() {
+    // CODE_0D8B9D -- **no SMB1 counterpart**, and much shorter than
+    // SMB1's title-logo sub-state: no $0EC8, no $0E20, no music fade and
+    // no player-select marker. It clears $0EC2 and arms $0ED6 with $80,
+    // which is the bit the main loop's quit-to-shell check tests.
+    if (gameMode_ != 0) {
+        ++currentState_; // CODE_0D8BD0
+        return;
+    }
+    BufferTitleScreenLogo(); // JSL CODE_0FE893
+    unknownRAM0EC2_ = 0;
+    unknownRAM0ED6_ = 0x80;
+    stripeImageToUpload_ = 0x05; // LDA #$05 / JMP CODE_0D8A2C
+    ++unknownRAM073C_;
+}
+
+void Game::Loader0E_TitleMenu() {
+    // CODE_0D8BB3. SMB1 reads the save buffer's two-player flag here;
+    // SMBLL does not.
+    if (gameMode_ != 0) {
+        ++currentState_; // CODE_0D8BD0
+        return;
+    }
+    // `LDX #$00` then `DEX / BNE` walks X = 0, $FF, $FE ... $01, so both
+    // pages are cleared in full. A still holds $0770, which is 0 on this
+    // path -- that is what gets stored.
+    WipeWRAM(0x0300, 0x03FF);
+    WipeWRAM(0x0400, 0x04FF);
+    BufferTitleScreenMenuCursor(); // JSL CODE_0FF368
+    ++unknownRAM073C_;
+}
+
 void Game::Loader07_PreviewStripe() {
     // CODE_0D9A4C -- **no SMB1 counterpart**. The stripe indexes it
     // queues ($1D and $1E) are in the three-entry tail SMBLL adds to the

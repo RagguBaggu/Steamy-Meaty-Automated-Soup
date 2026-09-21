@@ -146,16 +146,20 @@ private:
     void Loader0A_ScreenSetup();     // CODE_0D8A0D
     void Loader0B_BackAreaColor();   // CODE_0D8A23
     void Loader0F_Finish();          // CODE_0D8BCB
-    // Still TODO M1: these reach into LevelText/LevelGraphics, and the
-    // four marked (new) have to be translated from the disassembly.
-    void Loader02_StatusBarText();   // CODE_0D8A32 (new)
-    void Loader03_WorldNumber();     // CODE_0D8A56 (new)
+    void Loader02_StatusBarText();   // CODE_0D8A32 (new) -- the LUIGI patch
     void Loader04_PreviewText();     // CODE_0D8ABF (new)
-    void Loader_Wait();              // CODE_0D8ED6
-    void Loader06_LevelPreview();    // CODE_0D8AE0
-    void Loader09_BufferColumns();   // CODE_0D8B6F
+    void Loader_Wait();              // CODE_0D8ED6, identical
+    void LoaderAdvanceAfterWait();   // CODE_0D8EE7
+    void InitializePreviewText(uint8_t which); // CODE_0D8B02
     void Loader0D_TitleLogo();       // CODE_0D8B9D (new)
     void Loader0E_TitleMenu();       // CODE_0D8BB3
+    // Still TODO M1: these reach into LevelLoad/LevelGraphics/LevelText.
+    void Loader03_WorldNumber();     // CODE_0D8A56 (new)
+    void Loader06_LevelPreview();    // CODE_0D8AE0 -- skips to $09, not $08
+    void Loader09_BufferColumns();   // CODE_0D8B6F
+    void BufferStatusBarText(uint8_t which); // TODO M1: CODE_0D8DBF
+    void BufferGameOverText();       // TODO M1: CODE_0E8D2E
+    void BufferTitleScreenLogo();    // TODO M1: CODE_0FE893
     void SetLevelPalette();          // TODO M1: CODE_0E98C3
     bool SetLevelPaletteIfNotPending(); // TODO M1: CODE_0E98B8
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
@@ -257,7 +261,7 @@ private:
     uint8_t unknownRAM0769_ = 0;
     uint8_t unknownRAM0B75_ = 0;
     uint8_t unknownRAM0E66_ = 0;
-    uint8_t enableMosaicFadesFlag_ = 0;
+    uint8_t enableMosaicFadesFlag_ = 0;         // $0E4F
     uint8_t unknownRAM0F02_ = 0;
     uint8_t unknownRAM0F04_ = 0;
     uint8_t unknownRAM0F05_ = 0;
