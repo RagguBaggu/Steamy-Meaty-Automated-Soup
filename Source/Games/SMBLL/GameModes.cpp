@@ -544,6 +544,38 @@ void Game::Loader01_Palette() {
     ++unknownRAM073C_;
 }
 
+void Game::Loader03_WorldNumber() {
+    // CODE_0D8A56 -- **no SMB1 counterpart**, and the differences from
+    // SMB1's BufferWorldNumberStripe are real: the stripe targets VRAM
+    // $5873 where SMB1's targets $5872, carries **six** data bytes where
+    // SMB1's carries eight, and advances the index by $0A rather than
+    // $0C. SMB1's extra pair is the leading blank a hard-mode game
+    // replaces with tile $2A; SMBLL has no such patch here.
+    BufferScoreStripeForCharacter(); // JSR CODE_0DBB2D
+    const uint16_t x = static_cast<uint16_t>(bus_.Read16(kStripeImageUploadIndex));
+    const uint32_t t = kStripeImageUploadTable + x;
+    bus_.Write16(t + 0x00, 0x7358); // -> bytes $58 $73: VRAM $5873
+    bus_.Write16(t + 0x02, 0x0500); // -> flags $00, size $05: six data bytes
+    bus_.Write8(t + 0x04, static_cast<uint8_t>(currentWorld_ + 1));
+    bus_.Write8(t + 0x05, 0x20);
+    bus_.Write8(t + 0x07, 0x20);
+    bus_.Write8(t + 0x09, 0x20);
+    bus_.Write8(t + 0x06, 0x24); // the '-'
+    bus_.Write8(t + 0x08, static_cast<uint8_t>(currentLevelNumberDisplay_ + 1));
+    bus_.Write8(t + 0x0A, 0xFF);
+    // On the title screen proper -- not in a level, not in the shell's
+    // attract demo, and only while the menu-options index is
+    // non-negative -- the numbers come from the save buffer instead of
+    // from the live world/level.
+    if (gameMode_ == 0 && bus_.Read8(kSRAM_RunningDemoFlag) == 0 &&
+        !(bus_.Read8(kDisplayTitleScreenMenuOptionsIndex) & 0x80)) {
+        bus_.Write8(t + 0x04, static_cast<uint8_t>(bus_.Read8(kSaveBuffer + 0) + 1));
+        bus_.Write8(t + 0x08, static_cast<uint8_t>(bus_.Read8(kSaveBuffer + 1) + 1));
+    }
+    bus_.Write16(kStripeImageUploadIndex, static_cast<uint16_t>(x + 0x000A));
+    ++unknownRAM073C_; // JMP CODE_0D8BC7
+}
+
 void Game::Loader02_StatusBarText() {
     // CODE_0D8A32 -- **no SMB1 counterpart**. After the status-bar text
     // is buffered, a Luigi game patches five tiles of the stripe in place

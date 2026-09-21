@@ -147,6 +147,8 @@ private:
     void Loader0B_BackAreaColor();   // CODE_0D8A23
     void Loader0F_Finish();          // CODE_0D8BCB
     void Loader02_StatusBarText();   // CODE_0D8A32 (new) -- the LUIGI patch
+    void Loader03_WorldNumber();     // CODE_0D8A56 (new)
+    void BufferScoreStripeForCharacter(); // TODO M1: CODE_0DBB2D (new)
     void Loader04_PreviewText();     // CODE_0D8ABF (new)
     void Loader_Wait();              // CODE_0D8ED6, identical
     void LoaderAdvanceAfterWait();   // CODE_0D8EE7
@@ -154,7 +156,6 @@ private:
     void Loader0D_TitleLogo();       // CODE_0D8B9D (new)
     void Loader0E_TitleMenu();       // CODE_0D8BB3
     // Still TODO M1: these reach into LevelLoad/LevelGraphics/LevelText.
-    void Loader03_WorldNumber();     // CODE_0D8A56 (new)
     void Loader06_LevelPreview();    // CODE_0D8AE0 -- skips to $09, not $08
     void Loader09_BufferColumns();   // CODE_0D8B6F
     void BufferStatusBarText(uint8_t which); // CODE_0D8DBF

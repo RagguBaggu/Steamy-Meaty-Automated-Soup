@@ -766,7 +766,11 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::Loader03_WorldNumber() { ++unknownRAM073C_; }    // CODE_0D8A56 (new)
+// CODE_0DBB2D falls into CODE_0DBB30 with DATA_0DBAFD's first byte
+// ($02) in A. Stubbed until CODE_0D983D's USA arm lands in
+// LevelText.cpp -- note it does not advance $1700, so for now the
+// world stripe is written where the score stripe belongs.
+void Game::BufferScoreStripeForCharacter() {}        // TODO M1: CODE_0DBB2D
 void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
 void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E

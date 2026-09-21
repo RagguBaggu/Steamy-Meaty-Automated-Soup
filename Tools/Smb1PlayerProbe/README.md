@@ -751,8 +751,14 @@ lands. `BG1tilemap` is the reverse: empty until the logo arrives.
 
 | frames | BG1tilemap | BG3tilemap | what that is |
 | ---: | --- | --- | --- |
-| 3 | `00000000` | `C6A50000` | the boot path alone; the row below is what `rom/` predicts |
-| 26 | `82A72CD2` | `BC32C82F` | plus the status bar (frame 4) and the title logo (frame 16) |
+| 3 | `00000000` | `C6A50000` | the boot path alone -- this is the row `rom/` predicts |
+| 4 | `00000000` | `BC32C82F` | + the status-bar text (loader sub-state `$02`) |
+| 5 | `00000000` | `924AF9A5` | + the WORLD n-n stripe (sub-state `$03`) |
+| 26 | `82A72CD2` | `924AF9A5` | + the title logo (sub-state `$0D`, frame 16) |
+
+Each jump is one loader sub-state's stripe reaching VRAM on the
+following frame's VBlank, so the frame a window changes on identifies
+which sub-state wrote it.
 
 **The expected column is derived from `rom/`, not from a past run**, so
 this gate checks itself. The sum is `sum = sum*31 + word` over
