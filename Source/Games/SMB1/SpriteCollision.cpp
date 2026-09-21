@@ -248,8 +248,16 @@ void Game::HandleNormalSpriteLevelCollision(uint8_t slot) {
             facing = 0x02;
         }
         if (facing == SlotRead(kRAM_NorSpr_Facing, slot)) {
-            SpriteHitWallOrLedge(slot);
-            return;
+            // `JSR CODE_03E894`, which then falls straight through into
+            // CODE_03E83C below -- it is a JSR, not a JMP, and there is
+            // no branch over the snap. Calling CODE_03E851 ("nothing
+            // solid under me") and returning instead meant a rolling
+            // shell or a thrown Spiny egg never snapped to the ground on
+            // any frame its forced facing matched the player's side, so
+            // it kept its fall speed and dropped straight through the
+            // floor -- and once past $C1 CODE_03E8D8 stops testing the
+            // level at all, so nothing could recover it.
+            BumpAndTurnSprite(slot);
         }
     }
     // CODE_03E83C

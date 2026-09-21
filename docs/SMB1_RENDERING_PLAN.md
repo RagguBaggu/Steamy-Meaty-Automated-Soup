@@ -33,7 +33,7 @@ matters.**
 | 9 | A bonus-room pipe warps to a world visited earlier (§R7) | **Fixed** -- the subgame module was never reconstructed |
 | 10 | Bullet Bill launchers fire twice too often (§R7) | **Fixed** -- `$06CC` is a counter, not a flag |
 | 11 | Hammer Bros throw far too early (§R7) | **Fixed** -- the wrong one of two delay tables |
-| 12 | Enemies sometimes fall through the floor (§R7.7) | **Open** -- flat-ground landing verified correct; needs a capture |
+| 12 | Enemies sometimes fall through the floor (§R7.7) | **Fixed** -- a JSR taken for a JMP, so the shell never snapped to the ground |
 | 13 | Bullet Bill launchers inside pipes (§R7.8) | **Probably retail** -- wants a Mesen check |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
@@ -66,10 +66,9 @@ byte-identical afterwards and the cartridge pixel compare steady at
    (`kSpriteOAMBase`, per `CODE_03FF96`), so it landed 64 entries low,
    underneath the player (`SpritesScenery.cpp`). Game code.
 
-**§R7.7 (enemies falling through the floor) is the one still open**, with
-§R7.8 waiting on a cartridge check. Every section above it is kept as
-written for the record -- they describe how their defects were found, not
-work that remains.
+**Nothing here is open.** §R7.8 is waiting on a cartridge check rather
+than on a fix. Every section is kept as written for the record -- they
+describe how their defects were found, not work that remains.
 
 Two user-reported leads on the hills are still unverified: the split is
 reported to worsen after a fire flower or a starman appears, and to
@@ -624,21 +623,43 @@ the cartridge reads; all verified byte-exact against `rom/`.
 (`$30`/`$1C`) there instead, so every Hammer Bro started throwing two to
 three times too early.
 
-### R7.7 Enemies sometimes fall through the floor — OPEN
+### R7.7 Enemies falling through the floor (FIXED)
 
-Reported for an enemy walking off a block, and for a Parakoopa stomped
-once. Measured so far, so do not re-check: a Goomba dropped 48 pixels in
-1-1 (`--sprites --poke 238:88@150`) falls at a peak `$00A1` of 3, lands
-at `$BA` and snaps to `$B8` — the landing window in `CODE_03E7D6` is
-`(YPosLo & $0F) - 8 <= 4`, five pixels wide, and 3 px/frame cannot step
-over it. So it is not the fall speed and not the window.
+A user capture of a thrown Spiny egg settled it: slot 1 was ID `$12`,
+status `$05`, `$01E5` with `$00A1` = 3, while the Spiny beside it rested
+on the floor at `$01B8` -- 45 pixels above. The player was at `$0420`,
+the egg at `$045C`, so the player was to its **left**.
 
-What is left: `CODE_03E8D8` skips level collision entirely outside
-`YPosLo` `$06-$C1` (the disassembly's own "glitch" note), and the foot
-probe reads the `$0500` Map16 buffer, so a column that is stale or
-recycled reads as tile 0 and there is nothing to stand on. Next step is
-a capture, then the sprite's `$0238`/`$00A1` and the Map16 column under
-its feet on the frame it passes through.
+`CODE_03E814`'s Spiny branch forces `$47,x` to 1 every frame, then
+`CODE_03E82C` compares that against which side the player is on
+(`SMB1_CheckPlayerPositionRelativeToSprite_X` returns sprite X minus
+player X, so a player to the left gives `BPL` and `Y = 1`). When the two
+agree the ROM does `JSR CODE_03E894` -- and then **falls straight
+through into `CODE_03E83C`'s `JSR CODE_03E8CA`**, the snap to the top of
+the tile. It is a JSR, not a JMP, and nothing branches over the snap.
+
+The port called `CODE_03E851` there instead ("nothing solid under me")
+and returned. `CODE_03E851` re-derives the status from `DATA_03E726`,
+which maps status 5 to 5, so the sprite kept both its status and its
+fall speed and never landed; the next frame repeated it, and once past
+`YPosLo $C1` `CODE_03E8D8` stops testing the level at all, so nothing
+could recover it. That is why it looked intermittent: the path needs a
+status-`$05` or status-`$01` sprite (a kicked shell, a thrown Spiny egg)
+whose forced facing happens to match the player's side, and it needs
+`FrameCounter & $07` to be non-zero on the landing frame.
+
+Reproduced and fixed under the probe, staging the egg to the right of
+the player in 1-1:
+
+```
+--sprites --poke 1C:12@150 --poke 29:05@150 --poke 79:00@150           --poke 21A:C8@150 --poke BC:01@150 --poke 238:88@150 --poke 10:01@150
+```
+
+Before, `$0238` runs `BA BD C0 C4 C7 ... F3` with the status stuck at
+`$05`; after, it lands on `$B8` with the status cleared and the egg
+turns around. Mirroring the poke to the *left* of the player takes the
+other branch and lands cleanly either way, which is why the first
+staging attempt showed nothing.
 
 ### R7.8 Bullet Bill launchers inside pipes — probably retail
 
