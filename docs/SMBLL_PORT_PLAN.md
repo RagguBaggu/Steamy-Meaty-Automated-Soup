@@ -8,6 +8,20 @@ boot path, main loop, VBlank and IRQ -- with `Cartridge` dispatching
 DMAs land byte-exact in VRAM. Not done: the rest of the manifest, which
 grows per milestone.
 
+**This plan is being reworked around SMB1's new status as a release
+candidate.** It was drafted while SMB1 still had an open Layer 2 defect
+that was believed to be a `Source/Core/` bug, so several sections are
+written to work *around* an unstable reference -- §8 was the clearest
+case and has been rewritten already. That premise is gone: SMB1 is
+code-complete Phase 0 through M4, byte-exact wherever a compare exists,
+and every defect found by playing it is fixed, so `Source/Games/SMB1/`
+is now a settled baseline to align and diff against rather than a moving
+one. Treat anything in here dated before 2026-09-20 as awaiting that
+rework, and re-read it against the current SMB1 sources before acting on
+it. The release-candidate rule applies to this game too when its time
+comes: SMBLL is not "complete" until people outside the project have
+played it.
+
 Written after a measured survey of `SMBLL/` in the disassembly checkout
 (see the `disassembly-checkout-location` memory note). SMB1 is faithfully
 complete as of 2026-09-19 and a release candidate as of 2026-09-20: the
