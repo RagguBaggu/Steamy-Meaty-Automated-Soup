@@ -376,10 +376,28 @@ here.
   length means `$0200-$1FFF`, and `SRAM $701FF8/$701FF9` (SMB1's
   hard-mode/world carry-over from `CODE_05EBAB`) were never zeroed.
   SMB1 is a **release candidate** as of 2026-09-20 -- see "Status"
-  below. SMBLL has its M0 skeleton only (`Source/Games/SMBLL/`: boot
-  path, main loop, VBlank and IRQ, `Cartridge` dispatching `$7FFF00 == 4`
-  to it, the boot DMAs verified byte-exact in VRAM via
-  `Smb1PlayerProbe --smbll`; plan in `docs/SMBLL_PORT_PLAN.md`).
+  below.
+  **SMBLL (`Source/Games/SMBLL/`, plan in `docs/SMBLL_PORT_PLAN.md`,
+  second revision 2026-09-21): M0 done and audited, M1's title-screen
+  half done.** M0 is the boot path, main loop, VBlank and IRQ, with
+  `Cartridge` dispatching `$7FFF00 == 4`; it was re-read line by line
+  against the disassembly on 2026-09-21 and one real bug came out --
+  `PollJoypadInputs` had copied SMB1's two-player loop, where SMBLL polls
+  one controller into one pad's two halves. M1 has added `GameModes.cpp`
+  (the mode dispatcher, the whole title-screen state machine, the level
+  loader's **sixteen** sub-state dispatch -- one more than SMB1's, with a
+  new routine at `$07` that shifts the rest), `RamMap.cpp` (SMBLL's
+  address map; without it `ClearRAMPages` cleared the bus and left every
+  member stale, the same shape as SMB1's §R7.5), and the title screen's
+  own surfaces: status-bar text, the WORLD stripe, the score/coin/timer
+  digits, the logo, the level palette and the screen setup. What remains
+  in M1 is the column pipeline -- `GenerateLayer2Map`,
+  `EmitLayer2Columns`, `ExpandTileBehaviorMap` and `LevelLoad.cpp` --
+  which is what M1's byte-exact Mesen gate actually tests.
+  `Smb1PlayerProbe --smbll --frames N` checksums CGRAM plus five VRAM
+  windows, and the frame each one changes on identifies which loader
+  sub-state wrote it; check the *boot* windows at `--frames 3`, before
+  the title screen draws over them.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
