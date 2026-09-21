@@ -1895,8 +1895,13 @@ void Game::DrawCannonSmoke(uint8_t slot) {
     bus_.Write8(kSpriteOAMBase + oam + 1, SlotRead(kRAM_CannonSmokeY, slot));
     bus_.Write8(kSpriteOAMBase + oam + 2, tile);
     bus_.Write8(kSpriteOAMBase + oam + 3, 0x2D);
-    bus_.Write8(kSpriteOAMSizeBase + oam,
-                SlotRead(kRAM_CannonSmokeXHi, slot) != 0 ? 0x03 : 0x02);
+    // CODE_03C25E reads `$E6`, which is the high byte of the 16-bit
+    // value CODE_03C23D has just stored -- the *screen* X, after both
+    // `SBC $42` and the +/-$0C drift. Taking bit 0 from $0EA7's stored
+    // page instead left the puff carrying X bit 8 wherever the level was
+    // past $0100, and libSoup sign-extends a 9-bit OBJ X, so it drew at
+    // screenX - 256: off at the left edge of the screen.
+    bus_.Write8(kSpriteOAMSizeBase + oam, (x >> 8) != 0 ? 0x03 : 0x02);
 }
 
 // ---------------------------------------------------------------------------

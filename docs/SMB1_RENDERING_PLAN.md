@@ -39,6 +39,7 @@ matters.**
 | 15 | Something invisible near a Hammer Bro kills the player (§R7.9) | **Fixed** -- an inverted sign test in the hitbox screen clamp |
 | 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
 | 17 | Bowser's fire is missing its front tile until it reaches the left edge (§R7.11) | **Fixed** -- X's ninth bit taken from the level-space page |
+| 18 | A cannon's muzzle smoke appears at the far left of the screen (§R7.12) | **Fixed** -- same substitution; the rest of the ninth-bit sites audited |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -824,3 +825,33 @@ the camera at `$01BB` (screen X `$80`), using `--oam 5`:
 Before, the two size bytes read `03 02` -- the leading tile carrying
 bit 0 and the trailing one not. After, `02 02`, and both tiles sit at
 their real screen X (`$7A` and `$82`).
+
+### R7.12 The cannons' muzzle smoke at the far left (FIXED)
+
+The user spotted this as the same shape as §R7.11 before I looked, and
+it was. `CODE_03C25E` reads `$E6` -- the high byte of the 16-bit value
+`CODE_03C23D` has just stored, so the puff's *screen* X after both
+`SBC $42` and the +/-$0C drift -- while the port took bit 0 from
+`$0EA7`'s stored page. Everywhere the level runs past `$0100` the puff
+therefore carried X bit 8 and libSoup drew it at `screenX - 256`.
+
+Confirmed by staging a launcher and a puff in 1-1 with the camera at
+`$01BB`:
+
+```
+--run --frames 430 --oam 0 --poke 10:01@400 --poke 1C:33@400   --poke 29:01@400 --poke 79:02@400 --poke 21A:3B@400 --poke BC:01@400   --poke 238:A0@400 --poke E9D:01@400 --poke EAC:3B@400 --poke EA7:02@400   --poke EB1:A0@400 --poke EA2:00@400 --poke EB5:00@400
+```
+
+Size byte `$03` before, `$02` after, with the puff at its real screen X
+of `$89`.
+
+**The rest of the ninth bit, audited.** Every place the port writes a
+tile-size byte was checked against its ROM site. The other computed ones
+already take the high byte of a post-camera value: the Podoboo, the
+Bullet Bill, the hammer (through `$0E93`, which is already
+camera-relative), the girder platforms, Bowser's own six tiles and the
+flagpole's flag and score. Two look wrong and are not -- the spinning
+coin tests `$03B3 - 4 >= $F0` as an 8-bit screen X (`CODE_05DD11`), and
+the firebar decides its size byte from its tile's **Y** against `$F0`
+(`CODE_03D2A8`), which really is what the cartridge does. Everything
+else writes a literal the ROM also writes.
