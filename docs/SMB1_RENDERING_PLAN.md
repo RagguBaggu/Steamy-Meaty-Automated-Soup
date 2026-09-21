@@ -40,6 +40,7 @@ matters.**
 | 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
 | 17 | Bowser's fire is missing its front tile until it reaches the left edge (§R7.11) | **Fixed** -- X's ninth bit taken from the level-space page |
 | 18 | A cannon's muzzle smoke appears at the far left of the screen (§R7.12) | **Fixed** -- same substitution; the rest of the ninth-bit sites audited |
+| 19 | The muzzle smoke is on the wrong side when a cannon fires left (§R7.13) | **Not ours** -- `$0EB5` is never written on the cartridge either; wants a Mesen check |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -855,3 +856,35 @@ coin tests `$03B3 - 4 >= $F0` as an 8-bit screen X (`CODE_05DD11`), and
 the firebar decides its size byte from its tile's **Y** against `$F0`
 (`CODE_03D2A8`), which really is what the cartridge does. Everything
 else writes a literal the ROM also writes.
+
+### R7.13 The muzzle smoke's side -- retail, not ours
+
+Reported after §R7.12: the puff is on the correct side when a cannon
+fires right and on the wrong side when it fires left. The port is
+faithful here, and the cartridge appears to have the same defect.
+
+`CODE_03C202` picks the side with `LDA $0EB5 / BMI` -- negative gives
+`-$0C` (left of the muzzle), anything else `+$0C` (right) -- and the
+port matches that, including the sign. **Nothing writes `$0EB5`:**
+
+- Every direct encoding was searched in `rom/` and none exists
+  (`8D B5 0E`, `8D B4 0E`, `9C B5 0E`).
+- The only indexed store into the block is `9D B1 0E` in `CODE_03C283`,
+  and `SMB1_ProcessBulletShooters` runs `LDX #$02 / DEX / BPL`, so X is
+  only ever 0-2 and it reaches `$0EB1-$0EB3`. The smoke's groups are
+  five wide (`$0E9D`/`$0EA2`/`$0EA7`/`$0EAC`/`$0EB1`), so `$0EB5` is
+  slot 4's Y and slots 3-4 do not exist.
+- `$0EB6`, one byte higher, **is** written -- by `CODE_03C0D6`, the
+  shared horizontal-movement primitive, with the sign-extended X speed
+  in whole pixels. That is exactly the value the side test wants, which
+  makes this look like an off-by-one the cartridge shipped with. The
+  smoke is an SMAS addition with no NES counterpart, so it would have
+  been easy to miss.
+- Measured in the port: `$0EB5` reads `$00` for a whole run while
+  `$0EB6` tracks the direction of travel. Zeroed WRAM gives the
+  cartridge the same `$00`, so its `BMI` never takes either.
+
+Changing it would be a deviation, so the faithful path keeps it and the
+cartridge check is queued in the pending-Mesen-checks note. If the
+console agrees, this is a good candidate for the retail-glitch toggle
+CVar rather than a silent fix.
