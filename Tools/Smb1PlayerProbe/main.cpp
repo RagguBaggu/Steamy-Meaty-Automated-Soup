@@ -786,6 +786,11 @@ int main(int argc, char** argv) {
             std::printf("VRAM %-14s $%04X x%04X  sum=%08X nonzero=%u\n",
                         name, wordAddr, words, sum, nonzero);
         };
+        // BG1's tilemap: empty until the title logo's stripe lands, so
+        // this is the window that shows M1 progress. The logo reaches it
+        // through DATA_0FF391 entry 5, which is $001702 -- the WRAM
+        // buffer, read through the bank-$0F WRAM mirror.
+        window("BG1tilemap", 0x0000, 0x0800);
         window("FG+logo", 0x1000, 0x2000);
         window("Layer3tiles", 0x5000, 0x0400);
         window("BG3tilemap", 0x5800, 0x0200);

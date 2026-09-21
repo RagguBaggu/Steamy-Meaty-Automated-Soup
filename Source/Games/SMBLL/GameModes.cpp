@@ -604,6 +604,31 @@ void Game::InitializePreviewText(uint8_t which) {
     unknownRAM0774_ = 0;
 }
 
+void Game::BufferTitleScreenLogo() {
+    // CODE_0FE893 -- **no SMB1 counterpart**. Copies DATA_0FE653, the
+    // logo's whole stripe image, into the $1702 upload buffer a word at a
+    // time until the $FFFF terminator, which it *stores* before stopping
+    // (the ROM's `STA $1702,x / INC / BEQ` tests after the write and does
+    // not advance X on that pass), then parks the index on it.
+    //
+    // This is where $0EC8 is set, which is why SMBLL's title-logo
+    // sub-state does not set it the way SMB1's does.
+    unknownRAM0EC8_ = 0x01;
+    uint16_t x = static_cast<uint16_t>(bus_.Read16(kStripeImageUploadIndex));
+    uint32_t y = 0;
+    for (;;) {
+        uint16_t word = static_cast<uint16_t>(bus_.Read16(kROM_TitleScreenLogoStripe + y));
+        bus_.Write16(kStripeImageUploadTable + x, word);
+        if (word == 0xFFFF) {
+            break;
+        }
+        x = static_cast<uint16_t>(x + 2);
+        y += 2;
+    }
+    bus_.Write16(kStripeImageUploadIndex, x);
+    noWorld9Flag_ = 0; // STZ $0F2B
+}
+
 void Game::Loader0D_TitleLogo() {
     // CODE_0D8B9D -- **no SMB1 counterpart**, and much shorter than
     // SMB1's title-logo sub-state: no $0EC8, no $0E20, no music fade and

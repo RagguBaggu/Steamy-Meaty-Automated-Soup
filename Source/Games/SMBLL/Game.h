@@ -159,7 +159,7 @@ private:
     void Loader09_BufferColumns();   // CODE_0D8B6F
     void BufferStatusBarText(uint8_t which); // TODO M1: CODE_0D8DBF
     void BufferGameOverText();       // TODO M1: CODE_0E8D2E
-    void BufferTitleScreenLogo();    // TODO M1: CODE_0FE893
+    void BufferTitleScreenLogo();    // CODE_0FE893 (new)
     void SetLevelPalette();          // TODO M1: CODE_0E98C3
     bool SetLevelPaletteIfNotPending(); // TODO M1: CODE_0E98B8
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
@@ -266,6 +266,7 @@ private:
     uint8_t unknownRAM0F04_ = 0;
     uint8_t unknownRAM0F05_ = 0;
     uint8_t unknownRAM0F07_ = 0;
+    uint8_t noWorld9Flag_ = 0;                  // $0F2B
     uint8_t unknownRAM0744_ = 0;
     uint8_t playerCurrentPowerUp_ = 0;          // $0756
     std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns

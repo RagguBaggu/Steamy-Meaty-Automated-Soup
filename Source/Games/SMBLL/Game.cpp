@@ -771,7 +771,6 @@ void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
 void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
 void Game::BufferStatusBarText(uint8_t) {}           // TODO M1: CODE_0D8DBF
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
-void Game::BufferTitleScreenLogo() {}                // TODO M1: CODE_0FE893
 void Game::SetLevelPalette() {}                      // TODO M1: CODE_0E98C3
 bool Game::SetLevelPaletteIfNotPending() { return true; } // TODO M1: CODE_0E98B8
 void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6

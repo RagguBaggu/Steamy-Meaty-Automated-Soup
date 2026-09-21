@@ -281,6 +281,20 @@ constexpr std::array kManifest = {
     // ROM-resident stripe images those pointers select, read by address
     // through the bus the way SMB1_StripeImages is.
     Entry{Game::SMBLL, "SMBLL_StripeImages", 0x0FF384, 0x8BC, R},
+    // DATA_0FE653: the title logo's stripe image, copied wholesale into
+    // the $1702 upload buffer by CODE_0FE893. $240 bytes up to and
+    // including its $FFFF terminator, found by scanning for it rather
+    // than by counting the disassembly's `db` lines, because the block
+    // is wrapped in nested build conditionals.
+    //
+    // shiftmap.py cannot place this one -- it reports "no literal data
+    // block", so the address is established a different way: the ROM at
+    // $0FE653 holds the USA arm's bytes ($00 $A5 $40 $2A ...) where the
+    // disassembly's first arm is Japanese's ($00 $A4 $40 $2C ...), the
+    // same stripe entries with different values. That is delta 0, which
+    // extends the measured $0F8256-$0FE475 region past its last located
+    // block, short of where -$4B begins at $0FEADE.
+    Entry{Game::SMBLL, "SMBLL_TitleScreenLogoStripe", 0x0FE653, 0x240, R},
 };
 
 } // namespace

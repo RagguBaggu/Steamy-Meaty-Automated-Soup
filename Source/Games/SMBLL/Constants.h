@@ -78,6 +78,10 @@ inline constexpr uint16_t kROM_GFX_FG_GlobalTilesSize = 0x4000;
 inline constexpr uint32_t kROM_GFX_Sprite_GlobalTiles = 0x078000;
 inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 
+// DATA_0FE653: the title logo's stripe image, $240 bytes ending in
+// $FFFF, copied into the $1702 buffer by CODE_0FE893.
+inline constexpr uint32_t kROM_TitleScreenLogoStripe = 0x0FE653;
+
 // DATA_0FE06D: world*4+level -> real sublevel index, read by CODE_0E8000
 // when the shell hands over a world/level. 13 worlds x 4.
 inline constexpr uint32_t kROM_WorldLevelIndexTable = 0x0FE06D;
