@@ -11,9 +11,10 @@
 // $00xx -- the $0700 TCD in the disassembly is only around the main
 // loop's timer block, which Game.cpp already covers.
 //
-// The sprite engine (CODE_03C3B0 and the ~55 per-sprite routines) is
-// M3; every entry point into it is a named stub at the bottom of this
-// file so the state machine's real control flow is in place.
+// The sprite engine (CODE_03C3B0 and the ~55 per-sprite routines) used
+// to be stubbed at the bottom of this file while M2 was in progress.
+// M3 landed, so those stubs are gone and the real routines live in
+// Sprites.cpp / SpritesEnemies.cpp / SpritesScenery.cpp / SpritesBowser.cpp.
 
 #include "Games/SMB1/Game.h"
 
