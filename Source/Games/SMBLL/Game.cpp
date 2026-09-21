@@ -755,20 +755,30 @@ void Game::ResetAfterFadeOut() {}          // TODO M1: CODE_0DC14F
 void Game::HideMosaicFadeSprites() {}      // TODO M1: CODE_0DC13D
 void Game::ApplyControllerTypeRemap() {}   // TODO M2: CODE_0FD000
 void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
-// DATA_0D89C5's sub-states; each lands with its own M1 file.
-void Game::LevelLoader_Sub00() {}
-void Game::LevelLoader_Sub01_Palette() {}
-void Game::LevelLoader_Sub02_StatusBarText() {}
-void Game::LevelLoader_Sub03_WorldNumber() {}
-void Game::LevelLoader_Sub04_PreviewText() {}
-void Game::LevelLoader_Sub05_Wait() {}
-void Game::LevelLoader_Sub06_LevelPreview() {}
-void Game::LevelLoader_Sub08_BufferColumns() {}
-void Game::LevelLoader_Sub09_ScreenSetup() {}
-void Game::LevelLoader_Sub0A_BackAreaColor() {}
-void Game::LevelLoader_Sub0C_TitleLogo() {}
-void Game::LevelLoader_Sub0D_TitleMenu() {}
-void Game::LevelLoader_Sub0E_Finish() {}
+// DATA_0D89C5's remaining sub-states; each lands with its own M1 file.
+// The four marked (new) have no SMB1 counterpart to copy.
+//
+// **These are scaffolding, not translations.** Each advances $073C so the
+// loader walks its sixteen states and the title screen reaches its menu,
+// which is what proves the dispatch table above; none of them does the
+// work its ROM routine does. Every one must be replaced, not merely
+// filled in -- some of the real routines branch *past* the advance
+// (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
+// $0772 instead), so "it already increments" is not a reason to keep the
+// line when the real body lands.
+void Game::Loader02_StatusBarText() { ++unknownRAM073C_; }  // CODE_0D8A32 (new)
+void Game::Loader03_WorldNumber() { ++unknownRAM073C_; }    // CODE_0D8A56 (new)
+void Game::Loader04_PreviewText() { ++unknownRAM073C_; }    // CODE_0D8ABF (new)
+void Game::Loader_Wait() { ++unknownRAM073C_; }             // CODE_0D8ED6
+void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
+void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
+void Game::Loader0D_TitleLogo() { ++unknownRAM073C_; }      // CODE_0D8B9D (new)
+void Game::Loader0E_TitleMenu() { ++unknownRAM073C_; }      // CODE_0D8BB3
+void Game::SetLevelPalette() {}                      // TODO M1: CODE_0E98C3
+bool Game::SetLevelPaletteIfNotPending() { return true; } // TODO M1: CODE_0E98B8
+void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
+void Game::InitializeLevelScreen() { ++unknownRAM073C_; } // TODO M1: CODE_0E9147
+void Game::BufferScoreStripe(uint8_t) {}             // TODO M1: CODE_0DBB30
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

@@ -474,28 +474,102 @@ mosaic:
     }
 }
 
-// CODE_0D89BD -> DATA_0D89C5, stepping on $073C. Identical in shape to
-// SMB1's CODE_038C25: the title screen enters it with GameMode 0 (it
-// draws 1-1 behind the logo), levels with GameMode 1.
+// CODE_0D89BD -> DATA_0D89C5, stepping on $073C.
+//
+// **SMBLL's table has SIXTEEN entries where SMB1's DATA_038C2D has
+// fifteen**, and the extra one -- CODE_0D9A4C, which has no SMB1
+// counterpart at all -- is inserted at index $07, where SMB1 has its
+// second wait. Everything from SMB1's $08 onward is therefore shifted
+// down by one here. Copying SMB1's switch would have mis-dispatched
+// every sub-state from $07 on; see docs/SMBLL_PORT_PLAN.md 6.3 item 11,
+// which is exactly this trap.
+//
+// Five of the sixteen are classed `new` by the aligner, so the handlers
+// below are named for SMBLL's own labels rather than SMB1's numbering.
 void Game::LevelLoader() {
     switch (unknownRAM073C_) {
-        case 0x00: LevelLoader_Sub00(); break;
-        case 0x01: LevelLoader_Sub01_Palette(); break;
-        case 0x02: LevelLoader_Sub02_StatusBarText(); break;
-        case 0x03: LevelLoader_Sub03_WorldNumber(); break;
-        case 0x04: LevelLoader_Sub04_PreviewText(); break;
-        case 0x05: LevelLoader_Sub05_Wait(); break;
-        case 0x06: LevelLoader_Sub06_LevelPreview(); break;
-        case 0x07: LevelLoader_Sub05_Wait(); break;
-        case 0x08: LevelLoader_Sub08_BufferColumns(); break;
-        case 0x09: LevelLoader_Sub09_ScreenSetup(); break;
-        case 0x0A: LevelLoader_Sub0A_BackAreaColor(); break;
-        case 0x0B: ++unknownRAM073C_; break; // CODE_0D8A28, identical
-        case 0x0C: LevelLoader_Sub0C_TitleLogo(); break;
-        case 0x0D: LevelLoader_Sub0D_TitleMenu(); break;
-        case 0x0E: LevelLoader_Sub0E_Finish(); break;
+        case 0x00: Loader00_Begin(); break;            // CODE_0D89E5
+        case 0x01: Loader01_Palette(); break;          // CODE_0D89EE
+        case 0x02: Loader02_StatusBarText(); break;    // CODE_0D8A32  (new)
+        case 0x03: Loader03_WorldNumber(); break;      // CODE_0D8A56  (new)
+        case 0x04: Loader04_PreviewText(); break;      // CODE_0D8ABF  (new)
+        case 0x05: Loader_Wait(); break;               // CODE_0D8ED6
+        case 0x06: Loader06_LevelPreview(); break;     // CODE_0D8AE0
+        case 0x07: Loader07_PreviewStripe(); break;    // CODE_0D9A4C  (new)
+        case 0x08: Loader_Wait(); break;               // CODE_0D8ED6
+        case 0x09: Loader09_BufferColumns(); break;    // CODE_0D8B6F
+        case 0x0A: Loader0A_ScreenSetup(); break;      // CODE_0D8A0D
+        case 0x0B: Loader0B_BackAreaColor(); break;    // CODE_0D8A23
+        case 0x0C: ++unknownRAM073C_; break;           // CODE_0D8A28
+        case 0x0D: Loader0D_TitleLogo(); break;        // CODE_0D8B9D  (new)
+        case 0x0E: Loader0E_TitleMenu(); break;        // CODE_0D8BB3
+        case 0x0F: Loader0F_Finish(); break;           // CODE_0D8BCB
         default: break;
     }
+}
+
+void Game::Loader00_Begin() {
+    // CODE_0D89E5 -> CODE_0D8A18/CODE_0D8A20. The same shape as SMB1's
+    // CODE_038C4B; the aligner's 0.55 is routine-boundary noise, because
+    // SMBLL splits the body out to CODE_0D8A18.
+    if (gameMode_ != 0) {
+        stripeImageToUpload_ = 0; // the LDX #$03 above it is unused
+        updateEntirePaletteFlag_ = 0x01;
+    }
+    ++unknownRAM073C_; // CODE_0D8BC7
+}
+
+void Game::Loader01_Palette() {
+    // CODE_0D89EE: build the palette as if small, with $0744 = 2.
+    uint8_t saved0744 = unknownRAM0744_;
+    uint8_t savedPowerUp = playerCurrentPowerUp_;
+    playerCurrentPowerUp_ = 0;
+    unknownRAM0744_ = 0x02;
+    SetLevelPalette(); // JSL CODE_0E98C3
+    playerCurrentPowerUp_ = savedPowerUp;
+    unknownRAM0744_ = saved0744;
+    ++unknownRAM073C_;
+}
+
+void Game::Loader07_PreviewStripe() {
+    // CODE_0D9A4C -- **no SMB1 counterpart**. The stripe indexes it
+    // queues ($1D and $1E) are in the three-entry tail SMBLL adds to the
+    // stripe-pointer table, which is why that table has $22 entries where
+    // SMB1's has 19.
+    if (gameMode_ == 0x03) {
+        // CODE_0D9A69: the game-over screen takes its own exit.
+        timers0788_[0x28] = 0x20; // $07B0
+        stripeImageToUpload_ = 0x1E;
+        ++currentState_;
+        return;
+    }
+    if (unknownRAM0F07_ == 0) {
+        stripeImageToUpload_ = 0x1D;
+        ++unknownRAM0F07_;
+    }
+    // CODE_0D9A60
+    unknownRAM0774_ = 0;
+    ++unknownRAM073C_;
+}
+
+void Game::Loader0A_ScreenSetup() {
+    // CODE_0D8A0D: music, then palettes/layers/HDMA/IRQ. CODE_0E9147's
+    // tail advances $073C. SMB1's counterpart is its sub-state $09.
+    SetLevelMusic(currentLevelType_); // LDA $5C / JSL CODE_0FD8F6
+    InitializeLevelScreen();          // JSL CODE_0E9147
+}
+
+void Game::Loader0B_BackAreaColor() {
+    // CODE_0D8A23 -> CODE_0E98B8: waits while a palette update is pending.
+    if (SetLevelPaletteIfNotPending()) {
+        ++unknownRAM073C_;
+    }
+}
+
+void Game::Loader0F_Finish() {
+    // CODE_0D8BCB, identical to SMB1's CODE_038F1E.
+    BufferScoreStripe(0xFA);
+    ++currentState_;
 }
 
 void Game::SetCurrentWorld(uint8_t world) {

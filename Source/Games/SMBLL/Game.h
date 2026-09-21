@@ -137,21 +137,30 @@ private:
     void HideMosaicFadeSprites();     // TODO M1: CODE_0DC13D
     void ApplyControllerTypeRemap();  // TODO M2: CODE_0FD000
     void Gameplay();                  // TODO M2: CODE_0DAB99, the level engine
-    // DATA_0D89C5's fifteen sub-states, all TODO M1 -- they reach into
-    // LevelLoad/LevelGraphics/LevelText, which are the next files.
-    void LevelLoader_Sub00();
-    void LevelLoader_Sub01_Palette();
-    void LevelLoader_Sub02_StatusBarText();
-    void LevelLoader_Sub03_WorldNumber();
-    void LevelLoader_Sub04_PreviewText();
-    void LevelLoader_Sub05_Wait();
-    void LevelLoader_Sub06_LevelPreview();
-    void LevelLoader_Sub08_BufferColumns();
-    void LevelLoader_Sub09_ScreenSetup();
-    void LevelLoader_Sub0A_BackAreaColor();
-    void LevelLoader_Sub0C_TitleLogo();
-    void LevelLoader_Sub0D_TitleMenu();
-    void LevelLoader_Sub0E_Finish();
+    // DATA_0D89C5's **sixteen** sub-states -- one more than SMB1's, with
+    // CODE_0D9A4C inserted at $07. Named for SMBLL's own labels because
+    // five of them have no SMB1 counterpart.
+    void Loader00_Begin();           // CODE_0D89E5
+    void Loader01_Palette();         // CODE_0D89EE
+    void Loader07_PreviewStripe();   // CODE_0D9A4C (new)
+    void Loader0A_ScreenSetup();     // CODE_0D8A0D
+    void Loader0B_BackAreaColor();   // CODE_0D8A23
+    void Loader0F_Finish();          // CODE_0D8BCB
+    // Still TODO M1: these reach into LevelText/LevelGraphics, and the
+    // four marked (new) have to be translated from the disassembly.
+    void Loader02_StatusBarText();   // CODE_0D8A32 (new)
+    void Loader03_WorldNumber();     // CODE_0D8A56 (new)
+    void Loader04_PreviewText();     // CODE_0D8ABF (new)
+    void Loader_Wait();              // CODE_0D8ED6
+    void Loader06_LevelPreview();    // CODE_0D8AE0
+    void Loader09_BufferColumns();   // CODE_0D8B6F
+    void Loader0D_TitleLogo();       // CODE_0D8B9D (new)
+    void Loader0E_TitleMenu();       // CODE_0D8BB3
+    void SetLevelPalette();          // TODO M1: CODE_0E98C3
+    bool SetLevelPaletteIfNotPending(); // TODO M1: CODE_0E98B8
+    void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
+    void InitializeLevelScreen();    // TODO M1: CODE_0E9147
+    void BufferScoreStripe(uint8_t value);  // TODO M1: CODE_0DBB30
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -252,6 +261,9 @@ private:
     uint8_t unknownRAM0F02_ = 0;
     uint8_t unknownRAM0F04_ = 0;
     uint8_t unknownRAM0F05_ = 0;
+    uint8_t unknownRAM0F07_ = 0;
+    uint8_t unknownRAM0744_ = 0;
+    uint8_t playerCurrentPowerUp_ = 0;          // $0756
     std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns
     // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
     // caller the way the port threads every other carry.

@@ -717,8 +717,16 @@ build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll
 Boots the cart headlessly, launches SMBLL through
 `Cartridge::DebugLaunchSMBLL` (the same path game select takes: SRAM
 world/level, the controller-plugged-in flags, `$7FFF00` = 4), runs eight
-frames of `Games::SMBLL::Game`, and checksums the four VRAM windows
-SMBLL's boot path fills.
+frames of `Games::SMBLL::Game` (`--frames N` for more), and checksums the
+four VRAM windows SMBLL's boot path fills.
+
+The per-frame columns are what show the title screen's state machine
+walking. As of M1's second pass, `--frames 26` gives state 0 for one
+frame, state 1 for sixteen while the level loader steps `$073C` through
+`DATA_0D89C5`, state 2 for one, then state 3 with the brightness ramping
+0-7 as `CODE_0DC089` fades in. The frame counter freezing once state 3
+starts is correct, not a hang: the main loop runs `CODE_0DC089` *instead
+of* its timer block while `$0E7F` is nonzero.
 
 There is nothing to compare against Mesen here, because there is nothing
 on screen yet -- only the boot path, main loop, VBlank and IRQ are
