@@ -418,7 +418,15 @@ private:
     // per D-pad Down/Up press, indexed by ((pressed&(Down|Up))>>2): neither
     // pressed -> 0, Down -> +1, Up -> -1 (0xFF wraps under the AND #3 that
     // follows).
-    static constexpr std::array<uint8_t, 3> kFileCursorDelta = {0x00, 0x01, 0xFF};
+    // DATA_00B714 -- really at $00B5EA, since bank $00 is one of the
+    // shifted regions; the disassembly's own UNK_00B5ED sitting at
+    // $00B5EA+3 is what pins the offset, and the bytes are verified
+    // against rom/. Three real entries, indexed by the Up/Down press
+    // bits shifted down twice. Index 3 (both on the same frame) reads
+    // the first byte of the table that follows, $07 -- reproduced rather
+    // than clamped, so with the `AND #$03` it steps the cursor +3, one
+    // file backwards.
+    static constexpr std::array<uint8_t, 4> kFileCursorDelta = {0x00, 0x01, 0xFF, 0x07};
 
     // SMAS_FileSelectMenuData_DATA_00B421/2B (Routine_Macros_SMAS.asm line
     // 9190), USA/E branch: the erase-menu popup box's top-/bottom-edge VRAM

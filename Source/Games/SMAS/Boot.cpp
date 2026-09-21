@@ -1595,11 +1595,15 @@ perFileEditingGate:
 
     // CODE_00A321: D-pad Up/Down moves currentlySelectedSaveFile_.
     {
-        uint16_t ud = static_cast<uint16_t>(pressed & (Soup::Input::kDown | Soup::Input::kUp));
-        int deltaIndex = ud >> 2;
-        if (deltaIndex > 2) {
-            deltaIndex = 0; // both pressed simultaneously -- undefined in the original too.
-        }
+        // `LDA ControllerPress1CopyP1 / ORA ...P2 / AND #$0C / LSR / LSR`.
+        // Those press mirrors hold the joypad's HIGH byte, where Down is
+        // $04 and Up is $08, so the two shifts land the index on 0-3.
+        // Shifting the whole 16-bit word instead put Down at $0100 and Up
+        // at $0200, and the `> 2` guard that used to be here turned both
+        // into "no movement" -- so the file cursor never moved and files
+        // 2, 3 and 4 could not be selected at all.
+        const uint16_t ud = static_cast<uint16_t>((pressed >> 8) & 0x0C);
+        const int deltaIndex = ud >> 2;
         currentlySelectedSaveFile_ = static_cast<uint8_t>((currentlySelectedSaveFile_ + kFileCursorDelta[deltaIndex]) & 0x03);
         if (deltaIndex != 0 && activeFileSelectTransitionFlag_ == 0 && fileSelectMenuActiveFlag_ != 0) {
             UpdateFileSelectCursorPosition();
