@@ -726,14 +726,34 @@ translated, so the game-mode leaves are stubs. What the checksums *do*
 catch is the boot DMAs reading the wrong bytes, which is the failure mode
 the sparse ROM makes easy. Check them against the cartridge directly:
 
-| window | source |
-| --- | --- |
-| `$1000` x`$2000` | `$108000`+`$4000` -- SMBLL's own FG tiles and title logo, in bank `$10`, **not** SMB1's bank `$06` |
-| `$5000` x`$0400` | `$0CF800`+`$0800` -- the Layer 3 tiles, shared with SMB1 |
-| `$5800` x`$0200` | `CODE_0480AE`'s fill: 512 words of `$0028` |
-| `$6000` x`$2000` | `$078000`+`$4000` -- the sprite tiles, shared with SMB1 |
+| window | source | expected sum |
+| --- | --- | --- |
+| `$1000` x`$2000` | `$108000`+`$4000` -- SMBLL's own FG tiles and title logo, in bank `$10`, **not** SMB1's bank `$06` | `57F22563` |
+| `$5000` x`$0400` | `$0CF800`+`$0800` -- the Layer 3 tiles, shared with SMB1 | `81C8D81E` |
+| `$5800` x`$0200` | `CODE_0480AE`'s fill: 512 words of `$0028` | `C6A50000` |
+| `$6000` x`$2000` | `$078000`+`$4000` -- the sprite tiles, shared with SMB1 | `4D0BC5FD` |
 
-All four matched on 2026-09-20. The first one did not at first: SMBLL's
+**The expected column is derived from `rom/`, not from a past run**, so
+this gate checks itself. The sum is `sum = sum*31 + word` over
+little-endian words; re-derive all four with:
+
+```
+py -3.13 -c "
+rom=open('rom/Super Mario All-Stars (USA).sfc','rb').read()
+lorom=lambda a:((a>>16)*0x8000)+(a&0x7FFF)
+def s(snes,n):
+    o=lorom(snes); v=0
+    for i in range(n): v=(v*31+(rom[o+2*i]|rom[o+2*i+1]<<8))&0xFFFFFFFF
+    return v
+def c(val,n):
+    v=0
+    for _ in range(n): v=(v*31+val)&0xFFFFFFFF
+    return v
+print(f'{s(0x108000,0x2000):08X} {s(0x0CF800,0x400):08X} {c(0x28,0x200):08X} {s(0x078000,0x2000):08X}')"
+```
+
+All four matched on 2026-09-20, and again on 2026-09-21 after the M0
+audit. The first one did not at first: SMBLL's
 run spans its copy of the hills-and-trees graphics at `$10A000`, which was
 missing from the asset manifest, so the sparse ROM was feeding `$FF` into
 VRAM `$2000-$2FFF`. **Any DMA whose length spans more than one manifest

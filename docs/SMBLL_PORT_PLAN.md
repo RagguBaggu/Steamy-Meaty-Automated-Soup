@@ -693,6 +693,55 @@ one. Each milestone ends with a Mesen byte-comparison **and** a play session
 Left open from M0, deliberately: the rest of the asset manifest, which
 grows per milestone (section 5).
 
+**M0 re-audited 2026-09-21, after SMB1 became a release candidate**, on
+the reasoning in 6.1: the skeleton was hand-translated on the morning of
+2026-09-20, *before* the seventeen game-code bugs taught 6.3's checklist,
+so its own hand-written instructions had never been read against it. What
+the audit settled:
+
+- The aligner, the shift map, `Common/Arithmetic.h` and the four manifest
+  entries are unaffected by anything SMB1 did -- `align.py` reads the
+  disassembly, not the port, so only its `port_files` column moved.
+- SMB1's `Game.cpp` was **never touched** by the fix wave, and its three
+  `Game.h` changes are all M2/M3, so the text the skeleton was seeded
+  from is still current.
+- `Cartridge` already carries §R7.4's per-launch `emplace` on the SMBLL
+  path (`Cartridge.cpp:113`).
+- The gate's expected checksums were nowhere on paper, so "all four
+  matched" rested on memory. They are now derived from `rom/` in
+  `Tools/Smb1PlayerProbe/README.md`, with the snippet that reproduces
+  them, and all four still match.
+- Every hand-written routine was read against the disassembly line by
+  line: `CODE_0E8000` (136 instrs, class `new`), the main loop and its
+  timer block, the whole VBlank, `CODE_0D96DD`, `CODE_0D977C`,
+  `CODE_0D83EC` and both hide variants. All clean, including several
+  places the checklist would have caught: `STA $0722` with `$80` still
+  live in A, the 16-bit `LDA [$00],y`/`XBA` that builds the stripe
+  count, the 16-bit `STZ $2102`, the asymmetric `STZ $0ED4` sitting
+  *outside* the Layer 2 guard where `$0EF9`'s sits inside, and both
+  `CLC`-ed adds in the multi-frame graphics walk. `DATA_0D8189` was
+  byte-checked against the ROM (`dw $0000,$0300`).
+- `$0154` -- the frame-sync guard the main loop clears and spins on, and
+  the VBlank increments -- is deliberately not modelled: `RunFrame` is
+  fixed lockstep and cannot lag, so the VBlank's lag-frame skip is
+  unreachable. Same treatment as SMB1's.
+
+**One real bug, found and fixed.** `PollJoypadInputs` had copied SMB1's
+two-player loop. SMBLL's `CODE_0D96A8` polls **one** controller and ends
+at its first `RTS`; SMB1's runs the block again for player 2 off
+`$701FF6`. Worse, `$0FFC`/`$0FFD` are `P1CtrlDisableLo`/`Hi` -- one
+controller's two halves, as SMB1's own RAM map says -- and the skeleton
+had modelled them as a player array, so P1's low path used `$0FFC` where
+the ROM uses `$0FFD`, its high path used `$0FFE` (not an SMBLL address at
+all), and the phantom P2 pass wrote over `$0FFD`. `CODE_0FD000` settles
+the reading independently: it merges `$0FF8`'s A/X bits into `$0FF4` for
+the controller-type remap, so `ControllerHold1`/`Hold2` are `$4219`'s and
+`$4218`'s halves of one pad. This also answers half of question 3.
+
+Two smaller fidelity gaps closed in the same pass: a missing second
+`STZ $0E67` (behaviourally dead), and a bounds check in
+`StripeImagePointer` that the ROM does not have -- 6.3 item 7.
+
 **Not done the way this plan first described it, deliberately.** The
 original M0 said to copy SMB1's 23 files, rename them, and retarget every
 address up front. That would put ~700 KB of C++ in the tree that claims to
@@ -847,15 +896,20 @@ The remaining questions:
    and they decide how much of M2 and M4 is real work. They are also the
    only part of the port where 6.3's checklist is the *sole* defence, since
    there is no corrected SMB1 routine to copy.
-3. **The controller mirrors.** Three of the seven relocations above read a
-   controller mirror directly where SMB1 indexes by `$0753`: `CODE_0FD94F`
-   reads `$0FF6`, `CODE_0FDEFE` reads `$0FF8` (while keeping a separate
-   `LDX $0EC3` index two instructions earlier), and `CODE_0D96A8` writes
-   one pair of mirrors where SMB1's poll writes two. Whether SMBLL's
-   two-player mode simply shares a controller, or the difference is only in
-   which mirror is canonical, is an **M2** question -- the SMAS shell's
-   per-player controller-type setting (`$701FF4`/`$701FF6`) feeds this, and
-   the probe has `--pad2`.
+3. **The controller mirrors -- half settled by the M0 audit.** What is
+   now certain: `$0FF4`/`$0FF6`/`$0FF8`/`$0FFA` are **one** controller's
+   two halves, not a player pair. `CODE_0D96A8` polls a single port into
+   them, `$0FFC`/`$0FFD` are that one pad's `P1CtrlDisableLo`/`Hi`, and
+   `CODE_0FD000` merges `$0FF8`'s A/X bits into `$0FF4` for the SMAS
+   controller-type remap. The port matched this on 2026-09-21; see M0's
+   audit note.
+
+   What is still open: **who writes index 1.** `CODE_0FDEFE` reads
+   `$0FFA,x` with X from `$0EC3`, and `CODE_0D96A8` never writes `$0FFB`,
+   so some other writer must -- `CODE_0FD000`'s other arm is the first
+   place to look. Until that is found, the port keeps the mirrors as
+   arrays with only index 0 written. This is an **M2** question, and the
+   probe has `--pad2` for it.
 4. **Two-player and hard mode.** SMB1 needed no new code for these (the
    character swap on death and the `$7FFB00` flags were already in). SMBLL
    has its own `!RAM_SMBLL_Global_InitialNoWorld9` at `$7FFB04` in the same

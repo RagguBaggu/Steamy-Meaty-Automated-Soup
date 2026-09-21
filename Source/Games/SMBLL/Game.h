@@ -180,13 +180,26 @@ private:
     uint8_t irqEnableFlag_ = 0;                 // $0EDE
     uint8_t scanlineToTriggerIRQ_ = 0;          // $0EF2
 
-    // Input, as the main loop keeps it.
+    // Input, as the main loop keeps it. **These are one controller's two
+    // halves, not two players** -- SMBLL's own RAM map names them
+    // singular ($0FF4/$0FF6/$0FF8/$0FFA) and CODE_0D96A8 polls one port
+    // into them: $4219's buttons into ControllerHold1 and $4218's into
+    // ControllerHold2. CODE_0FD000 confirms the reading by merging
+    // $0FF8's A/X bits into $0FF4 for the controller-type remap.
+    //
+    // SMB1's are per-player pairs ($0FF4 = P1, $0FF5 = P2) and its poll
+    // runs twice; SMBLL's does not. The array-of-2 shape is kept only
+    // because CODE_0FDEFE reads `$0FFA,x` with X from $0EC3, so index 1
+    // is reachable by *some* other writer -- the poll below never writes
+    // it. Settling who does is plan question 3, an M2 item.
     std::array<uint8_t, 2> controllerHold1_{};   // $0FF4/$0FF5
     std::array<uint8_t, 2> controllerPress1_{};  // $0FF6/$0FF7
     std::array<uint8_t, 2> controllerHold2_{};   // $0FF8/$0FF9
     std::array<uint8_t, 2> controllerPress2_{};  // $0FFA/$0FFB
-    std::array<uint8_t, 2> lastControllerHold_{};  // $0FFC/$0FFD
-    std::array<uint8_t, 2> lastControllerPress_{}; // $0FFE/$0FFF
+    // The edge-detection masks are NOT a player pair: the ROM uses Hi for
+    // the $4218 half and Lo for the $4219 half, of the same controller.
+    uint8_t p1CtrlDisableLo_ = 0;                // $0FFC
+    uint8_t p1CtrlDisableHi_ = 0;                // $0FFD
 
     // The RNG chain at CODE_0D807E ($07B7-$07BD) and the timer block.
     std::array<uint8_t, 7> randomBytes_{};       // $07B7-$07BD

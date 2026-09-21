@@ -135,6 +135,7 @@ void Game::InitializeGameState() {
     fadeDirection_ = 0;
     displayPauseMenuFlag_ = 0;
     unknownRAM0722_ = 0x80;  // `STA $0722` with the $80 still in A
+    unknownRAM0E67_ = 0;     // a second `STZ $0E67`; nothing has written it since
     unknownRAM00BA_ = 0;
     unknownRAM0EC9_ = 0;
     unknownRAM0ED6_ = 0;
@@ -237,8 +238,11 @@ void Game::RunFrame() {
 
         // CODE_0D80D0
         if (unknownRAM0ED6_ & 0x80) {
-            // The SMAS-build arm: X or Y on either pad while fully faded
-            // in quits to the shell.
+            // The SMAS-build arm: `LDA $0FFA / ORA $0FF6 / AND #$40` --
+            // bit 6 of *either half* of the one controller (X in the
+            // $4218 half, Y in the $4219 half), while fully faded in,
+            // quits to the shell. Not two pads; see the mirrors' comment
+            // in Game.h.
             bool xy = ((controllerPress2_[0] | controllerPress1_[0]) & 0x40) != 0;
             if (xy && screenDisplayRegisterMirror_ == 0x0F) {
                 musicCh1_ = kLevelMusic_MusicFade;
@@ -305,20 +309,23 @@ void Game::PollJoypadInputs() {
     // CODE_0D96A8. (LDA $4212 / LSR / BCS: the auto-joypad busy wait --
     // Soup::Input's latch is always ready.)
     bus_.Write8(0x4016, 0x00);
-    // SRAM_SMAS_Global_Controller{1,2}PluggedInFlag double as the
-    // $4218-relative offset of the port each player reads (0 or 2).
-    const uint32_t portOffset[2] = {bus_.Read8(kSRAM_Controller1PluggedInFlag),
-                                    bus_.Read8(kSRAM_Controller2PluggedInFlag)};
-    for (int player = 0; player < 2; ++player) {
-        uint8_t low = bus_.Read8(0x4218 + portOffset[player]);   // A X L R
-        controllerHold2_[player] = low;
-        controllerPress2_[player] = static_cast<uint8_t>((low ^ lastControllerHold_[player]) & low);
-        lastControllerHold_[player] = low;
-        uint8_t high = bus_.Read8(0x4219 + portOffset[player]);  // B Y Sel St U D L R
-        controllerHold1_[player] = high;
-        controllerPress1_[player] = static_cast<uint8_t>((high ^ lastControllerPress_[player]) & high);
-        lastControllerPress_[player] = high;
-    }
+    // SRAM_SMAS_Global_Controller1PluggedInFlag doubles as the
+    // $4218-relative offset of the port to read (0 or 2).
+    //
+    // **One controller, read once.** SMB1's poll runs this block a second
+    // time for player 2 off $701FF6 into $0FF5/$0FF7/$0FF9/$0FFB; SMBLL's
+    // does not -- CODE_0D96A8 ends at the RTS below. The skeleton first
+    // copied SMB1's two-player loop, which polled a controller the
+    // cartridge never reads and stored the edge masks in the wrong bytes.
+    const uint32_t portOffset = bus_.Read8(kSRAM_Controller1PluggedInFlag);
+    uint8_t low = bus_.Read8(0x4218 + portOffset);   // A X L R
+    controllerHold2_[0] = low;
+    controllerPress2_[0] = static_cast<uint8_t>((low ^ p1CtrlDisableHi_) & low);
+    p1CtrlDisableHi_ = low;
+    uint8_t high = bus_.Read8(0x4219 + portOffset);  // B Y Sel St U D L R
+    controllerHold1_[0] = high;
+    controllerPress1_[0] = static_cast<uint8_t>((high ^ p1CtrlDisableLo_) & high);
+    p1CtrlDisableLo_ = high;
 }
 
 void Game::AdvanceRNG() {
@@ -606,9 +613,15 @@ void Game::VBlankRoutine() {
 
 uint16_t Game::StripeImagePointer(uint8_t index) const {
     // DATA_0FF391 (lo) / DATA_0FF3B3 (hi), $22 entries.
-    if (index >= kStripeImageCount) {
-        index = 0;
-    }
+    //
+    // No bounds check, because `LDA.l DATA_0FF391,x` has none: an index
+    // past $21 reads on into the hi table exactly as the cartridge does,
+    // and the two tables are one contiguous $44-byte manifest entry, so
+    // the bytes are there to read. The clamp that used to be here would
+    // have turned a bad index into a silent upload of stripe 0 -- see
+    // docs/SMBLL_PORT_PLAN.md 6.3 item 7. Anything past $0FF384 leaves
+    // the blob and will read as an unmapped hole, which is the signal we
+    // want rather than one we hide.
     uint8_t lo = bus_.Read8(kROM_StripeImagePointersLo + index);
     uint8_t hi = bus_.Read8(kROM_StripeImagePointersHi + index);
     return static_cast<uint16_t>((hi << 8) | lo);
