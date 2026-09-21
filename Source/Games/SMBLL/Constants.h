@@ -83,6 +83,12 @@ inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 inline constexpr uint32_t kROM_StatusBarTextStrings = 0x0D8BD4;
 inline constexpr uint16_t kStatusBarTextGameOverOffset = 0x0165; // DATA_0D8D39
 
+// The level palette chain: DATA_0E93B8 (71 areas x 16 slot indices),
+// DATA_0EACA3 (66 word offsets) and DATA_0EAD27 (the colour pool).
+inline constexpr uint32_t kROM_LevelPaletteIndexes = 0x0E93B8;
+inline constexpr uint32_t kROM_PaletteOffsetTable = 0x0EACA3;
+inline constexpr uint32_t kROM_PaletteColorPool = 0x0EAD27;
+
 // DATA_0E9140: the indirect HDMA table for a water level's Layer 2.
 inline constexpr uint32_t kROM_UnderwaterLayer2HDMATable = 0x0E9140;
 

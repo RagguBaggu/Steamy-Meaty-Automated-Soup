@@ -60,6 +60,13 @@ constexpr uint8_t kScoreDigitEnds[6] = {0x06, 0x0C, 0x0C, 0x18, 0x18, 0x24};
 constexpr uint8_t kScoreStripeForCharacter[2] = {0x02, 0x13};
 constexpr uint16_t kRAM_DigitRun = 0x07C8;
 
+// DATA_0E9264: the bonus room's palette row for a Luigi game.
+// Byte-checked against rom/ at $0E9264.
+constexpr uint16_t kLuigiBonusRoomPalette[16] = {
+    0x772F, 0x7FFF, 0x14A5, 0x57F0, 0x0340, 0x0200, 0x46BF, 0x365D,
+    0x25BB, 0x04EF, 0x0D73, 0x4F7F, 0x7F0F, 0x4E06, 0x001E, 0x0012,
+};
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -560,6 +567,83 @@ void Game::Loader01_Palette() {
     SetLevelPalette(); // JSL CODE_0E98C3
     playerCurrentPowerUp_ = savedPowerUp;
     unknownRAM0744_ = saved0744;
+    ++unknownRAM073C_;
+}
+
+void Game::BuildLevelPalette() {
+    // CODE_0E91C1: fifteen palette rows from the colour pool via the
+    // area's sixteen slot indices, Luigi's bonus-room row, the Layer 3
+    // position bookkeeping, the tile-behaviour map and the cloud rows.
+    //
+    // Two real deltas from SMB1's CODE_0495E2. The areas that borrow
+    // another's palette are **$17 and $26**, not SMB1's single $0C; and
+    // the world test that picks which to borrow is worlds 0, 4 and 9 ->
+    // area $37 (which also sets $0F26 = 3), everything else -> area $3E,
+    // where SMB1's is worlds 0 and 3 -> $19, else $01.
+    //
+    // A third is smaller but real: SMB1 masks `$02F8` to its low byte
+    // before testing it and SMBLL does not, so with A sixteen bits wide
+    // SMBLL's test sees $02F9 as well.
+    if (unknownRAM0E65_ != 0) {
+        unknownRAM00DB_ = unknownRAM0E65_;
+        unknownRAM0E65_ = 0;
+    } else if (unknownRAM00DB_ == 0x17 || unknownRAM00DB_ == 0x26) {
+        unknownRAM0E65_ = unknownRAM00DB_;
+        if (currentWorld_ == 0 || currentWorld_ == 0x04 || currentWorld_ == 0x09) {
+            unknownRAM00DB_ = 0x37;
+            unknownRAM0F26_ = 0x03;
+        } else {
+            unknownRAM00DB_ = 0x3E;
+        }
+    }
+    // CODE_0E9208: sixteen slots, each giving eight colours for the row's
+    // first half and eight for its second.
+    uint32_t slotIndex = static_cast<uint32_t>(unknownRAM00DB_) << 4;
+    uint32_t x = 0;
+    do {
+        uint8_t slot = bus_.Read8(kROM_LevelPaletteIndexes + slotIndex);
+        ++slotIndex;
+        uint32_t poolOffset = bus_.Read16(kROM_PaletteOffsetTable + slot * 2);
+        for (uint32_t i = 0; i < 8; ++i) { // CODE_0E9220, DEC $04 from 7
+            bus_.Write16(kPaletteMirror + x + i * 2,
+                         bus_.Read16(kROM_PaletteColorPool + poolOffset + i * 2));
+            bus_.Write16(kPaletteMirror + 0x10 + x + i * 2,
+                         bus_.Read16(kROM_PaletteColorPool + poolOffset + 0x10 + i * 2));
+        }
+        x += 0x20;
+    } while (x != 0x01E0);
+    if (unknownRAM02F8_ != 0 && currentCharacter_ != 0) {
+        for (uint32_t i = 0; i < 16; ++i) { // CODE_0E9253
+            bus_.Write16(kPaletteMirror + 0xE0 + i * 2, kLuigiBonusRoomPalette[i]);
+        }
+    }
+    // CODE_0E9284: Layer 3 starts at a quarter of the Layer 1 position.
+    // The 16-bit `STA $0EEE` writes both halves.
+    uint16_t layer3 = static_cast<uint16_t>(scratch0042_ >> 2);
+    layer3XPosLo_ = static_cast<uint8_t>(layer3 & 0xFF);
+    layer3XPosHi_ = static_cast<uint8_t>(layer3 >> 8);
+    uint16_t screens = static_cast<uint16_t>(layer3 >> 8);
+    uint16_t worldTerm = static_cast<uint16_t>(currentWorld_ << 1);
+    // The bound stays $0C even though SMBLL has thirteen worlds -- checked
+    // against the listing rather than assumed from the world count.
+    if (worldTerm >= 0x000C) {
+        worldTerm = 0;
+    }
+    screens = static_cast<uint16_t>(screens + worldTerm);
+    unknownRAM0ED9_ = 0;
+    while (screens != 0) { // CODE_0E92A8
+        unknownRAM0ED9_ = static_cast<uint16_t>(unknownRAM0ED9_ + 0x00E0);
+        --screens;
+    }
+    unknownRAM0ED9_ = static_cast<uint16_t>(unknownRAM0ED9_ + ((layer3XPosLo_ & 0xF0) >> 4));
+    if (unknownRAM0ED9_ >= 0x0A80) {
+        unknownRAM0ED9_ = 0;
+    }
+    ExpandTileBehaviorMap();
+    if (enableLayer3BGFlag_ != 0) {
+        BufferLayer3CloudRows();
+    }
+    updateEntirePaletteFlag_ = 0x01;
     ++unknownRAM073C_;
 }
 

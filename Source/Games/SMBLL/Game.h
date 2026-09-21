@@ -203,7 +203,9 @@ private:
     void GenerateLayer2Map();        // TODO M1: CODE_0F8000 (Layer2.cpp)
     void ResetLayer2ColumnQueue();   // TODO M1: CODE_0E99E0, identical
     void EmitLayer2Columns();        // TODO M1: CODE_0E9A06
-    void BuildLevelPalette();        // TODO M1: CODE_0E91C1
+    void BuildLevelPalette();        // CODE_0E91C1
+    void ExpandTileBehaviorMap();    // TODO M1: LevelLoad.cpp
+    void BufferLayer3CloudRows();    // TODO M4: CODE_0E85D8 chain
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -273,6 +275,10 @@ private:
     uint8_t unknownRAM0ED7_ = 0;
     uint8_t unknownRAM0EFC_ = 0;
     uint8_t unknownRAM0EF3_ = 0;
+    uint8_t unknownRAM0E65_ = 0;
+    uint8_t unknownRAM02F8_ = 0;
+    uint8_t unknownRAM0F26_ = 0;
+    uint8_t enableLayer3BGFlag_ = 0;            // $0EDC -- $0ED1 is the split, this is the enable
     uint16_t unknownRAM0EEC_ = 0;               // 16-bit: CODE_0E834E reads it with REP #$30
     uint16_t unknownRAM0ED9_ = 0;
     uint8_t unknownRAM075C_ = 0;

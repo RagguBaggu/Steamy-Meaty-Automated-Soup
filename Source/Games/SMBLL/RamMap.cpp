@@ -66,6 +66,7 @@ void Game::RegisterRamMap() {
     Reg(0x028C, unknownRAM028C_, "$028C");
     Reg(0x028D, unknownRAM028D_, "$028D");
     Reg(0x028E, unknownRAM028E_, "$028E");
+    Reg(0x02F8, unknownRAM02F8_, "$02F8");
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
     Reg(0x06A0, unknownRAM06A0_, "$06A0");
     Reg(0x06C9, unknownRAM06C9_, "$06C9");
@@ -133,6 +134,7 @@ void Game::RegisterRamMap() {
     Reg(0x0E22, unknownRAM0E22_, "$0E22");
     Reg(0x0E24, unknownRAM0E24_, "$0E24");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
+    Reg(0x0E65, unknownRAM0E65_, "$0E65");
     Reg(0x0E66, unknownRAM0E66_, "$0E66");
     Reg(0x0E67, unknownRAM0E67_, "$0E67");
     Reg(0x0E68, unknownRAM0E68_, "$0E68");
@@ -149,6 +151,7 @@ void Game::RegisterRamMap() {
     Reg(0x0ED6, unknownRAM0ED6_, "$0ED6");
     Reg(0x0ED7, unknownRAM0ED7_, "$0ED7");
     Reg16(0x0ED9, unknownRAM0ED9_, "$0ED9");
+    Reg(0x0EDC, enableLayer3BGFlag_, "$0EDC");
     Reg(0x0EDE, irqEnableFlag_, "$0EDE");
     Reg(0x0EE0, fixedColorDataMirror_, "$0EE0");
     Reg16(0x0EEC, unknownRAM0EEC_, "$0EEC");
@@ -170,6 +173,7 @@ void Game::RegisterRamMap() {
     Reg(0x0F08, unknownRAM0F08_, "$0F08");
     Reg(0x0F09, unknownRAM0F09_, "$0F09");
     Reg(0x0F0B, unknownRAM0F0B_, "$0F0B");
+    Reg(0x0F26, unknownRAM0F26_, "$0F26");
     Reg(0x0F2B, noWorld9Flag_, "$0F2B");
     Reg(0x0FF4, controllerHold1_, "$0FF4");
     Reg(0x0FF6, controllerPress1_, "$0FF6");

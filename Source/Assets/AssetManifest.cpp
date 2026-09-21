@@ -316,6 +316,14 @@ constexpr std::array kManifest = {
     // from ROM *by address*, so transcribing it into C++ would not do:
     // it has to exist in the sparse ROM.
     Entry{Game::SMBLL, "SMBLL_UnderwaterLayer2HDMATable", 0x0E9140, 0x07, R},
+    // The level palette chain CODE_0E91C1 walks: per-area slot
+    // indices -> a word offset -> a 32-byte window of the pool. All
+    // three placed by shiftmap.py at delta 0. SMBLL has 71 areas of
+    // sixteen slots where SMB1 has 34, which is the thirteen worlds
+    // showing up in the data.
+    Entry{Game::SMBLL, "SMBLL_LevelPaletteIndexes", 0x0E93B8, 0x470, R},
+    Entry{Game::SMBLL, "SMBLL_PaletteOffsetTable", 0x0EACA3, 0x84, R},
+    Entry{Game::SMBLL, "SMBLL_PaletteColorPool", 0x0EAD27, 0x760, R},
     Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
     Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
 };

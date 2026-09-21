@@ -775,7 +775,8 @@ void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
 void Game::GenerateLayer2Map() {}                    // TODO M1: CODE_0F8000
 void Game::ResetLayer2ColumnQueue() {}               // TODO M1: CODE_0E99E0
 void Game::EmitLayer2Columns() {}                    // TODO M1: CODE_0E9A06
-void Game::BuildLevelPalette() { ++unknownRAM073C_; } // TODO M1: CODE_0E91C1
+void Game::ExpandTileBehaviorMap() {}                // TODO M1 (LevelLoad.cpp)
+void Game::BufferLayer3CloudRows() {}                // TODO M4
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

@@ -750,10 +750,12 @@ are pure boot DMAs and hold at any frame count -- but `BG3tilemap` reads
 lands. `BG1tilemap` is the reverse: empty until the logo arrives.
 
 CGRAM is listed too, because the palette build lands there rather than in
-VRAM: it holds one non-zero colour until frame 3 and fifteen after, which
-is `SetLevelPalette`'s two eight-colour player rows (each starting with
-`$0000`, so fourteen) plus the `$7FFF` that
-`TitleScreen_State00_Initialize` puts at mirror word `$81`.
+VRAM. It holds one non-zero colour until frame 3, then fifteen --
+`SetLevelPalette`'s two eight-colour player rows, each starting with
+`$0000`, plus the `$7FFF` that `TitleScreen_State00_Initialize` puts at
+mirror word `$81` -- and then **244 from frame 12**, when loader
+sub-state `$0A` runs `InitializeLevelScreen` and its `BuildLevelPalette`
+fills all fifteen rows from the colour pool.
 
 | frames | BG1tilemap | BG3tilemap | what that is |
 | ---: | --- | --- | --- |
