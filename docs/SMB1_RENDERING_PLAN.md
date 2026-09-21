@@ -40,7 +40,7 @@ matters.**
 | 16 | Bowser's fire flies off the top-left instead of levelling out (§R7.10) | **Fixed** -- the drift direction was chosen away from the target |
 | 17 | Bowser's fire is missing its front tile until it reaches the left edge (§R7.11) | **Fixed** -- X's ninth bit taken from the level-space page |
 | 18 | A cannon's muzzle smoke appears at the far left of the screen (§R7.12) | **Fixed** -- same substitution; the rest of the ninth-bit sites audited |
-| 19 | The muzzle smoke is on the wrong side when a cannon fires left (§R7.13) | **Not ours** -- `$0EB5` is never written on the cartridge either; wants a Mesen check |
+| 19 | The muzzle smoke is on the wrong side when a cannon fires left (§R7.13) | **Retail, confirmed on the cartridge** -- no code change; a toggle candidate |
 
 Six bugs were fixed on 2026-09-20, each with the six `--set` state traces
 byte-identical afterwards and the cartridge pixel compare steady at
@@ -857,7 +857,7 @@ the firebar decides its size byte from its tile's **Y** against `$F0`
 (`CODE_03D2A8`), which really is what the cartridge does. Everything
 else writes a literal the ROM also writes.
 
-### R7.13 The muzzle smoke's side -- retail, not ours
+### R7.13 The muzzle smoke's side -- retail, confirmed on the cartridge
 
 Reported after §R7.12: the puff is on the correct side when a cannon
 fires right and on the wrong side when it fires left. The port is
@@ -884,7 +884,27 @@ port matches that, including the sign. **Nothing writes `$0EB5`:**
   `$0EB6` tracks the direction of travel. Zeroed WRAM gives the
   cartridge the same `$00`, so its `BMI` never takes either.
 
-Changing it would be a deviation, so the faithful path keeps it and the
-cartridge check is queued in the pending-Mesen-checks note. If the
-console agrees, this is a good candidate for the retail-glitch toggle
-CVar rather than a silent fix.
+**Confirmed on the real cartridge the same day.** The user watched the
+block in Mesen while cannons fired:
+
+| address | reading |
+| --- | --- |
+| `$7E0EB5` | `$00` throughout |
+| `$7E0EB6` | `$01` firing right, `$FE` firing left |
+| `$7E0EB1`-`$7E0EB3` | each take `$B0` as the three launcher slots fire |
+| `$7E0EB4`, `$7E0EB5` | never written |
+
+`$01` and `$FE` are exactly `DATA_03BB1E`'s `$18` and `$E8` shifted down
+four and sign-extended, so `$0EB6` carries precisely the answer the side
+test wants and `$0EB5` carries nothing. The `BMI` never takes on
+hardware either, so retail SMAS always puts the puff on the launcher's
+right and it is visibly on the wrong side whenever a cannon fires left.
+`$0EB1`-`$0EB3` being the only slots written also corroborates the
+five-wide-group reading: `$0EB5` is slot 4's Y and slots 3-4 do not
+exist.
+
+No code change -- the faithful path keeps it. Logged as the third
+candidate for the retail-glitch toggle CVar (`smas_retail_bug_toggle_idea`),
+alongside the title screen's fixed-colour literals and the brick-break
+`#$FE`; the corrected behaviour here is a one-word change, reading
+`$0EB6` instead of `$0EB5`.
