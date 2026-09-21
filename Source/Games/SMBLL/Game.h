@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace Soup {
 class Bus;
@@ -76,7 +77,37 @@ public:
     uint8_t CurrentLevel() const { return currentLevel_; }
     uint8_t ScreenDisplayMirror() const { return screenDisplayRegisterMirror_; }
 
+    // One registered RAM mirror: `size` bytes at WRAM `address` live in
+    // the member `data` points at (little-endian for multi-byte values).
+    struct RamVar {
+        uint16_t address;
+        uint16_t size;
+        uint8_t* data;
+        const char* name;
+    };
+    const std::vector<RamVar>& RamMap() const { return ramMap_; }
+    // Reads a byte the way a memory dump would show it: from the
+    // registered member if one covers the address, else from bus WRAM.
+    uint8_t DebugPeekRam(uint16_t address) const;
+    void DebugPokeRam(uint16_t address, uint8_t value);
+
 private:
+    // --- RAM address map (RamMap.cpp) ---
+    void RegisterRamMap();
+    void Reg(uint16_t address, uint8_t& value, const char* name);
+    void Reg16(uint16_t address, uint16_t& value, const char* name);
+    void Reg24(uint16_t address, uint32_t& value, const char* name);
+    template <size_t N>
+    void Reg(uint16_t address, std::array<uint8_t, N>& values, const char* name) {
+        ramMap_.push_back(RamVar{address, static_cast<uint16_t>(N), values.data(), name});
+    }
+    uint8_t ReadRam(uint16_t address) const;
+    void WriteRam(uint16_t address, uint8_t value);
+    // Clears WRAM [begin, end] inclusive: every registered member byte in
+    // range **and** the bus bytes in range. CODE_0FF784 depends on the
+    // first half -- see RamMap.cpp's header comment.
+    void WipeWRAM(uint16_t begin, uint16_t end);
+
     // -- boot ---------------------------------------------------------------
     void InitializeGameState();       // CODE_0E8000 (line 22710)
     void ClearLayer3Tilemap();        // CODE_0480AE, duplicated from SMB1
@@ -111,7 +142,6 @@ private:
     void SetCurrentWorld(uint8_t world);     // CODE_0D8663
     uint8_t SplitByTens(uint8_t value);      // CODE_0D8657, identical
     void ClearRAMPages(uint8_t upTo);        // CODE_0FF784 -- bounds page 7 only
-    void WipeWRAM(uint16_t from, uint16_t to);
     uint8_t ComputeRightEdgeScreen();        // CODE_0DAD3E, identical
     void Level_State00_InitializeLevelPreview(); // CODE_0D9D90
     void Level_State02_EnterLevel();         // CODE_0D9E5A -- turns the wind off
@@ -187,6 +217,7 @@ private:
                 uint32_t source, uint16_t size);
     void SetVRAMAddress(uint16_t wordAddress);
 
+    std::vector<RamVar> ramMap_;
     Soup::Bus& bus_;
     Soup::PPU& ppu_;
     Soup::APU& apu_;

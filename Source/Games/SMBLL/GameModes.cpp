@@ -926,10 +926,4 @@ void Game::ClearRAMPages(uint8_t upTo) {
     }
 }
 
-void Game::WipeWRAM(uint16_t from, uint16_t to) {
-    for (uint32_t address = from; address <= to; ++address) {
-        bus_.Write8(address, 0x00);
-    }
-}
-
 } // namespace Games::SMBLL

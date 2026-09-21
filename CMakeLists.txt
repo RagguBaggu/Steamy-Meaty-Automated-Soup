@@ -77,6 +77,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/RamMap.cpp
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
+    Source/Games/SMBLL/RamMap.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)
