@@ -829,6 +829,19 @@ int main(int argc, char** argv) {
                 }
                 std::printf("%c", 10);
             }
+            // The Layer 2 chain's two intermediate buffers, so a run
+            // shows whether CODE_0F8000 produced cells and CODE_0F91CF
+            // expanded them -- neither is in VRAM, so no window sees them.
+            {
+                uint32_t cells = 0, tiles = 0;
+                for (uint32_t i = 0; i < 0x1300; ++i) {
+                    if (bus.Read8(0x7ED000 + i) != 0) ++cells;
+                }
+                for (uint32_t i = 0; i < 0x2400; i += 2) {
+                    if (bus.Read16(0x7E2000 + i) != 0) ++tiles;
+                }
+                std::printf("LAYER2 cells=%u tiles=%u%c", cells, tiles, 10);
+            }
             std::printf("PIPE");
             for (uint16_t address : {0x00FA, 0x00FB, 0x00FC, 0x00DB, 0x00BA, 0x005C,
                                      0x072C, 0x072D, 0x0725, 0x0726, 0x06A0, 0x071E,

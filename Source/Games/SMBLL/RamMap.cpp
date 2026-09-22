@@ -51,15 +51,22 @@ void Game::RegisterRamMap() {
     Reg16(0x0042, scratch0042_, "$0042");
     Reg(0x005C, currentLevelType_, "$005C");
     Reg(0x0096, unknownRAM0096_, "$0096");
+    Reg(0x0099, unknownRAM0099_, "$0099");
     Reg(0x009B, unknownRAM009B_, "$009B");
     Reg(0x009C, unknownRAM009C_, "$009C");
     Reg(0x009D, unknownRAM009D_, "$009D");
     Reg16(0x009E, unknownRAM009E_, "$009E");
     Reg(0x00BA, unknownRAM00BA_, "$00BA");
     Reg(0x00DB, unknownRAM00DB_, "$00DB");
+    Reg16(0x00E2, scratchE2_, "ScratchRAME2-E3");
     Reg(0x00E4, scratch00E4_, "$00E4");
     Reg(0x00E5, scratch00E5_, "$00E5");
     Reg(0x00E6, scratch00E6_, "$00E6");
+    Reg(0x00E8, scratchE8_, "ScratchRAME8");
+    Reg16(0x00EB, scratchEB_, "ScratchRAMEB-EC");
+    Reg16(0x00ED, scratchED_, "ScratchRAMED-EE");
+    Reg16(0x00EF, scratchEF_, "ScratchRAMEF-F0");
+    Reg16(0x00F1, scratchF1_, "ScratchRAMF1-F2");
     Reg24(0x00F3, scratchF3_, "ScratchRAMF3-F5");
     Reg(0x00F6, useAlternateObjectsFlag_, "Level_UseAlternateObjectsFlag");
     Reg16(0x00F7, scratchF7_, "ScratchRAMF7-F8");
@@ -177,6 +184,7 @@ void Game::RegisterRamMap() {
     Reg(0x0E73, freeMovementDebugFlag_, "$0E73");
     Reg(0x0E7E, mosaicSizeAndBGEnableMirror_, "$0E7E");
     Reg(0x0E7F, fadeDirection_, "$0E7F");
+    Reg16(0x0EC0, unknownRAM0EC0_, "$0EC0");
     Reg(0x0EC2, unknownRAM0EC2_, "$0EC2");
     Reg(0x0EC8, unknownRAM0EC8_, "$0EC8");
     Reg(0x0EC9, unknownRAM0EC9_, "$0EC9");
@@ -184,6 +192,7 @@ void Game::RegisterRamMap() {
     Reg(0x0ECB, unknownRAM0ECB_, "$0ECB");
     Reg16(0x0ECC, unknownRAM0ECC_, "$0ECC");
     Reg16(0x0ECE, unknownRAM0ECE_, "$0ECE");
+    Reg(0x0ED0, unknownRAM0ED0_, "$0ED0");
     Reg(0x0ED1, unknownRAM0ED1_, "$0ED1");
     Reg(0x0ED2, layer2YPosLo_, "$0ED2");
     Reg(0x0ED3, layer2YPosHi_, "$0ED3");
@@ -211,6 +220,7 @@ void Game::RegisterRamMap() {
     Reg(0x0EF7, unknownRAM0EF7_, "$0EF7");
     Reg(0x0EF8, unknownRAM0EF8_, "$0EF8");
     Reg(0x0EF9, layer1QueuePendingFlag_, "$0EF9");
+    Reg16(0x0EFA, unknownRAM0EFA_, "$0EFA");
     Reg(0x0EFC, unknownRAM0EFC_, "$0EFC");
     Reg(0x0EFD, layer2XPosLo_, "$0EFD");
     Reg(0x0EFE, layer2XPosHi_, "$0EFE");
@@ -225,6 +235,7 @@ void Game::RegisterRamMap() {
     Reg(0x0F25, unknownRAM0F25_, "$0F25");
     Reg(0x0F26, unknownRAM0F26_, "$0F26");
     Reg(0x0F2B, noWorld9Flag_, "$0F2B");
+    Reg(0x0F35, unknownRAM0F35_, "$0F35");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");
     Reg(0x0FB4, unknownRAM0FB4_, "$0FB4-$0FB7");
     Reg(0x0FF4, controllerHold1_, "$0FF4");

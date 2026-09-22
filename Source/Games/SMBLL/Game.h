@@ -14,6 +14,8 @@ class IRQ;
 
 namespace Games::SMBLL {
 
+enum class Layer2Handler : uint8_t; // Layer2.cpp: the CODE_0F8000 object handlers
+
 // Super Mario Bros.: The Lost Levels as it runs inside Super Mario
 // All-Stars, hand-translated from SMBLL/Routine_Macros_SMBLL.asm in the
 // disassembly checkout. Launched by the SMAS shell's GameMode08 with
@@ -27,10 +29,11 @@ namespace Games::SMBLL {
 // dispatcher and the whole title-screen state machine in GameModes.cpp,
 // and LevelLoad.cpp -- the column pipeline, the object decoder and both
 // object dispatch tables -- so the title screen's background is decoded
-// into the $0500 metatile buffer and its stripes reach VRAM. What is
-// still stubbed `TODO M<n>` is the graphics half: the tileset uploads,
-// the preview screen, Layer 2 and the tile-behaviour map. See
-// docs/SMBLL_PORT_PLAN.md.
+// into the $0500 metatile buffer and its stripes reach VRAM, and
+// Layer2.cpp -- the background interpreter, its Map16 expansion and the
+// BG2 column producer. What is still stubbed `TODO M<n>` is the rest of
+// the graphics half: the tileset uploads, the sky gradient, the preview
+// screen and the tile-behaviour map. See docs/SMBLL_PORT_PLAN.md.
 //
 // Why this is its own module rather than a parameter on Games::SMB1:
 // SMBLL is a modified *copy* of SMB1's engine in the cartridge, not a
@@ -240,14 +243,36 @@ private:
     void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
     void InitializeLevelScreen();    // CODE_0E9147
     void PrimeLayer2();              // CODE_0E90CB
-    void GenerateLayer2Map();        // TODO M1: CODE_0F8000 (Layer2.cpp)
-    void ResetLayer2ColumnQueue();   // TODO M1: CODE_0E99E0, identical
-    void EmitLayer2Columns();        // TODO M1: CODE_0E9A06
     void BuildLevelPalette();        // CODE_0E91C1
     void ExpandTileBehaviorMap();    // TODO M1: LevelLoad.cpp
     void BufferLayer3CloudRows();    // TODO M4: CODE_0E85D8 chain
-    void BufferLayer2Column();       // TODO M1: CODE_0E9970 (Layer2.cpp), the pipeline's Layer 2 trigger
     void BufferLayer3Tilemap();      // TODO M4: CODE_0E85DD, the pipeline's Layer 3 trigger
+    // The two LevelGraphics leaves the Layer 2 interpreter's side
+    // commands call. CODE_0F9156/CODE_0F917F reach the first through
+    // SMB1's bank-$04 routine (one of the eleven annotated call sites),
+    // so it is duplicated here like the other six when LevelGraphics.cpp
+    // lands; CODE_0F91BA/CODE_0F91C3 reach the second.
+    void InitializeGradientHDMA(uint8_t index); // TODO M1: SMB1_InitializeGradientHDMA_Main
+    void UploadTilesetGraphics();               // TODO M1: CODE_0FE702
+
+    // --- the Layer 2 background (Layer2.cpp) -------------------------------
+    void GenerateLayer2Map();                   // CODE_0F8000: command stream -> $7ED000 cells
+    void SetAreaLayer2Variant();                // CODE_0E8F35: DATA_0E8E37[$DB] -> $0F26
+    void Layer2SideCommand(uint16_t id);        // CODE_0F8FB5 -> DATA_0F8FC1
+    void Layer2ModifyCaveBG();                  // CODE_0F8F1D
+    void Layer2Object(Layer2Handler handler);   // the per-area handlers (DATA_0F810A tables)
+    uint8_t L2TransformHillTile(uint8_t v, uint16_t x); // CODE_0F88E9
+    template <typename NextRow, typename Transform>
+    void L2WalkRuns(uint32_t table, uint16_t y, uint16_t x, NextRow onNextRow, Transform transform); // the $00/$FE/$FF run walker
+    uint8_t L2Cell(int32_t offset) const;       // the $7ED000 cell map
+    void SetL2Cell(int32_t offset, uint8_t value);
+    void SetL2Cell16(int32_t offset, uint16_t value);
+    static void L2NextCell(uint16_t& x);        // CODE_0F8A66: "next column, wrapping to the next screen"
+    void L2FillColumnAllScreens(uint16_t x, uint16_t value, bool wide); // CODE_0F8F74
+    void GenerateLayer2Map16();                 // CODE_0F91CF: cells -> $7E2000 tiles
+    void ResetLayer2ColumnQueue();              // CODE_0E99E0: column pointers for the current position
+    void BufferLayer2Column();                  // CODE_0E9970: the pipeline's trigger
+    void EmitLayer2Columns();                   // CODE_0E9A06: 4/8 tile columns into the $7F0002 queue
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -377,6 +402,23 @@ private:
     // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
     // caller the way the port threads every other carry.
     bool startGameCarry_ = false;
+
+    // -- the Layer 2 interpreter (Layer2.cpp) -----------------------------
+    // Its direct-page scratch, mirrored so the RAM map stays comparable
+    // with Mesen, plus the two bytes SMB1's port has no counterpart for.
+    uint16_t scratchE2_ = 0;                    // $00E2/$00E3: the run walker's row start
+    uint8_t scratchE8_ = 0;                     // $00E8
+    uint16_t scratchEB_ = 0;                    // $00EB/$00EC: the Layer 2 object's cell offset
+    uint16_t scratchED_ = 0;                    // $00ED/$00EE: its row/column within the screen
+    uint16_t scratchEF_ = 0;                    // $00EF/$00F0: its object id
+    uint16_t scratchF1_ = 0;                    // $00F1/$00F2: its parameter
+    uint8_t unknownRAM0099_ = 0;                // $0099: tileset graphics index
+    uint16_t unknownRAM0EC0_ = 0;               // $0EC0/$0EC1: the interpreter's screen counter
+    uint8_t unknownRAM0ED0_ = 0;                // $0ED0: the held Layer 2 screen byte (CODE_0E9970)
+    uint8_t unknownRAM0F35_ = 0;                // $0F35: the area, saved across the interpreter
+    uint8_t layer2Column00_ = 0;                // $00/$01 as CODE_0E9A06's 16-bit VRAM column address (+$800)
+    uint8_t layer2Column01_ = 0;
+    uint16_t unknownRAM0EFA_ = 0;               // $0EFA/$0EFB: tile columns left to emit
 
     // -- the column pipeline and the object decoder (LevelLoad.cpp) -------
     // Every address here is SMB1's, and every one was re-confirmed in the

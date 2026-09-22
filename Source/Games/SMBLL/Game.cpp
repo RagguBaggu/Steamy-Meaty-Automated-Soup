@@ -768,13 +768,11 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // line when the real body lands.
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
-void Game::GenerateLayer2Map() {}                    // TODO M1: CODE_0F8000
-void Game::ResetLayer2ColumnQueue() {}               // TODO M1: CODE_0E99E0
-void Game::EmitLayer2Columns() {}                    // TODO M1: CODE_0E9A06
 void Game::ExpandTileBehaviorMap() {}                // TODO M1 (LevelLoad.cpp)
 void Game::BufferLayer3CloudRows() {}                // TODO M4
-void Game::BufferLayer2Column() {}                   // TODO M1: CODE_0E9970
 void Game::BufferLayer3Tilemap() {}                  // TODO M4: CODE_0E85DD
+void Game::InitializeGradientHDMA(uint8_t) {}        // TODO M1 (LevelGraphics.cpp)
+void Game::UploadTilesetGraphics() {}                // TODO M1 (LevelGraphics.cpp)
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

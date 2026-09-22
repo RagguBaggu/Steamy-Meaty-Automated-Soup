@@ -352,6 +352,20 @@ constexpr std::array kManifest = {
     // starts ($0F0000 - 2872 = $0EF4C8), which the ROM confirms: the last
     // stream byte at $0EF4C7 is $FD and $FF follows.
     Entry{Game::SMBLL, "SMBLL_LevelData", 0x0EC499, 0x302F, R},
+    // DATA_0F8256..DATA_0F9190 (line 28590), unshifted: the ~30 small
+    // tables that sit between CODE_0F8000's object handlers. Mapped as
+    // one region and read at their label addresses (Games/SMBLL/
+    // Layer2.cpp) rather than transcribed one by one; the code between
+    // them is never executed from the blob. Ends where DATA_0F923C, the
+    // area -> Map16-table index, begins -- that one is transcribed.
+    Entry{Game::SMBLL, "SMBLL_Layer2InterpreterTables", 0x0F8256, 0xFE6, R},
+    // DATA_0F92CC..DATA_0FB6A1.. (line 28914), unshifted: the Layer 2
+    // Map16 tables, DATA_0F92E2, the per-area command-stream offsets
+    // (DATA_0FAE02), the run tables and the command streams themselves.
+    // The end is where bank $0F's FREE_BYTES pad starts, which the ROM
+    // confirms: $0FCC7C is the last non-$FF byte before CODE_0FD000, and
+    // the 899-byte pad matches the USA arm's own FREE_BYTES count.
+    Entry{Game::SMBLL, "SMBLL_Layer2Tables", 0x0F92CC, 0x39B1, R},
 };
 
 } // namespace

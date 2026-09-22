@@ -822,6 +822,15 @@ half being the `$D0`-in region `CODE_0DAA8F` maps it to -- followed by one
 fields `$0727`/`$0741`/`$0742`/`$0743`/`$0733`/`$0744`, then `$0750`,
 `$074F`, `$0715`, `$0710`).
 
+One `LAYER2 cells=N tiles=N` line comes with it: the two buffers the
+Layer 2 chain passes through ($7ED000 cells, $7E2000 tiles), neither of
+which is in VRAM, so no checksum window sees them. A run that reports
+`cells=0` means `CODE_0F8000` never laid anything down. **`cells=56`
+was the symptom of a real bug**: `Layer2.cpp`'s inline-table constants had
+been renamed to SMBLL's labels while still holding SMB1's addresses, so
+the interpreter read its run tables out of bank $05. The correct figure
+for the title screen's area is 483.
+
 It is the direct check on `LevelLoad.cpp`, because the buffer is decodable
 from the cartridge by hand. On 2026-09-21 the title screen's background
 (SMBLL 1-1, `$0ECC84`) was verified object by object this way:

@@ -407,14 +407,29 @@ here.
   background is decoded into the Map16 buffer and verified object by
   object against the cartridge's own stream at `$0ECC84`; SMB1's three
   traces are byte-identical against a stashed baseline build. What
-  remains in M1 is `LevelGraphics.cpp`, `LevelText.cpp` and `Layer2.cpp`
-  -- the tileset uploads, the preview screen, `ExpandTileBehaviorMap`,
-  `GenerateLayer2Map`/`EmitLayer2Columns` -- and then M1's byte-exact
-  Mesen gate. `Smb1PlayerProbe --smbll --frames N` checksums CGRAM plus
+  remains in M1 is `LevelGraphics.cpp` and `LevelText.cpp` -- the tileset
+  uploads, the preview screen, `ExpandTileBehaviorMap`, and the sky
+  gradient the Layer 2 interpreter already calls -- and then M1's
+  byte-exact Mesen gate. `Layer2.cpp` followed the same day -- the aligner matches all
+  57 object handlers one-to-one with SMB1's and classes **56 identical**,
+  so the file was produced by transforming SMB1's (handler names from the
+  aligner's pairing, data labels from one `--refs` pass, inner comment
+  labels from a positional pairing of the bodies) and editing the seven
+  deltas: a 19-screen cell map where SMB1's is 13, the `$0F35` area save
+  with area $23 redirected to $47, `CODE_0E8F35`'s per-area byte, world
+  2's forced Layer 3 cloud mode, eight screens not six in `CODE_0F9033`,
+  the 6x6 hill block wrapping rows through `CODE_0F8A66`, `CODE_0E9970`'s
+  effective screen byte through `$0ED0`, and the emitter's `$16C0` wrap
+  mask. **The transform's own bug is the lesson**: it renamed the
+  inline-table constants to SMBLL's labels while leaving SMB1's addresses
+  as their values, so the interpreter read its run tables out of bank $05
+  -- caught because the probe's new `LAYER2 cells=` line read 56 where it
+  should read 483. `Smb1PlayerProbe --smbll --frames N` checksums CGRAM plus
   five VRAM windows, and the frame each one changes on identifies which
   loader sub-state wrote it; check the *boot* windows at `--frames 3`,
   before the title screen draws over them. `--map16` adds the `$0500`
-  metatile buffer and the pipeline's state.
+  metatile buffer, the pipeline's state and the Layer 2 chain's two
+  out-of-VRAM buffers.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

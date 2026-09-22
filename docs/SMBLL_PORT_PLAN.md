@@ -777,13 +777,34 @@ verified object by object against `$0ECC84`'s own bytes through the
 probe's new `--map16` dump (see `Tools/Smb1PlayerProbe/README.md`); SMB1's
 three traces are byte-identical against a stashed baseline build.
 
+`Layer2.cpp` followed the same day and is the cheapest file in the game:
+the aligner matches all 57 object handlers one-to-one with SMB1's and
+classes **56 of them identical**, so it was produced by transforming
+`Source/Games/SMB1/Layer2.cpp` -- handler names from the aligner's own
+pairing, data labels from one `--refs` pass, inner comment labels from a
+positional pairing of each routine pair's bodies -- and then editing the
+seven real deltas. Two more manifest entries carry the data
+(`SMBLL_Layer2InterpreterTables` at $0F8256, `SMBLL_Layer2Tables` at
+$0F92CC).
+
+The deltas, all marked DELTA in the file: the cell map is 19 screens deep
+where SMB1's is 13 (so the clear, `L2FillColumnAllScreens` and the Map16
+expansion's extent all grow); the interpreter saves `$DB` in `$0F35` and
+redirects area $23 to $47 when `$43` holds $0C; `CODE_0E8F35` runs first
+and drops `DATA_0E8E37[$DB]` into `$0F26`; world 2 forces Layer 3 cloud
+mode outside its underground areas; `CODE_0F9033` walks eight screens not
+six; the 6x6 hill block wraps rows through `CODE_0F8A66` where SMB1's
+runs off the screen edge; `CODE_0E9970` derives an effective Layer 2
+screen byte through `$0ED0` (`$7F` means "hold what you had"); and the
+column emitter's wrap mask is `$16C0` against SMB1's `$1400`.
+
 **Left in M1:** `LevelGraphics.cpp` (the tileset uploads, the preview
-screen, the back-area colour, the sky gradient, `ExpandTileBehaviorMap`,
-`SetLevelMusic`), `LevelText.cpp` (`BufferGameOverText`), `Layer2.cpp`
-(`GenerateLayer2Map`, `ResetLayer2ColumnQueue`, `EmitLayer2Columns`,
-`BufferLayer2Column`), `CODE_0DF85F`/`CODE_0E8F43` (the level preview's
-sprites and graphics, which `Loader06_LevelPreview` calls on the
-non-title path), and the four title-screen routines with no SMB1
+screen, the back-area colour, the sky gradient -- `InitializeGradientHDMA`
+and `UploadTilesetGraphics` are stubbed and the Layer 2 interpreter
+already calls both -- plus `ExpandTileBehaviorMap` and `SetLevelMusic`),
+`LevelText.cpp` (`BufferGameOverText`), `CODE_0DF85F`/`CODE_0E8F43` (the
+level preview's sprites and graphics, which `Loader06_LevelPreview` calls
+on the non-title path), and the four title-screen routines with no SMB1
 counterpart (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`, plus
 `CODE_0FD051`/`CODE_0FD085`).
 

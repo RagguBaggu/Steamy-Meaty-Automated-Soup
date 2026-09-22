@@ -78,6 +78,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
     Source/Games/SMBLL/LevelLoad.cpp
+    Source/Games/SMBLL/Layer2.cpp
     Source/Games/SMBLL/RamMap.cpp
 )
 
