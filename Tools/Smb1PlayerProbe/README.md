@@ -853,6 +853,45 @@ the decode against the data, not against the console -- but it is what
 catches a mis-indexed table or a handler on the wrong dispatch entry, and
 it needs nothing but `rom/`.
 
+### `--smbll --raw-dump PREFIX`: the tileset check
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --frames 40 --raw-dump out
+```
+
+Writes `out.vram` (64KB), `out.wram` (`$7E0000`-`$7E1FFF`) and `out.ppm`
+(the composited picture). `--hide-bg 1|2|3|4|obj` masks `$212C`/`$212D`
+before that render, exactly as it does in the SMB1 modes, so one layer can
+be taken out of the picture without touching what the game computed.
+
+The three together are what `LevelGraphics.cpp`'s tileset uploads were
+verified with, and the check needs nothing but `rom/`: read the four
+parallel tables at `$0FF0E7`/`$0FF119`/`$0FF14B`/`$0FF17D`, and for each
+tileset compare `out.vram[vram*2 .. +size]` against
+`rom[bank:pointer .. +size]`. On 2026-09-21 the title screen's run came
+out as tileset `$02` at VRAM `$2000` (`$2000` bytes from `$10A000`) plus
+its `Cave` companion's `$17` at `$3000` (`$1000` bytes from `$09C000`),
+both byte-exact, which is what `DATA_0FF0A2[2]` and `$00DB` = `$0E`
+predict. The `$0600` animated-tile block at VRAM `$1C00` matches
+`$10C000` the same way.
+
+`out.wram` carries the gradient HDMA's own tables: the R/G/B scanline
+tables at `$1520`/`$1560`/`$15A0` and the colour bytes at
+`$1400`/`$1460`/`$14C0`. Modelling `SMB1_InitializeGradientHDMA`'s two
+copy loops from the bank-`$04` tables (`$0483AC`/`$04840E`/`$048470` and
+`$0484D2`/`$048512`/`$048552`) reproduces all six exactly for gradient
+index 0, which is the one the title screen's Layer 2 side command `$01`
+asks for.
+
+**What `--hide-bg 3` shows today is worth knowing before reading a
+picture from this mode**: BG3's tilemap still holds the boot fill (tile
+`$28` everywhere, from `ClearLayer3Tilemap`) because `BufferLayer3Tilemap`
+and `BufferLayer3CloudRows` are still stubbed, and that fill renders as a
+checkerboard over most of the title screen. Everything under it -- the
+logo, the menu text, the copyright line, the sky gradient, the hills, the
+bricks and the trees -- is correct. SMB1 pulled its Layer 3 clouds forward
+out of M4 into M1 for the same reason.
+
 ## The Layer 2 model (`l2_model.py`)
 
 SMB1's Layer 2 background goes through five links:

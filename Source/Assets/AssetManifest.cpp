@@ -366,6 +366,14 @@ constexpr std::array kManifest = {
     // confirms: $0FCC7C is the last non-$FF byte before CODE_0FD000, and
     // the 899-byte pad matches the USA arm's own FREE_BYTES count.
     Entry{Game::SMBLL, "SMBLL_Layer2Tables", 0x0F92CC, 0x39B1, R},
+    // DATA_0FF138 / DATA_0FF16A / DATA_0FF19C / DATA_0FF1CE (line 36400),
+    // at -$51: the four parallel tileset tables CODE_0FF200 indexes by
+    // tileset*2 -- source bank, source pointer, VRAM address and size,
+    // 25 entries each, contiguous. The graphics they DMA from need no
+    // entries of their own: SMBLL shares SMB1's banks $08/$09 outright,
+    // and bank $10's three blobs are already mapped, so all 21 distinct
+    // (bank, pointer, size) triples the tables name are covered.
+    Entry{Game::SMBLL, "SMBLL_TilesetTables", 0x0FF0E7, 0xC8, R},
 };
 
 } // namespace

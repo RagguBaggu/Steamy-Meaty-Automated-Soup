@@ -458,6 +458,30 @@ void Game::Level_State03_Gameplay() {
     Gameplay();                 // CODE_0DAB99
 }
 
+void Game::ClearTilemapsAfterFadeOut() {
+    // CODE_048000, duplicated from SMB1's bank $04: SMBLL's fade-out
+    // reaches it with `JSL.l CODE_048000 ; Note: Call to SMB1 function`,
+    // so this is SMB1's routine byte for byte, not a variant of it.
+    // Fills BG2's first tilemap ($0800, 1024 words) and BG1's whole
+    // tilemap ($0000, 2048 words) with tile $0024, and BG3's tilemap from
+    // $5878 ($788 words) with $0028 -- each as a fixed-source DMA pair
+    // from the byte at $0000 (low bytes with the VRAM increment on the
+    // low write, then high bytes with it on the high write).
+    auto fill = [&](uint16_t vram, uint16_t words, uint8_t tile) {
+        bus_.Write8(0x000000, tile);
+        bus_.Write8(0x2115, 0x00);
+        SetVRAMAddress(vram);
+        RunDMA(0, 0x08, 0x18, 0x000000, words);
+        SetVRAMAddress(vram);
+        bus_.Write8(0x000000, 0x00);
+        bus_.Write8(0x2115, 0x80);
+        RunDMA(0, 0x08, 0x19, 0x000000, words);
+    };
+    fill(0x0800, 0x0400, 0x24);
+    fill(0x0000, 0x0800, 0x24);
+    fill(0x5878, 0x0788, 0x28);
+}
+
 void Game::FadeStep() {
     // CODE_0DC089, run instead of the game logic while $0E7F is nonzero:
     // 1 = fade out, 2 = fade in. SMBLL drops SMB1's `$1680 != 0 &&

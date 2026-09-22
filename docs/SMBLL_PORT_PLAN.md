@@ -798,10 +798,47 @@ runs off the screen edge; `CODE_0E9970` derives an effective Layer 2
 screen byte through `$0ED0` (`$7F` means "hold what you had"); and the
 column emitter's wrap mask is `$16C0` against SMB1's `$1400`.
 
-**Left in M1:** `LevelGraphics.cpp` (the tileset uploads, the preview
-screen, the back-area colour, the sky gradient -- `InitializeGradientHDMA`
-and `UploadTilesetGraphics` are stubbed and the Layer 2 interpreter
-already calls both -- plus `ExpandTileBehaviorMap` and `SetLevelMusic`),
+`LevelGraphics.cpp` opened the next day with the two stubs the Layer 2
+interpreter was already calling. The tileset uploads are `CODE_0FF078`
+and `CODE_0FF200`, and the trap is `DATA_0FF0A2`: SMB1's port encodes the
+companion dispatch as a byte table of enumerators, SMBLL's is a table of
+**code pointers**, and index `$08` points at `CODE_0FF0E2` -- an arm with
+no SMB1 counterpart at all, which uploads set `$11` in world 9 -- so
+copying SMB1's array would have silently dropped it. The cave arm tests
+`$DB` against `$13`/`$19`/`$2F` where SMB1's tests `$16`/`$14`/`$0D`. The
+sky gradient is not SMBLL's code: its listing reaches SMB1's
+`SMB1_InitializeGradientHDMA_Main` through one of the eighteen
+`; Note: Call to SMB1 function` sites, so it is duplicated from SMB1's
+*port* (which carries the window-2 fix the listing cannot), as
+`ClearTilemapsAfterFadeOut` (`CODE_048000`) is in the same pass.
+
+Only one manifest entry was needed (`SMBLL_TilesetTables` at `$0FF0E7`):
+all 21 distinct graphics blobs the tables name are already mapped,
+because SMBLL shares SMB1's banks `$08`/`$09` outright.
+
+**A real bug fell out of the same reading.** SMBLL's graphics-upload
+mirrors were registered at `$0E1B`/`$0E1D`/`$0E20`, which are SMB1's
+*label names* and not its addresses -- both games put them at
+`$0285`-`$028B`, and `$0E1B` is an indexed counter in SMBLL, so the
+registration also squatted on another variable's byte. The player-graphics
+block at `$028F`-`$0296` was not registered at all. Nothing misbehaved
+yet, because `UploadOAMAndGraphics` reaches the members directly; the
+first page-`$02` wipe or bus-side write would have found it.
+
+**Verified**: every tileset the title screen uploads is byte-identical in
+VRAM to the ROM blob its table entry names, the six gradient tables match
+an independent model of both copy loops, and SMB1's three traces are
+byte-identical against a stashed baseline build. `--smbll --raw-dump`
+(VRAM, low WRAM and a rendered frame) and `--hide-bg` in that mode are
+what made those checks possible.
+
+**Left in M1:** the rest of `LevelGraphics.cpp` (the preview screen,
+`ExpandTileBehaviorMap`, `SetLevelMusic`, `UpdateUnderwaterWaveTable`,
+`UpdateTopScore`), **the Layer 3 tilemap** (`CODE_0E85DD` and
+`BufferLayer3CloudRows`, listed under M4 below but reached by the title
+screen -- BG3 currently renders the boot fill as a checkerboard over the
+whole screen, and SMB1 pulled its equivalent forward into M1 for exactly
+this reason),
 `LevelText.cpp` (`BufferGameOverText`), `CODE_0DF85F`/`CODE_0E8F43` (the
 level preview's sprites and graphics, which `Loader06_LevelPreview` calls
 on the non-title path), and the four title-screen routines with no SMB1

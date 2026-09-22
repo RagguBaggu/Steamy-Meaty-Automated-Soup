@@ -851,6 +851,53 @@ int main(int argc, char** argv) {
             }
             std::printf("%c", 10);
         }
+        if (rawDumpPrefix != nullptr) {
+            // --smbll --raw-dump PREFIX: the whole 64KB of VRAM, so a
+            // tileset upload can be diffed against the ROM blob it came
+            // from (see "the tileset check" in the README), plus low WRAM,
+            // which is where the gradient HDMA's scanline and colour
+            // tables are built ($1400../$1520..).
+            auto writeBin = [&](const char* ext, const void* data, size_t size) {
+                const std::string path = std::string(rawDumpPrefix) + ext;
+                if (std::FILE* out = std::fopen(path.c_str(), "wb")) {
+                    std::fwrite(data, 1, size, out);
+                    std::fclose(out);
+                    std::fprintf(stderr, "wrote %s\n", path.c_str());
+                } else {
+                    std::fprintf(stderr, "could not open %s\n", path.c_str());
+                }
+            };
+            writeBin(".vram", ppu.DebugVRAM(), 0x10000);
+            {
+                std::vector<uint8_t> wram(0x2000);
+                for (size_t w = 0; w < wram.size(); ++w) {
+                    wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
+                }
+                writeBin(".wram", wram.data(), wram.size());
+            }
+            {
+                // The composited picture, so the gradient HDMA and the
+                // tileset uploads can be looked at and not only summed.
+                std::vector<uint32_t> fb(static_cast<size_t>(Soup::PPU::kScreenWidth) *
+                                         Soup::PPU::kScreenHeight);
+                if (hideLayerMask != 0) {
+                    const uint8_t keep = static_cast<uint8_t>(~hideLayerMask);
+                    bus.Write8(0x00212C, static_cast<uint8_t>(ppu.DebugMainScreen() & keep));
+                    bus.Write8(0x00212D, static_cast<uint8_t>(ppu.DebugSubScreen() & keep));
+                }
+                ppu.RenderFrame(fb.data(), bus, hdma, irq);
+                const std::string header = "P6\n" + std::to_string(Soup::PPU::kScreenWidth) +
+                                           " " + std::to_string(Soup::PPU::kScreenHeight) +
+                                           "\n255\n";
+                std::vector<uint8_t> ppm(header.begin(), header.end());
+                for (uint32_t px : fb) {
+                    ppm.push_back(static_cast<uint8_t>(px & 0xFF));
+                    ppm.push_back(static_cast<uint8_t>((px >> 8) & 0xFF));
+                    ppm.push_back(static_cast<uint8_t>((px >> 16) & 0xFF));
+                }
+                writeBin(".ppm", ppm.data(), ppm.size());
+            }
+        }
         std::printf("TRACE COMPLETE\n");
         return 0;
     }

@@ -204,7 +204,7 @@ private:
     void GameMode01_Level();          // TODO M1
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4
-    void ClearTilemapsAfterFadeOut(); // TODO M1: CODE_048000, duplicated from SMB1
+    void ClearTilemapsAfterFadeOut(); // CODE_048000, duplicated from SMB1
     void ClearOAMBuffer();            // TODO M1: CODE_0DC124
     void ResetAfterFadeOut();         // TODO M1: CODE_0DC14F
     void HideMosaicFadeSprites();     // TODO M1: CODE_0DC13D
@@ -249,11 +249,12 @@ private:
     void BufferLayer3Tilemap();      // TODO M4: CODE_0E85DD, the pipeline's Layer 3 trigger
     // The two LevelGraphics leaves the Layer 2 interpreter's side
     // commands call. CODE_0F9156/CODE_0F917F reach the first through
-    // SMB1's bank-$04 routine (one of the eleven annotated call sites),
-    // so it is duplicated here like the other six when LevelGraphics.cpp
-    // lands; CODE_0F91BA/CODE_0F91C3 reach the second.
-    void InitializeGradientHDMA(uint8_t index); // TODO M1: SMB1_InitializeGradientHDMA_Main
-    void UploadTilesetGraphics();               // TODO M1: CODE_0FE702
+    // SMB1's bank-$04 routine (one of the eighteen annotated call sites),
+    // so it is duplicated in LevelGraphics.cpp like the other cross-game
+    // calls; CODE_0F91BA/CODE_0F91C3 reach the second.
+    void InitializeGradientHDMA(uint8_t index); // SMB1_InitializeGradientHDMA_Main, duplicated
+    void UploadTilesetGraphics();               // CODE_0FF078
+    void UploadTilesetGraphicsRt(uint8_t index); // CODE_0FF200: one tileset's DMA
 
     // --- the Layer 2 background (Layer2.cpp) -------------------------------
     void GenerateLayer2Map();                   // CODE_0F8000: command stream -> $7ED000 cells
@@ -522,12 +523,18 @@ private:
     uint8_t unknownRAM1680_ = 0;
     uint8_t unknownRAM0E68_ = 0;
     uint8_t unknownRAM0096_ = 0;
-    uint16_t playerVRAMAddress_ = 0;
-    uint32_t playerGraphicsPointer_ = 0;
-    uint16_t playerGraphicsUploadSize_ = 0;
-    uint32_t graphicsUploadPointer_ = 0;        // $0E1D-$0E1F
-    uint16_t graphicsUploadSize_ = 0;           // $0E20
-    uint16_t graphicsUploadVRAMAddress_ = 0;    // $0E1B
+    // CODE_0D9714 and CODE_0D9755 read these straight out of page $02,
+    // at the same addresses SMB1's RAM map names. They were $0E1B/$0E1D/
+    // $0E20 here until M1's LevelGraphics unit -- copied from a stale
+    // comment in SMB1's port rather than from SMBLL's own instructions,
+    // and $0E1B is an indexed counter in SMBLL, so the old registration
+    // also squatted on somebody else's byte.
+    uint16_t playerVRAMAddress_ = 0;            // $0295-$0296
+    uint32_t playerGraphicsPointer_ = 0;        // $028F-$0291
+    uint16_t playerGraphicsUploadSize_ = 0;     // $0293-$0294
+    uint32_t graphicsUploadPointer_ = 0;        // $0285-$0287 (lo, hi, bank)
+    uint16_t graphicsUploadSize_ = 0;           // $0288-$0289
+    uint16_t graphicsUploadVRAMAddress_ = 0;    // $028A-$028B
 
     // Layer 2 / Layer 3 scroll, flushed by the VBlank and the IRQ.
     uint8_t unknownRAM0ED1_ = 0;

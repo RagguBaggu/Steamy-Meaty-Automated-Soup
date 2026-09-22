@@ -749,7 +749,6 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 void Game::GameMode01_Level() {}           // TODO M1
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
-void Game::ClearTilemapsAfterFadeOut() {}  // TODO M1: CODE_048000
 void Game::ClearOAMBuffer() {}             // TODO M1: CODE_0DC124
 void Game::ResetAfterFadeOut() {}          // TODO M1: CODE_0DC14F
 void Game::HideMosaicFadeSprites() {}      // TODO M1: CODE_0DC13D
@@ -771,8 +770,6 @@ void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
 void Game::ExpandTileBehaviorMap() {}                // TODO M1 (LevelLoad.cpp)
 void Game::BufferLayer3CloudRows() {}                // TODO M4
 void Game::BufferLayer3Tilemap() {}                  // TODO M4: CODE_0E85DD
-void Game::InitializeGradientHDMA(uint8_t) {}        // TODO M1 (LevelGraphics.cpp)
-void Game::UploadTilesetGraphics() {}                // TODO M1 (LevelGraphics.cpp)
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

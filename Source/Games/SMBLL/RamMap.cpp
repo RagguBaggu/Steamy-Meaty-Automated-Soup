@@ -84,9 +84,15 @@ void Game::RegisterRamMap() {
     Reg(0x026B, bulletShooterXPosHi_, "Level_BulletShooterXPosHi");
     Reg(0x0271, bulletShooterXPosLo_, "Level_BulletShooterXPosLo");
     Reg(0x0277, bulletShooterYPosLo_, "Level_BulletShooterYPosLo");
+    Reg24(0x0285, graphicsUploadPointer_, "GraphicsUploadPointer");
+    Reg16(0x0288, graphicsUploadSize_, "GraphicsUploadSize");
+    Reg16(0x028A, graphicsUploadVRAMAddress_, "GraphicsUploadVRAMAddress");
     Reg(0x028C, unknownRAM028C_, "$028C");
     Reg(0x028D, unknownRAM028D_, "$028D");
     Reg(0x028E, unknownRAM028E_, "$028E");
+    Reg24(0x028F, playerGraphicsPointer_, "Player_GraphicsPointer");
+    Reg16(0x0293, playerGraphicsUploadSize_, "Player_GraphicsUploadSize");
+    Reg16(0x0295, playerVRAMAddress_, "Player_VRAMAddress");
     Reg(0x02F8, unknownRAM02F8_, "$02F8");
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
     Reg(0x0500, levelDataMap16_, "Level_LevelDataMap16");
@@ -171,9 +177,6 @@ void Game::RegisterRamMap() {
     Reg(0x0B76, unknownRAM0B76_, "$0B76");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");
-    Reg16(0x0E1B, graphicsUploadVRAMAddress_, "$0E1B");
-    Reg24(0x0E1D, graphicsUploadPointer_, "$0E1D");
-    Reg16(0x0E20, graphicsUploadSize_, "$0E20");
     Reg(0x0E22, unknownRAM0E22_, "$0E22");
     Reg(0x0E24, unknownRAM0E24_, "$0E24");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
