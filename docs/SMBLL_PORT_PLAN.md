@@ -754,7 +754,7 @@ code behind. SMB1's own Phase 0 was scoped the same way. The rule in 6.1 --
 seed from *today's* SMB1 -- is a second, independent reason not to copy
 early.
 
-### M1 -- title screen, level preview, 1-1's first screen
+### M1 -- title screen, level preview, 1-1's first screen (**code-complete 2026-09-22**)
 
 **Done so far (2026-09-21).** `GameModes.cpp` has the dispatcher, the
 whole title-screen state machine, the loader's sixteen sub-states and the
@@ -963,10 +963,37 @@ check did: comparing each stripe entry against VRAM on its own reports
 the preview's sky fill as corrupt, because the image is drawn over it.
 Entries layer; apply them in order and compare once.
 
-**Left in M1:** the three title-screen routines with no SMB1 counterpart
-at all (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`). The preview
-screen's enemies wait on M3's draw engine, the level's own entry setup on
-M2's `CODE_0D9ED1`, and the game-over *menu* on M4's
+**The last unit** was the three routines with no SMB1 counterpart at all,
+plus the duplicate of `SMAS_CheckWhichControllersArePluggedIn`.
+`CODE_0FFB9A` cycles four colours from four parallel tables into palette
+mirror `$CC`/`$CE`/`$D0`/`$DA` on bits 3-4 of the frame counter, so the
+menu options shimmer. `CODE_0FF368` copies the cursor's whole stripe
+image over `$1700` -- index word included, so the stripe index is *set*
+by the copy rather than added to -- and swaps the cursor tile from the
+entry's first word to its third when the menu is on LUIGI GAME.
+`CODE_0FF760` is SMBLL's own attract-demo script, a button value and a
+hold length per entry, returning the carry: set means the script ran out
+and the title restarts.
+
+Both `CODE_0FF368` and `CODE_0FF760` have a build conditional whose
+**visible arm is the wrong one**; this port takes the `else` in each.
+`DATA_0FF73D`/`DATA_0FF74D` are read at their ROM addresses rather than
+transcribed, on purpose: entry `$11`'s button fetch runs one byte past
+`DATA_0FF73D`'s sixteen into `DATA_0FF74D`'s first, which a C++ array
+would not reproduce.
+
+**Verified**: the menu palette over 372 title frames against the ROM's
+own four tables, all four phases, 0 mismatches; both cursor positions
+byte-exact in VRAM; and the demo script over 960 frames, all eighteen
+entries, ending exactly where `DATA_0FF74D[18] = 0` says it should,
+0 mismatches.
+
+**M1 is code-complete.** What is left is the byte-exact Mesen compare
+that M1's gate actually is, which is the user's to run, and playing the
+Release build per 6.4. Three named stubs remain in the area, all
+deliberately somebody else's milestone: the preview screen's enemies wait
+on M3's draw engine (`CODE_0DEE6F`), the level's own entry setup on M2's
+`CODE_0D9ED1`, and the game-over *menu* on M4's
 `GameMode03_GameOverScreen` -- which is also why `CODE_0D99CA` and the
 `CODE_0D8B34` arm are translated but not yet exercised by any run.
 

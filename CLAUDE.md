@@ -378,8 +378,8 @@ here.
   SMB1 is a **release candidate** as of 2026-09-20 -- see "Status"
   below.
   **SMBLL (`Source/Games/SMBLL/`, plan in `docs/SMBLL_PORT_PLAN.md`,
-  second revision 2026-09-21): M0 done and audited; M1's title screen
-  and column pipeline done.** M0 is the boot path, main loop, VBlank and IRQ, with
+  second revision 2026-09-21): M0 done and audited; M1 code-complete
+  2026-09-22, its Mesen gate still to run.** M0 is the boot path, main loop, VBlank and IRQ, with
   `Cartridge` dispatching `$7FFF00 == 4`; it was re-read line by line
   against the disassembly on 2026-09-21 and one real bug came out --
   `PollJoypadInputs` had copied SMB1's two-player loop, where SMBLL polls
@@ -406,11 +406,8 @@ here.
   `SMBLL_AlternateObjectTable`, `SMBLL_LevelData`). The title screen's
   background is decoded into the Map16 buffer and verified object by
   object against the cartridge's own stream at `$0ECC84`; SMB1's three
-  traces are byte-identical against a stashed baseline build. What
-  remains in M1 is `LevelGraphics.cpp` and `LevelText.cpp` -- the tileset
-  uploads, the preview screen, `ExpandTileBehaviorMap`, and the sky
-  gradient the Layer 2 interpreter already calls -- and then M1's
-  byte-exact Mesen gate. `Layer2.cpp` followed the same day -- the aligner matches all
+  traces are byte-identical against a stashed baseline build.
+  `Layer2.cpp` followed the same day -- the aligner matches all
   57 object handlers one-to-one with SMB1's and classes **56 identical**,
   so the file was produced by transforming SMB1's (handler names from the
   aligner's pairing, data labels from one `--refs` pass, inner comment
@@ -430,6 +427,32 @@ here.
   before the title screen draws over them. `--map16` adds the `$0500`
   metatile buffer, the pipeline's state and the Layer 2 chain's two
   out-of-VRAM buffers.
+  **M1 finished on 2026-09-22** with `LevelGraphics.cpp` (the tileset
+  uploads and their seven-arm companion dispatch -- `DATA_0FF0A2` is a
+  *pointer* table where SMB1's is a byte table, and its index `$08` has
+  no SMB1 counterpart at all; the sky gradient, which is SMB1's own
+  routine duplicated because SMBLL `JSL`s into it; `ExpandTileBehaviorMap`,
+  `SetLevelMusic`, `UpdateUnderwaterWaveTable`, `UpdateTopScore`; and the
+  whole level-preview screen), `LevelText.cpp` (the Layer 3 cloud columns
+  pulled forward out of M4, the water surface, and the game-over screen's
+  image), and the last three routines with no SMB1 counterpart
+  (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`).
+  **Five real bugs came out of it**, four of them found by trying to
+  verify rather than by anything failing: the graphics-upload mirrors
+  were registered at SMB1's label *names* ($0E1B/$0E1D/$0E20) instead of
+  both games' addresses ($0285-$028B); `kSRAM_InitialSelectedWorld`/
+  `Level` were $701FF2/$701FF3, which is `RunningDemoFlag`, so every
+  game started as 1-1; `$075C` had two C++ members with only one
+  registered; `GameMode01_Level` was stubbed although all four of its
+  targets were translated, so the entire level state machine was dead;
+  and `ResetAfterFadeOut` being stubbed left `$0BA5` set, which silently
+  disabled every player-graphics upload. **A 32-level sweep passed 32/32
+  while three of those were live** -- see the vacuous-sweep note in
+  `Tools/Smb1PlayerProbe/README.md`. Verification now has four
+  independent ROM-side models: the Layer 3 chain (1064 BG3 words), the
+  per-level tileset upload sequence (32 levels, five of seven companion
+  arms), `stripe_check.py` (any screen built out of stripes) and the
+  staged checks for the top score, the level music and the attract demo.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

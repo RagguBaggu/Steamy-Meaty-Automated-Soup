@@ -62,6 +62,35 @@ constexpr uint16_t kRAM_DigitRun = 0x07C8;
 
 // DATA_0E9264: the bonus room's palette row for a Luigi game.
 // Byte-checked against rom/ at $0E9264.
+// The three title-screen routines with **no SMB1 counterpart at all**,
+// and their tables. All three are in bank $0F's -$51 region.
+//
+// DATA_0FFB7A / DATA_0FFB82 / DATA_0FFB8A / DATA_0FFB92 (USA $0FFB29):
+// four colours each, cycled into palette mirror $CC/$CE/$D0/$DA on the
+// title screen's menu options. Inside SMBLL_StripeImages, so they are
+// read at their addresses rather than transcribed.
+constexpr uint32_t kROM_MenuOptionColors[4] = {0x0FFB29, 0x0FFB31, 0x0FFB39, 0x0FFB41};
+constexpr uint16_t kRAM_MenuOptionPalette[4] = {0x00CC, 0x00CE, 0x00D0, 0x00DA};
+
+// DATA_0FF73D / DATA_0FF74D (USA $0FF6EC / $0FF6FC): the attract demo's
+// canned controller script -- a button value per entry and the number of
+// frames to hold it. Also inside SMBLL_StripeImages, and read from ROM
+// on purpose: entry $11's hold is $FF, and the value fetch for it runs
+// one byte past DATA_0FF73D's sixteen into DATA_0FF74D's first, which a
+// C++ array would not reproduce.
+constexpr uint32_t kROM_DemoScriptButtons = 0x0FF6EC; // indexed X-1
+constexpr uint32_t kROM_DemoScriptLengths = 0x0FF6FC;
+
+// SMBLL_TitleScreenMenuCursorStripeImage (USA $0FF30A, byte-checked
+// against rom/). Thirteen bytes: the $000C stripe index, one vertical
+// three-word entry at VRAM $024C, and the $FF terminator. **This is the
+// `else` arm** -- the `!ROM_SMBLL_U|!ROM_SMBLL_E|!ROM_SMBLL_J` arm above
+// it is a different, longer image. Not inside any manifest entry (it
+// sits below SMBLL_StripeImagePointers), hence transcribed.
+constexpr uint8_t kMenuCursorStripeImage[13] = {
+    0x0C, 0x00, 0x02, 0x4C, 0x80, 0x05, 0x2E, 0x12, 0x24, 0x10, 0x24, 0x10, 0xFF,
+};
+
 constexpr uint16_t kLuigiBonusRoomPalette[16] = {
     0x772F, 0x7FFF, 0x14A5, 0x57F0, 0x0340, 0x0200, 0x46BF, 0x365D,
     0x25BB, 0x04EF, 0x0D73, 0x4F7F, 0x7F0F, 0x4E06, 0x001E, 0x0012,
@@ -515,6 +544,75 @@ void Game::CopyTopScoreFromSRAM() {
     for (uint32_t i = 0; i < 6; ++i) {
         topScoreDigits_[i] = bus_.Read8(kSRAM_SMBLL_TopScoreDigits + i);
     }
+}
+
+void Game::CheckWhichControllersArePluggedIn() {
+    // SMAS_CheckWhichControllersArePluggedIn ("Note: Call to SMAS
+    // function"), duplicated the way SMB1's port duplicates it: the flags
+    // double as the $4218-relative port offset each player polls (0 or
+    // 2). Soup::Input doesn't model $4016/$4017 reads, so the bus's open
+    // value gives "port 1 plugged in, port 2 not".
+    const uint8_t port1 = static_cast<uint8_t>(((bus_.Read8(0x4016) & 0x01) ^ 0x01) << 1);
+    bus_.Write8(kSRAM_Controller1PluggedInFlag, port1);
+    const uint8_t port2 = static_cast<uint8_t>((bus_.Read8(0x4017) & 0x01) << 1);
+    bus_.Write8(kSRAM_Controller2PluggedInFlag, port2);
+}
+
+void Game::UpdateTitleScreenMenuOptions() {
+    // CODE_0FFB9A. **No SMB1 counterpart**: SMB1's title screen has no
+    // menu to animate. Four colours out of four parallel tables, picked
+    // by bits 3-4 of the frame counter, so the options cycle through four
+    // shades every 32 frames.
+    const uint32_t x = static_cast<uint32_t>(frameCounter_ & 0x18) >> 2;
+    for (int i = 0; i < 4; ++i) {
+        bus_.Write16(kPaletteMirror + kRAM_MenuOptionPalette[i],
+                     bus_.Read16(kROM_MenuOptionColors[i] + x));
+    }
+    ++updateEntirePaletteFlag_;
+}
+
+void Game::BufferTitleScreenMenuCursor() {
+    // CODE_0FF368. **No SMB1 counterpart.** Copies the cursor's whole
+    // stripe image over $1700 -- index word included, so the index is set
+    // to $000C by the copy rather than by an add -- then, when the menu
+    // is on LUIGI GAME, swaps the cursor tile from the entry's first word
+    // to its third.
+    //
+    // The `LDY #End-Start` / `DEY / BPL` loop runs Y from $0C down to 0,
+    // so it copies thirteen bytes: the image *and* its terminator.
+    for (int y = 12; y >= 0; --y) {
+        bus_.Write8(kStripeImageUploadIndex + y, kMenuCursorStripeImage[y]);
+    }
+    if (menuSelectionIndex077A_ == 0) {
+        return; // BEQ CODE_0FF38F
+    }
+    // $1706/$1707 are the entry's first data word and $170A/$170B its
+    // third. **This is the `else` arm**; the other one indexes by $077A
+    // and decrements the index word twice instead.
+    bus_.Write8(kStripeImageUploadTable + 0x04, 0x24); // blank
+    bus_.Write8(kStripeImageUploadTable + 0x05, 0x10);
+    bus_.Write8(kStripeImageUploadTable + 0x08, 0x2E); // the cursor, two rows down
+    bus_.Write8(kStripeImageUploadTable + 0x09, 0x12);
+}
+
+bool Game::AdvanceAttractDemo() {
+    // CODE_0FF760. **No SMB1 counterpart** -- SMB1's own canned demo
+    // script is CODE_038883, and this is SMBLL's, driving the one
+    // controller's $0FF4 half. Returns the carry: set means the script
+    // ran out and the title restarts.
+    uint8_t x = attractDemoScriptIndex_;
+    if (attractDemoHoldCounter_ == 0) {
+        ++x;
+        attractDemoScriptIndex_ = x;
+        attractDemoHoldCounter_ = bus_.Read8(kROM_DemoScriptLengths + x);
+        if (attractDemoHoldCounter_ == 0) {
+            return true; // SEC survives to the RTL
+        }
+    }
+    // CODE_0FF778
+    controllerHold1_[0] = bus_.Read8(kROM_DemoScriptButtons + x - 1);
+    --attractDemoHoldCounter_;
+    return false; // CLC
 }
 
 void Game::UpdateTopScore() {

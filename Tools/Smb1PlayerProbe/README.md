@@ -769,7 +769,13 @@ from the colour pool.
 | 4 | `43EEDBB6` | `00000000` | `BC32C82F` | + the status-bar text (loader sub-state `$02`) |
 | 5 | `43EEDBB6` | `00000000` | `B547607D` | + the score stripe and the WORLD n-n stripe (sub-state `$03`) |
 | 12 | `43EEDBB6` | `49D66442` (360) | `B547607D` | + the first of sub-state `$09`'s eleven column groups |
-| 27 | `66D60943` (243) | `F0BC744F` (1440) | `B547607D` | + the rest of the columns, the palette (`$0A`), the logo (`$0D`) and the top score (`$0F`) |
+| 27 | `66D60943` (243) | `5C59EA05` (1440) | `BFE35304` | + the rest of the columns, the palette (`$0A`), the logo (`$0D`), the menu cursor (`$0E`) and the top score (`$0F`) |
+
+The frame-27 BG1 and BG3 figures moved twice more after that. BG3 went
+`B547607D` -> `BFE35304` when the Layer 3 cloud columns came forward out
+of M4 (the tilemap held `ClearLayer3Tilemap`'s fill before), and BG1 went
+`F0BC744F` -> `5C59EA05` when `CODE_0FF368` put the menu cursor on the
+screen. Both are the intended change, not drift.
 
 **Both CGRAM rows moved when `LevelLoad.cpp` landed**, because
 `LoadLevelID`/`LoadLevelHeader` were stubs before it: `$5C` stayed 0 where

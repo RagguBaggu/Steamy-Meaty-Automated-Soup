@@ -784,6 +784,11 @@ int main(int argc, char** argv) {
                     startSent = true;
                 }
             }
+            // --script drives the title menu here (Down/Select move the
+            // cursor, Start confirms), the same letters as everywhere else.
+            if (!gCustomScript.empty()) {
+                pad |= PadFor(ButtonsFor(frame));
+            }
             input.DebugSetState(0, pad);
             // --poke and --ram work here for the same reason they do in
             // the SMB1 modes: several of SMBLL's leaves are reached only

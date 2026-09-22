@@ -230,7 +230,7 @@ private:
     void InitializePreviewText(uint8_t which); // CODE_0D8B02
     void Loader0D_TitleLogo();       // CODE_0D8B9D (new)
     void Loader0E_TitleMenu();       // CODE_0D8BB3
-    // Still TODO M1: these reach into LevelLoad/LevelGraphics/LevelText.
+    // These reach into LevelLoad/LevelGraphics/LevelText.
     void Loader06_LevelPreview();    // CODE_0D8AE0 -- skips to $09, not $08
     void Loader09_BufferColumns();   // CODE_0D8B6F
     void BufferStatusBarText(uint8_t which); // CODE_0D8DBF
@@ -305,16 +305,16 @@ private:
     void ResetLayer2ColumnQueue();              // CODE_0E99E0: column pointers for the current position
     void BufferLayer2Column();                  // CODE_0E9970: the pipeline's trigger
     void EmitLayer2Columns();                   // CODE_0E9A06: 4/8 tile columns into the $7F0002 queue
-    void CheckWhichControllersArePluggedIn(); // TODO M1
+    void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn, duplicated
     void LoadSaveBufferIntoPlayerRAM();       // CODE_0FD051 (GameModes.cpp)
     void CopyTopScoreFromSRAM();              // CODE_0FD085, which CODE_0FD051 falls into
     void UploadPlayerPose();                  // TODO M2: CODE_0DF700
     // The four routines the title screen needs that have **no SMB1
     // counterpart at all** (align.py classes them `new`), so there is
     // nothing to copy and 6.3's checklist is the only defence:
-    void UpdateTitleScreenMenuOptions();      // TODO M1: CODE_0FFB9A
-    void BufferTitleScreenMenuCursor();       // TODO M1: CODE_0FF368
-    bool AdvanceAttractDemo();                // TODO M1: CODE_0FF760, returns carry
+    void UpdateTitleScreenMenuOptions();      // CODE_0FFB9A (new)
+    void BufferTitleScreenMenuCursor();       // CODE_0FF368 (new)
+    bool AdvanceAttractDemo();                // CODE_0FF760 (new), returns carry
     // CODE_0DAB80: a title-screen entry that jumps *into* the level
     // engine at CODE_0DAB9D, past CODE_0DAB99's `JSL CODE_0FD000`. The
     // fall-through matters -- entering at CODE_0DAB99 instead would run
@@ -563,6 +563,8 @@ private:
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
     uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78
+    uint8_t attractDemoScriptIndex_ = 0;        // $0717
+    uint8_t attractDemoHoldCounter_ = 0;        // $0718
     uint8_t unknownRAM0EDB_ = 0;                // $0EDB
     uint8_t unknownRAM0B9A_ = 0;                // $0B9A
     uint8_t unknownRAM0ED6_ = 0;

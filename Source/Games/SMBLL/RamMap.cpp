@@ -113,6 +113,8 @@ void Game::RegisterRamMap() {
     // Page $07: the level and player bookkeeping the wipes bound.
     Reg(0x0710, levelEntrancePositionIndex_, "$0710");
     Reg(0x0715, unknownRAM0715_, "$0715");
+    Reg(0x0717, attractDemoScriptIndex_, "$0717");
+    Reg(0x0718, attractDemoHoldCounter_, "$0718");
     Reg(0x071A, layer1XPosHi_, "$071A");
     Reg(0x071B, unknownRAM071B_, "$071B");
     Reg(0x071C, unknownRAM071C_, "$071C");
