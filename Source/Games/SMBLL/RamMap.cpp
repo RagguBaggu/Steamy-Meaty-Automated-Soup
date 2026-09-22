@@ -184,6 +184,7 @@ void Game::RegisterRamMap() {
     // Pages $0B-$0F.
     Reg(0x0B75, unknownRAM0B75_, "$0B75");
     Reg(0x0B76, unknownRAM0B76_, "$0B76");
+    Reg(0x0B78, blinkingCursorFrameCounter_, "$0B78");
     Reg(0x0B9A, unknownRAM0B9A_, "$0B9A");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");

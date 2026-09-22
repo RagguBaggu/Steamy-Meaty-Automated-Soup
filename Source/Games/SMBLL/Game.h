@@ -235,7 +235,7 @@ private:
     void Loader09_BufferColumns();   // CODE_0D8B6F
     void BufferStatusBarText(uint8_t which); // CODE_0D8DBF
     void BufferGameOverStripe(uint8_t which); // CODE_0D8EB3
-    void BufferGameOverText();       // TODO M1: CODE_0E8D2E
+    void BufferGameOverText();       // CODE_0E8D2E (LevelText.cpp)
     void BufferTitleScreenLogo();    // CODE_0FE893 (new)
     void SetLevelPalette();          // CODE_0E98C3
     bool SetLevelPaletteIfNotPending(); // CODE_0E98B8, identical
@@ -246,6 +246,9 @@ private:
     void LoadLevelPreviewGraphics(); // CODE_0E8F43: the preview screen's image and palette
     void ClearTilemapsForPreview();  // CODE_0480EF, duplicated from SMB1
     void InitializeLevelIntroPosition(); // CODE_0DF999: $0E21/$0E22 and the parked scroll
+    void BufferGameOverPaletteRows(uint32_t source, uint32_t& paletteOffset,
+                                   uint32_t& sourceOffset); // CODE_0E930F
+    void BufferGameOverCursor();     // CODE_0D99CA (new; M4's menu shares it)
     void DrawLevelPreviewSprites();  // CODE_0DF85F
     void DrawPreviewSpriteRow(uint16_t parkFrom); // CODE_0DF883
     bool SetUpPreviewSprite(uint8_t slot, uint16_t entry); // CODE_0DF920
@@ -559,6 +562,7 @@ private:
     uint8_t unknownRAM0E42_ = 0;                // $0E42 (SMB1 keeps a skid-dust array here)
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
+    uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78
     uint8_t unknownRAM0EDB_ = 0;                // $0EDB
     uint8_t unknownRAM0B9A_ = 0;                // $0B9A
     uint8_t unknownRAM0ED6_ = 0;

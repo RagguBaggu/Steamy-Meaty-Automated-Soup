@@ -936,11 +936,39 @@ tileset work of the first unit across 32 selections rather than one.
 `Sets16And12` and `Set15` are still unexercised: no world-1-8 preview
 image uses them.
 
-**Left in M1:** `LevelText.cpp`'s `BufferGameOverText` (`CODE_0E8D2E`)
-and the three title-screen routines with no SMB1 counterpart at all
-(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`). The preview screen's
-enemies wait on M3's draw engine and the level's own entry setup on M2's
-`CODE_0D9ED1`, both named stubs.
+**The game-over screen's image** followed: `CODE_0E8D2E` and its tail at
+`CODE_0E8D72`, the palette helper `CODE_0E930F`, the blinking cursor
+`CODE_0D99CA` (which has no SMB1 counterpart -- SMB1 draws its cursor
+from inside GameMode03), and the loader's `CODE_0D8B34` arm, which was a
+two-line placeholder and is the one loader exit that advances the **level
+state** rather than the sub-state. Three deltas: the character comes from
+`$0753` where SMB1 reads `$0EC3`, SMBLL zeroes `$0F26` and does not store
+`$0A` into `$0E20`, and the palette rows go through a helper instead of
+being inlined. Two manifest entries carry the images and the 48 colours.
+
+The blink is worth knowing: it is not a Y move. Bit 4 of `$0B78` goes
+into bit 0 of the tile-size byte, which carries OBJ X bit 8, so the
+cursor jumps off the right-hand edge every sixteen frames.
+
+**Verified** by decoding the stripe images straight out of ROM and
+comparing every tile word against VRAM -- 85 words for Mario's screen, 97
+for Luigi's, and the same tool over the preview screens (155 for 1-1, 310
+for 8-4), all 0 differ. The 48 palette colours match at `$10A0`. The
+screen is reachable because `CODE_0D8ABF`, the loader's sub-state `$04`,
+calls `CODE_0E8D2E` too when `$0759` is set -- the continue path -- so a
+single `--poke 759:01` stages it without M4's game-over mode.
+
+`stripe_check.py` had to be written twice for the same reason the tileset
+check did: comparing each stripe entry against VRAM on its own reports
+the preview's sky fill as corrupt, because the image is drawn over it.
+Entries layer; apply them in order and compare once.
+
+**Left in M1:** the three title-screen routines with no SMB1 counterpart
+at all (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`). The preview
+screen's enemies wait on M3's draw engine, the level's own entry setup on
+M2's `CODE_0D9ED1`, and the game-over *menu* on M4's
+`GameMode03_GameOverScreen` -- which is also why `CODE_0D99CA` and the
+`CODE_0D8B34` arm are translated but not yet exercised by any run.
 
 **One thing to check on hardware**: on the probe's debug-launch path the
 preview reads one life, because `$7FFB03` arrives as zero. The routine

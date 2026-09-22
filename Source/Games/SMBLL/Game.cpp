@@ -759,7 +759,6 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::UploadPlayerPose() {}                     // TODO M2: CODE_0DF700
 void Game::PlayerState00_EnterLevelSetup() {}        // TODO M2: CODE_0D9ED1

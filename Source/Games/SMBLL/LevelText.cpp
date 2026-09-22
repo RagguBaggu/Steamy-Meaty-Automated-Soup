@@ -6,8 +6,9 @@
 // The Layer 3 background: CODE_0E85DD's per-column trigger, the two cloud
 // columns it queues (CODE_0E8616) and the water surface's animated pair
 // (CODE_0E86B7). The status-bar, preview and score text already live in
-// GameModes.cpp where the loader's sub-states call them; the game-over
-// screen's image (CODE_0E8D2E) is the one still to come.
+// GameModes.cpp where the loader's sub-states call them. The game-over
+// screen's image (CODE_0E8D2E) is here too, with the blinking cursor
+// (CODE_0D99CA) M4's menu will share.
 //
 // The whole chain is classed identical to SMB1's by the aligner, so it is
 // seeded from Source/Games/SMB1/LevelText.cpp -- which matters here more
@@ -24,6 +25,22 @@ namespace {
 // the build arm -- the `else` arm's 1555 bytes are exactly
 // $0EC300 - ($0EBB6D + $180).
 constexpr uint32_t kROM_Layer3CloudBGTilemap = 0x0EBB6D;
+
+// The game-over screen's three stripe images (DATA_0E9A9F, DATA_0E9B11,
+// DATA_0E9BA3), unshifted, each $FFFF-terminated and contiguous up to
+// DATA_0E9C0F: Mario's picture, Luigi's, then the small title logo.
+constexpr uint32_t kROM_GameOverImage_Mario = 0x0E9A9F;
+constexpr uint32_t kROM_GameOverImage_Luigi = 0x0E9B11;
+constexpr uint32_t kROM_GameOverImage_TitleLogo = 0x0E9BA3;
+// DATA_0EB487, unshifted: 48 colours for palette rows 5-7, sitting
+// exactly where SMBLL_PaletteColorPool ends.
+constexpr uint32_t kROM_GameOverPaletteRows = 0x0EB487;
+
+// DATA_0D9979 / DATA_0D997D ($0D9979, byte-checked against rom/): the
+// blinking cursor's one OAM entry, and the Y it takes at each of the
+// three menu positions.
+constexpr uint8_t kGameOverCursorOAM[4] = {0x42, 0x73, 0x0C, 0x2B};
+constexpr uint8_t kGameOverCursorRowY[3] = {0x63, 0x73, 0x83};
 
 } // namespace
 
@@ -150,6 +167,104 @@ void Game::BufferAnimatedWaterSurfaceTiles() {
     bus_.Write16(kLevelColumnStripeBuffer + 0x0E + x, 0xFFFF);
     bus_.Write16(kLevelColumnStripeBuffer,
                  static_cast<uint16_t>(bus_.Read16(kLevelColumnStripeBuffer) + 0x000C));
+}
+
+// ---------------------------------------------------------------------------
+// The game-over screen's image: CODE_0E8D2E (line 24277) and its tail at
+// CODE_0E8D72.
+// ---------------------------------------------------------------------------
+
+void Game::BufferGameOverPaletteRows(uint32_t source, uint32_t& paletteOffset,
+                                     uint32_t& sourceOffset) {
+    // CODE_0E930F: sixteen colours from `[$02],y` into $1000,x, with both
+    // indexes left where they stopped so three calls fill rows 5-7. The
+    // ROM stages the source through $02-$04 as a 24-bit pointer; the
+    // scratch bytes are kept in step so a RAM dump still compares.
+    scratch02_ = static_cast<uint8_t>(source & 0xFF);
+    scratch03_ = static_cast<uint8_t>((source >> 8) & 0xFF);
+    scratch04_ = static_cast<uint8_t>(source >> 16);
+    for (uint32_t i = 0; i < 0x10; ++i) { // CODE_0E9319
+        bus_.Write16(kPaletteMirror + paletteOffset,
+                     bus_.Read16(source + sourceOffset));
+        sourceOffset += 2;
+        paletteOffset += 2;
+    }
+}
+
+void Game::BufferGameOverCursor() {
+    // CODE_0D99CA. **No SMB1 counterpart** -- SMB1 draws its game-over
+    // cursor from inside GameMode03. SMBLL's loader calls this one too,
+    // which is why it lands in M1 rather than with the menu.
+    //
+    // The blink is not a Y move: bit 4 of the frame counter goes into bit
+    // 0 of the tile-size byte, which carries OBJ X bit 8, so the cursor
+    // jumps off the right-hand edge every sixteen frames.
+    if (soundCh3_ != 0) {
+        blinkingCursorFrameCounter_ = 0;
+    }
+    // CODE_0D99D2
+    ++blinkingCursorFrameCounter_;
+    bus_.Write8(kOAMTileSizeBuffer,
+                static_cast<uint8_t>(((blinkingCursorFrameCounter_ & 0x10) >> 4) | 0x02));
+    for (int i = 3; i >= 0; --i) { // CODE_0D99E5
+        bus_.Write8(kOAMBuffer + i, kGameOverCursorOAM[i]);
+    }
+    // $0F06 is only ever 0-2 (the menu wraps at 3); the guard keeps the
+    // array read in bounds the way SetLevelMusic's does.
+    bus_.Write8(kOAMBuffer + 1,
+                kGameOverCursorRowY[gameOverBlinkingCursorPos_ < 3
+                                        ? gameOverBlinkingCursorPos_
+                                        : 0]);
+}
+
+void Game::BufferGameOverText() {
+    // CODE_0E8D2E: the character's picture then the small title logo into
+    // the $1A02 table, three palette rows, and the game-over tileset.
+    uint16_t y = bus_.Read16(kLevelColumnStripeBuffer); // $1A00
+    // Each copy stops ON its $FFFF (INC/BEQ before the INY), so the next
+    // image overwrites the terminator and the index ends on the last one.
+    auto copyImage = [&](uint32_t source) {
+        for (;;) {
+            const uint16_t word = bus_.Read16(source);
+            bus_.Write16(kLevelColumnStripeBuffer + 2 + y, word);
+            if (word == 0xFFFF) {
+                break;
+            }
+            source += 2;
+            y = static_cast<uint16_t>(y + 2);
+        }
+    };
+    // **$0753, the character, not SMB1's $0EC3.**
+    copyImage(currentCharacter_ != 0 ? kROM_GameOverImage_Luigi : kROM_GameOverImage_Mario);
+    copyImage(kROM_GameOverImage_TitleLogo); // CODE_0E8D60
+    // CODE_0E8D72
+    bus_.Write16(kLevelColumnStripeBuffer, y);
+    uint32_t paletteOffset = 0x00A0;
+    uint32_t sourceOffset = 0x0000;
+    for (int i = 0; i < 3; ++i) {
+        BufferGameOverPaletteRows(kROM_GameOverPaletteRows, paletteOffset, sourceOffset);
+    }
+    layer2XPosLo_ = 0; // STZ.w $0EFD, 16-bit
+    layer2XPosHi_ = 0;
+    layer3XPosLo_ = 0; // STZ.w $0EEE, 16-bit
+    layer3XPosHi_ = 0;
+    stripeImageToUpload_ = 0x06;
+    unknownRAM0ED1_ = 0;
+    bus_.Write8(0x210F, 0x00);
+    bus_.Write8(0x210F, 0x00);
+    bus_.Write8(0x2111, 0x00);
+    bus_.Write8(0x2111, 0x00);
+    mainScreenLayersMirror_ = 0x17;
+    unknownRAM0099_ = 0x0A;
+    // SMB1 also stores $0A in $0E20 here; SMBLL does not.
+    updateEntirePaletteFlag_ = 0x01;
+    UploadTilesetGraphics(); // JSL CODE_0FF078
+    unknownRAM0E66_ = 0xFF;
+    unknownRAM0F26_ = 0; // the Layer 2 variant; SMB1 has no counterpart
+    layer2YPosLo_ = 0;
+    layer2YPosHi_ = 0;
+    bus_.Write8(0x2110, 0x00);
+    bus_.Write8(0x2110, 0x00);
 }
 
 } // namespace Games::SMBLL

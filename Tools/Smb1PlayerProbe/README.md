@@ -928,6 +928,29 @@ because those levels' companion uploads land *inside* the main set's VRAM
 range and legitimately overwrite part of it. A check that compares only
 the main set sees the overwrite as corruption. Layer the sequence.
 
+### `stripe_check.py`: any screen built out of stripes
+
+```
+py -3.13 Tools\Smb1PlayerProbe\stripe_check.py out.vram 0E9A9F 0E9BA3
+```
+
+Decodes stripe images straight out of `rom/` and checks every tile word
+reached VRAM. This is the only lasting check on a screen built into the
+`$1A02` table, because the table itself is gone by the time a probe run
+ends -- the VBlank consumes it and resets the index.
+
+Several addresses are decoded as one run, which is what the copy loops
+do: each copy stops **on** its `$FFFF` terminator and the next overwrites
+it. So the game-over screen is `0E9A9F 0E9BA3` (Mario, then the logo) or
+`0E9B11 0E9BA3` (Luigi), and a preview screen is `0E9C0F` (the sky fill)
+plus `$0E9C4D + DATA_0E8DCF[image - 1]`.
+
+**Entries layer, so apply them all before comparing.** The first version
+of this checker compared each entry against VRAM on its own and reported
+62 words of the 1-1 preview as corrupt -- they were the sky fill, which
+the image is legitimately drawn over. Exactly the trap the per-level
+tileset check has.
+
 ### The Layer 3 model
 
 `ExpandTileBehaviorMap` (`CODE_0E9327`) and the cloud columns

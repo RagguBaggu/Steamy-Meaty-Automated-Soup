@@ -1331,9 +1331,27 @@ void Game::Loader06_LevelPreview() {
         return;
     }
     if (gameMode_ == 0x03) {
-        // CODE_0D8B34: the game-over screen. TODO M1 -- CODE_0D99CA and
-        // CODE_0E8D2E are LevelText's.
-        unknownRAM073C_ = 0x09;
+        // CODE_0D8B34: the game-over screen. It does **not** advance the
+        // loader's sub-state like the other exits -- it ends on
+        // CODE_0D8BD0, which increments the level state.
+        bus_.Write8(0x1204, 0x00);
+        bus_.Write8(0x1205, 0x00);
+        bus_.Write8(0x1206, 0x00);
+        bus_.Write8(0x1209, 0x00);
+        bus_.Write8(0x120A, 0x20);
+        hdmaEnableMirror_ = 0;
+        if (unknownRAM0774_ != 0) {
+            enableMosaicFadesFlag_ = 0;
+            unknownRAM0774_ = 0;
+            screenDisplayRegisterMirror_ = 0;
+            fadeDirection_ = 0x02;
+            BufferGameOverText(); // JSL CODE_0E8D2E
+        }
+        // CODE_0D8B5F
+        BufferGameOverCursor();   // JSR CODE_0D99CA
+        timers0788_[0x28] = 0x09; // $07B0
+        BufferStatusBarText(0x03);
+        ++currentState_; // CODE_0D8BD0
         return;
     }
     if (triggeredScreenExitFlag_ != 0) {

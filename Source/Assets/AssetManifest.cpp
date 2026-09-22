@@ -381,6 +381,10 @@ constexpr std::array kManifest = {
     // DATA_0EB4E7 (line 26489), unshifted: the tile-behaviour map
     // CODE_0E9327 expands into $7F3000, 835 words to the $FFFF
     // terminator -- which is where the next entry starts.
+    // DATA_0EB487, unshifted: 48 colours CODE_0E930F copies into palette
+    // rows 5-7 for the game-over screen. Begins exactly where
+    // SMBLL_PaletteColorPool ends and ends where the next entry begins.
+    Entry{Game::SMBLL, "SMBLL_GameOverPaletteRows", 0x0EB487, 0x60, R},
     Entry{Game::SMBLL, "SMBLL_TileBehaviorMap", 0x0EB4E7, 0x686, R},
     // DATA_0EBB6D, unshifted: the Layer 3 cloud tilemap, 24 rows of 16
     // bytes, one 2x2 cell per 8. The FREE_BYTES pad that follows confirms
@@ -398,6 +402,11 @@ constexpr std::array kManifest = {
     // the sky fill CODE_0E8F43 lays down first and then every preview
     // image, up to DATA_0EABD3. The largest offset DATA_0E8DCF names is
     // $D1C, which is inside this range.
+    // DATA_0E9A9F / DATA_0E9B11 / DATA_0E9BA3 (line 25452), unshifted:
+    // the game-over screen's three stripe images -- Mario's picture,
+    // Luigi's and the small title logo -- each $FFFF-terminated, ending
+    // exactly where the preview's sky fill begins.
+    Entry{Game::SMBLL, "SMBLL_GameOverImages", 0x0E9A9F, 0x170, R},
     Entry{Game::SMBLL, "SMBLL_PreviewStripeImages", 0x0E9C0F, 0xFC4, R},
     // DATA_0EABD3 and DATA_0EABFF, unshifted: the two extra stripes the
     // $0E22 == $11 and $0E22 & $F0 cases append. Ends where
