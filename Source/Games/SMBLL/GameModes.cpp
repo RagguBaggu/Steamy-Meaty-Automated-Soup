@@ -458,6 +458,30 @@ void Game::Level_State03_Gameplay() {
     Gameplay();                 // CODE_0DAB99
 }
 
+void Game::UpdateTopScore() {
+    // CODE_0D98F2: once a frame, if the score has passed the top score,
+    // the top score becomes the score. The compare is a six-digit SBC
+    // chain from the ones digit up; only its final carry matters.
+    //
+    // **SMBLL has no per-character base**, where SMB1's CODE_05EE8B
+    // offsets the score digits by 6 for Luigi: the direct page is set to
+    // $0700 and both loops read `$07CE,x` flat. ReadRam/WriteRam rather
+    // than bus_, because $07C8-$07CD are topScoreDigits_ and $07CE on is
+    // bus-resident -- the split the RAM map exists to hide.
+    constexpr uint16_t kRAM_ScoreDigits = 0x07CE;
+    bool carry = true;
+    for (int digit = 5; digit >= 0; --digit) {
+        uint8_t score = ReadRam(static_cast<uint16_t>(kRAM_ScoreDigits + digit));
+        SubWithBorrow(score, topScoreDigits_[digit], carry);
+    }
+    if (!carry) {
+        return; // BCC: still behind
+    }
+    for (uint32_t digit = 0; digit < 6; ++digit) { // CODE_0D990B
+        topScoreDigits_[digit] = ReadRam(static_cast<uint16_t>(kRAM_ScoreDigits + digit));
+    }
+}
+
 void Game::ClearTilemapsAfterFadeOut() {
     // CODE_048000, duplicated from SMB1's bank $04: SMBLL's fade-out
     // reaches it with `JSL.l CODE_048000 ; Note: Call to SMB1 function`,
@@ -1247,7 +1271,7 @@ void Game::Loader09_BufferColumns() {
 void Game::Loader0A_ScreenSetup() {
     // CODE_0D8A0D: music, then palettes/layers/HDMA/IRQ. CODE_0E9147's
     // tail advances $073C. SMB1's counterpart is its sub-state $09.
-    SetLevelMusic(currentLevelType_); // LDA $5C / JSL CODE_0FD8F6
+    SetLevelMusic(); // LDA $5C / JSL CODE_0FD8F6 -- the LDA is dead, $5C is unread
     InitializeLevelScreen();          // JSL CODE_0E9147
 }
 

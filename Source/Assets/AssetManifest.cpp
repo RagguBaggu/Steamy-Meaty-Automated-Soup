@@ -374,6 +374,19 @@ constexpr std::array kManifest = {
     // and bank $10's three blobs are already mapped, so all 21 distinct
     // (bank, pointer, size) triples the tables name are covered.
     Entry{Game::SMBLL, "SMBLL_TilesetTables", 0x0FF0E7, 0xC8, R},
+    // DATA_0E83D8, unshifted: 256 signed words, one sine period, which
+    // CODE_0E834E walks eight words at a time to build a water level's
+    // BG2 scroll table. Ends exactly where CODE_0E85D8 begins.
+    Entry{Game::SMBLL, "SMBLL_UnderwaterWaveTable", 0x0E83D8, 0x200, R},
+    // DATA_0EB4E7 (line 26489), unshifted: the tile-behaviour map
+    // CODE_0E9327 expands into $7F3000, 835 words to the $FFFF
+    // terminator -- which is where the next entry starts.
+    Entry{Game::SMBLL, "SMBLL_TileBehaviorMap", 0x0EB4E7, 0x686, R},
+    // DATA_0EBB6D, unshifted: the Layer 3 cloud tilemap, 24 rows of 16
+    // bytes, one 2x2 cell per 8. The FREE_BYTES pad that follows confirms
+    // the size and the build arm: the USA (`else`) arm's 1555 bytes are
+    // exactly $0EC300 - ($0EBB6D + $180).
+    Entry{Game::SMBLL, "SMBLL_Layer3CloudBGTilemap", 0x0EBB6D, 0x180, R},
 };
 
 } // namespace

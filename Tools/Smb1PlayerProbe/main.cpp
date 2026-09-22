@@ -761,15 +761,30 @@ int main(int argc, char** argv) {
         // the shared Layer 3 tiles at $5000, then CODE_0480AE's fill of
         // the BG3 tilemap at $5800 with tile $0028.
         const int frames = scriptLength == kScriptLength ? 8 : scriptLength;
-        cart.DebugLaunchSMBLL(0, 0);
+        cart.DebugLaunchSMBLL(static_cast<uint8_t>(world), static_cast<uint8_t>(level));
         Games::SMBLL::Game& g = cart.Smbll();
         std::printf("TRACE BEGIN smbll_boot_probe len=%d port\n", frames);
-        std::printf("HDR    n GAMEX2 MODE STATE FRAME WORLD LEVEL BRIGHT\n");
+        std::printf("HDR    n GAMEX2 MODE STATE FRAME WORLD LEVEL BRIGHT LOADER\n");
+        // --world/--level: hold Start on the title menu's MARIO GAME entry
+        // so the run reaches the level loader, the same way the SMB1 modes
+        // press Start on SMB1's own title screen. Without either flag the
+        // run stays on the title screen, which is what M0 checked.
+        const bool enterLevel = levelWasGiven;
+        bool startSent = false;
         for (int frame = 0; frame < frames; ++frame) {
-            std::printf("%4d %6d %4d %5d %5d %5d %5d %6d\n", frame,
+            uint16_t pad = 0;
+            if (enterLevel && !startSent && g.GameMode() == 0 && g.CurrentState() == 3 &&
+                frame > startFrame) {
+                pad |= Soup::Input::kStart;
+                if (frame > startFrame + 4) {
+                    startSent = true;
+                }
+            }
+            input.DebugSetState(0, pad);
+            std::printf("%4d %6d %4d %5d %5d %5d %5d %6d %6d\n", frame,
                         cart.ActiveGameX2(), g.GameMode(), g.CurrentState(),
                         g.FrameCounter(), g.CurrentWorld(), g.CurrentLevel(),
-                        g.ScreenDisplayMirror());
+                        g.ScreenDisplayMirror(), g.DebugPeekRam(0x073C));
             cart.RunFrame();
         }
         // Checksum the three VRAM windows the boot DMAs fill, plus the

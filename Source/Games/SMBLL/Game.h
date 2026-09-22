@@ -197,8 +197,7 @@ private:
     // -- leaves later milestones fill in ------------------------------------
     void LevelTileAnimations();       // TODO M4: CODE_0FF000
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
-    void UpdateTopScore();            // TODO M1: CODE_0D98F2
-    void UpdateUnderwaterWaveTable(); // TODO M1: CODE_0E834E
+    void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
     void HandlePaletteAnimations();   // TODO M3: CODE_0FE26D
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
     void GameMode01_Level();          // TODO M1
@@ -240,13 +239,24 @@ private:
     void BufferTitleScreenLogo();    // CODE_0FE893 (new)
     void SetLevelPalette();          // CODE_0E98C3
     bool SetLevelPaletteIfNotPending(); // CODE_0E98B8, identical
-    void SetLevelMusic(uint8_t levelType);  // TODO M1: CODE_0FD8F6
     void InitializeLevelScreen();    // CODE_0E9147
     void PrimeLayer2();              // CODE_0E90CB
     void BuildLevelPalette();        // CODE_0E91C1
-    void ExpandTileBehaviorMap();    // TODO M1: LevelLoad.cpp
-    void BufferLayer3CloudRows();    // TODO M4: CODE_0E85D8 chain
-    void BufferLayer3Tilemap();      // TODO M4: CODE_0E85DD, the pipeline's Layer 3 trigger
+    void ExpandTileBehaviorMap();    // CODE_0E9327, identical to SMB1's CODE_04973C
+    void SetLevelMusic();            // CODE_0FD8F6 (the caller's LDA $5C is dead)
+    void UpdateUnderwaterWaveTable();// CODE_0E834E, identical to SMB1's CODE_0488BF
+    // --- the Layer 3 background (LevelText.cpp) ----------------------------
+    // Pulled forward out of M4, as SMB1's M1 pulled its counterpart: the
+    // title screen reaches BufferLayer3Tilemap every column build, and
+    // without it BG3 keeps the boot fill and renders a checkerboard over
+    // the whole screen.
+    void BufferLayer3CloudRows();    // CODE_0E92D3's tail: 19 columns at once
+    void BufferLayer3Tilemap();      // CODE_0E85DD: the pipeline's Layer 3 trigger
+    void BufferLayer3TilemapBody();  // CODE_0E85E8, which CODE_0E85D8 enters
+    void ComputeLayer3Column();      // CODE_0E8706: $F3/$F4 from the Layer 3 position + $120
+    void Layer3ColumnVRAMAddress();  // CODE_0E8714: $F3 = page ($58/$5C), $F4 = $80 + column
+    void BufferLayer3CloudTilemap(); // CODE_0E8616: two cloud columns into $7F2002
+    void BufferAnimatedWaterSurfaceTiles(); // CODE_0E86B7
     // The two LevelGraphics leaves the Layer 2 interpreter's side
     // commands call. CODE_0F9156/CODE_0F917F reach the first through
     // SMB1's bank-$04 routine (one of the eighteen annotated call sites),
@@ -547,6 +557,7 @@ private:
     uint8_t layer3XPosLo_ = 0;                  // $0EEE
     uint8_t layer3XPosHi_ = 0;                  // $0EEF
     uint8_t irqEnableFlag_ = 0;                 // $0EDE
+    uint8_t unknownRAM0EDF_ = 0;                // $0EDF: the music CODE_0FD8F6 latches in area $07
     uint8_t scanlineToTriggerIRQ_ = 0;          // $0EF2
 
     // Input, as the main loop keeps it. **These are one controller's two

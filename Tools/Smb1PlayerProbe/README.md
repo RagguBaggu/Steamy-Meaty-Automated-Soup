@@ -883,14 +883,34 @@ copy loops from the bank-`$04` tables (`$0483AC`/`$04840E`/`$048470` and
 index 0, which is the one the title screen's Layer 2 side command `$01`
 asks for.
 
-**What `--hide-bg 3` shows today is worth knowing before reading a
-picture from this mode**: BG3's tilemap still holds the boot fill (tile
-`$28` everywhere, from `ClearLayer3Tilemap`) because `BufferLayer3Tilemap`
-and `BufferLayer3CloudRows` are still stubbed, and that fill renders as a
-checkerboard over most of the title screen. Everything under it -- the
-logo, the menu text, the copyright line, the sky gradient, the hills, the
-bricks and the trees -- is correct. SMB1 pulled its Layer 3 clouds forward
-out of M4 into M1 for the same reason.
+`--hide-bg 3` is how the Layer 3 background was found to be missing: with
+`BufferLayer3Tilemap` stubbed, BG3 kept its boot fill (tile `$28`
+everywhere, from `ClearLayer3Tilemap`) and rendered as a checkerboard over
+most of the title screen, with everything correct underneath it. Both it
+and `BufferLayer3CloudRows` came forward out of M4 in the unit after.
+
+### `--smbll --world N --level N`: into a level
+
+Without either flag the run stays on the title screen, which is what M0
+checked. With them the probe holds Start on the menu's MARIO GAME entry
+from frame `--start-frame` (80 by default), the same way the SMB1 modes
+press Start on SMB1's own title screen, and the run reaches game mode 1.
+The trace's `LOADER` column is `$073C`, the level loader's sub-state, so a
+run that stalls says which sub-state it stalled in.
+
+### The Layer 3 model
+
+`ExpandTileBehaviorMap` (`CODE_0E9327`) and the cloud columns
+(`CODE_0E92D3`'s tail through `CODE_0E8616`) are checkable end to end with
+nothing but `rom/` and an `out.vram`, because the whole chain is
+deterministic: expand `DATA_0EB4E7` into the `$7F3000` map, walk 19 columns
+of 14 cells through `DATA_0EBB6D`, and every 2x2 cell lands at a known BG3
+tilemap address. Transcribing that from the listing independently of
+`Source/Games/SMBLL` and comparing gives 1064 words, and they matched on
+the first run -- which covers `ExpandTileBehaviorMap`,
+`BufferLayer3CloudRows`' page flip, `Layer3ColumnVRAMAddress`,
+`BufferLayer3CloudTilemap`'s queue writes **and** the VBlank's vertical DMA
+in one check.
 
 ## The Layer 2 model (`l2_model.py`)
 

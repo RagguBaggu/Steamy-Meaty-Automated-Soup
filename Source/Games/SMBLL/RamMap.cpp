@@ -206,6 +206,7 @@ void Game::RegisterRamMap() {
     Reg(0x0EDC, enableLayer3BGFlag_, "$0EDC");
     Reg(0x0EDD, unknownRAM0EDD_, "$0EDD");
     Reg(0x0EDE, irqEnableFlag_, "$0EDE");
+    Reg(0x0EDF, unknownRAM0EDF_, "$0EDF");
     Reg(0x0EE0, fixedColorDataMirror_, "$0EE0");
     Reg(0x0EE6, unknownRAM0EE6_, "$0EE6");
     Reg(0x0EE7, unknownRAM0EE7_, "$0EE7");

@@ -832,17 +832,47 @@ byte-identical against a stashed baseline build. `--smbll --raw-dump`
 (VRAM, low WRAM and a rendered frame) and `--hide-bg` in that mode are
 what made those checks possible.
 
-**Left in M1:** the rest of `LevelGraphics.cpp` (the preview screen,
-`ExpandTileBehaviorMap`, `SetLevelMusic`, `UpdateUnderwaterWaveTable`,
-`UpdateTopScore`), **the Layer 3 tilemap** (`CODE_0E85DD` and
-`BufferLayer3CloudRows`, listed under M4 below but reached by the title
-screen -- BG3 currently renders the boot fill as a checkerboard over the
-whole screen, and SMB1 pulled its equivalent forward into M1 for exactly
-this reason),
-`LevelText.cpp` (`BufferGameOverText`), `CODE_0DF85F`/`CODE_0E8F43` (the
-level preview's sprites and graphics, which `Loader06_LevelPreview` calls
-on the non-title path), and the four title-screen routines with no SMB1
-counterpart (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`, plus
+The unit after finished `LevelGraphics.cpp`'s level leaves and pulled the
+**Layer 3 background forward out of M4**, which is where SMB1's M1 put
+its counterpart and for the same reason: the title screen calls
+`BufferLayer3Tilemap` on every column build, so with it stubbed BG3 kept
+the boot fill and rendered a checkerboard over the whole screen.
+`LevelText.cpp` opened with that chain -- `CODE_0E85DD`'s trigger,
+`CODE_0E8616`'s two cloud columns, `CODE_0E8706`/`CODE_0E8714` and
+`CODE_0E86B7`'s water surface -- all classed identical to SMB1's, and
+seeded from SMB1's port rather than the listing because
+`ComputeLayer3Column` is one of the routines SMB1 shipped wrong and
+fixed: `CODE_0E8706` has no `RTS` and falls through into `CODE_0E8714`,
+and missing that puts the cloud columns in BG1's tilemap.
+
+With them: `ExpandTileBehaviorMap` (`CODE_0E9327`, identical),
+`SetLevelMusic` (`CODE_0FD8F6` -- three bonus-room areas `$39`/`$3B`/`$3D`
+where SMB1 has one, and area `$07` rather than `$21` latches the music
+into `$0EDF`; the caller's `LDA $5C` is dead, so it takes no argument),
+`UpdateUnderwaterWaveTable` (`CODE_0E834E`, identical) and
+`UpdateTopScore` (`CODE_0D98F2`, which unlike SMB1's has **no
+per-character base** -- it sets the direct page to `$0700` and reads
+`$07CE,x` flat). Three more manifest entries carry the tables.
+
+**Verified**: an independent transcription of the whole Layer 3 chain
+from the listing -- expand `DATA_0EB4E7` into `$7F3000`, walk 19 columns
+of 14 cells through `DATA_0EBB6D` -- reproduces all 1064 BG3 tilemap
+words in VRAM exactly, which covers the behaviour map, the column walk's
+page flip, the queue writes and the VBlank's vertical DMA at once. The
+title screen now renders correctly end to end. SMB1's three traces stay
+byte-identical.
+
+The probe grew `--smbll --world N --level N`, which holds Start on the
+menu and reaches game mode 1; the trace's new `LOADER` column is `$073C`.
+A level currently stalls at loader sub-state `$0F`, which is the preview
+screen -- the next unit's work.
+
+**Left in M1:** `CODE_0DF85F`/`CODE_0E8F43` (the level preview's sprites
+and graphics, which `Loader06_LevelPreview` calls on the non-title path
+-- the loader stalls there today), `LevelText.cpp`'s
+`BufferGameOverText`, the fade leaves (`CODE_0DC124`/`CODE_0DC14F`/
+`CODE_0DC13D`), and the title-screen routines with no SMB1 counterpart
+(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`, plus
 `CODE_0FD051`/`CODE_0FD085`).
 
 

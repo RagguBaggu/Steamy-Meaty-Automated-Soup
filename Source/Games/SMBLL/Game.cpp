@@ -738,8 +738,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // ---------------------------------------------------------------------------
 void Game::LevelTileAnimations() {}        // TODO M4: CODE_0FF000
 void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
-void Game::UpdateTopScore() {}             // TODO M1: CODE_0D98F2
-void Game::UpdateUnderwaterWaveTable() {}  // TODO M1: CODE_0E834E
 void Game::HandlePaletteAnimations() {}    // TODO M3: CODE_0FE26D
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 
@@ -766,10 +764,6 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
-void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
-void Game::ExpandTileBehaviorMap() {}                // TODO M1 (LevelLoad.cpp)
-void Game::BufferLayer3CloudRows() {}                // TODO M4
-void Game::BufferLayer3Tilemap() {}                  // TODO M4: CODE_0E85DD
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

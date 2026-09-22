@@ -73,6 +73,21 @@ constexpr Companion kTilesetCompanions[32] = {
     Companion::None, Companion::None, Companion::None, Companion::None,
 };
 
+// DATA_0EB4E7 (line 26489), unshifted: the tile-behaviour map's
+// {position, behaviour|flags} words, 835 of them up to the $FFFF
+// terminator, which is where DATA_0EBB6D starts.
+constexpr uint32_t kROM_TileBehaviorMap = 0x0EB4E7;
+// DATA_0E83D8, unshifted: 256 signed words, one sine period, ending
+// exactly where CODE_0E85D8 begins.
+constexpr uint32_t kROM_UnderwaterWaveTable = 0x0E83D8;
+
+// DATA_0FD8F0 (USA $0FD8F0, byte-checked against rom/): music per area
+// class (0-3), bonus room (4), pipe cutscene (5). The six bytes are the
+// same as SMB1's DATA_05C8F5, and so are the !Define_SMBLL_LevelMusic_*
+// values behind them.
+constexpr uint8_t kLevelMusicPerAreaClass[6] = {0x03, 0x02, 0x06, 0x08, 0x01, 0x13};
+constexpr uint8_t kLevelMusic_BonusRoom = 0x01;
+
 // SMB1's bank-$04 gradient tables, read by the routine SMBLL calls into.
 // Unshifted, and already mapped by SMB1's own manifest entries.
 constexpr uint32_t kROM_GradientScanlineTables[3] = {0x0483AC, 0x04840E, 0x048470};
@@ -249,6 +264,155 @@ void Game::InitializeGradientHDMA(uint8_t index) {
     }
     // CODE_048357
     hdmaEnableMirror_ = 0xE0;
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0E92D3's tail: nineteen Layer 3 cloud columns, laid down in one go
+// when a level with the Layer 3 background loads.
+// ---------------------------------------------------------------------------
+
+void Game::BufferLayer3CloudRows() {
+    // $F3 = the high byte of the Layer 3 position, $F4 the low byte --
+    // the opposite order to ComputeLayer3Column's XBA, because this one
+    // loads $0EEF into $F3 and $0EEE into $F4 directly.
+    scratchF3_ = (scratchF3_ & 0xFF0000u) | layer3XPosHi_ |
+                 (static_cast<uint32_t>(layer3XPosLo_) << 8);
+    Layer3ColumnVRAMAddress(); // JSR CODE_0E8714
+    uint8_t f5 = 0x13;
+    do { // CODE_0E92EE
+        BufferLayer3TilemapBody(); // JSL CODE_0E85D8
+        const uint8_t f4 = static_cast<uint8_t>((scratchF3_ >> 8) & 0xFF);
+        if (f4 >= 0xA0) {
+            const uint8_t f3 = static_cast<uint8_t>((scratchF3_ & 0xFF) ^ 0x04);
+            scratchF3_ = (scratchF3_ & 0xFF0000u) | f3 | (0x80u << 8);
+        }
+        --f5;
+    } while (f5 != 0);
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0E9327 (line 26317), identical to SMB1's CODE_04973C.
+// ---------------------------------------------------------------------------
+
+void Game::ExpandTileBehaviorMap() {
+    // Clear $7F3000-$7F3AFF, then expand DATA_0EB4E7's {position,
+    // behaviour} words into it: the low byte is column | row << 4, the
+    // high byte's bits 0-5 the behaviour, bit 6 "fill down to row $D",
+    // bit 7 "next screen (+$E0)". The ROM's clear runs X from 0 down
+    // through $FF to 1, so all 256 offsets of all eleven pages are hit.
+    for (uint32_t i = 0; i < 0x0B00; ++i) {
+        bus_.Write8(0x7F3000 + i, 0x00);
+    }
+    uint32_t base = 0x7F3000; // $F3-$F5
+    uint32_t x = 0;           // $F8
+    for (;;) { // CODE_0E9368
+        const uint16_t word = bus_.Read16(kROM_TileBehaviorMap + x);
+        if (word == 0xFFFF) {
+            break;
+        }
+        if (word & 0x8000) {
+            base += 0x00E0;
+        }
+        // CODE_0E937E
+        uint16_t y = static_cast<uint16_t>(word & 0x00FF);
+        const uint8_t fillDown = static_cast<uint8_t>((word >> 14) & 0x01); // $F6
+        const uint8_t behaviour = static_cast<uint8_t>((word >> 8) & 0x3F); // $F7
+        for (;;) { // CODE_0E9396
+            bus_.Write8(base + y, behaviour);
+            if (fillDown == 0) {
+                break;
+            }
+            if ((y & 0xF0) == 0xD0) {
+                break;
+            }
+            y = static_cast<uint16_t>((y + 0x10) & 0xFF); // TYA; ADC #$10; TAY (8-bit)
+        }
+        x += 2;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0FD8F6 (line 34760): the level's music.
+// ---------------------------------------------------------------------------
+
+void Game::SetLevelMusic() {
+    // The ROM's caller does `LDA $5C` before the JSL and the routine never
+    // reads A, so there is no level-type argument to pass.
+    if (gameMode_ == 0) {
+        return;
+    }
+    uint8_t y = 0;
+    bool useAreaClass = true;
+    if (triggeredScreenExitFlag_ != 0x02) {
+        // CODE_0FD91C is reached with Y still $05 when the entrance index
+        // is 6 or 7; otherwise this falls into CODE_0FD913's `LDY $BA`.
+        if (levelEntrancePositionIndex_ == 0x06 || levelEntrancePositionIndex_ == 0x07) {
+            y = 0x05; // entering through a pipe: the pipe cutscene tune
+            useAreaClass = false;
+        }
+    }
+    if (useAreaClass) { // CODE_0FD913
+        y = unknownRAM00BA_;
+        if (unknownRAM0743_ != 0) {
+            y = 0x04;
+        }
+    }
+    // CODE_0FD91C
+    uint8_t a = levelEngineState000F_;
+    if (levelEngineState000F_ != 0x04 && levelEngineState000F_ != 0x05) {
+        // **Three bonus-room areas, not SMB1's one.** SMB1 tests $DB
+        // against $1B alone; SMBLL tests $39, $3B and $3D.
+        const bool bonusRoom = unknownRAM00DB_ == 0x39 || unknownRAM00DB_ == 0x3B ||
+                               unknownRAM00DB_ == 0x3D;
+        a = bonusRoom ? kLevelMusic_BonusRoom : kLevelMusicPerAreaClass[y < 6 ? y : 0];
+        if (unknownRAM0EDF_ == 0) { // CODE_0FD93B
+            musicCh1_ = a;
+        }
+    }
+    // CODE_0FD943. The area that latches the music into $0EDF is $07,
+    // where SMB1's is $21.
+    if (unknownRAM00DB_ == 0x07) {
+        unknownRAM0EDF_ = a;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0E834E (line 23091), identical to SMB1's CODE_0488BF: the
+// per-frame half of a water level's wobble. One period of DATA_0E83D8,
+// eight words at a time, becomes a BG2 X scroll per scanline in the
+// $7F2000 indirect HDMA table; 32 scanlines are generated and copied
+// seven times, so the wave repeats every 32 lines and the phase advances
+// four table entries a frame.
+// ---------------------------------------------------------------------------
+
+void Game::UpdateUnderwaterWaveTable() {
+    uint16_t phase = unknownRAM0EEC_; // $F3
+    for (uint32_t entry = 0; entry < 0x40; entry += 2) { // $F7
+        // The two ROM bytes are recombined as (word * 2) >> 8: the high
+        // byte shifted up one and the low byte's top bit shifted in.
+        const uint8_t lo = bus_.Read8(kROM_UnderwaterWaveTable + phase);
+        const uint8_t hi = bus_.Read8(kROM_UnderwaterWaveTable + phase + 1);
+        uint16_t amount = static_cast<uint16_t>(((hi << 1) & 0xFF) + (lo >> 7));
+        // The `AND #$00FF` throws the high byte away, then the compare
+        // sign extends what is left.
+        amount &= 0x00FF;
+        if (amount >= 0x0080) { // CODE_0E837E
+            amount |= 0xFF00;
+        }
+        amount = static_cast<uint16_t>(amount + (layer2XPosLo_ | (layer2XPosHi_ << 8)) + 0x0008);
+        bus_.Write8(kLayer2TilemapQueue + entry, static_cast<uint8_t>(amount & 0xFF));
+        bus_.Write8(kLayer2TilemapQueue + entry + 1, static_cast<uint8_t>(amount >> 8));
+        phase = static_cast<uint16_t>((phase + 0x0010) & 0x01FF);
+    }
+    unknownRAM0EEC_ = static_cast<uint16_t>((unknownRAM0EEC_ + 0x0004) & 0x01FF);
+
+    // CODE_0E83B8: the same 32 entries for all 240 scanlines.
+    for (uint32_t copy = 0x40; copy < 0x200; copy += 0x40) {
+        for (uint32_t entry = 0; entry < 0x40; ++entry) {
+            bus_.Write8(kLayer2TilemapQueue + copy + entry,
+                        bus_.Read8(kLayer2TilemapQueue + entry));
+        }
+    }
 }
 
 } // namespace Games::SMBLL
