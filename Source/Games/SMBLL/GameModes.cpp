@@ -975,10 +975,13 @@ void Game::BufferStatusBarText(uint8_t which) {
             }
         }
     }
-    scratch00F3_ = y;
+    // $F3 is the same byte the alternate-object loader uses as the low
+    // byte of its level-data pointer; one 24-bit member covers both, the
+    // way SMB1's port does it.
+    scratchF3_ = (scratchF3_ & 0xFFFF00u) | y;
     if (currentWorld_ == 0x08 && y == 0x07) {
         --y;
-        scratch00F3_ = y;
+        scratchF3_ = (scratchF3_ & 0xFFFF00u) | y;
     }
     // CODE_0D8DEA: the offset is a 16-bit (hi, lo) pair split across two
     // parallel byte tables.
@@ -1039,7 +1042,8 @@ void Game::BufferStatusBarText(uint8_t which) {
     if (!(a & 0x01)) { // LSR / BCC
         return;
     }
-    if (scratch00F3_ == 0x04 || scratch00F3_ == 0x06) {
+    const uint8_t textIndex = static_cast<uint8_t>(scratchF3_ & 0xFF);
+    if (textIndex == 0x04 || textIndex == 0x06) {
         for (int i = 9; i >= 0; --i) {
             bus_.Write8(0x1706 + i, kNameTilesUpper[static_cast<size_t>(i)]);
             bus_.Write8(0x1714 + i, kNameTilesLower[static_cast<size_t>(i)]);
@@ -1152,6 +1156,70 @@ void Game::Loader07_PreviewStripe() {
     ++unknownRAM073C_;
 }
 
+void Game::Loader06_LevelPreview() {
+    // CODE_0D8AE0. Three exits: the title screen and a re-entered
+    // sublevel skip straight to sub-state $09 (**not** $08 -- the jump is
+    // to CODE_0D8B2E, which stores $09 outright), the game-over mode has
+    // its own arm, and a fresh level sets the preview screen up.
+    if (gameMode_ == 0x00) {
+        // CODE_0D8B2E
+        unknownRAM073C_ = 0x09;
+        return;
+    }
+    if (gameMode_ == 0x03) {
+        // CODE_0D8B34: the game-over screen. TODO M1 -- CODE_0D99CA and
+        // CODE_0E8D2E are LevelText's.
+        unknownRAM073C_ = 0x09;
+        return;
+    }
+    if (triggeredScreenExitFlag_ != 0) {
+        unknownRAM073C_ = 0x09;
+        return;
+    }
+    if (currentLevelType_ != 0x03 && unknownRAM0769_ != 0) {
+        unknownRAM073C_ = 0x09;
+        return;
+    }
+    // CODE_0D8AF9: the level-preview screen. TODO M1 -- CODE_0DF85F
+    // (the preview's sprites) and CODE_0E8F43 (its graphics and palette)
+    // land with LevelGraphics.cpp; the register half below is real.
+    BufferStatusBarText(0x01); // JSR CODE_0D8DBF
+    LoaderAdvanceAfterWait();  // JSR CODE_0D8EE7
+    bus_.Write8(0x1204, 0x00);
+    bus_.Write8(0x1205, 0x00);
+    bus_.Write8(0x1206, 0x00);
+    bus_.Write8(0x1209, 0x00);
+    bus_.Write8(0x120A, 0x20);
+    hdmaEnableMirror_ = 0;
+    fadeDirection_ = 0x02;
+    enableMosaicFadesFlag_ = 0;
+    screenDisplayRegisterMirror_ = 0;
+    mosaicSizeAndBGEnableMirror_ = 0;
+    unknownRAM0774_ = 0;
+}
+
+void Game::Loader09_BufferColumns() {
+    // CODE_0D8B6F: run the column pipeline until a whole group of eight
+    // steps is done, once per call, $071E times. $0774 gates it: 0 means
+    // "fade in instead", 1 means "run without counting up".
+    if (unknownRAM0774_ == 0) {
+        // CODE_0D8B7A
+        fadeDirection_ = 0x01;
+        enableMosaicFadesFlag_ = 0;
+        return;
+    }
+    if (unknownRAM0774_ != 0x01) {
+        ++unknownRAM0774_; // CODE_0D8B84
+    }
+    do { // CODE_0D8B87
+        BufferLevelColumn();
+    } while (unknownRAM071F_ != 0);
+    if (static_cast<uint8_t>(--unknownRAM071E_) & 0x80) {
+        ++unknownRAM073C_;
+    }
+    stripeImageToUpload_ = 0x06;
+}
+
 void Game::Loader0A_ScreenSetup() {
     // CODE_0D8A0D: music, then palettes/layers/HDMA/IRQ. CODE_0E9147's
     // tail advances $073C. SMB1's counterpart is its sub-state $09.
@@ -1186,6 +1254,128 @@ uint8_t Game::SplitByTens(uint8_t value) {
         value = static_cast<uint8_t>(value - 0x0A);
     }
     return value;
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0EC34C / CODE_0EC3BD (line 26826): picking the sublevel for the
+// world and level the shell handed over, and parsing its two header
+// bytes. SMB1's counterparts are CODE_04C00B and CODE_04C041.
+//
+// **The one structural difference is $BA.** SMB1 derives it from
+// thresholds on the object-stream index ($DB >= $1C -> 3, >= $19 -> 2,
+// >= $03 -> 1); SMBLL sets it to the level type outright and then
+// special-cases world 7's fourth area to 3. Copying SMB1's version would
+// have put every castle in the wrong graphics class.
+// ---------------------------------------------------------------------------
+
+uint8_t Game::ReadLevelIDByte() {
+    // CODE_0EC374. Thirteen worlds (1-8, then 9 and A-D), not SMB1's
+    // eight, so the bound is $0D.
+    if (currentWorld_ >= 0x0D) {
+        currentLevel_ = 0;
+        currentLevelNumberDisplay_ = 0;
+        currentWorld_ = 0;
+    }
+    uint8_t y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + currentWorld_) + currentLevel_);
+    return bus_.Read8(kROM_LevelData_LevelIDsAndTileset + y);
+}
+
+void Game::LoadLevelID() {
+    // CODE_0EC34C.
+    sublevelIDAndTileset_ = ReadLevelIDByte();
+    currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
+    unknownRAM00BA_ = currentLevelType_;
+    if (currentWorld_ == 0x07 && currentLevel_ == 0x03) {
+        unknownRAM00BA_ = 0x03;
+    }
+}
+
+uint8_t Game::LoadWorldAToDOverworldLevelHack(uint8_t a) {
+    // SMBLL_LoadWorldAToDOverworldLevelHack ($0EC396), which SMB1 has no
+    // counterpart for: worlds A-D reuse world 1-8's overworld sublevels
+    // shifted by $1D, with two of them redirected outright. Only
+    // overworld areas (tileset bits == $20) are remapped.
+    if (currentWorld_ < 0x09) {
+        return a;
+    }
+    if ((sublevelIDAndTileset_ & 0x60) != 0x20) {
+        return a;
+    }
+    if (a == 0x1F) {
+        return 0x09;
+    }
+    if (a == 0x1E) {
+        return 0x1B;
+    }
+    return static_cast<uint8_t>(a + 0x1D);
+}
+
+void Game::SetGrowVineAtLevelEntranceFlag() {
+    // CODE_0EC47E: bonus rooms ($0743) and areas $22/$23 start with a
+    // vine -- $23 only when $42 is zero. SMB1's CODE_04C10B has one area
+    // ($12) and no such guard.
+    if (unknownRAM0743_ != 0) {
+        growVineAtLevelEntranceFlag_ = 0x01;
+        return;
+    }
+    if (unknownRAM00DB_ == 0x23) {
+        if (static_cast<uint8_t>(scratch0042_ & 0xFF) == 0) {
+            growVineAtLevelEntranceFlag_ = 0x01;
+        }
+        return;
+    }
+    if (unknownRAM00DB_ == 0x22) {
+        growVineAtLevelEntranceFlag_ = 0x01;
+    }
+}
+
+void Game::LoadLevelHeader() {
+    // CODE_0EC3BD: resolve the sprite and object streams for the
+    // sublevel and parse the two header bytes.
+    currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
+    unknownRAM00BA_ = currentLevelType_;
+    const uint8_t tilesetIndex = currentLevelType_;
+    if (currentWorld_ == 0x07 && currentLevel_ == 0x03) {
+        unknownRAM00BA_ = 0x03;
+    }
+    levelLoadScratch074F_ = LoadWorldAToDOverworldLevelHack(static_cast<uint8_t>(sublevelIDAndTileset_ & 0x1F));
+    uint8_t y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_SpriteDataRelativePtrs + tilesetIndex) +
+                                     levelLoadScratch074F_);
+    spriteListDataPointer_ = static_cast<uint32_t>(bus_.Read8(kROM_LevelData_SpriteDataPtrs_Lo + y)) |
+                             (static_cast<uint32_t>(bus_.Read8(kROM_LevelData_SpriteDataPtrs_Hi + y)) << 8) |
+                             (kROM_LevelData_SpriteDataPtrs_Hi & 0xFF0000);
+    y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_ObjectDataRelativePtrs + currentLevelType_) +
+                             levelLoadScratch074F_);
+    unknownRAM00DB_ = y;
+    levelDataPointer_ = static_cast<uint32_t>(bus_.Read8(kROM_LevelData_ObjectDataPtrs_Lo + y)) |
+                        (static_cast<uint32_t>(bus_.Read8(kROM_LevelData_ObjectDataPtrs_Hi + y)) << 8) |
+                        (kROM_LevelData_ObjectDataPtrs_Hi & 0xFF0000);
+    // Header byte 0: bits 0-2 decoration type (>= 4 -> $0744 takes it and
+    // the type becomes 0), bits 3-5 entrance position, bits 6-7 timer.
+    uint8_t header0 = bus_.Read8(levelDataPointer_);
+    uint8_t decoration = static_cast<uint8_t>(header0 & 0x07);
+    if (decoration >= 0x04) {
+        unknownRAM0744_ = decoration;
+        decoration = 0;
+    }
+    unknownRAM0741_ = decoration;
+    levelEntrancePositionIndex_ = static_cast<uint8_t>((header0 & 0x38) >> 3);
+    unknownRAM0715_ = static_cast<uint8_t>((header0 & 0xC0) >> 6);
+    // Header byte 1: bits 0-3 ground shape, bits 4-5 scenery, bits 6-7
+    // platform variant (3 -> bonus-room flag, variant 0). SMBLL does not
+    // fold scenery 1 to 0 the way SMB1's CODE_04C041 does.
+    uint8_t header1 = bus_.Read8(levelDataPointer_ + 1);
+    unknownRAM0727_ = static_cast<uint8_t>(header1 & 0x0F);
+    unknownRAM0742_ = static_cast<uint8_t>((header1 & 0x30) >> 4);
+    uint8_t variant = static_cast<uint8_t>((header1 & 0xC0) >> 6);
+    if (variant == 0x03) {
+        unknownRAM0743_ = variant;
+        variant = 0;
+    }
+    unknownRAM0733_ = variant;
+    SetGrowVineAtLevelEntranceFlag();
+    levelDataPointer_ = (levelDataPointer_ & 0xFF0000) | ((levelDataPointer_ + 2) & 0xFFFF);
+    unknownRAM0EE8_ = 0;
 }
 
 // ---------------------------------------------------------------------------

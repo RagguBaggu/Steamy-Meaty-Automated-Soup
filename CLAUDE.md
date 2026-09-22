@@ -378,8 +378,8 @@ here.
   SMB1 is a **release candidate** as of 2026-09-20 -- see "Status"
   below.
   **SMBLL (`Source/Games/SMBLL/`, plan in `docs/SMBLL_PORT_PLAN.md`,
-  second revision 2026-09-21): M0 done and audited, M1's title-screen
-  half done.** M0 is the boot path, main loop, VBlank and IRQ, with
+  second revision 2026-09-21): M0 done and audited; M1's title screen
+  and column pipeline done.** M0 is the boot path, main loop, VBlank and IRQ, with
   `Cartridge` dispatching `$7FFF00 == 4`; it was re-read line by line
   against the disassembly on 2026-09-21 and one real bug came out --
   `PollJoypadInputs` had copied SMB1's two-player loop, where SMBLL polls
@@ -390,14 +390,31 @@ here.
   address map; without it `ClearRAMPages` cleared the bus and left every
   member stale, the same shape as SMB1's §R7.5), and the title screen's
   own surfaces: status-bar text, the WORLD stripe, the score/coin/timer
-  digits, the logo, the level palette and the screen setup. What remains
-  in M1 is the column pipeline -- `GenerateLayer2Map`,
-  `EmitLayer2Columns`, `ExpandTileBehaviorMap` and `LevelLoad.cpp` --
-  which is what M1's byte-exact Mesen gate actually tests.
-  `Smb1PlayerProbe --smbll --frames N` checksums CGRAM plus five VRAM
-  windows, and the frame each one changes on identifies which loader
-  sub-state wrote it; check the *boot* windows at `--frames 3`, before
-  the title screen draws over them.
+  digits, the logo, the level palette and the screen setup.
+  `LevelLoad.cpp` landed the same day: `CODE_0DA054`'s eight-step column
+  pipeline, `CODE_0DA165`'s scenery/decoration/ground framework,
+  `CODE_0DA316`'s object decoder, all **55** `DATA_0DA513`
+  extended-object handlers (SMB1's table has 47, and the extra eight are
+  not at its end -- the handler-table bases become $18/$28/$36, so
+  copying SMB1's switch would mis-dispatch every object from the blocks
+  on), all **64** `DATA_0E88EE` alternate objects, `CODE_0D8EF0`'s
+  Map16-to-stripe conversion and `CODE_0E87FF`'s water surface, plus
+  `CODE_0EC34C`/`CODE_0EC3BD` (the sublevel pick and the level header,
+  which go in `GameModes.cpp` where SMB1 keeps its counterparts) and the
+  two loader sub-states that drive it. Four manifest entries carry the
+  data (`SMBLL_Map16Tables`, `SMBLL_ColumnFrameworkTables`,
+  `SMBLL_AlternateObjectTable`, `SMBLL_LevelData`). The title screen's
+  background is decoded into the Map16 buffer and verified object by
+  object against the cartridge's own stream at `$0ECC84`; SMB1's three
+  traces are byte-identical against a stashed baseline build. What
+  remains in M1 is `LevelGraphics.cpp`, `LevelText.cpp` and `Layer2.cpp`
+  -- the tileset uploads, the preview screen, `ExpandTileBehaviorMap`,
+  `GenerateLayer2Map`/`EmitLayer2Columns` -- and then M1's byte-exact
+  Mesen gate. `Smb1PlayerProbe --smbll --frames N` checksums CGRAM plus
+  five VRAM windows, and the frame each one changes on identifies which
+  loader sub-state wrote it; check the *boot* windows at `--frames 3`,
+  before the title screen draws over them. `--map16` adds the `$0500`
+  metatile buffer and the pipeline's state.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

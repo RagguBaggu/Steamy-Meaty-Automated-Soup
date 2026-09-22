@@ -1,7 +1,8 @@
 # SMBLL port plan (Super Mario Bros.: The Lost Levels)
 
-Status: **M0 done and audited; M1 in progress. Second revision,
-2026-09-20, with M1 notes added 2026-09-21.**
+Status: **M0 done and audited; M1 in progress -- title screen and the
+column pipeline done, `LevelGraphics`/`LevelText`/`Layer2` left. Second
+revision, 2026-09-20, with M1 notes added 2026-09-21.**
 
 The first revision was written on the morning of 2026-09-20, while SMB1
 was "faithfully complete" on paper but had not yet been played. It then
@@ -754,6 +755,38 @@ seed from *today's* SMB1 -- is a second, independent reason not to copy
 early.
 
 ### M1 -- title screen, level preview, 1-1's first screen
+
+**Done so far (2026-09-21).** `GameModes.cpp` has the dispatcher, the
+whole title-screen state machine, the loader's sixteen sub-states and the
+text/stripe surfaces; `RamMap.cpp` is SMBLL's own address map;
+`LevelLoad.cpp` is the column pipeline in full -- `CODE_0DA054`'s eight
+steps, `CODE_0DA165`'s framework, `CODE_0DA316`'s object decoder, all 55
+`DATA_0DA513` handlers, all 64 `DATA_0E88EE` alternate objects,
+`CODE_0D8EF0`'s Map16 conversion and `CODE_0E87FF`'s water surface -- plus
+`CODE_0EC34C`/`CODE_0EC3BD` (the sublevel pick and the level header) in
+`GameModes.cpp`, where SMB1 keeps its counterparts, and the two loader
+sub-states that drive the pipeline (`CODE_0D8AE0`, `CODE_0D8B6F`).
+
+Four new manifest entries carry the data: `SMBLL_Map16Tables`
+($0D910B), `SMBLL_ColumnFrameworkTables` ($0DA0F0),
+`SMBLL_AlternateObjectTable` ($0E89DC) and `SMBLL_LevelData` ($0EC499,
+$302F bytes to where bank $0E's FREE_BYTES pad starts).
+
+The title screen's background is decoded and in the Map16 buffer,
+verified object by object against `$0ECC84`'s own bytes through the
+probe's new `--map16` dump (see `Tools/Smb1PlayerProbe/README.md`); SMB1's
+three traces are byte-identical against a stashed baseline build.
+
+**Left in M1:** `LevelGraphics.cpp` (the tileset uploads, the preview
+screen, the back-area colour, the sky gradient, `ExpandTileBehaviorMap`,
+`SetLevelMusic`), `LevelText.cpp` (`BufferGameOverText`), `Layer2.cpp`
+(`GenerateLayer2Map`, `ResetLayer2ColumnQueue`, `EmitLayer2Columns`,
+`BufferLayer2Column`), `CODE_0DF85F`/`CODE_0E8F43` (the level preview's
+sprites and graphics, which `Loader06_LevelPreview` calls on the
+non-title path), and the four title-screen routines with no SMB1
+counterpart (`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`, plus
+`CODE_0FD051`/`CODE_0FD085`).
+
 
 `Game.cpp`, `GameModes.cpp`, `LevelLoad.cpp`, `LevelGraphics.cpp`,
 `LevelText.cpp`, `Layer2.cpp`. `LevelLoad` and `Layer2` are among the

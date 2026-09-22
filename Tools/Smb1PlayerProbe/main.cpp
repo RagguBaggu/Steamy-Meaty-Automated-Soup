@@ -453,6 +453,7 @@ int main(int argc, char** argv) {
     bool toadMode = false;
     bool demoMode = false;
     bool smbllMode = false;         // --smbll: boot SMBLL's M0 skeleton
+    bool map16Mode = false;         // --map16: with --smbll, dump the $0500 metatile buffer
     const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
     int gfxAtFrame = -1;            // --at N (default: the window's end)
     const char* ppmPath = nullptr;  // --ppm FILE, with --gfx screen
@@ -536,6 +537,8 @@ int main(int argc, char** argv) {
             toadMode = true;
         } else if (std::strcmp(argv[i], "--smbll") == 0) {
             smbllMode = true;
+        } else if (std::strcmp(argv[i], "--map16") == 0) {
+            map16Mode = true;
         } else if (std::strcmp(argv[i], "--demo") == 0) {
             demoMode = true;
         } else if (std::strcmp(argv[i], "--script") == 0 && i + 1 < argc) {
@@ -810,6 +813,31 @@ int main(int argc, char** argv) {
         window("Layer3tiles", 0x5000, 0x0400);
         window("BG3tilemap", 0x5800, 0x0200);
         window("SpriteTiles", 0x6000, 0x2000);
+        if (map16Mode) {
+            // --map16: the $0500 metatile buffer the column pipeline
+            // fills, 13 rows of 32 columns (two screens; the second
+            // screen's half starts $D0 in), plus the pipeline's own
+            // state. This is what an independent model of CODE_0DA054
+            // is compared against.
+            std::printf("MAP16 rows=13 cols=32%c", 10);
+            for (int row = 0; row < 13; ++row) {
+                std::printf("R%02d", row);
+                for (int col = 0; col < 32; ++col) {
+                    const uint16_t address = static_cast<uint16_t>(
+                        0x0500 + (col < 16 ? col : 0xD0 + (col - 16)) + row * 0x10);
+                    std::printf(" %02X", g.DebugPeekRam(address));
+                }
+                std::printf("%c", 10);
+            }
+            std::printf("PIPE");
+            for (uint16_t address : {0x00FA, 0x00FB, 0x00FC, 0x00DB, 0x00BA, 0x005C,
+                                     0x072C, 0x072D, 0x0725, 0x0726, 0x06A0, 0x071E,
+                                     0x071F, 0x0727, 0x0741, 0x0742, 0x0743, 0x0733,
+                                     0x0744, 0x0750, 0x074F, 0x0715, 0x0710}) {
+                std::printf(" %02X", g.DebugPeekRam(address));
+            }
+            std::printf("%c", 10);
+        }
         std::printf("TRACE COMPLETE\n");
         return 0;
     }

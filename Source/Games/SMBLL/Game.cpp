@@ -749,8 +749,6 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 void Game::GameMode01_Level() {}           // TODO M1
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
-void Game::LoadLevelID() {}                // TODO M1: CODE_0EC34C
-void Game::LoadLevelHeader() {}            // TODO M1 (LevelLoad.cpp)
 void Game::ClearTilemapsAfterFadeOut() {}  // TODO M1: CODE_048000
 void Game::ClearOAMBuffer() {}             // TODO M1: CODE_0DC124
 void Game::ResetAfterFadeOut() {}          // TODO M1: CODE_0DC14F
@@ -768,8 +766,6 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::Loader06_LevelPreview() { ++unknownRAM073C_; }   // CODE_0D8AE0
-void Game::Loader09_BufferColumns() { ++unknownRAM073C_; }  // CODE_0D8B6F
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::SetLevelMusic(uint8_t) {}                 // TODO M1: CODE_0FD8F6
 void Game::GenerateLayer2Map() {}                    // TODO M1: CODE_0F8000
@@ -777,6 +773,8 @@ void Game::ResetLayer2ColumnQueue() {}               // TODO M1: CODE_0E99E0
 void Game::EmitLayer2Columns() {}                    // TODO M1: CODE_0E9A06
 void Game::ExpandTileBehaviorMap() {}                // TODO M1 (LevelLoad.cpp)
 void Game::BufferLayer3CloudRows() {}                // TODO M4
+void Game::BufferLayer2Column() {}                   // TODO M1: CODE_0E9970
+void Game::BufferLayer3Tilemap() {}                  // TODO M4: CODE_0E85DD
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
 void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085

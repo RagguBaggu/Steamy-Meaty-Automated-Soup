@@ -326,6 +326,32 @@ constexpr std::array kManifest = {
     Entry{Game::SMBLL, "SMBLL_PaletteColorPool", 0x0EAD27, 0x760, R},
     Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
     Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
+    // DATA_0D910B/DATA_0D910F + DATA_0D9113..DATA_0D949B (line 6510),
+    // unshifted: the Map16 pointer table (4 lo + 4 hi bytes) and the four
+    // metatile -> 4-tile tables CODE_0D8EF0 converts columns through, up
+    // to CODE_0D9693. SMB1's counterpart is SMB1_Map16Tables.
+    Entry{Game::SMBLL, "SMBLL_Map16Tables", 0x0D910B, 0x588, R},
+    // DATA_0DA0F0..DATA_0DA145 (line 8322), unshifted: the column
+    // framework tables CODE_0DA165 lays down before the objects --
+    // scenery pattern offsets, scenery tiles, decoration offsets and
+    // tiles, ground tiles and the ground shape masks, up to CODE_0DA165.
+    // **The 144-byte scenery *pattern* table is not here**: SMBLL keeps
+    // it in bank $0F as DATA_0FF7CB (read `LDA.l`, which is the one
+    // instruction the aligner's diff of CODE_0DA165 flags), located at
+    // $0FF77A inside SMBLL_StripeImages below.
+    Entry{Game::SMBLL, "SMBLL_ColumnFrameworkTables", 0x0DA0F0, 0x75, R},
+    // DATA_0E89DC (line 23791), unshifted: the 110-byte tile table the
+    // alternate object loader's CODE_0E8A4A fills columns from. Same size
+    // as SMB1's DATA_048ED6 and the same role.
+    Entry{Game::SMBLL, "SMBLL_AlternateObjectTable", 0x0E89DC, 0x6E, R},
+    // DATA_0EC499..DATA_0EF3EF's last byte (line 26935), unshifted: the
+    // whole NES-format level table -- the thirteen per-world offsets into
+    // SMBLL_LevelIDsAndTileset ($0EC4A6), the packed level-ID/tileset
+    // bytes, the sprite- and object-stream pointer tables, and the
+    // streams themselves. The end is where bank $0E's FREE_BYTES pad
+    // starts ($0F0000 - 2872 = $0EF4C8), which the ROM confirms: the last
+    // stream byte at $0EF4C7 is $FD and $FF follows.
+    Entry{Game::SMBLL, "SMBLL_LevelData", 0x0EC499, 0x302F, R},
 };
 
 } // namespace

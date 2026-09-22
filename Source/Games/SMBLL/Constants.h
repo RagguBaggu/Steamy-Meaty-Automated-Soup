@@ -40,6 +40,37 @@ inline constexpr uint32_t kLayer2TilemapQueue = 0x7F2000;
 // ---------------------------------------------------------------------------
 inline constexpr uint32_t kStripeImageUploadTable = 0x001702;
 inline constexpr uint32_t kContactSpriteAnimationFrame = 0x000B25;  // 5 bytes
+// $1A00 = the index, $1A02 = the Layer 1 column stripes CODE_0D8EF0
+// builds and SMBLL_VBlankRoutine uploads as stripe image 6.
+inline constexpr uint32_t kLevelColumnStripeBuffer = 0x001A00;
+
+// ---------------------------------------------------------------------------
+// The normal-sprite tables, indexed by slot. Only $001C is named in
+// RAM_Map_SMBLL.asm; the rest are the addresses the SMBLL listing writes
+// literally (`STA.b $10,x`, `STA.w $021A,x`, ...) and they agree with
+// SMB1's, like the rest of the WRAM layout.
+// ---------------------------------------------------------------------------
+inline constexpr uint16_t kRAM_NorSpr_SpriteSlotExistsFlag = 0x0010;
+inline constexpr uint16_t kRAM_NorSpr_SpriteID = 0x001C;            // !RAM_SMBLL_NorSpr_SpriteID
+inline constexpr uint16_t kRAM_NorSpr_SpriteStatusFlags = 0x0029;
+inline constexpr uint16_t kRAM_NorSpr_XSpeed = 0x005E;
+inline constexpr uint16_t kRAM_NorSpr_XPosHi = 0x0079;
+inline constexpr uint16_t kRAM_NorSpr_YSpeed = 0x00A1;
+inline constexpr uint16_t kRAM_NorSpr_YPosHi = 0x00BC;
+inline constexpr uint16_t kRAM_NorSpr_XPosLo = 0x021A;
+inline constexpr uint16_t kRAM_NorSpr_YPosLo = 0x0238;
+inline constexpr uint16_t kRAM_NorSpr_SubYPos = 0x041D;
+inline constexpr uint16_t kRAM_NorSpr_SubYSpeed = 0x043D;
+inline constexpr uint16_t kRAM_NorSpr_HitboxSizeIndex = 0x0490;     // CODE_0DCB08
+
+// Sprite IDs the level-data objects spawn. Same values as SMB1's.
+inline constexpr uint8_t kSpriteID_PiranhaPlant = 0x0D;
+inline constexpr uint8_t kSpriteID_RedFlyingCheepCheepGenerator = 0x14;
+inline constexpr uint8_t kSpriteID_BulletBillGenerator = 0x17;
+inline constexpr uint8_t kSpriteID_RemoveGenerators = 0x18;
+inline constexpr uint8_t kSpriteID_Flagpole = 0x30;
+inline constexpr uint8_t kSpriteID_GoalObject = 0x31;
+inline constexpr uint8_t kSpriteID_RedSpringboard = 0x32;
 
 // ---------------------------------------------------------------------------
 // The $7FFB00 save buffer the shell fills before handing over, and the
@@ -100,6 +131,35 @@ inline constexpr uint32_t kROM_PlayerPalettes = 0x0E9838;
 // DATA_0FE653: the title logo's stripe image, $240 bytes ending in
 // $FFFF, copied into the $1702 buffer by CODE_0FE893.
 inline constexpr uint32_t kROM_TitleScreenLogoStripe = 0x0FE653;
+
+// The level-data chain CODE_0EC3BD walks, all in unshifted bank $0E and
+// all inside the SMBLL_LevelData manifest blob: per-world offsets into
+// SMBLL_LevelIDsAndTileset (thirteen worlds, four or five areas each),
+// then the sprite- and object-stream pointer tables, then the streams.
+inline constexpr uint32_t kROM_LevelData_LevelIDRelativePtrs = 0x0EC499;  // DATA_0EC499 (13)
+inline constexpr uint32_t kROM_LevelData_LevelIDsAndTileset = 0x0EC4A6;   // SMBLL_LevelIDsAndTileset
+inline constexpr uint32_t kROM_LevelData_SpriteDataRelativePtrs = 0x0EC4EC; // DATA_0EC4EC (4)
+inline constexpr uint32_t kROM_LevelData_SpriteDataPtrs_Lo = 0x0EC4F0;    // DATA_0EC4F0
+inline constexpr uint32_t kROM_LevelData_SpriteDataPtrs_Hi = 0x0EC537;    // DATA_0EC537
+inline constexpr uint32_t kROM_LevelData_ObjectDataRelativePtrs = 0x0EC57E; // DATA_0EC57E (4)
+inline constexpr uint32_t kROM_LevelData_ObjectDataPtrs_Lo = 0x0EC582;    // DATA_0EC582
+inline constexpr uint32_t kROM_LevelData_ObjectDataPtrs_Hi = 0x0EC5C9;    // DATA_0EC5C9
+
+// The column pipeline's own tables (LevelLoad.cpp). Banks $0D and $0E are
+// unshifted; DATA_0FF7CB is not -- it is in bank $0F's -$51 region, which
+// is why the scenery patterns are the one entry below whose address is
+// not its label. It lands inside the SMBLL_StripeImages blob, which is
+// one contiguous run of bank-$0F data rather than stripe images alone.
+inline constexpr uint32_t kROM_Map16PointerLo = 0x0D910B;        // DATA_0D910B (4)
+inline constexpr uint32_t kROM_Map16PointerHi = 0x0D910F;        // DATA_0D910F (4, bank $0D implied)
+inline constexpr uint32_t kROM_SceneryPatternOffsets = 0x0DA0F0; // DATA_0DA0F0 (3, indexed y-1)
+inline constexpr uint32_t kROM_SceneryPatterns = 0x0FF77A;       // DATA_0FF7CB at -$51 (3 x 48)
+inline constexpr uint32_t kROM_SceneryTiles = 0x0DA0F3;          // DATA_0DA0F3 (35)
+inline constexpr uint32_t kROM_DecorationOffsets = 0x0DA116;     // DATA_0DA116 (4)
+inline constexpr uint32_t kROM_DecorationTiles = 0x0DA11A;       // DATA_0DA11A (39)
+inline constexpr uint32_t kROM_GroundTilePerLevelType = 0x0DA141;// DATA_0DA141 (4)
+inline constexpr uint32_t kROM_GroundShapeMasks = 0x0DA145;      // DATA_0DA145 (16 x 2)
+inline constexpr uint32_t kROM_AlternateObjectTiles = 0x0E89DC;  // DATA_0E89DC (11 rows x 10)
 
 // DATA_0FE06D: world*4+level -> real sublevel index, read by CODE_0E8000
 // when the shell hands over a world/level. 13 worlds x 4.

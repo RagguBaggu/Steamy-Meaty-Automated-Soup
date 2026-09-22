@@ -721,18 +721,24 @@ frames of `Games::SMBLL::Game` (`--frames N` for more), and checksums the
 four VRAM windows SMBLL's boot path fills.
 
 The per-frame columns are what show the title screen's state machine
-walking. As of M1's second pass, `--frames 26` gives state 0 for one
-frame, state 1 for sixteen while the level loader steps `$073C` through
-`DATA_0D89C5`, state 2 for one, then state 3 with the brightness ramping
-0-7 as `CODE_0DC089` fades in. The frame counter freezing once state 3
-starts is correct, not a hang: the main loop runs `CODE_0DC089` *instead
-of* its timer block while `$0E7F` is nonzero.
+walking. As of M1's third pass (the column pipeline), `--frames 30` gives
+state 0 for one frame, state 1 for twenty-five while the level loader
+steps `$073C` through `DATA_0D89C5`, state 2 for one, then state 3 with
+the brightness ramping 0-7 as `CODE_0DC089` fades in. The frame counter
+freezing once state 3 starts is correct, not a hang: the main loop runs
+`CODE_0DC089` *instead of* its timer block while `$0E7F` is nonzero.
 
-There is nothing to compare against Mesen here, because there is nothing
-on screen yet -- only the boot path, main loop, VBlank and IRQ are
-translated, so the game-mode leaves are stubs. What the checksums *do*
-catch is the boot DMAs reading the wrong bytes, which is the failure mode
-the sparse ROM makes easy. Check them against the cartridge directly:
+**State 1 grew from sixteen frames to twenty-five when `LevelLoad.cpp`
+landed**, and that is the shape of the change rather than a regression:
+sub-state `$06` now jumps straight to `$09` (`CODE_0D8B2E` stores `$09`,
+it does not increment), and `$09` then runs the column pipeline once per
+frame for the `$071E` = `$0B` groups `CODE_0D9DD5` asks for. Everything
+downstream of it, the palette build included, moved that many frames
+later.
+
+The checksums catch the boot DMAs reading the wrong bytes, which is the
+failure mode the sparse ROM makes easy. Check them against the cartridge
+directly:
 
 | window | source | expected sum |
 | --- | --- | --- |
@@ -750,23 +756,26 @@ are pure boot DMAs and hold at any frame count -- but `BG3tilemap` reads
 lands. `BG1tilemap` is the reverse: empty until the logo arrives.
 
 CGRAM is listed too, because the palette build lands there rather than in
-VRAM. It holds one non-zero colour until frame 3, then fifteen --
-`SetLevelPalette`'s two eight-colour player rows, each starting with
-`$0000`, plus the `$7FFF` that `TitleScreen_State00_Initialize` puts at
-mirror word `$81` -- and then **244 from frame 12**, when loader
-sub-state `$0A` runs `InitializeLevelScreen` and its `BuildLevelPalette`
-fills all fifteen rows from the colour pool.
+VRAM. It holds fifteen non-zero colours from frame 3 -- `SetLevelPalette`'s
+two eight-colour player rows, each starting with `$0000`, plus the `$7FFF`
+that `TitleScreen_State00_Initialize` puts at mirror word `$81` -- and then
+**243 from frame 27**, when loader sub-state `$0A` runs
+`InitializeLevelScreen` and its `BuildLevelPalette` fills all fifteen rows
+from the colour pool.
 
-| frames | BG1tilemap | BG3tilemap | what that is |
-| ---: | --- | --- | --- |
-| 3 | `00000000` | `C6A50000` | the boot path alone -- this is the row `rom/` predicts |
-| 4 | `00000000` | `BC32C82F` | + the status-bar text (loader sub-state `$02`) |
-| 5 | `00000000` | `B547607D` | + the score stripe and the WORLD n-n stripe (sub-state `$03`) |
-| 26 | `ECE8E4F6` | `B547607D` | + the title logo (`$0D`) and the top score (`$0F`) |
+| frames | CGRAM | BG1tilemap | BG3tilemap | what that is |
+| ---: | --- | --- | --- | --- |
+| 3 | `43EEDBB6` (15) | `00000000` | `C6A50000` | the boot path alone -- this is the row `rom/` predicts |
+| 4 | `43EEDBB6` | `00000000` | `BC32C82F` | + the status-bar text (loader sub-state `$02`) |
+| 5 | `43EEDBB6` | `00000000` | `B547607D` | + the score stripe and the WORLD n-n stripe (sub-state `$03`) |
+| 12 | `43EEDBB6` | `49D66442` (360) | `B547607D` | + the first of sub-state `$09`'s eleven column groups |
+| 27 | `66D60943` (243) | `F0BC744F` (1440) | `B547607D` | + the rest of the columns, the palette (`$0A`), the logo (`$0D`) and the top score (`$0F`) |
 
-BG1's 373 non-zero words at frame 26 are the logo's 367 plus the six
-top-score digits `BufferScoreStripe($FA)` puts on BG1 at VRAM `$02EF` --
-entry 0 is the only one of the six that does not target BG3.
+**Both CGRAM rows moved when `LevelLoad.cpp` landed**, because
+`LoadLevelID`/`LoadLevelHeader` were stubs before it: `$5C` stayed 0 where
+the real header makes it 1, and the palette chain is indexed by it. The
+old numbers (one colour until frame 3, then fifteen; 244 from frame 12)
+were measured against those stubs and are not a baseline to hold to.
 
 Each jump is one loader sub-state's stripe reaching VRAM on the
 following frame's VBlank, so the frame a window changes on identifies
@@ -798,6 +807,42 @@ missing from the asset manifest, so the sparse ROM was feeding `$FF` into
 VRAM `$2000-$2FFF`. **Any DMA whose length spans more than one manifest
 entry needs the whole run mapped** -- SMB1 never hit this because its
 equivalent run in bank `$06` is mapped end to end.
+
+### `--map16`: the column pipeline's output (SMBLL M1)
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --frames 30 --map16
+```
+
+Adds a dump of `$0500`, the two-screen metatile buffer `CODE_0DA054`'s
+eight-step pipeline fills -- 13 rows of 32 columns, the second screen's
+half being the `$D0`-in region `CODE_0DAA8F` maps it to -- followed by one
+`PIPE` line of the pipeline's own state (`$FA-$FC`, `$DB`, `$BA`, `$5C`,
+`$072C`, `$0725`, `$0726`, `$06A0`, `$071E`, `$071F`, and the six header
+fields `$0727`/`$0741`/`$0742`/`$0743`/`$0733`/`$0744`, then `$0750`,
+`$074F`, `$0715`, `$0710`).
+
+It is the direct check on `LevelLoad.cpp`, because the buffer is decodable
+from the cartridge by hand. On 2026-09-21 the title screen's background
+(SMBLL 1-1, `$0ECC84`) was verified object by object this way:
+
+| ROM bytes | object | expected | in the dump |
+| --- | --- | --- | --- |
+| `50 31` | the two header bytes | decoration 0, entrance 2, timer 1, ground shape 1, scenery 3, variant 0 | `PIPE` shows `$0741`=0, `$0710`=2, `$0715`=1, `$0727`=1, `$0742`=3, `$0733`=0 |
+| (ground shape 1) | `DATA_0DA145[2..3]` = `$00 $18` -> rows 11 and 12 | `$4E` on row 11, `$4F` on row 12 (`CODE_0DA2C5`'s left-edge bump) | R11 all `4E`, R12 all `4F` |
+| `0F F6 20` | alternate object `$20>>1` = 16 | rows 6-10 from `DATA_0E89DC`, all of which clamp to 0 in the buffer | R06-R10 empty |
+| `13 E4` | a column of stone blocks, X=1, row 3, size 4 | `$62` on rows 3-7 of buffer column 17 | R03-R07 col 17 = `62` |
+| `23 24` | a row of bricks, X=2, row 3, size 4 | `$49` on row 3, columns 18-22 | R03 cols 18-22 = `49` |
+| `37 07` | a single-block object, X=3, row 7, value 7 | `kBlockTiles[7]` = `$50` at row 7, column 19 | R07 col 19 = `50` |
+| `66 61` | a column of stone blocks, X=6, row 6, size 1 | `$62` on rows 6-7 of column 22 | R06/R07 col 22 = `62` |
+
+Buffer column 17 rather than 1 because `CODE_0D9DD5` seeds `$06A0` from
+`ComputeRightEdgeScreen`'s low bit, which starts this screen at 16.
+
+This does not replace the Mesen compare M1's gate actually is -- it checks
+the decode against the data, not against the console -- but it is what
+catches a mis-indexed table or a handler on the wrong dispatch entry, and
+it needs nothing but `rom/`.
 
 ## The Layer 2 model (`l2_model.py`)
 

@@ -24,11 +24,13 @@ namespace Games::SMBLL {
 // frame bookkeeping, the VBlank routine and the IRQ handler are
 // translated and audited line-by-line against the disassembly (2026-09-21,
 // one bug found -- see PollJoypadInputs). M1 has added the game-mode
-// dispatcher and the whole title-screen state machine in GameModes.cpp;
-// the leaves it calls are still stubs marked `TODO M<n>`, so the title
-// screen sits in state 0 until LevelLoad/LevelGraphics/LevelText land.
-// Launching SMBLL gets a running main loop and a black screen, not a
-// game. See docs/SMBLL_PORT_PLAN.md.
+// dispatcher and the whole title-screen state machine in GameModes.cpp,
+// and LevelLoad.cpp -- the column pipeline, the object decoder and both
+// object dispatch tables -- so the title screen's background is decoded
+// into the $0500 metatile buffer and its stripes reach VRAM. What is
+// still stubbed `TODO M<n>` is the graphics half: the tileset uploads,
+// the preview screen, Layer 2 and the tile-behaviour map. See
+// docs/SMBLL_PORT_PLAN.md.
 //
 // Why this is its own module rather than a parameter on Games::SMB1:
 // SMBLL is a modified *copy* of SMB1's engine in the cartridge, not a
@@ -148,6 +150,46 @@ private:
     void Level_State03_Gameplay();
     void FadeStep();                         // CODE_0DC089
     void LevelLoader();                      // CODE_0D89BD -> DATA_0D89C5
+    uint8_t ReadLevelIDByte();               // CODE_0EC374
+    void LoadLevelID();                      // CODE_0EC34C
+    void LoadLevelHeader();                  // CODE_0EC3BD
+    uint8_t LoadWorldAToDOverworldLevelHack(uint8_t a); // SMBLL_LoadWorldAToDOverworldLevelHack ($0EC396)
+    void SetGrowVineAtLevelEntranceFlag();   // CODE_0EC47E
+
+    // -- the column pipeline and the object decoder (LevelLoad.cpp) --------
+    void BufferLevelColumn();                   // CODE_0DA054 (line 8220): one of the 8 pipeline steps + the Layer 2/3 triggers
+    void ColumnPipelineStep(uint8_t index);     // CODE_0DA0BF -> DATA_0DA0C4
+    void AdvanceColumnPosition();               // CODE_0DA0D4
+    void LayColumnFramework();                  // CODE_0DA165 (line 8354): scenery, decorations, ground, then the objects
+    void DecodeObjectStream();                  // CODE_0DA316 (line 8610): the 5 object slots over the current column
+    void SkipObject();                          // CODE_0DA3BF
+    void ProcessObject(uint8_t slot);           // CODE_0DA3DD
+    void DispatchExtendedObject(uint8_t index, uint8_t slot); // DATA_0DA513's **55** handlers ($00-$36)
+    // Returns the row the run stopped on (X on the RTS), which
+    // CODE_0DAACC needs and SMB1's counterpart never reads.
+    uint8_t StoreColumnRun(uint8_t tile, uint8_t row, uint8_t count); // CODE_0DAA15: the "don't overwrite" filter
+    bool ClaimObjectSlot(uint8_t slot, uint8_t size);   // CODE_0DAA4F: true = newly claimed (carry set)
+    uint8_t ReadObjectHeader(uint8_t slot);             // CODE_0DAA5B: row -> $07, returns the size nibble
+    bool ReadObjectHeaderAndClaimSlot(uint8_t slot, uint8_t& size); // CODE_0DAA4C
+    uint8_t ObjectXPositionInScreen() const;    // CODE_0DAA79
+    uint8_t ObjectYPosition() const;            // CODE_0DAA81
+    uint16_t Map16BufferOffset(uint8_t column) const; // CODE_0DAA8F: $06A0 -> offset into $0500
+    void CopyColumnToMap16Buffer(uint16_t offset);    // CODE_0DA2E6
+    bool FindFreeSpriteSlotFromStart(uint8_t& slot); // CODE_0DA7F1 (slot = 8 when none)
+    bool FindFreeSpriteSlotFromEnd(uint8_t& slot);   // CODE_0DA7FE
+    void RemoveSpritesOfID(uint8_t id);         // CODE_0DA61A
+    void InitializePiranhaPlant(uint8_t slot);  // CODE_0DCA79
+    void ClearLevelDataForEnding();             // CODE_0E82EE
+    void ConvertColumnToTiles();                // CODE_0D8EF0 (line 6369): one 8px half-column -> the $1A02 stripe
+    void BufferWaterSurfaceStripe();            // CODE_0E87FF
+    void LoadAlternateObject(uint16_t index, uint8_t slot); // CODE_0E88C0 -> DATA_0E88EE's 64 handlers
+    uint8_t ReadAlternateObjectHeader(uint8_t slot);   // CODE_0E8D11
+    uint8_t AlternateObjectPipeWithSprite(uint8_t row, uint8_t slot);  // CODE_0DAACC
+    uint8_t ReadLevelData(uint16_t index) const;       // LDA [$FA],y
+    uint16_t ObjectSlotIndex(uint8_t slot) const;      // $1305,x (word per slot)
+    void SetObjectSlotIndex(uint8_t slot, uint16_t index);
+    uint8_t ColumnTile(uint8_t row) const;             // $06A1,x (reads past row 12 return 0)
+    void SetColumnTile(uint8_t row, uint8_t tile);     // $06A1,x (writes past row 12 are dropped)
 
     // -- leaves later milestones fill in ------------------------------------
     void LevelTileAnimations();       // TODO M4: CODE_0FF000
@@ -159,8 +201,6 @@ private:
     void GameMode01_Level();          // TODO M1
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4
-    void LoadLevelID();               // TODO M1: CODE_0EC34C
-    void LoadLevelHeader();           // TODO M1 (LevelLoad.cpp)
     void ClearTilemapsAfterFadeOut(); // TODO M1: CODE_048000, duplicated from SMB1
     void ClearOAMBuffer();            // TODO M1: CODE_0DC124
     void ResetAfterFadeOut();         // TODO M1: CODE_0DC14F
@@ -206,6 +246,8 @@ private:
     void BuildLevelPalette();        // CODE_0E91C1
     void ExpandTileBehaviorMap();    // TODO M1: LevelLoad.cpp
     void BufferLayer3CloudRows();    // TODO M4: CODE_0E85D8 chain
+    void BufferLayer2Column();       // TODO M1: CODE_0E9970 (Layer2.cpp), the pipeline's Layer 2 trigger
+    void BufferLayer3Tilemap();      // TODO M4: CODE_0E85DD, the pipeline's Layer 3 trigger
     void CheckWhichControllersArePluggedIn(); // TODO M1
     void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
     void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
@@ -265,7 +307,6 @@ private:
     uint8_t scratch00E4_ = 0;                   // $00E4
     uint8_t scratch00E5_ = 0;                   // $00E5
     uint8_t scratch00E6_ = 0;                   // $00E6
-    uint8_t scratch00F3_ = 0;                   // $00F3
     uint8_t scratchF9_ = 0;                     // $00F9
     uint8_t playerLifeCount_ = 0;               // $075A
     uint8_t unknownRAM0761_ = 0;
@@ -336,6 +377,79 @@ private:
     // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
     // caller the way the port threads every other carry.
     bool startGameCarry_ = false;
+
+    // -- the column pipeline and the object decoder (LevelLoad.cpp) -------
+    // Every address here is SMB1's, and every one was re-confirmed in the
+    // SMBLL listing rather than assumed: SMBLL's own RAM map names almost
+    // none of them, but the instructions that touch them are the same
+    // addresses (e.g. `$06A1,x`, `[$FA],y`, `$1305,x`, `STZ $06BC`).
+    //
+    // The 65816 scratch bytes $00-$07 that the decoder and its handlers
+    // pass values through are deliberately *not* in the RAM map, exactly
+    // as in SMB1's port -- they are per-call scratch, not state.
+    uint8_t scratch00_ = 0;
+    uint8_t scratch01_ = 0;
+    uint8_t scratch05_ = 0;
+    uint8_t scratch06_ = 0;
+    uint8_t scratch07_ = 0;
+    uint32_t scratchF3_ = 0;                    // $00F3-$00F5: the alternate-object loader's copy of the level pointer
+    uint8_t useAlternateObjectsFlag_ = 0;       // $00F6
+    uint16_t scratchF7_ = 0;                    // $00F7/$00F8: the object's stream index (16-bit Y)
+    uint32_t levelDataPointer_ = 0;             // $00FA-$00FC
+    uint32_t spriteListDataPointer_ = 0;        // $00FD-$00FF
+    uint16_t unknownRAM009E_ = 0;               // $009E/$009F: the object slot being decoded (16-bit X)
+    uint8_t growVineAtLevelEntranceFlag_ = 0;   // $0236
+    uint8_t unknownRAM0715_ = 0;                // $0715: timer setting from the level header
+    uint8_t levelLoadScratch074F_ = 0;          // $074F: the sublevel index within its level type
+    uint8_t sublevelIDAndTileset_ = 0;          // $0750
+    // CODE_0DCA79's piranha-plant pacing, which SMB1's own initializer
+    // does not have: $0F24/$0F25 are the rise delay and the pause, and
+    // they are shorter before world 3 unless hard mode is on.
+    uint8_t unknownRAM0F24_ = 0;                // $0F24
+    uint8_t unknownRAM0F25_ = 0;                // $0F25
+    uint8_t unknownRAM0109_ = 0;                // $0109: a gap was seen in this column's ground mask
+    uint8_t threeByteObjectFlag_ = 0;           // $010B
+    uint8_t goalFlagScoreYPosLo_ = 0;           // $010D
+    uint8_t unknownRAM026A_ = 0;                // $026A: next bullet-shooter / whirlpool table entry
+    std::array<uint8_t, 6> bulletShooterXPosHi_{};  // $026B (= WhirlpoolXPosHi)
+    std::array<uint8_t, 6> bulletShooterXPosLo_{};  // $0271
+    std::array<uint8_t, 6> bulletShooterYPosLo_{};  // $0277
+    std::array<uint8_t, 0x1A0> levelDataMap16_{};   // $0500: two screens x 13 rows x 16 columns of metatiles
+    std::array<uint8_t, 13> nextColumnOfLevelData_{}; // $06A1
+    uint8_t tenCoinBlockHasBeenHitFlag_ = 0;    // $06BC
+    uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
+    uint8_t warpZoneActiveFlag_ = 0;            // $06D6
+    uint8_t unknownRAM071F_ = 0;                // $071F: column-pipeline step (8..0)
+    uint8_t disableScrollingFlag_ = 0;          // $0723
+    uint8_t unknownRAM0726_ = 0;                // $0726: column within the screen being decoded
+    uint8_t unknownRAM0727_ = 0;                // $0727: ground/ceiling shape index (header)
+    uint8_t unknownRAM0729_ = 0;                // $0729: an object was skipped for a later screen this pass
+    uint8_t unknownRAM072A_ = 0;                // $072A: screen number the object stream has reached
+    uint8_t unknownRAM072B_ = 0;                // $072B: a screen-skip command was consumed
+    uint16_t levelDataIndex_ = 0;               // $072C/$072D (16-bit)
+    uint8_t unknownRAM0733_ = 0;                // $0733: platform variant (header)
+    uint8_t unknownRAM0734_ = 0;                // $0734: staircase step counter (alternate object $18)
+    uint8_t unknownRAM0735_ = 0;                // $0735: CODE_0DAA15's remaining-rows counter
+    uint8_t unknownRAM0741_ = 0;                // $0741: decoration index (header)
+    uint8_t unknownRAM0742_ = 0;                // $0742: scenery type (header)
+    uint8_t unknownRAM0745_ = 0;                // $0745: set by a type-$0D object with value $4B
+    uint8_t unknownRAM0ECA_ = 0;                // $0ECA: platform object's slot
+    uint8_t unknownRAM0ECB_ = 0;                // $0ECB: platform object's remaining width
+    uint16_t unknownRAM0ECC_ = 0;               // $0ECC/$0ECD: VRAM column address of the column being converted
+    uint16_t unknownRAM0ECE_ = 0;               // $0ECE/$0ECF: water-surface stripe state (lo = emitted, hi = surface seen)
+    uint8_t unknownRAM0EDD_ = 0;                // $0EDD: Layer 3 column-trigger toggle
+    uint8_t unknownRAM0EE6_ = 0;                // $0EE6
+    uint8_t unknownRAM0EE7_ = 0;                // $0EE7: goal object spawned in this column (1-2)
+    uint8_t unknownRAM0EE8_ = 0;                // $0EE8: columns laid so far (ground-tile alternation)
+    uint8_t unknownRAM0EE9_ = 0;                // $0EE9: $0EE8 + row, for the castle checkerboard
+    uint8_t unknownRAM0EF0_ = 0;                // $0EF0: water-level decoration alternation
+    uint8_t unknownRAM0EF4_ = 0;                // $0EF4: VRAM column after the goal object
+    uint8_t unknownRAM0EF5_ = 0;                // $0EF5: its tilemap page
+    uint8_t unknownRAM0F82_ = 0;                // $0F82: freeze the level data (ending)
+    std::array<uint8_t, 4> unknownRAM0FB4_{};   // $0FB4-$0FB7: set to $FF by the flagpole object
+    std::array<uint8_t, 10> unknownRAM1305_{};  // $1305-$130E: per-slot object stream index (5 words)
+    std::array<uint8_t, 5> unknownRAM130F_{};   // $130F-$1313: per-slot alternation (platform edges, bridge ropes)
+    std::array<uint8_t, 5> unknownRAM1314_{};   // $1314-$1318: per-slot half-width (platform variant 1)
 
     // PPU register mirrors the VBlank flushes.
     uint8_t bgModeAndTileSizeSettingMirror_ = 0;   // $120D
