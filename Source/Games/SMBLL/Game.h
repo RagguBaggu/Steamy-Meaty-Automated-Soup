@@ -22,18 +22,20 @@ enum class Layer2Handler : uint8_t; // Layer2.cpp: the CODE_0F8000 object handle
 // RAM_SMAS_Global_CurrentGameX2 = 4 and returned from via
 // SMAS_ResetToSMASTitleScreen -- see Games::SMAS::Cartridge.
 //
-// **Status: M0 complete, M1 in progress.** The boot path, the main loop's
-// frame bookkeeping, the VBlank routine and the IRQ handler are
-// translated and audited line-by-line against the disassembly (2026-09-21,
-// one bug found -- see PollJoypadInputs). M1 has added the game-mode
-// dispatcher and the whole title-screen state machine in GameModes.cpp,
-// and LevelLoad.cpp -- the column pipeline, the object decoder and both
-// object dispatch tables -- so the title screen's background is decoded
-// into the $0500 metatile buffer and its stripes reach VRAM, and
-// Layer2.cpp -- the background interpreter, its Map16 expansion and the
-// BG2 column producer. What is still stubbed `TODO M<n>` is the rest of
-// the graphics half: the tileset uploads, the sky gradient, the preview
-// screen and the tile-behaviour map. See docs/SMBLL_PORT_PLAN.md.
+// **Status: M0 and M1 complete (2026-09-22); M1's Mesen gate still to
+// run.** The boot path, the main loop's frame bookkeeping, the VBlank
+// routine and the IRQ handler are translated and audited line-by-line
+// against the disassembly (2026-09-21, one bug found -- see
+// PollJoypadInputs). M1 added GameModes.cpp (the mode dispatcher, the
+// title-screen state machine, the sixteen loader sub-states),
+// LevelLoad.cpp (the column pipeline and both object dispatch tables),
+// Layer2.cpp (the background interpreter and the BG2 column producer),
+// LevelGraphics.cpp (the tileset uploads, the sky gradient, the
+// tile-behaviour map, the level music and the preview screen) and
+// LevelText.cpp (the Layer 3 cloud columns, the water surface and the
+// game-over image). So the title screen, the level preview and a level's
+// first screen all draw. Everything still stubbed `TODO M<n>` belongs to
+// a later milestone. See docs/SMBLL_PORT_PLAN.md.
 //
 // Why this is its own module rather than a parameter on Games::SMB1:
 // SMBLL is a modified *copy* of SMB1's engine in the cartridge, not a
