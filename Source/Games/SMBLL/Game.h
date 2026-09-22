@@ -204,9 +204,9 @@ private:
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4
     void ClearTilemapsAfterFadeOut(); // CODE_048000, duplicated from SMB1
-    void ClearOAMBuffer();            // TODO M1: CODE_0DC124
-    void ResetAfterFadeOut();         // TODO M1: CODE_0DC14F
-    void HideMosaicFadeSprites();     // TODO M1: CODE_0DC13D
+    void ClearOAMBuffer();            // CODE_0DC124
+    void ResetAfterFadeOut();         // CODE_0DC14F
+    void HideMosaicFadeSprites();     // CODE_0DC13D
     void ApplyControllerTypeRemap();  // TODO M2: CODE_0FD000
     void Gameplay();                  // TODO M2: CODE_0DAB99, the level engine
     // DATA_0D89C5's **sixteen** sub-states -- one more than SMB1's, with
@@ -243,6 +243,24 @@ private:
     void PrimeLayer2();              // CODE_0E90CB
     void BuildLevelPalette();        // CODE_0E91C1
     void ExpandTileBehaviorMap();    // CODE_0E9327, identical to SMB1's CODE_04973C
+    void LoadLevelPreviewGraphics(); // CODE_0E8F43: the preview screen's image and palette
+    void ClearTilemapsForPreview();  // CODE_0480EF, duplicated from SMB1
+    void InitializeLevelIntroPosition(); // CODE_0DF999: $0E21/$0E22 and the parked scroll
+    void DrawLevelPreviewSprites();  // CODE_0DF85F
+    void DrawPreviewSpriteRow(uint16_t parkFrom); // CODE_0DF883
+    bool SetUpPreviewSprite(uint8_t slot, uint16_t entry); // CODE_0DF920
+    void DrawHammerAbovePreviewBro(uint8_t slot); // CODE_0DFB4C
+    void DrawLakituAboveSpinyInPreview(uint8_t slot); // CODE_0DFA2D
+    void DrawFireworksInPreview(uint8_t slot);   // CODE_0DFA84
+    uint16_t DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset); // CODE_0DFB94
+    void WriteOAMTilePair(uint16_t oamOffset, uint8_t left, uint8_t right); // CODE_0DFF64
+    // The three leaves the preview shares with the player and sprite
+    // engines. They stay stubbed until their own milestones, exactly as
+    // SMB1's M1 left its counterparts.
+    void SetupPlayerGraphicsUpload();     // CODE_00C000 (bank $00), identical to SMB1's CODE_04D800
+    void UploadSpriteGFX();               // CODE_00D52E (bank $00)
+    void PlayerState00_EnterLevelSetup(); // TODO M2: CODE_0D9ED1
+    void DrawSpriteFromID(uint8_t slot);  // TODO M3: CODE_0DEE6F
     void SetLevelMusic();            // CODE_0FD8F6 (the caller's LDA $5C is dead)
     void UpdateUnderwaterWaveTable();// CODE_0E834E, identical to SMB1's CODE_0488BF
     // --- the Layer 3 background (LevelText.cpp) ----------------------------
@@ -445,6 +463,9 @@ private:
     // as in SMB1's port -- they are per-call scratch, not state.
     uint8_t scratch00_ = 0;
     uint8_t scratch01_ = 0;
+    uint8_t scratch02_ = 0;
+    uint8_t scratch03_ = 0;
+    uint8_t scratch04_ = 0;
     uint8_t scratch05_ = 0;
     uint8_t scratch06_ = 0;
     uint8_t scratch07_ = 0;
@@ -527,6 +548,19 @@ private:
     uint8_t unknownRAM0E67_ = 0;
     uint8_t unknownRAM0E24_ = 0;
     uint8_t unknownRAM0F03_ = 0;                // $0F03: CODE_0FD051 takes CODE_0FD096 when set
+    uint8_t levelPreviewImageToUse_ = 0;        // $0E21
+    uint8_t playerCurrentPose_ = 0;             // $06D5
+    uint8_t playerXPosLo_ = 0;                  // $0219, one before the sprite slots
+    uint8_t playerYPosLo_ = 0;                  // $0237
+    uint8_t unknownRAM03AD_ = 0;                // $03AD: the X to re-enter at
+    uint8_t unknownRAM03B8_ = 0;                // $03B8: the Y to re-enter at
+    uint8_t unknownRAM0E40_ = 0;                // $0E40
+    uint8_t unknownRAM0E41_ = 0;                // $0E41
+    uint8_t unknownRAM0E42_ = 0;                // $0E42 (SMB1 keeps a skid-dust array here)
+    uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
+    uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
+    uint8_t unknownRAM0EDB_ = 0;                // $0EDB
+    uint8_t unknownRAM0B9A_ = 0;                // $0B9A
     uint8_t unknownRAM0ED6_ = 0;
     uint8_t unknownRAM0F0B_ = 0;
     uint8_t unknownRAM00BA_ = 0;

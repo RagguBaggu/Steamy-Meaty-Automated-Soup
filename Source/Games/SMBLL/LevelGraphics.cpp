@@ -81,6 +81,33 @@ constexpr uint32_t kROM_TileBehaviorMap = 0x0EB4E7;
 // exactly where CODE_0E85D8 begins.
 constexpr uint32_t kROM_UnderwaterWaveTable = 0x0E83D8;
 
+// The preview screen's tables, unshifted (SMBLL_PreviewTables and the
+// two stripe-image entries in the manifest).
+constexpr uint32_t kROM_PreviewImageOffsets = 0x0E8DCF;   // DATA_0E8DCF: word offset per image
+constexpr uint32_t kROM_PreviewImageTilesets = 0x0E8E7F;  // DATA_0E8E7F: tileset per image
+constexpr uint32_t kROM_LevelIntroFlags = 0x0E8EB3;       // DATA_0E8EB3: $0E22 per world*5+level
+constexpr uint32_t kROM_LevelIntroImages = 0x0E8EF4;      // DATA_0E8EF4: $0E21 per world*5+level
+constexpr uint32_t kROM_PreviewImages_FillInSky = 0x0E9C0F; // DATA_0E9C0F
+constexpr uint32_t kROM_PreviewImages_Main = 0x0E9C4D;    // SMBLL_LevelPreviewStripeImages
+constexpr uint32_t kROM_PreviewExtra_0EABD3 = 0x0EABD3;   // the $0E22 == $11 extra stripe
+constexpr uint32_t kROM_PreviewExtra_0EABFF = 0x0EABFF;   // the $0E22 & $F0 extra stripe
+
+// DATA_0FF85B / DATA_0FF900 (USA $0FF80A / $0FF8AF, inside
+// SMBLL_StripeImages): five preview sprite IDs per image, one table for
+// worlds 1-8 and one for 9 and up.
+constexpr uint32_t kROM_PreviewSprites = 0x0FF80A;
+constexpr uint32_t kROM_PreviewSpritesWorld9 = 0x0FF8AF;
+
+// DATA_0DFA27 ($0DFA27, byte-checked against rom/): the three two-tile
+// rows Lakitu's cloud and body are drawn from above a preview Spiny.
+constexpr uint8_t kPreviewLakituTiles[6] = {0xB9, 0xB8, 0xBB, 0xBA, 0xBC, 0xBC};
+
+// CODE_0E8F43's fixed stripe words: the preview screen's black box on BG2
+// (three RLE runs) written before the image data. Identical to SMB1's.
+constexpr uint16_t kPreviewBoxStripeWords[12] = {
+    0xC709, 0x12C0, 0x30A2, 0xD809, 0x12C0, 0x70A2, 0xA809, 0x1E40, 0x3078, 0x080B, 0x1E40, 0xB078,
+};
+
 // DATA_0FD8F0 (USA $0FD8F0, byte-checked against rom/): music per area
 // class (0-3), bonus room (4), pipe cutscene (5). The six bytes are the
 // same as SMB1's DATA_05C8F5, and so are the !Define_SMBLL_LevelMusic_*
@@ -288,6 +315,470 @@ void Game::BufferLayer3CloudRows() {
         }
         --f5;
     } while (f5 != 0);
+}
+
+// ---------------------------------------------------------------------------
+// The level-preview screen: CODE_0E8F43 (line 24473), its tilemap clear
+// (CODE_0480EF, another of SMB1's routines SMBLL calls) and CODE_0DF999,
+// which picks the image the screen shows.
+// ---------------------------------------------------------------------------
+
+void Game::InitializeLevelIntroPosition() {
+    // CODE_0DF999: the intro's image and flags from the world and
+    // sublevel, then park the scroll position in $9B-$9D and zero every
+    // layer position (CODE_0E90CB restores it).
+    const uint8_t x = static_cast<uint8_t>(currentWorld_ * 5 + currentLevel_);
+    unknownRAM0E22_ = bus_.Read8(kROM_LevelIntroFlags + x);
+    levelPreviewImageToUse_ = bus_.Read8(kROM_LevelIntroImages + x);
+    // CODE_0DF9C0's prologue has no SMB1 counterpart: an image index of
+    // $21 or more is reduced by $21 and multiplied by five into Y, for
+    // worlds 9 and A-D. Nothing reads that Y -- the routine restores
+    // $0E21 from the stack and returns without using it, and its caller
+    // reloads Y itself -- so the whole branch is dead but harmless, and
+    // it is translated as the store it makes and then undoes.
+    if (levelPreviewImageToUse_ >= 0x21) {
+        levelPreviewImageToUse_ = static_cast<uint8_t>(levelPreviewImageToUse_ - 0x21);
+    }
+    levelPreviewImageToUse_ = bus_.Read8(kROM_LevelIntroImages + x); // PLA / STA $0E21
+    unknownRAM009C_ = unknownRAM071C_;
+    unknownRAM009D_ = layer1XPosHi_;
+    ++unknownRAM009B_;
+    layer1XPosHi_ = 0;
+    layer1XPosLo_ = 0;
+    layer2XPosLo_ = 0;
+    layer2XPosHi_ = 0;
+    layer3XPosLo_ = 0;
+    layer3XPosHi_ = 0;
+    for (uint16_t reg : {0x210D, 0x210D, 0x210F, 0x210F, 0x2111, 0x2111}) {
+        bus_.Write8(reg, 0x00);
+    }
+}
+
+void Game::ClearTilemapsForPreview() {
+    // CODE_0480EF, duplicated from SMB1's bank $04 -- SMBLL reaches it
+    // with `JSL.l CODE_0480EF ; Note: Call to SMB1 function`. Including
+    // its two quirks: the first pass fills only BG1's first page's LOW
+    // bytes with $27 (the high-byte pass is `STY.b $420B` with the direct
+    // page at $4300 -- open bus, so it never runs), and the DMA
+    // destination it left at $2119 means the BG2 "low byte" pass really
+    // writes $24 into one word's high byte without advancing, before the
+    // real high-byte clear zeroes it.
+    bus_.Write8(0x000000, 0x27);
+    bus_.Write8(0x2115, 0x00);
+    SetVRAMAddress(0x0000);
+    RunDMA(0, 0x08, 0x18, 0x000000, 0x0400);
+    SetVRAMAddress(0x0000);
+    bus_.Write8(0x000000, 0x0C);
+    bus_.Write8(0x2115, 0x80);
+    // (dest := $2119; STY.b $420B -> open bus, no transfer.)
+    bus_.Write8(0x000000, 0x24);
+    bus_.Write8(0x2115, 0x00);
+    SetVRAMAddress(0x0800);
+    RunDMA(0, 0x08, 0x19, 0x000000, 0x0400);
+    SetVRAMAddress(0x0800);
+    bus_.Write8(0x000000, 0x00);
+    bus_.Write8(0x2115, 0x80);
+    RunDMA(0, 0x08, 0x19, 0x000000, 0x0400);
+}
+
+void Game::LoadLevelPreviewGraphics() {
+    // CODE_0E8F43: upload the image's tileset, clear the tilemaps, build
+    // the preview screen's stripes into the $1A02 table (black box, sky
+    // fill, the image, extras), build the palette, and set the layer
+    // mirrors for the preview.
+    if (unknownRAM0E1A_ != 0) {
+        unknownRAM0E1A_ = 0;
+    }
+    // CODE_0E8F50. SMB1 has nothing here: SMBLL re-picks the area's
+    // Layer 2 variant before the preview's own tileset is chosen.
+    SetAreaLayer2Variant(); // JSL CODE_0E8F35
+    musicCh1_ = kLevelMusic_MusicFade;
+    // Y = $0E21 - 1, 8-bit, so image 0 would wrap to $FF -- the ROM's own
+    // `LDY $0E21 / DEY`. **SMBLL keeps no $0E23**: SMB1 stashes the
+    // table byte's top three bits there, SMBLL only masks off the low
+    // five and drops the rest.
+    const uint8_t imageIndex = static_cast<uint8_t>(levelPreviewImageToUse_ - 1);
+    unknownRAM0099_ = static_cast<uint8_t>(bus_.Read8(kROM_PreviewImageTilesets + imageIndex) & 0x1F);
+    unknownRAM0774_ = 0x01;
+    unknownRAM0ED6_ = 0x01;
+    UploadTilesetGraphics(); // JSL CODE_0FF078
+    unknownRAM0EF0_ = 0;
+    unknownRAM0ECA_ = 0;
+    unknownRAM130F_[0] = 0;
+    unknownRAM0EDF_ = 0;
+    unknownRAM0ED1_ = 0;
+    unknownRAM0EC9_ = 0;
+    unknownRAM0EDB_ = 0; // SMB1 has no $0EDB here, and INCs $0ECE where SMBLL does not
+    unknownRAM0B9A_ = 0;
+    unknownRAM1680_ = 0; // ...and no $1681 either
+    enableLayer3BGFlag_ = 0;
+    ClearTilemapsForPreview(); // JSL CODE_0480EF
+    // **SMBLL draws no score or world stripe here.** SMB1's CODE_0492E7
+    // sets $0EC3 from the character, calls its score-stripe builder and,
+    // in a two-player game, the WORLD stripe; SMBLL goes straight to the
+    // box words below.
+    unknownRAM0ECB_ = 0;
+    unknownRAM130F_[1] = 0; // STZ.w $1310 (16-bit)
+    unknownRAM130F_[2] = 0;
+    unknownRAM130F_[3] = 0; // STZ.w $1312
+    unknownRAM130F_[4] = 0;
+    uint16_t y = bus_.Read16(kLevelColumnStripeBuffer);
+    for (uint32_t i = 0; i < 12; ++i) {
+        bus_.Write16(kLevelColumnStripeBuffer + 2 + y + i * 2, kPreviewBoxStripeWords[i]);
+    }
+    y = static_cast<uint16_t>(y + 0x18);
+    // Each copy runs through its $FFFF terminator (INC/BNE on the word),
+    // and the next one overwrites that terminator.
+    auto copyStripeWords = [&](uint32_t source) {
+        for (;;) {
+            const uint16_t word = bus_.Read16(source);
+            bus_.Write16(kLevelColumnStripeBuffer + 2 + y, word);
+            source += 2;
+            y = static_cast<uint16_t>(y + 2);
+            if (word == 0xFFFF) {
+                break;
+            }
+        }
+    };
+    copyStripeWords(kROM_PreviewImages_FillInSky); // CODE_0E8FF1
+    y = static_cast<uint16_t>(y - 2);
+    const uint16_t imageOffset =
+        bus_.Read16(kROM_PreviewImageOffsets + static_cast<uint32_t>(imageIndex) * 2);
+    copyStripeWords(kROM_PreviewImages_Main + imageOffset); // CODE_0E900D
+    if (unknownRAM0E22_ == 0x11) {
+        y = static_cast<uint16_t>(y - 2);
+        copyStripeWords(kROM_PreviewExtra_0EABD3); // CODE_0E902A
+    }
+    // CODE_0E9037
+    if ((unknownRAM0E22_ & 0xF0) != 0 && unknownRAM0E22_ != 0x16) {
+        y = static_cast<uint16_t>(y - 2);
+        copyStripeWords(kROM_PreviewExtra_0EABFF); // CODE_0E904F
+    }
+    // CODE_0E905C
+    bus_.Write16(kLevelColumnStripeBuffer, y);
+    BuildLevelPalette();  // JSR CODE_0E91C1
+    --unknownRAM073C_;    // undoes CODE_0E91C1's INC: the caller advances the sub-state
+    updateEntirePaletteFlag_ = 0x01;
+    bus_.Write16(kPaletteMirror, 0x0000);
+    const uint8_t savedPowerUp = playerCurrentPowerUp_; // -> $EB
+    playerCurrentPowerUp_ = 0x01;
+    unknownRAM0744_ = (unknownRAM0E22_ & 0xF0) ? 0x04 : 0x00;
+    if (unknownRAM0E22_ == 0x02) { // CODE_0E9085
+        unknownRAM0744_ = 0x03;
+    }
+    // CODE_0E9094, with no SMB1 counterpart: area $08 gets back-area
+    // colour 1 whatever the flags said.
+    if (unknownRAM00DB_ == 0x08) {
+        unknownRAM0744_ = 0x01;
+    }
+    SetLevelPalette(); // JSL CODE_0E98C3
+    --updateEntirePaletteFlag_;
+    playerCurrentPowerUp_ = savedPowerUp;
+    unknownRAM0E22_ = 0;
+    mainScreenLayersMirror_ = 0x17;
+    stripeImageToUpload_ = 0x06;
+    irqEnableFlag_ = 0; // SMB1 also zeroes $0E20 here; SMBLL does not
+    layer2YPosLo_ = 0;
+    layer2YPosHi_ = 0;
+    bus_.Write8(0x2110, 0x00);
+    bus_.Write8(0x2110, 0x00);
+}
+
+// ---------------------------------------------------------------------------
+// The preview screen's sprites: CODE_0DF85F (line 21553) and the five
+// leaves under it. The draw engine itself (CODE_0DEE6F) is M3's, as
+// SMB1's M1 left CODE_03EF1E; everything that decides *which* sprite goes
+// where, and the two that are drawn without the engine, is here.
+// ---------------------------------------------------------------------------
+
+void Game::WriteOAMTilePair(uint16_t oamOffset, uint8_t left, uint8_t right) {
+    // CODE_0DFF64: one row of two OAM entries, mirrored when bit 1 of
+    // $03 (the facing) is set, then $02 and Y advance by 8.
+    const uint32_t oam = kOAMBuffer + oamOffset;
+    uint8_t attribute;
+    if (scratch03_ & 0x02) {
+        bus_.Write8(oam + 0x06, left);
+        bus_.Write8(oam + 0x02, right);
+        attribute = 0x40;
+    } else { // CODE_0DFF78
+        bus_.Write8(oam + 0x02, left);
+        bus_.Write8(oam + 0x06, right);
+        attribute = 0x00;
+    }
+    // CODE_0DFF82
+    attribute = static_cast<uint8_t>(attribute | scratch04_);
+    bus_.Write8(oam + 0x03, attribute);
+    bus_.Write8(oam + 0x07, attribute);
+    bus_.Write8(oam + 0x01, scratch02_);
+    bus_.Write8(oam + 0x05, scratch02_);
+    bus_.Write8(oam + 0x00, scratch05_);
+    bus_.Write8(oam + 0x04, static_cast<uint8_t>(scratch05_ + 0x08));
+    scratch02_ = static_cast<uint8_t>(scratch02_ + 0x08);
+}
+
+uint16_t Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
+    // CODE_0DFB94. DATA_0DF62E is `00 01 02 03 04 05 06 07` repeated
+    // (byte-checked), so indexing it is the same as masking the running
+    // tile number with $07 -- which is how SMB1's port writes it.
+    uint8_t tile = tileIndex;
+    uint16_t y = oamOffset;
+    for (uint8_t row = 0; row < scratch07_; ++row) {
+        scratch00_ = static_cast<uint8_t>(tile & 0x07);
+        const uint8_t second = static_cast<uint8_t>((tile + 1) & 0x07);
+        WriteOAMTilePair(y, scratch00_, second);
+        y = static_cast<uint16_t>(y + 0x08);
+        tile = static_cast<uint8_t>(tile + 2);
+    }
+    // CODE_0DFBA0: standing at the very right of the screen forces the
+    // lower half to the small OAM size.
+    if (scratch05_ >= 0xF8) {
+        for (uint32_t slot = 0x34; slot <= 0x3A; slot += 2) {
+            bus_.Write8(kOAMTileSizeBuffer + slot * 4, 0x01);
+        }
+    }
+    // CODE_0DFB94 leaves Y past the rows it drew; CODE_0DF883 reads it.
+    return y;
+}
+
+void Game::SetupPlayerGraphicsUpload() {
+    // CODE_00C000, in SMBLL's bank $00 and identical to SMB1's
+    // CODE_04D800: the pose picks a $100-byte page of the player's
+    // graphics for the VBlank to DMA to VRAM $6000. Ported here rather
+    // than left to M2 because the preview screen is its first caller, and
+    // without it the OAM entries the preview draws point at tiles nothing
+    // ever uploaded.
+    if (unknownRAM0BA5_ != 0) {
+        return;
+    }
+    if (playerCurrentPose_ == 0x18 || playerCurrentPose_ == 0x78) {
+        // CODE_00C010: the skid frame asks for its sound every eight frames.
+        if ((frameCounter_ & 0x07) == 0 && soundCh2_ == 0) {
+            soundCh2_ = kSound0061_TurnAround;
+        }
+    }
+    // CODE_00C020
+    unknownRAM028E_ = 0x01;
+    uint32_t pointer = kROM_GFX_Player_Mario +
+                       (static_cast<uint32_t>(playerCurrentPose_ >> 3) << 8);
+    if (unknownRAM0EC2_ != 0) { // Luigi: ORA #$40 into the pointer's high byte
+        pointer |= 0x4000;
+    }
+    playerGraphicsPointer_ = pointer;
+    playerVRAMAddress_ = kPlayerVRAMAddress;
+    playerGraphicsUploadSize_ = kPlayerGraphicsUploadSize;
+}
+
+void Game::DrawLevelPreviewSprites() {
+    // CODE_0DF85F.
+    HideAllSprites();      // JSR CODE_0D841C
+    playerCurrentPose_ = 0xD0;
+    SetupPlayerGraphicsUpload(); // JSL CODE_00C000 -- M2
+
+    // DATA_0DF859 ($0DF859, byte-checked against rom/: 40 01 2E 60 FF 04):
+    // the fixed screen position, facing, OAM property and row count the
+    // preview draws the player at, loaded straight into $02-$07.
+    scratch02_ = 0x40; // screen Y
+    scratch03_ = 0x01; // facing right
+    scratch04_ = 0x2E; // OAM property
+    scratch05_ = 0x60; // screen X
+    scratch06_ = 0xFF;
+    scratch07_ = 0x04; // four rows of two tiles
+    // CODE_0DFB94 with X = $B8, Y = $D0. Four rows carry Y from $D0 to
+    // $F0, and CODE_0DF883 starts its parking loop from whatever Y it is
+    // handed -- which is what keeps the player's own OAM entries out of
+    // the wipe. SMB1's port learned that the hard way: starting from 0
+    // wiped the rows just drawn and the preview had no Mario beside the
+    // lives counter.
+    const uint16_t parkFrom = DrawPlayerTileRows(0xB8, 0xD0);
+
+    DrawPreviewSpriteRow(parkFrom); // JSR CODE_0DF883
+    PlayerState00_EnterLevelSetup(); // JSR CODE_0D9ED1 -- M2
+}
+
+void Game::DrawPreviewSpriteRow(uint16_t parkFrom) {
+    // CODE_0DF883. The parking loop never initialises Y: it runs from the
+    // Y its caller left up to $FF and stops on the 8-bit wrap.
+    for (uint32_t y = parkFrom & 0xFF; y < 0x100; ++y) {
+        bus_.Write8(kOAMBuffer + 1 + y, 0xF0);
+        bus_.Write8(kOAMBuffer + 0x101 + y, 0xF0);
+    }
+    InitializeLevelIntroPosition(); // JSR CODE_0DF999
+
+    const uint16_t row = static_cast<uint16_t>(levelPreviewImageToUse_ * 5);
+    WriteRam(0x00E2, 0x30); // the running X the sprites are spaced along
+    for (uint8_t slot = 0; slot < 5; ++slot) { // CODE_0DF899
+        if (!SetUpPreviewSprite(slot, static_cast<uint16_t>(row + slot))) {
+            continue;
+        }
+        if (ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)) ==
+            kSpriteID_FireworksGenerator) {
+            DrawFireworksInPreview(slot); // JSR CODE_0DFA84
+            break;                        // CODE_0DF8CB skips the dedup pass
+        }
+        DrawSpriteFromID(slot); // JSR CODE_0DEE6F -- M3
+        // CODE_0DF8A5: the preview draws every sprite at the small OAM size.
+        const uint32_t oam = bus_.Read8(kSpriteOAMIndexTable + 0x01 + slot);
+        for (uint32_t n = 0; n < 6; ++n) {
+            bus_.Write8(kOAMTileSizeBuffer + (0x40 + n) * 4 + oam, 0x00);
+        }
+        WriteRam(static_cast<uint16_t>(kRAM_NorSpr_XPosHi + slot),
+                 static_cast<uint8_t>(scratch0042_ >> 8)); // LDA $43
+        // CODE_0DF8D0
+        if (ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot)) == kSpriteID_Spiny) {
+            DrawLakituAboveSpinyInPreview(slot); // JSR CODE_0DFA2D
+        }
+    }
+
+    // CODE_0DF8E7: on a castle level the pairs are left alone; anywhere
+    // else, two neighbouring tiles that came out the same are turned into
+    // one mirrored pair.
+    if (currentLevelType_ != 0x03) {
+        for (uint32_t x = 0; x < 0x100; x += 8) {
+            const uint32_t left = kOAMBuffer + 0x40 * 4 + x;
+            const uint32_t right = left + 4;
+            if (bus_.Read8(left + 2) == bus_.Read8(right + 2)) {
+                bus_.Write8(left + 3, static_cast<uint8_t>(bus_.Read8(left + 3) & 0x3F));
+                bus_.Write8(right + 3, static_cast<uint8_t>(bus_.Read8(right + 3) | 0x40));
+            } else { // CODE_0DF901
+                bus_.Write8(left + 3, bus_.Read8(right + 3));
+            }
+        }
+    }
+    // CODE_0DF913: the slots were only borrowed for the drawing.
+    for (int slot = 4; slot >= 0; --slot) {
+        WriteRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot), 0x00);
+    }
+    bus_.Write8(0x000E85, 0x00);
+}
+
+bool Game::SetUpPreviewSprite(uint8_t slot, uint16_t entry) {
+    // CODE_0DF920. **The table is picked by the world, not by hard mode**:
+    // SMB1's CODE_03F922 reads its hard-mode twin when $07FB is set,
+    // SMBLL reads DATA_0FF900 for worlds 9 and up and DATA_0FF85B below
+    // that. Both tables sit inside SMBLL_StripeImages in the manifest.
+    bus_.Write8(0x000E85, 0x00);
+    const uint32_t table = (currentWorld_ >= 0x08) ? kROM_PreviewSpritesWorld9 : kROM_PreviewSprites;
+    const uint8_t id = bus_.Read8(table + entry);
+    if (id == 0xFF) {
+        WriteRam(0x00E2, static_cast<uint8_t>(ReadRam(0x00E2) + 0x18));
+        return false; // CODE_0DF998
+    }
+    // CODE_0DF945
+    WriteRam(static_cast<uint16_t>(kRAM_NorSpr_YPosHi + slot), 0x00);
+    WriteRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot), id);
+    // The flyers sit a row higher than everything else.
+    const bool flying = id == kSpriteID_GreenBouncingParakoopa ||
+                        id == kSpriteID_RedVerticalParakoopa ||
+                        id == kSpriteID_GreenHorizontalParakoopa ||
+                        id == kSpriteID_RedFlyingCheepCheepGenerator ||
+                        id == kSpriteID_BulletBill;
+    WriteRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot), flying ? 0x88 : 0x98);
+    WriteRam(0x00E2, static_cast<uint8_t>(ReadRam(0x00E2) + 0x18));
+    WriteRam(0x03AE, ReadRam(0x00E2));
+    WriteRam(static_cast<uint16_t>(0x0257 + slot), 0x20);
+    // CODE_0DF976: the same world test again, and a Hammer Bro brings a
+    // hammer drawn above them.
+    const uint8_t idAgain = bus_.Read8(table + entry);
+    if (idAgain == kSpriteID_HammerBro) {
+        bus_.Write8(0x000E85, kSpriteID_HammerBro);
+        DrawHammerAbovePreviewBro(slot); // JSR CODE_0DFB4C
+    }
+    // CODE_0DF994
+    WriteRam(static_cast<uint16_t>(0x0047 + slot), 0x02);
+    return true;
+}
+
+void Game::DrawHammerAbovePreviewBro(uint8_t slot) {
+    // CODE_0DFB4C: OAM entry $20.
+    const uint32_t oam = kOAMBuffer + 0x20 * 4;
+    bus_.Write8(oam + 1, static_cast<uint8_t>(
+                             ReadRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot)) - 0x0A));
+    bus_.Write8(oam + 0, static_cast<uint8_t>(ReadRam(0x03AE) + 0x03));
+    bus_.Write8(oam + 3, 0x2A);
+    bus_.Write8(oam + 2, 0x44);
+    bus_.Write8(kOAMTileSizeBuffer + 0x20 * 4, 0x02);
+}
+
+void Game::DrawLakituAboveSpinyInPreview(uint8_t slot) {
+    // CODE_0DFA2D: three rows of two tiles from DATA_0DFA27, into OAM
+    // entry $64 onwards, with the Spiny's own Y walked up by $28 first.
+    uint8_t rowY = static_cast<uint8_t>(
+        ReadRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot)) - 0x28);
+    WriteRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot), rowY);
+    scratchE2_ = static_cast<uint16_t>(scratchE2_ & 0x00FF); // STZ $E3
+
+    const uint8_t spriteX = static_cast<uint8_t>(ReadRam(0x03AE));
+    for (uint32_t rowIndex = 0; rowIndex < 3; ++rowIndex) { // CODE_0DFA3F
+        const uint32_t oam = kOAMBuffer + 0x64 * 4 + rowIndex * 8;
+        bus_.Write8(oam + 0, spriteX);
+        bus_.Write8(oam + 4, static_cast<uint8_t>(spriteX + 0x08));
+        bus_.Write8(oam + 1, rowY);
+        bus_.Write8(oam + 5, rowY);
+        rowY = static_cast<uint8_t>(rowY + 0x08);
+        WriteRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot), rowY);
+        bus_.Write8(oam + 3, 0x2A);
+        bus_.Write8(oam + 7, 0x2A);
+        const uint8_t tile = static_cast<uint8_t>(scratchE2_ >> 8);
+        bus_.Write8(oam + 2, kPreviewLakituTiles[tile]);
+        bus_.Write8(oam + 6, kPreviewLakituTiles[tile + 1]);
+        scratchE2_ = static_cast<uint16_t>(scratchE2_ + 0x0200);
+    }
+}
+
+void Game::DrawFireworksInPreview(uint8_t slot) {
+    // CODE_0DFA84: six tiles of firework plus the two-tile "x5" style
+    // pair at a fixed spot. Both the screen X and Y scratch are moved up
+    // and left first, and the routine leaves them there. The aligner
+    // classes this **rewritten** against SMB1's CODE_03FA6E (0.51), so it
+    // is transcribed from the listing rather than transformed.
+    uint8_t y = static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(kRAM_NorSpr_YPosLo + slot)));
+    WriteRam(0x03B9, y);
+    y = static_cast<uint8_t>(y - 0x08);
+    WriteRam(0x03B9, y);
+    const uint8_t x = static_cast<uint8_t>(ReadRam(0x03AE) - 0x10);
+    WriteRam(0x03AE, x);
+
+    // Y = $90 throughout, so `$0900,y` is OAM entry $64 (kOAMBuffer +
+    // $190) and `$0D00,y` is that entry's tile-size byte; `$0C10,y` is a
+    // different offset into the same buffer, not the same one.
+    const uint32_t oam = kOAMBuffer + 0x190;
+    bus_.Write8(oam + 0x00, x);                                    // $0900,y
+    bus_.Write8(oam + 0x08, x);                                    // $0908,y
+    bus_.Write8(oam + 0x10, static_cast<uint8_t>(x + 0x08));       // $0910,y
+    bus_.Write8(oam + 0x04, static_cast<uint8_t>(x + 0x10));       // $0904,y
+    bus_.Write8(oam + 0x0C, static_cast<uint8_t>(x + 0x10));       // $090C,y
+    bus_.Write8(oam + 0x14, static_cast<uint8_t>(x + 0x10));       // $0914,y
+    bus_.Write8(oam + 0x01, y);                                    // $0901,y
+    bus_.Write8(oam + 0x05, y);                                    // $0905,y
+    bus_.Write8(oam + 0x09, static_cast<uint8_t>(y + 0x10));       // $0909,y
+    bus_.Write8(oam + 0x0D, static_cast<uint8_t>(y + 0x10));       // $090D,y
+    bus_.Write8(oam + 0x11, static_cast<uint8_t>(y + 0x10 - 0x18));// $0911,y
+    bus_.Write8(oam + 0x15, static_cast<uint8_t>(y + 0x10 - 0x18));// $0915,y
+    bus_.Write8(kOAMTileSizeBuffer + 0xA0, 0x00);                  // $0C10,y
+    bus_.Write8(kOAMTileSizeBuffer + 0xA4, 0x00);                  // $0C14,y
+    for (uint32_t i = 0; i < 4; ++i) {                             // $0D00-$0D0C,y
+        bus_.Write8(kOAMTileSizeBuffer + 0x190 + i * 4, 0x02);
+    }
+    for (uint32_t i = 0; i < 6; ++i) {                             // $0903..$0917,y
+        bus_.Write8(oam + 0x03 + i * 4, 0x61);
+    }
+    bus_.Write8(oam + 0x12, 0xC5);
+    bus_.Write8(oam + 0x16, 0xC4);
+    bus_.Write8(oam + 0x02, 0xEE);
+    bus_.Write8(oam + 0x06, 0xC0);
+    bus_.Write8(oam + 0x0A, 0xE2);
+    bus_.Write8(oam + 0x0E, 0xE0);
+    // The "x5" style pair at a fixed spot, OAM entries $7C/$7D.
+    bus_.Write8(kOAMBuffer + 0x1F0, 0x70);
+    bus_.Write8(kOAMBuffer + 0x1F4, 0x78);
+    bus_.Write8(kOAMBuffer + 0x1F1, 0x98);
+    bus_.Write8(kOAMBuffer + 0x1F5, 0x98);
+    bus_.Write8(kOAMBuffer + 0x1F2, 0x86);
+    bus_.Write8(kOAMBuffer + 0x1F6, 0x87);
+    bus_.Write8(kOAMBuffer + 0x1F3, 0x21);
+    bus_.Write8(kOAMBuffer + 0x1F7, 0x21);
+    bus_.Write8(kOAMTileSizeBuffer + 0x1F0, 0x02);
+    bus_.Write8(kOAMTileSizeBuffer + 0x1F4, 0x02);
 }
 
 // ---------------------------------------------------------------------------

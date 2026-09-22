@@ -898,12 +898,56 @@ classes (underwater `$03`, overworld `$02`, underground `$06`, castle
 unexercised -- those are pipe sublevels. A level now runs the loader end
 to end and reaches state 3, where `Gameplay` is M2's stub.
 
-**Left in M1:** `CODE_0DF85F`/`CODE_0E8F43` (the level preview's sprites
-and graphics -- the loader runs its sub-states now, but the screen is
-black because nothing draws it), `LevelText.cpp`'s `BufferGameOverText`,
-the fade leaves (`CODE_0DC124`/`CODE_0DC14F`/`CODE_0DC13D`), and the
-three title-screen routines with no SMB1 counterpart at all
-(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`).
+**The level-preview screen** landed next: `CODE_0E8F43`'s image and
+palette, `CODE_0480EF`'s tilemap clear (another of SMB1's routines SMBLL
+`JSL`s into), `CODE_0DF999`'s image pick, and `CODE_0DF85F`'s sprite
+chain down to but not including the draw engine -- `CODE_0DEE6F` stays
+M3, exactly as SMB1's M1 left `CODE_03EF1E`. Three manifest entries carry
+the tables.
+
+Four deltas from SMB1's `CODE_0492E7`: SMBLL calls `CODE_0E8F35` first to
+re-pick the area's Layer 2 variant, keeps no `$0E23` (SMB1 stashes the
+tileset byte's top three bits there), draws **no score or WORLD stripe**
+here at all, and adds an area-`$08` case that forces back-area colour 1.
+`CODE_0DF920` picks its sprite table by the **world** (`$075F >= 8`)
+where SMB1's picks by hard mode, and `CODE_0DFA84` is classed *rewritten*
+(0.51), so it was transcribed from the listing -- which caught a mistake
+worth recording: the OAM base is `$0900,y` with Y = `$90`, i.e. entry
+`$64`, not entry `$24`, and the tile-size writes land at three different
+offsets into the same buffer.
+
+Two leaves came forward with it because the preview is their first
+caller. `CODE_00C000` (the player's pose into the graphics-upload
+mirrors) and the three fade routines `CODE_0DC124`/`CODE_0DC13D`/
+`CODE_0DC14F`: with `ResetAfterFadeOut` stubbed, `$0BA5` stayed 1 from
+`TitleScreen_StartGame` and `CODE_00C000` returned immediately, so the
+preview's OAM entries pointed at tiles nothing had uploaded and Mario's
+head rendered as fragments of text. `CODE_0DC14F` has two deltas of its
+own: worlds 8 and D set `$0EC4`, and it writes `$0ECE`/`$0ECF` where
+SMB1 does neither.
+
+**Verified** over all 32 levels: `$0E21` (the image) and `$0744` (the
+back-area colour, which is the only lasting trace of `$0E22`) match the
+ROM's own tables indexed by `$075F * 5 + $0760`, and the **whole tileset
+upload sequence** -- the image's own set plus whatever `DATA_0FF0A2`'s
+arm adds, layered in order -- matches VRAM byte for byte. That last check
+exercises five of the seven companion arms and retroactively covers the
+tileset work of the first unit across 32 selections rather than one.
+`Sets16And12` and `Set15` are still unexercised: no world-1-8 preview
+image uses them.
+
+**Left in M1:** `LevelText.cpp`'s `BufferGameOverText` (`CODE_0E8D2E`)
+and the three title-screen routines with no SMB1 counterpart at all
+(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`). The preview screen's
+enemies wait on M3's draw engine and the level's own entry setup on M2's
+`CODE_0D9ED1`, both named stubs.
+
+**One thing to check on hardware**: on the probe's debug-launch path the
+preview reads one life, because `$7FFB03` arrives as zero. The routine
+that reads it is verified correct by staging -- poking `$7FFB03` moves
+the count -- so the question is which save chunk the shell's
+`SMAS_LoadSaveFileData` copies when a game is launched that way, not
+anything in SMBLL.
 
 
 `Game.cpp`, `GameModes.cpp`, `LevelLoad.cpp`, `LevelGraphics.cpp`,

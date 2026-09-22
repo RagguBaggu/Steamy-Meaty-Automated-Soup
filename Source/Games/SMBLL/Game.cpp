@@ -746,9 +746,6 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 // calls, each waiting on its own M1 file or on M2's level engine.
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
-void Game::ClearOAMBuffer() {}             // TODO M1: CODE_0DC124
-void Game::ResetAfterFadeOut() {}          // TODO M1: CODE_0DC14F
-void Game::HideMosaicFadeSprites() {}      // TODO M1: CODE_0DC13D
 void Game::ApplyControllerTypeRemap() {}   // TODO M2: CODE_0FD000
 void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // DATA_0D89C5's remaining sub-states; each lands with its own M1 file.
@@ -765,6 +762,8 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
 void Game::UploadPlayerPose() {}                     // TODO M2: CODE_0DF700
+void Game::PlayerState00_EnterLevelSetup() {}        // TODO M2: CODE_0D9ED1
+void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 void Game::UpdateTitleScreenMenuOptions() {}         // TODO M1: CODE_0FFB9A (new)
 void Game::BufferTitleScreenMenuCursor() {}          // TODO M1: CODE_0FF368 (new)
 bool Game::AdvanceAttractDemo() { return false; }    // TODO M1: CODE_0FF760 (new)

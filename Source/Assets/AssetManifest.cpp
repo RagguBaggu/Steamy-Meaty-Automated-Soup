@@ -387,6 +387,22 @@ constexpr std::array kManifest = {
     // the size and the build arm: the USA (`else`) arm's 1555 bytes are
     // exactly $0EC300 - ($0EBB6D + $180).
     Entry{Game::SMBLL, "SMBLL_Layer3CloudBGTilemap", 0x0EBB6D, 0x180, R},
+    // DATA_0E8DCF..DATA_0E8EF4's last byte (line 24362), unshifted, up
+    // to CODE_0E8F35: the preview screen's five parallel tables -- the
+    // word offset into the stripe images per image, the per-area Layer 2
+    // variant (DATA_0E8E37, transcribed in Layer2.cpp and mapped here
+    // only because it sits between the others), the tileset per image,
+    // and the intro flags and image index per world*5+level.
+    Entry{Game::SMBLL, "SMBLL_PreviewTables", 0x0E8DCF, 0x166, R},
+    // DATA_0E9C0F + SMBLL_LevelPreviewStripeImages ($0E9C4D), unshifted:
+    // the sky fill CODE_0E8F43 lays down first and then every preview
+    // image, up to DATA_0EABD3. The largest offset DATA_0E8DCF names is
+    // $D1C, which is inside this range.
+    Entry{Game::SMBLL, "SMBLL_PreviewStripeImages", 0x0E9C0F, 0xFC4, R},
+    // DATA_0EABD3 and DATA_0EABFF, unshifted: the two extra stripes the
+    // $0E22 == $11 and $0E22 & $F0 cases append. Ends where
+    // SMBLL_PaletteOffsetTable begins.
+    Entry{Game::SMBLL, "SMBLL_PreviewExtraStripes", 0x0EABD3, 0xD0, R},
 };
 
 } // namespace

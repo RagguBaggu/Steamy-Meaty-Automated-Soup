@@ -541,6 +541,63 @@ void Game::UpdateTopScore() {
     }
 }
 
+void Game::ClearOAMBuffer() {
+    // CODE_0DC124: every OAM slot's Y to $F0 and both tile-size halves to
+    // zero, walked four bytes at a time over the whole 128 entries.
+    for (uint32_t x = 0; x < 0x100; x += 4) {
+        bus_.Write8(kOAMBuffer + 0x01 + x, 0xF0);
+        bus_.Write8(kOAMBuffer + 0x101 + x, 0xF0);
+        bus_.Write8(kOAMTileSizeBuffer + x, 0x00);
+        bus_.Write8(kOAMTileSizeBuffer + 0x100 + x, 0x00);
+    }
+}
+
+void Game::HideMosaicFadeSprites() {
+    // CODE_0DC13D: OAM slots $34-$3B (Y = $D0..$EC step 4) to Y $F0.
+    for (uint32_t y = 0xD0; y < 0xF0; y += 4) {
+        bus_.Write8(kOAMBuffer + y + 1, 0xF0);
+    }
+}
+
+void Game::UploadSpriteGFX() {
+    // CODE_00D52E (bank $00): the shared sprite tiles back to VRAM $6000,
+    // over whatever the player's own pose left in the first eight tiles.
+    bus_.Write8(0x2115, 0x80);
+    SetVRAMAddress(0x6000);
+    RunDMA(0, 0x01, 0x18, kROM_GFX_Sprite_GlobalTiles, 0x4000);
+}
+
+void Game::ResetAfterFadeOut() {
+    // CODE_0DC14F: re-upload the sprite tiles and clear the per-level
+    // display state; remember the player's position for the death or pipe
+    // re-entry unless $0E66 asked not to.
+    UploadSpriteGFX();  // JSL CODE_00D52E
+    unknownRAM0BA5_ = 0;
+    gameOverBlinkingCursorPos_ = 0;
+    unknownRAM0EC4_ = 0;
+    // CODE_0DC167, with no SMB1 counterpart: worlds 8 and D (the two
+    // final castles, $075F counting from zero) set $0EC4.
+    if (currentWorld_ == 0x07 || currentWorld_ == 0x0C) {
+        unknownRAM0EC4_ = 0x01;
+    }
+    // CODE_0DC16C
+    unknownRAM0ED1_ = 0;
+    unknownRAM0E40_ = 0;
+    unknownRAM0E41_ = 0;
+    unknownRAM0E42_ = 0;
+    enableLayer3BGFlag_ = 0;
+    // `STZ $0ECF / LDA #$01 / STA $0ECE` on the 16-bit member. SMB1 does
+    // neither of these, nor the $0EC4 pair above.
+    unknownRAM0ECE_ = 0x0001;
+    if (unknownRAM0E66_ == 0) {
+        unknownRAM03B8_ = playerYPosLo_;
+        unknownRAM03AD_ = playerXPosLo_;
+    } else {
+        unknownRAM0E66_ = 0; // CODE_0DC196
+    }
+    unknownRAM000E_ = 0; // CODE_0DC199
+}
+
 void Game::ClearTilemapsAfterFadeOut() {
     // CODE_048000, duplicated from SMB1's bank $04: SMBLL's fade-out
     // reaches it with `JSL.l CODE_048000 ; Note: Call to SMB1 function`,
@@ -1287,10 +1344,10 @@ void Game::Loader06_LevelPreview() {
         unknownRAM073C_ = 0x09;
         return;
     }
-    // CODE_0D8AF9: the level-preview screen. TODO M1 -- CODE_0DF85F
-    // (the preview's sprites) and CODE_0E8F43 (its graphics and palette)
-    // land with LevelGraphics.cpp; the register half below is real.
-    BufferStatusBarText(0x01); // JSR CODE_0D8DBF
+    // CODE_0D8AF9: the level-preview screen.
+    DrawLevelPreviewSprites();   // JSR CODE_0DF85F
+    LoadLevelPreviewGraphics();  // JSL CODE_0E8F43
+    BufferStatusBarText(0x01);   // JSR CODE_0D8DBF
     LoaderAdvanceAfterWait();  // JSR CODE_0D8EE7
     bus_.Write8(0x1204, 0x00);
     bus_.Write8(0x1205, 0x00);

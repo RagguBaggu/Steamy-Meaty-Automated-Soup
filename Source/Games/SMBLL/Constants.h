@@ -64,7 +64,14 @@ inline constexpr uint16_t kRAM_NorSpr_SubYSpeed = 0x043D;
 inline constexpr uint16_t kRAM_NorSpr_HitboxSizeIndex = 0x0490;     // CODE_0DCB08
 
 // Sprite IDs the level-data objects spawn. Same values as SMB1's.
+inline constexpr uint8_t kSpriteID_HammerBro = 0x05;
+inline constexpr uint8_t kSpriteID_BulletBill = 0x08;
 inline constexpr uint8_t kSpriteID_PiranhaPlant = 0x0D;
+inline constexpr uint8_t kSpriteID_GreenBouncingParakoopa = 0x0E;
+inline constexpr uint8_t kSpriteID_RedVerticalParakoopa = 0x0F;
+inline constexpr uint8_t kSpriteID_GreenHorizontalParakoopa = 0x10;
+inline constexpr uint8_t kSpriteID_Spiny = 0x12;
+inline constexpr uint8_t kSpriteID_FireworksGenerator = 0x16;
 inline constexpr uint8_t kSpriteID_RedFlyingCheepCheepGenerator = 0x14;
 inline constexpr uint8_t kSpriteID_BulletBillGenerator = 0x17;
 inline constexpr uint8_t kSpriteID_RemoveGenerators = 0x18;
@@ -112,6 +119,11 @@ inline constexpr uint32_t kROM_GFX_FG_GlobalTiles = 0x108000;
 inline constexpr uint16_t kROM_GFX_FG_GlobalTilesSize = 0x4000;
 // Shared with SMB1.
 inline constexpr uint32_t kROM_GFX_Sprite_GlobalTiles = 0x078000;
+// SMBLL_UncompressedGFX_Player_Mario, aliased onto SMB1's; Luigi is the
+// same run with bit $40 set in the pointer's high byte ($0AC000).
+inline constexpr uint32_t kROM_GFX_Player_Mario = 0x0A8000;
+inline constexpr uint16_t kPlayerVRAMAddress = 0x6000;
+inline constexpr uint16_t kPlayerGraphicsUploadSize = 0x0100;
 inline constexpr uint32_t kROM_GFX_Layer3 = 0x0CF800;
 
 // CODE_0D8BD4: the status-bar/preview text strings, $1A6 bytes.
@@ -193,6 +205,7 @@ inline constexpr uint8_t kSound0060_EchoSpinJumpKill = 0x08;
 // $1601 bit 5. SMBLL's wind is a *sound-engine* effect, so entering a
 // level turns it off through the sound channel rather than a game flag;
 // SMB1 has no counterpart. Misc_Defines_SMBLL.asm line 82.
+inline constexpr uint8_t kSound0061_TurnAround = 0x04;
 inline constexpr uint8_t kSound0061_TurnOffWind = 0x20;
 inline constexpr uint8_t kSound0063_Correct = 0x29;
 inline constexpr uint8_t kSound0063_Coin = 0x01;

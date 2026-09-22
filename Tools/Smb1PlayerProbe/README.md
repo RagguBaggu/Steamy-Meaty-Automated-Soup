@@ -913,6 +913,21 @@ distribution of whatever the code under test keys on -- here `$00DB` and
 as `--l2check` matching Layer 2 columns by content; see
 `docs/SMB1_RENDERING_PLAN.md` §R1.
 
+### The tileset sequence check, per level
+
+Unit 1's tileset check compared one VRAM window against one ROM blob. The
+stronger form, which the preview screen made possible, models the *whole*
+upload sequence for a level -- the image's own set from `DATA_0E8E7F`,
+then whatever arm `DATA_0FF0A2` selects, layered in the order
+`CODE_0FF078` performs them -- and compares the result against
+`out.vram`. Over 32 levels that is 0 mismatches and five of the seven
+companion arms exercised.
+
+The naive form of this check reports two false failures, at 6-3 and 8-4,
+because those levels' companion uploads land *inside* the main set's VRAM
+range and legitimately overwrite part of it. A check that compares only
+the main set sees the overwrite as corruption. Layer the sequence.
+
 ### The Layer 3 model
 
 `ExpandTileBehaviorMap` (`CODE_0E9327`) and the cloud columns

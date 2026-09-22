@@ -46,6 +46,7 @@ void Game::RegisterRamMap() {
 
     // Direct page.
     Reg(0x0009, frameCounter_, "$0009");
+    Reg(0x000E, unknownRAM000E_, "$000E");
     Reg(0x000F, levelEngineState000F_, "$000F");
     Reg(0x001B, disableSpriteOAMResetFlag_, "$001B");
     Reg16(0x0042, scratch0042_, "$0042");
@@ -78,7 +79,9 @@ void Game::RegisterRamMap() {
     Reg(0x010D, goalFlagScoreYPosLo_, "Level_GoalFlagScoreYPosLo");
 
     // Pages $02-$06.
+    Reg(0x0219, playerXPosLo_, "Player_XPosLo");
     Reg(0x0236, growVineAtLevelEntranceFlag_, "Level_GrowVineAtLevelEntranceFlag");
+    Reg(0x0237, playerYPosLo_, "Player_YPosLo");
     Reg(0x0254, disableAutoPaletteUpdate_, "$0254");
     Reg(0x026A, unknownRAM026A_, "$026A");
     Reg(0x026B, bulletShooterXPosHi_, "Level_BulletShooterXPosHi");
@@ -95,6 +98,8 @@ void Game::RegisterRamMap() {
     Reg16(0x0295, playerVRAMAddress_, "Player_VRAMAddress");
     Reg(0x02F8, unknownRAM02F8_, "$02F8");
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
+    Reg(0x03AD, unknownRAM03AD_, "$03AD");
+    Reg(0x03B8, unknownRAM03B8_, "$03B8");
     Reg(0x0500, levelDataMap16_, "Level_LevelDataMap16");
     Reg(0x06A0, unknownRAM06A0_, "$06A0");
     Reg(0x06A1, nextColumnOfLevelData_, "Level_NextColumnOfLevelDataTable");
@@ -102,6 +107,7 @@ void Game::RegisterRamMap() {
     Reg(0x06C9, unknownRAM06C9_, "$06C9");
     Reg(0x06CC, useLateStageSpriteBehaviorFlag_, "$06CC");
     Reg(0x06CD, spriteToSpawnFromGeneratorObject_, "Level_SpriteToSpawnFromGeneratorObject");
+    Reg(0x06D5, playerCurrentPose_, "Player_CurrentPose");
     Reg(0x06D6, warpZoneActiveFlag_, "Level_WarpZoneActiveFlag");
 
     // Page $07: the level and player bookkeeping the wipes bound.
@@ -178,10 +184,15 @@ void Game::RegisterRamMap() {
     // Pages $0B-$0F.
     Reg(0x0B75, unknownRAM0B75_, "$0B75");
     Reg(0x0B76, unknownRAM0B76_, "$0B76");
+    Reg(0x0B9A, unknownRAM0B9A_, "$0B9A");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");
+    Reg(0x0E21, levelPreviewImageToUse_, "$0E21");
     Reg(0x0E22, unknownRAM0E22_, "$0E22");
     Reg(0x0E24, unknownRAM0E24_, "$0E24");
+    Reg(0x0E40, unknownRAM0E40_, "$0E40");
+    Reg(0x0E41, unknownRAM0E41_, "$0E41");
+    Reg(0x0E42, unknownRAM0E42_, "$0E42");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
     Reg(0x0E65, unknownRAM0E65_, "$0E65");
     Reg(0x0E66, unknownRAM0E66_, "$0E66");
@@ -192,6 +203,7 @@ void Game::RegisterRamMap() {
     Reg(0x0E7F, fadeDirection_, "$0E7F");
     Reg16(0x0EC0, unknownRAM0EC0_, "$0EC0");
     Reg(0x0EC2, unknownRAM0EC2_, "$0EC2");
+    Reg(0x0EC4, unknownRAM0EC4_, "$0EC4");
     Reg(0x0EC8, unknownRAM0EC8_, "$0EC8");
     Reg(0x0EC9, unknownRAM0EC9_, "$0EC9");
     Reg(0x0ECA, unknownRAM0ECA_, "$0ECA");
@@ -206,6 +218,7 @@ void Game::RegisterRamMap() {
     Reg(0x0ED6, unknownRAM0ED6_, "$0ED6");
     Reg(0x0ED7, unknownRAM0ED7_, "$0ED7");
     Reg16(0x0ED9, unknownRAM0ED9_, "$0ED9");
+    Reg(0x0EDB, unknownRAM0EDB_, "$0EDB");
     Reg(0x0EDC, enableLayer3BGFlag_, "$0EDC");
     Reg(0x0EDD, unknownRAM0EDD_, "$0EDD");
     Reg(0x0EDE, irqEnableFlag_, "$0EDE");
@@ -235,6 +248,7 @@ void Game::RegisterRamMap() {
     Reg(0x0F03, unknownRAM0F03_, "$0F03");
     Reg(0x0F04, unknownRAM0F04_, "$0F04");
     Reg(0x0F05, unknownRAM0F05_, "$0F05");
+    Reg(0x0F06, gameOverBlinkingCursorPos_, "$0F06");
     Reg(0x0F07, unknownRAM0F07_, "$0F07");
     Reg(0x0F08, unknownRAM0F08_, "$0F08");
     Reg(0x0F09, unknownRAM0F09_, "$0F09");
