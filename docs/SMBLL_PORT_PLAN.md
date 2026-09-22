@@ -863,17 +863,47 @@ title screen now renders correctly end to end. SMB1's three traces stay
 byte-identical.
 
 The probe grew `--smbll --world N --level N`, which holds Start on the
-menu and reaches game mode 1; the trace's new `LOADER` column is `$073C`.
-A level currently stalls at loader sub-state `$0F`, which is the preview
-screen -- the next unit's work.
+menu and reaches game mode 1, plus `--poke`/`--ram` in that mode and a
+`LOADER` column (`$073C`).
+
+**Finishing that unit's verification turned up three more bugs, and the
+way it turned them up is the lesson.** `UpdateTopScore` and
+`UpdateUnderwaterWaveTable` were checkable by staging (20 score/top-score
+pairs against the ROM's own SBC chain; all 512 wave bytes against a model
+of `CODE_0E834E`, at the exact phase `$0EEC` predicted). `SetLevelMusic`
+needed a real level, and reaching one meant porting `GameMode01_Level`
+(`CODE_0DAB70`) -- a five-line dispatcher whose four targets were all
+already translated, so with it stubbed *the entire level state machine
+was dead*. Then a 32-level sweep of the music choice passed 32/32 -- and
+was **worthless**, because every level came out as area `$0E`, class 1.
+Three bugs were hiding under that uniformity:
+
+1. `kSRAM_InitialSelectedWorld`/`Level` were `$701FF2`/`$701FF3`.
+   `SRAM_Map_SMAS.asm` puts them at `$700008`/`$700009`; `$701FF2` is
+   `RunningDemoFlag`. Every game started as 1-1, and one started from a
+   demo would have started world 2.
+2. `$075C` had **two** C++ members, `unknownRAM075C_` and
+   `currentLevelNumberDisplay_`, with only the second registered -- so
+   the Start branch's `LDA $0E24 / STA $075C` went into a dead byte. The
+   same duplicate-byte shape as `$F3` and `$E6`, and the RAM-map check
+   cannot see it because only one of the pair is in the map.
+3. `LoadSaveBufferIntoPlayerRAM` (`CODE_0FD051`) was stubbed, so nothing
+   read the save chunk at all. Its `$0F03` arm is **not** an early exit:
+   `CODE_0FD096` starts a fresh game from the game-select screen's own
+   world and level instead of from a save.
+
+With all three fixed the sweep spans 32 distinct areas and all four area
+classes (underwater `$03`, overworld `$02`, underground `$06`, castle
+`$08`), still 32/32. The bonus-room delta (`$39`/`$3B`/`$3D`) stays
+unexercised -- those are pipe sublevels. A level now runs the loader end
+to end and reaches state 3, where `Gameplay` is M2's stub.
 
 **Left in M1:** `CODE_0DF85F`/`CODE_0E8F43` (the level preview's sprites
-and graphics, which `Loader06_LevelPreview` calls on the non-title path
--- the loader stalls there today), `LevelText.cpp`'s
-`BufferGameOverText`, the fade leaves (`CODE_0DC124`/`CODE_0DC14F`/
-`CODE_0DC13D`), and the title-screen routines with no SMB1 counterpart
-(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`, plus
-`CODE_0FD051`/`CODE_0FD085`).
+and graphics -- the loader runs its sub-states now, but the screen is
+black because nothing draws it), `LevelText.cpp`'s `BufferGameOverText`,
+the fade leaves (`CODE_0DC124`/`CODE_0DC14F`/`CODE_0DC13D`), and the
+three title-screen routines with no SMB1 counterpart at all
+(`CODE_0FFB9A`, `CODE_0FF368`, `CODE_0FF760`).
 
 
 `Game.cpp`, `GameModes.cpp`, `LevelLoad.cpp`, `LevelGraphics.cpp`,

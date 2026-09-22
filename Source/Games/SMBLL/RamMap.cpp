@@ -154,7 +154,10 @@ void Game::RegisterRamMap() {
     Reg(0x075F, currentWorld_, "$075F");
     Reg(0x0760, currentLevel_, "$0760");
     Reg(0x0761, unknownRAM0761_, "$0761");
+    Reg(0x0763, otherPlayersLevelNumberDisplay_, "$0763");
     Reg(0x0764, unknownRAM0764_, "$0764");
+    Reg(0x0766, otherPlayersWorld_, "$0766");
+    Reg(0x0767, otherPlayersLevel_, "$0767");
     Reg(0x0769, unknownRAM0769_, "$0769");
     Reg(0x076A, useHardModeEnemyBehaviorFlag_, "$076A");
     Reg(0x0770, gameMode_, "$0770");
@@ -229,6 +232,7 @@ void Game::RegisterRamMap() {
     Reg(0x0EFD, layer2XPosLo_, "$0EFD");
     Reg(0x0EFE, layer2XPosHi_, "$0EFE");
     Reg(0x0F02, unknownRAM0F02_, "$0F02");
+    Reg(0x0F03, unknownRAM0F03_, "$0F03");
     Reg(0x0F04, unknownRAM0F04_, "$0F04");
     Reg(0x0F05, unknownRAM0F05_, "$0F05");
     Reg(0x0F07, unknownRAM0F07_, "$0F07");

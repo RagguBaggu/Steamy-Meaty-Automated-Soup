@@ -744,7 +744,6 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 // ProcessGameMode and the whole title-screen chain are real as of M1;
 // they live in GameModes.cpp. These are the leaves that chain still
 // calls, each waiting on its own M1 file or on M2's level engine.
-void Game::GameMode01_Level() {}           // TODO M1
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
 void Game::ClearOAMBuffer() {}             // TODO M1: CODE_0DC124
@@ -765,8 +764,6 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // line when the real body lands.
 void Game::BufferGameOverText() {}                   // TODO M1: CODE_0E8D2E
 void Game::CheckWhichControllersArePluggedIn() {}    // TODO M1
-void Game::LoadSaveBufferIntoPlayerRAM() {}          // TODO M1: CODE_0FD051
-void Game::CopyTopScoreFromSRAM() {}                 // TODO M1: CODE_0FD085
 void Game::UploadPlayerPose() {}                     // TODO M2: CODE_0DF700
 void Game::UpdateTitleScreenMenuOptions() {}         // TODO M1: CODE_0FFB9A (new)
 void Game::BufferTitleScreenMenuCursor() {}          // TODO M1: CODE_0FF368 (new)

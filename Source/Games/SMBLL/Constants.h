@@ -87,8 +87,13 @@ inline constexpr uint32_t kDisplayTitleScreenMenuOptionsIndex = 0x7FFB05;
 // games keep separate high scores in the same SRAM page.
 inline constexpr uint32_t kSRAM_SMBLL_TopScoreDigits = 0x701FE8;    // 6 digits
 inline constexpr uint32_t kSRAM_RunningDemoFlag = 0x701FF2;
-inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x701FF2;
-inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x701FF3;
+// $700008/$700009, from SRAM_Map_SMAS.asm's own defines -- **not**
+// $701FF2/$701FF3, which is where these sat until Unit 2 of M1. $701FF2
+// is RunningDemoFlag, so the game-select screen's world and level were
+// being read out of the demo flag and the byte after it: every level
+// started as 1-1, and a demo would have started world 2.
+inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x700008;
+inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x700009;
 inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
 inline constexpr uint32_t kSRAM_Controller2PluggedInFlag = 0x701FF6;
 inline constexpr uint32_t kSRAM_EnableSMASDebugModeFlag = 0x701FF7;

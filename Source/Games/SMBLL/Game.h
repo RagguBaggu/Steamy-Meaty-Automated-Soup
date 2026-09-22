@@ -200,7 +200,7 @@ private:
     void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
     void HandlePaletteAnimations();   // TODO M3: CODE_0FE26D
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
-    void GameMode01_Level();          // TODO M1
+    void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4
     void ClearTilemapsAfterFadeOut(); // CODE_048000, duplicated from SMB1
@@ -285,8 +285,8 @@ private:
     void BufferLayer2Column();                  // CODE_0E9970: the pipeline's trigger
     void EmitLayer2Columns();                   // CODE_0E9A06: 4/8 tile columns into the $7F0002 queue
     void CheckWhichControllersArePluggedIn(); // TODO M1
-    void LoadSaveBufferIntoPlayerRAM();       // TODO M1: CODE_0FD051
-    void CopyTopScoreFromSRAM();              // TODO M1: CODE_0FD085
+    void LoadSaveBufferIntoPlayerRAM();       // CODE_0FD051 (GameModes.cpp)
+    void CopyTopScoreFromSRAM();              // CODE_0FD085, which CODE_0FD051 falls into
     void UploadPlayerPose();                  // TODO M2: CODE_0DF700
     // The four routines the title screen needs that have **no SMB1
     // counterpart at all** (align.py classes them `new`), so there is
@@ -358,7 +358,6 @@ private:
     uint8_t enableLayer3BGFlag_ = 0;            // $0EDC -- $0ED1 is the split, this is the enable
     uint16_t unknownRAM0EEC_ = 0;               // 16-bit: CODE_0E834E reads it with REP #$30
     uint16_t unknownRAM0ED9_ = 0;
-    uint8_t unknownRAM075C_ = 0;
     uint8_t unknownRAM0757_ = 0;
     uint8_t unknownRAM0764_ = 0;
     uint8_t unknownRAM0774_ = 0;
@@ -395,6 +394,10 @@ private:
     uint8_t unknownRAM0759_ = 0;
     uint8_t currentStartingScreen_ = 0;         // $075B
     uint8_t currentLevelNumberDisplay_ = 0;     // $075C
+    // The "other player" halves CODE_0FD051 writes alongside them.
+    uint8_t otherPlayersWorld_ = 0;             // $0766
+    uint8_t otherPlayersLevelNumberDisplay_ = 0;// $0763
+    uint8_t otherPlayersLevel_ = 0;             // $0767
     uint8_t unknownRAM0769_ = 0;
     uint8_t unknownRAM0B75_ = 0;
     uint8_t unknownRAM0E66_ = 0;
@@ -523,6 +526,7 @@ private:
     uint8_t unknownRAM0B76_ = 0;
     uint8_t unknownRAM0E67_ = 0;
     uint8_t unknownRAM0E24_ = 0;
+    uint8_t unknownRAM0F03_ = 0;                // $0F03: CODE_0FD051 takes CODE_0FD096 when set
     uint8_t unknownRAM0ED6_ = 0;
     uint8_t unknownRAM0F0B_ = 0;
     uint8_t unknownRAM00BA_ = 0;

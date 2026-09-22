@@ -764,7 +764,11 @@ int main(int argc, char** argv) {
         cart.DebugLaunchSMBLL(static_cast<uint8_t>(world), static_cast<uint8_t>(level));
         Games::SMBLL::Game& g = cart.Smbll();
         std::printf("TRACE BEGIN smbll_boot_probe len=%d port\n", frames);
-        std::printf("HDR    n GAMEX2 MODE STATE FRAME WORLD LEVEL BRIGHT LOADER\n");
+        std::printf("HDR    n GAMEX2 MODE STATE FRAME WORLD LEVEL BRIGHT LOADER");
+        for (uint32_t column : extraColumns) {
+            std::printf(column > 0xFFFF ? " %06X" : " %04X", column);
+        }
+        std::printf("%c", 10);
         // --world/--level: hold Start on the title menu's MARIO GAME entry
         // so the run reaches the level loader, the same way the SMB1 modes
         // press Start on SMB1's own title screen. Without either flag the
@@ -781,10 +785,29 @@ int main(int argc, char** argv) {
                 }
             }
             input.DebugSetState(0, pad);
-            std::printf("%4d %6d %4d %5d %5d %5d %5d %6d %6d\n", frame,
+            // --poke and --ram work here for the same reason they do in
+            // the SMB1 modes: several of SMBLL's leaves are reached only
+            // from states the title screen never enters, so the way to
+            // exercise them at all is to stage the state they read.
+            for (const Poke& poke : pokes) {
+                if (poke.frame == frame) {
+                    if (poke.address > 0xFFFF) {
+                        bus.Write8(poke.address, poke.value);
+                    } else {
+                        g.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
+                    }
+                }
+            }
+            std::printf("%4d %6d %4d %5d %5d %5d %5d %6d %6d", frame,
                         cart.ActiveGameX2(), g.GameMode(), g.CurrentState(),
                         g.FrameCounter(), g.CurrentWorld(), g.CurrentLevel(),
                         g.ScreenDisplayMirror(), g.DebugPeekRam(0x073C));
+            for (uint32_t column : extraColumns) {
+                std::printf(" %02X", column > 0xFFFF
+                                         ? bus.Read8(column)
+                                         : g.DebugPeekRam(static_cast<uint16_t>(column)));
+            }
+            std::printf("%c", 10);
             cart.RunFrame();
         }
         // Checksum the three VRAM windows the boot DMAs fill, plus the
@@ -884,7 +907,11 @@ int main(int argc, char** argv) {
             };
             writeBin(".vram", ppu.DebugVRAM(), 0x10000);
             {
-                std::vector<uint8_t> wram(0x2000);
+                // Both WRAM banks, as the SMB1 modes dump them: $7E0000
+                // for the gradient's tables and the Map16 tilemap at
+                // $7E2000, $7F0000 (offset $10000 here) for the Layer 2
+                // queue, the underwater wave table and the cloud map.
+                std::vector<uint8_t> wram(0x20000);
                 for (size_t w = 0; w < wram.size(); ++w) {
                     wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
                 }

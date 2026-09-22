@@ -109,6 +109,20 @@ void Game::GameMode00_TitleScreen() {
     musicCh1_ = 0;
 }
 
+void Game::GameMode01_Level() {
+    // CODE_0DAB70 -> DATA_0DAB78. Four states, and unlike the title
+    // screen's dispatcher there is no tail: the level mode does not zero
+    // the music request every frame, which is what lets CODE_0FD8F6's
+    // choice survive the frame it is made in.
+    switch (currentState_) {
+        case 0: Level_State00_InitializeLevelPreview(); break; // CODE_0D9D90
+        case 1: LevelLoader(); break;                          // CODE_0D89BD
+        case 2: Level_State02_EnterLevel(); break;             // CODE_0D9E5A
+        case 3: Level_State03_Gameplay(); break;               // CODE_0DAB99 -- M2
+        default: break;
+    }
+}
+
 void Game::TitleScreen_State00_Initialize() {
     // CODE_0D9D11. Against SMB1's CODE_039D91 the only differences the
     // aligner reports are addressing modes -- `STA.l $001102/$001103`
@@ -243,7 +257,7 @@ void Game::TitleScreen_State03_Menu() {
         hardModeActiveFlag_ = 0;
         currentWorld_ = bus_.Read8(kSRAM_InitialSelectedWorld);
         currentLevel_ = bus_.Read8(kSRAM_InitialSelectedLevel);
-        unknownRAM075C_ = unknownRAM0E24_;
+        currentLevelNumberDisplay_ = unknownRAM0E24_; // $0E24 -> $075C
         LoadSaveBufferIntoPlayerRAM(); // JSL CODE_0FD051
         // Worlds 9 and A-D start in hard mode. SMB1 has no equivalent --
         // it has eight worlds.
@@ -456,6 +470,51 @@ void Game::Level_State02_EnterLevel() {
 void Game::Level_State03_Gameplay() {
     ApplyControllerTypeRemap(); // JSL CODE_0FD000
     Gameplay();                 // CODE_0DAB99
+}
+
+void Game::LoadSaveBufferIntoPlayerRAM() {
+    // CODE_0FD051: the shell's $7FFB00 save chunk into player RAM, then
+    // the top score. **$0F03 picks a different routine entirely**, not an
+    // early exit: CODE_0FD096 starts a fresh game from the game-select
+    // screen's own world and level instead of from a save.
+    //
+    // Two deltas from SMB1's CODE_05C95B: SMBLL stops at +4, and that
+    // byte is the world-9 unlock flag where SMB1's is the other player's
+    // life count -- SMBLL has no +5 hard-mode byte here.
+    if (unknownRAM0F03_ != 0) {
+        // CODE_0FD096
+        currentLevel_ = bus_.Read8(kSRAM_InitialSelectedLevel);
+        currentLevelNumberDisplay_ = unknownRAM0E24_;
+        playerLifeCount_ = 0x02;
+        playerCurrentCoinCount_ = 0;
+        noWorld9Flag_ = 0;
+        for (uint32_t i = 0; i < 6; ++i) { // CODE_0FD0B1
+            WriteRam(static_cast<uint16_t>(0x07CE + i), 0x00);
+        }
+        return;
+    }
+    const uint8_t world = bus_.Read8(kSaveBuffer + 0);
+    currentWorld_ = world;
+    otherPlayersWorld_ = world;
+    const uint8_t levelDisplay = bus_.Read8(kSaveBuffer + 1);
+    currentLevelNumberDisplay_ = levelDisplay;
+    otherPlayersLevelNumberDisplay_ = levelDisplay;
+    uint8_t sublevel = bus_.Read8(kSaveBuffer + 2);
+    if (sublevel & 0x80) {
+        ++sublevel; // CODE_0FD071
+    }
+    currentLevel_ = sublevel;
+    otherPlayersLevel_ = sublevel;
+    playerLifeCount_ = bus_.Read8(kSaveBuffer + 3);
+    noWorld9Flag_ = bus_.Read8(kSaveBuffer + 4);
+    CopyTopScoreFromSRAM(); // falls through into CODE_0FD085
+}
+
+void Game::CopyTopScoreFromSRAM() {
+    // CODE_0FD085. SMBLL's own six digits at $701FE8, not SMB1's $701FE0.
+    for (uint32_t i = 0; i < 6; ++i) {
+        topScoreDigits_[i] = bus_.Read8(kSRAM_SMBLL_TopScoreDigits + i);
+    }
 }
 
 void Game::UpdateTopScore() {

@@ -859,8 +859,8 @@ it needs nothing but `rom/`.
 build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --frames 40 --raw-dump out
 ```
 
-Writes `out.vram` (64KB), `out.wram` (`$7E0000`-`$7E1FFF`) and `out.ppm`
-(the composited picture). `--hide-bg 1|2|3|4|obj` masks `$212C`/`$212D`
+Writes `out.vram` (64KB), `out.wram` (both WRAM banks, `$7E0000` +
+`$10000` for `$7F0000`) and `out.ppm` (the composited picture). `--hide-bg 1|2|3|4|obj` masks `$212C`/`$212D`
 before that render, exactly as it does in the SMB1 modes, so one layer can
 be taken out of the picture without touching what the game computed.
 
@@ -896,7 +896,22 @@ checked. With them the probe holds Start on the menu's MARIO GAME entry
 from frame `--start-frame` (80 by default), the same way the SMB1 modes
 press Start on SMB1's own title screen, and the run reaches game mode 1.
 The trace's `LOADER` column is `$073C`, the level loader's sub-state, so a
-run that stalls says which sub-state it stalled in.
+run that stalls says which sub-state it stalled in. `--poke` and `--ram`
+work in this mode too, for the same reason they do in the SMB1 modes:
+several of SMBLL's leaves are reached only from states the title screen
+never enters.
+
+**Check that a sweep over levels is actually sweeping anything.** The
+first 32-level sweep of `SetLevelMusic` passed 32 out of 32 and was
+worthless: every level loaded as area `$0E`, class 1, because the world
+and level never reached the loader. Three separate bugs were hiding under
+that uniformity (the SRAM addresses for the selected world/level, a
+duplicate `$075C` member, and a stubbed `CODE_0FD051`), and the sweep
+reported clean through all of them. The cheap guard is to print the
+distribution of whatever the code under test keys on -- here `$00DB` and
+`$00BA` -- and look at it before believing the result. Same failure mode
+as `--l2check` matching Layer 2 columns by content; see
+`docs/SMB1_RENDERING_PLAN.md` §R1.
 
 ### The Layer 3 model
 
