@@ -125,7 +125,9 @@ void Game::ProcessPlayerFireball(uint8_t slot) {
         SlotWrite(kTblHitboxSize, tableSlot, kFireballHitboxSize);
         --fireballState_[slot];
     }
-    // CODE_03B726
+    // CODE_03B726: the gravity and the speed cap go through $00/$02.
+    scratch00_ = kFireballGravity;
+    scratch02_ = kFireballMaxYSpeed;
     UpdateYPosition(tableSlot, 0x00, kFireballGravity, 0x00, kFireballMaxYSpeed);
     UpdateXPosition(tableSlot);
     ComputeScreenPosition(tableSlot, 0x02);  // CODE_03FD23
@@ -205,6 +207,8 @@ void Game::ClampHitboxToScreen(uint8_t slot) {
     bool carry = false;
     const uint8_t edgeLo = AddWithCarry(unknownRAM071C_, 0x80, carry);
     const uint8_t edgeHi = AddWithCarry(layer1XPosHi_, 0x00, carry);
+    scratch02_ = edgeLo; // the ROM keeps the edge in $02 (low) / $01 (high)
+    scratch01_ = edgeHi;
     carry = SlotRead(kTblXPosLo, slot) >= edgeLo;
     SubWithBorrow(SlotRead(kTblXPosHi, slot), edgeHi, carry);
 
@@ -250,7 +254,10 @@ void Game::ClampHitboxToScreen(uint8_t slot) {
 bool Game::HitboxesOverlap(uint8_t slotA, uint8_t slotB) {
     uint16_t a = static_cast<uint16_t>(kTblHitboxLeft + slotA * 4);
     uint16_t b = static_cast<uint16_t>(kTblHitboxLeft + slotB * 4);
-    for (int axis = 0; axis < 2; ++axis, ++a, ++b) {
+    // `STY $06 / LDA #$01 / STA $07`, and `DEC $07` per axis that touches.
+    scratch06_ = static_cast<uint8_t>(slotB * 4);
+    scratch07_ = 0x01;
+    for (int axis = 0; axis < 2; ++axis, ++a, ++b, --scratch07_) {
         const uint8_t lowA = ReadRam(a);
         const uint8_t highA = ReadRam(static_cast<uint16_t>(a + 2));
         const uint8_t lowB = ReadRam(b);
@@ -299,6 +306,7 @@ void Game::FireballEnemyCollision(uint8_t slot) {
     const uint8_t fireballHitbox = static_cast<uint8_t>(kSlotFireSpr + slot);
     for (int sprite = 8; sprite >= 0; --sprite) {
         const uint8_t s = static_cast<uint8_t>(sprite);
+        scratch01_ = s; // `STX $01`
         if ((ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteStatusFlags + s)) & 0x20) != 0) {
             continue;
         }
@@ -422,9 +430,16 @@ void Game::MovePlayerBreathBubble(uint8_t slot) {
         if (timers0788_[0x16] != 0) { // $079E
             return;
         }
-        StartPlayerBreathBubble(slot);
+        StartPlayerBreathBubble(slot); // falls into the rise step itself
+        return;
     }
-    // CODE_03B7BF
+    RaisePlayerBreathBubble(slot);
+}
+
+// CODE_03B7BF: the rise step, and parking the bubble once it is off the
+// top of the screen. CODE_03B793 falls into it.
+void Game::RaisePlayerBreathBubble(uint8_t slot) {
+    const uint8_t tableSlot = static_cast<uint8_t>(kSlotBreathSpr + slot);
     const uint8_t which = static_cast<uint8_t>(scratch07_ & 0x01);
     bool carry = true;
     const uint16_t subYPos = static_cast<uint16_t>(kTblSubYPos + tableSlot);
@@ -436,9 +451,12 @@ void Game::MovePlayerBreathBubble(uint8_t slot) {
     SlotWrite(kTblYPosLo, tableSlot, yPos);
 }
 
-// CODE_03B793: put a breath bubble at the player's mouth. Also called
-// once on entering a water level, where X is 0 (or 9 on the unreachable
-// "arrived on a vine" path, which is the original's own quirk).
+// CODE_03B793: put a breath bubble at the player's mouth, then fall into
+// CODE_03B7BF's rise step. Also called once on entering a water level,
+// where X is 0 (or 9 on the unreachable "arrived on a vine" path, the
+// original's own quirk) -- and there too the bubble rises one step on its
+// first frame, which the port skipped until 2026-09-23 (found porting
+// SMBLL's identical CODE_0DB542).
 void Game::StartPlayerBreathBubble(uint8_t slot) {
     const uint8_t tableSlot = static_cast<uint8_t>(kSlotBreathSpr + slot);
     // The `LSR` on the facing direction leaves the offset in Y *and* the
@@ -453,6 +471,7 @@ void Game::StartPlayerBreathBubble(uint8_t slot) {
     // The standalone entry point arrives with whatever $07 held, so the
     // index is masked rather than trusted.
     timers0788_[0x16] = kBreathRespawnDelay[scratch07_ & 0x01];
+    RaisePlayerBreathBubble(slot);
 }
 
 // SMB1_DrawPlayerBreathBubbleSprite ($05E2FB): one tile, hidden while

@@ -552,6 +552,7 @@ private:
     void DrawBouncingFireball(uint8_t slot);    // SMB1_DrawBouncingPlayerFireball ($03F443)
     void DrawExplodingFireball(uint8_t slot);   // SMB1_DrawExplodingPlayerFireball ($03F4A8)
     void MovePlayerBreathBubble(uint8_t slot);  // CODE_03B780
+    void RaisePlayerBreathBubble(uint8_t slot); // CODE_03B7BF
     void StartPlayerBreathBubble(uint8_t slot); // CODE_03B793
     void DrawPlayerBreathBubble(uint8_t slot);  // SMB1_DrawPlayerBreathBubbleSprite ($05E2FB)
 
