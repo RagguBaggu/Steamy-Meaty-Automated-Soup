@@ -1014,7 +1014,7 @@ doubled acceleration when he turns around).
 ```
 build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace > port_mario.txt
 build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace --luigi > port_luigi.txt
-py -3.13 Tools\Smb1PlayerProbe\compare.py port_mario.txt "D:\SMAS Disassembly	ools\mesen\log.txt"
+py -3.13 Tools\Smb1PlayerProbe\compare.py port_mario.txt "D:\SMAS Disassembly\tools\mesen\log.txt"
 ```
 
 Same anchor (`$0770=1 $0772=3 $000F=08`), same M2f input script and the
