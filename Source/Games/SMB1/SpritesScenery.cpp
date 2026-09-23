@@ -122,8 +122,10 @@ constexpr uint8_t kPlatformXNudgeHi[3] = {0x00, 0x00, 0xFF};
 
 // DATA_03E2BA - $01 ($03E2B9): the Y offset CODE_03E2BC adds before it
 // decides the player has fallen off the bottom of a lift. The original
-// indexes from 1, so the leading byte here is never read.
-constexpr uint8_t kPlatformFallOffset[4] = {0x60, 0x80, 0x00, 0x00};
+// indexes from 1, so the leading byte here is never read, and nor is the
+// fourth (the next routine's first byte, $A8): a lift's $03A2 is only ever
+// 1 or 2 by the time this runs.
+constexpr uint8_t kPlatformFallOffset[4] = {0x60, 0x80, 0x00, 0xA8};
 
 // DATA_05CEDB / DATA_05CEFB / DATA_05CF1B ($05CEDB -- this part of bank
 // $05 is unshifted, verified byte-exact against rom/): the coin-heaven
@@ -145,7 +147,11 @@ constexpr uint8_t kCoinHeavenCloudXOffset[5] = {0x00, 0x10, 0x20, 0x30, 0x20};
 
 // DATA_03B98D ($03B98D, unshifted, verified against rom/): how far the
 // springboard's top plate has sunk, per frame of the squash.
-constexpr uint8_t kSpringboardPlateOffset[4] = {0x08, 0x10, 0x08, 0x00};
+// Indexed by $070E - 1 with no mask; $070E keeps counting while a
+// freeze skips the squash's reset, so the ROM can read on into the code
+// after it -- carried for the few steps a freeze can add.
+constexpr uint8_t kSpringboardPlateOffset[12] = {0x08, 0x10, 0x08, 0x00, 0x20, 0xCB,
+                                                 0xFD, 0xAD, 0x47, 0x07, 0xD0, 0x48};
 
 // DATA_03BA2F / DATA_03BA30 ($03BA2F, unshifted, verified against rom/):
 // how tall the vine grows -- $60 when the player arrived on one from the
@@ -153,10 +159,6 @@ constexpr uint8_t kSpringboardPlateOffset[4] = {0x08, 0x10, 0x08, 0x00};
 constexpr uint8_t kVineHeightFromEntrance = 0x60;
 constexpr uint8_t kVineHeightFromBlock = 0x90;
 
-// DATA_03BAA8 / DATA_03BB1E (USA $03BAA0/$03BB16 -- bank $03's -8 shifted
-// region, verified byte-exact against rom/): the RNG mask the bullet
-// shooters pick a slot with, loosened in the second half of the game, and
-// the Bullet Bill's X speed right then left.
 // DATA_03BAA8 (USA $03BAA0 -- bank $03's -8 shifted region, verified
 // byte-exact against rom/): the RNG mask the bullet shooters pick a slot
 // with, loosened in the second half of the game. $07 is what doubles a
@@ -733,8 +735,8 @@ void Game::ResolvePlayerOnPlatform(uint8_t owner, uint8_t tested, uint8_t table,
             push = false;
         }
     }
+    scratch00_ = side;
     if (push) {
-        scratch00_ = side;
         PushPlayerOutOfWall();  // CODE_03E6B5
     }
 }
@@ -979,17 +981,18 @@ void Game::PulleyPlatformMain(uint8_t slot) {
     QueuePulleyRopeStripe(other, static_cast<uint8_t>(ySpeed ^ 0xFF), (ySpeed & 0x80) != 0, true);
 }
 
-// CODE_03DB17: the player rode one half all the way up, so that half is
-// cut loose and falls.
+// CODE_03DB17: the player rode one half all the way up, so the rope
+// snaps. `TYX` hands the partner to CODE_03FDCB only -- that routine ends
+// `LDX $9E` -- so the score, the facing flag that sends this slot into
+// CODE_03DB3A's fall next frame, and one of the two speed clears all land
+// on the running slot; CODE_03DB30's `STA ...,y` clears the partner's.
 void Game::PulleyRopeSnaps(uint8_t slot, uint8_t partner) {
     ComputeOffscreenFlags(static_cast<uint8_t>(partner + 1), 0x01);
-    SetScoreSprite(partner, 0x06);
-    SlotWrite(kRAM_ScoreSpr_XPosLo, partner, ReadRam(kTblScreenXLo));
-    SlotWrite(kRAM_ScoreSpr_YPosLo, partner, playerYPosLo_);
-    SlotWrite(kRAM_NorSpr_Facing, partner, 0x01);
-    // CODE_03DB30 with X = Y = the partner, so only its speeds are cleared.
-    ClearSpriteYSpeed(partner);
-    (void)slot;
+    SetScoreSprite(slot, 0x06);
+    SlotWrite(kRAM_ScoreSpr_XPosLo, slot, ReadRam(kTblScreenXLo));
+    SlotWrite(kRAM_ScoreSpr_YPosLo, slot, playerYPosLo_);
+    SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);
+    StopPulleyPair(slot, partner);  // CODE_03DB30
 }
 
 // CODE_03DB30
@@ -1027,8 +1030,10 @@ uint16_t Game::ComputePulleyRopeAddress(uint8_t slot, uint8_t sign) {
     }
     const uint8_t xHigh = AddWithCarry(SlotRead(kRAM_NorSpr_XPosHi, slot), 0x00, carry);
 
+    // `PLA / BPL CODE_03DAEC`: the eight-pixel step is for a negative
+    // sign (the half moving up).
     uint8_t tileY = SlotRead(kRAM_NorSpr_YPosLo, slot);
-    if (!IsNegative(sign)) {
+    if (IsNegative(sign)) {
         tileY = static_cast<uint8_t>(tileY + 0x08);
     }
     // TXA/ASL/ROL/PHA/ROL: the row's top two bits become the address's
@@ -1050,11 +1055,15 @@ void Game::QueuePulleyRopeStripe(uint8_t slot, uint8_t sign, bool drawRope, bool
 
     // The camera's own column window: a rope tile inside it is left for
     // the level's column pipeline to draw.
-    const uint8_t windowLowStart = static_cast<uint8_t>(scratch0042_ >> 3);
+    // `LDA.b $42 / LSR x3`: the low byte only, so $00-$1F.
+    const uint8_t windowLowStart = static_cast<uint8_t>((scratch0042_ & 0xFF) >> 3);
+    WriteRam(0x00F3, windowLowStart);
     const uint8_t windowHighStart =
         static_cast<uint8_t>((((scratch0042_ >> 8) & 0x01) << 2) | 0x20);
     const uint8_t wrapped = static_cast<uint8_t>(windowLowStart + 0x1F);
     const uint8_t windowLowEnd = static_cast<uint8_t>(wrapped & 0x1F);
+    WriteRam(0x00F4, windowHighStart);
+    WriteRam(0x00F5, windowLowEnd);
     if ((wrapped & 0x20) != 0) {
         // The original writes the end window's high byte over $F6, which
         // is also Level_UseAlternateObjectsFlag.
@@ -1417,7 +1426,7 @@ void Game::SpringboardMain(uint8_t slot) {
         // The plate's own Y: its resting X speed byte plus the squash.
         SlotWrite(kRAM_NorSpr_YPosLo, slot,
                   static_cast<uint8_t>(SlotRead(kRAM_NorSpr_XSpeed, slot) +
-                                       kSpringboardPlateOffset[frame & 0x03]));
+                                       kSpringboardPlateOffset[frame < sizeof(kSpringboardPlateOffset) ? frame : 0x0B]));
         if (frame >= 0x01) {
             const uint8_t jump = static_cast<uint8_t>(controllerABXYHeld_ & (kPad2_A | kPad1_B));
             if (jump != 0 && (jump & copyOfControllerABXYHeld_) == 0) {
@@ -1506,7 +1515,11 @@ void Game::VineMain(uint8_t slot) {
     }
     // CODE_03BA7F: once the vine is four blocks tall it starts writing
     // its own climbable tile into the Map16 buffer above itself.
-    ProbeLevelTile(0x01, 0x1B, 0x0A);
+    // `LDX #$0A / LDA #$01 / LDY #$1B / JSR CODE_03EB83`: CODE_03EB83
+    // stores Y as the probe index (`STY $04`) and takes A as the
+    // horizontal flag. The two were swapped here, so the vine probed
+    // offset 1 and wrote its climbable tile into the wrong cell.
+    ProbeLevelTile(0x1B, 0x01, 0x0A);
     const uint8_t row = scratch02_;
     if (row >= 0xD0) {
         return;
@@ -1529,8 +1542,9 @@ void Game::DrawVineSprite(uint8_t vineIndex) {
 
     // CODE_05DAFF: ten entries' Y, sixteen pixels apart, each with its own
     // 16x16 size bit. The first is one pixel above the screen position.
+    // `LDX #$09 ... DEX / BNE`: nine entries (ROM ends CA D0 at $05DB45).
     uint8_t y = static_cast<uint8_t>(SlotRead(kTblScreenY, 0x01) - 1);
-    for (uint32_t entry = 0; entry < 10; ++entry) {
+    for (uint32_t entry = 0; entry < 9; ++entry) {
         uint8_t drawn = y;
         // CODE_05DB2A: a vine grown from a block is hidden above the
         // status bar, one grown at level entry is not.
@@ -1560,7 +1574,6 @@ void Game::DrawVineSprite(uint8_t vineIndex) {
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3, 0x1B);
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 2, 0x2C);
     }
-    bus_.Write8(kSpriteOAMBase + oam + 9 * 4 + 2, 0x2C);  // the DEX/BPL runs ten times
     if (vineIndex == 0) {
         bus_.Write8(kSpriteOAMBase + oam + 2, 0x2A);  // the tip
     }
@@ -1876,9 +1889,12 @@ void Game::DrawCannonSmoke(uint8_t slot) {
     SlotWrite(kRAM_CannonSmokeTimer, slot, timer);
     const uint8_t frame = static_cast<uint8_t>(timer >> 3);
     if (frame == 0x03) {
-        // CODE_03C26A: done. The tile lives at OAM entry slot*12.
+        // CODE_03C26A: done. `TXA / ASL x3 / STA $E8 / ASL / ADC $E8` is
+        // slot*8 + slot*16 = slot*24 bytes -- OAM entry slot*6, the
+        // six-entry stride of a sprite block (ROM bytes 8A 0A 0A 0A 85 E8
+        // 0A 18 65 E8 at $03C265).
         SlotWrite(kRAM_CannonSmokeState, slot, 0x00);
-        const uint32_t entry = static_cast<uint32_t>(slot * 8 + slot * 4);
+        const uint32_t entry = static_cast<uint32_t>(slot * 24);
         bus_.Write8(kSpriteOAMBase + entry + 1, 0xF0);
         bus_.Write8(kSpriteOAMSizeBase + entry, 0x00);
         return;
@@ -2267,9 +2283,10 @@ void Game::SpawnGeneratedSprite(uint8_t slot, uint8_t id) {
     WriteRam(kRAM_GeneratorRowsUsed,
              static_cast<uint8_t>(kSwimCheepRowBit[row] | ReadRam(kRAM_GeneratorRowsUsed)));
     // CODE_03C9E8: put it a little right of the camera's right edge.
-    const uint8_t y = kSwimCheepRowY[row];
-    PlaceGeneratedSprite(slot, y);
-    SlotWrite(kRAM_NorSpr_SubYPos, slot, y);
+    // `JSR CODE_03C9E8 / STA SubYPos,x`: A on return is CODE_03CA32's
+    // `LDA #$01 ... LSR`, so 0, not the row's Y.
+    PlaceGeneratedSprite(slot, kSwimCheepRowY[row]);
+    SlotWrite(kRAM_NorSpr_SubYPos, slot, 0x00);
     WriteRam(kRAM_GeneratorDelay, 0x20);
     InitializeSprite(slot);
 }

@@ -410,12 +410,106 @@ reachable in play.
 
 ---
 
+## M3 Unit 5 (2026-09-23): SpritesScenery.cpp
+
+Audited in two halves by two subagents (lines 1-1117 and 1118-end),
+every behavioural item re-verified against the listing and, where noted,
+the ROM bytes. One more (the vine probe) was found by hand while reading
+SMBLL's copy -- the part-B audit had classed VineMain faithful. All
+tables match the ROM.
+
+### Behavioural
+
+1. **The pulley's rope snap acts on the running slot** (CODE_03DB17).
+   `TYX / JSR CODE_03FDCB` -- and CODE_03FDCB ends `LDX $9E / RTS`, so
+   only the offscreen call uses the partner. The score sprite, its X/Y,
+   `$47 = 1` and one speed clear land on the running slot; CODE_03DB30's
+   `STA ...,y` clears the partner's. The next frame the running slot sees
+   `$47 != 0` and CODE_03DB3A drops **both** halves. The port wrote all
+   of it to the partner (whose main exits on its status bit 7), so
+   nothing fell and the snap re-fired every frame. Reachable on every
+   pulley level.
+2. **The rope stripe's window uses the camera X's low byte**
+   (CODE_03D9B0, `LDA.b $42 / LSR x3 / STA $F3`). The port shifted the
+   16-bit `$42/$43`, corrupting the window start, the `& $20` wrap test
+   (and so whether `$F6` is written) and the skip compare past the first
+   256 pixels. Reachable on any pulley past the first screen.
+3. **The rope row steps down 8 for a *negative* sign** (CODE_03DAC2,
+   `PLA / BPL CODE_03DAEC / TXA / ADC #$08`). The port had it inverted,
+   so every rope stripe landed a tile row off.
+4. **The cannon smoke's hide uses the six-entry stride** (CODE_03C26A,
+   ROM `8A 0A 0A 0A 85 E8 0A 18 65 E8` at $03C265): X*8 + X*16 = X*24
+   bytes. The port used slot*12 and parked the wrong OAM entry for
+   launcher slots 1 and 2.
+5. **The vine's two loops run nine times** (CODE_05DAFF `LDX #$09 ...
+   DEX / BNE`, CODE_05DAC3 `LDX #$08 ... DEX / BPL`; ROM confirmed). The
+   port ran ten and wrote a tenth entry belonging to the next sprite's
+   OAM block.
+6. **The vine's Map16 probe had its arguments swapped** (CODE_03BA7F,
+   `LDX #$0A / LDA #$01 / LDY #$1B / JSR CODE_03EB83`; CODE_03EB83 is
+   `PHA / STY $04 / LDA DATA_03EB42,y`, so Y is the probe index). The
+   port called `ProbeLevelTile(0x01, 0x1B, 0x0A)` -- probe 1 -- and
+   wrote the climbable tile into the wrong cell.
+7. **A generated sprite's SubYPos is 0** (CODE_03CAF7, `JSR CODE_03C9E8
+   / STA SubYPos,x`; CODE_03CA32 ends `LDA #$01 / ... / LSR / STA $0402,x
+   / STA status,x / RTS`, A = 0). The port wrote the row's Y. Every
+   generated swimming Cheep-Cheep and Bullet Bill.
+8. **The springboard's plate table is indexed unmasked** (`LDA $070E /
+   TAY / DEY / ... ADC DATA_03B98D,y`). A freeze during a squash lets
+   $070E climb past 4 and the ROM reads on (`20 CB FD AD 47 07 ...`);
+   the port wrapped with `& 3`. Low.
+
+### Scratch
+
+Fixed: the rope window's `$F3`/`$F4`/`$F5`; the side hit's `$00` even
+without a push. Still unwritten (low): the firebar routines' `$00`-`$07`,
+`$ED`, `$EF`; CODE_03D8F1's `$07`; CODE_03E201's and CODE_03E21E's `$00`;
+CODE_03D958's and CODE_03D922's `$00`; CODE_03DAC2's `$00`-`$02`;
+CODE_03DBC1's `STA $00`; the dead CODE_03FE1E call's `$04`-`$07` and
+CODE_03FEC5's `$04`/`$0E12`-`$0E15` in DrawGirderPlatform; the coin-heaven
+cloud's `$DD`-`$E0`/`$E4`-`$EA`; DrawPowerupSprite's `$00`-`$05`/`$07`;
+the whirlpools' `$01`/`$02`; the cannon smoke's `$E4`-`$E6`; the vine
+draw's `$00`/`$02`/`$DD`/`$E4`/`$E5`; SpawnFlyingCheepCheep's
+`$00`/`$01`; SpawnFirework's `$00`.
+
+### Left as they are
+
+- `DecomposeFirebarAngle` masks `DATA_03D1CF`'s index with `& 3`. Only a
+  frozen firebar whose reused slot carried a Y speed over `$1F` could
+  read past it.
+- `kPlatformFallOffset`'s fourth byte is now the ROM's `$A8`, but the
+  `& 3` mask stays: a lift's `$03A2` is only ever 1 or 2 here.
+- `DrawAndTestPowerup`'s `wrapped` arm (CODE_03BE29) has no caller.
+- `DrawPowerupSprite` masks the power-up type with `& 3` -- equivalent in
+  SMB1, where the type is 0-3 (SMBLL's is not).
+- ProcessBulletShooters' comment says the `SBC #$00` runs with the carry
+  set; it is clear (the `CMP #$06 / BCS` fell through). The result is
+  right.
+
+### Faithful
+
+The firebars (CODE_03C946, $03C81E, CODE_03D8F1, CODE_03D1E1,
+CODE_03D25E, CODE_03D2BB/CODE_03F48B); every platform and lift init;
+GirderLiftMain, GirderPlatformMain, DATA_03CDD4; CODE_03EA04, the rider
+checks CODE_03E1E7/E201/E21E, CODE_03E25F/E298; the snaps
+CODE_03E2BC/E2CB/E2CE; CODE_03DBDE, CODE_03DBF6, CODE_03DB81,
+CODE_03DBD3, CODE_03C16B/C16F, CODE_03DB54, CODE_03DB97, CODE_03DB8A,
+CODE_03DBB5, CODE_03DBC1; the pulley apart from items 1-3; the girder
+and lift drawing; the coin-heaven cloud (the overlapping 16-bit stores
+re-derived); Peach/Toad and the warp zone; the whirlpools and
+$048378's gradient; the springboard apart from item 8; the vine's init
+and growth; the power-up's main, draw and exit; the bullet shooters and
+their smoke's draw path (the 16-bit `LDA $0EB5`); the whole goal object
+(timer into score, the castle flag); the fireworks; and the generators
+apart from item 7.
+
+---
+
 ## Files not yet audited
 
 The remaining SMB1 files will be audited the same way when their SMBLL
 units come up:
 
-- **M3 Unit 5:** SpritesScenery.cpp.
 - **M3 Unit 6:** SpritesBowser.cpp and SpritesEffects.cpp.
 - **M4:** Cutscene.cpp, CutsceneToad.cpp and Pause.cpp.
 - **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
