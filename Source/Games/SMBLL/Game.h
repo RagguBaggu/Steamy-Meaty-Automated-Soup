@@ -399,6 +399,12 @@ private:
     void StartNextLevelAfterDeath();            // CODE_0DA009
     bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
 
+    // --- the end of a level (LevelEnd.cpp, M2 Unit 6) ------------------
+    void ProcessFlagpole();                     // CODE_0DB6A1
+    void DrawFlagSpriteTile(uint8_t slot);      // CODE_0FFC91
+    bool LevelEndWalkStep();                    // CODE_0FD2CD: true = keep walking right
+    void DarkenSpritePaletteStep();             // CODE_0FD354
+
     // --- blocks, bounce sprites and coins (Blocks.cpp, M2 Unit 5) --------
     void BumpBlock(uint8_t tile);               // CODE_0DBC49
     void SpawnBlockBounceSprite(uint8_t slot);  // CODE_0DBCE2
@@ -466,8 +472,6 @@ private:
 
     // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
     // each tagged with the milestone that replaces it.
-    void ProcessFlagpole();                     // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
-    bool LevelEndWalkStep();                    // TODO M2 (LevelEnd.cpp): CODE_0FD2CD, true = keep walking right
     void WindUpdate();                          // TODO M2 Unit 5 (the wind): CODE_0FF2A8
     void WindPushPlayer();                      // TODO M2 Unit 5 (the wind): CODE_0FF24F
     void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250

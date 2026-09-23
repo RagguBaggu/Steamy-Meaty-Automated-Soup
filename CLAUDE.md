@@ -531,6 +531,15 @@ here.
   fixed in both. `UpdateYPosition` now records the `$00/$01/$02/$07`
   scratch its callers stage, in both games. **Mesen check:** that 1-1's
   middle ?-block really holds a poison mushroom.
+  **M2 Unit 6 (2026-09-23): `LevelEnd.cpp`** -- the flag sliding down the
+  pole and its award, the flag and floating score, the walk into the
+  castle with the doorway pose, and the palette fade. SMBLL pays score
+  index 5 (the flagpole 1-up) as an extra life and the 1-up sound, drops
+  SMB1's `+$10` on the flag's X, gives up drawing far off the left edge,
+  and has a sixth "1UP" score-tile pair. Verified by staging the flagpole
+  sprite (M3 spawns it): the award, the walk to `$B9 + $6E`, the `$34`
+  doorway pause with its poses, and the 1-up paying a life; the flag
+  renders. SMB1's copy audited clean bar scratch bytes, now written.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
