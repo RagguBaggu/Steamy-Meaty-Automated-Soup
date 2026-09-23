@@ -1226,10 +1226,20 @@ void Game::ApplyPlayerGravity() {
 // half of the routine (it decelerates by `friction` towards -maxSpeed).
 void Game::UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, uint8_t friction,
                            uint8_t maxSpeed) {
+    // The routine reads its arguments from $00 (accel), $02 (max) and, on
+    // the friction path, $01 -- every caller stores them there first -- and
+    // uses $07 for the sign extension. Recording them here keeps the
+    // scratch bytes faithful for all of its callers at once.
+    scratch00_ = accel;
+    scratch02_ = maxSpeed;
+    if (applyFriction != 0) {
+        scratch01_ = friction;
+    }
     bool carry = false;
     SlotWrite(kTblSubYPos, slot, AddWithCarry(SlotRead(kTblSubYPos, slot), SlotRead(kTblSubYSpeed, slot), carry));
     uint8_t ySpeed = SlotRead(kTblYSpeed, slot);
     uint8_t signExtend = IsNegative(ySpeed) ? 0xFF : 0x00;
+    scratch07_ = signExtend; // `STY $07`
     SlotWrite(kTblYPosLo, slot, AddWithCarry(ySpeed, SlotRead(kTblYPosLo, slot), carry));
     SlotWrite(kTblYPosHi, slot, AddWithCarry(SlotRead(kTblYPosHi, slot), signExtend, carry));
 
@@ -1247,6 +1257,7 @@ void Game::UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, u
         return;
     }
     uint8_t negativeMax = static_cast<uint8_t>((maxSpeed ^ 0xFF) + 1);
+    scratch07_ = negativeMax; // `EOR #$FF / INC / STA $07`
     carry = true;
     SlotWrite(kTblSubYSpeed, slot, SubWithBorrow(SlotRead(kTblSubYSpeed, slot), friction, carry));
     SlotWrite(kTblYSpeed, slot, SubWithBorrow(SlotRead(kTblYSpeed, slot), 0x00, carry));

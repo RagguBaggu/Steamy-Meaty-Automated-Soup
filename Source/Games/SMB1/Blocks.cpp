@@ -130,6 +130,7 @@ void Game::BumpBlock(uint8_t tile) {
     const uint8_t currentTile = ReadRam(static_cast<uint16_t>(column + scratch02_));
     const bool bumpable = FindBumpableBlockTile(currentTile, rewardIndex);
     (void)rewardIndex;
+    scratch00_ = currentTile; // `STA $00`
 
     uint8_t restoredTile = currentTile;
     if (playerCurrentSize_ == 0) {
@@ -537,7 +538,10 @@ void Game::ProcessCoinAndHammerSprites() {
                 continue;
             }
         } else {
-            // CODE_03BCF6: a coin rising out of a block.
+            // CODE_03BCF6: a coin rising out of a block. `LDA #$06 / STA $02
+            // / LSR / STA $01` leaves 3 in $01 although the friction half of
+            // CODE_03C193 is not asked for.
+            scratch01_ = 0x03;
             UpdateYPosition(static_cast<uint8_t>(slot + kSlotHammerSpr), 0x00, kCoinGravity,
                             0x03, kCoinMaxYSpeed);
             if (SlotRead(kRAM_CoinSpr_YSpeed, slot) == 0x05) {
@@ -686,10 +690,12 @@ void Game::DrawCoinScorePopup() {
     const uint8_t screenX = static_cast<uint8_t>(relative & 0xFF);
     const uint8_t popupY = bus_.Read8(0x000E6D);
 
-    auto shrinkIfNearEdge = [&](uint8_t x, uint32_t slotIndex) { // CODE_05DCBA
+    // CODE_05DCBA: the OAM entries at Y+0 and Y+4 -- whichever X it was
+    // handed -- go to the small size near the right edge.
+    auto shrinkIfNearEdge = [&](uint8_t x) {
         if (x >= 0xF8) {
-            bus_.Write8(kOAMTileSizeBuffer + slotIndex * 4 + y, 0x01);
-            bus_.Write8(kOAMTileSizeBuffer + (slotIndex + 1) * 4 + y, 0x01);
+            bus_.Write8(kOAMTileSizeBuffer + 0 * 4 + y, 0x01);
+            bus_.Write8(kOAMTileSizeBuffer + 1 * 4 + y, 0x01);
         }
     };
 
@@ -697,7 +703,7 @@ void Game::DrawCoinScorePopup() {
     if (step == 0) {
         const uint32_t oam = kOAMBuffer + y;
         bus_.Write8(oam + 1, popupY);
-        shrinkIfNearEdge(screenX, 0);
+        shrinkIfNearEdge(screenX);
         bus_.Write8(oam + 0, screenX);
         bus_.Write8(oam + 2, 0x26);
         bus_.Write8(oam + 3, 0x29);
@@ -716,14 +722,18 @@ void Game::DrawCoinScorePopup() {
     const uint8_t left = static_cast<uint8_t>(kScorePopupLeftX[step] + screenX);
     bus_.Write8(oam + 0 * 4 + 0, left);
     bus_.Write8(oam + 1 * 4 + 0, left);
-    shrinkIfNearEdge(left, 0);
+    shrinkIfNearEdge(left);
     const uint8_t top = static_cast<uint8_t>(kScorePopupY[step] + popupY);
     bus_.Write8(oam + 0 * 4 + 1, top);
     bus_.Write8(oam + 1 * 4 + 1, static_cast<uint8_t>(top + 0x08));
     const uint8_t right = static_cast<uint8_t>(kScorePopupRightX[step] + screenX);
     bus_.Write8(oam + 2 * 4 + 0, right);
     bus_.Write8(oam + 3 * 4 + 0, right);
-    shrinkIfNearEdge(right, 2);
+    // Y has not moved, so CODE_05DCBA shrinks the *left* pair's entries
+    // again and the right pair never gets its own. The port shrank slots 2
+    // and 3 here until 2026-09-23 -- a retail quirk quietly corrected; found
+    // porting SMBLL's identical CODE_0FE9D5.
+    shrinkIfNearEdge(right);
     bus_.Write8(oam + 2 * 4 + 1, top);
     bus_.Write8(oam + 3 * 4 + 1, static_cast<uint8_t>(top + 0x08));
 
@@ -733,6 +743,7 @@ void Game::DrawCoinScorePopup() {
         bus_.Write8(oam + n * 4 + 2, kScorePopupTiles[row + n]);
         bus_.Write8(oam + n * 4 + 3, kScorePopupProperties[row + n]);
     }
+    scratch04_ = 0xFF; // `DEC $04 / BPL` runs it down past zero
     bus_.Write8(0x000E6E, static_cast<uint8_t>(bus_.Read8(0x000E6E) - 1));
     if (bus_.Read8(0x000E6E) == 0) {
         bus_.Write8(0x000E6E, 0x06);
