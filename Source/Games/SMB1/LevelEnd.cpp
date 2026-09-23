@@ -117,6 +117,12 @@ void Game::DrawFlagSpriteTile(uint8_t slot) {
     const uint16_t flagX = static_cast<uint16_t>(spriteX + 0x0010 - scratch0042_);
     const uint16_t scoreLeftX = static_cast<uint16_t>(flagX + 0x0004);
     const uint16_t scoreRightX = static_cast<uint16_t>(scoreLeftX + 0x0008);
+    scratch00E4_ = static_cast<uint8_t>(flagX & 0xFF);
+    scratch00E5_ = static_cast<uint8_t>(flagX >> 8);
+    WriteRam(0x00E6, static_cast<uint8_t>(scoreLeftX & 0xFF));
+    WriteRam(0x00E7, static_cast<uint8_t>(scoreLeftX >> 8));
+    WriteRam(0x00E8, static_cast<uint8_t>(scoreRightX & 0xFF));
+    WriteRam(0x00E9, static_cast<uint8_t>(scoreRightX >> 8));
 
     bus_.Write8(kOAMBuffer + y, static_cast<uint8_t>(flagX & 0xFF));
     bus_.Write8(kOAMBuffer + y + 1, SlotRead(kTblYPosLo, tableSlot));
@@ -155,6 +161,7 @@ void Game::DrawFlagSpriteTile(uint8_t slot) {
     bus_.Write8(kOAMTileSizeBuffer + 0x01 * 4 + y,
                 static_cast<uint8_t>((scoreLeftX & 0xFF00) != 0 ? 0x01 : 0x00));
     const uint8_t thirdSize = static_cast<uint8_t>(scoreIndex < 0x04 ? 0x02 : 0x00);
+    WriteRam(0x00DD, thirdSize); // the high-table bits go through $DD
     bus_.Write8(kOAMTileSizeBuffer + 0x02 * 4 + y,
                 static_cast<uint8_t>(thirdSize | ((scoreRightX & 0xFF00) != 0 ? 0x01 : 0x00)));
 }
@@ -170,6 +177,8 @@ bool Game::LevelEndWalkStep() {
         // Still walking: stop once the player is $02FD pixels past
         // wherever the pole was grabbed.
         const uint16_t playerX = static_cast<uint16_t>(playerXPosLo_ | (playerXPosHi_ << 8));
+        scratch00E4_ = playerXPosLo_; // the player's X goes through $E4/$E5
+        scratch00E5_ = playerXPosHi_;
         unknownRAM02FE_ = 0x00;
         const uint16_t target = static_cast<uint16_t>(unknownRAM02FD_ |
                                                       (unknownRAM02FE_ << 8));
@@ -233,6 +242,8 @@ void Game::DarkenSpritePaletteStep() {
         }
         bus_.Write8(address, static_cast<uint8_t>(colour & 0xFF));
         bus_.Write8(address + 1, static_cast<uint8_t>(colour >> 8));
+        scratch00E4_ = static_cast<uint8_t>(colour & 0xFF); // through $E4/$E5
+        scratch00E5_ = static_cast<uint8_t>(colour >> 8);
     }
     ++updateEntirePaletteFlag_;
 }
