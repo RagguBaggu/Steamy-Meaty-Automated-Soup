@@ -530,24 +530,24 @@ private:
     void HorizontalParakoopaMain(uint8_t slot);      // CODE_0DCEC1
     void LakituMain(uint8_t slot);                   // CODE_0DD2CE
     void FlyingCheepCheepMain(uint8_t slot);         // CODE_0DD289
-    void InitFirebar(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DC6E7
-    void FirebarMain(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DD0DF
-    void InitPulleyGirderPlatform(uint8_t slot);     // TODO M3 Unit 5: CODE_0DCB0C
-    void InitVerticalGirderPlatform(uint8_t slot);   // TODO M3 Unit 5: CODE_0DCB40
-    void InitScreenWrappingUpPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB6E
-    void InitScreenWrappingDownPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB74
-    void InitHorizontalGirderPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB39
-    void InitWeighedDownGirderPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB31
-    void InitUpMovingLift(uint8_t slot);             // TODO M3 Unit 5: CODE_0DCB7A
-    void InitDownMovingLift(uint8_t slot);           // TODO M3 Unit 5: CODE_0DCB86
-    void GirderLiftMain(uint8_t slot);               // TODO M3 Unit 5: CODE_0DCC93
-    void GirderPlatformMain(uint8_t slot);           // TODO M3 Unit 5: CODE_0DCCAB
-    void FireworksGeneratorMain(uint8_t slot);       // TODO M3 Unit 5: CODE_0DD652
-    void PowerupMain();                              // TODO M3 Unit 5: CODE_0DBB8F
-    void VineMain(uint8_t slot);                     // TODO M3 Unit 5: CODE_0DB7FB
-    void GoalObjectMain(uint8_t slot);               // TODO M3 Unit 5: CODE_0DD6A0
-    void SpringboardMain(uint8_t slot);              // TODO M3 Unit 5: CODE_0DB744
-    void WarpZoneMain(uint8_t slot);                 // TODO M3 Unit 5: CODE_0DB5E8
+    void InitFirebar(uint8_t slot);                  // CODE_0DC6E7
+    void FirebarMain(uint8_t slot);                  // CODE_0DD0DF
+    void InitPulleyGirderPlatform(uint8_t slot);     // CODE_0DCB0C
+    void InitVerticalGirderPlatform(uint8_t slot);   // CODE_0DCB40
+    void InitScreenWrappingUpPlatform(uint8_t slot); // CODE_0DCB6E
+    void InitScreenWrappingDownPlatform(uint8_t slot); // CODE_0DCB74
+    void InitHorizontalGirderPlatform(uint8_t slot); // CODE_0DCB39
+    void InitWeighedDownGirderPlatform(uint8_t slot); // CODE_0DCB31
+    void InitUpMovingLift(uint8_t slot);             // CODE_0DCB7A
+    void InitDownMovingLift(uint8_t slot);           // CODE_0DCB86
+    void GirderLiftMain(uint8_t slot);               // CODE_0DCC93
+    void GirderPlatformMain(uint8_t slot);           // CODE_0DCCAB
+    void FireworksGeneratorMain(uint8_t slot);       // CODE_0DD652
+    void PowerupMain();                              // CODE_0DBB8F
+    void VineMain(uint8_t slot);                     // CODE_0DB7FB
+    void GoalObjectMain(uint8_t slot);               // CODE_0DD6A0
+    void SpringboardMain(uint8_t slot);              // CODE_0DB744
+    void WarpZoneMain(uint8_t slot);                 // CODE_0DB5E8
     void PeachAndToadMain(uint8_t slot);             // TODO M3 Unit 6: CODE_0DCC11
     void InitBowser(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DC7DE
     void BowserMain(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DD448
@@ -589,10 +589,72 @@ private:
     void DrawPodobooLavaSplash(uint8_t slot);   // CODE_0FE40F
     void DrawPodobooFlameTiles(uint8_t frame, uint8_t tile, uint16_t screenX, uint32_t oam); // CODE_0FE537
     void DrawPodobooSplashTiles(uint8_t slot);  // CODE_0FE467
-    void SpawnFlyingCheepCheep(uint8_t slot);   // TODO M3 Unit 5: CODE_0DC736
-    void SpawnFirework(uint8_t slot);           // TODO M3 Unit 5: CODE_0DC930
-    void SpawnGeneratedSwimmerOrBullet(uint8_t slot); // TODO M3 Unit 5: CODE_0DC991
+    void SpawnFlyingCheepCheep(uint8_t slot);   // CODE_0DC736
+    void SpawnFirework(uint8_t slot);           // CODE_0DC930
+    void SpawnGeneratedSwimmerOrBullet(uint8_t slot); // CODE_0DC991
     void SpawnBowserFire(uint8_t slot);         // TODO M3 Unit 6: CODE_0DC857
+
+    // SpritesScenery.cpp's own helpers (M3 Unit 5).
+    uint16_t StripeIndex() const;               // $1700/$1701, the stripe list's write index
+    void SetStripeIndex(uint16_t index);
+    void AllocatePartnerSprite(uint8_t slot);   // CODE_0DC827
+    uint8_t AdvanceFirebarAngle(uint8_t slot, uint8_t speed);  // CODE_0DD7E4
+    void DecomposeFirebarAngle(uint8_t angle, uint8_t segment, uint8_t& dx, uint8_t& dy,
+                               uint8_t& signs);                // CODE_0DD23C
+    uint32_t DrawFirebarSegment(uint32_t oam, uint8_t dx, uint8_t dy, uint8_t signs); // CODE_0DD15A
+    uint32_t DrawFirebarTileAndTestPlayer(uint32_t oam, uint8_t tileX, uint8_t tileY); // CODE_0DD1B5
+    void NudgePlatformX(uint8_t slot, uint8_t index);       // CODE_0DCB9E
+    void FinishPlatformInit(uint8_t slot);                  // CODE_0DCB5B
+    void FinishLiftInit(uint8_t slot);                      // CODE_0DCB8D
+    void DispatchGirderPlatform(uint8_t slot);              // CODE_0DCCC8 -> DATA_0DCCDC
+    void PlatformHitbox(uint8_t slot);                      // CODE_0DE980
+    void PlatformRiderCheck(uint8_t slot);                  // CODE_0DE137
+    void PlatformRiderTest(uint8_t owner, uint8_t tested);  // CODE_0DE151
+    void LiftRiderCheck(uint8_t slot);                      // CODE_0DE16E
+    void ResolvePlayerOnPlatform(uint8_t owner, uint8_t tested, uint8_t table,
+                                uint8_t half);              // CODE_0DE1AF
+    void SnapPlayerToPlatformHalf(uint8_t slot, uint8_t half); // CODE_0DE20C
+    void SnapPlayerToPlatform(uint8_t slot);                // CODE_0DE21B
+    void SnapPlayerToY(uint8_t slot, uint8_t y);            // CODE_0DE21E
+    void MovePlatformVertically(uint8_t slot);              // CODE_0DDAD6
+    void CarryPlayerWithLift(uint8_t slot);                 // CODE_0DDAEE
+    void CarryPlayerOnPlatformTop(uint8_t slot);            // CODE_0DDA79
+    void ScreenWrappingPlatformMain(uint8_t slot);          // CODE_0DDACB
+    void PlatformGravity(uint8_t slot, uint8_t applyFriction); // CODE_0DBF56/CODE_0DBF5A
+    void VerticalPlatformMain(uint8_t slot);                // CODE_0DDA4C
+    void CarryPlayerHorizontally(uint8_t displacement);     // CODE_0DDA8F
+    void HorizontalPlatformMain(uint8_t slot);              // CODE_0DDA82
+    void WeighedDownPlatformMain(uint8_t slot);             // CODE_0DDAAD
+    void RightMovingPlatformMain(uint8_t slot);             // CODE_0DDAB9
+    void PulleyPlatformMain(uint8_t slot);                  // CODE_0DD807
+    void PulleyRopeSnaps(uint8_t slot, uint8_t partner);    // CODE_0DDA11
+    void StopPulleyPair(uint8_t slot, uint8_t partner);     // CODE_0DDA2A
+    void PulleyPlatformFalling(uint8_t slot, uint8_t partner); // CODE_0DDA34
+    uint16_t ComputePulleyRopeAddress(uint8_t slot, uint8_t sign); // CODE_0DD9BC
+    void QueuePulleyRopeStripe(uint8_t slot, uint8_t sign, bool drawRope,
+                               bool secondHalf = false);    // CODE_0DD8AA/CODE_0DD962
+    void DrawGirderPlatform(uint8_t slot);                  // CODE_0DEBA6
+    void DrawGirderLift(uint8_t slot);                      // CODE_0DF5A2
+    void AdjustUnderwaterHDMAGradient();                    // SMB1_AdjustUnderwaterHDMAGradient
+    void DragPlayerIntoWhirlpool(uint8_t index);            // CODE_0DB63C
+    void DrawVineSprite(uint8_t vineIndex);                 // CODE_0FE8BE
+    void DrawAndTestPowerup(uint8_t slot, bool wrapped);    // CODE_0DBBF5/CODE_0DBC34
+    void DrawPowerupSprite();                               // CODE_0DEC50
+    void FinishPowerupOAM(uint32_t oam);                                  // CODE_0DECD3 -> CODE_0DF29F
+    void SpawnBulletShooter(uint8_t slot, uint8_t shooter); // CODE_0DB8A0
+    void BulletShooterMain(uint8_t slot);                   // CODE_0DB8EB
+    void DrawBulletShooter(uint8_t slot);                   // CODE_0DB943
+    void StartCannonSmoke(uint8_t slot, uint8_t state);     // CODE_0DC06E
+    void DrawCannonSmoke(uint8_t slot);                     // CODE_0DBFED
+    void GoalObjectFinish(uint8_t slot);                    // CODE_0DD772: $0746 4 -> 5
+    void CountTimerIntoScoreStart(uint8_t slot);            // CODE_0DD6B7
+    void CountTimerIntoScore();                             // CODE_0DD6F4
+    void CountTimerIntoScoreStep();                         // CODE_0DD6FF: its unconditional tail
+    void AwardFiftyPoints();                                // CODE_0DD70E
+    void RaiseCastleFlag(uint8_t slot);                     // CODE_0DD71F
+    void DrawCastleFlag(uint8_t slot);                      // CODE_0DD73B
+    void DrawFireworkSprite(uint8_t slot, uint8_t frame);   // CODE_0DF538
+    void SpawnGeneratedSprite(uint8_t slot, uint8_t id);    // CODE_0DC9B7
 
     // SpriteCollision.cpp: the shared per-frame sprite services (M3 Unit 2).
     void ComputeSpriteHitboxAndOffscreen(uint8_t slot);  // CODE_0DE948
@@ -635,10 +697,10 @@ private:
 
     void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
     void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
-    void ProcessBulletShooters();               // TODO M3: CODE_0DB875
-    void ProcessWhirlpools();                   // TODO M3: CODE_0DB5FA
-    void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
-    void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
+    void ProcessBulletShooters();               // CODE_0DB875
+    void ProcessWhirlpools();                   // CODE_0DB5FA
+    void InitializeVineSprite(uint8_t bounceSlot); // CODE_0DB7C9
+    void DrawCoinHeavenPlatform(uint8_t slot);  // CODE_0FD4D3
     void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
@@ -822,6 +884,7 @@ private:
     uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
     uint8_t spriteToRandomlyGenerate_ = 0;      // $06CB
     uint8_t unknownRAM0284_ = 0;                // $0284: the stomp chain's score step
+    uint8_t unknownRAM06DB_ = 0;                // $06DB: the Y speed a springboard will launch the player with
     std::array<uint8_t, 3> sceneryPaletteSelect_{}; // $0F30-$0F32: CODE_0DEE91's per-world scenery palette
     uint8_t unknownRAM06D3_ = 0;                // $06D3: how many sprites a $37-$3E list entry still owes
     uint8_t unknownRAM06D9_ = 0;                // $06D9: maze rooms walked the right way

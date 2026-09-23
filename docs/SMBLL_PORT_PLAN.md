@@ -1086,6 +1086,7 @@ skeleton, byte-check every table, and verify by staging.
 5. `SpritesScenery.cpp` -- platforms, lifts, firebars, the power-up (and
    the poison mushroom), the vine, the goal object, springboards, warp
    zones, whirlpools, bullet shooters.
+   **Done 2026-09-23.**
 6. `SpritesBowser.cpp` and `SpritesEffects.cpp`.
 7. `HandlePaletteAnimations`, the coin-heaven platform, and the gate: the
    sprite-aware Mesen trace and the 13-world population sweep.

@@ -138,6 +138,7 @@ void Game::RegisterRamMap() {
     Reg(0x06D6, warpZoneActiveFlag_, "Level_WarpZoneActiveFlag");
     Reg(0x06D9, unknownRAM06D9_, "$06D9");
     Reg(0x06DA, unknownRAM06DA_, "$06DA");
+    Reg(0x06DB, unknownRAM06DB_, "$06DB");
 
     // Page $07: the level and player bookkeeping the wipes bound.
     Reg(0x06DE, playerWaitBeforeWarpingInPipe_, "Player_WaitBeforeWarpingInPipe");

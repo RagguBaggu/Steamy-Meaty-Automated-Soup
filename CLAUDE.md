@@ -599,6 +599,28 @@ here.
   byte-checked by script. Verified by rendering: staged Goomba, Koopa
   and a hanging red Piranha on 1-1, and **the level preview's enemies
   now appear**.
+  **M3 Unit 5 (2026-09-23): `SpritesScenery.cpp`** -- firebars, the
+  girder platforms and lifts (the pulley pair with its rope stripes),
+  the coin-heaven cloud, Peach/Toad, the warp zone, whirlpools, the
+  springboard, the vine, the power-up, bullet shooters and their smoke,
+  the goal object (timer into score, castle flag, fireworks) and the
+  generators' spawn halves. SMB1's file was audited first (two agents,
+  one per half) and **eight SMB1 divergences** came out (43560b0),
+  including the pulley's rope snap acting on the wrong half so it never
+  fell, its rope stripes a tile row off, and the vine probing the wrong
+  Map16 cell (swapped `ProbeLevelTile` arguments -- found by hand, the
+  audit had passed it). SMBLL's file was produced by a scripted relabel
+  of SMB1's through the aligner (routine labels, inner labels matched by
+  mnemonic, tables re-checked at SMBLL's addresses) plus the deltas: the
+  poison mushroom (power-up type 4: its own tiles, walks, one palette,
+  and collecting it hurts), the vine's `$2F` whole-column fill, the
+  fireworks rule (timer digit == coin digit: 3 if odd, 6 if even), a
+  fixed `$0B` score run, a platform letting go of a player on Y page 0,
+  the firebar's burn writing its own facing, the pulley's partner check
+  and unconditional fall, and no `$06D6` bump from the warp zone.
+  Verified by staging on 1-1: mushroom (grow), poison (death), star
+  (bounces), a firebar turning and a horizontal platform ramping, and a
+  render of both. The M2 trace and SMB1's eight are byte-identical.
   **Every SMB1 audit is recorded in `docs/SMB1_AUDIT_LOG.md`** --
   divergences with their asm evidence, scratch gaps, what was left alone
   and what was found faithful, plus the recurring shapes to check first.
