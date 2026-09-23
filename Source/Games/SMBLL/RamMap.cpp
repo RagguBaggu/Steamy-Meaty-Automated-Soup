@@ -115,6 +115,8 @@ void Game::RegisterRamMap() {
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
     Reg(0x03AD, unknownRAM03AD_, "$03AD");
     Reg(0x03B8, unknownRAM03B8_, "$03B8");
+    Reg(0x03F0, blockSlotIndex_, "Level_BlockSlotIndex");
+    Reg(0x03F2, blocksThatChangedStateCounter_, "$03F2");
     Reg(0x041C, playerSubYPos_, "Player_SubYPos");
     Reg(0x043C, playerSubYSpeed_, "Player_SubYSpeed");
     Reg(0x045D, minimumXSpeed_, "$045D");

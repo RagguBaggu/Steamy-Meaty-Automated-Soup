@@ -518,6 +518,19 @@ here.
   routines leave. **Note for the Mesen gate:** underwater falling (walking
   off a ledge without a stroke keeps the entry gravity `$28`) is SMB1's
   code unchanged but was never covered by SMB1's physics compare.
+  **M2 Unit 5 (2026-09-23): `Blocks.cpp`** -- bumping, the bounce sprite,
+  bricks shattering, coins out of blocks and the "200" popup, and the
+  castle tiles after the flagpole. SMB1's mechanics with SMBLL's tile map
+  and item table: 21 bumpable tiles folding onto 15 rewards, one of them
+  power-up type 4, the poison mushroom. Verified headlessly on 1-1: the
+  bump/settle/revert cycle (the middle ?-block, `$E9`, gives a type-4
+  power-up), a coin block's coin and popup, and a staged brick shattered
+  by big Mario (rendered). Auditing SMB1's copy found the popup's
+  right-pair edge check shrinking the *left* pair's OAM entries (ROM
+  bytes `99 00 0C 99 04 0C`), a retail quirk the port had corrected;
+  fixed in both. `UpdateYPosition` now records the `$00/$01/$02/$07`
+  scratch its callers stage, in both games. **Mesen check:** that 1-1's
+  middle ?-block really holds a poison mushroom.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

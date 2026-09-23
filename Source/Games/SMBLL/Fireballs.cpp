@@ -142,9 +142,8 @@ void Game::ProcessPlayerFireball(uint8_t slot) {
         SlotWrite(kTblHitboxSize, tableSlot, kFireballHitboxSize);
         --fireballState_[slot];
     }
-    // CODE_0DB4D5: the gravity and the speed cap go through $00/$02.
-    scratch00_ = kFireballGravity;
-    scratch02_ = kFireballMaxYSpeed;
+    // CODE_0DB4D5: the gravity and the speed cap go through $00/$02,
+    // which UpdateYPosition records.
     UpdateYPosition(tableSlot, 0x00, kFireballGravity, 0x00, kFireballMaxYSpeed);
     UpdateXPosition(tableSlot);              // CODE_0DBEAD
     ComputeScreenPosition(tableSlot, 0x02);  // CODE_0DFD39

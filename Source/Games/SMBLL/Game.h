@@ -399,6 +399,33 @@ private:
     void StartNextLevelAfterDeath();            // CODE_0DA009
     bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
 
+    // --- blocks, bounce sprites and coins (Blocks.cpp, M2 Unit 5) --------
+    void BumpBlock(uint8_t tile);               // CODE_0DBC49
+    void SpawnBlockBounceSprite(uint8_t slot);  // CODE_0DBCE2
+    bool FindBumpableBlockTile(uint8_t tile, uint8_t& index); // CODE_0DBD83
+    void BumpItemBlock(uint8_t slot);           // CODE_0DBD01 -> DATA_0DBD33
+    void CollectCoinAboveBumpedBlock(uint8_t slot); // CODE_0DBDB4
+    void BreakBrick(uint8_t slot);              // CODE_0DBD8F
+    void StartBrickShatter(uint8_t slot);       // CODE_0DBDDB
+    void SpawnPowerupFromBlock(uint8_t slot);   // CODE_0DBB4C
+    void InitializePowerupSprite();             // CODE_0DBB67
+    void ProcessBouncedBlockSprite(uint8_t slot); // CODE_0DBE0F
+    void ApplyBounceSpriteGravity(uint8_t slot);  // CODE_0DBF46
+    void ComputeBounceSpritePositions(uint8_t slot); // CODE_0DFD56
+    void RevertBouncedBlocks();                 // CODE_0DBE77
+    void DrawBumpedBlockSprite(uint8_t slot);   // CODE_0DF348
+    void DrawBrickShatterSprites(uint8_t slot); // CODE_0DF39C
+    void ProcessCoinAndHammerSprites();         // CODE_0DBA8C
+    uint8_t FindFreeCoinSlot(bool& carry);      // CODE_0DBA7A
+    void SpawnCoinSpriteFromBounce(uint8_t slot); // CODE_0DBA2C
+    void SpawnCoinSpriteFromBlock(uint8_t slot);  // CODE_0DBA46
+    void StartCoinSprite(uint8_t coinSlot, uint8_t blockSlot); // CODE_0DBA61
+    void QueueCoinScoreSprite(uint8_t slot);    // CODE_0FEB15
+    void DrawSpinningCoinSprite(uint8_t slot);  // CODE_0FEB37
+    void DrawSettlingCoinSprite(uint8_t slot, uint32_t y); // CODE_0FEA12
+    void DrawCoinScorePopup();                  // CODE_0FE995
+    void SpawnCastleTilesWithPriority();        // CODE_0E877D
+
     // --- fireballs and breath bubbles (Fireballs.cpp, M2 Unit 4) --------
     void ProcessPlayerFireballsAndBreath();     // CODE_0DB42F
     void ProcessPlayerFireball(uint8_t slot);   // CODE_0DB495
@@ -441,10 +468,6 @@ private:
     // each tagged with the milestone that replaces it.
     void ProcessFlagpole();                     // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
     bool LevelEndWalkStep();                    // TODO M2 (LevelEnd.cpp): CODE_0FD2CD, true = keep walking right
-    void SpawnBlockBounceSprite(uint8_t slot);  // TODO M2 (Blocks.cpp): CODE_0DBCE2
-    void ProcessBouncedBlockSprite(uint8_t slot); // TODO M2 (Blocks.cpp): CODE_0DBE0F
-    void RevertBouncedBlocks();                 // TODO M2 (Blocks.cpp): CODE_0DBE77
-    void ProcessCoinAndHammerSprites();         // TODO M2 (Blocks.cpp): CODE_0DBA8C
     void WindUpdate();                          // TODO M2 Unit 5 (the wind): CODE_0FF2A8
     void WindPushPlayer();                      // TODO M2 Unit 5 (the wind): CODE_0FF24F
     void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250
@@ -454,10 +477,9 @@ private:
     void ProcessWhirlpools();                   // TODO M3: CODE_0DB5FA
     void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
     void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
-    void BumpBlock(uint8_t tile);               // TODO M2 (Blocks.cpp): CODE_0DBC49
-    void SpawnCastleTilesWithPriority();        // TODO M2 (LevelEnd.cpp): CODE_0E877D
     void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
     void KillSpriteWithFireball(uint8_t slot);  // TODO M3: CODE_0DDBEC
+    void ProcessHammerSprite(uint8_t slot);     // TODO M3: CODE_0DB990
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
@@ -762,6 +784,8 @@ private:
     std::array<uint8_t, 2> fireballState_{};    // $0033/$0034: 0 free, 2 thrown, 1 flying, $80+ exploding
     uint8_t unknownRAM02F7_ = 0;                // $02F7: hides the breath bubbles
     uint8_t unknownRAM06CE_ = 0;                // $06CE: which fireball slot is thrown next
+    uint8_t blockSlotIndex_ = 0;                // $03F0: which of the two bounce slots is next
+    uint8_t blocksThatChangedStateCounter_ = 0; // $03F2
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
     uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78
