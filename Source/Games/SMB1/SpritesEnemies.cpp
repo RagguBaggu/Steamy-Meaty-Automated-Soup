@@ -129,8 +129,14 @@ constexpr uint8_t kCheepCheepSpeed[4] = {0x40, 0x80, 0x04, 0x04};
 // DATA_03D38D / DATA_03D392 (verified against rom/; the whole block only
 // exists in the USA/Japanese builds): the heights a flying Cheep-Cheep
 // arcs through and the OAM property each one is drawn with.
-constexpr uint8_t kFlyingCheepHeights[5] = {0xF8, 0xA0, 0x70, 0xBD, 0x00};
-constexpr uint8_t kFlyingCheepProperty[5] = {0x00, 0x00, 0x00, 0x20, 0x20};
+// Both are indexed with the whole high nibble of $043D,x, so they read on
+// -- the heights into the properties, the properties into the main
+// routine's own first bytes; carried for all sixteen indices. (The byte
+// written ends up dead: the shared chain rewrites $0257 before drawing.)
+constexpr uint8_t kFlyingCheepHeights[16] = {0xF8, 0xA0, 0x70, 0xBD, 0x00, 0x00, 0x00, 0x00,
+                                             0x20, 0x20, 0xB5, 0x29, 0x29, 0x20, 0xF0, 0x08};
+constexpr uint8_t kFlyingCheepProperty[16] = {0x00, 0x00, 0x00, 0x20, 0x20, 0xB5, 0x29, 0x29,
+                                              0x20, 0xF0, 0x08, 0xA9, 0x20, 0x9D, 0x57, 0x02};
 
 // CODE_03D3DB (verified against rom/): Lakitu's three chase speeds.
 constexpr uint8_t kLakituChaseSpeeds[3] = {0x15, 0x30, 0x40};
@@ -142,7 +148,9 @@ constexpr uint8_t kLakituChaseSpeeds[3] = {0x15, 0x30, 0x40};
 // with, by the thrower's facing - 1.
 constexpr uint8_t kHammerBlockingSlot[9] = {0x04, 0x04, 0x04, 0x05, 0x05,
                                             0x05, 0x06, 0x06, 0x06};
-constexpr uint8_t kHammerXSpeed[2] = {0x10, 0xF0};
+// Indexed by the facing - 1 with no mask (`LDX $47,y / DEX`), so a
+// facing of 0 reads the blocking table's last byte; carried as entry 0.
+constexpr uint8_t kHammerXSpeedByFacing[3] = {0x06, 0x10, 0xF0};
 
 } // namespace
 
@@ -230,16 +238,13 @@ void Game::InitLakitu(uint8_t slot) {
     ResetLakitu(slot);
 }
 
-// CODE_03C74E
+// CODE_03C74E: CODE_03C700, then `JMP CODE_03CBFA`, which is only
+// `LDA #$03 / STA HitboxSizeIndex,x`. CODE_03CA32's spawn state belongs
+// to the respawn path alone, which does it itself.
 void Game::ResetLakitu(uint8_t slot) {
     WriteRam(kRAM_LakituRespawnCounter, 0x00);
     InitHorizontalParakoopa(slot);  // CODE_03C700
-    // CODE_03CBFA is a different tail: CODE_03CA32 sets the cloud up.
-    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x08);
-    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
-    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
-    SlotWrite(kRAM_NorSpr_StartYOrFlag, slot, 0x00);
-    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_HitboxSizeIndex, slot, 0x03);
 }
 
 // SMB1_NorSpr012_Spiny .. NorSpr017_BulletBillGenerator_InitializationRt
@@ -346,20 +351,21 @@ void Game::ThrowSpinyFromLakitu(uint8_t slot) {
     for (int i = 2, y = set; i >= 0; --i, y += 4) {
         speeds[i] = kSpinyThrowSpeeds[y % 12];
     }
-    uint8_t xSpeed = ChaseSpeedTowardsPlayer(slot, speeds);  // CODE_03D420
-    if (playerXSpeed_ < 0x08) {  // the USA arm
-        // CODE_03C7EB: a standing player gets the Spiny thrown either way.
-        uint8_t alternate = playerXSpeed_;
-        if ((SlotRead(kRAM_RandomByte1 + 1, slot) & 0x03) != 0) {
-            alternate = static_cast<uint8_t>((alternate ^ 0xFF) + 1);
-        }
-        xSpeed = alternate;
+    scratch01_ = speeds[0];
+    scratch02_ = speeds[1];
+    scratch03_ = speeds[2];
+    uint8_t a = ChaseSpeedTowardsPlayer(slot, speeds);  // CODE_03D420
+    if (playerXSpeed_ < 0x08 && (SlotRead(kRAM_RandomByte1 + 1, slot) & 0x03) != 0) {
+        // The USA arm: `TAY` takes the chase speed, not the player's.
+        a = static_cast<uint8_t>((a ^ 0xFF) + 1);
     }
-    // The original's own bug: this clears the X speed it just chose,
-    // which is why Lakitus throw Spinies straight down.
+    (void)a;
+    // The original's own bug (the listing flags it): CODE_03C707 ends in
+    // CODE_03C726's `LDA #$00`, so the speed just chosen is lost and the
+    // Spiny is thrown with X speed 0, facing 1.
     InitSpriteHitboxAndDirection(slot, 0x09);
-    SlotWrite(kRAM_NorSpr_XSpeed, slot, xSpeed);
-    SlotWrite(kRAM_NorSpr_Facing, slot, IsNegative(xSpeed) ? 0x02 : 0x01);
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);
     SlotWrite(kRAM_NorSpr_YSpeed, slot, 0xFD);
     SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
     SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x05);
@@ -396,6 +402,7 @@ uint8_t Game::ChaseSpeedTowardsPlayer(uint8_t slot, const uint8_t (&speeds)[3]) 
     }
     // CODE_03D453: the closer the player, the slower the chase.
     const uint8_t steps = static_cast<uint8_t>((distance & 0x3C) >> 2);
+    scratch00_ = steps;
     uint8_t band = 0;
     if (playerXSpeed_ != 0 && unknownRAM0775_ != 0) {
         band = 1;
@@ -438,6 +445,11 @@ void Game::HammerBroMain(uint8_t slot) {
             if (SpawnThrownHammer(slot)) {
                 SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot,
                           static_cast<uint8_t>(SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) | 0x08));
+            } else {
+                // `BCC CODE_03CE9B`: no hammer slot, and the timer just
+                // set is counted down anyway.
+                SlotWrite(kRAM_NorSpr_HammerThrowTimer, slot,
+                          static_cast<uint8_t>(SlotRead(kRAM_NorSpr_HammerThrowTimer, slot) - 1));
             }
             skipToWalk = true;
         }
@@ -458,6 +470,7 @@ void Game::HammerBroMain(uint8_t slot) {
                 jumpSpeed = 0xFA;
             }
         }
+        scratch00_ = downwards;
         HammerBroStartHop(slot, jumpSpeed, downwards);
     }
     HammerBroWalk(slot);
@@ -532,7 +545,7 @@ void Game::ProcessHammerSprite(uint8_t slot) {
                 SlotWrite(kRAM_NorSpr_SpriteStatusFlags, owner,
                           static_cast<uint8_t>(SlotRead(kRAM_NorSpr_SpriteStatusFlags, owner) & 0xF7));
                 const uint8_t facing = SlotRead(kRAM_NorSpr_Facing, owner);
-                SlotWrite(kRAM_CoinSpr_XSpeed, slot, kHammerXSpeed[(facing - 1) & 0x01]);
+                SlotWrite(kRAM_CoinSpr_XSpeed, slot, kHammerXSpeedByFacing[facing < 3 ? facing : 0]);
             }
             // CODE_03BC0E: still being wound up, so it tracks the thrower.
             const uint8_t next = static_cast<uint8_t>(SlotRead(kRAM_CoinSpr_State, slot) - 1);
@@ -595,21 +608,27 @@ void Game::BlooperMain(uint8_t slot) {
         ApplySpriteGravity(slot, 0x0F, 0x02);
         return;
     }
+    // The carry CODE_03D0C6's ADC will see: clear from the dispatch's
+    // `ASL`, unless the turn below ran -- then the odd slot's `LSR`, or
+    // the even slot's position subtraction, sets it.
+    bool carry = false;
     const uint8_t mask = kBlooperTurnMask[useLateStageSpriteBehaviorFlag_ & 0x01];
     if ((SlotRead(kRAM_RandomByte1 + 1, slot) & mask) == 0) {
         uint8_t facing;
         if ((slot & 0x01) != 0) {
             facing = movementDirection_;
+            carry = true;
         } else {
             facing = 0x02;
             if (IsNegative(static_cast<uint8_t>(PlayerXRelativeToSprite(slot)))) {
                 facing = 0x01;
             }
+            carry = playerRelativeCarry_;
         }
         SlotWrite(kRAM_NorSpr_Facing, slot, facing);
     }
     // CODE_03D042
-    BlooperFloat(slot);
+    BlooperFloat(slot, carry);
     const uint8_t risen =
         static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) - SlotRead(kRAM_NorSpr_SubYSpeed, slot));
     if (risen >= 0x20) {
@@ -617,7 +636,7 @@ void Game::BlooperMain(uint8_t slot) {
     }
     // CODE_03D053: drift sideways by the whole X speed, no sub-pixels.
     const uint8_t speed = SlotRead(kRAM_NorSpr_XSpeed, slot);
-    bool carry = false;
+    carry = false;
     if (SlotRead(kRAM_NorSpr_Facing, slot) == 0x01) {
         SlotWrite(kRAM_NorSpr_XPosLo, slot,
                   AddWithCarry(SlotRead(kRAM_NorSpr_XPosLo, slot), speed, carry));
@@ -634,7 +653,7 @@ void Game::BlooperMain(uint8_t slot) {
 
 // CODE_03D07B: the squeeze-and-drift cycle. $A1,x is the phase, $045D,x
 // the squeeze amount and $043D,x how far it has risen.
-void Game::BlooperFloat(uint8_t slot) {
+void Game::BlooperFloat(uint8_t slot, bool carry) {
     const uint8_t phase = SlotRead(kRAM_NorSpr_YSpeed, slot);
     if ((phase & 0x02) == 0) {
         const bool onBeat = (frameCounter_ & 0x07) == 0;
@@ -664,9 +683,8 @@ void Game::BlooperFloat(uint8_t slot) {
         }
         return;
     }
-    // CODE_03D0B8: sinking towards the player.
+    // CODE_03D0B8: sinking towards the player. `ADC #$10` with no CLC.
     if (timers0788_[kTimerNorSpr07A2 + slot] == 0) {
-        bool carry = false;
         const uint8_t below = AddWithCarry(SlotRead(kRAM_NorSpr_YPosLo, slot), 0x10, carry);
         if (below >= playerYPosLo_) {
             SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
@@ -798,6 +816,7 @@ void Game::PiranhaPlantMain(uint8_t slot) {
             const uint8_t limit = IsNegative(SlotRead(kRAM_NorSpr_XSpeed, slot))
                                       ? SlotRead(kRAM_NorSpr_SubYPos, slot)
                                       : SlotRead(kRAM_NorSpr_SubYSpeed, slot);
+            scratch00_ = limit;
             if ((frameCounter_ & 0x01) != 0 && freezeSpritesTimer_ == 0) {
                 const uint8_t y = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) +
                                                        SlotRead(kRAM_NorSpr_XSpeed, slot));
@@ -843,6 +862,7 @@ void Game::HorizontalParakoopaMain(uint8_t slot) {
     // CODE_03CFC1: a slow vertical wobble.
     if ((frameCounter_ & 0x03) == 0) {
         const uint8_t step = (frameCounter_ & 0x40) != 0 ? 0x01 : 0xFF;
+        scratch00_ = step;
         SlotWrite(kRAM_NorSpr_YPosLo, slot,
                   static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + step));
     }
@@ -851,6 +871,7 @@ void Game::HorizontalParakoopaMain(uint8_t slot) {
 // CODE_03CFDD: ramp the speed up to the limit, then flip the direction
 // bit so the next pass ramps it back down.
 void Game::ParakoopaAccelerate(uint8_t slot, uint8_t limit) {
+    scratch01_ = limit;
     if ((frameCounter_ & 0x03) != 0) {
         return;
     }
@@ -884,6 +905,7 @@ uint8_t Game::ParakoopaMoveHorizontally(uint8_t slot) {
     }
     SlotWrite(kRAM_NorSpr_Facing, slot, facing);
     const uint8_t moved = MoveSpriteHorizontally(slot);
+    scratch00_ = moved;  // `STA $00`, which CODE_03DB8A reads back
     SlotWrite(kRAM_NorSpr_XSpeed, slot, speed);
     return moved;
 }
@@ -929,14 +951,16 @@ void Game::FlyingCheepCheepMain(uint8_t slot) {
     // CODE_03D3B0: pick the arc it is on from how far it has risen.
     uint8_t index = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_SubYSpeed, slot) >> 4);
     uint8_t offset = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) -
-                                          kFlyingCheepHeights[index % 5]);
+                                          kFlyingCheepHeights[index]);
     if (IsNegative(offset)) {
         offset = static_cast<uint8_t>((offset ^ 0xFF) + 1);
     }
     if (offset < 0x08) {
-        index = static_cast<uint8_t>((SlotRead(kRAM_NorSpr_SubYSpeed, slot) + 0x10) >> 4);
+        // An 8-bit ADC: $F0 and up wraps to index 0.
+        index = static_cast<uint8_t>(
+            static_cast<uint8_t>(SlotRead(kRAM_NorSpr_SubYSpeed, slot) + 0x10) >> 4);
     }
-    SlotWrite(kRAM_NorSpr_OAMProperty, slot, kFlyingCheepProperty[index % 5]);
+    SlotWrite(kRAM_NorSpr_OAMProperty, slot, kFlyingCheepProperty[index]);
 }
 
 // ---------------------------------------------------------------------------
@@ -963,6 +987,8 @@ void Game::DrawHammerSprite(uint8_t slot) {
         ReadRam(static_cast<uint16_t>(kTblDistanceFromCamera + 12)) |
         (ReadRam(static_cast<uint16_t>(kTblDistanceFromCamera + 13)) << 8));
     const uint16_t x = static_cast<uint16_t>(kHammerXOffset[frame] + distance - 0x0008);
+    WriteRam(0x00E4, static_cast<uint8_t>(x & 0xFF));
+    WriteRam(0x00E5, static_cast<uint8_t>(x >> 8));
     bus_.Write8(kOAMBuffer + oam, static_cast<uint8_t>(x & 0xFF));
     bus_.Write8(kOAMTileSizeBuffer + oam, (x & 0xFF00) != 0 ? 0x03 : 0x02);
     bus_.Write8(kOAMBuffer + oam + 2, kHammerTile[frame]);

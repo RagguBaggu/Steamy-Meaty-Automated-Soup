@@ -630,7 +630,7 @@ private:
     void InitVerticalParakoopa(uint8_t slot);   // SMB1_NorSpr00F_..._InitializationRt
     void InitHorizontalParakoopa(uint8_t slot); // CODE_03C700
     void InitLakitu(uint8_t slot);              // SMB1_NorSpr011_..._InitializationRt
-    void ResetLakitu(uint8_t slot);             // CODE_03C74E -> CODE_03CA32
+    void ResetLakitu(uint8_t slot);             // CODE_03C74E -> CODE_03CBFA (hitbox 3)
     void InitGeneratorSprite(uint8_t slot);     // CODE_03CBB5 -> DATA_03CBCC
     void InitRemoveGenerators(uint8_t slot);    // SMB1_NorSpr018_..._InitializationRt
     void ThrowSpinyFromLakitu(uint8_t slot);    // CODE_03C768
@@ -646,7 +646,7 @@ private:
     void DrawHammerSprite(uint8_t slot);        // SMB1_DrawHammerSprite ($05DD58)
     void HammerPlayerContact(uint8_t slot);     // CODE_03DDBE
     void BlooperMain(uint8_t slot);             // SMB1_NorSpr007_..._MainRt
-    void BlooperFloat(uint8_t slot);            // CODE_03D07B
+    void BlooperFloat(uint8_t slot, bool carry);            // CODE_03D07B
     void BulletBillMain(uint8_t slot);          // SMB1_NorSpr008_..._MainRt
     void SwimmingCheepCheepMain(uint8_t slot);  // SMB1_NorSpr00A/00B_..._MainRt
     void PodobooMain(uint8_t slot);             // SMB1_NorSpr00C_..._MainRt
