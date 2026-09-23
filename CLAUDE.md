@@ -540,6 +540,14 @@ here.
   sprite (M3 spawns it): the award, the walk to `$B9 + $6E`, the `$34`
   doorway pause with its poses, and the 1-up paying a life; the flag
   renders. SMB1's copy audited clean bar scratch bytes, now written.
+  **M2 Unit 7 (2026-09-23): `Wind.cpp`**, SMBLL-only and read from the
+  listing alone: level objects `$34`/`$35` (`CODE_0FF32A`/`CODE_0FF34D`)
+  turn it on and off, `CODE_0FF2A8` blows twelve leaves through the
+  `$0900` OAM page, and `CODE_0FF24F` pushes the player a pixel right
+  every other or every fourth frame on overworld levels. A sweep of
+  worlds 1-8 with Right held found it in 7-3; traced and rendered there.
+  **M2 is code-complete as of 2026-09-23.** Its gate -- the Mesen physics
+  compare for both brothers -- is next.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

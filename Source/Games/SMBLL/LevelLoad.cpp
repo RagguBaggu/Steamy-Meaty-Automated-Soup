@@ -1224,9 +1224,12 @@ void Game::DispatchExtendedObject(uint8_t index, uint8_t slot) {
         }
         case 0x33: // CODE_0DA4C4: the area-loop command, handled by ProcessObject
             break;
-        case 0x34: // CODE_0DA581 -> CODE_0FF32A, and CODE_0DA586 ->
-        case 0x35: // CODE_0FF34D: two bank-$0F objects SMB1 has no
-            break; // counterpart for. TODO M2 -- nothing reaches them yet.
+        case 0x34: // CODE_0DA581 -> CODE_0FF32A: the wind starts
+            TurnWindOn();
+            break;
+        case 0x35: // CODE_0DA586 -> CODE_0FF34D: the wind stops
+            TurnWindOff();
+            break;
         case 0x36: { // CODE_0DA58C: the change-scenery command
             uint16_t yy = static_cast<uint16_t>(ObjectSlotIndex(x0) + 1);
             uint8_t b = ReadLevelData(yy);

@@ -762,8 +762,6 @@ void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is
 // a no-op until its file lands; LevelEndWalkStep's `false` holds the
 // player still, which is what CODE_0FD2CD returns once the walk is over.
-void Game::WindUpdate() {}                           // TODO M2 Unit 5 (the wind): CODE_0FF2A8
-void Game::WindPushPlayer() {}                       // TODO M2 Unit 5 (the wind): CODE_0FF24F
 void Game::ProcessNormalSprite(uint8_t) {}           // TODO M3: CODE_0DC250
 void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
 void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB

@@ -86,6 +86,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Fireballs.cpp
     Source/Games/SMBLL/Blocks.cpp
     Source/Games/SMBLL/LevelEnd.cpp
+    Source/Games/SMBLL/Wind.cpp
     Source/Games/SMBLL/Layer2.cpp
     Source/Games/SMBLL/RamMap.cpp
 )

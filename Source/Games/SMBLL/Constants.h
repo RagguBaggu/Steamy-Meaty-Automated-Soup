@@ -246,6 +246,7 @@ inline constexpr uint8_t kSound0060_EchoSpinJumpKill = 0x08;
 // level turns it off through the sound channel rather than a game flag;
 // SMB1 has no counterpart. Misc_Defines_SMBLL.asm line 82.
 inline constexpr uint8_t kSound0061_TurnAround = 0x04;
+inline constexpr uint8_t kSound0061_TurnOnWind = 0x10;
 inline constexpr uint8_t kSound0061_TurnOffWind = 0x20;
 inline constexpr uint8_t kSound0063_Correct = 0x29;
 inline constexpr uint8_t kSound0063_Coin = 0x01;

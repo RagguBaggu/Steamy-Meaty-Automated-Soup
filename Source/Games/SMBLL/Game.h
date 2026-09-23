@@ -399,6 +399,12 @@ private:
     void StartNextLevelAfterDeath();            // CODE_0DA009
     bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
 
+    // --- the wind (Wind.cpp, M2 Unit 7; no SMB1 counterpart) -----------
+    void TurnWindOn();                          // CODE_0FF32A, level object $34
+    void TurnWindOff();                         // CODE_0FF34D, level object $35
+    void WindPushPlayer();                      // CODE_0FF24F
+    void WindUpdate();                          // CODE_0FF2A8: the twelve leaves
+
     // --- the end of a level (LevelEnd.cpp, M2 Unit 6) ------------------
     void ProcessFlagpole();                     // CODE_0DB6A1
     void DrawFlagSpriteTile(uint8_t slot);      // CODE_0FFC91
@@ -472,8 +478,6 @@ private:
 
     // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
     // each tagged with the milestone that replaces it.
-    void WindUpdate();                          // TODO M2 Unit 5 (the wind): CODE_0FF2A8
-    void WindPushPlayer();                      // TODO M2 Unit 5 (the wind): CODE_0FF24F
     void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250
     void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
     void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
