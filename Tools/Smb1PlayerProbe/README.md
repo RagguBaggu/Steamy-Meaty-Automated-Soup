@@ -934,6 +934,40 @@ because those levels' companion uploads land *inside* the main set's VRAM
 range and legitimately overwrite part of it. A check that compares only
 the main set sees the overwrite as corruption. Layer the sequence.
 
+### M1's gate: `smbll_m1_probe.lua` + `smbll_m1_compare.py`
+
+The Mesen half is `smbll_m1_probe.lua` in the Mesen scripts folder. Run it
+from game select, pick SMBLL, let the title sit a second, press Start on
+MARIO GAME and wait for the level. It dumps three screens -- title,
+preview, level -- each five frames after its trigger (title: `$0770` = 0,
+`$0772` = 3; preview: mode 1, state 1, loader `$073C` = 8, brightness
+`$1201` = `$0F`; level: mode 1, state 3), gated on `$7FFF00` = 4 so the
+shell's own screens and its attract demo never trip it.
+
+```
+py -3.13 Tools\Smb1PlayerProbe\smbll_m1_compare.py "D:\SMAS Disassembly\tools\mesen\log.txt"
+```
+
+reruns the port to the same trigger for each screen (reading the world,
+level and character out of the log's header line, so a save that starts
+somewhere other than 1-1 still lines up) and compares the `$0500` Map16
+buffer, all three BG tilemaps as full 16-bit words, all 512 bytes of CGRAM
+and a hash of every `$400`-word VRAM block. The trigger arithmetic matches
+the Lua's exactly: the probe prints row *i* before frame *i* runs, so the
+first row showing the trigger is the Lua's frame *i*-1, and `--frames
+i+5` ends on the same frame.
+
+Differences that are expected at M1 are labelled rather than hidden: the
+title's four menu-shimmer colours when the two frame counters sit in
+different phases, and VRAM words `$1C00-$1FFF`, the animated tiles M4
+ports. `--self-test` renders the port's own dumps in the Lua's format and
+compares them back -- that proves the parser, the triggers and the hash,
+not the port.
+
+`--raw-dump` in `--smbll` mode writes `.smbllram` (low WRAM through
+`DebugPeekRam`) and `.cgram` for this; `.wram` reads the bus, which does
+not see member-backed addresses such as the `$0500` buffer.
+
 ### `stripe_check.py`: any screen built out of stripes
 
 ```

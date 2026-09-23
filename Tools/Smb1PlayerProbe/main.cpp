@@ -923,6 +923,17 @@ int main(int argc, char** argv) {
                 writeBin(".wram", wram.data(), wram.size());
             }
             {
+                // Low WRAM as a memory dump would show it: member-backed
+                // addresses (the $0500 Map16 buffer, most of page $07) are
+                // not on the bus, so .wram alone reads them as stale.
+                std::vector<uint8_t> ram(0x2000);
+                for (size_t r = 0; r < ram.size(); ++r) {
+                    ram[r] = g.DebugPeekRam(static_cast<uint16_t>(r));
+                }
+                writeBin(".smbllram", ram.data(), ram.size());
+            }
+            writeBin(".cgram", ppu.DebugCGRAM(), 512);
+            {
                 // The composited picture, so the gradient HDMA and the
                 // tileset uploads can be looked at and not only summed.
                 std::vector<uint32_t> fb(static_cast<size_t>(Soup::PPU::kScreenWidth) *
