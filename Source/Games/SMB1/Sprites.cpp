@@ -234,6 +234,8 @@ void Game::SpawnFromSpriteList(uint8_t slot) {
     bool carry = false;
     const uint8_t limitLo = static_cast<uint8_t>(AddWithCarry(unknownRAM071D_, 0x30, carry) & 0xF0);
     const uint8_t limitHi = AddWithCarry(unknownRAM071B_, 0x00, carry);
+    scratch07_ = limitLo;
+    scratch06_ = limitHi;
 
     uint16_t y = static_cast<uint16_t>(spriteListDataIndex_ + 1);
     if (IsNegative(bus_.Read8(list + y)) && unknownRAM073B_ == 0) {
@@ -398,6 +400,8 @@ void Game::SpawnMultipleSprites(uint8_t id) {
     const uint8_t yPos = (index & 0x02) != 0 ? 0x70 : 0xB0;
     uint8_t xHi = unknownRAM071B_;
     uint8_t xLo = unknownRAM071D_;
+    scratch01_ = spawnID;
+    scratch00_ = yPos;
     unknownRAM06D3_ = static_cast<uint8_t>((index & 0x01) != 0 ? 0x03 : 0x02);
 
     while (true) {
@@ -408,7 +412,7 @@ void Game::SpawnMultipleSprites(uint8_t id) {
             }
         }
         if (slot >= 0x09) {
-            return;
+            break;
         }
         SlotWrite(kRAM_NorSpr_SpriteID, slot, spawnID);
         SlotWrite(kRAM_NorSpr_XPosHi, slot, xHi);
@@ -421,9 +425,12 @@ void Game::SpawnMultipleSprites(uint8_t id) {
         SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
         InitializeSprite(slot);
         if (--unknownRAM06D3_ == 0) {
-            return;
+            break;
         }
     }
+    // $02/$03 hold the next sprite's X, advanced by $18 per spawn.
+    scratch02_ = xHi;
+    scratch03_ = xLo;
 }
 
 // ---------------------------------------------------------------------------
