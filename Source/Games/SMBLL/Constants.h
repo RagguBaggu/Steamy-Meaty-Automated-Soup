@@ -114,6 +114,47 @@ inline constexpr uint8_t kSpriteID_Flagpole = 0x30;
 inline constexpr uint8_t kSpriteID_GoalObject = 0x31;
 inline constexpr uint8_t kSpriteID_RedSpringboard = 0x32;
 inline constexpr uint8_t kSpriteID_BulletBillLauncher = 0x33;
+inline constexpr uint8_t kSpriteID_GreenKoopa = 0x00;
+inline constexpr uint8_t kSpriteID_RedKoopa = 0x01;
+inline constexpr uint8_t kSpriteID_BuzzyBeetle = 0x02;
+inline constexpr uint8_t kSpriteID_RedKoopaNoLedgeWalk = 0x03;
+// SMB1's stationary green Koopa. SMBLL's DATA_0DC4DD/DATA_0DCC50 give ID
+// $04 the Piranha Plant's initializer and CODE_0DAB1F's rise-and-sink.
+inline constexpr uint8_t kSpriteID_RedPiranhaPlant = 0x04;
+inline constexpr uint8_t kSpriteID_Blooper = 0x07;
+inline constexpr uint8_t kSpriteID_StationaryYellowParakoopa = 0x09;
+inline constexpr uint8_t kSpriteID_GreenSwimmingCheepCheep = 0x0A;
+inline constexpr uint8_t kSpriteID_RedSwimmingCheepCheep = 0x0B;
+inline constexpr uint8_t kSpriteID_Podoboo = 0x0C;
+inline constexpr uint8_t kSpriteID_Lakitu = 0x11;
+inline constexpr uint8_t kSpriteID_UnknownEnemy = 0x13;
+inline constexpr uint8_t kSpriteID_BowserFireGenerator = 0x15;
+inline constexpr uint8_t kSpriteID_SlowClockwiseFirebar = 0x1B;
+inline constexpr uint8_t kSpriteID_FastClockwiseFirebar = 0x1C;
+inline constexpr uint8_t kSpriteID_SlowCounterClockwiseFirebar = 0x1D;
+inline constexpr uint8_t kSpriteID_FastCounterClockwiseFirebar = 0x1E;
+inline constexpr uint8_t kSpriteID_LargeClockwiseFirebar = 0x1F;
+inline constexpr uint8_t kSpriteID_StationaryFirebar0 = 0x20;
+inline constexpr uint8_t kSpriteID_StationaryFirebar1 = 0x21;
+inline constexpr uint8_t kSpriteID_StationaryFirebar2 = 0x22;
+inline constexpr uint8_t kSpriteID_VerticalMovingGirderPlatform = 0x25;
+inline constexpr uint8_t kSpriteID_ScreenWrappingUpMovingGirderPlatform = 0x26;
+inline constexpr uint8_t kSpriteID_ScreenWrappingDownMovingGirderPlatform = 0x27;
+inline constexpr uint8_t kSpriteID_HorizontalMovingGirderPlatform = 0x28;
+inline constexpr uint8_t kSpriteID_WeighedDownGirderPlatform = 0x29;
+inline constexpr uint8_t kSpriteID_RightMovingGirderPlatform = 0x2A;
+inline constexpr uint8_t kSpriteID_DownMovingGirderPlatformLift = 0x2C;
+inline constexpr uint8_t kSpriteID_Vine = 0x2F;
+inline constexpr uint8_t kSpriteID_WarpZone = 0x34;
+inline constexpr uint8_t kSpriteID_PeachAndToad = 0x35;
+inline constexpr uint8_t kSpriteID_SpawnTwoGoombasYB0 = 0x37;   // $37-$3A goombas, $3B-$3E koopas
+inline constexpr uint8_t kSpriteID_SpawnTwoKoopasYB0 = 0x3B;
+inline constexpr uint8_t kSpriteID_SpawnThreeKoopasY70 = 0x3E;
+
+// The two per-slot countdown tables inside $0788 ($0792,x and $07A2,x),
+// as indices into Game::timers0788_. Same layout as SMB1's.
+inline constexpr uint8_t kTimerNorSpr0792 = 0x0A;
+inline constexpr uint8_t kTimerNorSpr07A2 = 0x1A;
 
 // ---------------------------------------------------------------------------
 // The $7FFB00 save buffer the shell fills before handing over, and the
@@ -249,6 +290,7 @@ inline constexpr uint8_t kSound0061_TurnAround = 0x04;
 inline constexpr uint8_t kSound0061_TurnOnWind = 0x10;
 inline constexpr uint8_t kSound0061_TurnOffWind = 0x20;
 inline constexpr uint8_t kSound0063_Correct = 0x29;
+inline constexpr uint8_t kSound0063_Wrong = 0x2A;
 inline constexpr uint8_t kSound0063_Coin = 0x01;
 inline constexpr uint8_t kSound0063_1up = 0x05;
 inline constexpr uint8_t kSound0063_ShootFireball = 0x06;

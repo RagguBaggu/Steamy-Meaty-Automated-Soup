@@ -478,7 +478,88 @@ private:
 
     // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
     // each tagged with the milestone that replaces it.
-    void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250
+    // Sprites.cpp: the normal-sprite engine's spine (M3 Unit 1).
+    void ProcessNormalSprite(uint8_t slot);     // CODE_0DC250
+    void CheckLevelLoopBack();                  // CODE_0DC2E9: the twelve maze checkpoints
+    void RestartLevelLoop(uint8_t entry);       // CODE_0DC2A4: shift everything back four screens
+    void SpawnFromSpriteList(uint8_t slot);     // CODE_0DC354/CODE_0DC367: the sprite-list parser
+    void SpawnMultipleSprites(uint8_t id);      // CODE_0DCA0B: the $37-$3E "two/three of these" entries
+    void FinishSpriteListEntry();               // CODE_0DC48D: decides by re-reading the entry
+    void AdvanceSpriteListEntryWide();          // CODE_0DC498: past a three-byte $XE entry
+    void AdvanceSpriteListEntry();              // CODE_0DC49B: past a two-byte entry
+    void ApplySublevelChangeEntry();            // CODE_0DC46A: the $XE entry that redirects a sublevel
+    void SpawnRandomlyGeneratedSprite(uint8_t slot); // CODE_0DC44D
+    void InitializeSprite(uint8_t slot);        // CODE_0DC4B9 -> DATA_0DC4DD
+    void RunSpriteMain(uint8_t slot);           // CODE_0DCBB0 -> DATA_0DCBCC
+    void RunWalkerSpriteMain(uint8_t slot);     // CODE_0DCC1A
+    void DispatchWalkerSpriteMain(uint8_t slot);// CODE_0DCC3F -> DATA_0DCC50
+    void EraseSprite(uint8_t slot);             // CODE_0DCCEA (with the $07A2 clear)
+    void EraseSpriteKeepingTimer(uint8_t slot); // CODE_0DCCED
+    void EraseAllSprites();                     // CODE_0DD462
+    void SpriteWalkerMain(uint8_t slot);        // CODE_0DCE10: every ID $00-$03/$06/$12 shares this
+    void ClearSpriteYSpeed(uint8_t slot);       // CODE_0DC5DA
+    void InitWalkingEnemy(uint8_t slot);        // CODE_0DC587 (DATA_0DC585)
+    void InitSpriteHitboxAndDirection(uint8_t slot, uint8_t hitbox); // CODE_0DC5C2/CODE_0DC5D8
+    void ApplySpriteGravity(uint8_t slot, uint8_t accel, uint8_t maxSpeed); // CODE_0DBF06 -> CODE_0DBF4F
+    uint8_t MoveSpriteHorizontally(uint8_t slot); // CODE_0DBEA0: returns the pixels moved
+    // CODE_0DE828: the high byte of sprite X - player X, with the low
+    // byte in $00 (scratch00_) and its carry in playerRelativeCarry_.
+    int8_t PlayerXRelativeToSprite(uint8_t slot);
+
+    // The per-sprite halves of both dispatch tables and the chain's
+    // services: stubs in Game.cpp, each tagged with the M3 unit that
+    // replaces it.
+    void InitHammerBro(uint8_t slot);                // TODO M3 Unit 4: CODE_0DC5A1
+    void InitBulletBill(uint8_t slot);               // TODO M3 Unit 4: CODE_0DC5E7
+    void InitSwimmingCheepCheep(uint8_t slot);       // TODO M3 Unit 4: CODE_0DC5F1
+    void InitPodoboo(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DC552
+    void InitBouncingParakoopa(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCAFE
+    void InitVerticalParakoopa(uint8_t slot);        // TODO M3 Unit 4: CODE_0DC5C6
+    void InitHorizontalParakoopa(uint8_t slot);      // TODO M3 Unit 4: CODE_0DC5BB
+    void InitLakitu(uint8_t slot);                   // TODO M3 Unit 4: CODE_0DC602
+    void InitGeneratorSprite(uint8_t slot);          // TODO M3 Unit 4: CODE_0DCAC3
+    void InitRemoveGenerators(uint8_t slot);         // TODO M3 Unit 4: CODE_0DCAE7
+    void HammerBroMain(uint8_t slot);                // TODO M3 Unit 4: CODE_0DCD6F
+    void BlooperMain(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DCF25
+    void BulletBillMain(uint8_t slot);               // TODO M3 Unit 4: CODE_0DCFD5
+    void SwimmingCheepCheepMain(uint8_t slot);       // TODO M3 Unit 4: CODE_0DCFE9
+    void PodobooMain(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DCD22
+    void PiranhaPlantMain(uint8_t slot);             // TODO M3 Unit 4: CODE_0DD780
+    void RedPiranhaPlantMain(uint8_t slot);          // TODO M3 Unit 4: CODE_0DAB1F
+    void BouncingParakoopaMain(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCE92
+    void VerticalParakoopaMain(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCE98
+    void HorizontalParakoopaMain(uint8_t slot);      // TODO M3 Unit 4: CODE_0DCEC1
+    void LakituMain(uint8_t slot);                   // TODO M3 Unit 4: CODE_0DD2CE
+    void FlyingCheepCheepMain(uint8_t slot);         // TODO M3 Unit 4: CODE_0DD289
+    void InitFirebar(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DC6E7
+    void FirebarMain(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DD0DF
+    void InitPulleyGirderPlatform(uint8_t slot);     // TODO M3 Unit 5: CODE_0DCB0C
+    void InitVerticalGirderPlatform(uint8_t slot);   // TODO M3 Unit 5: CODE_0DCB40
+    void InitScreenWrappingUpPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB6E
+    void InitScreenWrappingDownPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB74
+    void InitHorizontalGirderPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB39
+    void InitWeighedDownGirderPlatform(uint8_t slot); // TODO M3 Unit 5: CODE_0DCB31
+    void InitUpMovingLift(uint8_t slot);             // TODO M3 Unit 5: CODE_0DCB7A
+    void InitDownMovingLift(uint8_t slot);           // TODO M3 Unit 5: CODE_0DCB86
+    void GirderLiftMain(uint8_t slot);               // TODO M3 Unit 5: CODE_0DCC93
+    void GirderPlatformMain(uint8_t slot);           // TODO M3 Unit 5: CODE_0DCCAB
+    void FireworksGeneratorMain(uint8_t slot);       // TODO M3 Unit 5: CODE_0DD652
+    void PowerupMain();                              // TODO M3 Unit 5: CODE_0DBB8F
+    void VineMain(uint8_t slot);                     // TODO M3 Unit 5: CODE_0DB7FB
+    void GoalObjectMain(uint8_t slot);               // TODO M3 Unit 5: CODE_0DD6A0
+    void SpringboardMain(uint8_t slot);              // TODO M3 Unit 5: CODE_0DB744
+    void WarpZoneMain(uint8_t slot);                 // TODO M3 Unit 5: CODE_0DB5E8
+    void PeachAndToadMain(uint8_t slot);             // TODO M3 Unit 6: CODE_0DCC11
+    void InitBowser(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DC7DE
+    void BowserMain(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DD448
+    void BowserFireGeneratorMain(uint8_t slot);      // TODO M3 Unit 6: CODE_0DCC7B
+    void ComputeSpriteHitboxAndOffscreen(uint8_t slot); // TODO M3 Unit 2: CODE_0DE948
+    void HandleNormalSpriteLevelCollision(uint8_t slot); // TODO M3 Unit 2: CODE_0DE68D
+    void SpriteToSpriteCollision(uint8_t slot);      // TODO M3 Unit 2: CODE_0DE003
+    void PlayerSpriteContact(uint8_t slot);          // TODO M3 Unit 2: CODE_0DDD7D
+    void CullSpriteOffCamera(uint8_t slot);          // TODO M3 Unit 2: CODE_0DDAFC
+    void DrawGenericSprite(uint8_t slot);            // TODO M3 Unit 3: CODE_0DEE40
+
     void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
     void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
     void ProcessBulletShooters();               // TODO M3: CODE_0DB875
@@ -666,6 +747,15 @@ private:
     std::array<uint8_t, 13> nextColumnOfLevelData_{}; // $06A1
     uint8_t tenCoinBlockHasBeenHitFlag_ = 0;    // $06BC
     uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
+    uint8_t spriteToRandomlyGenerate_ = 0;      // $06CB
+    uint8_t unknownRAM06D3_ = 0;                // $06D3: how many sprites a $37-$3E list entry still owes
+    uint8_t unknownRAM06D9_ = 0;                // $06D9: maze rooms walked the right way
+    uint8_t unknownRAM06DA_ = 0;                // $06DA: maze rooms walked so far
+    uint8_t spriteListDataIndex_ = 0;           // $0739
+    uint8_t initialXPosHiOfSpriteListSprite_ = 0; // $073A
+    uint8_t unknownRAM073B_ = 0;                // $073B: this sprite-list entry already bumped the screen
+    uint8_t unknownRAM0F4C_ = 0;                // $0F4C: Bowser's hit flash / "defeated" counter
+    bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
     uint8_t warpZoneActiveFlag_ = 0;            // $06D6
     uint8_t unknownRAM071F_ = 0;                // $071F: column-pipeline step (8..0)
     uint8_t disableScrollingFlag_ = 0;          // $0723

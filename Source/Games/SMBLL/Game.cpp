@@ -762,7 +762,56 @@ void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is
 // a no-op until its file lands; LevelEndWalkStep's `false` holds the
 // player still, which is what CODE_0FD2CD returns once the walk is over.
-void Game::ProcessNormalSprite(uint8_t) {}           // TODO M3: CODE_0DC250
+void Game::InitHammerBro(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DC5A1
+void Game::InitBulletBill(uint8_t) {}                // TODO M3 Unit 4: CODE_0DC5E7
+void Game::InitSwimmingCheepCheep(uint8_t) {}        // TODO M3 Unit 4: CODE_0DC5F1
+void Game::InitPodoboo(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DC552
+void Game::InitBouncingParakoopa(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCAFE
+void Game::InitVerticalParakoopa(uint8_t) {}         // TODO M3 Unit 4: CODE_0DC5C6
+void Game::InitHorizontalParakoopa(uint8_t) {}       // TODO M3 Unit 4: CODE_0DC5BB
+void Game::InitLakitu(uint8_t) {}                    // TODO M3 Unit 4: CODE_0DC602
+void Game::InitGeneratorSprite(uint8_t) {}           // TODO M3 Unit 4: CODE_0DCAC3
+void Game::InitRemoveGenerators(uint8_t) {}          // TODO M3 Unit 4: CODE_0DCAE7
+void Game::HammerBroMain(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DCD6F
+void Game::BlooperMain(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DCF25
+void Game::BulletBillMain(uint8_t) {}                // TODO M3 Unit 4: CODE_0DCFD5
+void Game::SwimmingCheepCheepMain(uint8_t) {}        // TODO M3 Unit 4: CODE_0DCFE9
+void Game::PodobooMain(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DCD22
+void Game::PiranhaPlantMain(uint8_t) {}              // TODO M3 Unit 4: CODE_0DD780
+void Game::RedPiranhaPlantMain(uint8_t) {}           // TODO M3 Unit 4: CODE_0DAB1F
+void Game::BouncingParakoopaMain(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCE92
+void Game::VerticalParakoopaMain(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCE98
+void Game::HorizontalParakoopaMain(uint8_t) {}       // TODO M3 Unit 4: CODE_0DCEC1
+void Game::LakituMain(uint8_t) {}                    // TODO M3 Unit 4: CODE_0DD2CE
+void Game::FlyingCheepCheepMain(uint8_t) {}          // TODO M3 Unit 4: CODE_0DD289
+void Game::InitFirebar(uint8_t) {}                   // TODO M3 Unit 5: CODE_0DC6E7
+void Game::FirebarMain(uint8_t) {}                   // TODO M3 Unit 5: CODE_0DD0DF
+void Game::InitPulleyGirderPlatform(uint8_t) {}      // TODO M3 Unit 5: CODE_0DCB0C
+void Game::InitVerticalGirderPlatform(uint8_t) {}    // TODO M3 Unit 5: CODE_0DCB40
+void Game::InitScreenWrappingUpPlatform(uint8_t) {}  // TODO M3 Unit 5: CODE_0DCB6E
+void Game::InitScreenWrappingDownPlatform(uint8_t) {} // TODO M3 Unit 5: CODE_0DCB74
+void Game::InitHorizontalGirderPlatform(uint8_t) {}  // TODO M3 Unit 5: CODE_0DCB39
+void Game::InitWeighedDownGirderPlatform(uint8_t) {} // TODO M3 Unit 5: CODE_0DCB31
+void Game::InitUpMovingLift(uint8_t) {}              // TODO M3 Unit 5: CODE_0DCB7A
+void Game::InitDownMovingLift(uint8_t) {}            // TODO M3 Unit 5: CODE_0DCB86
+void Game::GirderLiftMain(uint8_t) {}                // TODO M3 Unit 5: CODE_0DCC93
+void Game::GirderPlatformMain(uint8_t) {}            // TODO M3 Unit 5: CODE_0DCCAB
+void Game::FireworksGeneratorMain(uint8_t) {}        // TODO M3 Unit 5: CODE_0DD652
+void Game::PowerupMain() {}                          // TODO M3 Unit 5: CODE_0DBB8F
+void Game::VineMain(uint8_t) {}                      // TODO M3 Unit 5: CODE_0DB7FB
+void Game::GoalObjectMain(uint8_t) {}                // TODO M3 Unit 5: CODE_0DD6A0
+void Game::SpringboardMain(uint8_t) {}               // TODO M3 Unit 5: CODE_0DB744
+void Game::WarpZoneMain(uint8_t) {}                  // TODO M3 Unit 5: CODE_0DB5E8
+void Game::PeachAndToadMain(uint8_t) {}              // TODO M3 Unit 6: CODE_0DCC11
+void Game::InitBowser(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DC7DE
+void Game::BowserMain(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DD448
+void Game::BowserFireGeneratorMain(uint8_t) {}       // TODO M3 Unit 6: CODE_0DCC7B
+void Game::ComputeSpriteHitboxAndOffscreen(uint8_t) {} // TODO M3 Unit 2: CODE_0DE948
+void Game::HandleNormalSpriteLevelCollision(uint8_t) {} // TODO M3 Unit 2: CODE_0DE68D
+void Game::SpriteToSpriteCollision(uint8_t) {}       // TODO M3 Unit 2: CODE_0DE003
+void Game::PlayerSpriteContact(uint8_t) {}           // TODO M3 Unit 2: CODE_0DDD7D
+void Game::CullSpriteOffCamera(uint8_t) {}           // TODO M3 Unit 2: CODE_0DDAFC
+void Game::DrawGenericSprite(uint8_t) {}             // TODO M3 Unit 3: CODE_0DEE40
 void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
 void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB
 void Game::ProcessBulletShooters() {}                // TODO M3: CODE_0DB875

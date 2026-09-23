@@ -548,6 +548,20 @@ here.
   worlds 1-8 with Right held found it in 7-3; traced and rendered there.
   **M2 is code-complete as of 2026-09-23.** Its gate -- the Mesen physics
   compare for both brothers -- is next.
+  **M3 Unit 1 (2026-09-23): `Sprites.cpp`**, the sprite engine's spine
+  -- from SMB1's, whose own audit found only unwritten scratch bytes.
+  SMBLL's deltas: twelve maze checkpoints with a per-checkpoint room
+  count (`DATA_0DC298`) instead of SMB1's world-7 special case; only a
+  power-up may spawn into slots 5+ (SMB1: 8+); `CODE_0DDB63` on a Bowser
+  spawn; a sublevel-change entry that always applies in world 9 and
+  counts its world nine higher in hard mode; Peach standing higher in
+  world D too; and ID `$04` as the red Piranha Plant (the Piranha's init,
+  `CODE_0DAB1F` as its main) where SMB1 has a stationary Koopa. The
+  per-enemy handlers and the chain's services are stubs tagged with the
+  M3 unit that replaces them. Verified by staging: 1-1's first two
+  entries and its screen entry decode as the cartridge's list at
+  `$0EC6B2` says, all three maze outcomes, and the world rule in five
+  cases; the SMB1 traces are byte-identical.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

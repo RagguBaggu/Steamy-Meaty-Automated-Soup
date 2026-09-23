@@ -1067,6 +1067,26 @@ found a real sprite-list parser bug exactly this way -- one that hid for
 two milestones because only each level's *first* enemy had ever been
 checked); and a play session reaches a castle and kills a Bowser.
 
+**Units (agreed 2026-09-23), with a check-in after Unit 1 as in M1/M2.**
+The method that worked in M2 carries over: for each file, audit SMB1's
+port against *SMB1's* listing first (M2 found fourteen SMB1 divergences
+that way), then write SMBLL's from its own listing with SMB1's file as the
+skeleton, byte-check every table, and verify by staging.
+
+1. `Sprites.cpp` -- `CODE_0DC250`'s spine: the sprite-list parser, both
+   dispatch tables (diffed entry by entry against SMB1's), and the shared
+   per-frame chain. Per-enemy handlers stay stubbed. **Done 2026-09-23.**
+2. `SpriteCollision.cpp` -- the collision passes, `KillSprite`, contact.
+3. `SpriteGraphics.cpp` -- the draw engine (twelve of its sixteen routines
+   diverge) and `DrawSpriteFromID`, so the preview's enemies appear too.
+4. `SpritesEnemies.cpp` -- the per-enemy halves of both tables.
+5. `SpritesScenery.cpp` -- platforms, lifts, firebars, the power-up (and
+   the poison mushroom), the vine, the goal object, springboards, warp
+   zones, whirlpools, bullet shooters.
+6. `SpritesBowser.cpp` and `SpritesEffects.cpp`.
+7. `HandlePaletteAnimations`, the coin-heaven platform, and the gate: the
+   sprite-aware Mesen trace and the 13-world population sweep.
+
 ### M4 -- worlds 9 and A-D, the ending, pause and save
 
 Bank `$00`'s ending (~2,542 instructions, ~81% shared with SMB1's

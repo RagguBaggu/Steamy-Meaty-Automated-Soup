@@ -128,11 +128,15 @@ void Game::RegisterRamMap() {
     Reg(0x06A1, nextColumnOfLevelData_, "Level_NextColumnOfLevelDataTable");
     Reg(0x06BC, tenCoinBlockHasBeenHitFlag_, "Level_10CoinBlockHasBeenHitFlag");
     Reg(0x06C9, unknownRAM06C9_, "$06C9");
+    Reg(0x06CB, spriteToRandomlyGenerate_, "Level_SpriteToRandomlyGenerate");
     Reg(0x06CC, useLateStageSpriteBehaviorFlag_, "$06CC");
     Reg(0x06CD, spriteToSpawnFromGeneratorObject_, "Level_SpriteToSpawnFromGeneratorObject");
     Reg(0x06CE, unknownRAM06CE_, "$06CE");
+    Reg(0x06D3, unknownRAM06D3_, "$06D3");
     Reg(0x06D5, playerCurrentPose_, "Player_CurrentPose");
     Reg(0x06D6, warpZoneActiveFlag_, "Level_WarpZoneActiveFlag");
+    Reg(0x06D9, unknownRAM06D9_, "$06D9");
+    Reg(0x06DA, unknownRAM06DA_, "$06DA");
 
     // Page $07: the level and player bookkeeping the wipes bound.
     Reg(0x06DE, playerWaitBeforeWarpingInPipe_, "Player_WaitBeforeWarpingInPipe");
@@ -182,6 +186,9 @@ void Game::RegisterRamMap() {
     Reg(0x0733, unknownRAM0733_, "$0733");
     Reg(0x0734, unknownRAM0734_, "$0734");
     Reg(0x0735, unknownRAM0735_, "$0735");
+    Reg(0x0739, spriteListDataIndex_, "Level_SpriteListDataIndex");
+    Reg(0x073A, initialXPosHiOfSpriteListSprite_, "Level_InitialXposHiOfSpriteListSprite");
+    Reg(0x073B, unknownRAM073B_, "$073B");
     Reg(0x073C, unknownRAM073C_, "$073C");
     Reg(0x073F, layer1XPosLo_, "$073F");
     Reg(0x0740, layer1YPosLo_, "$0740");
@@ -325,6 +332,7 @@ void Game::RegisterRamMap() {
     Reg(0x0F26, unknownRAM0F26_, "$0F26");
     Reg(0x0F2B, noWorld9Flag_, "$0F2B");
     Reg(0x0F35, unknownRAM0F35_, "$0F35");
+    Reg(0x0F4C, unknownRAM0F4C_, "$0F4C");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");
     Reg(0x0FB4, unknownRAM0FB4_, "$0FB4-$0FB7");
     Reg(0x0FF4, controllerHold1_, "$0FF4");
