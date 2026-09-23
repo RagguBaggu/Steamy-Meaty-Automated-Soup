@@ -218,41 +218,33 @@ void Game::Gameplay() {
     DecrementLevelTimer();
     // CODE_03935F is an RTS in this build.
 
-    if (playerYPosHi_ < 0x02) {
-        if (timers0788_[0x27] != 0) { // StarPowerTimer
-            if (timers0788_[0x27] == 0x04 && genericTimer_ == 0) {
-                SetLevelMusic();
-            }
-            // CODE_03AE00: the star flicker steps four times slower once
-            // the timer is nearly out.
-            uint8_t step = frameCounter_;
-            if (timers0788_[0x27] < 0x08) {
-                step = static_cast<uint8_t>(step >> 2);
-            }
-            ApplyStarPowerPalette(step);
-            copyOfControllerABXYHeld_ = controllerABXYHeld_;
-            controllerLeftRightHeld_ = 0;
-            TriggerColumnPipeline();
-            return;
+    // `LDA YPosHi / CMP #$02 / BPL CODE_03AE00` goes straight to the
+    // star-power palette cycle with no test of the star timer, so a player
+    // who has fallen below the level cycles the palette (and skips
+    // CODE_03B2FD) whether or not he has a star. Until 2026-09-23 this
+    // gated that path on the timer and fell into CODE_03AE23 otherwise;
+    // found while porting SMBLL's identical CODE_0DAC0E. `BPL` is a signed
+    // test of the difference, as in the fall check, so this is not
+    // `YPosHi >= 2`.
+    const bool belowLevel = !IsNegative(static_cast<uint8_t>(playerYPosHi_ - 0x02));
+    if (belowLevel || timers0788_[0x27] != 0) { // StarPowerTimer
+        if (!belowLevel && timers0788_[0x27] == 0x04 && genericTimer_ == 0) {
+            SetLevelMusic();
         }
-        // CODE_03AE12
-        if (genericTimer_ == 0x01 && playerCurrentState_ != 0x0C) {
-            SetLevelPalette();
-        }
-    } else if (timers0788_[0x27] != 0) {
-        // The YPosHi >= 2 path falls into CODE_03AE00 the same way.
+        // CODE_03AE00: the star flicker steps four times slower once the
+        // timer is nearly out.
         uint8_t step = frameCounter_;
         if (timers0788_[0x27] < 0x08) {
             step = static_cast<uint8_t>(step >> 2);
         }
         ApplyStarPowerPalette(step);
-        copyOfControllerABXYHeld_ = controllerABXYHeld_;
-        controllerLeftRightHeld_ = 0;
-        TriggerColumnPipeline();
-        return;
+    } else {
+        // CODE_03AE12
+        if (genericTimer_ == 0x01 && playerCurrentState_ != 0x0C) {
+            SetLevelPalette();
+        }
+        SetPlayerColorMath(); // CODE_03AE23
     }
-    // CODE_03AE23
-    SetPlayerColorMath();
     // CODE_03AE26
     copyOfControllerABXYHeld_ = controllerABXYHeld_;
     controllerLeftRightHeld_ = 0;
