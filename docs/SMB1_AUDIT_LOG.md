@@ -1,0 +1,422 @@
+# SMB1 port audits against its own listing
+
+This is the record of every audit of `Source/Games/SMB1/` against
+`SMB1/Routine_Macros_SMB1.asm` done during the SMBLL port. Each one was run
+**before** writing SMBLL's copy of the same file, which follows the rule
+that "SMBLL inherits SMB1's problems, not its solutions". Every divergence
+listed here was fixed in SMB1 in its own commit, and none of them changed
+any of the eight scripted traces. That is expected: the traces all run
+1-1, and none of them reaches these paths. The traces show that each fix
+broke nothing on the traced paths. They do not show that the fix itself
+is right.
+
+For the play-test defects found before this (the nineteen rendering and
+behaviour bugs of 2026-09-20), see `docs/SMB1_RENDERING_PLAN.md` §R1-§R7.
+
+## Method
+
+- **The build arms.** The port is the USA build of SMAS. For
+  `(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB1_E)` it takes the **else** arm,
+  because the if arm is PAL. For `(!ROM_SMAS_U|!ROM_SMAS_J1)` it takes the
+  **if** arm.
+- **Instruction by instruction.** Each port function is compared against
+  its routine and against everything the routine falls through into or
+  branches to.
+- **Tables.** Every transcribed table is byte-checked against `rom/`, a
+  headerless LoROM image where file offset = (bank & $7F) * $8000 +
+  (addr & $7FFF).
+- **Bank shifts.** Bank $05's labels are shifted in regions (-$51 and
+  -$4B), and bank $03 is shifted by -8 around $03BB8x. A table that does
+  not match at its label address is searched for nearby.
+- **Scratch bytes.** Stores to direct page $00-$0F, and to the few other
+  scratch bytes, are "scratch". The port writes them too, so RAM stays
+  comparable against Mesen.
+- **Who audited.** The M3 audits (SpriteCollision, SpriteGraphics,
+  SpritesEnemies) were done by a subagent. Every behavioural finding was
+  re-verified against the listing, and against ROM bytes where it
+  mattered, before it was fixed. The M2 audits were done by hand while
+  porting.
+
+### The shapes that keep turning up
+
+These are the patterns to check first in any file not yet audited:
+
+1. **A JSR the port treated as ending the routine,** or a JMP the port
+   continued past. Examples: a bumped Goomba's kill; the floor probe's
+   wall push; the Podoboo's tile cycle, which falls through.
+2. **A value left in A that the next routine tests.** The port
+   substitutes the ID, or a recomputed value. Examples: CODE_03E789
+   testing CODE_03E07E's return; the Spiny's lost X speed after
+   CODE_03C707.
+3. **Carry threading.** An `ADC` or `SBC` with no `CLC`/`SEC` takes its
+   carry from an earlier compare or shift. Examples: the Piranha kill's
+   +$19; the Blooper's `ADC #$10`; the column trigger that caused the
+   Layer 2 hills bug (§R1).
+4. **Tables indexed past their end.** The ROM reads on into the next
+   table or into code; the port clamped them or wrapped with `%`.
+   Examples: the ledge status table; the touched-bit tables; the Bullet
+   Bill's tile table; the flying Cheep-Cheep's tables.
+5. **Loops with `DEX / BMI` before the compare,** which never compare
+   slot 0.
+6. **Inverted comparisons.** Examples: CODE_03F0DD's world test;
+   CODE_03A094's `>=`.
+7. **ASL/BCS tests bit 7.** The swim stroke tested bit 6 instead.
+8. **A retail quirk the port "corrected",** such as the coin popup's
+   right-hand edge check.
+
+---
+
+## M2 (2026-09-23): the player files
+
+### Player.cpp
+
+**7abc503: resuming at the checkpoint.** CODE_03A094 is `CMP $071A /
+BEQ keep / BCC keep / LDA #$00`. The checkpoint screen is kept when it is
+at or behind the screen the camera reached. The port compared with `>=`,
+so a death with the camera exactly on the checkpoint screen restarted
+the level from the beginning.
+
+**1cf87ca: two divergences.**
+- CODE_03AF96 is `STA $0E4E` with whatever A holds. That is the IntoPipe
+  sound ID on the $B0 frame, and the player's Y on every other frame of
+  the rise out of a pipe. The port only wrote it on the $B0 frame.
+- CODE_03AFF7's underwater check is `LDY YPosHi / DEY / BNE
+  zero-the-pad`, so the pad is ignored on every Y page but 1. The port
+  only tested `YPosLo >= $D0`.
+
+**077c961: three physics-dispatcher divergences.**
+- CODE_03B3BA, the falling handler, is `LDA $070A / STA $0709 / JMP
+  CODE_03B3FC`, joining the jump body **past** the underwater block. The
+  port ran the whole body, so a player falling underwater turned to face
+  the d-pad. That body's tail is now PlayerPhysicsAirborneTail.
+- CODE_03B373 clears a small player's ducking flag every frame. The port
+  skipped the store for a small player in the air.
+- CODE_03B3C3's release test is `SEC / SBC YPosLo / CMP $0706 / BCC`.
+  The CMP decides and the SBC's borrow is discarded. The port required
+  both.
+
+**3ac1250: the springboard jump gate.** CODE_03B4E3 is `LDA $070E /
+BNE skip`, which tests the compression flag. The port read $078E, the
+timer. They differ on the one frame where $078E has reached 0 but has not
+yet been reset.
+
+**d568410: the score cap.** CODE_039D40 fills every digit with 9 when
+the leading digit overflows. The port rolled the score over to zero. The
+fill always writes Mario's digit run, even for Luigi's award; that is the
+original's own quirk and is reproduced.
+
+**f28cca5: the star palette below the level.** CODE_03AD74's
+`LDA YPosHi / CMP #$02 / BPL CODE_03AE00` cycles the star palette with no
+test of the star timer. The port gated it on the timer.
+
+### Collision.cpp
+
+**26e6643: four divergences.**
+- CODE_03E3DC's wall case is `JMP CODE_03E6B5` (ROM bytes `4C B5 E6` at
+  $03E3F0). A floor probe that lands inside a wall ends the routine. The
+  port pushed the player out and went on into the side probes.
+- CODE_03E6C8's `CPY #$01 / BPL` is a sign test of XSpeed - 1, so an X
+  speed of exactly $80 is not pushed. The port pushed it.
+- The single-block stripe goes at `$1701 + (uint8)(lo + 1)`. The port
+  used `$1702 + lo`, which differs only at the wrap.
+- Scratch: the probe's $05, the push's $00, the vine snap's $E4/$E5, and
+  the stripe writer's $00/$01/$03/$04/$05.
+
+### PlayerGraphics.cpp
+
+**fd0e188: the swim stroke.** CODE_03FC01's `LDA ControllerABXYHeld /
+ASL / BCS` tests bit 7. After the controller remap that bit is the
+**jump** button. The port tested bit 6, the run button, so a player
+holding jump froze on one swim frame once the stroke timer ran out.
+Also $01 in CODE_03FB7E's row loop.
+
+### Fireballs.cpp
+
+**825b714: the breath bubble.** CODE_03B793 has no RTS. `STA $079E` runs
+straight into CODE_03B7BF's rise step (ROM bytes `8D 9E 07 A4 07` at
+$03B7BC). The port split them, so a water level's first bubble didn't
+rise on its first frame. Also scratch: the fireball's $00/$02, the
+hitbox clamp's $01/$02, the contact test's $06/$07, and the fireball
+loop's $01.
+
+### Blocks.cpp
+
+**3eb49da: the coin popup's edge check.** CODE_05DB89's USA arm calls
+CODE_05DCBA twice with Y still at the popup's base. CODE_05DCBA only
+writes the first two size entries (ROM bytes `99 00 0C 99 04 0C` at
+$05DC6F). So when the right pair nears the screen edge, the *left* pair
+is shrunk again: a retail quirk. The port had corrected it.
+
+UpdateYPosition now records the scratch its callers stage ($00, $02,
+$01, $07). Also CODE_03BE7D's $00, the coin's $01 and the popup's $04.
+
+### LevelEnd.cpp
+
+**4991c61:** scratch only. SMB1_DrawFlagSpriteTile's $E4-$E9 and $DD,
+CODE_05CBE5's $E4/$E5, and CODE_05CC6C's last colour. The rest matched.
+
+---
+
+## M3 Unit 1 (2026-09-23): Sprites.cpp
+
+**5186d78:** scratch only. CODE_03C4FA leaves the spawn limit in
+$07/$06. CODE_03CB2B leaves the multi-spawn's ID, Y and next X in $01,
+$00 and $02/$03. The rest matched, including the castle-maze check and
+both dispatch tables.
+
+---
+
+## M3 Unit 2 (2026-09-23): SpriteCollision.cpp
+
+Fixed in **540aac8**. All behavioural items were confirmed against the
+listing.
+
+### Behavioural
+
+1. **A Goomba on a bumped block** (`HandleNormalSpriteLevelCollision`;
+   CODE_03E768 → CODE_03E784).
+   - The asm is `CMP #$06 / BNE CODE_03E784 / JSR CODE_03E90C`, then
+     `LDA #$01 / JSR CODE_03E07E`, falling into CODE_03E789/CODE_03E79D.
+   - CODE_03E90C is a JSR ending in RTS. After the kill (Y speed $FC)
+     the ROM re-queues score 1 and runs the bounce. That moves the Goomba
+     up 2 more and **overwrites the Y speed with $FD** ($FF on a water
+     level). The status stays dead.
+   - The port returned after the kill.
+2. **The A that CODE_03E789 tests.**
+   - Below ID $15, A is not the sprite ID. It is what CODE_03E07E
+     returns: 1 if the score was not raised, otherwise the low byte of
+     (XPos16 - $42), because CODE_03E084 ends `SEP #$20 / STA
+     ScoreSpr_XPosLo,x / PLY / RTS`.
+   - A distance byte of $09 or $0D-$10 therefore turns the enemy into a
+     Koopa (`AND #$01 / STA SpriteID,x`). That is a rare retail quirk.
+   - SetScoreSprite now returns A.
+3. **The Piranha kill adds $19** (SMB1_KillSprite). `CMP #$0D / BNE /
+   LDA YPosLo,x / ADC #$18` has no CLC, and the CMP just matched, so the
+   carry is set. The port added $18.
+4. **Bowser's defeat never spawns the contact puff.** The routine opens
+   with the USA *if* arm, `LDA #KickShell / STA SoundCh1`. The defeat
+   path then reaches `JSR CODE_03E07E / LDA SoundCh1 / CMP #KickShell /
+   BEQ CODE_03DDBD`. The sound is already KickShell, so it branches past
+   `SMB1_InitializeContactSprite`. The port set the sound and spawned
+   the puff unconditionally.
+5. **The second-Bowser search never compares slot 0** (CODE_03DD56).
+   `LDX #$08 / LDA ID,x / DEX / BMI / CMP #$2D / BNE`: for slot 0 the
+   BMI exits before the CMP. The port looped 8..0 inclusive.
+6. **The ledge status table is indexed by the whole status** (CODE_03E85B
+   `TAY` of $29,x). For statuses of 8 and up (bit 7 clear) the ROM reads
+   the code after DATA_03E72C. Indices 0-$10 are `01 01 02 02 02 05 10
+   F0 B5 29 29 20 D0 F1 20 D8 E8`. The table itself produces status $10
+   (from status 6), which then reads **$E8**. The port masked with
+   `& 7`. It is now transcribed through index $10.
+7. **The sprite-vs-sprite overlap test had its sides swapped** (the
+   CODE_03E0E6 loop). The asm is `TXA / ASL / ASL / ADC #$04 / TAX / JSR
+   CODE_03EAB9`: X is the *other* slot's hitbox, and Y is this slot's
+   (from CODE_03E2F7). The port passed them the other way round. The
+   test is not symmetric when a box wraps, and it also left the wrong
+   value in `scratch06_`.
+8. **The touched-bit tables are indexed by the raw slot.** `AND.w
+   DATA_03E0B6,x` / `DATA_03E0BD,x` with X = $9E. Slots 7 and 8 read on:
+   the bit table into the clear table ($7F, $BF), and the clear table
+   into CODE_03E0C4's `LDA $09` ($A5, $09). The port wrapped with `% 7`.
+   A multi-spawn can fill slots 7 and 8, so this is reachable.
+
+### Scratch (fixed)
+
+- The hitbox's $00/$01.
+- The cull's $00-$03.
+- The wall probe's $EB counter, which ends at 0.
+- The Hammer Bro arm's $00 = 0.
+- The score sprite's $E4/$E5 and $ED/$EE.
+
+### Left as they are
+
+- `kBowserRevealedEnemy[world & 7]` and `kStompedShellWakeTime[flag ? 1
+  : 0]`. The ROM masks neither, but the world is always 0-7 and the flag
+  only 0 or 1.
+- CODE_03FD39's `STX $00`. It lives in the shared screen-position
+  primitive in Player.cpp, so it belongs to a Player.cpp pass.
+
+### Faithful
+
+- CODE_03E9CC/CODE_03E9DB (masks $48/$44), CODE_03EA0D, CODE_03EA1A and
+  CODE_03E2ED.
+- The level collision's entry checks, CODE_03E7D6-CODE_03E84A,
+  CODE_03E851 (apart from item 6), CODE_03E86D, CODE_03E894,
+  CODE_03E8CA, CODE_03E8D8, CODE_03E8E1, CODE_03E903-CODE_03E925 and
+  CODE_03E92C.
+- The dispatch, HP and woozy logic of CODE_03DCD5; CODE_03DD1F,
+  CODE_03DD65 and CODE_03DD75.
+- CODE_03DDFA-CODE_03DE42 and CODE_03DF6C.
+- CODE_03DE55/CODE_03DE90/CODE_03DEA4, including the kick path and the
+  USA arm of DATA_03DE51.
+- CODE_03DF15/CODE_03DF1E/CODE_03DF2F/CODE_03DF44, CODE_03E034,
+  CODE_03E03D and CODE_03DF4D.
+- CODE_03DFA6/CODE_03DFD4/CODE_03DFF1/CODE_03E012/CODE_03E02F (USA $FB)
+  and CODE_03E043.
+- CODE_03E04F/CODE_03E07E/CODE_03E084.
+- CODE_03E143-CODE_03E1D8.
+- CODE_03DC03: the CPY-carry threading and the exempt IDs.
+
+---
+
+## M3 Unit 3 (2026-09-23): SpriteGraphics.cpp
+
+Fixed in **1a403bc**. All six tables match the ROM byte for byte. None
+of the three divergences is reachable in retail.
+
+### Behavioural (latent)
+
+1. **CODE_03F0DD's world test was inverted.**
+   - The ROM bytes at $03F0F1 are `C9 15 D0 10 C8 AD 5F 07 C9 07 B0 1D
+     A2 A2 A9 03 85 EC D0 15`, that is: `CMP #$15 / BNE / INY / LDA
+     world / CMP #$07 / BCS CODE_03F11A / LDX #$A2 / LDA #$03 / STA $EC /
+     BNE CODE_03F11A`.
+   - Effective ID $15 (what Peach and Toad are drawn as) keeps its tiles
+     from world 8 on and gets Toad's tiles ($A2, frame 3) below that.
+     **Neither** path is animated, and the `INY` there is dead.
+   - The port did the opposite, and animated the low worlds through
+     DATA_03EEC4[1].
+   - It can't be reached: ID $35 is diverted by CODE_03EF27, and the $15
+     generator is never drawn.
+2. **The Podoboo's tile cycle falls through** (CODE_03F142-CODE_03F188).
+   After the six tiles it does `LDX $9E` and falls into the flip, the
+   mirror and the size bits. The erase check there even names the
+   Podoboo. The port returned. It can't be reached: the Podoboo draws
+   through CODE_05EA89, and the level preview's tables ($05EB9C,
+   $05EC41) contain no Podoboo.
+3. **The Bullet Bill's tile index reaches 15.** `LDA DATA_05CB38,x` with
+   X = `($0F4F,x >> 2) & $0F`. Frames 10-15 read CODE_05CB42's own
+   opcodes (`8B 4B AB 5A BD 46`). The port wrapped with `% 10`. It can't
+   be reached, because the counter resets at $24.
+
+### Scratch (fixed)
+
+- $00-$05 from the tile-pair writer, including the final advanced $02.
+- `STZ $04` and $0E12-$0E15 from the size-bit routines (only those
+  routines read them).
+- The shell overlay's $E0 and $E4.
+- The Peach/Toad bob's $DD.
+- The Podoboo's $E4-$E7 and the Bullet Bill's $E4/$E5.
+
+### Left as they are
+
+- The port does not wrap OAM offsets at 8 bits. The slot offsets from
+  DATA_039D70 are at most $D8, so it makes no difference.
+- The bank-$05 comments give label addresses, not ROM addresses:
+  CODE_05EA89 is really at $05EA38 and CODE_05E8CA at $05E879 (both
+  -$51). CODE_05CB42 is unshifted.
+
+### Faithful
+
+- The dispatch in SMB1_GenericSpriteGraphicsRt, CODE_03EF1E and
+  CODE_03EF27.
+- CODE_03EF3C through CODE_03F11A, apart from item 1.
+- CODE_03F12D, including the carry from CODE_05E8CA and the `$F9`→`$F0`
+  clamp.
+- CODE_03F188 through CODE_03F295.
+- The size bits in CODE_03F2AF, and the row hides in CODE_03F313 (slot
+  10 uses slot 9's entry).
+- CODE_05E8CA, CODE_05EA10, CODE_05E9AB, CODE_05EA89 and CODE_05CB42.
+
+---
+
+## M3 Unit 4 (2026-09-23): SpritesEnemies.cpp
+
+Fixed in **8908f6a**. Every table matches the ROM. Items 1-5 are
+reachable in play.
+
+### Behavioural
+
+1. **A Lakitu's Spiny has X speed 0, facing 1** (CODE_03C7F9, around
+   listing line 10389).
+   - `JSR CODE_03C707` ends in CODE_03C726's `LDA #$00 / STA $A1,x / STA
+     $043D,x / RTS`, so the following `STA XSpeed,x` stores 0, and the
+     `CMP #$00 / BMI` leaves facing 1.
+   - The listing flags this itself: "lakitus throw spinies with no X
+     speed".
+   - The port's comment said it kept the bug, but its code wrote the
+     computed speed.
+   - SMBLL differs: its CODE_0DC5E1 clears with `STZ`, so A keeps the
+     facing's 2 and SMBLL's Spinies get X speed **2**.
+2. **The slow-player branch uses the wrong value.** `LDY PlayerXSpeed /
+   CPY #$08 / BCS / TAY / ...` makes `TAY` take the *chase speed* in A,
+   so the branch gives ± the chase speed. The port used ± the player's
+   speed. It was hidden behind item 1.
+3. **ResetLakitu (CODE_03C74E) is `LDA #$00 / STA $06D1 / JSR
+   CODE_03C700 / JMP CODE_03CBFA`.** CODE_03CBFA is `LDA #$03 / STA
+   HitboxSizeIndex,x / RTS`. The port applied CODE_03CA32's respawn
+   state instead (hitbox 8, Y high 1, exists, $0402 and the status), so
+   a Lakitu from the sprite list had the wrong hitbox. The respawn path
+   does those writes itself.
+4. **A failed hammer spawn still counts the timer down.** `STA $03A2,x /
+   JSR SMB1_SpawnThrownHammerRt / BCC CODE_03CE9B`, where CODE_03CE9B is
+   `DEC $03A2,x`. The port left the timer at the full delay.
+5. **The Blooper's `ADC #$10` has no CLC** (CODE_03D0C6). The carry is:
+   - 0 when the facing was not re-picked (the dispatch's `ASL` of ID $07
+     cleared it);
+   - 1 on an odd slot that re-picked (`TXA / LSR`);
+   - on an even slot that re-picked, the high-byte borrow of
+     CheckPlayerPositionRelativeToSprite.
+
+   The port always used 0.
+6. **The flying Cheep-Cheep's tables are indexed by the whole nibble**
+   (CODE_03D3A5). Y is 0-15 but the tables have 5 entries, so the ROM
+   reads on. Real bytes:
+   - DATA_03D38D: `F8 A0 70 BD 00 00 00 00 20 20 B5 29 29 20 F0 08`
+   - DATA_03D392: `00 00 00 20 20 B5 29 29 20 F0 08 A9 20 9D 57 02`
+
+   The `ADC #$10` is 8-bit, so SubYSpeed ≥ $F0 wraps to index 0. The
+   port used `% 5` and an int add. The stored byte is dead, because the
+   chain rewrites $0257 before drawing.
+7. **The hammer's speed table is indexed unmasked.** `LDX $47,y / DEX /
+   LDA DATA_03BB94,x`, so a facing of 0 would read the previous byte,
+   $06. The port masked with `& 1`. It can't be reached.
+
+### Scratch (fixed)
+
+- ChaseSpeedTowardsPlayer's $00 (the step count) and $01-$03 (the
+  speeds).
+- The Hammer Bro's hop $00.
+- PiranhaPlantMain's $00 (the stop point).
+- The Parakoopas' $00/$01. ParakoopaMoveHorizontally's `STA $00` is read
+  back by CODE_03DB8A.
+- DrawHammerSprite's $E4/$E5.
+
+### Not yet written (low priority)
+
+- The Swimming Cheep-Cheep's $02/$03.
+- InitGeneratorSprite's `JMP ($0004)` pointer in $04/$05.
+- The Podoboo draw routines' $00-$04 and $EB-$F2.
+
+### Faithful
+
+- **Inits:** InitHammerBro, InitBulletBill, InitSwimmingCheepCheep,
+  InitPodoboo, InitPiranhaPlant, InitBouncingParakoopa (USA $F8),
+  InitVerticalParakoopa (its carry-less `ADC` enters with carry 0),
+  InitHorizontalParakoopa, InitGeneratorSprite and InitRemoveGenerators.
+- **ThrowSpinyFromLakitu**, apart from items 1-2.
+- **ChaseSpeedTowardsPlayer**, including the Lakitu turn-around's early
+  return and the USA `CMP #$19`.
+- **Mains:** HammerBroMain (apart from item 4), HammerBroStartHop,
+  HammerBroWalk, SpawnThrownHammer, ProcessHammerSprite (apart from
+  item 7), HammerPlayerContact, BlooperMain/BlooperFloat (apart from
+  item 5), BulletBillMain, SwimmingCheepCheepMain, PodobooMain,
+  PiranhaPlantMain, all three Parakoopas and LakituMain.
+- **Drawing:** DrawHammerSprite and all three Podoboo lava routines.
+- **Tables:**
+  - DATA_03BB8B/94 is really at $03BB83/$03BB8C (-8).
+  - The hammer tables are really at $05DCEB (-$51).
+  - The lava tables are unshifted.
+
+---
+
+## Files not yet audited
+
+The remaining SMB1 files will be audited the same way when their SMBLL
+units come up:
+
+- **M3 Unit 5:** SpritesScenery.cpp.
+- **M3 Unit 6:** SpritesBowser.cpp and SpritesEffects.cpp.
+- **M4:** Cutscene.cpp, CutsceneToad.cpp and Pause.cpp.
+- **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
+  LevelText.cpp, Layer2.cpp and GameModes.cpp.

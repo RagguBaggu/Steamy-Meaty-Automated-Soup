@@ -599,6 +599,10 @@ here.
   byte-checked by script. Verified by rendering: staged Goomba, Koopa
   and a hanging red Piranha on 1-1, and **the level preview's enemies
   now appear**.
+  **Every SMB1 audit is recorded in `docs/SMB1_AUDIT_LOG.md`** --
+  divergences with their asm evidence, scratch gaps, what was left alone
+  and what was found faithful, plus the recurring shapes to check first.
+  Append to it with each new unit's SMB1 audit.
   **M3 Unit 4 (2026-09-23): `SpritesEnemies.cpp`** -- every enemy's
   init and main: the Hammer Bro and its hammer, the Blooper, the Bullet
   Bill, both swimming Cheep-Cheeps, the Podoboo and its lava, both
