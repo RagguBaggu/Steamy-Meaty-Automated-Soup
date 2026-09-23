@@ -101,6 +101,7 @@ void Game::RegisterRamMap() {
     Reg(0x026B, bulletShooterXPosHi_, "Level_BulletShooterXPosHi");
     Reg(0x0271, bulletShooterXPosLo_, "Level_BulletShooterXPosLo");
     Reg(0x0277, bulletShooterYPosLo_, "Level_BulletShooterYPosLo");
+    Reg(0x0284, unknownRAM0284_, "$0284");
     Reg24(0x0285, graphicsUploadPointer_, "GraphicsUploadPointer");
     Reg16(0x0288, graphicsUploadSize_, "GraphicsUploadSize");
     Reg16(0x028A, graphicsUploadVRAMAddress_, "GraphicsUploadVRAMAddress");

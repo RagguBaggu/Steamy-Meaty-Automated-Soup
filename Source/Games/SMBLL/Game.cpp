@@ -806,12 +806,10 @@ void Game::PeachAndToadMain(uint8_t) {}              // TODO M3 Unit 6: CODE_0DC
 void Game::InitBowser(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DC7DE
 void Game::BowserMain(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DD448
 void Game::BowserFireGeneratorMain(uint8_t) {}       // TODO M3 Unit 6: CODE_0DCC7B
-void Game::ComputeSpriteHitboxAndOffscreen(uint8_t) {} // TODO M3 Unit 2: CODE_0DE948
-void Game::HandleNormalSpriteLevelCollision(uint8_t) {} // TODO M3 Unit 2: CODE_0DE68D
-void Game::SpriteToSpriteCollision(uint8_t) {}       // TODO M3 Unit 2: CODE_0DE003
-void Game::PlayerSpriteContact(uint8_t) {}           // TODO M3 Unit 2: CODE_0DDD7D
-void Game::CullSpriteOffCamera(uint8_t) {}           // TODO M3 Unit 2: CODE_0DDAFC
 void Game::DrawGenericSprite(uint8_t) {}             // TODO M3 Unit 3: CODE_0DEE40
+void Game::InitializeContactSprite(uint8_t) {}       // TODO M3 Unit 6: CODE_0FE0AC
+void Game::HammerBroStartHop(uint8_t, uint8_t, uint8_t) {} // TODO M3 Unit 4: CODE_0DCDCF
+void Game::HammerBroWalk(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DCDF1
 void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
 void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB
 void Game::ProcessBulletShooters() {}                // TODO M3: CODE_0DB875
@@ -819,7 +817,6 @@ void Game::ProcessWhirlpools() {}                    // TODO M3: CODE_0DB5FA
 void Game::InitializeVineSprite(uint8_t) {}          // TODO M3: CODE_0DB7C9
 void Game::DrawCoinHeavenPlatform(uint8_t) {}        // TODO M3: CODE_0FD4D3
 void Game::DrawBowser(uint8_t) {}                    // TODO M3: CODE_0FD73D
-void Game::KillSpriteWithFireball(uint8_t) {}        // TODO M3: CODE_0DDBEC
 void Game::ProcessHammerSprite(uint8_t) {}           // TODO M3: CODE_0DB990
 
 } // namespace Games::SMBLL

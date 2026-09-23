@@ -562,6 +562,27 @@ here.
   entries and its screen entry decode as the cartridge's list at
   `$0EC6B2` says, all three maze outcomes, and the world rule in five
   cases; the SMB1 traces are byte-identical.
+  **M3 Unit 2 (2026-09-23): `SpriteCollision.cpp`** -- the hitbox and
+  offscreen pass, the sprite against the level, sprite against sprite,
+  player contact (stomp, kick, hurt, the power-up), the kill, the
+  fireball kill and the cull. SMB1's file was audited first and **eight
+  SMB1 divergences** came out (540aac8): a bumped Goomba's kill is a JSR
+  that carries on into the bounce, `CODE_03E789` tests the A that
+  `CODE_03E07E` returns rather than the ID, the Piranha kill adds `$19`,
+  Bowser's defeat never spawns the puff, the second-Bowser search skips
+  slot 0, the ledge table and the touched-bit tables are indexed by the
+  raw status/slot (reading past their ends), and sprite-vs-sprite had the
+  overlap test's operands swapped. SMBLL's deltas: ID `$04` in every
+  exemption list (its kill moves it up `$18`), tile `$2C` with no erase,
+  the poison mushroom hurting, star power blocking damage, stomp bounces
+  of `$FA`/`$F8`, and a kill sound check on `CODE_0DDFC3`'s return.
+  Verified by staging on 1-1: the red Koopa turning at its brick row's
+  edge, a Goomba walking into the player, a stomp (status, chain, wake
+  timer, score, `$FA`), and a kicked shell killing a Goomba (score 4,
+  Stomp1). Power-up collection waits on Unit 5's `PowerupMain`. The M2
+  trace now clears the sprite slots each frame like the Lua, and its
+  player columns are unchanged. M2's `HurtOrKillPlayer` was missing the
+  death arm's TurnOffWind (31ceb5b).
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

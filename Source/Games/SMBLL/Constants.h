@@ -155,6 +155,9 @@ inline constexpr uint8_t kSpriteID_SpawnThreeKoopasY70 = 0x3E;
 // as indices into Game::timers0788_. Same layout as SMB1's.
 inline constexpr uint8_t kTimerNorSpr0792 = 0x0A;
 inline constexpr uint8_t kTimerNorSpr07A2 = 0x1A;
+inline constexpr uint8_t kTimerStompChain = 0x15;    // $079D
+inline constexpr uint8_t kTimerHurt = 0x26;          // $07AE
+inline constexpr uint8_t kTimerStarPower = 0x27;     // $07AF
 
 // ---------------------------------------------------------------------------
 // The $7FFB00 save buffer the shell fills before handing over, and the
@@ -310,6 +313,8 @@ inline constexpr uint8_t kLevelMusic_RestoreVolumeCommand = 0xF2;
 inline constexpr uint8_t kLevelMusic_CopyOfMusicFade = 0xF3;
 inline constexpr uint8_t kSound0060_HitHead = 0x01;
 inline constexpr uint8_t kSound0060_Contact = 0x02;
+inline constexpr uint8_t kSound0060_Stomp1 = 0x13;
+inline constexpr uint8_t kSound0060_Stomp7 = 0x19;
 inline constexpr uint8_t kSound0060_KickShell = 0x03;
 inline constexpr uint8_t kSound0060_IntoPipe = 0x04;
 inline constexpr uint8_t kSound0060_GetPowerup = 0x0A;

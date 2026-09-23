@@ -553,12 +553,49 @@ private:
     void InitBowser(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DC7DE
     void BowserMain(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DD448
     void BowserFireGeneratorMain(uint8_t slot);      // TODO M3 Unit 6: CODE_0DCC7B
-    void ComputeSpriteHitboxAndOffscreen(uint8_t slot); // TODO M3 Unit 2: CODE_0DE948
-    void HandleNormalSpriteLevelCollision(uint8_t slot); // TODO M3 Unit 2: CODE_0DE68D
-    void SpriteToSpriteCollision(uint8_t slot);      // TODO M3 Unit 2: CODE_0DE003
-    void PlayerSpriteContact(uint8_t slot);          // TODO M3 Unit 2: CODE_0DDD7D
-    void CullSpriteOffCamera(uint8_t slot);          // TODO M3 Unit 2: CODE_0DDAFC
     void DrawGenericSprite(uint8_t slot);            // TODO M3 Unit 3: CODE_0DEE40
+    void InitializeContactSprite(uint8_t slot);      // TODO M3 Unit 6: CODE_0FE0AC
+    void HammerBroStartHop(uint8_t slot, uint8_t jumpSpeed, uint8_t downwards); // TODO M3 Unit 4: CODE_0DCDCF
+    void HammerBroWalk(uint8_t slot);                // TODO M3 Unit 4: CODE_0DCDF1
+
+    // SpriteCollision.cpp: the shared per-frame sprite services (M3 Unit 2).
+    void ComputeSpriteHitboxAndOffscreen(uint8_t slot);  // CODE_0DE948
+    void SpriteHitboxFromOffscreenBits(uint8_t slot, uint8_t aheadMask, uint8_t behindMask); // CODE_0DE957
+    void BuildSpriteHitbox(uint8_t slot);       // CODE_0DE989
+    void BlankSpriteHitbox(uint8_t slot);       // CODE_0DE996
+    void HandleNormalSpriteLevelCollision(uint8_t slot); // CODE_0DE68D
+    void SpriteHitWallOrLedge(uint8_t slot);    // CODE_0DE7BE
+    void SpriteWallProbe(uint8_t slot);         // CODE_0DE7D9
+    void BumpAndTurnSprite(uint8_t slot);       // CODE_0DE800
+    void TurnSpriteAround(uint8_t slot);        // CODE_0DE128
+    void ReverseSpriteIfNotImmune(uint8_t slot);// CODE_0DE10A
+    void SnapSpriteToGround(uint8_t slot);      // CODE_0DE836
+    bool SpriteIsNearGroundRow(uint8_t slot);   // CODE_0DE844 (returns the carry)
+    void BounceParakoopa(uint8_t slot);         // CODE_0DE84D
+    void HammerBroLevelCollision(uint8_t slot); // CODE_0DE86F
+    void KillSpriteFromBelow(uint8_t slot);     // CODE_0DE878
+    uint8_t ProbeSpriteFootTile(uint8_t slot);  // CODE_0DE898
+    void KillSprite(uint8_t slot);              // CODE_0DDC98
+    void FinishKillSound(uint8_t a);            // CODE_0DDCCC's tail
+    void BounceSpriteUpwards(uint8_t slot);     // CODE_0DE6E7
+    void BounceSpriteFrom(uint8_t slot, uint8_t a); // CODE_0DE706
+    void KillSpriteWithFireball(uint8_t slot);  // CODE_0DDBEC
+    void PlayerSpriteContact(uint8_t slot);     // CODE_0DDD7D
+    void CollectPowerup(uint8_t slot);          // CODE_0DDD18
+    void StompOrHurtPlayer(uint8_t slot);       // CODE_0DDE4A
+    void HurtPlayerFromSprite(uint8_t slot);    // CODE_0DDE82
+    void StompSprite(uint8_t slot);             // CODE_0DDEDE
+    void SetPlayerStompBounce(uint8_t slot);    // CODE_0DDF66
+    uint8_t FaceSpriteAwayFromPlayer(uint8_t slot);  // CODE_0DDF88 (its Y is the return value)
+    void PlayKillChainSound(uint8_t chain);     // CODE_0DE0F3
+    void StartPlayerSizeChange(uint8_t state, uint8_t physicsType); // CODE_0DDEA4
+    void SetScoreSpriteUnconditionally(uint8_t slot, uint8_t id); // CODE_0DDF94
+    uint8_t SetScoreSprite(uint8_t slot, uint8_t id);             // CODE_0DDFC3: returns A
+    void SpriteToSpriteCollision(uint8_t slot); // CODE_0DE003
+    void ResolveSpriteCollision(uint8_t slotA, uint8_t slotB);    // CODE_0DE08B
+    void CullSpriteOffCamera(uint8_t slot);     // CODE_0DDAFC
+    bool SpriteIsFullyOffscreen() const;        // CODE_0DE247
+    bool SpriteIsPastLimit(uint8_t slot, uint8_t limitLo, uint8_t limitHi) const; // the CMP/SBC/BMI pairs in CODE_0DDAFC
 
     void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
     void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
@@ -567,7 +604,6 @@ private:
     void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
     void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
     void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
-    void KillSpriteWithFireball(uint8_t slot);  // TODO M3: CODE_0DDBEC
     void ProcessHammerSprite(uint8_t slot);     // TODO M3: CODE_0DB990
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
@@ -748,6 +784,7 @@ private:
     uint8_t tenCoinBlockHasBeenHitFlag_ = 0;    // $06BC
     uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
     uint8_t spriteToRandomlyGenerate_ = 0;      // $06CB
+    uint8_t unknownRAM0284_ = 0;                // $0284: the stomp chain's score step
     uint8_t unknownRAM06D3_ = 0;                // $06D3: how many sprites a $37-$3E list entry still owes
     uint8_t unknownRAM06D9_ = 0;                // $06D9: maze rooms walked the right way
     uint8_t unknownRAM06DA_ = 0;                // $06DA: maze rooms walked so far

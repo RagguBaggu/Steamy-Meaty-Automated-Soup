@@ -1077,6 +1077,7 @@ skeleton, byte-check every table, and verify by staging.
    dispatch tables (diffed entry by entry against SMB1's), and the shared
    per-frame chain. Per-enemy handlers stay stubbed. **Done 2026-09-23.**
 2. `SpriteCollision.cpp` -- the collision passes, `KillSprite`, contact.
+   **Done 2026-09-23.**
 3. `SpriteGraphics.cpp` -- the draw engine (twelve of its sixteen routines
    diverge) and `DrawSpriteFromID`, so the preview's enemies appear too.
 4. `SpritesEnemies.cpp` -- the per-enemy halves of both tables.

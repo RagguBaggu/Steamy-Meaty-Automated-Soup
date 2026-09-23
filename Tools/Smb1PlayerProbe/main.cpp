@@ -455,6 +455,7 @@ int main(int argc, char** argv) {
     bool smbllMode = false;         // --smbll: boot SMBLL's M0 skeleton
     bool smbllTrace = false;        // --trace: with --smbll, SMBLL M2's physics compare
     bool smbllLuigi = false;        // --luigi: with --smbll --trace, pick LUIGI GAME
+    bool smbllLiveSprites = false;  // --live-sprites: with --smbll --trace, do not clear the slots
     bool map16Mode = false;         // --map16: with --smbll, dump the $0500 metatile buffer
     const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
     int gfxAtFrame = -1;            // --at N (default: the window's end)
@@ -543,6 +544,8 @@ int main(int argc, char** argv) {
             smbllTrace = true;
         } else if (std::strcmp(argv[i], "--luigi") == 0) {
             smbllLuigi = true;
+        } else if (std::strcmp(argv[i], "--live-sprites") == 0) {
+            smbllLiveSprites = true;
         } else if (std::strcmp(argv[i], "--map16") == 0) {
             map16Mode = true;
         } else if (std::strcmp(argv[i], "--demo") == 0) {
@@ -763,8 +766,11 @@ int main(int argc, char** argv) {
         // Same anchor, same input script, same 29 player columns as the
         // SMB1 trace (every one of them is at the same address in SMBLL),
         // so compare.py diffs it unchanged against smbll_player_probe.lua.
-        // The sprite engine is M3's, so the Lua clears every enemy slot
-        // each frame on the cartridge -- SMB1's M2f-era SUPPRESS_SPRITES.
+        // The Lua clears every enemy slot each frame on the cartridge
+        // (SMB1's M2f-era SUPPRESS_SPRITES), so this side does the same
+        // at the same point -- the end of each level frame -- or 1-1's
+        // Parakoopa kills the player once M3 gives sprites contact.
+        // --live-sprites turns it off.
         //
         // --luigi picks LUIGI GAME on the title menu: Select once to move
         // the cursor, then Start. On the console, do the same by hand.
@@ -814,6 +820,13 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             cart.RunFrame();
+            if (!smbllLiveSprites && g.GameMode() == 1) {
+                for (uint16_t slot = 0; slot < 9; ++slot) {
+                    g.DebugPokeRam(static_cast<uint16_t>(0x0010 + slot), 0x00); // exists
+                    g.DebugPokeRam(static_cast<uint16_t>(0x001C + slot), 0x00); // ID
+                    g.DebugPokeRam(static_cast<uint16_t>(0x0029 + slot), 0x00); // status
+                }
+            }
             if (!armed) {
                 if (g.GameMode() == 1 && g.CurrentState() == 3 && g.DebugPeekRam(0x000F) == 0x08) {
                     armed = true;
