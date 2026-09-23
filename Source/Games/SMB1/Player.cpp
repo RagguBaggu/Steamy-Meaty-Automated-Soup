@@ -1002,7 +1002,12 @@ void Game::SetJumpAndGravityValues() {
     }
     // CODE_03B4E3: is this the frame a jump starts?
     bool startJump = false;
-    if (timers0788_[0x06] == 0) { // $078E: the jump debounce
+    // CODE_03B4E3 is `LDA $070E / BNE skip`: no jump starts while a
+    // springboard is compressing. This read $078E until 2026-09-23 -- the
+    // timer the springboard sets alongside $070E, but which counts down to
+    // 0 at the top of a frame and is only reset later in it by the sprite
+    // loop, so on that one frame a pressed jump started mid-compression.
+    if (unknownRAM070E_ == 0) {
         uint8_t pressed = static_cast<uint8_t>(controllerABXYHeld_ & (kPad2_A | kPad1_B));
         if (pressed != 0 && (pressed & copyOfControllerABXYHeld_) == 0) {
             if (playerCurrentPhysicsType_ == 0) {
