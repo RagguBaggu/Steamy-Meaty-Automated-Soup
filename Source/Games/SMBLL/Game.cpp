@@ -136,7 +136,7 @@ void Game::InitializeGameState() {
     unknownRAM15E5_ = 0;
     fadeDirection_ = 0;
     displayPauseMenuFlag_ = 0;
-    unknownRAM0722_ = 0x80;  // `STA $0722` with the $80 still in A
+    copyOfDisableSpriteOAMResetFlag_ = 0x80;  // `STA $0722` with the $80 still in A
     unknownRAM0E67_ = 0;     // a second `STZ $0E67`; nothing has written it since
     unknownRAM00BA_ = 0;
     unknownRAM0EC9_ = 0;
@@ -282,7 +282,7 @@ void Game::RunFrame() {
                 unknownRAM0E68_ = 0;
             }
             HandlePaletteAnimations();  // JSL CODE_0FE26D
-            if (unknownRAM0722_ != 0 && !(disableSpriteOAMResetFlag_ & 1)) {
+            if (copyOfDisableSpriteOAMResetFlag_ != 0 && !(disableSpriteOAMResetFlag_ & 1)) {
                 ResetSpriteOAM();       // JSR CODE_0D83EC
             }
             ProcessGameMode();          // JSR CODE_0D83D8
@@ -414,14 +414,14 @@ void Game::DecrementTimers() {
     // every frame up to index $18; every $15th frame (the PAL build uses
     // $11) the walk extends to $2B, covering the slow timers. The
     // freeze-sprites timer at $0747 gates the whole walk.
-    if (generalTimer0747_ != 0) {
-        if (--generalTimer0747_ != 0) {
+    if (freezeSpritesTimer_ != 0) {
+        if (--freezeSpritesTimer_ != 0) {
             return;
         }
     }
     int x = 0x18;
-    if (static_cast<uint8_t>(--timerDivider0787_) & 0x80) {
-        timerDivider0787_ = 0x14;
+    if (static_cast<uint8_t>(--genericTimer_) & 0x80) {
+        genericTimer_ = 0x14;
         x = 0x2B;
     }
     for (; x >= 0; --x) {
@@ -746,8 +746,6 @@ void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 // calls, each waiting on its own M1 file or on M2's level engine.
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 void Game::GameMode03_GameOverScreen() {}  // TODO M4
-void Game::ApplyControllerTypeRemap() {}   // TODO M2: CODE_0FD000
-void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // DATA_0D89C5's remaining sub-states; each lands with its own M1 file.
 // The four marked (new) have no SMB1 counterpart to copy.
 //
@@ -759,9 +757,29 @@ void Game::Gameplay() {}                   // TODO M2: CODE_0DAB99
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::UploadPlayerPose() {}                     // TODO M2: CODE_0DF700
-void Game::PlayerState00_EnterLevelSetup() {}        // TODO M2: CODE_0D9ED1
+void Game::UploadPlayerPose() {}                     // TODO M2 (PlayerGraphics.cpp): CODE_0DF700
 void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
-void Game::TitleScreenLevelEngineEntry() {}          // TODO M2: CODE_0DAB80 (new)
+
+// What Player.cpp's engine reaches that later M2 units and M3 own. Each is
+// a no-op until its file lands; LevelEndWalkStep's `false` holds the
+// player still, which is what CODE_0FD2CD returns once the walk is over.
+void Game::ProcessPlayerFireballsAndBreath() {}      // TODO M2 (Fireballs.cpp): CODE_0DB42F
+void Game::StartPlayerBreathBubble(uint8_t) {}       // TODO M2 (Fireballs.cpp): CODE_0DB542
+void Game::ProcessFlagpole() {}                      // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
+bool Game::LevelEndWalkStep() { return false; }      // TODO M2 (LevelEnd.cpp): CODE_0FD2CD
+void Game::SpawnBlockBounceSprite(uint8_t) {}        // TODO M2 (Blocks.cpp): CODE_0DBCE2
+void Game::ProcessBouncedBlockSprite(uint8_t) {}     // TODO M2 (Blocks.cpp): CODE_0DBE0F
+void Game::RevertBouncedBlocks() {}                  // TODO M2 (Blocks.cpp): CODE_0DBE77
+void Game::ProcessCoinAndHammerSprites() {}          // TODO M2 (Blocks.cpp): CODE_0DBA8C
+void Game::HandlePlayerLevelCollision() {}           // TODO M2 (Collision.cpp): CODE_0DE263
+void Game::WindUpdate() {}                           // TODO M2 Unit 5 (the wind): CODE_0FF2A8
+void Game::WindPushPlayer() {}                       // TODO M2 Unit 5 (the wind): CODE_0FF24F
+void Game::ProcessNormalSprite(uint8_t) {}           // TODO M3: CODE_0DC250
+void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
+void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB
+void Game::ProcessBulletShooters() {}                // TODO M3: CODE_0DB875
+void Game::ProcessWhirlpools() {}                    // TODO M3: CODE_0DB5FA
+void Game::InitializeVineSprite(uint8_t) {}          // TODO M3: CODE_0DB7C9
+void Game::DrawCoinHeavenPlatform(uint8_t) {}        // TODO M3: CODE_0FD4D3
 
 } // namespace Games::SMBLL

@@ -103,7 +103,11 @@ inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x700008;
 inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x700009;
 inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
 inline constexpr uint32_t kSRAM_Controller2PluggedInFlag = 0x701FF6;
-inline constexpr uint32_t kSRAM_EnableSMASDebugModeFlag = 0x701FF7;
+// $700007, not $701FF7 (which SRAM_Map_SMAS.asm marks empty, between the
+// two plugged-in flags): the frame-advance debug in RunFrame and the
+// level engine's CODE_0FDEFE arm both read the wrong byte until M2.
+inline constexpr uint32_t kSRAM_EnableSMASDebugModeFlag = 0x700007;
+inline constexpr uint32_t kSRAM_ControllerTypeX = 0x700006;
 
 // ---------------------------------------------------------------------------
 // ROM. Graphics first: SMBLL has three blobs of its own in bank $10 and
@@ -212,6 +216,74 @@ inline constexpr uint8_t kSound0063_Coin = 0x01;
 inline constexpr uint8_t kSound0063_1up = 0x05;
 inline constexpr uint8_t kSound0063_ShootFireball = 0x06;
 inline constexpr uint8_t kSound0063_CannonShoot = 0x4A;
+// The rest of the set SMB1's module uses, copied from its Constants.h:
+// the music values match Misc_Defines_SMBLL.asm's !Define_SMBLL_LevelMusic_*
+// for every ID the two games share, and the sounds are SMAS-wide defines.
+inline constexpr uint8_t kLevelMusic_MarioDied = 0x09;
+inline constexpr uint8_t kLevelMusic_GameOver = 0x0A;
+inline constexpr uint8_t kLevelMusic_HaveStar = 0x0D;
+inline constexpr uint8_t kLevelMusic_BowserBattle = 0x04;
+inline constexpr uint8_t kLevelMusic_FinalBowserBattle = 0x05;
+inline constexpr uint8_t kLevelMusic_PassedBoss = 0x0B;
+inline constexpr uint8_t kLevelMusic_PassedLevel = 0x0C;
+inline constexpr uint8_t kLevelMusic_LowerVolumeCommand = 0xF1;
+inline constexpr uint8_t kLevelMusic_RestoreVolumeCommand = 0xF2;
+inline constexpr uint8_t kLevelMusic_CopyOfMusicFade = 0xF3;
+inline constexpr uint8_t kSound0060_HitHead = 0x01;
+inline constexpr uint8_t kSound0060_Contact = 0x02;
+inline constexpr uint8_t kSound0060_KickShell = 0x03;
+inline constexpr uint8_t kSound0060_IntoPipe = 0x04;
+inline constexpr uint8_t kSound0060_GetPowerup = 0x0A;
+inline constexpr uint8_t kSound0060_Swim = 0x0E;
+inline constexpr uint8_t kSound0060_ClimbVine = 0x30;
+inline constexpr uint8_t kSound0060_GrabFlagpole = 0x46;
+inline constexpr uint8_t kSound0060_IncreaseMusicTempo = 0xFF;
+inline constexpr uint8_t kSound0061_Jump = 0x01;
+inline constexpr uint8_t kSound0063_HitItemBlock = 0x02;
+inline constexpr uint8_t kSound0063_BreakBlock = 0x07;
+inline constexpr uint8_t kSound0063_Springboard = 0x08;
+inline constexpr uint8_t kSound0063_HitVineBlock = 0x03;
+
+// !Joypad_* as SMB1 masks them: "1" bytes are the $4219 half (B Y Sel St
+// U D L R), "2" bytes the $4218 half (A X L R).
+inline constexpr uint8_t kPad1_B = 0x80;
+inline constexpr uint8_t kPad1_Y = 0x40;
+inline constexpr uint8_t kPad1_Select = 0x20;
+inline constexpr uint8_t kPad1_Start = 0x10;
+inline constexpr uint8_t kPad1_Up = 0x08;
+inline constexpr uint8_t kPad1_Down = 0x04;
+inline constexpr uint8_t kPad1_Left = 0x02;
+inline constexpr uint8_t kPad1_Right = 0x01;
+inline constexpr uint8_t kPad2_A = 0x80;
+inline constexpr uint8_t kPad2_X = 0x40;
+inline constexpr uint8_t kPad2_L = 0x20;
+inline constexpr uint8_t kPad2_R = 0x10;
+
+// ---------------------------------------------------------------------------
+// The parallel player+sprite tables, copied from SMB1's Constants.h: the
+// WRAM layout is SMB1's, and SMBLL's listing indexes the same bases
+// (`LDA.b $5D,x`, `STA.w $0219,x`). Slot 0 is the player, the normal
+// sprites 1-9, the fireballs $0B/$0C.
+// ---------------------------------------------------------------------------
+inline constexpr uint16_t kTblXSpeed = 0x005D;
+inline constexpr uint16_t kTblXPosHi = 0x0078;
+inline constexpr uint16_t kTblYSpeed = 0x00A0;
+inline constexpr uint16_t kTblYPosHi = 0x00BB;
+inline constexpr uint16_t kTblXPosLo = 0x0219;
+inline constexpr uint16_t kTblYPosLo = 0x0237;
+inline constexpr uint16_t kTblSubXPos = 0x0401;
+inline constexpr uint16_t kTblSubYPos = 0x041C;
+inline constexpr uint16_t kTblSubYSpeed = 0x043C;
+inline constexpr uint16_t kTblHitboxSize = 0x048F;
+// Indexed by the entry number (the Y in CODE_0DFD6E/CODE_0DFDF1).
+inline constexpr uint16_t kTblScreenXLo = 0x03AD;
+inline constexpr uint16_t kTblScreenY = 0x03B8;
+inline constexpr uint16_t kTblScreenXHi = 0x03C1;
+inline constexpr uint16_t kTblOffscreenBits = 0x03D0;
+inline constexpr uint16_t kTblOffscreenHi = 0x0E00;
+inline constexpr uint16_t kTblOffscreenLo = 0x0E08;
+inline constexpr uint16_t kTblDistanceFromCamera = 0x0E87;
+inline constexpr uint16_t kTblHitboxLeft = 0x0F9C;
 
 // RAM_SMB1_Level_SpriteOAMIndexTable; SMBLL writes the same fixed slots
 // through DP $0700 as `$62`..`$68` (= $0B45 + $1D..$23).

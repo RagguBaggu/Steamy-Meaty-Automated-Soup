@@ -46,18 +46,28 @@ void Game::RegisterRamMap() {
 
     // Direct page.
     Reg(0x0009, frameCounter_, "$0009");
+    Reg(0x000A, controllerABXYHeld_, "ControllerABXYHeld");
+    Reg(0x000B, controllerUpDownHeld_, "ControllerUpDownHeld");
+    Reg(0x000C, controllerLeftRightHeld_, "ControllerLeftRightHeld");
+    Reg(0x000D, copyOfControllerABXYHeld_, "CopyOfControllerABXYHeld");
     Reg(0x000E, unknownRAM000E_, "$000E");
-    Reg(0x000F, levelEngineState000F_, "$000F");
+    Reg(0x000F, playerCurrentState_, "$000F");
     Reg(0x001B, disableSpriteOAMResetFlag_, "$001B");
+    Reg(0x0028, playerCurrentPhysicsType_, "Level_Player_CurrentPhysicsType");
     Reg16(0x0042, scratch0042_, "$0042");
+    Reg(0x0046, movementDirection_, "$0046");
     Reg(0x005C, currentLevelType_, "$005C");
+    Reg(0x005D, playerXSpeed_, "Player_XSpeed");
+    Reg(0x0078, playerXPosHi_, "Player_XPosHi");
     Reg(0x0096, unknownRAM0096_, "$0096");
     Reg(0x0099, unknownRAM0099_, "$0099");
     Reg(0x009B, unknownRAM009B_, "$009B");
     Reg(0x009C, unknownRAM009C_, "$009C");
     Reg(0x009D, unknownRAM009D_, "$009D");
     Reg16(0x009E, unknownRAM009E_, "$009E");
+    Reg(0x00A0, playerYSpeed_, "Player_YSpeed");
     Reg(0x00BA, unknownRAM00BA_, "$00BA");
+    Reg(0x00BB, playerYPosHi_, "Player_YPosHi");
     Reg(0x00DB, unknownRAM00DB_, "$00DB");
     Reg16(0x00E2, scratchE2_, "ScratchRAME2-E3");
     Reg(0x00E4, scratch00E4_, "$00E4");
@@ -79,10 +89,13 @@ void Game::RegisterRamMap() {
     Reg(0x010D, goalFlagScoreYPosLo_, "Level_GoalFlagScoreYPosLo");
 
     // Pages $02-$06.
+    Reg(0x0145, addToScoreBuffer_, "Level_ScoreSpr_AddToScoreBuffer");
+    Reg(0x0202, playerFacingDirection_, "Level_Player_FacingDirection");
     Reg(0x0219, playerXPosLo_, "Player_XPosLo");
     Reg(0x0236, growVineAtLevelEntranceFlag_, "Level_GrowVineAtLevelEntranceFlag");
     Reg(0x0237, playerYPosLo_, "Player_YPosLo");
     Reg(0x0254, disableAutoPaletteUpdate_, "$0254");
+    Reg(0x0256, unknownRAM0256_, "$0256");
     Reg(0x026A, unknownRAM026A_, "$026A");
     Reg(0x026B, bulletShooterXPosHi_, "Level_BulletShooterXPosHi");
     Reg(0x0271, bulletShooterXPosLo_, "Level_BulletShooterXPosLo");
@@ -100,6 +113,12 @@ void Game::RegisterRamMap() {
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
     Reg(0x03AD, unknownRAM03AD_, "$03AD");
     Reg(0x03B8, unknownRAM03B8_, "$03B8");
+    Reg(0x041C, playerSubYPos_, "Player_SubYPos");
+    Reg(0x043C, playerSubYSpeed_, "Player_SubYSpeed");
+    Reg(0x045D, minimumXSpeed_, "$045D");
+    Reg(0x0463, maximumXSpeed_, "$0463");
+    Reg(0x0480, enabledJoypadMask_, "$0480");
+    Reg(0x048F, playerHitboxSizeIndex_, "Player_HitboxSizeIndex");
     Reg(0x0500, levelDataMap16_, "Level_LevelDataMap16");
     Reg(0x06A0, unknownRAM06A0_, "$06A0");
     Reg(0x06A1, nextColumnOfLevelData_, "Level_NextColumnOfLevelDataTable");
@@ -111,8 +130,29 @@ void Game::RegisterRamMap() {
     Reg(0x06D6, warpZoneActiveFlag_, "Level_WarpZoneActiveFlag");
 
     // Page $07: the level and player bookkeeping the wipes bound.
+    Reg(0x06DE, playerWaitBeforeWarpingInPipe_, "Player_WaitBeforeWarpingInPipe");
+    Reg(0x06FF, unknownRAM06FF_, "$06FF");
+    Reg(0x0700, absoluteXSpeed_, "$0700");
+    Reg(0x0701, xAccelerationHi_, "$0701");
+    Reg(0x0702, xAccelerationLo_, "$0702");
+    Reg(0x0703, unknownRAM0703_, "$0703");
+    Reg(0x0704, underwaterLevelFlag_, "Level_UnderwaterLevelFlag");
+    Reg(0x0705, playerSubXSpeed_, "$0705");
+    Reg(0x0706, unknownRAM0706_, "$0706");
+    Reg(0x0707, unknownRAM0707_, "$0707");
+    Reg(0x0708, unknownRAM0708_, "$0708");
+    Reg(0x0709, currentGravity_, "$0709");
+    Reg(0x070A, fallingGravity_, "$070A");
+    Reg(0x070B, playerSizeChangeAnimationFlag_, "Level_Player_SizeChangeAnimationFlag");
+    Reg(0x070C, unknownRAM070C_, "$070C");
+    Reg(0x070D, unknownRAM070D_, "$070D");
+    Reg(0x070E, unknownRAM070E_, "$070E");
     Reg(0x0710, levelEntrancePositionIndex_, "$0710");
+    Reg(0x0712, unknownRAM0712_, "$0712");
+    Reg(0x0713, unknownRAM0713_, "$0713");
+    Reg(0x0714, playerIsDuckingFlag_, "Level_Player_IsDuckingFlag");
     Reg(0x0715, unknownRAM0715_, "$0715");
+    Reg(0x0716, playerDisableObjectInteractionFlag_, "Level_Player_DisableObjectInteractionFlag");
     Reg(0x0717, attractDemoScriptIndex_, "$0717");
     Reg(0x0718, attractDemoHoldCounter_, "$0718");
     Reg(0x071A, layer1XPosHi_, "$071A");
@@ -123,7 +163,7 @@ void Game::RegisterRamMap() {
     Reg(0x071F, unknownRAM071F_, "$071F");
     Reg(0x0720, unknownRAM0720_, "$0720");
     Reg(0x0721, unknownRAM0721_, "$0721");
-    Reg(0x0722, unknownRAM0722_, "$0722");
+    Reg(0x0722, copyOfDisableSpriteOAMResetFlag_, "$0722");
     Reg(0x0723, disableScrollingFlag_, "Level_DisableScrollingFlag");
     Reg(0x0725, unknownRAM0725_, "$0725");
     Reg(0x0726, unknownRAM0726_, "$0726");
@@ -144,26 +184,32 @@ void Game::RegisterRamMap() {
     Reg(0x0743, unknownRAM0743_, "$0743");
     Reg(0x0744, unknownRAM0744_, "$0744");
     Reg(0x0745, unknownRAM0745_, "$0745");
-    Reg(0x0747, generalTimer0747_, "$0747");
+    Reg(0x0746, unknownRAM0746_, "$0746");
+    Reg(0x0747, freezeSpritesTimer_, "$0747");
+    Reg(0x0748, unknownRAM0748_, "$0748");
     Reg(0x074F, levelLoadScratch074F_, "$074F");
     Reg(0x0750, sublevelIDAndTileset_, "Level_SublevelIDAndTileset");
     Reg(0x0751, sublevelStartingScreen_, "$0751");
     Reg(0x0752, triggeredScreenExitFlag_, "$0752");
     Reg(0x0753, currentCharacter_, "$0753");
     Reg(0x0754, playerCurrentSize_, "$0754");
+    Reg(0x0755, unknownRAM0755_, "$0755");
     Reg(0x0756, playerCurrentPowerUp_, "$0756");
     Reg(0x0757, unknownRAM0757_, "$0757");
+    Reg(0x0758, vineScreenExitFlag_, "Player_VineScreenExitFlag");
     Reg(0x0759, unknownRAM0759_, "$0759");
-    Reg(0x075A, playerLifeCount_, "$075A");
+    Reg(0x075A, playerCurrentLifeCount_, "$075A");
     Reg(0x075B, currentStartingScreen_, "$075B");
     Reg(0x075C, currentLevelNumberDisplay_, "$075C");
     Reg(0x075D, canFindHidden1upFlag_, "$075D");
     Reg(0x075E, playerCurrentCoinCount_, "$075E");
     Reg(0x075F, currentWorld_, "$075F");
     Reg(0x0760, currentLevel_, "$0760");
-    Reg(0x0761, unknownRAM0761_, "$0761");
+    Reg(0x0761, otherPlayersLifeCount_, "$0761");
+    Reg(0x0762, otherPlayersStartingScreen_, "Player_OtherPlayersStartingScreen");
     Reg(0x0763, otherPlayersLevelNumberDisplay_, "$0763");
     Reg(0x0764, unknownRAM0764_, "$0764");
+    Reg(0x0765, otherPlayersCoinCount_, "Player_OtherPlayersCoinCount");
     Reg(0x0766, otherPlayersWorld_, "$0766");
     Reg(0x0767, otherPlayersLevel_, "$0767");
     Reg(0x0769, unknownRAM0769_, "$0769");
@@ -172,14 +218,20 @@ void Game::RegisterRamMap() {
     Reg(0x0772, currentState_, "$0772");
     Reg(0x0773, stripeImageToUpload_, "$0773");
     Reg(0x0774, unknownRAM0774_, "$0774");
+    Reg(0x0775, unknownRAM0775_, "$0775");
     Reg(0x0776, displayPauseMenuFlag_, "$0776");
+    Reg(0x0778, unknownRAM0778_, "$0778");
     Reg(0x077A, menuSelectionIndex077A_, "$077A");
-    Reg(0x0787, timerDivider0787_, "$0787");
+    Reg(0x077F, unknownRAM077F_, "$077F");
+    Reg(0x0780, unknownRAM0780_, "$0780");
+    Reg(0x0781, unknownRAM0781_, "$0781");
+    Reg(0x0787, genericTimer_, "$0787");
     Reg(0x0788, timers0788_, "$0788");
     Reg(0x07B7, randomBytes_, "$07B7");
     // $07C8 onward is the digit run CODE_0D983D indexes past the end of.
     Reg(0x07C8, topScoreDigits_, "$07C8");
     Reg(0x07DA, unknownRAM07DA_, "$07DA");
+    Reg(0x07E9, timerDigits_, "Level_Timer digits");
     Reg(0x07FB, hardModeActiveFlag_, "$07FB");
     Reg(0x07FF, unknownRAM07FF_, "$07FF");
 
@@ -187,6 +239,7 @@ void Game::RegisterRamMap() {
     Reg(0x0B75, unknownRAM0B75_, "$0B75");
     Reg(0x0B76, unknownRAM0B76_, "$0B76");
     Reg(0x0B78, blinkingCursorFrameCounter_, "$0B78");
+    Reg(0x0B7A, unknownRAM0B7A_, "$0B7A");
     Reg(0x0B9A, unknownRAM0B9A_, "$0B9A");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");
@@ -196,6 +249,7 @@ void Game::RegisterRamMap() {
     Reg(0x0E40, unknownRAM0E40_, "$0E40");
     Reg(0x0E41, unknownRAM0E41_, "$0E41");
     Reg(0x0E42, unknownRAM0E42_, "$0E42");
+    Reg(0x0E4E, unknownRAM0E4E_, "$0E4E");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
     Reg(0x0E65, unknownRAM0E65_, "$0E65");
     Reg(0x0E66, unknownRAM0E66_, "$0E66");
@@ -204,8 +258,10 @@ void Game::RegisterRamMap() {
     Reg(0x0E73, freeMovementDebugFlag_, "$0E73");
     Reg(0x0E7E, mosaicSizeAndBGEnableMirror_, "$0E7E");
     Reg(0x0E7F, fadeDirection_, "$0E7F");
+    Reg(0x0EB6, unknownRAM0EB6_, "$0EB6");
     Reg16(0x0EC0, unknownRAM0EC0_, "$0EC0");
     Reg(0x0EC2, unknownRAM0EC2_, "$0EC2");
+    Reg(0x0EC3, unknownRAM0EC3_, "$0EC3");
     Reg(0x0EC4, unknownRAM0EC4_, "$0EC4");
     Reg(0x0EC8, unknownRAM0EC8_, "$0EC8");
     Reg(0x0EC9, unknownRAM0EC9_, "$0EC9");

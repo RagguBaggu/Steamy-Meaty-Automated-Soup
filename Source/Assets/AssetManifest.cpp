@@ -326,6 +326,9 @@ constexpr std::array kManifest = {
     Entry{Game::SMBLL, "SMBLL_PaletteColorPool", 0x0EAD27, 0x760, R},
     Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
     Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
+    // DATA_0DC19C (line 13492), unshifted: the five 16-colour star-power
+    // palettes CODE_0DB018 cycles. Byte-identical to SMB1_StarPowerPlayerPalettes.
+    Entry{Game::SMBLL, "SMBLL_StarPowerPlayerPalettes", 0x0DC19C, 0xA0, R},
     // DATA_0D910B/DATA_0D910F + DATA_0D9113..DATA_0D949B (line 6510),
     // unshifted: the Map16 pointer table (4 lo + 4 hi bytes) and the four
     // metatile -> 4-tile tables CODE_0D8EF0 converts columns through, up

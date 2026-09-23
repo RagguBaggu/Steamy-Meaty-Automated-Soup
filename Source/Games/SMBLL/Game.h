@@ -110,6 +110,10 @@ private:
     }
     uint8_t ReadRam(uint16_t address) const;
     void WriteRam(uint16_t address, uint8_t value);
+    // One slot of a parallel player+sprite table (Constants.h's kTbl*),
+    // through the RAM map -- exactly SMB1's pair.
+    uint8_t SlotRead(uint16_t base, uint8_t slot) const { return ReadRam(static_cast<uint16_t>(base + slot)); }
+    void SlotWrite(uint16_t base, uint8_t slot, uint8_t value) { WriteRam(static_cast<uint16_t>(base + slot), value); }
     // Clears WRAM [begin, end] inclusive: every registered member byte in
     // range **and** the bus bytes in range. CODE_0FF784 depends on the
     // first half -- see RamMap.cpp's header comment.
@@ -209,8 +213,8 @@ private:
     void ClearOAMBuffer();            // CODE_0DC124
     void ResetAfterFadeOut();         // CODE_0DC14F
     void HideMosaicFadeSprites();     // CODE_0DC13D
-    void ApplyControllerTypeRemap();  // TODO M2: CODE_0FD000
-    void Gameplay();                  // TODO M2: CODE_0DAB99, the level engine
+    void ApplyControllerTypeRemap();  // CODE_0FD000 (Player.cpp)
+    void Gameplay();                  // CODE_0DAB9D, the level engine (Player.cpp)
     // DATA_0D89C5's **sixteen** sub-states -- one more than SMB1's, with
     // CODE_0D9A4C inserted at $07. Named for SMBLL's own labels because
     // five of them have no SMB1 counterpart.
@@ -264,7 +268,6 @@ private:
     // SMB1's M1 left its counterparts.
     void SetupPlayerGraphicsUpload();     // CODE_00C000 (bank $00), identical to SMB1's CODE_04D800
     void UploadSpriteGFX();               // CODE_00D52E (bank $00)
-    void PlayerState00_EnterLevelSetup(); // TODO M2: CODE_0D9ED1
     void DrawSpriteFromID(uint8_t slot);  // TODO M3: CODE_0DEE6F
     void SetLevelMusic();            // CODE_0FD8F6 (the caller's LDA $5C is dead)
     void UpdateUnderwaterWaveTable();// CODE_0E834E, identical to SMB1's CODE_0488BF
@@ -310,7 +313,7 @@ private:
     void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn, duplicated
     void LoadSaveBufferIntoPlayerRAM();       // CODE_0FD051 (GameModes.cpp)
     void CopyTopScoreFromSRAM();              // CODE_0FD085, which CODE_0FD051 falls into
-    void UploadPlayerPose();                  // TODO M2: CODE_0DF700
+    void UploadPlayerPose();                  // TODO M2 (PlayerGraphics.cpp): CODE_0DF700
     // The four routines the title screen needs that have **no SMB1
     // counterpart at all** (align.py classes them `new`), so there is
     // nothing to copy and 6.3's checklist is the only defence:
@@ -321,7 +324,89 @@ private:
     // engine at CODE_0DAB9D, past CODE_0DAB99's `JSL CODE_0FD000`. The
     // fall-through matters -- entering at CODE_0DAB99 instead would run
     // the controller-type merge the title screen deliberately skips.
-    void TitleScreenLevelEngineEntry();       // TODO M2: CODE_0DAB80
+    void TitleScreenLevelEngineEntry();       // CODE_0DAB80 (Player.cpp)
+
+    // --- the level engine and the player (Player.cpp, M2 Unit 1) ---------
+    // SMB1's Player.cpp with SMBLL's deltas; the declarations follow
+    // SMB1's Game.h, relabelled.
+    void PlayerStateMachine();                  // CODE_0DAD50 -> DATA_0DAD57
+    void PlayerState00_EnterLevelSetup();       // CODE_0D9ED1
+    void PlayerState01_ClimbVine();             // CODE_0DAF29
+    void PlayerState02_EndOfVineClimb();        // CODE_0DAF7A
+    void PlayerState03_InPipe();                // CODE_0DAF4B
+    void PlayerState04_GrabbedFlagpole();       // CODE_0DB05B
+    void PlayerState05_LevelEndWalk();          // CODE_0DB07D
+    void PlayerState06_ShowLevelIntro();        // CODE_0D9F7E
+    void PlayerState07_EnterLevel();            // CODE_0DAD71
+    void PlayerState08_Normal();                // CODE_0DAE1C
+    void PlayerState09_Grow();                  // CODE_0DAFC2
+    void PlayerState0A_Shrink();                // CODE_0DAFD4
+    void PlayerState0B_Dead();                  // CODE_0DAFF8
+    void PlayerState0C_SizeChangeTail();        // CODE_0DB00E
+    void DriveControllerFromEngine(uint8_t buttons); // CODE_0DAE12
+    void PlayerNormalBody();                    // CODE_0DAE1F: the shared tail of states 08/0A/0B
+    void FinishSizeChange();                    // CODE_0DB002
+    void TriggerScreenExit();                   // CODE_0DAF43
+    void FadeOutAndRestartState();              // CODE_0DAF8F
+    void AdvanceToNextLevel();                  // CODE_0DB0B0 (new): SMB1's CODE_03B35F + the 9-4 roll-over
+    void WalkIntoPipe();                        // CODE_0DAFAD
+    void MovePlayerY(uint8_t delta);            // CODE_0DAF72
+    void RunPlayerPhysics();                    // CODE_0DB0E5
+    void SetJumpAndGravityValues();             // CODE_0DB236
+    void PlayerPhysics00_OnGround();            // CODE_0DB118
+    void MovePlayerWithWind();                  // CODE_0DB125 (new)
+    void PlayerPhysics01_Jumping();             // CODE_0DB13E
+    void PlayerPhysics01_JumpBody();            // CODE_0DB15C: what both airborne handlers share
+    void PlayerPhysics02_Falling();             // CODE_0DB135
+    void PlayerPhysicsAirborneTail();           // CODE_0DB177
+    void PlayerPhysics03_ClimbingVine();        // CODE_0DB197
+    void UpdateSkidState();                     // CODE_0DB39D
+    void AccelerateHorizontally(uint8_t held);  // CODE_0DB3D8
+    uint8_t UpdateXPosition(uint8_t slot);      // CODE_0DBEA7/CODE_0DBEAD: returns the scroll amount
+    void ApplyPlayerGravity();                  // CODE_0DBEF0
+    void UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, uint8_t friction, uint8_t maxSpeed); // CODE_0DBF7E
+    void ScrollLevel();                         // CODE_0DAC76
+    void ScrollScreenBy(uint8_t amount);        // CODE_0DACAA: ScrollLevel's second half
+    void TriggerColumnPipeline();               // CODE_0DAC52: the tail of CODE_0DAB9D
+    void ComputeScreenPosition(uint8_t slot, uint8_t entry);  // CODE_0DFD6E
+    void ComputeOffscreenFlags(uint8_t slot, uint8_t entry);  // CODE_0DFDF1
+    uint8_t ComputeHorizontalOffscreenBits(uint8_t slot);     // CODE_0DFE34
+    uint8_t ComputeVerticalOffscreenBits(uint8_t slot);       // CODE_0DFE78
+    uint8_t RefineOffscreenIndex(uint8_t distance, uint8_t limit, uint8_t bias, uint8_t fallback,
+                                 int y) const;                // CODE_0DFEAD
+    void ComputeHitbox(uint8_t slot, uint8_t entry);          // CODE_0DE9A9
+    void DecrementLevelTimer();                 // CODE_0DB58D
+    void AddToScore(uint8_t digitOffset);       // CODE_0D98AA
+    void GivePlayerCoin();                      // CODE_0DBAFF
+    void AddScoreAndBufferStripe();             // CODE_0DBB27
+    void GiveExtraLife();                       // CODE_048596, SMB1's, JSL'd from SMBLL
+    void HurtOrKillPlayer();                    // CODE_0DDE8A
+    void ApplyStarPowerPalette(uint8_t step);   // CODE_0DB018
+    void SetPlayerColorMath();                  // CODE_0DB050
+    bool SwapToOtherPlayer();                   // CODE_0DA026: true = carry set (no swap happened)
+    void StartNextLevelAfterDeath();            // CODE_0DA009
+    bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
+
+    // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
+    // each tagged with the milestone that replaces it.
+    void ProcessPlayerFireballsAndBreath();     // TODO M2 (Fireballs.cpp): CODE_0DB42F
+    void StartPlayerBreathBubble(uint8_t slot); // TODO M2 (Fireballs.cpp): CODE_0DB542
+    void ProcessFlagpole();                     // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
+    bool LevelEndWalkStep();                    // TODO M2 (LevelEnd.cpp): CODE_0FD2CD, true = keep walking right
+    void SpawnBlockBounceSprite(uint8_t slot);  // TODO M2 (Blocks.cpp): CODE_0DBCE2
+    void ProcessBouncedBlockSprite(uint8_t slot); // TODO M2 (Blocks.cpp): CODE_0DBE0F
+    void RevertBouncedBlocks();                 // TODO M2 (Blocks.cpp): CODE_0DBE77
+    void ProcessCoinAndHammerSprites();         // TODO M2 (Blocks.cpp): CODE_0DBA8C
+    void HandlePlayerLevelCollision();          // TODO M2 (Collision.cpp): CODE_0DE263
+    void WindUpdate();                          // TODO M2 Unit 5 (the wind): CODE_0FF2A8
+    void WindPushPlayer();                      // TODO M2 Unit 5 (the wind): CODE_0FF24F
+    void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250
+    void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
+    void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
+    void ProcessBulletShooters();               // TODO M3: CODE_0DB875
+    void ProcessWhirlpools();                   // TODO M3: CODE_0DB5FA
+    void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
+    void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
@@ -362,13 +447,13 @@ private:
     uint8_t playerCurrentCoinCount_ = 0;        // $075E
     uint8_t playerCurrentSize_ = 0;             // $0754
     uint8_t freeMovementDebugFlag_ = 0;         // $0E73
-    uint8_t levelEngineState000F_ = 0;          // $000F
+    uint8_t playerCurrentState_ = 0;          // $000F
     uint8_t scratch00E4_ = 0;                   // $00E4
     uint8_t scratch00E5_ = 0;                   // $00E5
     uint8_t scratch00E6_ = 0;                   // $00E6
     uint8_t scratchF9_ = 0;                     // $00F9
-    uint8_t playerLifeCount_ = 0;               // $075A
-    uint8_t unknownRAM0761_ = 0;
+    uint8_t playerCurrentLifeCount_ = 0;               // $075A
+    uint8_t otherPlayersLifeCount_ = 0;
     uint8_t unknownRAM009B_ = 0;
     uint8_t unknownRAM009C_ = 0;
     uint8_t unknownRAM009D_ = 0;
@@ -555,6 +640,64 @@ private:
     uint8_t unknownRAM0F03_ = 0;                // $0F03: CODE_0FD051 takes CODE_0FD096 when set
     uint8_t levelPreviewImageToUse_ = 0;        // $0E21
     uint8_t playerCurrentPose_ = 0;             // $06D5
+    // --- the player and the level engine (M2), declared as SMB1's Game.h
+    // declares them: same WRAM, same names (Constants.h's rule).
+    uint8_t absoluteXSpeed_ = 0;                // $0700: |XSpeed|, what the acceleration tables are keyed on
+    std::array<uint8_t, 6> addToScoreBuffer_{}; // RAM_SMB1_Level_ScoreSpr_AddToScoreBuffer $0145-$014A
+    uint8_t controllerABXYHeld_ = 0;            // RAM_SMB1_Global_ControllerABXYHeld $000A
+    uint8_t controllerLeftRightHeld_ = 0;       // RAM_SMB1_Global_ControllerLeftRightHeld $000C
+    uint8_t controllerUpDownHeld_ = 0;          // RAM_SMB1_Global_ControllerUpDownHeld $000B
+    uint8_t copyOfControllerABXYHeld_ = 0;      // RAM_SMB1_Global_CopyOfControllerABXYHeld $000D
+    uint8_t currentGravity_ = 0;                // $0709: this frame's downward acceleration
+    uint8_t enabledJoypadMask_ = 0;             // $0480: ANDed into every d-pad read ($FF once the level runs)
+    uint8_t fallingGravity_ = 0;                // $070A: the gravity used once the jump is released
+    uint8_t maximumXSpeed_ = 0;                 // $0463: the most positive X speed allowed (signed)
+    uint8_t minimumXSpeed_ = 0;                 // $045D: the most negative X speed allowed (signed)
+    uint8_t movementDirection_ = 0;             // $0046: the direction the player is actually moving
+    uint8_t otherPlayersCoinCount_ = 0;         // $0765
+    uint8_t otherPlayersStartingScreen_ = 0;    // $0762
+    uint8_t playerCurrentPhysicsType_ = 0;       // RAM_SMB1_Level_Player_CurrentPhysicsType $0028 (0 ground, 1 jumping, 2 falling, 3 vine)
+    uint8_t playerDisableObjectInteractionFlag_ = 0; // RAM_SMB1_Level_Player_DisableObjectInteractionFlag $0716
+    uint8_t playerFacingDirection_ = 0;         // RAM_SMB1_Level_Player_FacingDirection $0202 (1 right, 2 left)
+    uint8_t playerHitboxSizeIndex_ = 0;         // RAM_SMB1_Player_HitboxSizeIndex $048F
+    uint8_t playerIsDuckingFlag_ = 0;           // RAM_SMB1_Level_Player_IsDuckingFlag $0714
+    uint8_t playerSizeChangeAnimationFlag_ = 0; // RAM_SMB1_Level_Player_SizeChangeAnimationFlag $070B
+    uint8_t playerSubXSpeed_ = 0;               // $0705: the fractional half of XSpeed
+    uint8_t playerSubYPos_ = 0;                 // RAM_SMB1_Player_SubYPos $041C
+    uint8_t playerSubYSpeed_ = 0;               // RAM_SMB1_Player_SubYSpeed $043C
+    uint8_t playerWaitBeforeWarpingInPipe_ = 0; // RAM_SMB1_Player_WaitBeforeWarpingInPipe $06DE
+    uint8_t playerXPosHi_ = 0;                  // RAM_SMB1_Player_XPosHi $0078
+    uint8_t playerXSpeed_ = 0;                  // RAM_SMB1_Player_XSpeed $005D (signed)
+    uint8_t playerYPosHi_ = 0;                  // RAM_SMB1_Player_YPosHi $00BB
+    uint8_t playerYSpeed_ = 0;                  // RAM_SMB1_Player_YSpeed $00A0 (signed)
+    std::array<uint8_t, 3> timerDigits_{};      // RAM_SMB1_Level_TimerHundreds/Tens/Ones $07E9-$07EB
+    uint8_t underwaterLevelFlag_ = 0;           // RAM_SMB1_Level_UnderwaterLevelFlag $0704
+    uint8_t unknownRAM0256_ = 0;                // $0256: the player's OAM property/priority byte
+    uint8_t unknownRAM06FF_ = 0;                // $06FF: this frame's scroll amount, from the physics
+    uint8_t unknownRAM0703_ = 0;                // $0703: the player is skidding
+    uint8_t unknownRAM0706_ = 0;                // $0706: the jump's minimum height before B can be released
+    uint8_t unknownRAM0707_ = 0;                // $0707: the Y page the jump started on
+    uint8_t unknownRAM0708_ = 0;                // $0708: the Y position the jump started at
+    uint8_t unknownRAM070C_ = 0;                // $070C: the animation-speed index (also the fireball's pose)
+    uint8_t unknownRAM070D_ = 0;                // $070D
+    uint8_t unknownRAM070E_ = 0;                // $070E: a springboard is compressing under the player
+    uint8_t unknownRAM0712_ = 0;                // $0712: the death jingle has already been requested
+    uint8_t unknownRAM0713_ = 0;                // $0713: the flagpole has been grabbed
+    uint8_t unknownRAM0746_ = 0;                // $0746: the level-end walk's sub-state
+    uint8_t unknownRAM0748_ = 0;                // $0748: blocks/coins that changed state this level
+    uint8_t unknownRAM0755_ = 0;                // $0755: the player's X within the screen, for the scroll trigger
+    uint8_t unknownRAM0775_ = 0;                // $0775: how far the screen scrolled this frame
+    uint8_t unknownRAM0778_ = 0;                // $0778
+    uint8_t unknownRAM077F_ = 0;                // $077F: other player's size
+    uint8_t unknownRAM0780_ = 0;                // $0780: other player's power-up
+    uint8_t unknownRAM0781_ = 0;                // $0781: other player's hard-mode flag
+    uint8_t unknownRAM0B7A_ = 0;                // $0B7A: the level engine is driving the controller, not the player
+    uint8_t unknownRAM0E4E_ = 0;                // $0E4E: the player is inside a pipe
+    uint8_t unknownRAM0EB6_ = 0;                // $0EB6: the integer part of this frame's X movement
+    uint8_t unknownRAM0EC3_ = 0;                // $0EC3: which pad the frame-advance debug reads
+    uint8_t vineScreenExitFlag_ = 0;            // RAM_SMB1_Player_VineScreenExitFlag $0758
+    uint8_t xAccelerationHi_ = 0;               // $0701: the integer half of this frame's X acceleration
+    uint8_t xAccelerationLo_ = 0;               // $0702: its fractional half
     uint8_t playerXPosLo_ = 0;                  // $0219, one before the sprite slots
     uint8_t playerYPosLo_ = 0;                  // $0237
     uint8_t unknownRAM03AD_ = 0;                // $03AD: the X to re-enter at
@@ -573,7 +716,7 @@ private:
     uint8_t unknownRAM0F0B_ = 0;
     uint8_t unknownRAM00BA_ = 0;
     uint8_t unknownRAM0EC9_ = 0;
-    uint8_t unknownRAM0722_ = 0;
+    uint8_t copyOfDisableSpriteOAMResetFlag_ = 0;
     uint8_t disableSpriteOAMResetFlag_ = 0;      // $001B (DP $0000, not $0700)
     uint8_t unknownRAM15E5_ = 0;
     uint8_t unknownRAM1680_ = 0;
@@ -631,8 +774,8 @@ private:
     std::array<uint8_t, 7> randomBytes_{};       // $07B7-$07BD
     uint8_t unknownRAM07C7_ = 0;
     uint8_t unknownRAM07B0_ = 0;
-    uint8_t generalTimer0747_ = 0;               // $0747
-    uint8_t timerDivider0787_ = 0;               // $0787
+    uint8_t freezeSpritesTimer_ = 0;               // $0747
+    uint8_t genericTimer_ = 0;               // $0787
     std::array<uint8_t, 0x2C> timers0788_{};     // $0788-$07B3
 
     // Sound request mirrors ($1600-$1603), the echo shadows ($1604-$1607)

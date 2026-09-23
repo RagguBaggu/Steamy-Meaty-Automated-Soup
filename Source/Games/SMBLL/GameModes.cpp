@@ -226,7 +226,7 @@ void Game::TitleScreen_RestartTitle() {
     // CODE_0D85EC: back to state 0 behind a fade-out.
     gameMode_ = 0;
     currentState_ = 0;
-    unknownRAM0722_ = 0;
+    copyOfDisableSpriteOAMResetFlag_ = 0;
     fadeDirection_ = 0x01;
     ++unknownRAM0774_;
 }
@@ -389,7 +389,7 @@ void Game::RunTitleScreenEngine() {
     soundCh3_ = pendingSound3;
     // `LDA $0F / CMP #$06`: once the level engine reaches state 6 the
     // title screen clears $0EC8.
-    if (levelEngineState000F_ == 0x06) {
+    if (playerCurrentState_ == 0x06) {
         unknownRAM0EC8_ = 0;
     }
 }
@@ -492,7 +492,7 @@ void Game::Level_State02_EnterLevel() {
         bus_.Write8(kSpriteOAMIndexTable + x, kInitialSpriteOAMIndexTable[x]);
     }
     unknownRAM06C9_ = 0xFF; // JSR CODE_0DA04E
-    ++unknownRAM0722_;
+    ++copyOfDisableSpriteOAMResetFlag_;
     ++currentState_;
 }
 
@@ -514,7 +514,7 @@ void Game::LoadSaveBufferIntoPlayerRAM() {
         // CODE_0FD096
         currentLevel_ = bus_.Read8(kSRAM_InitialSelectedLevel);
         currentLevelNumberDisplay_ = unknownRAM0E24_;
-        playerLifeCount_ = 0x02;
+        playerCurrentLifeCount_ = 0x02;
         playerCurrentCoinCount_ = 0;
         noWorld9Flag_ = 0;
         for (uint32_t i = 0; i < 6; ++i) { // CODE_0FD0B1
@@ -534,7 +534,7 @@ void Game::LoadSaveBufferIntoPlayerRAM() {
     }
     currentLevel_ = sublevel;
     otherPlayersLevel_ = sublevel;
-    playerLifeCount_ = bus_.Read8(kSaveBuffer + 3);
+    playerCurrentLifeCount_ = bus_.Read8(kSaveBuffer + 3);
     noWorld9Flag_ = bus_.Read8(kSaveBuffer + 4);
     CopyTopScoreFromSRAM(); // falls through into CODE_0FD085
 }
@@ -1018,7 +1018,7 @@ void Game::SetLevelPalette() {
     // this is SMB1's translation with SMBLL's two tables.
     uint8_t which = unknownRAM0744_ != 0 ? unknownRAM0744_ : unknownRAM00BA_;
     uint16_t color;
-    if (unknownRAM0743_ != 0 && !(unknownRAM0744_ & 0x04) && !(playerLifeCount_ & 0x80)) {
+    if (unknownRAM0743_ != 0 && !(unknownRAM0744_ & 0x04) && !(playerCurrentLifeCount_ & 0x80)) {
         color = 0x522A; // the bonus room's own colour 0
     } else {
         color = static_cast<uint16_t>(bus_.Read16(kROM_BackAreaColors + static_cast<uint32_t>(which) * 2));
@@ -1265,7 +1265,7 @@ void Game::BufferStatusBarText(uint8_t which) {
     }
     if (which == 0x01) {
         // CODE_0D8E1F: the lives count, split into hundreds/tens/units.
-        uint8_t lives = static_cast<uint8_t>(playerLifeCount_ + 1);
+        uint8_t lives = static_cast<uint8_t>(playerCurrentLifeCount_ + 1);
         if (lives >= 0x0A) {
             scratch00E4_ = 0;
             scratch00E5_ = 0;
@@ -1298,7 +1298,7 @@ void Game::BufferStatusBarText(uint8_t which) {
     if (which == 0x02 && gameMode_ != 0x03) {
         // CODE_0D8E86 keeps $0753 as-is when $0761 is negative; otherwise
         // the other player's name is shown.
-        a = (unknownRAM0761_ & 0x80) ? currentCharacter_
+        a = (otherPlayersLifeCount_ & 0x80) ? currentCharacter_
                                      : static_cast<uint8_t>(currentCharacter_ ^ 0x01);
     }
     if (!(a & 0x01)) { // LSR / BCC

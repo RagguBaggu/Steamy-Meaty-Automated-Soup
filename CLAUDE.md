@@ -453,6 +453,24 @@ here.
   per-level tileset upload sequence (32 levels, five of seven companion
   arms), `stripe_check.py` (any screen built out of stripes) and the
   staged checks for the top score, the level music and the attract demo.
+  **M2 Unit 1 (2026-09-23): `Player.cpp`**, the level engine and the
+  player -- produced from SMB1's (after the nine SMB1 divergences it
+  exposed were fixed there, the last being SMB1's star-palette cycle
+  below the level) with SMBLL's deltas edited in: Luigi's
+  own jump gravity (`DATA_0DB20A`/`DATA_0DB211`) and his undoubled
+  turn-around (`$0EC2`), the wind hooks (`CODE_0FF2A8`/`CODE_0FF24F`,
+  stubbed until the wind unit), a pit turning the wind off instead of
+  resetting the power-up, a restart that always comes back small, a swap
+  of only the seven `$075A`/`$0761` bytes, `CODE_0DB0B0`'s 9-4 roll-over
+  into world A with hard mode, a flat `$10` hidden-1up test, fixed
+  coin/score digit offsets, the coin-heaven platform redraw in the fade,
+  and a debug arm that returns a carry. Verified headlessly on 1-1 for
+  both brothers (walk cap, jump bands, fall, death, restart). Collision,
+  pose/OAM, fireballs, the flagpole, blocks and the wind are the rest of
+  M2 and are stubbed, so the player walks through the floor for now.
+  **`kSRAM_EnableSMASDebugModeFlag` was `$701FF7`** (empty in the SRAM
+  map) where the listing reads `$700007` -- the same shape as M1's
+  `$701FF2` bug.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

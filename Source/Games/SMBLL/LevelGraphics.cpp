@@ -849,8 +849,8 @@ void Game::SetLevelMusic() {
         }
     }
     // CODE_0FD91C
-    uint8_t a = levelEngineState000F_;
-    if (levelEngineState000F_ != 0x04 && levelEngineState000F_ != 0x05) {
+    uint8_t a = playerCurrentState_;
+    if (playerCurrentState_ != 0x04 && playerCurrentState_ != 0x05) {
         // **Three bonus-room areas, not SMB1's one.** SMB1 tests $DB
         // against $1B alone; SMBLL tests $39, $3B and $3D.
         const bool bonusRoom = unknownRAM00DB_ == 0x39 || unknownRAM00DB_ == 0x3B ||
