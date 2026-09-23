@@ -163,3 +163,21 @@ uniqueness check existed, reported four spurious shift regions — a `-383`
 in bank `$0D` and `-164`/`-342`/`-506` in bank `$00` (the four
 near-identical "THANK YOU" tables matching each other). None of them are
 real.
+
+## relabel.py
+
+```
+py -3.13 Tools/SmbllAlign/relabel.py Source/Games/SMB1/X.cpp Source/Games/SMBLL/X.cpp
+```
+
+Copies an SMB1 port file to SMBLL with its comments' labels mapped to
+SMBLL's: routine starts through `report.json`; inner labels by their
+offset inside an identical routine, or else by the nearest SMBLL label
+(within $30 of the expected offset) whose first three instructions have
+the same mnemonics and immediates. Anything it cannot resolve is left as
+`(SMB1 CODE_xxxxxx)` and listed, so nothing is silently guessed. It does
+**not** touch the code, the tables' byte values or their ROM addresses --
+re-check every table at SMBLL's own address, and edit the deltas in by
+hand. First used for M3 Unit 5's SpritesScenery.cpp (14 of ~90 labels
+left to resolve by hand).
+
