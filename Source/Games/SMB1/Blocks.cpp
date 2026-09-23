@@ -118,7 +118,7 @@ void Game::BumpBlock(uint8_t tile) {
     // A big player breaks bricks ($12), a small one only bumps them ($11).
     WriteRam(static_cast<uint16_t>(kRAM_BounceSpr_State + slot),
              (playerCurrentSize_ != 0) ? 0x11 : 0x12);
-    QueueRevertedBlockStripe(0x00); // CODE_03939B: blank the block for now
+    QueueRevertedBlockStripe(0x00, blockSlotIndex_); // CODE_03939B: blank the block for now
 
     slot = blockSlotIndex_;
     SlotWrite(kRAM_BlockYPosIndex, slot, scratch02_);
@@ -257,7 +257,7 @@ void Game::CollectCoinAboveBumpedBlock(uint8_t slot) {
     }
     WriteRam(static_cast<uint16_t>(column + scratch02_), 0x00);
     soundCh3_ = kSound0063_Coin;
-    QueueErasedTileStripe(); // CODE_039380
+    QueueErasedTileStripe(blockSlot); // CODE_039380
     SpawnCoinSpriteFromBlock(blockSlot);
 }
 
@@ -403,7 +403,7 @@ void Game::RevertBouncedBlocks() {
         const uint16_t column = static_cast<uint16_t>(scratch06_ | (scratch07_ << 8));
         WriteRam(static_cast<uint16_t>(column + scratch02_), tile);
         // CODE_039391 = CODE_03939D plus this pair of counters.
-        QueueRevertedBlockStripe(tile);
+        QueueRevertedBlockStripe(tile, index);
         ++blocksThatChangedStateCounter_;
         SlotWrite(kRAM_RevertBlockStateFlag, index,
                   static_cast<uint8_t>(SlotRead(kRAM_RevertBlockStateFlag, index) - 1));

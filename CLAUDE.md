@@ -471,6 +471,25 @@ here.
   **`kSRAM_EnableSMASDebugModeFlag` was `$701FF7`** (empty in the SRAM
   map) where the listing reads `$700007` -- the same shape as M1's
   `$701FF2` bug.
+  **M2 Unit 2 (2026-09-23): `Collision.cpp`**, read from SMBLL's own
+  listing with SMB1's file only as the skeleton, because the routines
+  match one for one but the tile map does not: nearly every tile literal
+  moves (coins `$EA/$EB`, flagpole `$2D/$2E`, axe `$FE`, springboard
+  `$6E/$6F`, six climbable tiles `$5C-$61`, both threshold tables, the
+  pipe seam `$17/$16`). Behavioural deltas: the flagpole does not turn
+  the player, and awards the Lost Levels' 1-up (both coin digits equal
+  to the timer's last digit -> score index 5); the springboard sets the
+  falling gravity too; a warp-zone pipe indexes `DATA_0D8D98` with
+  `$06D6` directly and, from worlds 1-8, sets `NoWorld9Flag`. Verified
+  headlessly by walking 1-1 (floor, the first pipe's wall push, landing
+  on it) and by staged tiles: a coin (count, erase, the stripe at VRAM
+  `$0318`), the flagpole grab with and without the 1-up, a pipe entry
+  and a springboard. The same reading found **four SMB1 divergences**,
+  fixed in SMB1's `Collision.cpp` too: the floor path's wall push is a
+  `JMP` that ends the routine (the port went on into the side probes),
+  the push spares an X speed of exactly `$80`, the stripe goes at
+  `$1701 + (uint8)(lo + 1)`, and the probe, push, vine snap and stripe
+  writer all leave scratch bytes the port never wrote.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

@@ -99,6 +99,7 @@ uint8_t Game::ProbeLevelTile(uint8_t probe, uint8_t horizontal, uint8_t slot) {
     const uint8_t yPosLo = SlotRead(kTblYPosLo, slot);
     const uint8_t displacement = kProbeXDisplacement[probe % 28];
     const uint8_t xLow = static_cast<uint8_t>(displacement + xPosLo);
+    scratch05_ = xLow; // `STA $05`
     const bool carry = (static_cast<uint16_t>(displacement) + xPosLo) > 0xFF;
     const uint8_t xHigh = static_cast<uint8_t>(xPosHi + (carry ? 1 : 0));
     // `AND #$01 / LSR / ORA $05 / ROR / LSR x3`: the page's bit 0 becomes
@@ -256,9 +257,14 @@ void Game::HandlePlayerLevelCollision() {
                     playerCurrentPhysicsType_ = 0x00; // CODE_03E40B
                 } else if (scratch04_ >= 0x05) {
                     // Too far into the tile to be standing on it: this is
-                    // a wall, so push the player back out of it.
+                    // a wall, so push the player back out of it. The ROM's
+                    // `JMP CODE_03E6B5` ends the whole routine there -- the
+                    // side probes do not run this frame. Until 2026-09-23
+                    // the port went on into them; found porting SMBLL's
+                    // identical CODE_0DE336.
                     scratch00_ = movementDirection_;
                     PushPlayerOutOfWall();
+                    return;
                 } else {
                     // CODE_03E3F3: land.
                     StartSpringboard(landed);
@@ -416,8 +422,11 @@ void Game::PushPlayerOutOfWall() {
             move = true;
         }
     } else {
+        // CODE_03E6C8: `CPY #$01 / BPL skip` is a sign test of XSpeed - 1,
+        // so 0 and $81-$FF move the player and $01-$80 do not. This was
+        // `XSpeed == 0 || negative` until 2026-09-23, which also moved $80.
         maskBit = 0x02;
-        if (playerXSpeed_ == 0x00 || IsNegative(playerXSpeed_)) {
+        if (IsNegative(static_cast<uint8_t>(playerXSpeed_ - 0x01))) {
             step = 0x01;
             move = true;
         }
@@ -426,6 +435,7 @@ void Game::PushPlayerOutOfWall() {
         timers0788_[0x05] = 0x10; // $078D: hold the scroll still briefly
         playerXSpeed_ = 0x00;
         const uint8_t high = IsNegative(step) ? 0xFF : 0x00;
+        scratch00_ = high; // `STY $00`
         bool carry = false;
         playerXPosLo_ = AddWithCarry(step, playerXPosLo_, carry);
         playerXPosHi_ = AddWithCarry(playerXPosHi_, high, carry);
@@ -472,10 +482,13 @@ void Game::GrabFlagpole(uint8_t tile) {
     const uint8_t screenX = ReadRam(0x03AE); // the vine sprite's screen X
     if (ReadRam(0x0398) != 0 && IsNegative(screenX) && screenX >= 0xF8) {
         // CODE_03E5AF: snap to the vine the player is riding.
+        // The sum goes through $E4/$E5, which the ROM leaves holding it.
         uint16_t vine = static_cast<uint16_t>(ReadRam(0x0223) | (ReadRam(0x0082) << 8));
         vine = static_cast<uint16_t>(vine + 7);
-        playerXPosLo_ = static_cast<uint8_t>(vine & 0xFF);
-        playerXPosHi_ = static_cast<uint8_t>(vine >> 8);
+        scratch00E4_ = static_cast<uint8_t>(vine & 0xFF);
+        scratch00E5_ = static_cast<uint8_t>(vine >> 8);
+        playerXPosLo_ = scratch00E4_;
+        playerXPosHi_ = scratch00E5_;
         playerFacingDirection_ = 0x02;
         return;
     }
@@ -535,16 +548,17 @@ void Game::ReachedCastleAxe() {
 // The single-block stripe writer: CODE_039380 / CODE_03939B / CODE_0393CE.
 // ---------------------------------------------------------------------------
 
-// CODE_039380: the tile just became blank.
-void Game::QueueErasedTileStripe() {
-    BufferChangedBlockStripe(0x03);
+// CODE_039380: the tile just became blank. `x` is whatever X holds, which
+// CODE_0393CE parks in $00.
+void Game::QueueErasedTileStripe(uint8_t x) {
+    BufferChangedBlockStripe(0x03, x);
     stripeImageToUpload_ = 0x06;
     AdvanceStripeIndex();
 }
 
 // CODE_03939B / CODE_03939D: a bumped block is settling back; which of
 // the four tile groups it shows depends on what it turned into.
-void Game::QueueRevertedBlockStripe(uint8_t tile) {
+void Game::QueueRevertedBlockStripe(uint8_t tile, uint8_t x) {
     uint8_t group = 0x03;
     if (tile != 0x00) {
         group = 0x00;
@@ -555,7 +569,7 @@ void Game::QueueRevertedBlockStripe(uint8_t tile) {
             }
         }
     }
-    BufferChangedBlockStripe(group);
+    BufferChangedBlockStripe(group, x);
     AdvanceStripeIndex();
 }
 
@@ -563,12 +577,18 @@ void Game::QueueRevertedBlockStripe(uint8_t tile) {
 // halves of one 2x2 metatile) plus a terminator, using the buffer
 // pointer in $06 and the row in $02 that the probe left behind. The
 // original indexes the table with the low byte of the stripe index only.
-void Game::BufferChangedBlockStripe(uint8_t group) {
-    const uint16_t page = (scratch06_ >= 0xD0) ? 0x0400 : 0x0000;
+// It also leaves X in $00, the index in $01, the page in $03 and the
+// address in $04/$05, none of which the port wrote until 2026-09-23.
+void Game::BufferChangedBlockStripe(uint8_t group, uint8_t x) {
+    scratch00_ = x;
+    scratch01_ = static_cast<uint8_t>((StripeIndex() & 0xFF) + 1);
+    scratch03_ = (scratch06_ >= 0xD0) ? 0x04 : 0x00;
     const uint8_t rowPlusStatusBar = static_cast<uint8_t>(scratch02_ + 0x20);
     uint16_t address = static_cast<uint16_t>((rowPlusStatusBar << 2) +
                                              ((scratch06_ & 0x0F) << 1));
-    address = static_cast<uint16_t>(address + page);
+    address = static_cast<uint16_t>(address + (scratch03_ << 8));
+    scratch04_ = static_cast<uint8_t>(address & 0xFF);
+    scratch05_ = static_cast<uint8_t>(address >> 8);
     BufferStripeAtAddress(address, group);
 }
 
@@ -578,7 +598,11 @@ void Game::BufferChangedBlockStripe(uint8_t group) {
 void Game::BufferStripeAtAddress(uint16_t address, uint8_t group) {
     const uint16_t swapped = static_cast<uint16_t>((address << 8) | (address >> 8)); // XBA
 
-    const uint32_t base = kStripeImageUploadTable + (StripeIndex() & 0xFF);
+    // Both callers enter with `LDY $1700 / INY` in 8-bit index mode, and
+    // the entries go at $1701,y: the low byte plus one, wrapping at $FF.
+    // `$1702 + lo` agreed everywhere but that wrap.
+    const uint8_t y = static_cast<uint8_t>((StripeIndex() & 0xFF) + 1);
+    const uint32_t base = kStripeImageUploadTable - 1 + y;
     auto put = [&](uint32_t offset, uint16_t value) {
         bus_.Write8(base + offset, static_cast<uint8_t>(value & 0xFF));
         bus_.Write8(base + offset + 1, static_cast<uint8_t>(value >> 8));

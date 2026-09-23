@@ -518,9 +518,9 @@ private:
     void CollectCoinTile();                     // CODE_03E4C8
     void EraseCollidedTile();                   // CODE_03E514
     void ReachedCastleAxe();                    // CODE_03E4D1
-    void QueueErasedTileStripe();               // CODE_039380
-    void QueueRevertedBlockStripe(uint8_t tile);// CODE_03939B/CODE_03939D
-    void BufferChangedBlockStripe(uint8_t group); // CODE_0393CE (line 2970)
+    void QueueErasedTileStripe(uint8_t x = 0);  // CODE_039380; x = the X register it parks in $00
+    void QueueRevertedBlockStripe(uint8_t tile, uint8_t x = 0); // CODE_03939B/CODE_03939D
+    void BufferChangedBlockStripe(uint8_t group, uint8_t x = 0); // CODE_0393CE (line 2970)
     void BufferStripeAtAddress(uint16_t address, uint8_t group); // CODE_039400
     void AdvanceStripeIndex();                  // CODE_0393BF
 
