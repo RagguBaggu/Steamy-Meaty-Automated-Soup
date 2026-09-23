@@ -1649,6 +1649,7 @@ void Game::HurtOrKillPlayer() {
     playerXSpeed_ = 0x00;
     playerCurrentSize_ = 0x01;
     SetLevelPalette();
+    soundCh2_ |= kSound0061_TurnOffWind; // TSB: dying stops the wind
     musicCh1_ = kLevelMusic_MarioDied;
     unknownRAM0E67_ = kLevelMusic_MarioDied;
     disableScrollingFlag_ = kLevelMusic_MarioDied;
