@@ -830,12 +830,14 @@ void Game::SetPlayerColorMath() {
 
 // CODE_03B373
 void Game::RunPlayerPhysics() {
-    uint8_t ducking = 0x00;
-    if (playerCurrentSize_ == 0 && playerCurrentPhysicsType_ == 0) {
-        ducking = static_cast<uint8_t>(controllerUpDownHeld_ & kPad1_Down);
-    }
-    if (playerCurrentSize_ == 0 || playerCurrentPhysicsType_ == 0) {
-        playerIsDuckingFlag_ = ducking;
+    // `LDA #$00 / LDY size / BNE store / LDA physics / BNE skip / LDA
+    // down`: a small player's flag is cleared every frame, a big one's is
+    // set from Down on the ground and left alone in the air. This used to
+    // skip the store for a small player in the air as well.
+    if (playerCurrentSize_ != 0) {
+        playerIsDuckingFlag_ = 0x00; // CODE_03B382 with A = 0
+    } else if (playerCurrentPhysicsType_ == 0) {
+        playerIsDuckingFlag_ = static_cast<uint8_t>(controllerUpDownHeld_ & kPad1_Down);
     }
     // CODE_03B385
     SetJumpAndGravityValues();
@@ -867,7 +869,11 @@ void Game::PlayerPhysics00_OnGround() {
 // CODE_03B3BA: falling -- the jump's "hold to go higher" window is over.
 void Game::PlayerPhysics02_Falling() {
     currentGravity_ = fallingGravity_;
-    PlayerPhysics01_JumpBody();
+    // `JMP CODE_03B3FC` -- past the underwater block. This used to call
+    // the whole jump body, so a player falling underwater could turn to
+    // face the d-pad and took the skid bookkeeping, neither of which the
+    // console does.
+    PlayerPhysicsAirborneTail();
 }
 
 // CODE_03B3C3: rising. Releasing B (or passing the minimum height)
@@ -879,9 +885,11 @@ void Game::PlayerPhysics01_Jumping() {
         uint8_t stillHeld = static_cast<uint8_t>(controllerABXYHeld_ & (kPad2_A | kPad1_B) &
                                                  copyOfControllerABXYHeld_);
         if (stillHeld == 0) {
-            bool carry = true;
-            uint8_t risen = SubWithBorrow(unknownRAM0708_, playerYPosLo_, carry);
-            if (carry && risen >= unknownRAM0706_) {
+            // `SEC / SBC YPosLo / CMP $0706 / BCC`: the CMP decides, and
+            // the SBC's borrow is thrown away. This used to require no
+            // borrow as well.
+            const uint8_t risen = static_cast<uint8_t>(unknownRAM0708_ - playerYPosLo_);
+            if (risen >= unknownRAM0706_) {
                 currentGravity_ = fallingGravity_;
             }
         }
@@ -900,7 +908,12 @@ void Game::PlayerPhysics01_JumpBody() {
             playerFacingDirection_ = controllerLeftRightHeld_;
         }
     }
-    // CODE_03B3FC
+    PlayerPhysicsAirborneTail();
+}
+
+// CODE_03B3FC: accelerate, move, and fall -- where the falling handler
+// joins the jump body.
+void Game::PlayerPhysicsAirborneTail() {
     if (controllerLeftRightHeld_ != 0) {
         AccelerateHorizontally(controllerLeftRightHeld_);
     }

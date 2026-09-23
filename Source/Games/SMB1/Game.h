@@ -467,6 +467,7 @@ private:
     void PlayerPhysics01_Jumping();             // CODE_03B3C3
     void PlayerPhysics01_JumpBody();            // CODE_03B3E1: what both airborne handlers share
     void PlayerPhysics02_Falling();             // CODE_03B3BA
+    void PlayerPhysicsAirborneTail();           // CODE_03B3FC: where the falling handler joins the jump body
     void PlayerPhysics03_ClimbingVine();        // SMB1_PlayerPhysics03_ClimbingVine (line 7185)
     void UpdateSkidState();                     // CODE_03B5F0
     void AccelerateHorizontally(uint8_t held);  // CODE_03B62B
