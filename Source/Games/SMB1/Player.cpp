@@ -517,7 +517,12 @@ void Game::PlayerState06_ShowLevelIntro() {
     uint8_t screen = ((currentLevelNumberDisplay_ & 0x01) != 0) ? packed
                                                                 : static_cast<uint8_t>(packed >> 4);
     screen &= 0x0F;
-    if (screen >= layer1XPosHi_) {
+    // `CMP $071A / BEQ keep / BCC keep / LDA #$00`: the checkpoint is kept
+    // when it is at or behind the screen the camera reached, and only a
+    // checkpoint *past* it is dropped. This was `>=` until 2026-09-23, which
+    // restarted a death on exactly the checkpoint screen from the level's
+    // start; found while porting SMBLL's identical CODE_0D9F97.
+    if (screen > layer1XPosHi_) {
         screen = 0x00;
     }
     currentStartingScreen_ = screen;
