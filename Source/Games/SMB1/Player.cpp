@@ -130,6 +130,9 @@ constexpr uint32_t kROM_StarPowerPlayerPalettes = 0x05ED40;
 // RAM_SMB1_TitleScreen_TopScoreMillionsDigit ($07C8): the base of the
 // contiguous digit tables CODE_039D06 indexes into.
 constexpr uint16_t kTblScoreDigitsBase = 0x07C8;
+// RAM_SMB1_Player_MariosScoreMillionsDigit: where CODE_039D40's 999999 cap
+// writes, whichever player's score overflowed.
+constexpr uint16_t kRAM_MariosScoreMillionsDigit = 0x07CE;
 
 // 6502 helpers: ADC/SBC with an explicit carry, and the signed tests the
 // BPL/BMI branches make on a byte.
@@ -1494,12 +1497,27 @@ void Game::AddToScore(uint8_t digitOffset) {
                 WriteRam(static_cast<uint16_t>(0x0144 + x), static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(0x0144 + x)) - 1));
                 sum = 0x09;
             } else if (sum >= 0x0A) {
-                // CODE_039D40: carry into the digit above.
-                sum = static_cast<uint8_t>(sum - 0x0A);
-                if (x != 0) {
-                    WriteRam(static_cast<uint16_t>(0x0144 + x),
-                             static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(0x0144 + x)) + 1));
+                if (x == 0) {
+                    // CODE_039D40 with X = 0: the leading digit overflowed,
+                    // so the score caps at 999999. `LDX #$05 / LDA #$09 /
+                    // STA MariosScoreMillionsDigit,x / DEX / BNE` fills the
+                    // five lower digits -- of *Mario's* run at $07CE, even
+                    // when this was Luigi's score, which is the original's
+                    // own quirk -- and `LDA #$13 / SBC #$0A` makes this
+                    // digit 9 too. Until 2026-09-23 the port wrapped to
+                    // 0xxxxx instead.
+                    for (int i = 5; i >= 1; --i) {
+                        WriteRam(static_cast<uint16_t>(kRAM_MariosScoreMillionsDigit + i), 0x09);
+                    }
+                    sum = 0x09;
+                } else {
+                    // CODE_039D50: carry into the digit above.
+                    sum = static_cast<uint8_t>(sum - 0x0A);
                 }
+                // `INC $0144,x` runs on both paths; with X = 0 it lands on
+                // $0144, which the clear below zeroes anyway.
+                WriteRam(static_cast<uint16_t>(0x0144 + x),
+                         static_cast<uint8_t>(ReadRam(static_cast<uint16_t>(0x0144 + x)) + 1));
             }
             WriteRam(digitAddress, sum);
         }
