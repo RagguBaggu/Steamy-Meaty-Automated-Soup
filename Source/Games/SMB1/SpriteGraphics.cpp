@@ -75,8 +75,13 @@ constexpr uint8_t kPeachToadWobble[32] = {
 // DATA_05CB38 ($05CB38 -- this part of bank $05 is unshifted, verified
 // byte-exact against rom/): the Bullet Bill's and its launcher's ten
 // animation tiles.
-constexpr uint8_t kBulletBillTiles[10] = {
+// The index is `($0F4F,x >> 2) & $0F`, so frames 10-15 would read on into
+// the drawing routine's own first six bytes (`PHB / PHK / PLB / PHY /
+// LDA $0B46,x`); the counter resets at $24, so they are never reached,
+// but the table carries them rather than wrapping.
+constexpr uint8_t kBulletBillTiles[16] = {
     0x0E, 0x0E, 0x0E, 0x66, 0x66, 0x64, 0x64, 0x64, 0x66, 0x66,
+    0x8B, 0x4B, 0xAB, 0x5A, 0xBD, 0x46,
 };
 
 // DATA_03ED8C ($03ED8C, 258 bytes, verified byte-exact against rom/):
@@ -351,18 +356,17 @@ void Game::DrawSpriteTiles(uint8_t slot) {
         // CODE_03F0DD: the sprites with only one frame.
         if (effectiveID != kSpriteID_Goomba && effectiveID != kSpriteID_BulletBill &&
             effectiveID != kSpriteID_Podoboo && effectiveID < kSpriteID_RemoveGenerators) {
-            uint8_t maskIndex = 0;
-            bool stop = false;
             if (effectiveID == kSpriteID_BowserFireGenerator) {
-                maskIndex = 1;
-                if (currentWorld_ >= 0x07) {
-                    // The last castle's flames have their own tiles.
+                // ID $15 is what Peach and Toad are drawn as, and it is
+                // never animated: `CMP #$07 / BCS CODE_03F11A` keeps
+                // Peach's own tiles in world 8, and below that the tiles
+                // become Toad's ($A2, frame 3). Either way it skips
+                // CODE_03F105, so DATA_03EEC4's second byte is never used.
+                if (currentWorld_ < 0x07) {
                     tileIndex = 0xA2;
                     frame = 0x03;
-                    stop = true;
                 }
-            }
-            if (!stop && (frameCounter_ & TableByte(kAnimationMaskTable, maskIndex)) == 0) {
+            } else if ((frameCounter_ & TableByte(kAnimationMaskTable, 0)) == 0) {
                 reachedF10C = true;
             }
         }
@@ -396,7 +400,11 @@ void Game::EmitSpriteOAM(uint8_t slot, uint8_t tileIndex, uint8_t frame, uint8_t
     // CODE_05E8CA draws a spinning shell itself; the carry it returns is
     // what skips the three tile pairs below and CODE_05E9AB after them.
     if (!DrawSpinningShellOverlay(slot, property, oam)) {
-        uint8_t writeY = yPos;
+        scratch02_ = yPos;
+        scratch03_ = facing;
+        scratch04_ = property;
+        scratch05_ = xPos;
+        uint8_t& writeY = scratch02_;
         uint32_t entry = oam;
         uint8_t index = tileIndex;
         for (int pair = 0; pair < 3; ++pair) {
@@ -404,6 +412,8 @@ void Game::EmitSpriteOAM(uint8_t slot, uint8_t tileIndex, uint8_t frame, uint8_t
             // An 8-bit X, so the pair can reach byte 256 of the table.
             const uint8_t left = kSpriteTiles[index];
             const uint8_t right = kSpriteTiles[index + 1];
+            scratch00_ = left;
+            scratch01_ = right;
             if (writeY == 0xF9) {
                 writeY = 0xF0;
             }
@@ -437,7 +447,9 @@ void Game::EmitSpriteOAM(uint8_t slot, uint8_t tileIndex, uint8_t frame, uint8_t
             bus_.Write8(kSpriteOAMBase + oam + i * 4 + 2,
                         TableByte(kPodobooTileTable, static_cast<uint8_t>(base + i)));
         }
-        return;
+        // `LDX $9E` and on into CODE_03F188 -- no RTS, so the flip, the
+        // mirror and the size bits all follow. (Unreached in retail: the
+        // Podoboo draws through CODE_05EA89, and the preview has none.)
     }
 
     if (effectiveID == kSpriteID_BulletBill) {
@@ -554,7 +566,14 @@ void Game::FinishSpriteOAM(uint8_t slot, uint8_t effectiveID, uint32_t oam) {
     const uint16_t absoluteX = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
                                                      (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
     for (int half = 0; half < 2; ++half) {
-        const uint16_t distance = static_cast<uint16_t>((absoluteX + half * 8) - scratch0042_);
+        // $0E14 holds the X, $0E12 its camera distance; `STZ $04` first.
+        scratch04_ = 0x00;
+        const uint16_t columnX = static_cast<uint16_t>(absoluteX + half * 8);
+        WriteRam(0x0E14, static_cast<uint8_t>(columnX & 0xFF));
+        WriteRam(0x0E15, static_cast<uint8_t>(columnX >> 8));
+        const uint16_t distance = static_cast<uint16_t>(columnX - scratch0042_);
+        WriteRam(0x0E12, static_cast<uint8_t>(distance & 0xFF));
+        WriteRam(0x0E13, static_cast<uint8_t>(distance >> 8));
         const uint8_t size = (distance >> 8) != 0 ? 0x01 : 0x00;
         const uint32_t base = kSpriteOAMSizeBase + oam + half * 4;
         bus_.Write8(base, size);
@@ -622,6 +641,10 @@ void Game::DrawPodobooSprite(uint8_t slot) {
     const uint16_t spriteX = static_cast<uint16_t>(
         SlotRead(kRAM_NorSpr_XPosLo, slot) | (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
     const uint16_t x = static_cast<uint16_t>(spriteX - scratch0042_);
+    WriteRam(0x00E4, static_cast<uint8_t>(spriteX & 0xFF));
+    WriteRam(0x00E5, static_cast<uint8_t>(spriteX >> 8));
+    WriteRam(0x00E6, static_cast<uint8_t>(x & 0xFF));
+    WriteRam(0x00E7, static_cast<uint8_t>(x >> 8));
     bus_.Write8(kSpriteOAMSizeBase + oam, (x & 0xFF00) != 0 ? 0x03 : 0x02);
 }
 
@@ -663,11 +686,13 @@ void Game::DrawBulletBillSprite(uint8_t slot) {
     bus_.Write8(kSpriteOAMBase + oam, ReadRam(static_cast<uint16_t>(kTblScreenXLo + 1)));
     const uint8_t screenY = ReadRam(static_cast<uint16_t>(kTblScreenY + 1));
     bus_.Write8(kSpriteOAMBase + oam + 1, static_cast<uint8_t>(screenY + 0x08));
-    bus_.Write8(kSpriteOAMBase + oam + 2, kBulletBillTiles[frame % 10]);
+    bus_.Write8(kSpriteOAMBase + oam + 2, kBulletBillTiles[frame]);
 
     const uint16_t spriteX = static_cast<uint16_t>(
         SlotRead(kRAM_NorSpr_XPosLo, slot) | (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
     const uint16_t x = static_cast<uint16_t>(spriteX - scratch0042_);
+    WriteRam(0x00E4, static_cast<uint8_t>(x & 0xFF));
+    WriteRam(0x00E5, static_cast<uint8_t>(x >> 8));
     bus_.Write8(kSpriteOAMSizeBase + oam, (x & 0xFF00) != 0 ? 0x03 : 0x02);
 
     // CODE_05CBD0: hide it unless it is on the visible part of the one
@@ -691,6 +716,7 @@ bool Game::DrawSpinningShellOverlay(uint8_t slot, uint8_t& property, uint32_t oa
         (!IsNegative(status) && (status & 0x06) != 0)) {
         return false;
     }
+    WriteRam(0x00E0, status);
     // CODE_03DF00 sets bit 7 the frame a shell is kicked, and that is
     // the only way past the test below: the three comparisons are
     // unreachable (a status with bit 1 or 2 set and bit 7 clear already
@@ -712,6 +738,7 @@ bool Game::DrawSpinningShellOverlay(uint8_t slot, uint8_t& property, uint32_t oa
     // Buzzy Beetle's shell and a third for one the player is carrying.
     const uint8_t frame = static_cast<uint8_t>(
         ReadRam(static_cast<uint16_t>(kRAM_NorSpr_ShellSpinFrame + slot)) & 0x0C);
+    WriteRam(0x00E4, frame);
     uint8_t tileIndex = frame;
     if (id == kSpriteID_BuzzyBeetle) {
         tileIndex = static_cast<uint8_t>(tileIndex + 0x10);
@@ -720,6 +747,7 @@ bool Game::DrawSpinningShellOverlay(uint8_t slot, uint8_t& property, uint32_t oa
         tileIndex = static_cast<uint8_t>(tileIndex + 0x20);
         property |= 0x80;  // carried, so the whole shell is upside down
     }
+    scratch04_ = property;
 
     // CODE_05E92D: the four tiles are the sprite's OAM entries 2-5 (the
     // original advances Y by eight *bytes*, which is two entries), one
@@ -779,6 +807,7 @@ void Game::DrawPeachAndToadWobble(uint8_t slot, uint32_t oam) {
     }
     const uint8_t phase = static_cast<uint8_t>(ReadRam(kRAM_PeachToadWobblePhase) & 0x1F);
     const uint8_t shift = kPeachToadWobble[phase];
+    WriteRam(0x00DD, shift);
     for (uint32_t i = 0; i < 6; ++i) {
         const uint32_t at = kSpriteOAMBase + oam + i * 4 + 1;
         bus_.Write8(at, static_cast<uint8_t>(bus_.Read8(at) + shift));
