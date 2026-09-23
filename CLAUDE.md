@@ -599,6 +599,29 @@ here.
   byte-checked by script. Verified by rendering: staged Goomba, Koopa
   and a hanging red Piranha on 1-1, and **the level preview's enemies
   now appear**.
+  **M3 Unit 4 (2026-09-23): `SpritesEnemies.cpp`** -- every enemy's
+  init and main: the Hammer Bro and its hammer, the Blooper, the Bullet
+  Bill, both swimming Cheep-Cheeps, the Podoboo and its lava, both
+  Piranha Plants, the three Parakoopas, Lakitu and its Spiny, and the
+  flying Cheep-Cheep. SMB1's file was audited first and **seven SMB1
+  divergences** came out: the Spiny's lost X speed (0 in SMB1, where
+  `CODE_03C726` ends `LDA #$00`), Lakitu's reset hitbox (3, not the
+  respawn path's 8), the hammer timer's decrement on a failed spawn, the
+  Blooper's carry into `ADC #$10`, and two over-read tables. SMBLL's
+  deltas: ID `$04`'s own rise-and-sink (`CODE_0DAB1F`); the green
+  Piranha's `$0F25` distance and every-frame move when `$0F24` is `$2C`;
+  a Spiny thrown at X speed **2** (SMBLL's `CODE_0DC5E1` uses `STZ`, so A
+  keeps the facing's 2); no first-hammer delay from world 7; a Lakitu
+  back after three tries, lower in hard mode and late worlds; the
+  bouncing Parakoopa at `$F4`; Cheep-Cheeps bobbing at `$40`; the
+  hammer's `$AA`/`$6A` palettes; the Podoboo's flame hidden on water
+  levels; and the hammer ignoring an off-screen player. Verified by
+  staging each ID into 1-1 (hop and throw, squeeze and sink, swim, jump,
+  fly, swing, chase and throw, fly, and the red Piranha's full cycle)
+  and by 1-1's own Parakoopa bouncing; the M2 trace is unchanged.
+  **Staging trap**: the sprite-list parser writes the next entry's X
+  into an empty slot the frame before a generator spawn fills it, so a
+  staged position has to be poked on the spawn frame itself.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

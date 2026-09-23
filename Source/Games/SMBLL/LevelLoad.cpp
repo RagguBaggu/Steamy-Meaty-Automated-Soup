@@ -727,8 +727,10 @@ void Game::RemoveSpritesOfID(uint8_t id) {
 void Game::InitializePiranhaPlant(uint8_t slot) {
     // CODE_0DCA79: moving up, its Y position doubles as the "resting"
     // position, hitbox size $0C -- and, unlike SMB1's initializer, it
-    // first sets the pair of pacing bytes at $0F24/$0F25. Worlds 1 and 2
-    // outside hard mode get the shorter, kinder pair.
+    // first sets $0F24 (the OAM property: $2C, or $2A in worlds 1-3
+    // outside hard mode, which also makes CODE_0DD780 move it only every
+    // second frame) and $0F25 (how close the player may come before it
+    // stays in its pipe: $13, or $21 in those early worlds).
     scratch00_ = 0x2C;
     scratch01_ = 0x13;
     unknownRAM0F25_ = 0x13;

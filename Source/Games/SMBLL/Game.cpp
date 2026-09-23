@@ -761,28 +761,6 @@ void Game::GameMode03_GameOverScreen() {}  // TODO M4
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is
 // a no-op until its file lands; LevelEndWalkStep's `false` holds the
 // player still, which is what CODE_0FD2CD returns once the walk is over.
-void Game::InitHammerBro(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DC5A1
-void Game::InitBulletBill(uint8_t) {}                // TODO M3 Unit 4: CODE_0DC5E7
-void Game::InitSwimmingCheepCheep(uint8_t) {}        // TODO M3 Unit 4: CODE_0DC5F1
-void Game::InitPodoboo(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DC552
-void Game::InitBouncingParakoopa(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCAFE
-void Game::InitVerticalParakoopa(uint8_t) {}         // TODO M3 Unit 4: CODE_0DC5C6
-void Game::InitHorizontalParakoopa(uint8_t) {}       // TODO M3 Unit 4: CODE_0DC5BB
-void Game::InitLakitu(uint8_t) {}                    // TODO M3 Unit 4: CODE_0DC602
-void Game::InitGeneratorSprite(uint8_t) {}           // TODO M3 Unit 4: CODE_0DCAC3
-void Game::InitRemoveGenerators(uint8_t) {}          // TODO M3 Unit 4: CODE_0DCAE7
-void Game::HammerBroMain(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DCD6F
-void Game::BlooperMain(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DCF25
-void Game::BulletBillMain(uint8_t) {}                // TODO M3 Unit 4: CODE_0DCFD5
-void Game::SwimmingCheepCheepMain(uint8_t) {}        // TODO M3 Unit 4: CODE_0DCFE9
-void Game::PodobooMain(uint8_t) {}                   // TODO M3 Unit 4: CODE_0DCD22
-void Game::PiranhaPlantMain(uint8_t) {}              // TODO M3 Unit 4: CODE_0DD780
-void Game::RedPiranhaPlantMain(uint8_t) {}           // TODO M3 Unit 4: CODE_0DAB1F
-void Game::BouncingParakoopaMain(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCE92
-void Game::VerticalParakoopaMain(uint8_t) {}         // TODO M3 Unit 4: CODE_0DCE98
-void Game::HorizontalParakoopaMain(uint8_t) {}       // TODO M3 Unit 4: CODE_0DCEC1
-void Game::LakituMain(uint8_t) {}                    // TODO M3 Unit 4: CODE_0DD2CE
-void Game::FlyingCheepCheepMain(uint8_t) {}          // TODO M3 Unit 4: CODE_0DD289
 void Game::InitFirebar(uint8_t) {}                   // TODO M3 Unit 5: CODE_0DC6E7
 void Game::FirebarMain(uint8_t) {}                   // TODO M3 Unit 5: CODE_0DD0DF
 void Game::InitPulleyGirderPlatform(uint8_t) {}      // TODO M3 Unit 5: CODE_0DCB0C
@@ -806,10 +784,12 @@ void Game::InitBowser(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DC
 void Game::BowserMain(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DD448
 void Game::BowserFireGeneratorMain(uint8_t) {}       // TODO M3 Unit 6: CODE_0DCC7B
 void Game::DrawPeachInFinalCastle() {}               // TODO M3 Unit 6: CODE_00C4BB
+void Game::SpawnFlyingCheepCheep(uint8_t) {}         // TODO M3 Unit 5: CODE_0DC736
+void Game::SpawnFirework(uint8_t) {}                 // TODO M3 Unit 5: CODE_0DC930
+void Game::SpawnGeneratedSwimmerOrBullet(uint8_t) {} // TODO M3 Unit 5: CODE_0DC991
+void Game::SpawnBowserFire(uint8_t) {}               // TODO M3 Unit 6: CODE_0DC857
 void Game::DrawToadAndRelatedSprites() {}            // TODO M3 Unit 6: CODE_00D57A
 void Game::InitializeContactSprite(uint8_t) {}       // TODO M3 Unit 6: CODE_0FE0AC
-void Game::HammerBroStartHop(uint8_t, uint8_t, uint8_t) {} // TODO M3 Unit 4: CODE_0DCDCF
-void Game::HammerBroWalk(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DCDF1
 void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
 void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB
 void Game::ProcessBulletShooters() {}                // TODO M3: CODE_0DB875
@@ -817,6 +797,5 @@ void Game::ProcessWhirlpools() {}                    // TODO M3: CODE_0DB5FA
 void Game::InitializeVineSprite(uint8_t) {}          // TODO M3: CODE_0DB7C9
 void Game::DrawCoinHeavenPlatform(uint8_t) {}        // TODO M3: CODE_0FD4D3
 void Game::DrawBowser(uint8_t) {}                    // TODO M3: CODE_0FD73D
-void Game::ProcessHammerSprite(uint8_t) {}           // TODO M3: CODE_0DB990
 
 } // namespace Games::SMBLL

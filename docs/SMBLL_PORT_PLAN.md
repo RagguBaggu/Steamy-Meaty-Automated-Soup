@@ -1082,6 +1082,7 @@ skeleton, byte-check every table, and verify by staging.
    diverge) and `DrawSpriteFromID`, so the preview's enemies appear too.
    **Done 2026-09-23.**
 4. `SpritesEnemies.cpp` -- the per-enemy halves of both tables.
+   **Done 2026-09-23.**
 5. `SpritesScenery.cpp` -- platforms, lifts, firebars, the power-up (and
    the poison mushroom), the vine, the goal object, springboards, warp
    zones, whirlpools, bullet shooters.

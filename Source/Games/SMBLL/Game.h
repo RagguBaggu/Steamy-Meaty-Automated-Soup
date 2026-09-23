@@ -508,28 +508,28 @@ private:
     // The per-sprite halves of both dispatch tables and the chain's
     // services: stubs in Game.cpp, each tagged with the M3 unit that
     // replaces it.
-    void InitHammerBro(uint8_t slot);                // TODO M3 Unit 4: CODE_0DC5A1
-    void InitBulletBill(uint8_t slot);               // TODO M3 Unit 4: CODE_0DC5E7
-    void InitSwimmingCheepCheep(uint8_t slot);       // TODO M3 Unit 4: CODE_0DC5F1
-    void InitPodoboo(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DC552
-    void InitBouncingParakoopa(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCAFE
-    void InitVerticalParakoopa(uint8_t slot);        // TODO M3 Unit 4: CODE_0DC5C6
-    void InitHorizontalParakoopa(uint8_t slot);      // TODO M3 Unit 4: CODE_0DC5BB
-    void InitLakitu(uint8_t slot);                   // TODO M3 Unit 4: CODE_0DC602
-    void InitGeneratorSprite(uint8_t slot);          // TODO M3 Unit 4: CODE_0DCAC3
-    void InitRemoveGenerators(uint8_t slot);         // TODO M3 Unit 4: CODE_0DCAE7
-    void HammerBroMain(uint8_t slot);                // TODO M3 Unit 4: CODE_0DCD6F
-    void BlooperMain(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DCF25
-    void BulletBillMain(uint8_t slot);               // TODO M3 Unit 4: CODE_0DCFD5
-    void SwimmingCheepCheepMain(uint8_t slot);       // TODO M3 Unit 4: CODE_0DCFE9
-    void PodobooMain(uint8_t slot);                  // TODO M3 Unit 4: CODE_0DCD22
-    void PiranhaPlantMain(uint8_t slot);             // TODO M3 Unit 4: CODE_0DD780
-    void RedPiranhaPlantMain(uint8_t slot);          // TODO M3 Unit 4: CODE_0DAB1F
-    void BouncingParakoopaMain(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCE92
-    void VerticalParakoopaMain(uint8_t slot);        // TODO M3 Unit 4: CODE_0DCE98
-    void HorizontalParakoopaMain(uint8_t slot);      // TODO M3 Unit 4: CODE_0DCEC1
-    void LakituMain(uint8_t slot);                   // TODO M3 Unit 4: CODE_0DD2CE
-    void FlyingCheepCheepMain(uint8_t slot);         // TODO M3 Unit 4: CODE_0DD289
+    void InitHammerBro(uint8_t slot);                // CODE_0DC5A1
+    void InitBulletBill(uint8_t slot);               // CODE_0DC5E7
+    void InitSwimmingCheepCheep(uint8_t slot);       // CODE_0DC5F1
+    void InitPodoboo(uint8_t slot);                  // CODE_0DC552
+    void InitBouncingParakoopa(uint8_t slot);        // CODE_0DCAFE
+    void InitVerticalParakoopa(uint8_t slot);        // CODE_0DC5C6
+    void InitHorizontalParakoopa(uint8_t slot);      // CODE_0DC5BB
+    void InitLakitu(uint8_t slot);                   // CODE_0DC602
+    void InitGeneratorSprite(uint8_t slot);          // CODE_0DCAC3
+    void InitRemoveGenerators(uint8_t slot);         // CODE_0DCAE7
+    void HammerBroMain(uint8_t slot);                // CODE_0DCD6F
+    void BlooperMain(uint8_t slot);                  // CODE_0DCF25
+    void BulletBillMain(uint8_t slot);               // CODE_0DCFD5
+    void SwimmingCheepCheepMain(uint8_t slot);       // CODE_0DCFE9
+    void PodobooMain(uint8_t slot);                  // CODE_0DCD22
+    void PiranhaPlantMain(uint8_t slot);             // CODE_0DD780
+    void RedPiranhaPlantMain(uint8_t slot);          // CODE_0DAB1F
+    void BouncingParakoopaMain(uint8_t slot);        // CODE_0DCE92
+    void VerticalParakoopaMain(uint8_t slot);        // CODE_0DCE98
+    void HorizontalParakoopaMain(uint8_t slot);      // CODE_0DCEC1
+    void LakituMain(uint8_t slot);                   // CODE_0DD2CE
+    void FlyingCheepCheepMain(uint8_t slot);         // CODE_0DD289
     void InitFirebar(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DC6E7
     void FirebarMain(uint8_t slot);                  // TODO M3 Unit 5: CODE_0DD0DF
     void InitPulleyGirderPlatform(uint8_t slot);     // TODO M3 Unit 5: CODE_0DCB0C
@@ -570,8 +570,29 @@ private:
     void EmitShellSpinTilePair(uint8_t& tileIndex, uint8_t rowY, uint32_t& entry); // CODE_0FFB01
     void DrawPeachAndToadWobble(uint8_t slot, uint32_t oam); // CODE_0FFA9E
     void InitializeContactSprite(uint8_t slot);      // TODO M3 Unit 6: CODE_0FE0AC
-    void HammerBroStartHop(uint8_t slot, uint8_t jumpSpeed, uint8_t downwards); // TODO M3 Unit 4: CODE_0DCDCF
-    void HammerBroWalk(uint8_t slot);                // TODO M3 Unit 4: CODE_0DCDF1
+    void HammerBroStartHop(uint8_t slot, uint8_t jumpSpeed, uint8_t downwards); // CODE_0DCDCF
+    void HammerBroWalk(uint8_t slot);                // CODE_0DCDF1
+
+    // SpritesEnemies.cpp's own helpers (M3 Unit 4).
+    void ResetLakitu(uint8_t slot);             // CODE_0DC607
+    void ThrowSpinyFromLakitu(uint8_t slot);    // CODE_0DC61F
+    uint8_t ChaseSpeedTowardsPlayer(uint8_t slot, const uint8_t (&speeds)[3]); // CODE_0DD30E
+    void PlaceGeneratedSprite(uint8_t slot, uint8_t y); // CODE_0DC8C9
+    void FinishGeneratedSprite(uint8_t slot);   // CODE_0DC912
+    bool SpawnThrownHammer(uint8_t slot);       // CODE_0DB961: returns the carry
+    void ProcessHammerSprite(uint8_t slot);     // CODE_0DB990
+    void HammerPlayerContact(uint8_t slot);     // CODE_0DDCD9
+    void DrawHammerSprite(uint8_t slot);        // CODE_0FEBA4
+    void BlooperFloat(uint8_t slot, bool carry);// CODE_0DCF81: carry is what CODE_0DCFC6's ADC sees
+    void ParakoopaAccelerate(uint8_t slot, uint8_t limit); // CODE_0DCEE5
+    uint8_t ParakoopaMoveHorizontally(uint8_t slot);       // CODE_0DCF04
+    void DrawPodobooLavaSplash(uint8_t slot);   // CODE_0FE40F
+    void DrawPodobooFlameTiles(uint8_t frame, uint8_t tile, uint16_t screenX, uint32_t oam); // CODE_0FE537
+    void DrawPodobooSplashTiles(uint8_t slot);  // CODE_0FE467
+    void SpawnFlyingCheepCheep(uint8_t slot);   // TODO M3 Unit 5: CODE_0DC736
+    void SpawnFirework(uint8_t slot);           // TODO M3 Unit 5: CODE_0DC930
+    void SpawnGeneratedSwimmerOrBullet(uint8_t slot); // TODO M3 Unit 5: CODE_0DC991
+    void SpawnBowserFire(uint8_t slot);         // TODO M3 Unit 6: CODE_0DC857
 
     // SpriteCollision.cpp: the shared per-frame sprite services (M3 Unit 2).
     void ComputeSpriteHitboxAndOffscreen(uint8_t slot);  // CODE_0DE948
@@ -619,7 +640,6 @@ private:
     void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
     void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
     void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
-    void ProcessHammerSprite(uint8_t slot);     // TODO M3: CODE_0DB990
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
