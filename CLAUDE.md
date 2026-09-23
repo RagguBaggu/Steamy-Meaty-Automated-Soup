@@ -504,6 +504,20 @@ here.
   from reading it: the swim stroke animates on the **jump** button
   (`ASL / BCS` tests bit 7; the port tested bit 6), and the row loop's
   `$01`.
+  **M2 Unit 4 (2026-09-23): `Fireballs.cpp`** -- throwing, flight,
+  bouncing, the explosion, the fireball-vs-enemy pass (its kill is M3's),
+  the hitbox clamp and overlap test M3 will share, and the breath
+  bubbles. Identical to SMB1's except SMBLL's pass-through tiles and one
+  `STX $E4`. Verified headlessly: a throw from 1-1 bounces along the
+  floor and dies off screen, one thrown at the first pipe explodes over
+  six frames (rendered), and 3-2's water area blows, raises and parks all
+  three bubbles. Auditing SMB1's copy against its listing found the
+  breath-bubble start falls through into the rise step (ROM bytes
+  `8D 9E 07 A4 07` in both games), so a water level's first bubble rises
+  on its first frame; fixed in both, with the scratch bytes these
+  routines leave. **Note for the Mesen gate:** underwater falling (walking
+  off a ledge without a stroke keeps the entry gravity `$28`) is SMB1's
+  code unchanged but was never covered by SMB1's physics compare.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

@@ -53,6 +53,11 @@ inline constexpr uint32_t kLevelColumnStripeBuffer = 0x001A00;
 inline constexpr uint16_t kRAM_NorSpr_SpriteSlotExistsFlag = 0x0010;
 inline constexpr uint16_t kRAM_NorSpr_SpriteID = 0x001C;            // !RAM_SMBLL_NorSpr_SpriteID
 inline constexpr uint16_t kRAM_NorSpr_SpriteStatusFlags = 0x0029;
+// The player's fireballs and breath bubbles share the parallel sprite
+// tables: DATA_0DFDD7 puts them $0B and $1A slots in.
+inline constexpr uint8_t kSlotFireSpr = 0x0B;
+inline constexpr uint8_t kSlotBreathSpr = 0x1A;
+inline constexpr uint16_t kRAM_FireSpr_HitGroundFlag = 0x020D; // $020D,x (CODE_0DE8C2)
 inline constexpr uint16_t kRAM_NorSpr_XSpeed = 0x005E;
 inline constexpr uint16_t kRAM_NorSpr_XPosHi = 0x0079;
 inline constexpr uint16_t kRAM_NorSpr_YSpeed = 0x00A1;
@@ -65,6 +70,7 @@ inline constexpr uint16_t kRAM_NorSpr_HitboxSizeIndex = 0x0490;     // CODE_0DCB
 
 // Sprite IDs the level-data objects spawn. Same values as SMB1's.
 inline constexpr uint8_t kSpriteID_HammerBro = 0x05;
+inline constexpr uint8_t kSpriteID_Goomba = 0x06;
 inline constexpr uint8_t kSpriteID_BulletBill = 0x08;
 inline constexpr uint8_t kSpriteID_PiranhaPlant = 0x0D;
 inline constexpr uint8_t kSpriteID_GreenBouncingParakoopa = 0x0E;
@@ -75,6 +81,8 @@ inline constexpr uint8_t kSpriteID_FireworksGenerator = 0x16;
 inline constexpr uint8_t kSpriteID_RedFlyingCheepCheepGenerator = 0x14;
 inline constexpr uint8_t kSpriteID_BulletBillGenerator = 0x17;
 inline constexpr uint8_t kSpriteID_RemoveGenerators = 0x18;
+inline constexpr uint8_t kSpriteID_PulleyGirderPlatform = 0x24;       // CODE_0DDB80's range
+inline constexpr uint8_t kSpriteID_UpMovingGirderPlatformLift = 0x2B; // (exclusive end)
 inline constexpr uint8_t kSpriteID_Bowser = 0x2D;
 inline constexpr uint8_t kSpriteID_Flagpole = 0x30;
 inline constexpr uint8_t kSpriteID_GoalObject = 0x31;

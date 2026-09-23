@@ -399,6 +399,21 @@ private:
     void StartNextLevelAfterDeath();            // CODE_0DA009
     bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
 
+    // --- fireballs and breath bubbles (Fireballs.cpp, M2 Unit 4) --------
+    void ProcessPlayerFireballsAndBreath();     // CODE_0DB42F
+    void ProcessPlayerFireball(uint8_t slot);   // CODE_0DB495
+    void FireballLevelCollision(uint8_t slot);  // CODE_0DE8C2
+    static bool IsPassthroughTile(uint8_t tile);// CODE_0DE89F
+    void ClampHitboxToScreen(uint8_t slot);     // CODE_0DE9EB
+    bool HitboxesOverlap(uint8_t slotA, uint8_t slotB); // CODE_0DEA35: the carry
+    void FireballEnemyCollision(uint8_t slot);  // CODE_0DDB80
+    void DrawBouncingFireball(uint8_t slot);    // CODE_0DF433
+    void DrawExplodingFireball(uint8_t slot);   // CODE_0DF498
+    void MovePlayerBreathBubble(uint8_t slot);  // CODE_0DB52F
+    void StartPlayerBreathBubble(uint8_t slot); // CODE_0DB542, falls into the rise step
+    void RaisePlayerBreathBubble(uint8_t slot); // CODE_0DB56E
+    void DrawPlayerBreathBubble(uint8_t slot);  // CODE_0FEC71
+
     // --- player/level collision (Collision.cpp, M2 Unit 2) ---------------
     void HandlePlayerLevelCollision();          // CODE_0DE263
     uint8_t ProbeLevelTile(uint8_t probe, uint8_t horizontal, uint8_t slot = 0); // CODE_0DEAFF
@@ -424,8 +439,6 @@ private:
 
     // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
     // each tagged with the milestone that replaces it.
-    void ProcessPlayerFireballsAndBreath();     // TODO M2 (Fireballs.cpp): CODE_0DB42F
-    void StartPlayerBreathBubble(uint8_t slot); // TODO M2 (Fireballs.cpp): CODE_0DB542
     void ProcessFlagpole();                     // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
     bool LevelEndWalkStep();                    // TODO M2 (LevelEnd.cpp): CODE_0FD2CD, true = keep walking right
     void SpawnBlockBounceSprite(uint8_t slot);  // TODO M2 (Blocks.cpp): CODE_0DBCE2
@@ -444,6 +457,7 @@ private:
     void BumpBlock(uint8_t tile);               // TODO M2 (Blocks.cpp): CODE_0DBC49
     void SpawnCastleTilesWithPriority();        // TODO M2 (LevelEnd.cpp): CODE_0E877D
     void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
+    void KillSpriteWithFireball(uint8_t slot);  // TODO M3: CODE_0DDBEC
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
@@ -745,6 +759,9 @@ private:
     std::array<uint8_t, 4> skidDustXPos_{};     // $0E46-$0E49
     std::array<uint8_t, 4> skidDustYPos_{};     // $0E4A-$0E4D
     uint8_t unknownRAM0711_ = 0;                // $0711: the frames the fireball-throw pose lasts
+    std::array<uint8_t, 2> fireballState_{};    // $0033/$0034: 0 free, 2 thrown, 1 flying, $80+ exploding
+    uint8_t unknownRAM02F7_ = 0;                // $02F7: hides the breath bubbles
+    uint8_t unknownRAM06CE_ = 0;                // $06CE: which fireball slot is thrown next
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
     uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78

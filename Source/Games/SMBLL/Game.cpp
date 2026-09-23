@@ -762,8 +762,6 @@ void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is
 // a no-op until its file lands; LevelEndWalkStep's `false` holds the
 // player still, which is what CODE_0FD2CD returns once the walk is over.
-void Game::ProcessPlayerFireballsAndBreath() {}      // TODO M2 (Fireballs.cpp): CODE_0DB42F
-void Game::StartPlayerBreathBubble(uint8_t) {}       // TODO M2 (Fireballs.cpp): CODE_0DB542
 void Game::ProcessFlagpole() {}                      // TODO M2 (LevelEnd.cpp): CODE_0DB6A1
 bool Game::LevelEndWalkStep() { return false; }      // TODO M2 (LevelEnd.cpp): CODE_0FD2CD
 void Game::SpawnBlockBounceSprite(uint8_t) {}        // TODO M2 (Blocks.cpp): CODE_0DBCE2
@@ -782,5 +780,6 @@ void Game::DrawCoinHeavenPlatform(uint8_t) {}        // TODO M3: CODE_0FD4D3
 void Game::BumpBlock(uint8_t) {}                     // TODO M2 (Blocks.cpp): CODE_0DBC49
 void Game::SpawnCastleTilesWithPriority() {}         // TODO M2 (LevelEnd.cpp): CODE_0E877D
 void Game::DrawBowser(uint8_t) {}                    // TODO M3: CODE_0FD73D
+void Game::KillSpriteWithFireball(uint8_t) {}        // TODO M3: CODE_0DDBEC
 
 } // namespace Games::SMBLL

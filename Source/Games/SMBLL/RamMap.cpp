@@ -54,6 +54,7 @@ void Game::RegisterRamMap() {
     Reg(0x000F, playerCurrentState_, "$000F");
     Reg(0x001B, disableSpriteOAMResetFlag_, "$001B");
     Reg(0x0028, playerCurrentPhysicsType_, "Level_Player_CurrentPhysicsType");
+    Reg(0x0033, fireballState_, "$0033 (fireball slots)");
     Reg16(0x0042, scratch0042_, "$0042");
     Reg(0x0046, movementDirection_, "$0046");
     Reg(0x005C, currentLevelType_, "$005C");
@@ -109,6 +110,7 @@ void Game::RegisterRamMap() {
     Reg24(0x028F, playerGraphicsPointer_, "Player_GraphicsPointer");
     Reg16(0x0293, playerGraphicsUploadSize_, "Player_GraphicsUploadSize");
     Reg16(0x0295, playerVRAMAddress_, "Player_VRAMAddress");
+    Reg(0x02F7, unknownRAM02F7_, "$02F7");
     Reg(0x02F8, unknownRAM02F8_, "$02F8");
     Reg(0x03A0, unknownRAM03A0_, "$03A0");
     Reg(0x03AD, unknownRAM03AD_, "$03AD");
@@ -126,6 +128,7 @@ void Game::RegisterRamMap() {
     Reg(0x06C9, unknownRAM06C9_, "$06C9");
     Reg(0x06CC, useLateStageSpriteBehaviorFlag_, "$06CC");
     Reg(0x06CD, spriteToSpawnFromGeneratorObject_, "Level_SpriteToSpawnFromGeneratorObject");
+    Reg(0x06CE, unknownRAM06CE_, "$06CE");
     Reg(0x06D5, playerCurrentPose_, "Player_CurrentPose");
     Reg(0x06D6, warpZoneActiveFlag_, "Level_WarpZoneActiveFlag");
 
