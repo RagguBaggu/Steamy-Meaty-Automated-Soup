@@ -757,7 +757,6 @@ void Game::GameMode03_GameOverScreen() {}  // TODO M4
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::UploadPlayerPose() {}                     // TODO M2 (PlayerGraphics.cpp): CODE_0DF700
 void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is

@@ -682,7 +682,7 @@ void Game::ResetAfterFadeOut() {
     unknownRAM0ED1_ = 0;
     unknownRAM0E40_ = 0;
     unknownRAM0E41_ = 0;
-    unknownRAM0E42_ = 0;
+    skidDustFrame_[0] = 0; // STZ $0E42: only the first puff counter
     enableLayer3BGFlag_ = 0;
     // `STZ $0ECF / LDA #$01 / STA $0ECE` on the 16-bit member. SMB1 does
     // neither of these, nor the $0EC4 pair above.

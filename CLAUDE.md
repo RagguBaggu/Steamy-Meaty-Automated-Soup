@@ -490,6 +490,20 @@ here.
   the push spares an X speed of exactly `$80`, the stripe goes at
   `$1701 + (uint8)(lo + 1)`, and the probe, push, vine snap and stripe
   writer all leave scratch bytes the port never wrote.
+  **M2 Unit 3 (2026-09-23): `PlayerGraphics.cpp`** -- the pose picker,
+  the grow/shrink animation, the per-frame draw `CODE_0DF700` (whose
+  `CODE_0DFB6E` writes `$0755`, so **the level now scrolls by itself**),
+  the pipe OAM copy and the skid dust. Every routine but one classes
+  identical to SMB1's; `CODE_0DF700`'s swimming-tile patch adds two exits
+  (a climbing or dead player keeps the normal tiles). The row writer,
+  pair writer and upload setup were already in `LevelGraphics.cpp` from
+  the preview screen. Verified headlessly: 1-1 scrolls from `$50` and
+  holds the player at `$70`, the walk/jump/skid poses cycle, and
+  rendered frames show small Mario jumping and Luigi (picked on the
+  title menu) skidding in green with his dust. SMB1 got two more fixes
+  from reading it: the swim stroke animates on the **jump** button
+  (`ASL / BCS` tests bit 7; the port tested bit 6), and the row loop's
+  `$01`.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

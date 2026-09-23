@@ -313,7 +313,19 @@ private:
     void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn, duplicated
     void LoadSaveBufferIntoPlayerRAM();       // CODE_0FD051 (GameModes.cpp)
     void CopyTopScoreFromSRAM();              // CODE_0FD085, which CODE_0FD051 falls into
-    void UploadPlayerPose();                  // TODO M2 (PlayerGraphics.cpp): CODE_0DF700
+    // --- the player's pose and OAM (PlayerGraphics.cpp, M2 Unit 3) ------
+    void UploadPlayerPose();                  // CODE_0DF700
+    uint8_t ComputePlayerPose();              // CODE_0DFBB8
+    uint8_t SimplePose(uint8_t frame);        // CODE_0DFBF4
+    uint8_t AnimatedPose(uint8_t frame, uint8_t frameCount); // CODE_0DFC35/CODE_0DFC29
+    uint8_t ApplySizeToPose(uint8_t frame);   // CODE_0DFC57
+    uint8_t PoseWithSubFrame(uint8_t subFrame, uint8_t index); // CODE_0DFC96
+    uint8_t ComputeSizeChangePose();          // CODE_0DFC76
+    void DrawPlayerTiles(uint8_t rows);       // CODE_0DFB6E: also writes $0755
+    void DrawPlayerAndHideOffscreenTiles();   // CODE_0DF7BC..CODE_0DF858
+    void CopyPlayerOAMForPipe();              // CODE_0DFCCC
+    void RunSkidDustAnimation();              // CODE_0FE5A4
+    uint8_t PlaceSkidDustPuff(uint8_t index); // CODE_0FE618
     // The four routines the title screen needs that have **no SMB1
     // counterpart at all** (align.py classes them `new`), so there is
     // nothing to copy and 6.3's checklist is the only defence:
@@ -729,7 +741,10 @@ private:
     uint8_t unknownRAM03B8_ = 0;                // $03B8: the Y to re-enter at
     uint8_t unknownRAM0E40_ = 0;                // $0E40
     uint8_t unknownRAM0E41_ = 0;                // $0E41
-    uint8_t unknownRAM0E42_ = 0;                // $0E42 (SMB1 keeps a skid-dust array here)
+    std::array<uint8_t, 4> skidDustFrame_{};    // $0E42-$0E45: CODE_0FE5A4's four puff counters
+    std::array<uint8_t, 4> skidDustXPos_{};     // $0E46-$0E49
+    std::array<uint8_t, 4> skidDustYPos_{};     // $0E4A-$0E4D
+    uint8_t unknownRAM0711_ = 0;                // $0711: the frames the fireball-throw pose lasts
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
     uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78

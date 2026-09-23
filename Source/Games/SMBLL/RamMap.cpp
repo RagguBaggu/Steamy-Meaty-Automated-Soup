@@ -148,6 +148,7 @@ void Game::RegisterRamMap() {
     Reg(0x070D, unknownRAM070D_, "$070D");
     Reg(0x070E, unknownRAM070E_, "$070E");
     Reg(0x0710, levelEntrancePositionIndex_, "$0710");
+    Reg(0x0711, unknownRAM0711_, "$0711");
     Reg(0x0712, unknownRAM0712_, "$0712");
     Reg(0x0713, unknownRAM0713_, "$0713");
     Reg(0x0714, playerIsDuckingFlag_, "Level_Player_IsDuckingFlag");
@@ -248,7 +249,9 @@ void Game::RegisterRamMap() {
     Reg(0x0E24, unknownRAM0E24_, "$0E24");
     Reg(0x0E40, unknownRAM0E40_, "$0E40");
     Reg(0x0E41, unknownRAM0E41_, "$0E41");
-    Reg(0x0E42, unknownRAM0E42_, "$0E42");
+    Reg(0x0E42, skidDustFrame_, "SkidDustFrame");
+    Reg(0x0E46, skidDustXPos_, "SkidDustXPos");
+    Reg(0x0E4A, skidDustYPos_, "SkidDustYPos");
     Reg(0x0E4E, unknownRAM0E4E_, "$0E4E");
     Reg(0x0E4F, enableMosaicFadesFlag_, "$0E4F");
     Reg(0x0E65, unknownRAM0E65_, "$0E65");

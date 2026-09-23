@@ -525,6 +525,7 @@ uint16_t Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
     for (uint8_t row = 0; row < scratch07_; ++row) {
         scratch00_ = static_cast<uint8_t>(tile & 0x07);
         const uint8_t second = static_cast<uint8_t>((tile + 1) & 0x07);
+        scratch01_ = second; // CODE_0DF2FE: `STA $01`
         WriteOAMTilePair(y, scratch00_, second);
         y = static_cast<uint16_t>(y + 0x08);
         tile = static_cast<uint8_t>(tile + 2);
