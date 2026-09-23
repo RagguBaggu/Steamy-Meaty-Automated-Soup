@@ -387,6 +387,29 @@ private:
     void StartNextLevelAfterDeath();            // CODE_0DA009
     bool RunDebugMovement();                    // CODE_0FDEFE: true = carry set (run the physics)
 
+    // --- player/level collision (Collision.cpp, M2 Unit 2) ---------------
+    void HandlePlayerLevelCollision();          // CODE_0DE263
+    uint8_t ProbeLevelTile(uint8_t probe, uint8_t horizontal, uint8_t slot = 0); // CODE_0DEAFF
+    static uint8_t TileClass(uint8_t tile);     // CODE_0DE67C
+    static bool TileAtOrAboveBumpLimit(uint8_t tile);  // CODE_0DE65A (DATA_0DE656)
+    static bool TileAtOrAboveLandLimit(uint8_t tile);  // CODE_0DE665 (DATA_0DE661)
+    bool IsCoinTile(uint8_t tile);              // CODE_0DE66C (also asks for the sound)
+    static bool IsClimbableTile(uint8_t tile);  // CODE_0DE55A: $5C-$61
+    static bool IsSpringboardTile(uint8_t tile);// CODE_0DE58D
+    void StartSpringboard(uint8_t tile);        // CODE_0DE571
+    void EnterPipeSideways();                   // CODE_0DE3DE
+    void EnterPipeDownwards();                  // CODE_0DE598
+    void PushPlayerOutOfWall();                 // CODE_0DE614
+    void GrabFlagpole(uint8_t tile);            // CODE_0DE47C
+    void CollectCoinTile();                     // CODE_0DE420
+    void EraseCollidedTile();                   // CODE_0DE46A
+    void ReachedCastleAxe();                    // CODE_0DE429
+    void QueueErasedTileStripe(uint8_t x = 0);  // CODE_0D9046; x = the X register it parks in $00
+    void QueueRevertedBlockStripe(uint8_t tile, uint8_t x); // CODE_0D9061/CODE_0D9063
+    void BufferChangedBlockStripe(uint8_t group, uint8_t x = 0); // CODE_0D9094
+    void BufferStripeAtAddress(uint16_t address, uint8_t group, uint8_t y); // CODE_0D90C6
+    void AdvanceStripeIndex();                  // CODE_0D9085
+
     // What Unit 1's engine calls that later units own. Stubs in Game.cpp,
     // each tagged with the milestone that replaces it.
     void ProcessPlayerFireballsAndBreath();     // TODO M2 (Fireballs.cpp): CODE_0DB42F
@@ -397,7 +420,6 @@ private:
     void ProcessBouncedBlockSprite(uint8_t slot); // TODO M2 (Blocks.cpp): CODE_0DBE0F
     void RevertBouncedBlocks();                 // TODO M2 (Blocks.cpp): CODE_0DBE77
     void ProcessCoinAndHammerSprites();         // TODO M2 (Blocks.cpp): CODE_0DBA8C
-    void HandlePlayerLevelCollision();          // TODO M2 (Collision.cpp): CODE_0DE263
     void WindUpdate();                          // TODO M2 Unit 5 (the wind): CODE_0FF2A8
     void WindPushPlayer();                      // TODO M2 Unit 5 (the wind): CODE_0FF24F
     void ProcessNormalSprite(uint8_t slot);     // TODO M3: CODE_0DC250
@@ -407,6 +429,9 @@ private:
     void ProcessWhirlpools();                   // TODO M3: CODE_0DB5FA
     void InitializeVineSprite(uint8_t bounceSlot); // TODO M3: CODE_0DB7C9
     void DrawCoinHeavenPlatform(uint8_t slot);  // TODO M3: CODE_0FD4D3
+    void BumpBlock(uint8_t tile);               // TODO M2 (Blocks.cpp): CODE_0DBC49
+    void SpawnCastleTilesWithPriority();        // TODO M2 (LevelEnd.cpp): CODE_0E877D
+    void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);

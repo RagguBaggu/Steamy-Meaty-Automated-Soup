@@ -75,9 +75,11 @@ inline constexpr uint8_t kSpriteID_FireworksGenerator = 0x16;
 inline constexpr uint8_t kSpriteID_RedFlyingCheepCheepGenerator = 0x14;
 inline constexpr uint8_t kSpriteID_BulletBillGenerator = 0x17;
 inline constexpr uint8_t kSpriteID_RemoveGenerators = 0x18;
+inline constexpr uint8_t kSpriteID_Bowser = 0x2D;
 inline constexpr uint8_t kSpriteID_Flagpole = 0x30;
 inline constexpr uint8_t kSpriteID_GoalObject = 0x31;
 inline constexpr uint8_t kSpriteID_RedSpringboard = 0x32;
+inline constexpr uint8_t kSpriteID_BulletBillLauncher = 0x33;
 
 // ---------------------------------------------------------------------------
 // The $7FFB00 save buffer the shell fills before handing over, and the

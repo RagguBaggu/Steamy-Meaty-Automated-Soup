@@ -771,7 +771,6 @@ void Game::SpawnBlockBounceSprite(uint8_t) {}        // TODO M2 (Blocks.cpp): CO
 void Game::ProcessBouncedBlockSprite(uint8_t) {}     // TODO M2 (Blocks.cpp): CODE_0DBE0F
 void Game::RevertBouncedBlocks() {}                  // TODO M2 (Blocks.cpp): CODE_0DBE77
 void Game::ProcessCoinAndHammerSprites() {}          // TODO M2 (Blocks.cpp): CODE_0DBA8C
-void Game::HandlePlayerLevelCollision() {}           // TODO M2 (Collision.cpp): CODE_0DE263
 void Game::WindUpdate() {}                           // TODO M2 Unit 5 (the wind): CODE_0FF2A8
 void Game::WindPushPlayer() {}                       // TODO M2 Unit 5 (the wind): CODE_0FF24F
 void Game::ProcessNormalSprite(uint8_t) {}           // TODO M3: CODE_0DC250
@@ -781,5 +780,8 @@ void Game::ProcessBulletShooters() {}                // TODO M3: CODE_0DB875
 void Game::ProcessWhirlpools() {}                    // TODO M3: CODE_0DB5FA
 void Game::InitializeVineSprite(uint8_t) {}          // TODO M3: CODE_0DB7C9
 void Game::DrawCoinHeavenPlatform(uint8_t) {}        // TODO M3: CODE_0FD4D3
+void Game::BumpBlock(uint8_t) {}                     // TODO M2 (Blocks.cpp): CODE_0DBC49
+void Game::SpawnCastleTilesWithPriority() {}         // TODO M2 (LevelEnd.cpp): CODE_0E877D
+void Game::DrawBowser(uint8_t) {}                    // TODO M3: CODE_0FD73D
 
 } // namespace Games::SMBLL
