@@ -45,9 +45,15 @@ constexpr uint16_t kRAM_Bowser_CurrentHP = 0x0283;
 constexpr uint16_t kRAM_NorSpr_ShellSpinFrame = 0x0F40;
 
 // DATA_03E0B6 / DATA_03E0BD ($03E0B6, verified byte-exact against
-// rom/): the "slot x already touched slot y" bit and its complement.
-constexpr uint8_t kSpriteContactBit[7] = {0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02};
-constexpr uint8_t kSpriteContactBitClear[7] = {0x7F, 0xBF, 0xDF, 0xEF, 0xF7, 0xFB, 0xFD};
+// rom/): the "slot x already touched slot y" bit and its complement. Both
+// have seven entries and the ROM indexes them with the raw slot, so slots
+// 7 and 8 (a multi-spawn can fill both) read on: the bit table into the
+// clear table ($7F, $BF), and the clear table into CODE_03E0C4's first
+// two bytes (`LDA $09` = $A5 $09).
+constexpr uint8_t kSpriteContactBit[9] = {0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02,
+                                          0x7F, 0xBF};
+constexpr uint8_t kSpriteContactBitClear[9] = {0x7F, 0xBF, 0xDF, 0xEF, 0xF7, 0xFB, 0xFD,
+                                               0xA5, 0x09};
 
 // DATA_03DCCD (verified against rom/): which enemy the last Bowser of
 // each world turns into when the player defeats him with fire.
@@ -73,10 +79,13 @@ constexpr uint8_t kStompedShellWakeTime[2] = {0x10, 0x0B};
 
 // DATA_03E726 (verified against rom/): the status a sprite drops into
 // when it walks off a ledge, by its current status. The original indexes
-// it with the whole status byte, so statuses 6 and 7 read the two bytes
-// of DATA_03E72C that follow it -- reproduced rather than clamped.
-constexpr uint8_t kStatusAfterLeavingGround[8] = {0x01, 0x01, 0x02, 0x02,
-                                                  0x02, 0x05, 0x10, 0xF0};
+// it with the whole status byte, so statuses 6 and 7 read DATA_03E72C
+// that follows it, and status $10 -- which status 6 produces -- reads
+// the code after that ($E8). Transcribed through index $10, the highest
+// status with bit 7 clear that anything writes.
+constexpr uint8_t kStatusAfterLeavingGround[0x11] = {
+    0x01, 0x01, 0x02, 0x02, 0x02, 0x05, 0x10, 0xF0,
+    0xB5, 0x29, 0x29, 0x20, 0xD0, 0xF1, 0x20, 0xD8, 0xE8};
 
 // DATA_03E72C (verified against rom/): the X speed a sprite bounced off
 // a block gets, by facing - 1.
@@ -96,7 +105,9 @@ void Game::ComputeSpriteHitboxAndOffscreen(uint8_t slot) {
 
 void Game::SpriteHitboxFromOffscreenBits(uint8_t slot, uint8_t aheadMask, uint8_t behindMask) {
     bool carry = true;
+    scratch00_ = aheadMask;
     const uint8_t low = SubWithBorrow(SlotRead(kRAM_NorSpr_XPosLo, slot), unknownRAM071C_, carry);
+    scratch01_ = low;
     const uint8_t high = SubWithBorrow(SlotRead(kRAM_NorSpr_XPosHi, slot), layer1XPosHi_, carry);
     uint8_t mask = behindMask;
     if (!IsNegative(high) && (high | low) != 0) {
@@ -177,14 +188,20 @@ void Game::HandleNormalSpriteLevelCollision(uint8_t slot) {
         // whatever was standing on it into the air. `STA ($06),y` writes
         // back through the pointer ProbeLevelTile just built.
         WriteRam(static_cast<uint16_t>((scratch06_ | (scratch07_ << 8)) + scratch02_), 0x00);
+        // CODE_03E789 then tests A, which is the ID only for IDs $15 and
+        // up. Below that A is whatever CODE_03E07E hands back -- the
+        // score ID, or the low byte of the camera distance -- so a
+        // distance of $09 or $0D-$10 turns the enemy into a Koopa. And a
+        // Goomba's kill is a JSR: it carries on into the score and the
+        // bounce, which sets the fall speed again.
+        uint8_t a = id;
         if (id < kSpriteID_BowserFireGenerator) {
             if (id == kSpriteID_Goomba) {
                 KillSpriteFromBelow(slot);
-                return;
             }
-            SetScoreSprite(slot, 0x01);
+            a = SetScoreSprite(slot, 0x01);
         }
-        BounceSpriteUpwards(slot, SlotRead(kRAM_NorSpr_SpriteID, slot));
+        BounceSpriteUpwards(slot, a);
         return;
     }
 
@@ -279,7 +296,8 @@ void Game::SpriteHitWallOrLedge(uint8_t slot) {
     if (IsNegative(status)) {
         SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, static_cast<uint8_t>(status | 0x40));
     } else {
-        SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, kStatusAfterLeavingGround[status & 0x07]);
+        SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot,
+                  kStatusAfterLeavingGround[status < sizeof(kStatusAfterLeavingGround) ? status : 0x10]);
     }
     SpriteWallProbe(slot);
 }
@@ -290,8 +308,9 @@ void Game::SpriteWallProbe(uint8_t slot) {
     if (SlotRead(kRAM_NorSpr_YPosLo, slot) < 0x20) {
         return;
     }
-    uint8_t facingWanted = 0x02;
+    uint8_t facingWanted = 0x02;  // $EB
     for (uint8_t probe = 0x16; probe < 0x18; ++probe, --facingWanted) {
+        WriteRam(0x00EB, facingWanted);
         if (facingWanted != SlotRead(kRAM_NorSpr_Facing, slot)) {
             continue;
         }
@@ -302,6 +321,7 @@ void Game::SpriteWallProbe(uint8_t slot) {
         BumpAndTurnSprite(slot);
         return;
     }
+    WriteRam(0x00EB, 0x00);
 }
 
 // CODE_03E894: the sprite hit something solid. A sprite that was thrown
@@ -315,6 +335,7 @@ void Game::BumpAndTurnSprite(uint8_t slot) {
         // CODE_03E8AE: a Hammer Bro does not turn around -- it hops
         // again instead, with a fixed jump speed and no downwards bias,
         // and runs the rest of its own main routine a second time.
+        scratch00_ = 0x00;
         HammerBroStartHop(slot, 0xFA, 0x00);  // CODE_03CEC7
         HammerBroWalk(slot);                  // CODE_03CEE9
         return;
@@ -415,10 +436,11 @@ void Game::KillSprite(uint8_t slot) {
     uint8_t a = SlotRead(kRAM_NorSpr_SpriteID, slot);
     if (a == kSpriteID_PiranhaPlant) {
         // The Piranha Plant is drawn from its base, so it has to be
-        // moved down before it flips. (A is the new Y afterwards, which
-        // CODE_03E789 then tests as though it were an ID -- the
-        // disassembly flags this as probably a retail slip.)
-        a = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + 0x18);
+        // moved down before it flips. `ADC #$18` has no CLC and follows
+        // the `CMP #$0D` that just matched, so it adds $19. (A is the new
+        // Y afterwards, which CODE_03E789 then tests as though it were an
+        // ID -- the disassembly flags this as probably a retail slip.)
+        a = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_YPosLo, slot) + 0x19);
         SlotWrite(kRAM_NorSpr_YPosLo, slot, a);
     }
     BounceSpriteUpwards(slot, a);
@@ -519,7 +541,9 @@ void Game::KillSpriteWithFireball(uint8_t slot) {
         if (revealed != kSpriteID_Bowser) {
             if (unknownRAM00DB_ != 0x21) {
                 WriteRam(0x0077, static_cast<uint8_t>(target + 1));
-                for (int other = 0x08; other >= 0; --other) {
+                // `LDA / DEX / BMI / CMP`: slot 0's ID is loaded and then
+                // the loop exits before comparing it.
+                for (int other = 0x08; other >= 1; --other) {
                     if (SlotRead(kRAM_NorSpr_SpriteID, static_cast<uint8_t>(other)) ==
                         kSpriteID_Bowser) {
                         SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag,
@@ -536,9 +560,13 @@ void Game::KillSpriteWithFireball(uint8_t slot) {
             status |= 0x03;
         }
         SlotWrite(kRAM_NorSpr_SpriteStatusFlags, target, status);
+        // CODE_03DDAA's tail, shared with SMB1_KillSprite: the sound was
+        // set to KickShell on the way in, so the puff never spawns here.
         SetScoreSprite(slot, 0x09);
-        soundCh1_ = kSound0060_KickShell;
-        InitializeContactSprite(slot);
+        if (soundCh1_ != kSound0060_KickShell) {
+            soundCh1_ = kSound0060_KickShell;
+            InitializeContactSprite(slot);
+        }
         return;
     }
 
@@ -818,21 +846,35 @@ void Game::SetScoreSpriteUnconditionally(uint8_t slot, uint8_t id) {
     SlotWrite(kRAM_ScoreSpr_XPosLo, slot, ReadRam(kTblScreenXLo + 1));
     const uint16_t x = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
                                              (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
+    WriteRam(0x00ED, static_cast<uint8_t>(x & 0xFF));
+    WriteRam(0x00EE, static_cast<uint8_t>(x >> 8));
     const uint16_t distance = static_cast<uint16_t>(x - scratch0042_);
     const uint16_t entry = static_cast<uint16_t>(kRAM_ScoreSpr_CameraDistance + slot * 2);
     WriteRam(entry, static_cast<uint8_t>(distance & 0xFF));
     WriteRam(static_cast<uint16_t>(entry + 1), static_cast<uint8_t>(distance >> 8));
 }
 
-void Game::SetScoreSprite(uint8_t slot, uint8_t id) {
+// Returns A: the ID when the score is not raised, otherwise the low byte
+// of the camera distance CODE_03E084 stores last.
+uint8_t Game::SetScoreSprite(uint8_t slot, uint8_t id) {
     if (id < SlotRead(kRAM_ScoreSpr_SpriteID, slot)) {
-        return;
+        return id;
     }
-    SetScoreSpriteUnconditionally(slot, id);
-    // CODE_03E084's tail writes the low byte of the camera distance back
-    // over ScoreSpr_XPosLo.
-    SlotWrite(kRAM_ScoreSpr_XPosLo, slot,
-              ReadRam(static_cast<uint16_t>(kRAM_ScoreSpr_CameraDistance + slot * 2)));
+    SlotWrite(kRAM_ScoreSpr_SpriteID, slot, id);
+    SlotWrite(kRAM_ScoreSpr_DisplayTimer, slot, 0x30);
+    SlotWrite(kRAM_ScoreSpr_YPosLo, slot, SlotRead(kRAM_NorSpr_YPosLo, slot));
+    const uint16_t x = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
+                                             (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
+    WriteRam(0x00E4, static_cast<uint8_t>(x & 0xFF));
+    WriteRam(0x00E5, static_cast<uint8_t>(x >> 8));
+    const uint16_t distance = static_cast<uint16_t>(x - scratch0042_);
+    const uint16_t entry = static_cast<uint16_t>(kRAM_ScoreSpr_CameraDistance + slot * 2);
+    WriteRam(entry, static_cast<uint8_t>(distance & 0xFF));
+    WriteRam(static_cast<uint16_t>(entry + 1), static_cast<uint8_t>(distance >> 8));
+    // CODE_03E084 writes the low byte of the camera distance over
+    // ScoreSpr_XPosLo, and leaves it in A.
+    SlotWrite(kRAM_ScoreSpr_XPosLo, slot, static_cast<uint8_t>(distance & 0xFF));
+    return static_cast<uint8_t>(distance & 0xFF);
 }
 
 // ---------------------------------------------------------------------------
@@ -863,22 +905,23 @@ void Game::SpriteToSpriteCollision(uint8_t slot) {
             otherID == kSpriteID_PiranhaPlant || SlotRead(kRAM_NorSpr_OffCameraFlag, b) != 0) {
             continue;
         }
-        if (!HitboxesOverlap(static_cast<uint8_t>(slot + 1), static_cast<uint8_t>(b + 1))) {
+        // X is the other slot's hitbox and Y this one's (CODE_03E2F7).
+        if (!HitboxesOverlap(static_cast<uint8_t>(b + 1), static_cast<uint8_t>(slot + 1))) {
             // CODE_03E130: they have come apart again.
             SlotWrite(kRAM_NorSpr_TouchedMask, b,
                       static_cast<uint8_t>(SlotRead(kRAM_NorSpr_TouchedMask, b) &
-                                           kSpriteContactBitClear[slot % 7]));
+                                           kSpriteContactBitClear[slot]));
             continue;
         }
         const uint8_t combined = static_cast<uint8_t>(SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) |
                                                       SlotRead(kRAM_NorSpr_SpriteStatusFlags, b));
         if ((combined & 0x80) == 0) {
             const uint8_t mask = SlotRead(kRAM_NorSpr_TouchedMask, b);
-            if ((mask & kSpriteContactBit[slot % 7]) != 0) {
+            if ((mask & kSpriteContactBit[slot]) != 0) {
                 continue;  // already counted
             }
             SlotWrite(kRAM_NorSpr_TouchedMask, b,
-                      static_cast<uint8_t>(mask | kSpriteContactBit[slot % 7]));
+                      static_cast<uint8_t>(mask | kSpriteContactBit[slot]));
         }
         ResolveSpriteCollision(slot, b);
     }
@@ -960,6 +1003,10 @@ void Game::CullSpriteOffCamera(uint8_t slot) {
     carry = false;
     const uint8_t rightLo = AddWithCarry(unknownRAM071D_, 0x48, carry);
     const uint8_t rightHi = AddWithCarry(unknownRAM071B_, 0x00, carry);
+    scratch01_ = leftLo;
+    scratch00_ = leftHi;
+    scratch03_ = rightLo;
+    scratch02_ = rightHi;
 
     if (SpriteIsPastLimit(slot, leftLo, leftHi)) {
         EraseSprite(slot);

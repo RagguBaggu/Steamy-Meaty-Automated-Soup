@@ -807,7 +807,7 @@ private:
     void PlayKillChainSound(uint8_t chain);     // CODE_03E1A7
     void StartPlayerSizeChange(uint8_t state);  // CODE_03DF6C
     void SetScoreSpriteUnconditionally(uint8_t slot, uint8_t id); // CODE_03E04F
-    void SetScoreSprite(uint8_t slot, uint8_t id);                // CODE_03E07E
+    uint8_t SetScoreSprite(uint8_t slot, uint8_t id);             // CODE_03E07E: returns A
     void SpriteToSpriteCollision(uint8_t slot); // CODE_03E0C4
     void ResolveSpriteCollision(uint8_t slotA, uint8_t slotB);    // CODE_03E143
     void CullSpriteOffCamera(uint8_t slot);     // CODE_03DC03
