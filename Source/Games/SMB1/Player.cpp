@@ -574,10 +574,17 @@ void Game::PlayerState07_EnterLevel() {
     if (triggeredScreenExitFlag_ == 0x02) {
         // CODE_03AF85
         if (vineScreenExitFlag_ == 0) {
+            // `LDA YPosLo / CMP #$B0 / BNE / LDA #IntoPipe / STA SoundCh1 /
+            // CODE_03AF96: STA $0E4E`: $0E4E gets whatever A holds -- the
+            // sound ID on the frame the player is at $B0, and the player's
+            // own Y on every other frame of the rise. This used to write
+            // $0E4E only on the $B0 frame and leave it alone otherwise.
+            uint8_t a = playerYPosLo_;
             if (playerYPosLo_ == 0xB0) {
-                soundCh1_ = kSound0060_IntoPipe;
+                a = kSound0060_IntoPipe;
+                soundCh1_ = a;
             }
-            unknownRAM0E4E_ = playerYPosLo_ == 0xB0 ? kSound0060_IntoPipe : unknownRAM0E4E_;
+            unknownRAM0E4E_ = a;
             MovePlayerY(0xFF);
             if (playerYPosLo_ >= 0x91) {
                 return;
@@ -651,8 +658,11 @@ void Game::PlayerState08_Normal() {
 // whether the player has fallen out of the level.
 void Game::PlayerNormalBody() {
     if (playerCurrentState_ != 0x0B) {
-        // Underwater, holding a direction at the very bottom does nothing.
-        if (currentLevelType_ == 0 && playerYPosHi_ == 0x01 && playerYPosLo_ >= 0xD0) {
+        // Underwater the pad is ignored off the visible page and at its very
+        // bottom: `LDY YPosHi / DEY / BNE zero` catches every page but 1,
+        // then `YPosLo >= $D0` the bottom of page 1. This used to test only
+        // the second half.
+        if (currentLevelType_ == 0 && (playerYPosHi_ != 0x01 || playerYPosLo_ >= 0xD0)) {
             controllerHold1_[0] = 0x00;
         }
         controllerABXYHeld_ = static_cast<uint8_t>(controllerHold1_[0] & (kPad2_A | kPad1_B | kPad2_X | kPad1_Y));
