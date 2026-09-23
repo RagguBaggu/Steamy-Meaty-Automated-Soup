@@ -72,7 +72,11 @@ uint8_t Game::ComputePlayerPose() {
                 if (timers0788_[0x02] != 0 || unknownRAM070D_ != 0) {
                     return AnimatedPose(frame, 0x03);
                 }
-                if ((controllerABXYHeld_ & 0x40) != 0) { // ASL -> bit 6
+                // `LDA ControllerABXYHeld / ASL / BCS`: the ASL moves bit 7
+                // into the carry, and bit 7 is the jump button after the
+                // controller remap. This tested bit 6 (run) until
+                // 2026-09-23; found porting SMBLL's identical CODE_0DFBB8.
+                if ((controllerABXYHeld_ & 0x80) != 0) {
                     return AnimatedPose(frame, 0x03);
                 }
                 return AnimatedPose(frame, 0x00); // CODE_03FC13
@@ -198,6 +202,7 @@ uint16_t Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
     for (uint8_t row = 0; row < scratch07_; ++row) {
         scratch00_ = static_cast<uint8_t>(tile & 0x07);
         const uint8_t second = static_cast<uint8_t>((tile + 1) & 0x07);
+        scratch01_ = second; // CODE_03F30E: `STA $01` (unwritten until 2026-09-23)
         WriteOAMTilePair(y, scratch00_, second);
         y = static_cast<uint16_t>(y + 0x08);
         tile = static_cast<uint8_t>(tile + 2);
