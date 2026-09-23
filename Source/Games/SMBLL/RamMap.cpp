@@ -332,6 +332,7 @@ void Game::RegisterRamMap() {
     Reg(0x0F25, unknownRAM0F25_, "$0F25");
     Reg(0x0F26, unknownRAM0F26_, "$0F26");
     Reg(0x0F2B, noWorld9Flag_, "$0F2B");
+    Reg(0x0F30, sceneryPaletteSelect_, "$0F30-$0F32");
     Reg(0x0F35, unknownRAM0F35_, "$0F35");
     Reg(0x0F4C, unknownRAM0F4C_, "$0F4C");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");

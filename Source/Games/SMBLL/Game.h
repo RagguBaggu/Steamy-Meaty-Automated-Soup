@@ -268,7 +268,6 @@ private:
     // SMB1's M1 left its counterparts.
     void SetupPlayerGraphicsUpload();     // CODE_00C000 (bank $00), identical to SMB1's CODE_04D800
     void UploadSpriteGFX();               // CODE_00D52E (bank $00)
-    void DrawSpriteFromID(uint8_t slot);  // TODO M3: CODE_0DEE6F
     void SetLevelMusic();            // CODE_0FD8F6 (the caller's LDA $5C is dead)
     void UpdateUnderwaterWaveTable();// CODE_0E834E, identical to SMB1's CODE_0488BF
     // --- the Layer 3 background (LevelText.cpp) ----------------------------
@@ -553,7 +552,23 @@ private:
     void InitBowser(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DC7DE
     void BowserMain(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DD448
     void BowserFireGeneratorMain(uint8_t slot);      // TODO M3 Unit 6: CODE_0DCC7B
-    void DrawGenericSprite(uint8_t slot);            // TODO M3 Unit 3: CODE_0DEE40
+    void DrawPeachInFinalCastle();                   // TODO M3 Unit 6: CODE_00C4BB
+    void DrawToadAndRelatedSprites();                // TODO M3 Unit 6: CODE_00D57A
+
+    // SpriteGraphics.cpp: the sprite draw engine (M3 Unit 3).
+    void DrawGenericSprite(uint8_t slot);       // CODE_0DEE40
+    void DrawSpriteFromID(uint8_t slot);        // CODE_0DEE6F: its tail, and the preview's entry point
+    void DrawSpriteTiles(uint8_t slot);         // CODE_0DEE91: pick tiles, palette and flips
+    void EmitSpriteOAM(uint8_t slot, uint8_t tileIndex, uint8_t frame, uint8_t effectiveID,
+                       uint8_t statusForFlips, uint8_t flipOrPriority, uint8_t facing,
+                       uint8_t property, uint8_t yPos, uint8_t xPos, uint32_t oam); // CODE_0DF0CD
+    void FinishSpriteOAM(uint8_t slot, uint8_t effectiveID, uint32_t oam); // CODE_0DF247/CODE_0DF29F
+    void DrawPodobooSprite(uint8_t slot);       // CODE_0FF964
+    void DrawBulletBillSprite(uint8_t slot);    // CODE_0FD22A
+    // CODE_0FF9BD: true is the carry that makes CODE_0DF0CD skip its own tiles.
+    bool DrawSpinningShellOverlay(uint8_t slot, uint8_t& property, uint32_t oam);
+    void EmitShellSpinTilePair(uint8_t& tileIndex, uint8_t rowY, uint32_t& entry); // CODE_0FFB01
+    void DrawPeachAndToadWobble(uint8_t slot, uint32_t oam); // CODE_0FFA9E
     void InitializeContactSprite(uint8_t slot);      // TODO M3 Unit 6: CODE_0FE0AC
     void HammerBroStartHop(uint8_t slot, uint8_t jumpSpeed, uint8_t downwards); // TODO M3 Unit 4: CODE_0DCDCF
     void HammerBroWalk(uint8_t slot);                // TODO M3 Unit 4: CODE_0DCDF1
@@ -767,9 +782,11 @@ private:
     uint8_t unknownRAM0715_ = 0;                // $0715: timer setting from the level header
     uint8_t levelLoadScratch074F_ = 0;          // $074F: the sublevel index within its level type
     uint8_t sublevelIDAndTileset_ = 0;          // $0750
-    // CODE_0DCA79's piranha-plant pacing, which SMB1's own initializer
-    // does not have: $0F24/$0F25 are the rise delay and the pause, and
-    // they are shorter before world 3 unless hard mode is on.
+    // CODE_0DCA79's two Piranha Plant bytes, which SMB1 does not have.
+    // $0F24 is its OAM property -- $2C, or $2A (a different palette) in
+    // worlds 1-3 outside hard mode -- which the draw engine uses as the
+    // palette and CODE_0DD780 tests to move the $2C plant every frame and
+    // the other every second one. $0F25 is its pause between rises.
     uint8_t unknownRAM0F24_ = 0;                // $0F24
     uint8_t unknownRAM0F25_ = 0;                // $0F25
     uint8_t unknownRAM0109_ = 0;                // $0109: a gap was seen in this column's ground mask
@@ -785,6 +802,7 @@ private:
     uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
     uint8_t spriteToRandomlyGenerate_ = 0;      // $06CB
     uint8_t unknownRAM0284_ = 0;                // $0284: the stomp chain's score step
+    std::array<uint8_t, 3> sceneryPaletteSelect_{}; // $0F30-$0F32: CODE_0DEE91's per-world scenery palette
     uint8_t unknownRAM06D3_ = 0;                // $06D3: how many sprites a $37-$3E list entry still owes
     uint8_t unknownRAM06D9_ = 0;                // $06D9: maze rooms walked the right way
     uint8_t unknownRAM06DA_ = 0;                // $06DA: maze rooms walked so far

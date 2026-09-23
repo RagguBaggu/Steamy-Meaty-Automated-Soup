@@ -757,7 +757,6 @@ void Game::GameMode03_GameOverScreen() {}  // TODO M4
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-void Game::DrawSpriteFromID(uint8_t) {}              // TODO M3: CODE_0DEE6F
 
 // What Player.cpp's engine reaches that later M2 units and M3 own. Each is
 // a no-op until its file lands; LevelEndWalkStep's `false` holds the
@@ -806,7 +805,8 @@ void Game::PeachAndToadMain(uint8_t) {}              // TODO M3 Unit 6: CODE_0DC
 void Game::InitBowser(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DC7DE
 void Game::BowserMain(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DD448
 void Game::BowserFireGeneratorMain(uint8_t) {}       // TODO M3 Unit 6: CODE_0DCC7B
-void Game::DrawGenericSprite(uint8_t) {}             // TODO M3 Unit 3: CODE_0DEE40
+void Game::DrawPeachInFinalCastle() {}               // TODO M3 Unit 6: CODE_00C4BB
+void Game::DrawToadAndRelatedSprites() {}            // TODO M3 Unit 6: CODE_00D57A
 void Game::InitializeContactSprite(uint8_t) {}       // TODO M3 Unit 6: CODE_0FE0AC
 void Game::HammerBroStartHop(uint8_t, uint8_t, uint8_t) {} // TODO M3 Unit 4: CODE_0DCDCF
 void Game::HammerBroWalk(uint8_t) {}                 // TODO M3 Unit 4: CODE_0DCDF1

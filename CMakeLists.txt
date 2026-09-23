@@ -88,6 +88,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/LevelEnd.cpp
     Source/Games/SMBLL/Sprites.cpp
     Source/Games/SMBLL/SpriteCollision.cpp
+    Source/Games/SMBLL/SpriteGraphics.cpp
     Source/Games/SMBLL/Wind.cpp
     Source/Games/SMBLL/Layer2.cpp
     Source/Games/SMBLL/RamMap.cpp

@@ -583,6 +583,22 @@ here.
   trace now clears the sprite slots each frame like the Lua, and its
   player columns are unchanged. M2's `HurtOrKillPlayer` was missing the
   death arm's TurnOffWind (31ceb5b).
+  **M3 Unit 3 (2026-09-23): `SpriteGraphics.cpp`** -- the draw engine
+  (`CODE_0DEE40`/`CODE_0DEE6F` and everything under them), the Podoboo,
+  the Bullet Bill, the shell-spin overlay and Peach/Toad's bob. SMB1's
+  file was audited first: three latent divergences (the ID `$15`
+  Peach/Toad world test inverted, the Podoboo's tile cycle returning
+  where the ROM falls through, the Bullet Bill tile index wrapped where
+  the ROM over-reads), none reachable in retail. SMBLL's deltas: the red
+  Piranha's own tiles and palette, always drawn upside down with its
+  palette fix on the top row; either Piranha hiding when dead; the green
+  one's palette from `$0F24` (its OAM property -- the M1 comment calling
+  it a pacing byte was wrong); the scenery palette from `$0F30`, set per
+  world by the engine itself; Peach in worlds 8 and D; the bob keyed on
+  `$0EC4`; and the Hammer Bro's and Lakitu's redrawn frames. All tables
+  byte-checked by script. Verified by rendering: staged Goomba, Koopa
+  and a hanging red Piranha on 1-1, and **the level preview's enemies
+  now appear**.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
