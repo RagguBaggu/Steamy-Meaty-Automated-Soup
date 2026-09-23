@@ -1005,6 +1005,32 @@ the first run -- which covers `ExpandTileBehaviorMap`,
 `BufferLayer3CloudTilemap`'s queue writes **and** the VBlank's vertical DMA
 in one check.
 
+### M2's gate: `--smbll --trace` + `smbll_player_probe.lua`
+
+SMB1's M2f physics compare, run on the Lost Levels' 1-1, once per
+brother -- Luigi is not a palette swap here (his own jump gravity, and no
+doubled acceleration when he turns around).
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace > port_mario.txt
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace --luigi > port_luigi.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py port_mario.txt "D:\SMAS Disassembly	ools\mesen\log.txt"
+```
+
+Same anchor (`$0770=1 $0772=3 $000F=08`), same M2f input script and the
+same 29 player columns as SMB1's trace -- every one is at the same address
+in SMBLL -- so `compare.py` runs unchanged. On the console, set `LUIGI` in
+`smbll_player_probe.lua`, pick The Lost Levels at game select, choose
+MARIO GAME (or Select once, then LUIGI GAME) on its title menu, and let go.
+The Lua refuses to arm if `$0753` does not match `LUIGI`.
+
+The sprite engine is SMBLL M3, so the Lua clears every normal-sprite slot
+each frame (SMB1's M2f-era `SUPPRESS_SPRITES`). The port reaches the
+anchor with a different frame-counter phase than the console will (the
+Luigi run is 10 frames later than Mario's on the port alone, from the
+extra menu input); `compare.py` rebases `$0009` and prints a `NOTE`, and
+1-1 has nothing gated on the phase that the player touches.
+
 ## The Layer 2 model (`l2_model.py`)
 
 SMB1's Layer 2 background goes through five links:

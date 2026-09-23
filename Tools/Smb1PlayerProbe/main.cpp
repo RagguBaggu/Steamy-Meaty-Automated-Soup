@@ -453,6 +453,8 @@ int main(int argc, char** argv) {
     bool toadMode = false;
     bool demoMode = false;
     bool smbllMode = false;         // --smbll: boot SMBLL's M0 skeleton
+    bool smbllTrace = false;        // --trace: with --smbll, SMBLL M2's physics compare
+    bool smbllLuigi = false;        // --luigi: with --smbll --trace, pick LUIGI GAME
     bool map16Mode = false;         // --map16: with --smbll, dump the $0500 metatile buffer
     const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
     int gfxAtFrame = -1;            // --at N (default: the window's end)
@@ -537,6 +539,10 @@ int main(int argc, char** argv) {
             toadMode = true;
         } else if (std::strcmp(argv[i], "--smbll") == 0) {
             smbllMode = true;
+        } else if (std::strcmp(argv[i], "--trace") == 0) {
+            smbllTrace = true;
+        } else if (std::strcmp(argv[i], "--luigi") == 0) {
+            smbllLuigi = true;
         } else if (std::strcmp(argv[i], "--map16") == 0) {
             map16Mode = true;
         } else if (std::strcmp(argv[i], "--demo") == 0) {
@@ -751,6 +757,89 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge::ShellAssets shellAssets;
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
+
+    if (smbllMode && smbllTrace) {
+        // SMBLL M2's gate: the M2f physics compare, run on SMBLL's 1-1.
+        // Same anchor, same input script, same 29 player columns as the
+        // SMB1 trace (every one of them is at the same address in SMBLL),
+        // so compare.py diffs it unchanged against smbll_player_probe.lua.
+        // The sprite engine is M3's, so the Lua clears every enemy slot
+        // each frame on the cartridge -- SMB1's M2f-era SUPPRESS_SPRITES.
+        //
+        // --luigi picks LUIGI GAME on the title menu: Select once to move
+        // the cursor, then Start. On the console, do the same by hand.
+        cart.DebugLaunchSMBLL(static_cast<uint8_t>(world), static_cast<uint8_t>(level));
+        Games::SMBLL::Game& g = cart.Smbll();
+        constexpr int kPlayerColumns = 29; // kColumns up to $0772
+        std::printf("TRACE BEGIN smbll_player_probe len=%d script=%s window=0-%d %s port\n",
+                    scriptLength, gCustomScript.empty() ? "m2f" : "custom", scriptLength - 1,
+                    smbllLuigi ? "luigi" : "mario");
+        std::printf("HDR  t  ");
+        for (int c = 0; c < kPlayerColumns; ++c) {
+            std::printf("%04X ", kColumns[c]);
+        }
+        for (uint32_t column : extraColumns) {
+            std::printf(column > 0xFFFF ? "%06X " : "%04X ", column);
+        }
+        std::printf("\n");
+        int menuFrame = -1; // frames since the title menu first took input
+        bool armed = false;
+        int t = 0;
+        const int kMaxFrames = 1500 + scriptLength * 3;
+        for (int frame = 0; frame < kMaxFrames && t < scriptLength; ++frame) {
+            uint16_t pad = 0;
+            if (armed) {
+                pad = PadFor(ButtonsFor(t));
+            } else if (g.GameMode() == 0 && g.CurrentState() == 3 && frame > startFrame) {
+                ++menuFrame;
+                if (smbllLuigi) {
+                    // Select for four frames, let go for six, then Start.
+                    if (menuFrame < 4) {
+                        pad |= Soup::Input::kSelect;
+                    } else if (menuFrame >= 10 && menuFrame < 16) {
+                        pad |= Soup::Input::kStart;
+                    }
+                } else if (menuFrame < 6) {
+                    pad |= Soup::Input::kStart;
+                }
+            }
+            for (const Poke& poke : pokes) {
+                if (armed && poke.frame == t) {
+                    if (poke.address > 0xFFFF) {
+                        bus.Write8(poke.address, poke.value);
+                    } else {
+                        g.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
+                    }
+                }
+            }
+            input.DebugSetState(0, pad);
+            cart.RunFrame();
+            if (!armed) {
+                if (g.GameMode() == 1 && g.CurrentState() == 3 && g.DebugPeekRam(0x000F) == 0x08) {
+                    armed = true;
+                    t = 0;
+                }
+                continue;
+            }
+            std::printf("%03d", t);
+            for (int c = 0; c < kPlayerColumns; ++c) {
+                std::printf(" %02X", g.DebugPeekRam(kColumns[c]));
+            }
+            for (uint32_t column : extraColumns) {
+                std::printf(" %02X", column > 0xFFFF
+                                         ? bus.Read8(column)
+                                         : g.DebugPeekRam(static_cast<uint16_t>(column)));
+            }
+            std::printf("\n");
+            ++t;
+        }
+        if (t < scriptLength) {
+            std::fprintf(stderr, "never reached SMBLL gameplay ($0770=1 $0772=3 $000F=08)\n");
+            return 1;
+        }
+        std::printf("TRACE COMPLETE\n");
+        return 0;
+    }
 
     if (smbllMode) {
         // SMBLL's M0 skeleton: SMASSMBLLReset, then the main loop and the
