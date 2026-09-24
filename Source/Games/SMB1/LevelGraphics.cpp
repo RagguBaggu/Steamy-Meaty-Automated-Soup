@@ -1043,8 +1043,9 @@ void Game::DrawLakituAboveSpinyInPreview(uint8_t slot) {
 namespace {
 
 // DATA_05E330 / DATA_05E348 / DATA_05E360 / DATA_05E378: three colours
-// per step, three steps. The first three tables are the coin's (entries
-// $13-$15, $05-$07 and $16-$18); DATA_05E360 is the question block's.
+// per step, three steps. DATA_05E330 is the coin's entries $13-$15,
+// DATA_05E348 its $16-$18 and DATA_05E378 its $05-$07 (kCoinPalette,
+// kCoinPaletteB and kCoinPaletteC); DATA_05E360 is the question block's.
 constexpr uint16_t kCoinPalette[12] = {
     0x1BDF, 0x027F, 0x0139, 0x0000, 0x4BFF, 0x1F5F, 0x0D9C, 0x0000, 0x7FFF, 0x4BFF, 0x19FF, 0x0000,
 };
@@ -1231,7 +1232,10 @@ void Game::ThunderEffect() {
     const uint16_t green = static_cast<uint16_t>(ReadRam(kRAM_ThunderGreen) << 5);
     const uint16_t blue = static_cast<uint16_t>(
         ReadRam(kRAM_ThunderBlue) | (ReadRam(static_cast<uint16_t>(kRAM_ThunderBlue + 1)) << 8));
-    bus_.Write16(kPaletteMirror + 0x71 * 2, static_cast<uint16_t>(red | green | blue));
+    const uint16_t flash = static_cast<uint16_t>(red | green | blue);
+    scratch00E4_ = static_cast<uint8_t>(flash & 0xFF); // assembled in $E4/$E5
+    scratch00E5_ = static_cast<uint8_t>(flash >> 8);
+    bus_.Write16(kPaletteMirror + 0x71 * 2, flash);
 
     updateEntirePaletteFlag_ = 0x01; // CODE_05E682 -> CODE_05E48D
     QuestionBlockPaletteAnimation();

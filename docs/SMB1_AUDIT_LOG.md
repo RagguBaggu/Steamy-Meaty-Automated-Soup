@@ -576,6 +576,40 @@ castle draw (the discarded carry in the size byte is right). Three
 comments were wrong and are corrected (the hammer and fire worlds, and
 CODE_05CCB1 named as CODE_03C9FE).
 
+## M3 Unit 7 (2026-09-23): the palette engine (LevelGraphics.cpp)
+
+`SMB1_HandlePaletteAnimations` ($05E410, the -$51 region) and the four
+routines under it, audited by a subagent against the listing *and* the
+cartridge's own code bytes at $05E3BF-$05E4D7 and $05E587-$05E634.
+**No behavioural divergence.**
+
+### Scratch (fixed)
+
+CODE_05E65F's `$E4`/`$E5`: 8-4's thunder assembles the flash colour
+there before storing it.
+
+### Left as they are
+
+- The coin and question-block counters wrap only at exactly 3, as the
+  ROM does. A value of 3 or more on entry would have the ROM read past
+  its tables where the port's C++ array index is out of range. Nothing
+  but this routine writes `$0E74`-`$0E76`, and the WRAM wipe zeroes
+  them, so that value is unreachable.
+- The `% 64` / `% 32` / `% 16` on the cave and thunder indices never
+  wrap (their largest indices are 61, 31 and 15).
+- One comment named the coin tables in the wrong order. The code was
+  right; the comment is fixed.
+
+### Faithful
+
+The entry, the coin cycle, the `$0E20` gate, the area dispatch (`$00`
+and `$1B` skip even the question block; `$21` thunder; `$09` bonus room;
+`$19`/`$1A` cave), CODE_05E492, the bonus room, the cave, and the whole
+thunder path (the Peach exit, the RNG test on `$07B8`, the sound only in
+player state 8, the fade, and the packing with blue ORed in as a word).
+The update-entire-palette flag is written in exactly the ROM's cases.
+All twelve tables were byte-checked at their shifted addresses.
+
 ---
 
 ## Files not yet audited
