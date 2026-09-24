@@ -651,6 +651,39 @@ its APU wait; `CODE_05EBAB`; the whole save (the player choice, the
 "only moves forward" test, the checksum's carry chain); and the top score.
 All three tables were byte-checked at their shifted addresses.
 
+## M4 Unit 3 (2026-09-23): the game-over screen (Cutscene.cpp)
+
+`SMB1_GameMode03_GameOverScreen` and its routines, audited by a subagent
+against the listing and the cartridge's code bytes at `$03A0A8-$03A22B`
+and `$048650-$0486DE`.
+
+### Behavioural
+
+1. **The two-player score wipe ran off its arrays** (shape 4).
+   CODE_0486B8 (`LDA DATA_0486D9,y / TAX / LDY #$07 / STZ $07DA,x /
+   STZ $07CE,x / INX / DEY / BNE`) runs X 6..12 when Luigi is out,
+   zeroing `$07D4-$07DA` and `$07E0-$07E6`. The port indexed its two
+   12-byte arrays with X, so index 12 was past both: a Debug build's
+   checked `operator[]` aborts, and a Release build zeroed the timer's
+   hundreds digit (`$07E9`, by member layout) instead of `$07E6`. Now
+   written by flat address. Reachable in any two-player game where Luigi
+   gets game over while Mario still has lives.
+
+### Left as they are
+
+- Save-and-quit sets `exitToShellRequested_` and returns, so the frame's
+  OAM compress and VBlank still run once where the ROM's `JML` never
+  returns. The shell's reset reinitialises the PPU; the demo's exit has
+  the same shape. Not changed.
+
+### Faithful
+
+The dispatch, state 0, the one-player menu (the pad OR, Up winning over
+Down, the silent edges, the `$0F8A` hold before Start, the sounds, the
+world-9 skip), the cursor, the confirm (the clear order, the USA
+`LDY #$11` wipe, the save before the quit), `CODE_03A1EF`, and the
+two-player screen apart from the wipe. All four tables at their labels.
+
 ---
 
 ## Files not yet audited

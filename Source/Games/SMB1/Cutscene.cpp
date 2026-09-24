@@ -1096,11 +1096,15 @@ void Game::TwoPlayerGameOver() {
         currentWorld_ = 0x00;
     }
     // CODE_0486B8: seven bytes of $07DA.. and of the score digits (the
-    // `(!ROM_SMAS_U|!ROM_SMAS_J1) != 0` arm's LDY #$07).
+    // `(!ROM_SMAS_U|!ROM_SMAS_J1) != 0` arm's LDY #$07). By flat address:
+    // for Luigi X runs 6..12, so the last pair is $07E0 and $07E6 -- one
+    // past both 12-byte arrays, and $07E6 is nothing else's. Indexing the
+    // arrays ran off their ends (a Debug abort, and in Release the timer's
+    // hundreds digit zeroed instead of $07E6).
     uint8_t x = kTwoPlayerScoreWipeStart[currentCharacter_ & 1];
     for (uint8_t count = 0; count < 0x07; ++count, ++x) {
-        unknownRAM07DA_[x] = 0x00;
-        scoreDigits_[x] = 0x00;
+        WriteRam(static_cast<uint16_t>(0x07DA + x), 0x00);
+        WriteRam(static_cast<uint16_t>(0x07CE + x), 0x00);
     }
     if (gameOverBlinkingCursorPos_ == 0) {
         playerCurrentLifeCount_ = 0x04;
