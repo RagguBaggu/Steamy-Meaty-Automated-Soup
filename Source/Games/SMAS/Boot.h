@@ -119,6 +119,9 @@ public:
         // upload stream GameMode07 streams into APU RAM before launching
         // either game. SMB2U/SMB3 banks arrive with their own ports.
         std::vector<uint8_t> smb1MusicBank;
+        // SMB2U_UploadMusicBank_MusicBank ($1FC000), for
+        // SMAS_UploadSMB2UMusicBank.
+        std::vector<uint8_t> smb2uMusicBank;
     };
     void SetAudioSampleData(const AudioSampleData& data);
 

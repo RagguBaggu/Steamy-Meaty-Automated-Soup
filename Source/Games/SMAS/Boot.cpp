@@ -2637,11 +2637,17 @@ void Boot::GameMode07_InitializeSelectedGame() {
                     audioSampleData_.smb1MusicBank.size());
             }
             break;
+        case 2: // SMAS_UploadSMB2UMusicBank_Main ($008B27)
+            if (hasAudioSampleData_ && !audioSampleData_.smb2uMusicBank.empty()) {
+                apu_.SongProvider().UploadApuData(audioSampleData_.smb2uMusicBank.data(),
+                    audioSampleData_.smb2uMusicBank.size());
+            }
+            break;
         default:
-            // TODO: SMAS_UploadSMB2UMusicBank_Main / SMAS_UploadSMB3LevelMusicBank_Main
-            // once those games' assets exist. The engine is left waiting in
-            // its receiver; the subgame launch below bounces back to the
-            // title screen anyway (Cartridge), which power-cycles it.
+            // TODO: SMAS_UploadSMB3LevelMusicBank_Main once SMB3's assets
+            // exist. The engine is left waiting in its receiver; the subgame
+            // launch below bounces back to the title screen anyway
+            // (Cartridge), which power-cycles it.
             break;
     }
 

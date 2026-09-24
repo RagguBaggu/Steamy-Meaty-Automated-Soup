@@ -1,0 +1,192 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <string>
+
+namespace Soup {
+class Bus;
+class PPU;
+class APU;
+class Input;
+class IRQ;
+class Fiber;
+} // namespace Soup
+
+namespace Games::SMB2U {
+
+// Super Mario Bros. 2 (USA) as it runs inside Super Mario All-Stars,
+// hand-translated from SMB2U/Routine_Macros_SMB2U.asm in the disassembly
+// checkout. Launched by the SMAS shell's GameMode08 ($7FFF00 == 6) and
+// returned from via SMAS_ResetToSMASTitleScreen -- see
+// Games::SMAS::Cartridge. The plan is docs/SMB2U_PORT_PLAN.md; read its
+// sections 1, 2 and 4 before changing anything here.
+//
+// How this module differs from SMB1's and SMBLL's, deliberately:
+//
+// 1. **It runs on a Soup::Fiber.** SMB2U is not a per-frame state machine:
+//    its screens are straight-line code with "wait for VBlank" spin loops
+//    in the middle. The translated code keeps that shape; the four
+//    WaitForVBlank variants are the only places it yields. RunFrame()
+//    resumes the fiber until it next waits, then runs SMB2U_VBlankRoutine
+//    on the host stack if NMI is enabled. Consequences for anyone writing
+//    code here:
+//      - Never keep an object with a non-trivial destructor alive *across
+//        a wait* (a call that can yield): if the game exits to the shell
+//        while suspended there, the fiber is destroyed without unwinding
+//        (Soup::Fiber's class comment). A std::string that is built and
+//        destroyed between two waits is fine.
+//      - Exiting to the shell is ExitToShell(), which never returns.
+//      - Do not add a yield anywhere else. Loops that spin on something
+//        other than the VBlank flag (the layer loaders' `$13` loops run
+//        with NMI off) terminate on their own.
+//
+// 2. **All game RAM lives in Soup::Bus WRAM at its real address** -- there
+//    are no C++ members shadowing RAM bytes and no RamMap registry (user
+//    decision 2026-09-23; memory note `smb2u-ram-in-bus-wram`). Addresses
+//    come from Generated/Defs.h, generated from the disassembly's own maps
+//    by Tools/Smb2uIndex/gen_defs.py. `Ram::NorSpr_XPosLo + x` is
+//    `LDA $29,x`. Members hold only host-side state: the fiber, NMI enable,
+//    counters for the debug panel.
+//
+// 3. **Addresses come from Tools/Smb2uIndex/labels.json, not from label
+//    names.** The listing's CODE_xxxxxx names are SMASW (USA) addresses;
+//    whole regions of banks $00, $11 and $12 sit elsewhere in SMAS (USA).
+//    Every routine comment below gives the name *and* the cartridge
+//    address. Constants are evaluated left to right, as asar does (plan
+//    section 2.6): write them with explicit parentheses in that order.
+//
+// Translation rules otherwise as SMB1's: every
+// `if ...(!ROM_SMB2U_U|!ROM_SMB2U_E|!ROM_SMB2U_J)` takes its `== $00` (SMAS)
+// arm, USA is the `else` of the PAL/Japanese ifdefs, and the SRAM
+// copy-detection check is deliberately not translated (memory note
+// `smas_anti_piracy_sram_check`). Direct page: main code runs with D =
+// $0000, so `.b $xx` is $00xx; the VBlank routine and init temporarily set
+// D = $2100 (PPU registers) or $4300 (DMA registers), and a `.b` operand
+// there is a register.
+//
+// Status (P0.2): init (CODE_11803C's SMAS arm), the four WaitForVBlank
+// variants, the joypad poll, SMB2U_VBlankRoutine with its OAM/Mode 2/
+// palette DMA, the stripe-image loader and the APU port writer, the IRQ
+// routine, and the Mode 2 offset table builder are translated, plus the
+// head of the title screen (TitleScreen.cpp) up to its first three waits --
+// the real NMI enable. The rest of the title screen (M1) and everything
+// from CODE_11817F on (M2+) are stubs that log once; the title stub blocks,
+// waiting for VBlank forever, so the fiber and the VBlank path keep running.
+class Game {
+public:
+    // Where the fiber starts. PowerOn is the cartridge's own path.
+    // AfterTitleScreen runs the same init and then skips
+    // SMB2U_ProcessTitleScreen, continuing with whatever world/level the
+    // $7FFB00 unpack produced and the RAM the title screen would otherwise
+    // have written left at its init values -- the debug launcher's way into
+    // the level code without M1. (Plan section 4, rule 3.)
+    enum class Entry { PowerOn, AfterTitleScreen };
+
+    Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq);
+    ~Game();
+    Game(const Game&) = delete;
+    Game& operator=(const Game&) = delete;
+
+    // SMB2U_InitAndMainLoop_Main ($118000: JMP CODE_11803C). Creates the
+    // fiber; nothing runs until the first RunFrame().
+    void Init(Entry entry = Entry::PowerOn);
+    // Resume the game until it next waits for VBlank, then run
+    // SMB2U_VBlankRoutine_Main ($1191C2) if NMI is enabled.
+    void RunFrame();
+    // SMB2U_IRQRoutine_Main ($11956C): the V-count raster split.
+    void HandleIRQ(Soup::Bus& bus);
+
+    // Set by ExitToShell(); Cartridge consumes it after the frame.
+    bool TakeExitToShellRequest();
+
+    // --- debug / headless verification ---
+    bool NmiEnabled() const { return nmiEnabled_; }
+    unsigned long long VBlankCount() const { return vblankCount_; }
+    unsigned long long FrameCount() const { return frameCount_; }
+    std::size_t FiberStackHighWater() const;
+    unsigned long long FiberYields() const;
+    // Every stub reached so far, as "name (milestone)".
+    const std::set<std::string>& StubsHit() const { return stubsHit_; }
+    // Debug: run SMB2U_UpdateMode2ScreenScrollingData for a given screen
+    // index (0/2/4) and frame index, as the title's story crawl would, so
+    // Tools/Smb2uIndex/mode2_model.py can check every input, not just the
+    // one the title's head leaves behind. Host side only.
+    void DebugRunMode2Update(uint8_t screen, uint16_t frame);
+
+private:
+    // --- WRAM, through the bus (see point 2 above) ---
+    uint8_t R8(uint32_t address) const;
+    void W8(uint32_t address, uint8_t value);
+    uint16_t R16(uint32_t address) const;
+    void W16(uint32_t address, uint16_t value);
+    // $4200 writes go through here so the host knows whether an NMI (and so
+    // the VBlank routine) happens at the end of the frame.
+    void WriteNmiTimen(uint8_t value);
+
+    // --- the fiber body (Game.cpp) ---
+    void FiberMain();
+    void Reset_CODE_11803C();           // $11803C, SMAS arm
+    void AfterTitleScreen_CODE_11815B(); // INC $06BF .. BRA CODE_11817F
+    [[noreturn]] void ExitToShell();    // JML SMAS_ResetToSMASTitleScreen_Main
+
+    // The four WaitForVBlank variants (plan section 1.1 table). Each has the
+    // disassembly's three entry points; `.TurnOffFBlank` is unused by the
+    // EndingPart1And2 and TitleWarpZone variants but translated anyway.
+    enum class FBlank { TurnOn, TurnOff, Keep };
+    void WaitForVBlank_Global(FBlank mode);                        // $118009/$118010/$118014
+    void WaitForVBlank_EndingPart1And2(FBlank mode);               // $1291E4
+    void WaitForVBlank_EndingPart3(FBlank mode);                   // $13E700
+    void WaitForVBlank_TitleWarpZoneAndGameOverScreen(FBlank mode); // $14F900
+    // The spin loop shared by all four: `STZ flag / -: LDA flag / BPL -`.
+    void SpinUntilVBlankReleases();
+
+    // --- TitleScreen.cpp (M1) ---
+    void ProcessTitleScreen();               // SMB2U_ProcessTitleScreen_Main ($128F48)
+
+    void PollJoypadInputs();                 // SMB2U_PollJoypadInputs_Main ($14FA99)
+    void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn ($0086F9)
+    // SMB2U_InitializeMode2ScreenScrolling_Main ($14D78D). `a` is the A
+    // register on entry -- the routine's only argument, stored as the
+    // screen index (0, 2 or 4; an index into word tables).
+    void InitializeMode2ScreenScrolling(uint8_t a);
+    void UpdateMode2ScreenScrollingData();   // SMB2U_UpdateMode2ScreenScrollingData_Main ($14D7CF)
+
+    // --- VBlank.cpp ---
+    void VBlankRoutine();          // SMB2U_VBlankRoutine_Main ($1191C2)
+    void VBlank_CODE_1192B7();     // $11925B: scroll/window/colour registers, IRQ arm, tail
+    void UploadOamMode2AndPalette_CODE_11937D(); // $119321
+    void CompressOamHighTable_CODE_1193F8();     // $11939C
+    void UploadStripeImages_CODE_119523();       // $1194C7
+    void UpdateApuPorts_CODE_119640();           // $1195E4
+
+    // --- stubs ---
+    // Logs the first time `name` is reached; `milestone` is the plan's
+    // milestone that replaces it.
+    void Stub(const char* name, const char* milestone);
+    // A stub for a routine that, on the cartridge, does not return for many
+    // frames (a whole screen): logs, then waits for VBlank forever.
+    [[noreturn]] void BlockingStub(const char* name, const char* milestone);
+
+    Soup::Bus& bus_;
+    Soup::PPU& ppu_;
+    Soup::APU& apu_;
+    Soup::Input& input_;
+    Soup::IRQ& irq_;
+
+    std::unique_ptr<Soup::Fiber> fiber_;
+    Entry entry_ = Entry::PowerOn;
+    bool nmiEnabled_ = false;
+    bool exitToShellRequested_ = false;
+    unsigned long long vblankCount_ = 0;
+    unsigned long long frameCount_ = 0;
+    // Consecutive yields inside one wait with no release: a watchdog for a
+    // translation bug that leaves NMI off (the cartridge would hang too, but
+    // silently; this makes it diagnosable).
+    unsigned spinWithoutRelease_ = 0;
+    bool spinWarned_ = false;
+    std::set<std::string> stubsHit_;
+};
+
+} // namespace Games::SMB2U

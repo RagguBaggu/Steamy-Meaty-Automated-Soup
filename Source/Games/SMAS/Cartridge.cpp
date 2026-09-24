@@ -9,6 +9,7 @@ namespace {
 constexpr uint32_t kCurrentGameX2Address = 0x7FFF00; // RAM_SMAS_Global_CurrentGameX2
 constexpr uint8_t kGameX2SMB1 = 2;
 constexpr uint8_t kGameX2SMBLL = 4;
+constexpr uint8_t kGameX2SMB2U = 6;
 } // namespace
 
 Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
@@ -24,6 +25,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
 void Cartridge::ConstructSubgames() {
     smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
     smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
 }
 
 void Cartridge::ConstructShell() {
@@ -45,6 +47,7 @@ void Cartridge::ConstructShell() {
         switch (ActiveGameX2()) {
             case kGameX2SMB1: smb1_->HandleIRQ(irqBus); break;
             case kGameX2SMBLL: smbll_->HandleIRQ(irqBus); break;
+            case kGameX2SMB2U: smb2u_->HandleIRQ(irqBus); break;
             default: boot_->HandleIRQ(irqBus); break;
         }
     });
@@ -90,6 +93,12 @@ void Cartridge::RunFrame() {
                 ReturnToShell();
             }
             break;
+        case kGameX2SMB2U:
+            smb2u_->RunFrame();
+            if (smb2u_->TakeExitToShellRequest()) {
+                ReturnToShell(); // destroys the module, abandoning its fiber
+            }
+            break;
         default:
             ReturnToShell(); // unreachable once every game has a module
             break;
@@ -113,9 +122,17 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
             smbll_->Init();
             break;
+        case kGameX2SMB2U:
+            // SMB2U_InitAndMainLoop_Main -> CODE_11803C, on its own fiber
+            // (docs/SMB2U_PORT_PLAN.md section 4). P0: init, VBlank, IRQ and
+            // the waits are real; the title screen is a stub that waits for
+            // VBlank forever, so this runs but shows a black screen.
+            smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb2u_->Init();
+            break;
         default:
-            // SMB2U/SMB3: not ported yet. Bounce straight back to the
-            // title screen instead of hanging on a black screen.
+            // SMB3: not ported yet. Bounce straight back to the title
+            // screen instead of hanging on a black screen.
             ReturnToShell();
             break;
     }
@@ -127,6 +144,16 @@ void Cartridge::DebugLaunchSMB1(uint8_t world, uint8_t level) {
 
 void Cartridge::DebugLaunchSMBLL(uint8_t world, uint8_t level) {
     DebugLaunchGame(kGameX2SMBLL, world, level);
+}
+
+void Cartridge::DebugLaunchSMB2U(uint8_t world, uint8_t level, bool skipTitleScreen) {
+    DebugLaunchGame(kGameX2SMB2U, world, level);
+    if (skipTitleScreen) {
+        // Re-create it with the other fiber entry; nothing has run yet
+        // (Init only creates the fiber), so this loses nothing.
+        smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+        smb2u_->Init(SMB2U::Game::Entry::AfterTitleScreen);
+    }
 }
 
 void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {

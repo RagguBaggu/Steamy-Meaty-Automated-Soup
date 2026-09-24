@@ -419,6 +419,29 @@ constexpr std::array kManifest = {
     // $0E22 == $11 and $0E22 & $F0 cases append. Ends where
     // SMBLL_PaletteOffsetTable begins.
     Entry{Game::SMBLL, "SMBLL_PreviewExtraStripes", 0x0EABD3, 0xD0, R},
+
+    // --- SMB2U --------------------------------------------------------
+    // Addresses here are SMAS (USA)'s, from Tools/Smb2uIndex/labels.json --
+    // NOT the label names, which are SMASW (USA) addresses and differ in
+    // whole regions of banks $00/$11/$12 (docs/SMB2U_PORT_PLAN.md 2.6).
+    // Sizes are the gap to the next label in *cartridge* order, also from
+    // labels.json; the listing's file order is not ROM order.
+    //
+    // The four WaitForVBlank variants' stripe-image pointer tables: entry
+    // RAM_SMB2U_Global_StripeImageToUpload of each is loaded into the
+    // StripeImageData pointer before every wait. DATA_11C1D0 and
+    // DATA_15E000 are 3-byte (long) entries, the ending's two are 2-byte
+    // with a fixed bank. All four happen to sit in shift-0 regions.
+    Entry{Game::SMB2U, "SMB2U_StripePtrs_Global", 0x11C1D0, 0x51, R},         // DATA_11C1D0, 27 entries
+    Entry{Game::SMB2U, "SMB2U_StripePtrs_EndingPart1And2", 0x119C17, 0x16, R}, // DATA_119C17, 11 entries
+    Entry{Game::SMB2U, "SMB2U_StripePtrs_EndingPart3", 0x11BDA6, 0x14, R},    // DATA_11BDA6, 10 entries
+    Entry{Game::SMB2U, "SMB2U_StripePtrs_TitleWarpZoneGameOver", 0x15E000, 0x0F, R}, // DATA_15E000, 5 entries
+    // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
+    // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
+    // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its
+    // terminator, ending at $1FECD6 where the listing's FREE_BYTES begins;
+    // the size here is only a bound (the importer stops at the terminator).
+    Entry{Game::SMB2U, "SMB2U_MusicBank", 0x1FC000, 0x4000, S},
 };
 
 } // namespace

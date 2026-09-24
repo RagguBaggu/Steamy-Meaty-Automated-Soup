@@ -53,6 +53,9 @@ add_library(smas_engine STATIC
     Source/Games/SMAS/SaveData.cpp
     Source/Games/SMAS/Boot.cpp
     Source/Games/SMAS/Cartridge.cpp
+    Source/Games/SMB2U/Game.cpp
+    Source/Games/SMB2U/VBlank.cpp
+    Source/Games/SMB2U/TitleScreen.cpp
     Source/Games/SMB1/Game.cpp
     Source/Games/SMB1/GameModes.cpp
     Source/Games/SMB1/LevelLoad.cpp
@@ -144,6 +147,19 @@ target_link_libraries(FiberSmoke PRIVATE smas_engine)
 # against the documented rules. Exits nonzero on failure.
 add_executable(OffsetPerTileSmoke Tools/OffsetPerTileSmoke/main.cpp)
 target_link_libraries(OffsetPerTileSmoke PRIVATE smas_engine)
+
+# The SMB2U port's headless check (docs/SMB2U_PORT_PLAN.md): boots the cart,
+# drives the shell into SMB2 or debug-launches it, and reports the P0 gate.
+# Kept apart from Smb1PlayerProbe, which is SMB1/SMBLL's instrument.
+add_executable(Smb2uProbe Tools/Smb2uProbe/main.cpp)
+target_link_libraries(Smb2uProbe PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET Smb2uProbe POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:Smb2uProbe>
+    )
+endif()
 
 # The port half of the SMB1 physics compare (milestone M2f): boots the
 # cart headlessly, drives 1-1 with a fixed input script and prints one

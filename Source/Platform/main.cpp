@@ -435,6 +435,7 @@ int main(int argc, char** argv) {
         audioSampleData.randomChatterSamples = *assets.Find("SMAS_RandomChatterSamples");
         audioSampleData.mainSamples = *assets.Find("SMAS_MainSamples");
         audioSampleData.smb1MusicBank = *assets.Find("SMB1_MusicBank");
+        audioSampleData.smb2uMusicBank = *assets.Find("SMB2U_MusicBank");
         haveAudioSampleData = true;
         // Both must be set before Boot::Init(): it uses the title assets
         // in InitializeCurrentGamemode(0) and the save template in
