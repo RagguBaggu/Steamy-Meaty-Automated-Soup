@@ -281,7 +281,7 @@ void Game::RunFrame() {
             if ((unknownRAM0E68_ & 0x18) == 0x18) {
                 unknownRAM0E68_ = 0;
             }
-            HandlePaletteAnimations();  // JSL CODE_0FE26D
+            CheckIfBowserTouchedLava(); // JSL CODE_0FE26D, which ends in the palette engine
             if (copyOfDisableSpriteOAMResetFlag_ != 0 && !(disableSpriteOAMResetFlag_ & 1)) {
                 ResetSpriteOAM();       // JSR CODE_0D83EC
             }
@@ -738,7 +738,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // ---------------------------------------------------------------------------
 void Game::LevelTileAnimations() {}        // TODO M4: CODE_0FF000
 void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
-void Game::HandlePaletteAnimations() {}    // TODO M3: CODE_0FE26D
+void Game::HandlePaletteAnimations() {}    // TODO M3 Unit 7: CODE_0FED86
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 
 // ProcessGameMode and the whole title-screen chain are real as of M1;
@@ -758,18 +758,8 @@ void Game::GameMode03_GameOverScreen() {}  // TODO M4
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
 
-// What Player.cpp's engine reaches that later M2 units and M3 own. Each is
-// a no-op until its file lands; LevelEndWalkStep's `false` holds the
-// player still, which is what CODE_0FD2CD returns once the walk is over.
-void Game::InitBowser(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DC7DE
-void Game::BowserMain(uint8_t) {}                    // TODO M3 Unit 6: CODE_0DD448
-void Game::BowserFireGeneratorMain(uint8_t) {}       // TODO M3 Unit 6: CODE_0DCC7B
-void Game::DrawPeachInFinalCastle() {}               // TODO M3 Unit 6: CODE_00C4BB
-void Game::SpawnBowserFire(uint8_t) {}               // TODO M3 Unit 6: CODE_0DC857
-void Game::DrawToadAndRelatedSprites() {}            // TODO M3 Unit 6: CODE_00D57A
-void Game::InitializeContactSprite(uint8_t) {}       // TODO M3 Unit 6: CODE_0FE0AC
-void Game::DrawScoreSprite(uint8_t) {}               // TODO M3: CODE_0D88D5
-void Game::ProcessContactSprites() {}                // TODO M3: CODE_0FE0FB
-void Game::DrawBowser(uint8_t) {}                    // TODO M3: CODE_0FD73D
+// Toad's per-world scenes once he breaks out of the bag -- M4's, with the
+// rest of the ending (SMB1's CutsceneToad.cpp is the counterpart).
+void Game::DrawToadBreakingOutOfBag() {}             // TODO M4: CODE_00D626
 
 } // namespace Games::SMBLL

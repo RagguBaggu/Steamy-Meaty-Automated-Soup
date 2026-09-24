@@ -1100,7 +1100,10 @@ skeleton, byte-check every table, and verify by staging.
    the poison mushroom), the vine, the goal object, springboards, warp
    zones, whirlpools, bullet shooters.
    **Done 2026-09-23.**
-6. `SpritesBowser.cpp` and `SpritesEffects.cpp`.
+6. `SpritesBowser.cpp` and `SpritesEffects.cpp`, plus the Peach-and-Toad
+   draws (the first of SMBLL's `Cutscene.cpp`). **Done 2026-09-23.** The
+   bridge destruction is translated but waits on M4's cutscene state
+   machine to be reached; Toad's per-world scenes are M4's.
 7. `HandlePaletteAnimations`, the coin-heaven platform, and the gate: the
    sprite-aware Mesen trace and the 13-world population sweep.
 

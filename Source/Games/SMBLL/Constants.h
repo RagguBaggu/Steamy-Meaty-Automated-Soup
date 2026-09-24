@@ -326,11 +326,16 @@ inline constexpr uint8_t kSound0060_Swim = 0x0E;
 inline constexpr uint8_t kSound0060_ClimbVine = 0x30;
 inline constexpr uint8_t kSound0060_GrabFlagpole = 0x46;
 inline constexpr uint8_t kSound0060_IncreaseMusicTempo = 0xFF;
+inline constexpr uint8_t kSound0060_BlarggRoar = 0x25;
+inline constexpr uint8_t kSound0060_BowserBreathFire = 0x3A;
 inline constexpr uint8_t kSound0061_Jump = 0x01;
 inline constexpr uint8_t kSound0063_HitItemBlock = 0x02;
 inline constexpr uint8_t kSound0063_BreakBlock = 0x07;
 inline constexpr uint8_t kSound0063_Springboard = 0x08;
 inline constexpr uint8_t kSound0063_HitVineBlock = 0x03;
+inline constexpr uint8_t kSound0063_CastleCollapse = 0x16;
+inline constexpr uint8_t kSound0063_FireSpit = 0x17;
+inline constexpr uint8_t kSound0063_LemmyWendyLandInLava = 0x20;
 
 // !Joypad_* as SMB1 masks them: "1" bytes are the $4219 half (B Y Sel St
 // U D L R), "2" bytes the $4218 half (A X L R).

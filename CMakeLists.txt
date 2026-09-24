@@ -82,6 +82,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/LevelText.cpp
     Source/Games/SMBLL/Player.cpp
     Source/Games/SMBLL/Collision.cpp
+    Source/Games/SMBLL/Cutscene.cpp
     Source/Games/SMBLL/PlayerGraphics.cpp
     Source/Games/SMBLL/Fireballs.cpp
     Source/Games/SMBLL/Blocks.cpp
@@ -89,6 +90,8 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Sprites.cpp
     Source/Games/SMBLL/SpriteCollision.cpp
     Source/Games/SMBLL/SpriteGraphics.cpp
+    Source/Games/SMBLL/SpritesBowser.cpp
+    Source/Games/SMBLL/SpritesEffects.cpp
     Source/Games/SMBLL/SpritesEnemies.cpp
     Source/Games/SMBLL/SpritesScenery.cpp
     Source/Games/SMBLL/Wind.cpp

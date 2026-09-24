@@ -652,6 +652,31 @@ here.
   **Staging trap**: the sprite-list parser writes the next entry's X
   into an empty slot the frame before a generator spawn fills it, so a
   staged position has to be poked on the spawn frame itself.
+  **M3 Unit 6 (2026-09-23): `SpritesBowser.cpp`, `SpritesEffects.cpp`
+  and the start of SMBLL's `Cutscene.cpp`** -- Bowser (init, main, jumps,
+  fire and its generator, his drawing, the woozy stars, the crumbling
+  bridge's sprites, the lava check and splash), the score popup and the
+  contact puff, and the Peach-and-Toad sprite's two draws (Peach in the
+  last castle, Toad's rustling bag). SMB1's files were audited first; the
+  behaviour half came back clean and the drawing half found **one SMB1
+  divergence** (9dae565): the lava splash's last step reads indices 40-47
+  of its 40-byte tables and the ROM reads on into the next table, where
+  the port wrapped back to step 0. SMBLL's deltas: its init removes every
+  other Bowser in slots 0-4 first; a defeated Bowser off the bottom wipes
+  the room only when `$0EC4` is set or `$0201` is 2; the final battle
+  music keys on `$0EC4`, not world 8; and his draw erases him once he is
+  more than `$40` pixels off the left edge. The main loop's `CODE_0FE26D`
+  is now the lava check, which ends in the palette engine (`CODE_0FED86`,
+  still Unit 7's stub). Verified by staging: Bowser spawned through the
+  generator path on 1-1 (partner slot, HP, pacing, the fire handshake and
+  flight, rendered), the second-Bowser removal, the off-left erase on
+  both sides of `$FFBF`/`$FFC0`, all four arms of the defeated-Bowser
+  gate, the lava splash in 1-4 (including step 5's over-read), and the
+  score popup and puff (rendered, the 400 points landing). The bridge
+  destruction itself (`CODE_0DD3BA`) is translated but unreachable until
+  M4's cutscene state machine calls it; Toad's per-world scenes
+  (`CODE_00D626`) are M4's. SMB1's eight traces and the SMBLL physics
+  compare against the cartridge are unchanged.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

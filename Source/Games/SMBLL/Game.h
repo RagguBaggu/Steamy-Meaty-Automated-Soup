@@ -204,7 +204,8 @@ private:
     void LevelTileAnimations();       // TODO M4: CODE_0FF000
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
     void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
-    void HandlePaletteAnimations();   // TODO M3: CODE_0FE26D
+    void CheckIfBowserTouchedLava();  // CODE_0FE26D, which ends in the palette engine
+    void HandlePaletteAnimations();   // TODO M3 Unit 7: CODE_0FED86
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
     void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
@@ -548,12 +549,36 @@ private:
     void GoalObjectMain(uint8_t slot);               // CODE_0DD6A0
     void SpringboardMain(uint8_t slot);              // CODE_0DB744
     void WarpZoneMain(uint8_t slot);                 // CODE_0DB5E8
-    void PeachAndToadMain(uint8_t slot);             // TODO M3 Unit 6: CODE_0DCC11
-    void InitBowser(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DC7DE
-    void BowserMain(uint8_t slot);                   // TODO M3 Unit 6: CODE_0DD448
-    void BowserFireGeneratorMain(uint8_t slot);      // TODO M3 Unit 6: CODE_0DCC7B
-    void DrawPeachInFinalCastle();                   // TODO M3 Unit 6: CODE_00C4BB
-    void DrawToadAndRelatedSprites();                // TODO M3 Unit 6: CODE_00D57A
+    void PeachAndToadMain(uint8_t slot);             // CODE_0DCC11
+
+    // SpritesBowser.cpp: Bowser, his bridge and his fire (M3 Unit 6).
+    void InitBowser(uint8_t slot);                   // CODE_0DC7DE
+    void BowserMain(uint8_t slot);                   // CODE_0DD448
+    void BowserFireGeneratorMain(uint8_t slot);      // CODE_0DCC7B
+    void BowserJumpOrLand(uint8_t slot, bool frozen);       // CODE_0DD500
+    void BowserBreatheFire(uint8_t slot);                   // CODE_0DD53C
+    void BowserDrawAndBreathe(uint8_t slot);                // CODE_0DD56E
+    void BowserDrawPass(uint8_t slot);                      // CODE_0DD5C5
+    uint8_t NextBowserFireDelay();                          // CODE_0DD5EA
+    void InitializeBridgeSegmentSprite(uint8_t column, uint8_t page); // CODE_0DD38A
+    void BridgeDestructionState();                          // CODE_0DD3BA
+    void BridgeDestructionFinished();                       // CODE_0DD3D4
+    void SpawnBowserFireFromMouth(uint8_t slot, uint8_t bowserSlot); // CODE_0FD399
+    void BowserFireMain(uint8_t slot);                      // CODE_0DD5FC
+    void DrawBowserFireSprite(uint8_t slot);                // CODE_0FD3E9
+    void DrawBowserWoozyStars();                            // CODE_0FD6D0
+    void DrawCrumblingBridgeSegments(uint8_t slot);         // CODE_0FD0BB
+    void DrawOneBridgeSegment(uint8_t segment, uint8_t oamOffset); // CODE_0FD116
+    uint8_t WriteBridgeColumnX(uint8_t value, uint8_t y);   // CODE_0FD1BB
+    void WriteBridgeColumnY(uint8_t value, uint8_t y);      // CODE_0FD1A5
+    void DrawLavaSplash();                                  // CODE_0FE2ED
+
+    // Cutscene.cpp: the Peach-and-Toad sprite's own drawing (M3 Unit 6;
+    // the cutscene itself is M4's).
+    void DrawPeachInFinalCastle();                   // CODE_00C4BB
+    void DrawToadAndRelatedSprites();                // CODE_00D57A
+    void DrawCutscenePairColumn(uint16_t position, uint8_t y); // CODE_00E4FD
+    void DrawToadBreakingOutOfBag();                 // TODO M4: CODE_00D626
 
     // SpriteGraphics.cpp: the sprite draw engine (M3 Unit 3).
     void DrawGenericSprite(uint8_t slot);       // CODE_0DEE40
@@ -569,7 +594,7 @@ private:
     bool DrawSpinningShellOverlay(uint8_t slot, uint8_t& property, uint32_t oam);
     void EmitShellSpinTilePair(uint8_t& tileIndex, uint8_t rowY, uint32_t& entry); // CODE_0FFB01
     void DrawPeachAndToadWobble(uint8_t slot, uint32_t oam); // CODE_0FFA9E
-    void InitializeContactSprite(uint8_t slot);      // TODO M3 Unit 6: CODE_0FE0AC
+    void InitializeContactSprite(uint8_t slot);      // CODE_0FE0AC
     void HammerBroStartHop(uint8_t slot, uint8_t jumpSpeed, uint8_t downwards); // CODE_0DCDCF
     void HammerBroWalk(uint8_t slot);                // CODE_0DCDF1
 
@@ -592,7 +617,7 @@ private:
     void SpawnFlyingCheepCheep(uint8_t slot);   // CODE_0DC736
     void SpawnFirework(uint8_t slot);           // CODE_0DC930
     void SpawnGeneratedSwimmerOrBullet(uint8_t slot); // CODE_0DC991
-    void SpawnBowserFire(uint8_t slot);         // TODO M3 Unit 6: CODE_0DC857
+    void SpawnBowserFire(uint8_t slot);         // CODE_0DC857
 
     // SpritesScenery.cpp's own helpers (M3 Unit 5).
     uint16_t StripeIndex() const;               // $1700/$1701, the stripe list's write index
@@ -695,13 +720,18 @@ private:
     bool SpriteIsFullyOffscreen() const;        // CODE_0DE247
     bool SpriteIsPastLimit(uint8_t slot, uint8_t limitLo, uint8_t limitHi) const; // the CMP/SBC/BMI pairs in CODE_0DDAFC
 
-    void DrawScoreSprite(uint8_t slot);         // TODO M3: CODE_0D88D5
-    void ProcessContactSprites();               // TODO M3: CODE_0FE0FB
+    void DrawScoreSprite(uint8_t slot);         // CODE_0D88D5 (SpritesEffects.cpp)
+    void ProcessContactSprites();               // CODE_0FE0FB (SpritesEffects.cpp)
+    void LoadContactSpritePosition(uint8_t entry);                      // CODE_0FE253
+    void AdvanceContactSpriteFrame(uint8_t entry);                      // the shared INC
+    void ContactSpriteStage0(uint8_t entry, uint32_t oam, uint32_t size); // CODE_0FE134
+    void ContactSpriteStage1(uint8_t entry, uint32_t oam, uint32_t size); // CODE_0FE16F
+    void ContactSpriteStage2(uint8_t entry, uint32_t oam, uint32_t size); // CODE_0FE1AF
     void ProcessBulletShooters();               // CODE_0DB875
     void ProcessWhirlpools();                   // CODE_0DB5FA
     void InitializeVineSprite(uint8_t bounceSlot); // CODE_0DB7C9
     void DrawCoinHeavenPlatform(uint8_t slot);  // CODE_0FD4D3
-    void DrawBowser(uint8_t slot);              // TODO M3: CODE_0FD73D
+    void DrawBowser(uint8_t slot);              // CODE_0FD73D (SpritesBowser.cpp)
 
     void RunDMA(int channel, uint8_t parameters, uint8_t destination,
                 uint32_t source, uint16_t size);
@@ -921,7 +951,10 @@ private:
     uint8_t unknownRAM0EF0_ = 0;                // $0EF0: water-level decoration alternation
     uint8_t unknownRAM0EF4_ = 0;                // $0EF4: VRAM column after the goal object
     uint8_t unknownRAM0EF5_ = 0;                // $0EF5: its tilemap page
+    uint8_t cutsceneRustlingBagFrame_ = 0;      // $0F7D: Toad's bag, before he breaks out
+    uint8_t cutsceneToadPoppedOutFlag_ = 0;     // $0F7E
     uint8_t unknownRAM0F82_ = 0;                // $0F82: freeze the level data (ending)
+    uint8_t cutscenePeachState_ = 0;            // $0F87: Peach's state in the last castle
     std::array<uint8_t, 4> unknownRAM0FB4_{};   // $0FB4-$0FB7: set to $FF by the flagpole object
     std::array<uint8_t, 10> unknownRAM1305_{};  // $1305-$130E: per-slot object stream index (5 words)
     std::array<uint8_t, 5> unknownRAM130F_{};   // $130F-$1313: per-slot alternation (platform edges, bridge ropes)

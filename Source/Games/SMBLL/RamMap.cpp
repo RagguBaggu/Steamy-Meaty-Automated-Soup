@@ -336,7 +336,10 @@ void Game::RegisterRamMap() {
     Reg(0x0F30, sceneryPaletteSelect_, "$0F30-$0F32");
     Reg(0x0F35, unknownRAM0F35_, "$0F35");
     Reg(0x0F4C, unknownRAM0F4C_, "$0F4C");
+    Reg(0x0F7D, cutsceneRustlingBagFrame_, "$0F7D");
+    Reg(0x0F7E, cutsceneToadPoppedOutFlag_, "$0F7E");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");
+    Reg(0x0F87, cutscenePeachState_, "$0F87");
     Reg(0x0FB4, unknownRAM0FB4_, "$0FB4-$0FB7");
     Reg(0x0FF4, controllerHold1_, "$0FF4");
     Reg(0x0FF6, controllerPress1_, "$0FF6");
