@@ -610,6 +610,47 @@ player state 8, the fade, and the packing with blue ORed in as a word).
 The update-entire-palette flag is written in exactly the ROM's cases.
 All twelve tables were byte-checked at their shifted addresses.
 
+## M4 Unit 2 (2026-09-23): Pause.cpp
+
+Two subagents, one on the pause check, the window and the menu, one on
+the letters, the ending's copy of the menu, the hard-mode restart and
+the save. Both decoded the cartridge's own code bytes as well as reading
+the listing. **No behavioural divergence.**
+
+### Scratch (fixed)
+
+The menu's `$F2` (the pad byte); `SMB1_DrawPauseMenuLetters`'s `$00`/`$01`
+counters (`$C0`/`$80` on exit); `SMB1_SaveGame_Main`'s running sum in
+`$00`/`$01`, the raw life counts in `$04`/`$05` and the hard-mode byte in
+`$02`.
+
+### Left as they are
+
+- `RewriteWindowSpan`'s wrap: its comment said the run-off writes "land
+  in ROM". They would not: `STA.l $7FF000,x` carries into bank `$80`,
+  whose low half mirrors WRAM and the PPU/DMA registers. The port computes
+  the same 24-bit addresses, and the audit traced the crossing as
+  unreachable (the ending's fade clears `$0B75` and `$1680` first). The
+  comment now says so.
+- `DrawPauseMenuCursor`'s `% 3` and the save's `currentCharacter_ & 1`:
+  guards the ROM does not have, on values every writer keeps in range.
+- `RestartInHardMode`'s comment named `SwapToOtherPlayer` as `$0F0B`'s
+  reader; its readers are the level loader's. Fixed.
+
+### Faithful
+
+The pause check (every early exit in order, the debounce and the hold);
+`CODE_05DE82`'s four calls (decoded as `-$51` targets); the window's
+initial rectangle, including the USA two-player-ending arm; both graphics
+queues (`$38B000` and `$07B800`); the state dispatch; the iris open and
+close; the span rewrite; the menu (the other-player pad at the ending,
+Select before Up before Down, the sound only on a real move, the Start
+exits and both `SaveGame` calls); the hold and the `JML` to the shell;
+`FinishPauseMenu`; the letters and the panel; the ending's menu init and
+its APU wait; `CODE_05EBAB`; the whole save (the player choice, the
+"only moves forward" test, the checksum's carry chain); and the top score.
+All three tables were byte-checked at their shifted addresses.
+
 ---
 
 ## Files not yet audited
@@ -617,6 +658,6 @@ All twelve tables were byte-checked at their shifted addresses.
 The remaining SMB1 files will be audited the same way when their SMBLL
 units come up:
 
-- **M4:** Cutscene.cpp, CutsceneToad.cpp and Pause.cpp.
+- **M4:** Cutscene.cpp and CutsceneToad.cpp.
 - **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
   LevelText.cpp, Layer2.cpp and GameModes.cpp.

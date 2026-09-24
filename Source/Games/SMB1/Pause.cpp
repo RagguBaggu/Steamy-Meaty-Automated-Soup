@@ -224,11 +224,15 @@ void Game::RewriteWindowSpan() {
     uint16_t pair = static_cast<uint16_t>((unknownRAM0B6F_ << 8) | (unknownRAM0B6F_ >> 8));
     pair = static_cast<uint16_t>(pair | unknownRAM0B6D_);
     // CPX $0B73 / BNE, so the span is walked at least once and the index
-    // wraps rather than stopping. That matters exactly once: the USA
+    // wraps rather than stopping. That would matter once: the USA
     // two-player ending opens the iris over $0E frames but closes it
-    // over $10, so on the last frame the two edges cross and this runs
-    // off the end of the table. $7FF000 + $FFFF lands in ROM, which
-    // ignores the writes, the same way the cartridge does.
+    // over $10, so on the last frame the two edges would cross and this
+    // run off the end of the table -- `STA.l $7FF000,x` carries into bank
+    // $80, whose low $2000 mirrors WRAM and $21xx/$43xx the PPU and DMA
+    // registers, so it would not be harmless. The port computes the same
+    // 24-bit addresses. The 2026-09-23 audit traced it as unreachable:
+    // the ending's fade path clears $0B75 and $1680 before the close
+    // state can run.
     uint16_t x = unknownRAM0B71_;
     do {
         bus_.Write16(kWindowTable + x, pair);
@@ -249,6 +253,7 @@ void Game::PauseMenu_State01_Menu() {
         pad ^= 0x01;
     }
     const uint8_t press = controllerPress1_[pad]; // $F2
+    WriteRam(0x00F2, press); // `STA $F2`
     if ((press & (kPad1_Up | kPad1_Down | kPad1_Select)) != 0) {
         if ((press & kPad1_Select) != 0) {
             // CODE_05DF49: Select wraps around instead of stopping.
@@ -408,6 +413,8 @@ void Game::DrawPauseMenuLetters() {
         }
         row = static_cast<uint8_t>(row + 0x10);
     }
+    scratch00_ = column; // the ROM counts in $00/$01: $C0 and $80 on exit
+    scratch01_ = row;
 
     DrawPauseMenuCursor();
 }
@@ -452,7 +459,8 @@ void Game::EndingPauseMenuProcess() {
 // CODE_05EBAB: the finished game's world and hard-mode flag go into
 // SRAM (SaveGame reads them back from there), and the player is put at
 // the start of world 1 with hard mode on. $0F0B is set across the
-// middle of this -- SwapToOtherPlayer reads it -- and cleared again.
+// middle of this and cleared again before SwapToOtherPlayer runs (its
+// readers are the level loader's, not the swap).
 void Game::RestartInHardMode() {
     bus_.Write8(kSRAM_CopyOfHardModeActiveFlag, hardModeActiveFlag_);
     bus_.Write8(kSRAM_CopyOfCurrentWorld, currentWorld_);
@@ -523,6 +531,7 @@ void Game::SaveGame() {
             useOtherPlayer ? otherPlayersLevelNumberDisplay_ : currentLevelNumberDisplay_;
         const uint8_t level = useOtherPlayer ? otherPlayersLevel_ : currentLevel_;
         hardModeByte = useOtherPlayer ? unknownRAM0781_ : hardModeActiveFlag_;
+        scratch02_ = hardModeByte; // `STA $02`
 
         // CODE_008EF6 / CODE_008F35: keep the saved position when it is
         // already ahead of this one. A saved world with bit 7 set is an
@@ -562,6 +571,8 @@ void Game::SaveGame() {
     // first. A negative count means "not playing", which the file
     // records as a fresh 4.
     const uint8_t lives[2] = {playerCurrentLifeCount_, otherPlayersLifeCount_};
+    scratch04_ = playerCurrentLifeCount_; // $04/$05, raw, before the "negative
+    scratch05_ = otherPlayersLifeCount_;  // means 4" substitution
     const size_t self = static_cast<size_t>(currentCharacter_ & 1);
     uint8_t value = lives[self];
     StoreSaveByte(index, checksum, ((value & 0x80) != 0) ? 0x04 : value);
@@ -582,6 +593,8 @@ void Game::SaveGame() {
 
     // CODE_008FBA: the checksum is what makes the nine bytes sum to 0.
     bus_.Write16(kSRAM_SaveFileBase + index, static_cast<uint16_t>(0x0000 - checksum));
+    scratch00_ = static_cast<uint8_t>(checksum & 0xFF); // the running sum in $00/$01
+    scratch01_ = static_cast<uint8_t>(checksum >> 8);
 
     if (bus_.Read8(kSRAM_CopyOfHardModeActiveFlag) != 0) {
         bus_.Write8(kSRAM_CopyOfHardModeActiveFlag, 0x00); // CODE_009031
