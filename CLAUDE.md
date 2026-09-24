@@ -758,8 +758,15 @@ here.
   `LayerStreamers.cpp` (the loader's column-streaming loop -- the three
   layer streamers, the stripe uploads, now also live in the VBlank, and
   the player's entrance placement; 115 cases x 5 entrance/state variants
-  identical in WRAM and VRAM). Nothing calls Units 1-3 yet -- the level
-  preview and the loader (Unit 4) are still a blocking stub.
+  identical in WRAM and VRAM). **M2 Units 5 and 4 (same day)**: the
+  vertical row streamers (`CODE_11833B`; 115 x 7 variants identical) and
+  `LevelEntry.cpp` -- the preview's hold and fade, the loader in its own
+  order, the HDMA sky gradient, the fade-in and both main loops (their
+  per-frame work stubbed for M3) -- plus the VBlank's animated-tile and
+  player DMA (`CODE_138B2A`, whose open-bus read at `$43FE` returns its own
+  operand). **Launching SMB2 now reaches 1-1** (the door in the sky); the
+  whole entry is checked against the cartridge's code by `decode_sweep.py
+  --entry`. Two new manifest entries: **re-import the ROM**.
   **SMB3 (`Source/Games/SMB3/`, plan in `docs/SMB3_PORT_PLAN.md`): P0.0-P0.4
   done 2026-09-24** -- the placement index (`Tools/Smb3Index`; take every
   address from its `labels.json`, the names are SMASW (USA)'s), the libSoup

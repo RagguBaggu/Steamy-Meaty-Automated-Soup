@@ -38,10 +38,7 @@ void Game::VBlankRoutine() {
     bus_.Read8(Reg::NMIEnable); // LDA $4210: acknowledge the NMI
     W8(Reg::ScreenDisplayRegister, kForceBlank);
     W8(Reg::HDMAEnable, 0x00);
-    // CODE_138B2A ($138B2A): the dynamic sprite graphics DMA. Carries a
-    // retail glitch to translate with it: it reads the screen mirror with
-    // D = $4300, i.e. open bus at $43FE.
-    Stub("CODE_138B2A ($138B2A, dynamic sprite graphics DMA)", "M3");
+    DynamicGraphicsDma_CODE_138B2A();
 
     if (R8(Ram::Global_WaitForVBlankFlag) != 0) {
         // CODE_119216 ($1191BA): nobody armed a wait (a lag frame) --
@@ -179,7 +176,7 @@ void Game::VBlank_CODE_1192B7() {
     // CODE_119367 ($11930B): PLD.
     W8(Reg::ScreenDisplayRegister, R8(Ram::Global_ScreenDisplayRegisteMirror));
     W8(Reg::HDMAEnable, R8(Ram::Global_HDMAEnableMirror));
-    Stub("SMB2U_LevelTileAnimations_Main ($138C0B)", "M2");
+    LevelTileAnimations();
     UpdateApuPorts_CODE_119640();
     // PLB / RTL
 }
@@ -466,6 +463,133 @@ void Game::UpdateApuPorts_CODE_119640() {
     // CODE_1196F3
     W8(Reg::APUPort3, a);
     clearRequests();
+}
+
+// ---------------------------------------------------------------------------
+// CODE_138B2A and SMB2U_LevelTileAnimations (bank $13, lines 21920-22085)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The cartridge's operands and tables (the listing's graphics labels are
+// placeholder incbins; these are the ROM's bytes, checked by
+// Tools/Smb2uIndex/check_tables.py).
+constexpr uint8_t kGFX_PlayerBank = 0x2F;         // SMB2U_UncompressedGFX_Player>>16
+constexpr uint8_t kGFX_DynamicSpritesBank = 0x16; // SMB2U_UncompressedGFX_Sprite_DynamicSprites>>16
+// DATA_138B0A / DATA_138B1A: the dynamic sprites' top and bottom rows by
+// animation frame (words, little-endian).
+constexpr uint8_t kDATA_138B0A[] = {0x00, 0xE0, 0xC0, 0xE0, 0x80, 0xE1, 0x40, 0xE2, 0x00, 0xE3, 0xC0, 0xE3, 0x80, 0xE4, 0x40, 0xE5}; // $138B0A
+constexpr uint8_t kDATA_138B1A[] = {0x00, 0xE6, 0xC0, 0xE6, 0x80, 0xE7, 0x40, 0xE8, 0x00, 0xE9, 0xC0, 0xE9, 0x80, 0xEA, 0x40, 0xEB}; // $138B1A
+// DATA_138BED: the animated foreground tiles' eight frames; DATA_138BFD the
+// three $200-byte slices, DATA_138C03 where each goes in VRAM.
+constexpr uint8_t kDATA_138BED[] = {0x00, 0xD0, 0x00, 0xD6, 0x00, 0xDC, 0x00, 0xE2, 0x00, 0xE8, 0x00, 0xEE, 0x00, 0xF4, 0x00, 0xFA}; // $138BED
+constexpr uint8_t kDATA_138BFD[] = {0x00, 0x00, 0x00, 0x02, 0x00, 0x04}; // $138BFD
+constexpr uint8_t kDATA_138C03[] = {0x00, 0x20, 0x00, 0x21, 0x00, 0x22}; // $138C03
+// DATA_138C09: AnimatedTilesBank18 / Bank1D, then the bytes after it (the
+// start of SMB2U_LevelTileAnimations), which an index past 1 would read.
+constexpr uint8_t kDATA_138C09[] = {0x18, 0x1D, 0xAD, 0x5E, 0x02, 0xF0, 0x03, 0x4C, 0xCE, 0x8C, 0xEE, 0x67, 0x07, 0xAD, 0x67, 0x07}; // $138C09
+
+uint16_t Word(const uint8_t* table, unsigned index) {
+    return static_cast<uint16_t>(table[index * 2] | (table[index * 2 + 1] << 8));
+}
+
+} // namespace
+
+void Game::DynamicGraphicsDma_CODE_138B2A() {
+    // CODE_138B2A ($138B2A; line 21920), D = $4300. Its first test reads
+    // the screen mirror as `LDY.b $FE` -- with D = $4300 that is $43FE,
+    // open bus, which returns the last byte on the bus: the operand, $FE.
+    // So the force-blank test never passes (a retail glitch, kept).
+    const uint8_t openBus = 0xFE;
+    if (openBus != (Hw::ScreenDisplayRegister_SetForceBlank | Hw::ScreenDisplayRegister_MinBrightness00)) {
+        if (R8(0x0217) == 0) {
+            if (R8(Ram::Ending_SleepingMarioAnimationIndex) != 0) {
+                Stub("CODE_138C7D ($138C7D, the ending's sleeping Mario)", "M4");
+            }
+            return; // CODE_138B44
+        }
+    } else {
+        return;
+    }
+    // CODE_138B48: the player's four 32-pixel rows and the dynamic sprites'
+    // frame (channels 0-2 together), unless the pause menu owns VRAM; then
+    // the level's animated tiles and the conveyor belt.
+    W8(Reg::VRAMAddressIncrementValue, 0x80);
+    const uint16_t toVram = static_cast<uint16_t>(((Reg::WriteToVRAMPortLo & 0x0000FF) << 8) + 0x01);
+    W16(Dma::Parameters(0), toVram);
+    if (R8(Ram::Global_HandlePauseMenuGraphicsUploadFlag) == 0) {
+        W16(Dma::Parameters(1), toVram);
+        W16(Dma::Parameters(2), toVram);
+        W8(Dma::SourceBank(0), kGFX_PlayerBank);
+        W8(Dma::SourceBank(1), kGFX_PlayerBank);
+        W8(Dma::SourceBank(2), kGFX_DynamicSpritesBank);
+        W16(Dma::SizeLo(0), 0x0040);
+        W16(Dma::SizeLo(1), 0x0040);
+        W16(Dma::SizeLo(2), 0x00C0);
+        W16(Reg::VRAMAddressLo, 0x6000);
+        // LDA.w FrameCounter / AND #$0038 / LSR / LSR: the frame, as a word index.
+        const unsigned frame = (R16(Ram::Global_FrameCounter) & 0x0038) >> 3;
+        W16(Dma::SourceLo(0), R16(Ram::Player_TopHeadTileSourceAddressLo));
+        W16(Dma::SourceLo(1), R16(Ram::Player_TopBodyTileSourceAddressLo));
+        W16(Dma::SourceLo(2), Word(kDATA_138B0A, frame));
+        W8(Reg::DMAEnable, 0x07);
+        W16(Dma::SizeLo(0), 0x0040);
+        W16(Dma::SizeLo(1), 0x0040);
+        W16(Dma::SizeLo(2), 0x00C0);
+        W16(Reg::VRAMAddressLo, 0x6100);
+        W16(Dma::SourceLo(0), R16(Ram::Player_BottomHeadTileSourceAddressLo));
+        W16(Dma::SourceLo(1), R16(Ram::Player_BottomBodyTileSourceAddressLo));
+        W16(Dma::SourceLo(2), Word(kDATA_138B1A, frame));
+        W8(Reg::DMAEnable, 0x07);
+    }
+    // CODE_138BBA
+    W16(Dma::SizeLo(0), 0x0200);
+    W16(Reg::VRAMAddressLo, R16(Ram::Global_TileAnimationVRAMAddressLo));
+    W16(Dma::SourceLo(0), R16(Ram::Global_TileAnimationSourceAddressLo));
+    const uint8_t bank = R8(Ram::Global_TileAnimationSourceAddressBank);
+    W8(Dma::SourceBank(0), bank);
+    W8(Reg::DMAEnable, 0x01);
+    W16(Dma::SizeLo(0), 0x0040);
+    W16(Reg::VRAMAddressLo, 0x22E0);
+    W16(Dma::SourceLo(0), R16(Ram::Global_ConveyorBeltTileAnimationSourceAddressLo));
+    W8(Dma::SourceBank(0), bank);
+    W8(Reg::DMAEnable, 0x01);
+}
+
+void Game::LevelTileAnimations() {
+    // SMB2U_LevelTileAnimations_Main ($138C0B; line 22031): next frame's
+    // animated-tile upload for CODE_138BBA -- one of three $200-byte slices
+    // a frame, the animation stepping every 8 frames -- and the conveyor
+    // belt's $40 bytes, stepping every frame.
+    if (R8(Ram::Ending_SleepingMarioAnimationIndex) != 0) {
+        Stub("SMB2U_SetSleepingMariosAnimationFrame_Main (the ending)", "M4");
+        return;
+    }
+    // CODE_138C13
+    uint8_t slice = static_cast<uint8_t>(R8(Ram::Global_TileAnimationUploadIndex) + 1);
+    if (slice >= 0x03) slice = 0x00;
+    W8(Ram::Global_TileAnimationUploadIndex, slice);
+    // CODE_138C20
+    uint8_t counter = static_cast<uint8_t>(R8(Ram::Global_TileAnimationFrameCounter) + 1);
+    W8(Ram::Global_TileAnimationFrameCounter, counter);
+    if (counter >= 0x08) {
+        W8(Ram::Global_TileAnimationFrameIndex, static_cast<uint8_t>(R8(Ram::Global_TileAnimationFrameIndex) + 1));
+        W8(Ram::Global_TileAnimationFrameCounter, 0x00);
+    }
+    // CODE_138C30 (REP #$20)
+    const unsigned frame = R8(Ram::Global_TileAnimationFrameIndex) & 0x07;
+    W16(Ram::Global_TileAnimationSourceAddressLo, static_cast<uint16_t>(Word(kDATA_138BED, frame) + Word(kDATA_138BFD, slice)));
+    W16(Ram::Global_TileAnimationVRAMAddressLo, Word(kDATA_138C03, slice));
+    // LDX.w AnimatedTileBankToUse (8-bit X) / LDA.l DATA_138C09,x (16-bit)
+    // / AND #$00FF / TAY / STY (8-bit Y).
+    const uint8_t which = R8(Ram::Level_AnimatedTileBankToUse);
+    if (which >= sizeof kDATA_138C09) {
+        Stub("DATA_138C09 read past its transcribed bytes", "M2");
+        return;
+    }
+    W8(Ram::Global_TileAnimationSourceAddressBank, kDATA_138C09[which]);
+    const unsigned beltFrame = R8(Ram::Global_FrameCounter) & 0x07;
+    W16(Ram::Global_ConveyorBeltTileAnimationSourceAddressLo, static_cast<uint16_t>(Word(kDATA_138BED, beltFrame) + 0x05C0));
 }
 
 } // namespace Games::SMB2U

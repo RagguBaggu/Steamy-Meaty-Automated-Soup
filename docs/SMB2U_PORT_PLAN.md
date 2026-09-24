@@ -843,8 +843,65 @@ from `Tools/Smb2uIndex/labels.json`.
   per-frame main loop `CODE_118257` present but its sprite/player calls
   stubbed for M3. **Gate:** Start through character select to 1-1 on
   screen, headlessly and in the app.
+  **Done 2026-09-24** -- `Source/Games/SMB2U/LevelEntry.cpp`, and the
+  blocking stub in `Game.cpp` is gone: character select now runs on into
+  the level. `CODE_118921` holds the preview (`$80` frames or a button),
+  fades out through `CODE_12F4D0` (whose fade steps clear the level buffer
+  a quarter at a time, then the terrain pass) and uploads the global
+  sprite graphics (`CODE_138062`, whose addresses are the cartridge's
+  operands -- the listing's are placeholder incbins) and the character's
+  palette (`CODE_12FA14`). `CODE_1181A8` is the loader Units 1-3 were
+  checked in pieces, now called in its own order, then its two tails (the
+  vertical one sets Layers 1-3's Y pages), the HDMA sky gradient
+  (`SMB2U_CheckIfLevelUsesAnHDMAGradient`/`BufferHDMAGradient`, new
+  manifest entry `SMB2U_HDMAGradientTables`) and the fade-in; then both
+  main loops (`CODE_1182CE`, `CODE_1183F9`), with the SMAS debug mode's
+  frame advance. Not in this unit, stubbed with their milestone: the
+  sprite list, the fade-in's three draws (the health counter -- it calls
+  the layer-shake code -- `CODE_129B00`, the player's first frame, and the
+  Bob-omb door), the main loops' per-frame work (`CODE_14DF1F`,
+  `CODE_14DFCB`), the vase window HDMA, pause, leaving the level and
+  teleports (M3/M4). The survey missed two VBlank pieces that are M2:
+  `CODE_138B2A`, stubbed as "dynamic sprite graphics" since P0, also
+  carries the level's animated tiles and the conveyor belt in its tail, and
+  `SMB2U_LevelTileAnimations` computes them; both are now in `VBlank.cpp`,
+  the player's half included (manifest `SMB2U_GFX_Player`, bank `$2F`).
+  `CODE_138B2A` opens with a retail glitch that decides its behaviour: it
+  tests the screen mirror as `LDY.b $FE` with D = `$4300`, i.e. open bus
+  at `$43FE`, which returns the operand byte `$FE` -- so its force-blank
+  test can never pass; the port models the read as that constant.
+  **Re-import the ROM** (two new manifest entries).
+  **Gate:** `oracle_level.run_entry` runs `CODE_118921` and `CODE_1181A8`
+  in the cartridge's code up to either main loop, with each WaitForVBlank's
+  spin (`$11802D`) released as the NMI's `DEC` would and no VBlank routine
+  -- and `Smb2uProbe --entry-sweep` runs the port's the same way
+  (`DebugEnterLevel`, `debugInstantVBlank_`): **115/115 identical in WRAM and VRAM**, first full run. Headlessly
+  with the real VBlank, `Smb2uProbe --shell --frames 1000 --press 250:S
+  --press 470:A --shot 850` shows 1-1's opening: the red door in the sky
+  above the clouds, under the gradient. The in-app run and a Mesen compare
+  are the user's.
+  Since the game no longer stops at `CODE_118921`, `Smb2uProbe` sets
+  `SOUP_SMB2U_HOLD_BEFORE_LEVEL=1` for every dump and sweep, which parks
+  the fiber there as the old stub did.
 - **Unit 5 (M2b) -- vertical levels.** `CODE_11833B`, `CODE_14E6B0`/
   `CODE_13F500`/`CODE_158500`. 1-1's vase interiors need them.
+  **Done 2026-09-24**, before Unit 4 because 1-1's first sublevel is
+  vertical. `LayerStreamers.cpp` gained the three row streamers --
+  `CODE_14E6B0` (Layer 1: the row pointers for all three layers, the
+  camera's Y through `CODE_128F1F`, the entrance), `CODE_13F500` (Layer 2)
+  and `CODE_158500` (Layer 3) with their builders, which write 16
+  metatiles' top or bottom halves as one `$40`-byte record, alternating
+  per call -- and `CODE_11833B`'s loop shares the horizontal loop's body.
+  Deltas from the column streamers worth knowing: Layer 1's row builder
+  has no vase case for the level buffer's screen (`CODE_14EBCF`, unlike
+  `CODE_14F203`) and tests the vase *warp type* `$04EF`, not `$0628`,
+  for tile `$AB`; the Layer 2/3 half-row toggles `$02C1`/`$074F` are not
+  reset on the first call, so they carry over from the last load.
+  **Gate:** `run_stream` now runs `CODE_11833B` to `$118371` on a vertical
+  sublevel: **115 cases x 7 variants, 0 differing** in WRAM and VRAM (37
+  of them vertical) -- the five Unit 3b variants plus `--poke-late
+  04EF:01` and `04EF:02` for the vase-tile branch (the level buffer holds
+  tile `$AB` in 15 of the 37 vertical sublevels). First run, no fixes.
 
 ### M2 -- a level on screen (1-1, first screen)
 

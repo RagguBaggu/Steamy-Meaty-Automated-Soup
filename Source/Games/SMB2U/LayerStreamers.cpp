@@ -71,6 +71,9 @@ public:
     void Layer1() { CODE_14ED60(); }
     void Layer2() { CODE_13F000(); }
     void Layer3() { CODE_158000(); }
+    void Layer1Vertical() { CODE_14E6B0(); }
+    void Layer2Vertical() { CODE_13F500(); }
+    void Layer3Vertical() { CODE_158500(); }
     void SetLevelMusic() { SMB2U_SetLevelMusic(); }
 
 private:
@@ -455,6 +458,272 @@ private:
         a = 0x15; // DATA_15A4CE>>16
         W8(0x02, a);
         x = R8(0x0713);
+    }
+
+    // =====================================================================
+    // Layer 1, vertical levels (bank $14, lines 32369-33276): one BG1 *row*
+    // per call -- 16 metatiles, their top or bottom halves ($D5) -- into
+    // the same $0302 stripe table. $CE-$D0 are row pointers here (row in
+    // the high nibble, 15 rows a screen), $D1:$D2 the big-endian tilemap
+    // address.
+    // =====================================================================
+
+    // CODE_14E6B0: on the first call, the row pointers for Layers 1-3, the
+    // camera's Y and the player's entrance; every call, one row. Sets $13
+    // when done.
+    void CODE_14E6B0() {
+        if (R8(0x0503) == 0) {
+            W8(0xD1, 0x02);
+            a = R8(0x0535);
+            if (a == 0) {
+                a = 0x09;
+            } else {
+                c = true; // CODE_14E6C2
+                Sbc(0x01);
+            }
+            // CODE_14E6C5
+            a |= 0x70;
+            W8(0xCF, a);
+            W8(0x0258, a);
+            W8(0x0726, a);
+            W8(0xCE, a);
+            W8(0x0257, a);
+            W8(0x0725, a);
+            a = R8(0x0535);
+            c = false;
+            Adc(0x01);
+            if (Cmp(a, 0x0A) == 0) a = 0x00;
+            // CODE_14E6E3
+            a |= 0x30;
+            W8(0xD0, a);
+            W8(0x0259, a);
+            W8(0x0727, a);
+            a = R8(0x0535);
+            y = 0x00;
+            CODE_14F0D7();
+            W8(0x0215, 0x02);
+            W8(0x0216, 0x00);
+            W8(0xD3, 0x20);
+            W8(0xD4, 0xA0);
+            Inc(0x0503);
+            a = 0x01;
+            W8(0xE4, a);
+            W8(0x053C, a);
+            Lsr();
+            W8(0xD2, a);
+            y = R8(0x0535);
+            CODE_128F1F();
+            W8(Ram::Global_CameraYPosLo, a);
+            W8(0x02BD, a);
+            W8(0x074A, a);
+            W8(Ram::Global_CameraYPosHi, y);
+            W8(0x02BC, y);
+            W8(0x0749, y);
+            CODE_128DB6();
+        }
+        // CODE_14E72D
+        W8(0x06, 0x00);
+        W8(0x0506, 0xFF);
+        W8(0x0508, 0xA0);
+        CODE_14EAFB();
+        if (R8(0x053C) != 0) return; // CODE_14E747
+        Inc(0x13);
+        W8(0x0503, 0x00);
+    }
+
+    // CODE_14EAFB: one row, then the next half row or row pointer; clears
+    // $053C+$06 once the address reaches $0507:$0508+$20.
+    void CODE_14EAFB() {
+        x = 0x00;
+        W8(0x0539, x);
+        CODE_14EBCF();
+        CODE_14EC4C();
+        x = 0x00;
+        CODE_14EB5F();
+        a = R8(0x0507);
+        if (Cmp(a, R8(0xD1)) == 0) {
+            a = R8(0x0508);
+            c = false;
+            Adc(0x20);
+            if (Cmp(a, R8(0xD2)) == 0) goto CODE_14EB1C;
+        }
+        // CODE_14EB2B
+        a = R8(0xD2) & 0x20;
+        if (a != 0) return;
+        a = R8(0xCE);
+        if (Cmp(a, R8(0x0506)) == 0) goto CODE_14EB1C;
+        x = 0x00;
+        CODE_14EBB1();
+        return;
+    CODE_14EB1C:
+        x = R8(0x06);
+        Inc(0x0539);
+        W8(0x053C + x, 0x00);
+        W8(0x053F, 0x00);
+        W8(0x0540, 0x00);
+    }
+
+    // CODE_14EB5F: the tilemap address one row on ($D2,x += $20, carrying
+    // into $D1 -- or, for X > 0, into the wrapped $0215,x-1).
+    void CODE_14EB5F() {
+        a = R8(0xD2 + x);
+        c = false;
+        Adc(0x20);
+        W8(0xD2 + x, a);
+        if (!c) return; // CODE_14EB8D
+        if (x == 0) {
+            a = R8(0xD1);
+            c = false;
+            Adc(0x01);
+            W8(0xD1, a);
+            return;
+        }
+        --x; // CODE_14EB75
+        a = R8(0x0215 + x);
+        c = false;
+        Adc(0x01);
+        if (Cmp(a, 0x04) == 0) {
+            a = 0x08;
+        } else if (Cmp(a, 0x0C) == 0) { // CODE_14EB84
+            a = 0x00;
+        }
+        W8(0x0215 + x, a); // CODE_14EB8A
+    }
+
+    // CODE_14EBB1: the next row pointer ($CE,x += $10; past row 14, row 0
+    // of the next screen; ten screens).
+    void CODE_14EBB1() {
+        a = R8(0xCE + x);
+        c = false;
+        Adc(0x10);
+        W8(0xCE + x, a);
+        a &= 0xF0;
+        if (Cmp(a, 0xF0) != 0) return; // CODE_14EBCE
+        a = static_cast<uint8_t>(R8(0xCE + x) & 0x0F);
+        W8(0xCE + x, a);
+        a = Inc(0xCE + x);
+        if (Cmp(a, 0x0A) == 0) W8(0xCE + x, 0x00);
+    }
+
+    // CODE_14EBCF: $0266-$0268 = row $CE,x's screen of the level buffer
+    // (no vase case, unlike CODE_14F203), $D7 its first cell; $D1 wrapped
+    // into the two name tables ($FF -> $0B, $04 -> $08, $0C -> $00), $D2
+    // from $D2,x.
+    void CODE_14EBCF() {
+        const uint8_t savedX = x; // PHX
+        a = R8(0xCE + x) & 0x0F;
+        y = a;
+        W8(0x02F5, x);
+        x = R8(Ram::Level_CurrentSublevelOfLevel);
+        a = R8(0x11AB11 + x);
+        c = false;
+        Adc(R8(Db(0x11AAFB) + y));
+        W8(0x0267, a);
+        W8(0x0266, R8(Db(0x11AAF0) + y));
+        W8(0x0268, R8(Db(0x11AB06) + y));
+        x = R8(0x02F5);
+        a = R8(0xCE + x) & 0xF0;
+        W8(0xD7, a);
+        if (x == 0) {
+            a = R8(0xD1);
+            if (Cmp(a, 0xFF) == 0) {
+                a = 0x0B;
+            } else if (Cmp(a, 0x04) == 0) { // CODE_14EC09
+                a = 0x08;
+            } else if (Cmp(a, 0x0C) == 0) { // CODE_14EC11
+                a = 0x00;
+            }
+        } else {
+            --x; // CODE_14EC19
+            a = R8(0x0215 + x);
+        }
+        W8(0xD1, a); // CODE_14EC1D
+        x = savedX; // PLX
+        a = R8(0xD2 + x);
+        W8(0xD2, a);
+    }
+
+    // CODE_14EC4C: one BG1 row -- 16 metatiles, two tilemap words each
+    // (the top pair, or the bottom with $D5 set) -- as one $40-byte stripe
+    // record. The word loop runs with 16-bit X and Y.
+    void CODE_14EC4C() {
+        x = R8(Ram::Global_StripeImageUploadIndexLo);
+        W8(0xC4, R8(0x0266));
+        W8(0xC5, R8(0x0267));
+        W8(0xC6, R8(0x0268));
+        W8(kStripe + x, R8(0xD1));
+        ++x;
+        W8(kStripe + x, R8(0xD2));
+        ++x;
+        W8(kStripe + x, 0x00);
+        ++x;
+        W8(kStripe + x, 0x3F);
+        ++x;
+        W8(0xD6, 0x00);
+        W8(0xE3, 0x0F);
+        for (;;) {
+            // CODE_14EC7C
+            W8(0x076C, 0x00);
+            y = R8(0xD7);
+            a = R8(0xC5);
+            W8(0x0712, a);
+            c = false;
+            Adc(0x70);
+            W8(0xC5, a);
+            a = LdaLong(0xC4);
+            uint16_t a16;
+            if (a != 0) {
+                CODE_14F464();
+                Inc(0x076C);
+                W8(0xC5, R8(0x0712));
+                a16 = static_cast<uint16_t>(Lda16Long(0xC4, y) & 0x00FF); // CODE_14ECC5
+            } else {
+                // CODE_14EC9C
+                W8(0xC5, R8(0x0712));
+                a = LdaLong(0xC4);
+                W8(0x0720, a);
+                y = static_cast<uint8_t>(a >> 6); // AND #$C0 / ASL / ROL / ROL
+                W8(0x00, R8(Db(0x11AD64) + y));
+                W8(0x01, R8(Db(0x11AD68) + y));
+                W8(0x02, 0x11); // DATA_11AD6C>>16
+                y = R8(0xD7);
+                a16 = static_cast<uint16_t>(Lda16Long(0xC4, y) & 0x003F);
+            }
+            // CODE_14ECCC
+            uint16_t y16 = static_cast<uint16_t>(a16 << 3);
+            if ((R16(0xD5) & 0x00FF) != 0) y16 = static_cast<uint16_t>(y16 + 4);
+            uint16_t x16 = x;
+            do {
+                // CODE_14ECDB
+                const uint32_t src = Long(0x00) + y16;
+                uint16_t word;
+                if (R8(Ram::Player_VaseWarpType) != 0 && R8(0x0720) == 0xAB) {
+                    word = static_cast<uint16_t>(R16(src) | 0x2000); // CODE_14ED0F
+                } else if (R8(0x0773) != 0 && R8(0x076C) != 0) {
+                    word = static_cast<uint16_t>((R16(src) & 0x01FF) | 0x1800); // CODE_14ECFE
+                } else {
+                    word = R16(src); // CODE_14ECF3
+                }
+                W16(kStripe + x16, word);
+                // CODE_14ED1B
+                Inc(0xD6);
+                x16 = static_cast<uint16_t>(x16 + 2);
+                y16 = static_cast<uint16_t>(y16 + 2);
+                a = R8(0xD6);
+                Lsr();
+            } while (c);
+            Inc(0xD7);
+            // SEP #$30
+            x = static_cast<uint8_t>(x16);
+            y = static_cast<uint8_t>(y16);
+            a = R8(0xD6);
+            Cmp(a, 0x20);
+            if (c) break;
+        }
+        // CODE_14ED33
+        W8(kStripe + x, 0xFF);
+        W8(Ram::Global_StripeImageUploadIndexLo, x);
+        W8(0xD5, static_cast<uint8_t>(R8(0xD5) ^ 0x01));
     }
 
     // =====================================================================
@@ -1218,6 +1487,225 @@ private:
         W8(kLayer2Map16DataPtrBank, a);
     }
 
+    // --- Layer 2, vertical levels (lines 28264-28737) ---------------------
+
+    // CODE_13F500: CODE_14E6B0's shape for Layer 2 -- rows from the $7F2000
+    // background table into the $7F0002 queue, $0257-$0259 the row
+    // pointers, $025A:$025B the address, $02B9/$025C the scroll-back copies.
+    void CODE_13F500() {
+        if (R8(0x02AB) == 0) {
+            W8(0x025A, 0x02);
+            if (R8(Ram::Level_DisableLayer2Scroll) == 0) {
+                x = R8(0x0535);
+                a = R8(0x11CEAC + x);
+                W8(0x0257, a);
+                W8(0x0258, a);
+                W8(0x0259, R8(0x11CEB6 + x));
+            }
+            // CODE_13F523
+            a = R8(0x0535);
+            y = 0x00;
+            CODE_13F109();
+            W8(0x02B9, 0x02);
+            W8(0x02BA, 0x00);
+            W8(0x025C, 0x20);
+            W8(0x025D, 0xA0);
+            Inc(0x02AB);
+            W8(0xE2, 0xE0);
+            a = 0x01;
+            W8(0xE4, a);
+            W8(0x02AC, a);
+            Lsr();
+            W8(0x025B, a);
+            SMB2U_GetLayer2Map16DataPointer();
+        }
+        // CODE_13F554
+        W8(0x06, 0x00);
+        W8(0x0263, 0xFF);
+        W8(0x0262, 0xA0);
+        CODE_13F5FE();
+        if (R8(0x02AC) != 0) return; // CODE_13F571
+        W8(0xE1, 0xE8);
+        W8(0xE2, 0xC8);
+    }
+
+    // CODE_13F5FE: CODE_14EAFB for Layer 2.
+    void CODE_13F5FE() {
+        x = 0x00;
+        W8(0x0264, x);
+        CODE_13F6F7();
+        CODE_13F77D();
+        x = 0x00;
+        CODE_13F674();
+        a = R8(0x0261);
+        if (Cmp(a, R8(0x025A)) == 0) {
+            a = R8(0x0262);
+            c = false;
+            Adc(0x20);
+            if (Cmp(a, R8(0x025B)) == 0) goto CODE_13F624;
+        }
+        // CODE_13F63B
+        a = R8(0x025B) & 0x20;
+        if (a != 0) return;
+        a = R8(0x0257);
+        if (Cmp(a, R8(0x0263)) == 0) goto CODE_13F624;
+        x = 0x00;
+        RowPointerDown(0x0257); // CODE_13F6D0
+        return;
+    CODE_13F624:
+        a = R8(0x06);
+        x = a;
+        if (x != 0) W8(0xE1, R8(0x0519));
+        Inc(0x0264); // CODE_13F62E
+        W8(0x02AC, 0x00);
+        W8(0x02B0, 0x00);
+        W8(0x02B1, 0x00);
+    }
+
+    // CODE_13F674 / CODE_15866E (CODE_14EB5F's shape): the address one row
+    // on -- lo += $20 at table+1+x, carrying into the address byte (X = 0)
+    // or into the wrapped scroll-back copy at copies+x-1.
+    void AddressDown(uint32_t hi, uint32_t copies) {
+        a = R8(hi + 1 + x);
+        c = false;
+        Adc(0x20);
+        W8(hi + 1 + x, a);
+        if (!c) return;
+        if (x == 0) {
+            a = R8(hi);
+            c = false;
+            Adc(0x01);
+            W8(hi, a);
+            return;
+        }
+        --x;
+        a = R8(copies + x);
+        c = false;
+        Adc(0x01);
+        if (Cmp(a, 0x04) == 0) {
+            a = 0x08;
+        } else if (Cmp(a, 0x0C) == 0) {
+            a = 0x00;
+        }
+        W8(copies + x, a);
+    }
+    void CODE_13F674() { AddressDown(0x025A, 0x02B9); }
+
+    // CODE_13F6D0 / CODE_1586CA (CODE_14EBB1's shape): the next row pointer.
+    void RowPointerDown(uint32_t table) {
+        a = R8(table + x);
+        c = false;
+        Adc(0x10);
+        W8(table + x, a);
+        a &= 0xF0;
+        if (Cmp(a, 0xF0) != 0) return;
+        a = static_cast<uint8_t>(R8(table + x) & 0x0F);
+        W8(table + x, a);
+        a = Inc(table + x);
+        if (Cmp(a, 0x0A) == 0) {
+            a = 0x00;
+            W8(table + x, a);
+        }
+    }
+
+    // The name-table wrap CODE_14EBCF, CODE_13F6F7 and CODE_1586F1 share
+    // for X = 0 ($FF -> $0B, $04 -> $08, $0C -> $00).
+    void WrapAddressHi() {
+        if (Cmp(a, 0xFF) == 0) {
+            a = 0x0B;
+        } else if (Cmp(a, 0x04) == 0) {
+            a = 0x08;
+        } else if (Cmp(a, 0x0C) == 0) {
+            a = 0x00;
+        }
+    }
+
+    // CODE_13F6F7: $0269-$026B = row $0257,x's screen of the background
+    // table, $0256 its first cell, $025A/$025B the address.
+    void CODE_13F6F7() {
+        const uint8_t savedX = x; // PHX
+        a = R8(0x0257 + x) & 0x0F;
+        y = a;
+        W8(0x0269, R8(Db(0x11AAF0) + y));
+        a = R8(Ram::Level_CurrentSublevelOfLevel);
+        Asl(); Asl(); Asl(); Asl();
+        c = false;
+        Adc(R8(Db(0x11AAFB) + y));
+        W8(0x026A, a);
+        W8(0x026B, 0x7F);
+        a = R8(0x0257 + x) & 0xF0;
+        W8(0x0256, a);
+        if (x == 0) {
+            a = R8(0x025A);
+            WrapAddressHi();
+        } else {
+            --x; // CODE_13F73E
+            a = R8(0x02B9 + x);
+        }
+        W8(0x025A, a); // CODE_13F742
+        x = savedX; // PLX
+        a = R8(0x025B + x);
+        W8(0x025B, a);
+    }
+
+    // CODE_13F77D: one BG2 row into the $7F0002 queue (a $40-byte record
+    // whose length word is the DMA size), then CODE_13F862's $02C1 toggle.
+    void CODE_13F77D() {
+        x = R8(0x7F0000);
+        W8(0xC4, R8(0x0269));
+        W8(0xC5, R8(0x026A));
+        W8(0xC6, R8(0x026B));
+        W8(0x7F0002 + x, static_cast<uint8_t>(R8(0x025A) | 0x10));
+        ++x;
+        W8(0x7F0002 + x, R8(0x025B));
+        ++x;
+        W8(0x7F0002 + x, 0x00);
+        ++x;
+        W8(0x7F0002 + x, 0x40);
+        ++x;
+        W8(0x0255, 0x00);
+        W8(0xE3, 0x0F);
+        do {
+            // CODE_13F7B8
+            W8(0x00, R8(kLayer2Map16DataPtrLo));
+            W8(0x01, R8(kLayer2Map16DataPtrHi));
+            W8(0x02, R8(kLayer2Map16DataPtrBank));
+            y = R8(0x0256);
+            const uint16_t a16 = static_cast<uint16_t>(Lda16Long(0xC4, y) & 0x00FF);
+            uint16_t y16;
+            if (a16 == 0x00FF) {
+                W16(0x00, R16(0x13A613));
+                W16(0x02, 0x0013); // LDA #DATA_13A615>>16 / STA $02, 16-bit: $03 too
+                y16 = 0x0000;
+            } else {
+                y16 = static_cast<uint16_t>(a16 << 3); // CODE_13F7E6
+            }
+            // CODE_13F7EA
+            if ((R16(0x02C1) & 0x00FF) != 0) y16 = static_cast<uint16_t>(y16 + 4);
+            uint16_t x16 = x;
+            do {
+                // CODE_13F7F6
+                W16(0x7F0002 + x16, R16(Long(0x00) + y16));
+                Inc(0x0255);
+                x16 = static_cast<uint16_t>(x16 + 2);
+                y16 = static_cast<uint16_t>(y16 + 2);
+                a = R8(0x0255);
+                Lsr();
+            } while (c);
+            Inc(0x0256);
+            // SEP #$30
+            x = static_cast<uint8_t>(x16);
+            y = static_cast<uint8_t>(y16);
+            a = R8(0x0255);
+            Cmp(a, 0x20);
+        } while (!c);
+        W8(0x7F0002 + x, 0xFF);
+        a = x;
+        W8(0x7F0000, a);
+        // BRA CODE_13F862
+        W8(0x02C1, static_cast<uint8_t>(R8(0x02C1) ^ 0x01));
+    }
+
     // =====================================================================
     // Layer 3 (bank $15, lines 34918-35525)
     // =====================================================================
@@ -1465,6 +1953,165 @@ private:
         W8(0x0746, 0x15); // DATA_159237>>16
     }
 
+    // --- Layer 3, vertical levels (lines 35535-35816) ---------------------
+
+    // CODE_158500: CODE_13F500 for Layer 3 -- the $7FC000 table into the
+    // $7F0802 queue; $0725-$0727 the row pointers, $073B:$073C the address
+    // (VRAM high byte + $48), $0747/$073D the scroll-back copies.
+    void CODE_158500() {
+        if (R8(0x0724) == 0) {
+            W8(0x073B, 0x02);
+            if (R8(Ram::Level_IsAnInteriorAreaFlag) == 0) {
+                x = R8(0x0535);
+                a = R8(0x11D038 + x);
+                W8(0x0725, a);
+                W8(0x0726, a);
+                W8(0x0727, R8(0x11D042 + x));
+            }
+            // CODE_158523
+            a = R8(0x0535);
+            y = 0x00;
+            CODE_158107();
+            W8(0x0747, 0x02);
+            W8(0x0748, 0x00);
+            W8(0x073D, 0x20);
+            W8(0x073E, 0xA0);
+            Inc(0x0724);
+            W8(0xE2, 0xE0);
+            a = 0x01;
+            W8(0xE4, a);
+            W8(0x0729, a);
+            Lsr();
+            W8(0x073C, a);
+            CODE_1583F2();
+        }
+        // CODE_158554
+        W8(0x06, 0x00);
+        W8(0x072A, 0xFF);
+        W8(0x072B, 0xA0);
+        CODE_1585F8();
+        if (R8(0x0729) != 0) return; // CODE_158571
+        W8(0xE1, 0xE8);
+        W8(0xE2, 0xC8);
+    }
+
+    // CODE_1585F8: CODE_13F5FE for Layer 3.
+    void CODE_1585F8() {
+        x = 0x00;
+        W8(0x0739, x);
+        CODE_1586F1();
+        CODE_15876F();
+        x = 0x00;
+        AddressDown(0x073B, 0x0747); // CODE_15866E
+        a = R8(0x0730);
+        if (Cmp(a, R8(0x073B)) == 0) {
+            a = R8(0x072B);
+            c = false;
+            Adc(0x20);
+            if (Cmp(a, R8(0x073C)) == 0) goto CODE_15861E;
+        }
+        // CODE_158635
+        a = R8(0x073C) & 0x20;
+        if (a != 0) return;
+        a = R8(0x0725);
+        if (Cmp(a, R8(0x072A)) == 0) goto CODE_15861E;
+        x = 0x00;
+        RowPointerDown(0x0725); // CODE_1586CA
+        return;
+    CODE_15861E:
+        a = R8(0x06);
+        x = a;
+        if (x != 0) W8(0xE1, R8(0x0519));
+        Inc(0x0739); // CODE_158628
+        W8(0x0729, 0x00);
+        W8(0x0736, 0x00);
+        W8(0x0738, 0x00);
+    }
+
+    // CODE_1586F1: $073F-$0741 = row $0725,x's screen of the Layer 3
+    // table, $0742 its first cell, $073B/$073C the address.
+    void CODE_1586F1() {
+        const uint8_t savedX = x; // PHX
+        a = R8(0x0725 + x) & 0x0F;
+        y = a;
+        W8(0x073F, R8(Db(0x11AB1B) + y));
+        W8(0x0740, R8(Db(0x11AB25) + y));
+        W8(0x0741, 0x7F);
+        a = R8(0x0725 + x) & 0xF0;
+        W8(0x0742, a);
+        if (x == 0) {
+            a = R8(0x073B);
+            WrapAddressHi();
+        } else {
+            --x; // CODE_158730
+            a = R8(0x0747 + x);
+        }
+        W8(0x073B, a); // CODE_158734
+        x = savedX; // PLX
+        a = R8(0x073C + x);
+        W8(0x073C, a);
+    }
+
+    // CODE_15876F: one BG3 row into the $7F0802 queue.
+    void CODE_15876F() {
+        const uint32_t table = Ram::Global_Layer3TilemapStripeImageUploadTable; // $7F0802
+        x = R8(Ram::Global_Layer3BGStripeImageUploadIndexLo);
+        W8(0xC4, R8(0x073F));
+        W8(0xC5, R8(0x0740));
+        W8(0xC6, R8(0x0741));
+        a = R8(0x073B);
+        c = false;
+        Adc(0x48);
+        W8(table + x, a);
+        ++x;
+        W8(table + x, R8(0x073C));
+        ++x;
+        W8(table + x, 0x00);
+        ++x;
+        W8(table + x, 0x40);
+        ++x;
+        W8(0x0743, 0x00);
+        W8(0xE3, 0x0F);
+        do {
+            // CODE_1587AB
+            W8(0x00, R8(0x0744));
+            W8(0x01, R8(0x0745));
+            W8(0x02, R8(0x0746));
+            y = R8(0x0742);
+            const uint16_t a16 = static_cast<uint16_t>(Lda16Long(0xC4, y) & 0x00FF);
+            uint16_t y16;
+            if (a16 == 0x00FF) {
+                W16(0x00, R16(0x15934F));
+                W16(0x02, 0x0015); // 16-bit store: $03 too
+                y16 = 0x0000;
+            } else {
+                y16 = static_cast<uint16_t>(a16 << 3); // CODE_1587D9
+            }
+            // CODE_1587DD
+            if ((R16(0x074F) & 0x00FF) != 0) y16 = static_cast<uint16_t>(y16 + 4);
+            uint16_t x16 = x;
+            do {
+                // CODE_1587E9
+                W16(table + x16, R16(Long(0x00) + y16));
+                Inc(0x0743);
+                x16 = static_cast<uint16_t>(x16 + 2);
+                y16 = static_cast<uint16_t>(y16 + 2);
+                a = R8(0x0743);
+                Lsr();
+            } while (c);
+            Inc(0x0742);
+            // SEP #$30
+            x = static_cast<uint8_t>(x16);
+            y = static_cast<uint8_t>(y16);
+            a = R8(0x0743);
+            Cmp(a, 0x20);
+        } while (!c);
+        W8(table + x, 0xFF);
+        a = x;
+        W8(Ram::Global_Layer3BGStripeImageUploadIndexLo, a);
+        W8(0x074F, static_cast<uint8_t>(R8(0x074F) ^ 0x01));
+    }
+
     // SMB2U_SetLevelMusic_Main ($14E32E): the sublevel's music, unless it
     // is already playing or star power is.
     void SMB2U_SetLevelMusic() {
@@ -1594,14 +2241,24 @@ void Game::UpdateLayer3Tilemap() {
 }
 
 // ===========================================================================
-// The loop (CODE_118257, the loader's horizontal-level tail)
+// The loops (CODE_118257 and CODE_11833B, the loader's two tails)
 // ===========================================================================
 
 void Game::StreamLevel_CODE_118257() {
-    // CODE_118257 ($118257; line 327): with NMI off, upload and build
-    // until Layer 1's streamer sets $13. SOUP_SMB2U_STREAM_TRACE=1 prints
-    // Layer 1's column state each pass and gives up after 400 passes (the
-    // cartridge never needs more than a few dozen).
+    // CODE_118257 ($118257; line 327): a horizontal level, a column a pass.
+    StreamLevelPasses(false);
+}
+
+void Game::StreamLevelVertical_CODE_11833B() {
+    // CODE_11833B ($118329; line 422): a vertical level, a row a pass --
+    // the same loop around the vertical streamers.
+    StreamLevelPasses(true);
+}
+
+void Game::StreamLevelPasses(bool vertical) {
+    // With NMI off, upload and build until Layer 1's streamer sets $13.
+    // SOUP_SMB2U_STREAM_TRACE=1 prints Layer 1's state each pass and gives
+    // up after 400 passes (the cartridge never needs more than a few dozen).
     static const bool trace = std::getenv("SOUP_SMB2U_STREAM_TRACE") != nullptr;
     int passes = 0;
     do {
@@ -1626,20 +2283,30 @@ void Game::StreamLevel_CODE_118257() {
         W8(0x7F0002, 0xFF);
         W8(Ram::Global_Layer3TilemapStripeImageUploadTable, 0xFF);
         LayerStreamer streamer(bus_);
-        streamer.Layer1();
-        streamer.Layer2();
-        streamer.Layer3();
+        if (vertical) {
+            streamer.Layer1Vertical();
+            streamer.Layer2Vertical();
+            streamer.Layer3Vertical();
+        } else {
+            streamer.Layer1();
+            streamer.Layer2();
+            streamer.Layer3();
+        }
         streamer.SetLevelMusic();
     } while (R8(0x0013) == 0);
 }
 
 void Game::DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad) {
-    // M2 Unit 3's gate: the preview's Layer 2 decode, the loader's terrain
-    // pass and graphics half (DebugLoadLevel), then -- on a horizontal
-    // level -- this loop, as oracle_level.run_stream runs them.
+    // M2 Units 3 and 5's gate: the preview's Layer 2 decode, the loader's
+    // terrain pass and graphics half (DebugLoadLevel), then the level's
+    // streaming loop, as oracle_level.run_stream runs them.
     DecodeLayer2Backgrounds_CODE_12FD9A();
     DebugLoadLevel(beforeLoad);
-    if (R8(Ram::Level_IsHorizontalLevelFlag) != 0) StreamLevel_CODE_118257();
+    if (R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
+        StreamLevel_CODE_118257();
+    } else {
+        StreamLevelVertical_CODE_11833B();
+    }
 }
 
 } // namespace Games::SMB2U

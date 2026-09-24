@@ -1,6 +1,7 @@
 #include "Games/SMB2U/Game.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 #include "Core/Bus.h"
 #include "Core/Fiber.h"
@@ -228,7 +229,14 @@ void Game::AfterTitleScreen_CODE_11815B() {
     W8(0x0217, 0x00);
     CharacterSelect_CODE_118983();
     ResetSublevelState_CODE_118896();
-    BlockingStub("CODE_118921 ($1188C5, the level preview) and CODE_1181A8 (the level loader)", "M2");
+    // SOUP_SMB2U_HOLD_BEFORE_LEVEL=1 parks the fiber here, so a probe can
+    // snapshot the state CODE_118921 starts from and run DebugEnterLevel
+    // (or the Unit 1-3 sweeps) from the host.
+    static const bool hold = std::getenv("SOUP_SMB2U_HOLD_BEFORE_LEVEL") != nullptr;
+    if (hold) BlockingStub("CODE_118921 ($1188C5, held for a debug sweep)", "M2");
+    LevelPreviewHoldAndExit_CODE_118921();
+    W8(0x0547, 0xFF);
+    LoadLevel_CODE_1181A8(); // BRA CODE_1181A8; the level never returns here
 }
 
 void Game::ExitToShell() {
@@ -247,6 +255,11 @@ void Game::SpinUntilVBlankReleases() {
     // `STZ flag` is done by the caller's .Main path; this is
     // `-: LDA flag / BPL -`. The VBlank routine sets bit 7 only when it
     // finds the flag armed, so this is a loop, not a single yield.
+    if (debugInstantVBlank_) {
+        // DebugEnterLevel: the NMI's `DEC flag`, and no VBlank routine.
+        W8(Ram::Global_WaitForVBlankFlag, static_cast<uint8_t>(R8(Ram::Global_WaitForVBlankFlag) - 1));
+        return;
+    }
     spinWithoutRelease_ = 0;
     while (!(R8(Ram::Global_WaitForVBlankFlag) & 0x80)) {
         Soup::Fiber::YieldToHost();

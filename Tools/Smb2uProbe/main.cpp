@@ -35,6 +35,10 @@
 // --stream-sweep D  M2 Unit 3b: the Layer 2 decode, the loader's graphics
 //                half and (horizontal levels) its column-streaming loop,
 //                every level and sublevel (decode_sweep.py --stream).
+// --entry-sweep D  M2 Unit 4: CODE_118921 and the loader CODE_1181A8 up to
+//                the main loop, every level and sublevel, VBlank waits
+//                released at once (decode_sweep.py --entry). --decode-poke
+//                applies; --decode-poke-late does not.
 // --sweep-case L:S  with any sweep: just level L, sublevel S (decimal).
 // --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
 //                (hex) before each case -- the state the sweep's base leaves
@@ -99,6 +103,7 @@ int main(int argc, char** argv) {
     bool loadSweep = false;
     bool layer2Sweep = false;
     bool streamSweep = false;
+    bool entrySweep = false;
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
@@ -138,6 +143,7 @@ int main(int argc, char** argv) {
         else if (a == "--load-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; loadSweep = true; }
         else if (a == "--layer2-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; layer2Sweep = true; }
         else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
+        else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--sweep-case" && i + 1 < argc) {
             // L:S -- run just that level and sublevel (decimal)
             std::string v = argv[++i];
@@ -156,6 +162,15 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown argument %s\n", argv[i]);
             return 2;
         }
+    }
+    // Every state dump is taken where the game reaches CODE_118921; since M2
+    // Unit 4 the game runs on into the level, so hold it there.
+    if (!decodeSweepDir.empty() || !snapshotPath.empty() || !decodeCheckPrefix.empty()) {
+#ifdef _WIN32
+        _putenv("SOUP_SMB2U_HOLD_BEFORE_LEVEL=1");
+#else
+        setenv("SOUP_SMB2U_HOLD_BEFORE_LEVEL", "1", 1);
+#endif
     }
 
     Soup::Bus bus;
@@ -389,7 +404,11 @@ int main(int argc, char** argv) {
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentWorld, world);
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentSublevelOfLevel, sub);
                         for (const auto& [addr, value] : decodePokes) bus.Write8(addr, value);
-                        if (streamSweep) {
+                        if (entrySweep) {
+                            restorePpu();
+                            input.DebugSetState(0, 0);
+                            cart.Smb2u().DebugEnterLevel();
+                        } else if (streamSweep) {
                             restorePpu();
                             cart.Smb2u().DebugStreamLevel(decodeLatePokes);
                         } else if (layer2Sweep) {

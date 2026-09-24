@@ -114,7 +114,7 @@ RAM state, without Mesen.
 | --- | --- |
 | `oracle_mode2.py` | Validates the interpreter on a routine already verified two other ways (the Mode 2 table builder): 99/99 cases agree. |
 | `oracle_level.py SNAPSHOT` | Runs the level decoder in the cartridge's code -- `CODE_12F240` x4 (one per fade step), `CODE_12F4F1`, `CODE_12FAD5`, `SMB2U_HandleLevelDataHacks`, with `$0768` INCed around the first two as `CODE_118921` does -- from a `Smb2uProbe --snapshot`; `--compare` diffs the port's result (`Smb2uProbe --decode-check`). |
-| `decode_sweep.py DIR [--load\|--layer2\|--stream]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; `--load` is M2 Unit 2's loader sequence (`run_loader`, against `--load-sweep`, comparing VRAM too), `--layer2` Unit 3a's Layer 2 decoder (`run_layer2`, `--layer2-sweep`), `--stream` Unit 3b's full sequence with the column-streaming loop (`run_stream`, `--stream-sweep`). `Smb2uProbe --sweep-case L:S` runs one case. |
+| `decode_sweep.py DIR [--load\|--layer2\|--stream]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; `--load` is M2 Unit 2's loader sequence (`run_loader`, against `--load-sweep`, comparing VRAM too), `--layer2` Unit 3a's Layer 2 decoder (`run_layer2`, `--layer2-sweep`), `--stream` Unit 3b's full sequence with the streaming loop (`run_stream`, `--stream-sweep`; columns, or rows on a vertical sublevel since Unit 5), `--entry` Unit 4's level entry (`run_entry`, `--entry-sweep`: `CODE_118921` and `CODE_1181A8` up to the main loop, every VBlank wait released at once). `Smb2uProbe --sweep-case L:S` runs one case. |
 | `check_tables.py` | Byte-checks every table transcribed into `Source/Games/SMB2U/*.cpp` (`constexpr uint8_t kNAME[] = {...}; // $ADDRESS`) against the ROM. |
 | `reach.py LABEL...` | Everything reachable from some entry points (branches, calls, `JMP (table,x)` tables): the labels, and the listing line ranges to read. How a unit is scoped. |
 
@@ -164,3 +164,14 @@ M2 Unit 3's gates (2026-09-24): `--layer2`, **20/20 levels** identical;
 sublevels horizontal, so running the streaming loop) -- as the cartridge
 runs it, and with `--poke-late 0536:01` (door), `0536:02` (vase return),
 `0536:04` (potion door) and `0628:02` (subspace).
+
+M2 Unit 5's gate (2026-09-24): `--stream` again, now running `CODE_11833B`
+on the 37 vertical sublevels -- **115 cases x 7 variants, 0 differing**:
+Unit 3b's five plus `--poke-late 04EF:01` and `04EF:02` (the vertical row
+builder's vase-tile branch).
+
+M2 Unit 4's gate (2026-09-24): `--entry`, **115 cases, 0 differing** in WRAM and VRAM. `run_entry`
+releases each wait by hooking the spin loop at `$11802D` (the NMI's
+`DEC flag`, no VBlank routine) and returns at once from the four M3
+routines the sequence calls, as the port's stubs do; the probe runs the
+same with `Game::DebugEnterLevel`.

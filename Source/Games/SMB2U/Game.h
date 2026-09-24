@@ -138,6 +138,11 @@ public:
     // (horizontal levels) the streaming loop, as oracle_level.py's
     // run_stream runs them. `beforeLoad` as for DebugLoadLevel.
     void DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad = {});
+    // Debug: M2 Unit 4's gate -- CODE_118921 and CODE_1181A8 up to the
+    // main loop, every VBlank wait released at once with no VBlank routine,
+    // as oracle_level.py's run_entry runs them. Called from the host at the
+    // point SOUP_SMB2U_HOLD_BEFORE_LEVEL=1 holds the fiber (before CODE_118921).
+    void DebugEnterLevel();
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -206,6 +211,33 @@ private:
     void UpdateLayer2Tilemap();                // SMB2U_UpdateLayer2Tilemap_Main ($11945A)
     void UpdateLayer3Tilemap();                // SMB2U_UpdateLayer3Tilemap_Main ($158419)
     void StreamLevel_CODE_118257();            // $118257, the loader's horizontal tail loop
+    void StreamLevelVertical_CODE_11833B();    // $118329, the vertical one
+    void StreamLevelPasses(bool vertical);     // their shared body
+
+    // --- LevelEntry.cpp (M2 Unit 4): the preview's exit, the loader, the main loops ---
+    void LevelPreviewHoldAndExit_CODE_118921();  // $1188C5
+    void LoadCheckpointHP_CODE_14E098();         // SMB2U_LoadCheckpointInformation's $14E098 entry
+    void FadeOutAndDecodeTerrain_CODE_12F4D0();  // $12F4D0
+    void FadeOutStep_CODE_14D1B2();              // $14D1B2
+    void FadeInStep_CODE_14D1C2();               // $14D1C2
+    void FadeOut_CODE_118B2E();                  // $118AD2
+    void FadeIn_CODE_118B5A();                   // $118AFE
+    void DisableNmi_CODE_1190FE();               // $1190A2
+    void EnableNmi_CODE_11913B();                // $1190DF
+    void UploadSpriteGraphics_CODE_138062();     // $138062
+    void LoadCharacterPaletteAndData_CODE_12FA14(); // $12FA10
+    void ClearSpriteSlots_CODE_14E35A();         // $14E35A
+    void LoadLevel_CODE_1181A8();                // $1181A8; returns only in DebugEnterLevel
+    bool LoadSublevel_CODE_1181B5();             // $1181B5 to the main loop; true = horizontal
+    void HorizontalTail_CODE_11829F();           // after CODE_118257's loop
+    void VerticalTail_CODE_118371();             // after CODE_11833B's loop
+    void CheckIfLevelUsesAnHDMAGradient();       // SMB2U_CheckIfLevelUsesAnHDMAGradient_Main ($13FC89)
+    void BufferHDMAGradient(uint8_t gradient);   // SMB2U_BufferHDMAGradient_Main ($14FAE8)
+    void InitializeVaseInteriorWindowHDMA();     // SMB2U_InitializeVaseInteriorWindowHDMA_Main ($14D874)
+    void UpdateVaseInteriorWindowHDMA_CODE_14D8A2(); // $14D8A2
+    bool FrameAdvanceSkipsFrame();               // the SMAS debug mode's frame advance
+    bool MainLoopHorizontal_CODE_1182CE();       // $1182CE; true = teleport
+    bool MainLoopVertical_CODE_1183F9();         // $1183E7; true = teleport
 
     // --- LevelGraphics.cpp (M2 Unit 2): the loader's graphics half ---
     void UploadGiantTreeOrIceRockFGGraphicsHack();   // SMB2U_UploadGiantTreeOrIceRockFGGraphicsHack_Main ($13873D)
@@ -276,6 +308,8 @@ private:
     void UploadStripeImages_CODE_119523();       // $1194C7
     void UploadLevelPreviewOrPauseMenuGraphics(); // SMB2U_UploadLevelPreviewOrPauseMenuGraphics_Main ($138A10)
     void UpdateApuPorts_CODE_119640();           // $1195E4
+    void DynamicGraphicsDma_CODE_138B2A();       // $138B2A: player/dynamic sprites, animated tiles
+    void LevelTileAnimations();                  // SMB2U_LevelTileAnimations_Main ($138C0B)
 
     // --- stubs ---
     // Logs the first time `name` is reached; `milestone` is the plan's
@@ -303,6 +337,10 @@ private:
     unsigned spinWithoutRelease_ = 0;
     bool spinWarned_ = false;
     std::set<std::string> stubsHit_;
+    // DebugEnterLevel: WaitForVBlank returns at once (the NMI's DEC of the
+    // flag, no VBlank routine), and the loader stops before the main loop.
+    bool debugInstantVBlank_ = false;
+    bool debugStopAtMainLoop_ = false;
 };
 
 } // namespace Games::SMB2U

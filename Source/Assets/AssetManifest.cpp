@@ -484,6 +484,9 @@ constexpr std::array kManifest = {
     Entry{Game::SMB2U, "SMB2U_GFX_Bank1C", 0x1C8000, 0x8000, R},
     Entry{Game::SMB2U, "SMB2U_GFX_Bank1D", 0x1D8000, 0x8000, R},
     Entry{Game::SMB2U, "SMB2U_GFX_Layer3", 0x1E8000, 0x1000, R},
+    // The player graphics (SMB2U_UncompressedGFX_Player, the four
+    // characters), DMAed each frame by CODE_138B2A.
+    Entry{Game::SMB2U, "SMB2U_GFX_Player", 0x2F8000, 0x8000, R},
     // SMB2U_UploadLevelPreviewOrPauseMenuGraphics ($138A10) streams the
     // level-preview/character-select BG graphics into VRAM $2000-$2FFF in
     // 16 $200-byte chunks, one per VBlank, from DATA_1389C0/E0/F0 -- 80
@@ -515,6 +518,9 @@ constexpr std::array kManifest = {
     // pointer tables, the per-level and boss-room sprite palettes, and the
     // fixed rows the loader patches in (DATA_14B9BC/B9CC, DATA_14BF00-BF80).
     Entry{Game::SMB2U, "SMB2U_Bank14Palettes", 0x148000, 0x4564, R},
+    // SMB2U_BufferHDMAGradient's four index tables and its scanline and
+    // colour tables (M2 Unit 4), $14FAC8-$14FD63 around its code.
+    Entry{Game::SMB2U, "SMB2U_HDMAGradientTables", 0x14FAC8, 0x029C, R},
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

@@ -80,9 +80,9 @@ def run_loader(rom, snapshot, late_pokes=()):
 
 def run_stream(rom, snapshot, late_pokes=()):
     """M2 Unit 3b's sequence: the preview's Layer 2 decode (CODE_12FD9A),
-    run_loader's, then -- on a horizontal level -- CODE_118257, the
-    loader's column-streaming loop, up to where it leaves ($11829F, after
-    `LDA $13 / BEQ CODE_118257`)."""
+    run_loader's, then the loader's streaming loop -- CODE_118257 on a
+    horizontal level, CODE_11833B on a vertical one -- up to where it
+    leaves ($11829F / $118371, after `LDA $13 / BEQ`)."""
     m = machine(rom, snapshot)
     m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
     hooks = _hooks()
@@ -90,9 +90,40 @@ def run_stream(rom, snapshot, late_pokes=()):
     m.run(addr("CODE_12FD9A"), hooks=hooks)
     _terrain(m, hooks)
     _loader(m, hooks, late_pokes)
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
     if m.wram[defs()["Level_IsHorizontalLevelFlag"]]:
-        m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
         m.run_until(addr("CODE_118257"), 0x11829F, hooks=hooks)
+    else:  # CODE_11833B, up to its own `LDA #$81` ($118371)
+        m.run_until(addr("CODE_11833B"), 0x118371, hooks=hooks)
+    return m
+
+
+def run_entry(rom, snapshot, late_pokes=()):
+    """M2 Unit 4's sequence: CODE_118921 (the preview's hold and exit),
+    `LDA #$FF / STA $0547`, then CODE_1181A8 until it reaches either main
+    loop (CODE_1182CE, $1182CE; CODE_1183F9, $1183E7). Every WaitForVBlank
+    is released at once -- its spin loop ($11802D) sees the NMI's
+    `DEC flag` and no VBlank routine runs -- and the M3 routines the
+    sequence calls return at once, as the port's stubs do."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    flag = defs()["Global_WaitForVBlankFlag"]
+
+    def release(mm):
+        mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
+        mm.pc = 0x8032  # past `LDA flag / BPL -`
+
+    hooks = {0x11802D: release}
+    for name in ("SMB2U_BufferSpriteListData_Main", "SMB2U_DrawHealthCounter", "CODE_129B00",
+                 "SMB2U_DrawStationaryBobOmbDoor"):
+        hooks[addr(name)] = lambda mm: mm.return_rtl()
+    for a, v in late_pokes:
+        m.wram[a] = v
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    m.run_jsr(addr("CODE_118921"), max_steps=50_000_000, hooks=hooks)
+    m.wram[0x0547] = 0xFF
+    m.pb, m.pc = 0x11, 0x81A8
+    m._run_until(lambda: ((m.pb << 16) | m.pc) in (0x1182CE, 0x1183E7), 50_000_000, hooks)
     return m
 
 
