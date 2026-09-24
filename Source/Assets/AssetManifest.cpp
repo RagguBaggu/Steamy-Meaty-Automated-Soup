@@ -446,6 +446,20 @@ constexpr std::array kManifest = {
     //    preview tilemaps and palettes, and the vase-interior HDMA data.
     Entry{Game::SMB2U, "SMB2U_Bank11Data", 0x119780, 0x6880, R},
     Entry{Game::SMB2U, "SMB2U_Bank15Data", 0x15E000, 0x2000, R},
+    // The level decoder's two data regions in bank $15 (M2 Unit 1), both
+    // with no code inside: DATA_158900 up to CODE_159400 (the decoder reads
+    // DATA_159359, 6-3's Bob-omb cave door frame, from it), and DATA_15A400
+    // up to CODE_15D007 (per-sublevel terrain kinds, the cave and vertical
+    // cave templates and their pointer tables, the ground-set lists, the
+    // vase interiors, 5-3's tree interior and the level-data hacks' lists).
+    Entry{Game::SMB2U, "SMB2U_Bank15PreCaveTables", 0x158900, 0x0B00, R},
+    Entry{Game::SMB2U, "SMB2U_Bank15LevelData", 0x15A400, 0x2C07, R},
+    // CODE_12F1F3's two tables, DATA_12F1E3 and DATA_12F1ED, and the code
+    // bytes after them: the first index grows without bound on 4-3's tower
+    // roof ($076A is never reset), so the reads run on through
+    // DATA_12F1ED and into CODE_12F1F3 itself. Mapped out to the furthest
+    // byte an 8-bit index can reach from DATA_12F1ED ($12F2EC).
+    Entry{Game::SMB2U, "SMB2U_TowerRoofTileTables", 0x12F1E3, 0x010A, R},
     // Title-screen graphics, uploaded by SMB2U_UploadTitleScreenGraphics
     // ($1387D8) and SMB2U_UploadCharacterSelectScreenGraphics ($138846)
     // through CODE_138AC4. Addresses and sizes are read from those

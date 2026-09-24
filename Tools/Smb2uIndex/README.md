@@ -100,3 +100,40 @@ The 65816 encoder only has to be right about instruction lengths and
 opcodes; it is not an assembler. Placeholder `incbin`s (the disassembly's
 `Graphics/` folder is empty until its own extraction step runs) are the only
 things left unsized.
+
+## The oracle: running the cartridge's own code (M2)
+
+`cpu65816.py` is a small 65816 interpreter over the real ROM, with WRAM,
+SRAM, the DMA registers and the PPU multiplier (enough for the SMAS shell's
+`InitializeSelectedRAM`, which fills RAM by DMA out of `$2134`). It is not
+an emulator: no timing, no PPU, no NMI. It exists so a translated routine
+can be compared against the machine code it came from, from the port's own
+RAM state, without Mesen.
+
+| Tool | What |
+| --- | --- |
+| `oracle_mode2.py` | Validates the interpreter on a routine already verified two other ways (the Mode 2 table builder): 99/99 cases agree. |
+| `oracle_level.py SNAPSHOT` | Runs the level decoder in the cartridge's code -- `CODE_12F240` x4 (one per fade step), `CODE_12F4F1`, `CODE_12FAD5`, `SMB2U_HandleLevelDataHacks`, with `$0768` INCed around the first two as `CODE_118921` does -- from a `Smb2uProbe --snapshot`; `--compare` diffs the port's result (`Smb2uProbe --decode-check`). |
+| `decode_sweep.py DIR` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`. |
+| `check_tables.py` | Byte-checks every table transcribed into `Source/Games/SMB2U/*.cpp` (`constexpr uint8_t kNAME[] = {...}; // $ADDRESS`) against the ROM. |
+| `reach.py LABEL...` | Everything reachable from some entry points (branches, calls, `JMP (table,x)` tables): the labels, and the listing line ranges to read. How a unit is scoped. |
+
+The compares skip the stack page `$0100-$01FF`: the interpreter's JSR/PHA
+pushes land there, and the port, calling natively, writes nothing.
+
+Last run (2026-09-24), M2 Unit 1's gate: `decode_sweep.py` over all 20
+levels x every sublevel from the loader-start state of a real run (title
+-> character select -> 1-1), with the level, world and sublevel changed --
+**115 cases, 0 differing** bytes of WRAM, three times over:
+
+1. as the cartridge does it (`$0768` set for the terrain pass);
+2. `--poke 0771:01 --poke 0776:01 --poke 04B0:01` (Layer 3 screen 4, the
+   return-from-subspace skip of the layer reset and `CODE_12FC45`, an
+   unlocked door);
+3. `--poke-late 0628:01 --poke-late 0776:02` (loading a sublevel from
+   inside a vase).
+
+The vase flag must be a `--poke-late`: set during the terrain pass it
+decodes every sublevel onto the same screens, which the cartridge never
+does, and `CODE_159D4B` then misses its lookup and reads `DATA_159D33`
+at index `$FF` (the port's table guard stops there).

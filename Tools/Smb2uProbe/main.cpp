@@ -16,6 +16,22 @@
 // --shot-dir D   where --shot writes (default: the current directory).
 // --dump-mode2   print the Mode 2 offset table as WRAM holds it and as it
 //                landed in VRAM $4800 (for Tools/Smb2uIndex/mode2_model.py).
+// --snapshot F   when the game reaches CODE_118921's stub (the level loader's
+//                start), write WRAM then SRAM to F for oracle_level.py.
+// --decode-check P  at the loader's start, write WRAM+SRAM to P_before.bin,
+//                run the port's level decoder (Game::DebugDecodeLevel), write
+//                P_after.bin (oracle_level.py P_before.bin --compare P_after.bin).
+// --decode-sweep D  the same for every level and sublevel: from the loader's
+//                start state (written as D/base.bin), set the level, world and
+//                sublevel and write D/LLL_S_after.bin for each
+//                (Tools/Smb2uIndex/decode_sweep.py compares them all).
+// --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
+//                (hex) before each case -- the state the sweep's base leaves
+//                at its title-screen values (vase flag, $0768, $0771, ...).
+//                Pass the same pokes to decode_sweep.py.
+// --decode-poke-late A:V  the same, but written after the terrain pass,
+//                just before CODE_12FAD5 (e.g. the vase flag, which is never
+//                set when CODE_12F4F1 runs). decode_sweep.py --poke-late.
 // --mode2-sweep  run the port's table builder for every screen (0/2/4) and
 //                frame 0-32 and print each result (mode2_model.py --sweep).
 //
@@ -66,6 +82,11 @@ int main(int argc, char** argv) {
     bool verbose = false;
     bool demo = false;
     std::vector<Tap> presses;
+    std::string snapshotPath;
+    std::string decodeCheckPrefix;
+    std::string decodeSweepDir;
+    std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
+    std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
     int frames = 300;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -96,6 +117,16 @@ int main(int argc, char** argv) {
             presses.push_back(Tap{std::atoi(v.substr(0, colon).c_str()), b});
         }
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
+        else if (a == "--snapshot" && i + 1 < argc) snapshotPath = argv[++i];
+        else if (a == "--decode-check" && i + 1 < argc) decodeCheckPrefix = argv[++i];
+        else if (a == "--decode-sweep" && i + 1 < argc) decodeSweepDir = argv[++i];
+        else if ((a == "--decode-poke" || a == "--decode-poke-late") && i + 1 < argc) {
+            std::string v = argv[++i];
+            size_t colon = v.find(':');
+            if (colon == std::string::npos) { std::fprintf(stderr, "--decode-poke ADDR:VAL (hex)\n"); return 2; }
+            (a == "--decode-poke" ? decodePokes : decodeLatePokes).emplace_back(static_cast<uint32_t>(std::strtoul(v.substr(0, colon).c_str(), nullptr, 16)),
+                                     static_cast<uint8_t>(std::strtoul(v.substr(colon + 1).c_str(), nullptr, 16)));
+        }
         else {
             std::fprintf(stderr, "unknown argument %s\n", argv[i]);
             return 2;
@@ -252,6 +283,86 @@ int main(int argc, char** argv) {
         step();
         for (int s : shots) {
             if (s == f) writePpm(f);
+        }
+        auto dumpWram = [&](const std::string& path) {
+            FILE* out = std::fopen(path.c_str(), "wb");
+            if (!out) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
+            for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) std::fputc(bus.Read8(addr), out);
+            for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) std::fputc(bus.Read8(addr), out);
+            std::fclose(out);
+            return true;
+        };
+        if (!decodeCheckPrefix.empty()) {
+            // M2 Unit 1's gate: at the loader's start, write the state, run
+            // the PORT's level decoder (the three steps oracle_level.py runs
+            // in the cartridge's code), write the state again. Then:
+            //   oracle_level.py PREFIX_before.bin --compare PREFIX_after.bin
+            bool atStub = false;
+            for (const std::string& s : g.StubsHit()) {
+                atStub = atStub || s.rfind("CODE_118921", 0) == 0;
+            }
+            if (atStub) {
+                if (!dumpWram(decodeCheckPrefix + "_before.bin")) return 1;
+                cart.Smb2u().DebugDecodeLevel();
+                if (!dumpWram(decodeCheckPrefix + "_after.bin")) return 1;
+                std::printf("decode-check: %s_before.bin / _after.bin at SMB2U frame %d\n",
+                            decodeCheckPrefix.c_str(), f);
+                decodeCheckPrefix.clear();
+            }
+        }
+        if (!decodeSweepDir.empty()) {
+            bool atStub = false;
+            for (const std::string& s : g.StubsHit()) {
+                atStub = atStub || s.rfind("CODE_118921", 0) == 0;
+            }
+            if (atStub) {
+                if (!dumpWram(decodeSweepDir + "/base.bin")) return 1;
+                std::vector<uint8_t> base;
+                for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) base.push_back(bus.Read8(addr));
+                for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) base.push_back(bus.Read8(addr));
+                int cases = 0;
+                // 20 levels: three a world, world 7 has two. DATA_11CF30 is
+                // each level's highest sublevel.
+                for (uint8_t level = 0; level < 20; ++level) {
+                    const uint8_t world = level < 18 ? level / 3 : 6;
+                    const uint8_t lastSublevel = bus.Read8(0x11CF30 + level);
+                    for (uint8_t sub = 0; sub <= lastSublevel; ++sub) {
+                        size_t k = 0;
+                        for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) bus.Write8(addr, base[k++]);
+                        for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) bus.Write8(addr, base[k++]);
+                        bus.Write8(Games::SMB2U::Ram::Level_CurrentLevel, level);
+                        bus.Write8(Games::SMB2U::Ram::Level_CurrentWorld, world);
+                        bus.Write8(Games::SMB2U::Ram::Level_CurrentSublevelOfLevel, sub);
+                        for (const auto& [addr, value] : decodePokes) bus.Write8(addr, value);
+                        cart.Smb2u().DebugDecodeLevel(decodeLatePokes);
+                        char name[64];
+                        std::snprintf(name, sizeof name, "/%03u_%u_after.bin", level, sub);
+                        if (!dumpWram(decodeSweepDir + name)) return 1;
+                        ++cases;
+                    }
+                }
+                std::printf("decode-sweep: %d cases in %s\n", cases, decodeSweepDir.c_str());
+                return 0;
+            }
+        }
+        if (!snapshotPath.empty()) {
+            // The state the level loader starts from: the first frame the
+            // game sits in CODE_118921's stub. WRAM ($7E0000-$7FFFFF) then
+            // SRAM ($700000-$701FFF), raw -- Tools/Smb2uIndex/oracle_level.py
+            // runs the cartridge's own loader from exactly this.
+            bool atStub = false;
+            for (const std::string& s : g.StubsHit()) {
+                atStub = atStub || s.rfind("CODE_118921", 0) == 0;
+            }
+            if (atStub) {
+                FILE* out = std::fopen(snapshotPath.c_str(), "wb");
+                if (!out) { std::fprintf(stderr, "cannot write %s\n", snapshotPath.c_str()); return 1; }
+                for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) std::fputc(bus.Read8(addr), out);
+                for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) std::fputc(bus.Read8(addr), out);
+                std::fclose(out);
+                std::printf("snapshot: %s at SMB2U frame %d\n", snapshotPath.c_str(), f);
+                snapshotPath.clear();
+            }
         }
         if (bus.Read8(0x7FFF00) != 6) {
             // Expected when a --press asked for it (X/Y leave for the shell);

@@ -726,7 +726,15 @@ here.
   screen, the story crawl and character select (whose curtain is
   `Soup::PPU`'s new offset-per-tile) up to the level preview; the SMAS
   attract demo for SMB2 is SMB2U's own title and returns to the shell.
-  The level preview's routine and the level loader are M2.
+  **M2 Unit 1 (2026-09-24): `LevelLoad.cpp`**, the level data decoder --
+  the buffer clear, every sublevel's terrain, the current sublevel's
+  load-time objects and the loader's level-data hacks (~600 routines,
+  translated at register level). Verified without Mesen:
+  `Tools/Smb2uIndex/cpu65816.py` runs the cartridge's own decoder from the
+  port's RAM, and `decode_sweep.py` finds all 128 KB of WRAM identical on
+  every level and sublevel (115 cases, x3 state variants). Three new
+  manifest entries, so **re-import the ROM once**. Nothing calls it yet --
+  the level preview and the loader (Unit 4) are still a blocking stub.
   SMB3: nothing yet (launching it bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

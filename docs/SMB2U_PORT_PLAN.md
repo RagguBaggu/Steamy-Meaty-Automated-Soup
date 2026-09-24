@@ -721,6 +721,40 @@ from `Tools/Smb2uIndex/labels.json`.
   `$7E2000 + n*$F0`), low bytes at `$7E2000`, high bytes `$7000` above.
   **Gate:** 1-1 sublevel 0's `$7E2000`/`$7E9000` byte-exact against a Mesen
   dump.
+  **Done 2026-09-24** -- `Source/Games/SMB2U/LevelLoad.cpp`. The survey
+  undercounted: `reach.py` puts the unit at ~600 routines and ~4,700
+  listing lines (~390 in bank $12, ~200 in bank $15 -- the cave terrain
+  generator `CODE_159400`, vase interiors, 5-3's tree, Wart's room, the boss
+  rooms' checkered walls -- and bank $14's door frames), plus
+  `SMB2U_HandleLevelDataHacks` (~350 more). Corrections to the survey:
+  the buffer clear is `CODE_12F240` (spread over the preview's fade by
+  `CODE_12F4D0`), not `CODE_12F263`, which only zeroes the layer and camera
+  positions; and decoding is two-phase -- `CODE_12F4F1` lays down *every*
+  sublevel's terrain, `CODE_12FAD5` the current sublevel's load-time
+  objects. It is the one SMB2U file translated at register level (A/X/Y/C
+  as members, `goto` for branches): the routines pass values in registers
+  and the carry far more than in RAM. Three new manifest entries
+  (re-import the ROM once): bank $15's two data regions
+  (`SMB2U_Bank15PreCaveTables`, `SMB2U_Bank15LevelData`) and
+  `SMB2U_TowerRoofTileTables` -- `CODE_12F1F3` indexes `DATA_12F1E3` with
+  `$076A >> 1`, and `$076A` is only ever INCed, so on 4-3's tower roof the
+  read runs past the table into the next one and the routine's own code;
+  the port reads those bytes from the ROM. The other 43 small tables
+  between code are transcribed and byte-checked by
+  `Tools/Smb2uIndex/check_tables.py`. **`$0768` is not a rare flag**:
+  `CODE_118921` INCs it on entering a new level, right before
+  `CODE_12F4D0`, and clears it after -- so the terrain pass always runs
+  with it set (it switches on `CODE_12E5B4`'s cliff shaping and the tower
+  roof), and `CODE_12FAD5` with it clear. Both sides of the gate mirror
+  that.
+  **The gate was replaced by a stronger one that needs no Mesen**:
+  `Tools/Smb2uIndex/cpu65816.py` runs the cartridge's own decoder from the
+  port's RAM, and `decode_sweep.py` compares all 128 KB of WRAM for every
+  level and sublevel -- **115/115 identical** under the cartridge's own
+  sequence, and again with the flags the loader-start state leaves clear
+  (Layer 3 screen 4, `$0776`, an unlocked door, a sublevel loaded from
+  inside a vase): 3 x 115, 0 differing. The routines are not yet called by
+  the game: the loader that calls them is Unit 4.
 - **Unit 2 -- level graphics, palettes, header side effects.** `CODE_1385DA`
   ($1385DA, the per-sublevel tileset uploads), the giant-tree/ice-rock
   graphics hack, `SMB2U_BufferLevelPalette`, `CODE_14D0F2`,

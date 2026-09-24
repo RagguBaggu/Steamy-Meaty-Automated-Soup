@@ -4,6 +4,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Soup {
 class Bus;
@@ -114,6 +116,15 @@ public:
     // Tools/Smb2uIndex/mode2_model.py can check every input, not just the
     // one the title's head leaves behind. Host side only.
     void DebugRunMode2Update(uint8_t screen, uint16_t frame);
+    // Debug: the level decoder's three steps on the current WRAM, exactly
+    // as Tools/Smb2uIndex/oracle_level.py runs them in the cartridge's own
+    // code -- CODE_12F240 once per fade step (with $FE = 15/13/11/9 and
+    // restored after), CODE_12F4F1, CODE_12FAD5, then the level-data hacks
+    // (on the cartridge SMB2U_LoadLayer2BGHeader runs between those two;
+    // it writes nothing the hacks read). `beforeSublevel` is written to
+    // WRAM just before CODE_12FAD5 -- state that only exists on a sublevel
+    // load, such as being inside a vase. Host side only.
+    void DebugDecodeLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeSublevel = {});
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -167,6 +178,12 @@ private:
     void ResetColorSettings_CODE_14D194();        // $14D194
     void ResetBGLayerPositions();                 // SMB2U_ResetBGLayerPositions_Main ($14F92E)
     void ResetSublevelState_CODE_118896();        // $11883A
+
+    // --- LevelLoad.cpp (M2 Unit 1): the level data decoder ---
+    void ClearLevelBuffer_CODE_12F240();       // $12F240; X = $FE ^ $0F
+    void DecodeAllSublevels_CODE_12F4F1();     // $12F4F1
+    void LoadCurrentSublevel_CODE_12FAD5();    // $12FAD1 (JSL target, RTL)
+    void HandleLevelDataHacks();               // SMB2U_HandleLevelDataHacks_Main ($12FF1A)
 
     // `.b operand,x` with the direct page at `d`: D + the operand's low byte
     // + X, wrapping in bank 0 (native mode never wraps within the page).
