@@ -148,6 +148,19 @@ shares; see SMB1_AUDIT_LOG.md's "From the SMBLL audit".
   `$9E` partway through, and the preview never sets `$9E`. So on the
   cartridge the post-draw fix-ups for preview slots 1-4 may land on slot
   0's OAM. SMB1 has the same shape.
+  **Settled 2026-09-24: the port matches the cartridge.** The check was a
+  bridge dump on 3-2's preview, which fills all five slots (green and red
+  Cheep-Cheep, Blooper, green and red Koopa; the user confirmed the
+  Blooper). The console and `--smbll --world 3 --level 2 --frames 200`
+  agree byte for byte on OAM `$0800-$0A1F` and the tile-size buffer
+  `$0C00-$0DFF`. `$9E` is 0 on both. Whatever the fix-ups do with that
+  `$9E`, the port does the same. The rest of the dumped RAM differs only
+  where the two runs arrived differently (the frame counter, RNG, timers,
+  lives, top score, the palette phase and the loader's scratch), none of
+  which the preview's sprites read.
+  (A note for next time: the preview table is indexed by
+  world x 5 + the *area* number `$0760`, not the displayed level `$075C`.
+  1-4 is area 4 and shows Bowser through its fireworks-slot ID `$16`.)
 - **Latent, unreachable in retail:**
   - IDs `$2E/$2F/$36` never appear in any of the 71 sprite lists;
   - the level decoder's row clamps (no level data reaches them);
