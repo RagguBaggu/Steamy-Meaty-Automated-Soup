@@ -96,7 +96,12 @@ def git_show(path):
 
 
 def read(path):
-    with open(os.path.join(REPO, path), encoding='utf-8') as f:
+    """A working-tree file; a missing one reads as empty (Phase 5 may delete
+    RamMap.cpp outright, which leaves nothing registered)."""
+    full = os.path.join(REPO, path)
+    if not os.path.exists(full):
+        return ''
+    with open(full, encoding='utf-8') as f:
         return f.read()
 
 
