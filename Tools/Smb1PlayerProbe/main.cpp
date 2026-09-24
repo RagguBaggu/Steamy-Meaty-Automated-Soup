@@ -773,9 +773,10 @@ int main(int argc, char** argv) {
     // trap that produced three wrong diagnoses before this existed.
     bool l2check = false;
     // --state-digest: after every frame the probe runs, one "D" line of
-    // hashes of the whole machine state a game keeps -- low WRAM $0000-$1FFF
-    // per $100 page as the running game's DebugPeekRam sees it, then VRAM
-    // per 4 KB, CGRAM and OAM. The WRAM migration's gate (wram_gate.py)
+    // the whole machine state a game keeps -- low WRAM as the running
+    // game's DebugPeekRam sees it ($0000-$0007 raw, then a hash per $100
+    // page, page 0 from $0008), then hashes of VRAM per 4 KB, CGRAM and
+    // OAM. The WRAM migration's gate (wram_gate.py)
     // diffs these, so a byte that moves on a path no column prints still
     // shows up.
     bool stateDigest = false;
@@ -1057,10 +1058,17 @@ int main(int argc, char** argv) {
             }
             return bus.Read8(address);
         };
-        std::printf("D %05d %02X", digestFrame++, active);
+        // $0000-$0007 raw and on their own: the direct-page scratch bytes,
+        // which the WRAM migration's Phase 2 merges with the bus bytes the
+        // DMA fills stage at $0000 -- a move there is expected by design
+        // and must not hide a move in the rest of page 0.
+        std::printf("D %05d %02X ", digestFrame++, active);
+        for (uint16_t a = 0; a < 8; ++a) {
+            std::printf("%02X", peek(a));
+        }
         for (uint32_t page = 0; page < 0x2000; page += 0x100) {
             uint32_t h = 2166136261u;
-            for (uint32_t a = page; a < page + 0x100; ++a) {
+            for (uint32_t a = (page == 0 ? 8 : page); a < page + 0x100; ++a) {
                 h = fnv(h, peek(static_cast<uint16_t>(a)));
             }
             std::printf(" %08X", h);

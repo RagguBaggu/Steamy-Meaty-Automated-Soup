@@ -9,11 +9,15 @@ CGRAM and OAM), and diffs the output against a frozen baseline.
     py -3.13 Tools/Smb1PlayerProbe/wram_gate.py --only smb1 # one game's runs
     py -3.13 Tools/Smb1PlayerProbe/wram_gate.py --only smb1.m2f,smbll.trace
 
-Run from the repo root. The probe is build/wram-release (a private Release
-build dir, so another session's rebuild of windows-release cannot swap the
-binary mid-gate); build it with
-
-    cmake --build build/wram-release --config Release --target Smb1PlayerProbe
+Run from the repo root. **The probe is built from a pinned tree**, not the
+working tree: build/wram-gate-src is a git worktree checked out at the
+commit in wram_baseline/PIN, with only the migration's own directories
+(OVERLAY below) copied over it from the working tree, and it builds into
+build/wram-gate-build. Every run boots through the SMAS shell, and other
+sessions' shell work -- uncommitted or committed later -- would otherwise
+move the baseline under us. Each invocation re-syncs the overlay and
+rebuilds (incrementally) before running. `--capture --pin REV` re-pins;
+record why in the commit that re-captures. `--probe PATH` skips all of it.
 
 Everything lives in Tools/Smb1PlayerProbe/wram_baseline/ (gitignored: it
 holds console WRAM dumps):
@@ -39,8 +43,48 @@ import time
 
 REPO = os.getcwd()
 BASE = os.path.join(REPO, 'Tools', 'Smb1PlayerProbe', 'wram_baseline')
-PROBE = os.path.join(REPO, 'build', 'wram-release', 'Release', 'Smb1PlayerProbe.exe')
-SAVE = os.path.join(BASE, 'save')
+WT = os.path.join(REPO, 'build', 'wram-gate-src')
+WT_BUILD = os.path.join(REPO, 'build', 'wram-gate-build')
+PROBE = os.path.join(WT_BUILD, 'Release', 'Smb1PlayerProbe.exe')
+PIN_FILE = os.path.join(BASE, 'PIN')
+# The migration's own paths: copied from the working tree over the pinned
+# worktree. Everything else (the shell, Core, SMB2U/SMB3) is the PIN's.
+OVERLAY = ['Source/Games/SMB1', 'Source/Games/SMBLL', 'Source/Games/Common',
+           'Tools/Smb1PlayerProbe', 'Tools/SmbllAlign']
+OVERLAY_SKIP = {'wram_baseline', '__pycache__'}
+
+
+def git(*args, cwd=REPO):
+    return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def sync_and_build(pin):
+    """Check the worktree out at `pin`, overlay the migration's paths, build."""
+    if not os.path.isdir(WT):
+        git('worktree', 'add', '--detach', WT, pin)
+    git('checkout', '--detach', '--force', pin, cwd=WT)
+    git('clean', '-fdq', cwd=WT)
+    for rel in OVERLAY:
+        src, dst = os.path.join(REPO, rel), os.path.join(WT, rel)
+        if os.path.isdir(dst):
+            shutil.rmtree(dst)
+        shutil.copytree(src, dst, ignore=lambda d, names: [n for n in names if n in OVERLAY_SKIP])
+    if not os.path.exists(os.path.join(WT_BUILD, 'CMakeCache.txt')):
+        subprocess.run(['cmake', '-S', WT, '-B', WT_BUILD, '-G', 'Visual Studio 17 2022', '-A', 'x64',
+                        f'-DCMAKE_TOOLCHAIN_FILE={REPO}/ThirdParty/vcpkg/scripts/buildsystems/vcpkg.cmake',
+                        '-DVCPKG_TARGET_TRIPLET=x64-windows',
+                        f'-DVCPKG_INSTALLED_DIR={REPO}/build/windows-release/vcpkg_installed',
+                        '-DVCPKG_MANIFEST_INSTALL=OFF', '-DCMAKE_BUILD_TYPE=Release'],
+                       check=True, capture_output=True)
+    proc = subprocess.run(['cmake', '--build', WT_BUILD, '--config', 'Release', '--target',
+                           'Smb1PlayerProbe'], capture_output=True, text=True)
+    if proc.returncode != 0:
+        errors = [l for l in proc.stdout.splitlines() if ' error ' in l]
+        sys.exit('probe build failed:\n' + '\n'.join(errors[:20]))
+
+
+SAVE =os.path.join(BASE, 'save')
 INPUTS = os.path.join(BASE, 'inputs')
 
 
@@ -144,7 +188,9 @@ def describe(a, b):
     fa, fb = a.split(), b.split()
     if len(fa) != len(fb) or not fa or fa[0] != 'D':
         return ''
-    labels = ['D', 't', 'game'] + [f'wram${p:02X}xx' for p in range(0x20)] + ['|'] + \
+    # 54 fields before the probe split $0000-$0007 out, 55 after.
+    raw = ['wram$0000-7'] if len(fa) == 55 else []
+    labels = ['D', 't', 'game'] + raw + [f'wram${p:02X}xx' for p in range(0x20)] + ['|'] + \
              [f'vram${c:X}xxx' for c in range(0x10)] + ['cgram', 'oam']
     moved = [labels[i] if i < len(labels) else str(i)
              for i in range(len(fa)) if fa[i] != fb[i]]
@@ -163,12 +209,30 @@ def keep_line(line):
     return b'stub reached' not in line
 
 
+def mask_scratch(blob):
+    """--ignore-scratch: blank the D lines' raw $0000-$0007 column."""
+    out = []
+    for line in blob.split(b'\n'):
+        if line.startswith(b'D '):
+            f = line.split(b' ')
+            if len(f) == 55:
+                f[3] = b'-' * len(f[3])
+            line = b' '.join(f)
+        out.append(line)
+    return b'\n'.join(out)
+
+
+IGNORE_SCRATCH = False
+
+
 def compare(name, text):
     path = os.path.join(BASE, 'out', name + '.txt.gz')
     if not os.path.exists(path):
         return f'{name}: NO BASELINE'
     with gzip.open(path, 'rb') as f:
         old = f.read()
+    if IGNORE_SCRATCH:  # (only meaningful on the 55-field format)
+        old, text = mask_scratch(old), mask_scratch(text)
     if name in FILTERED:
         old = b'\n'.join(l for l in old.split(b'\n') if keep_line(l))
         text = b'\n'.join(l for l in text.split(b'\n') if keep_line(l))
@@ -189,7 +253,30 @@ def main():
     ap.add_argument('--capture', action='store_true')
     ap.add_argument('--only', default='')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
+    # Phase 2 merges the scratch members $00-$07 with the bus bytes the DMA
+    # fills stage there, so that column moves by design; this compares
+    # everything else. A difference it hides still has to be explained.
+    ap.add_argument('--ignore-scratch', action='store_true')
+    # Another build of the probe (e.g. one session's own build dir, so two
+    # sessions gating at once do not rebuild each other's binary).
+    ap.add_argument('--probe', default=None)
+    ap.add_argument('--pin', default=None, help='with --capture: the commit to pin (default HEAD)')
     opts = ap.parse_args()
+    global IGNORE_SCRATCH, PROBE
+    if opts.probe:
+        PROBE = os.path.abspath(opts.probe)
+    else:
+        if opts.capture:
+            pin = git('rev-parse', opts.pin or 'HEAD')
+            os.makedirs(BASE, exist_ok=True)
+            open(PIN_FILE, 'w').write(pin + '\n')
+        elif os.path.exists(PIN_FILE):
+            pin = open(PIN_FILE).read().strip()
+        else:
+            sys.exit('no wram_baseline/PIN: capture first')
+        print(f'building the probe at {pin[:10]} + the migration overlay ...', flush=True)
+        sync_and_build(pin)
+    IGNORE_SCRATCH = opts.ignore_scratch
 
     if not os.path.exists(PROBE):
         sys.exit(f'no probe at {PROBE}; build build/wram-release first')
