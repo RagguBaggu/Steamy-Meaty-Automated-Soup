@@ -3,8 +3,13 @@
 Status: **P0.0 done 2026-09-24** (`Tools/Smb3Index`, `CHECK: PASS`; see
 "P0.0 results" in section 9). The four open design questions were decided
 the same day (section 11). **P0.1 done 2026-09-24** (the libSoup work;
-A/B byte-identical for every other game). P0.2, the game skeleton, is
-next. No game code yet. Written while the
+A/B byte-identical for every other game). **P0.2 and P0.3 done
+2026-09-24**: the game skeleton and the shell handoff, with the VBlank and
+IRQ routines checked register write for register write against the
+cartridge's own code (section 9). **P0.4 done the same day**
+(`Tools/Smb3Probe`). **M1, the title screen, is code-complete** (section 9,
+"M1 results"): every title routine checked against the cartridge's code,
+the Mesen compare still to run. M2, world 1's map, is next. Written while the
 SMBLL port (M4) and the SMB2U port (M2) are in flight in the same working
 tree. Section 10 covers how to start without getting in their way.
 
@@ -389,14 +394,14 @@ so the other sessions' builds don't stop on a missing asset.
 
 | Group | Where (placement addresses from `ROM_Map_SMAS_U.asm`) |
 | --- | --- |
-| Music banks | `$07C000` (overworld) and `$0C8000` (level), `Kind::SpcUploadStream` |
+| Music banks | `$07C000` (overworld, `$1CFE` bytes) and `$0C8000` (level, `$3475`), `Kind::SpcUploadStream`. **Done at P0.3.** |
 | Pure data bank | bank `$21`, all of it (9,582 lines, no code): one entry, sized from the index |
 | Level data | the `LevelData` blocks in banks `$24`-`$27`, sized from the index, *not* from the gap to the next label (2.8) |
 | Graphics | `$0CD000`, `$2D8000`, `$2E8000`, `$308000`-`$378000` (8 banks), `$388000`/`$38C000`, `$398000`, `$3A8000`, `$3D8000`/`$3DB000`/`$3DE000`, `$3E8000`, `$3F8000` |
 | Palettes | `$3C8800`, `$3C9000` |
 | Compressed tilemaps | `$3CC600`-`$3CEF00` (eight blocks) |
 | Battle Mode results tilemap | `$38B800` |
-| Data tails of the code banks | as SMB2U's M1 did for banks `$11`/`$15`: one entry per bank's data-only tail rather than one per table, once the index says where each tail starts |
+| ~~Data tails of the code banks~~ | **Done at P0.2 as whole banks** (`SMB3_Bank20`-`SMB3_Bank2A`): SMB3's tables sit between its routines everywhere (the waits' stripe pointers in `$20` and `$22`, the level data between the tileset code in `$24`-`$27`), so per-tail entries would have meant hundreds. Whole banks also make every over-read land on the cartridge's own bytes. |
 
 Several of these banks (`$38`, `$3C`, `$3D`) also hold SMB1/SMBLL/SMAS
 content that already has entries. Check for overlaps before adding a
@@ -635,6 +640,196 @@ Found on the way, not SMB3's: the probes' shell screenshots (`--demo --at
 N --ppm`) are always black, because the probes never load the title-screen
 assets (`ShellAssets::hasTitleScreen` stays false) while the app does. The
 harness loads them the way `main.cpp` does.
+
+### P0.2 and P0.3 results (2026-09-24)
+
+`Source/Games/SMB3/`, in SMB2U's shape (fiber, Bus WRAM, generated
+`Defs.h`):
+
+- `Game.cpp`: `SMASSMB3Reset`'s SMAS arm, `CODE_208051` up to the title
+  call, `CODE_20801F`'s wait and the cutscene wait, the joypad poll,
+  `GetRand`, `ResetSpriteOAM`, the H/V counter stand-in, and the debug
+  entry (`Entry::AfterTitleScreen`).
+- `VBlank.cpp`: all seven paths and everything under them.
+  - `CODE_20F651`'s uploads: animated tiles, Battle Mode, the BG3 fill,
+    the `$023E` queue and the palette, then the OAM compress and DMA.
+  - Both scroll writers, with every Layer 2/3 variant.
+  - Bank `$29`'s row and block uploaders, the stripe uploader and the APU
+    port writer.
+- `IRQ.cpp`: all nine raster effects.
+- `Common.cpp`: the VRAM fills, the VRAM DMA helper and the decompressor.
+
+The stubs are:
+
+| Stub | Milestone |
+| --- | --- |
+| The title screen past its first wait | M1 |
+| `CODE_2080B9`, the map | M2 |
+| Battle Mode's boot | M9 |
+| The spade/sliding-picture games' NMI half, and `CODE_29EAA5` | M6 |
+| The roll call's uploads | M8 |
+
+On the shell side:
+
+- `Cartridge` has `case 8` everywhere, plus `DebugLaunchSMB3`.
+- `LaunchGame` turns fiber-backed IRQ handlers on for SMB3 only, and
+  `ReturnToShell` turns them off.
+- SMB3's attract demo still bounces back to the title, because the demo
+  *is* SMB3's title screen (M1).
+- `Boot`'s GameMode07 does the `$008B37` level-bank upload, and
+  `AudioSampleData` carries both banks.
+- The manifest gains the code banks and the two music banks (re-import the
+  ROM once).
+
+Verification. All of it is scratch harnesses for now; P0.4's probe is
+where the lasting ones go.
+
+- **The gate.**
+  - Game select → SMB3 → Start reaches the fiber with `$7FFF00 = 8`.
+  - GameMode07 hands the SPC the level bank (seen at `UploadApuData`).
+  - Over 400 frames there is a VBlank and a yield each frame, the stack
+    high water is 12 KB, and exactly one stub is reached (the title).
+  - Checked against expected values: the init's VRAM fill, the OAM reset
+    (the buffer, then OAM itself via the VBlank's DMA), and the title
+    music reaching port 2.
+  - `GetRand` matches an LFSR model for 50 VBlanks from the title's seed.
+- **The raster IRQ.**
+  - The status bar split blanks exactly two lines (193 and 194).
+  - The airship takes five IRQs in one frame (four re-armed parallax
+    splits and the status bar).
+- **The decompressor.** All nine compressed sources (eight tilemaps in
+  bank `$3C` and Battle Mode's in `$25`) are byte-identical to an
+  independent Python model, and to the cartridge's own `$20A1BE` run on the
+  SMB2U session's 65816 oracle (`Tools/Smb2uIndex/cpu65816.py`, imported
+  read-only). The final source pointers match too.
+- **The VBlank and IRQ against the cartridge's code.**
+  - Tested on 40 staged states, run through `$20F000`/`$20F304` on the
+    oracle and through the port from the same WRAM/VRAM/CGRAM/OAM. They
+    cover every VBlank path, each upload queue, the drawbridge, the
+    P-switch branch, the BG3 fill, every Layer 3 scroll variant, the
+    Battle Mode uploads, `$7E3955`, `$0427`, and every IRQ arm and split.
+  - All 40 are identical in WRAM, VRAM, CGRAM, OAM, and **the ordered list
+    of every CPU register write**.
+  - The compare catches a planted one-bit VRAM change and a changed
+    register value. The port-side hooks are
+    `Game::DebugTraceRegisterWrites` and `DebugRunVBlank`.
+- **A/B: byte-identical.** The comparison was:
+  - baseline: the working tree with only these shared-file hunks
+    reverted, so the other sessions' pending edits are on both sides;
+  - against: the same tree with them.
+
+  All 21 outputs match: SMB1's M2f and four `--set` traces, its two
+  screenshots, SMBLL's live-sprite trace and checksums, the SMB2U shell
+  run with its screenshots, and the scratch harness's hash of every
+  rendered frame through the real menus into SMB1, SMBLL and SMB2U. The
+  attract cycle reaching demo 3 was checked separately: GameMode09 picks
+  it, it bounces straight back to the title, and SMB3's module never runs.
+  `FiberSmoke`, `OffsetPerTileSmoke` and `RasterAndIoSmoke` pass.
+
+Findings worth keeping:
+
+- **The minigames' VBlank path (`$40`) never releases a wait.** The main
+  code sits in `CODE_20801F`'s loop for the whole sliding-picture game,
+  until the game's exit clears `$0427`. So the three-yield model holds, and
+  the watchdog only warns.
+- **`CODE_20CFD9`'s gate is `CMP #$FF / BEQ / BPL`.** The BPL tests
+  `$02D3 + 1`, so `$7F`-`$FE` go on, not "bit 7 set".
+- **Battle Mode's second and third uploads start with `STX $420B`**, using
+  whatever X the sprite-tile block left, truncated by `SEP #$10`. That is
+  channel 0 only when that block didn't run. It is translated with X
+  tracked.
+- **`Soup::DMA`'s `$43x0`-`$43x4` are write-only** (they read back 0).
+  An oracle compare must stage states where every DMA that fires has been
+  fully set.
+- **The title screen seeds the RNG** (`$0782 = $88`). Until M1 the RNG is
+  all zero, and an LFSR at zero stays there.
+
+### P0.4 results (2026-09-24)
+
+`Tools/Smb3Probe` now holds the checks P0.2-3 were verified with, moved out
+of scratch files:
+
+- `--check` asserts the gate;
+- `--demo3` checks the attract cycle's SMB3 demo;
+- `--oracle-dump` plus `oracle_check.py` run the cartridge's own
+  decompressor, VBlank and IRQ code on the 65816 oracle and compare;
+- the default run has `--shell`, `--skip-title`, `--frames`, `--shot`,
+  `--ram`, `--poke` and `--press`.
+
+All pass (see its README). From M1 on, every milestone should add oracle
+states for the routines it translates, not only end-to-end traces.
+
+### M1 results (2026-09-24)
+
+The title screen is complete. It is in two files.
+
+`TitleScreen.cpp` (Unit 1) holds `SMB3_ProcessTitleScreen` and its eight
+states. These cover:
+- the screen: the graphics DMAs (one of them carrying the listing's own
+  "Glitch" size), the curtain tilemap, the backdrop rows, the palettes and
+  the copyright;
+- the fade in and the curtain;
+- the two brothers' input scripts and the sequencer: the logo drawn a stripe
+  a frame, the drop, the shake, then bank `$29`'s fade;
+- the "3" flash;
+- the 1P/2P/Battle menu, with its pad-2 and Battle Mode rules and idle
+  restart;
+- the skip-to-menu path through the title's own wait (the third yield
+  site);
+- the five SMAS exits (Start, X, Y, the menu's timeout, a demo's Start).
+
+`TitleSprites.cpp` (Unit 2) holds the scene's sprite engine. Mario and Luigi
+run, jump, glide with the tail, skid, look up (which launches the other
+brother), kick, carry and turn with the shell, and shrink. The six title
+sprites are there (the leaf, the Goomba, the Buzzy, the shell), as are the
+menu's walking Koopas and `SMB3_DrawCutscenePlayerSprites` /
+`SetPointersForCutscenePlayerGraphics`, which the ending will reuse.
+
+The graphics, palette and compressed-tilemap banks were added to the
+manifest (re-import). SMAS's attract demo for SMB3 now runs the real title
+and leaves by itself after 3,507 frames.
+
+**A shell bug found on the way:** `SMAS_LoadSaveFileData` copies `$120`
+bytes into `$7FFB00`, not `$20`. It stores `$20` at `$0E` and `$01` at
+`$0F`, then compares with `CPX.b $0E` while X is 16-bit. The port copied
+`$20`, so SMB3 never received the rest of its save slot. It reads its menu
+option set from `$7FFC03` and showed a cursor at index `$FF`. The fix is in
+`Boot::GameMode08`. No other game reads past `$7FFB1F`.
+
+**Verified against the cartridge's own code.** `Smb3Probe --oracle-title`
+samples a real title run at the states each routine sees. It dumps the
+state, runs the port's routine (`Game::DebugCallRoutine`) and puts WRAM
+back. `oracle_check.py` then runs the ROM's routine from the same state on
+the 65816 oracle. **233 of 233 samples are identical** in WRAM, VRAM, CGRAM,
+OAM and ordered register writes. They cover:
+- the screen loads;
+- the curtain, scene and menu states, including cursor movement and a
+  staged state 4;
+- 30 sequencer steps;
+- both halves of the fade;
+- the "3" flash;
+- both input scripts;
+- 60 frames of the scene's sprite engine, 6 behind the curtain and 20 of
+  the menu's enemies.
+
+The oracle was first run with the sprite engine stubbed on both sides (for
+Unit 1 alone), then with it real.
+
+- **Two things are excused, both register leftovers.**
+  - `SMB3_ExecutePtr` leaves the caller's Y in `$03`, and the port does not
+    carry registers between routines, so routine states mask `$03`. It is
+    the one byte excused, and nothing reads it before rewriting it.
+  - The port does write `$00`-`$02` (the jump target and its bank),
+    through `Game::ExecutePtrAbsoluteScratch`.
+- **`Tools/Smb3Index/reach.py`** (a fork of SMB2U's, resolving `namespace`
+  labels) measured the title at about 2,900 listing lines. That count stops
+  at state 7 (`CODE_20B940`, the debug mode), which the SMAS arm made
+  unreachable with `NOP #5`.
+
+Still to do for M1's gate, on the cartridge:
+- the title's VRAM/CGRAM at fixed frames against Mesen (the bridge can take
+  the CGRAM mirror at `$1300`; VRAM needs a Lua or a `shot`);
+- the demo's length (3,507 frames here).
 
 ### M1: the title screen (and the fourth attract demo)
 

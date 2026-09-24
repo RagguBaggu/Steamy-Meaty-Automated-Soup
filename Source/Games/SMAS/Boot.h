@@ -122,6 +122,13 @@ public:
         // SMB2U_UploadMusicBank_MusicBank ($1FC000), for
         // SMAS_UploadSMB2UMusicBank.
         std::vector<uint8_t> smb2uMusicBank;
+        // SMB3_UploadMusicBank_LevelMusicBank ($0C8000), for
+        // SMAS_UploadSMB3LevelMusicBank ($008B37). SMB3 swaps it for the
+        // overworld bank ($07C000) itself on the way to the map and back
+        // (docs/SMB3_PORT_PLAN.md 2.4); that one rides along here so the
+        // app loads both in one place, and Cartridge hands it to SMB3.
+        std::vector<uint8_t> smb3LevelMusicBank;
+        std::vector<uint8_t> smb3OverworldMusicBank;
     };
     void SetAudioSampleData(const AudioSampleData& data);
 

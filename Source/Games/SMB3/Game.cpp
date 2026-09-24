@@ -1,0 +1,380 @@
+#include "Games/SMB3/Game.h"
+
+#include <cstdio>
+
+#include "Core/Bus.h"
+#include "Core/Fiber.h"
+#include "Core/PPU.h"
+#include "Games/SMB3/Generated/Defs.h"
+
+// Line numbers are Routine_Macros_SMB3.asm's. Addresses in `$xxxxxx` form
+// are SMAS (USA) cartridge addresses from Tools/Smb3Index/labels.json;
+// where a label's name differs, both are given (see Game.h, point 3).
+
+namespace Games::SMB3 {
+
+namespace {
+
+// The waits' stripe-image pointer tables. Entry 0 of both is $1602, the
+// WRAM stripe buffer (SMB3_StripeImageUploadTable).
+constexpr uint32_t kDATA_228B5C = 0x228B5C; // CODE_20801F's, 3 bytes per $28
+constexpr uint32_t kDATA_20D2FE = 0x20D301; // the cutscene wait's, 2 bytes per $28, bank $20
+
+// Yields inside one wait before the watchdog speaks (~10 s at 60 Hz).
+constexpr unsigned kSpinWarnFrames = 600;
+
+} // namespace
+
+Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq)
+    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq) {}
+
+// Out of line: Soup::Fiber is incomplete in the header. Destroying a
+// suspended fiber abandons it without unwinding, which is exactly what a
+// return to the shell needs (see Game.h).
+Game::~Game() {
+    if (hvSourceInstalled_) {
+        ppu_.SetHVCounterSource(nullptr);
+    }
+}
+
+// --- WRAM and registers ------------------------------------------------------
+
+uint8_t Game::R8(uint32_t address) const {
+    return bus_.Read8(address);
+}
+
+void Game::W8(uint32_t address, uint8_t value) {
+    if (registerTrace_ != nullptr && (address >> 16) < 0x40) {
+        const uint16_t offset = static_cast<uint16_t>(address);
+        if ((offset >= 0x2100 && offset <= 0x21FF) || (offset >= 0x4000 && offset <= 0x43FF)) {
+            registerTrace_->push_back({offset, value});
+        }
+    }
+    bus_.Write8(address, value);
+}
+
+uint16_t Game::R16(uint32_t address) const {
+    return static_cast<uint16_t>(bus_.Read8(address) | (bus_.Read8(address + 1) << 8));
+}
+
+// A 16-bit store: low byte first, as the 65816 does -- which matters for
+// register pairs such as $2116/$2117 and the DMA registers.
+void Game::W16(uint32_t address, uint16_t value) {
+    W8(address, static_cast<uint8_t>(value & 0xFF));
+    W8(address + 1, static_cast<uint8_t>(value >> 8));
+}
+
+uint32_t Game::R24(uint32_t address) const {
+    return static_cast<uint32_t>(bus_.Read8(address) | (bus_.Read8(address + 1) << 8) |
+                                 (bus_.Read8(address + 2) << 16));
+}
+
+void Game::WriteNmiTimen(uint8_t value) {
+    W8(Reg::IRQNMIAndJoypadEnableFlags, value);
+    nmiEnabled_ = (value & 0x80) != 0;
+}
+
+// --- host side ---------------------------------------------------------------
+
+void Game::Init(Entry entry) {
+    entry_ = entry;
+    exitToShellRequested_ = false;
+    nmiEnabled_ = false;
+    // The Podoboo's `$2137` latch / `$213C & 7` (NorSpr09E_Podoboo_Status02,
+    // $298010) is the game's only H/V counter read. A translated port has no
+    // beam position, so the counters report a stand-in derived from the
+    // frame counter (plan 2.5, user decision 2026-09-24): reproducible from
+    // run to run, varying from frame to frame, and masked out of compares.
+    // 13 is odd, so `h & 7` walks through all eight values as the frame
+    // counter advances. Nothing in SMB3 reads the V counter.
+    ppu_.SetHVCounterSource([this](uint16_t& h, uint16_t& v) {
+        h = static_cast<uint16_t>((bus_.Read8(Ram::Global_FrameCounter) * 13u) % 340u);
+        v = 0;
+    });
+    hvSourceInstalled_ = true;
+    fiber_ = std::make_unique<Soup::Fiber>([this] { FiberMain(); });
+}
+
+void Game::RunFrame() {
+    if (!fiber_ || exitToShellRequested_) {
+        return;
+    }
+    ++frameCount_;
+    fiber_->Resume();
+    if (exitToShellRequested_) {
+        return; // the JML never reached another VBlank
+    }
+    // The NMI: only when the game has it enabled ($4200 bit 7).
+    if (nmiEnabled_) {
+        VBlankRoutine();
+    }
+}
+
+bool Game::TakeExitToShellRequest() {
+    bool requested = exitToShellRequested_;
+    exitToShellRequested_ = false;
+    return requested;
+}
+
+std::size_t Game::FiberStackHighWater() const {
+    return fiber_ ? fiber_->StackHighWaterBytes() : 0;
+}
+
+unsigned long long Game::FiberYields() const {
+    return fiber_ ? fiber_->YieldCount() : 0;
+}
+
+// --- the fiber ---------------------------------------------------------------
+
+void Game::FiberMain() {
+    SMASSMB3Reset();
+    Init_CODE_208051();
+    if (entry_ == Entry::PowerOn) {
+        ProcessTitleScreen();
+    }
+    AfterTitleScreen_CODE_2080AE();
+}
+
+void Game::SMASSMB3Reset() {
+    // SMASSMB3Reset ($20A0DB; listing line 3797). The standalone prologue
+    // (stack, region check, SPC engine upload, splash, RAM init, save check)
+    // is on the `(!ROM_SMB3_U|!ROM_SMB3_E|!ROM_SMB3_J) != $00` arms and does
+    // not exist in this build. (The copy-detection check, lines 3814-3822,
+    // is deliberately not translated.)
+    //
+    // SMAS arm, lines 3838-3843: SEI, all interrupts and DMA off, force blank.
+    WriteNmiTimen(0x00);
+    W8(Reg::DMAEnable, 0x00);
+    W8(Reg::HDMAEnable, 0x00);
+    W8(Reg::ScreenDisplayRegister, 0x80);
+
+    // D = $2100 (the `.b` stores are PPU registers), DB = $21.
+    W8(Ram::Global_OAMSizeAndDataAreaDesignationMirror, 0x03);
+    W8(Reg::OAMSizeAndDataAreaDesignation, 0x03);
+    W8(Reg::BGModeAndTileSizeSetting, 0x09);
+    W8(Ram::Global_BGModeAndTileSizeSettingMirror, 0x09);
+    W8(Ram::Global_MosaicSizeAndBGEnableMirror, 0x00);
+    W8(Reg::BG1AddressAndSize, 0x03);
+    W8(Reg::BG2AddressAndSize, 0x13);
+    W8(Reg::BG3AddressAndSize, 0x51);
+    W8(Reg::BG4AddressAndSize, 0x00);
+    W8(Reg::BG1And2TileDataDesignation, 0x22);
+    W8(Reg::BG3And4TileDataDesignation, 0x05);
+    W8(Reg::MainScreenLayers, 0x15);
+    W8(Ram::Global_MainScreenLayersMirror, 0x15);
+    W8(Reg::SubScreenLayers, 0x02);
+    W8(Ram::Global_SubScreenLayersMirror, 0x02);
+    W8(Reg::ColorMathInitialSettings, 0x00);
+    W8(Ram::Global_ColorMathInitialSettingsMirror, 0x00);
+    W8(Reg::ColorMathSelectAndEnable, 0x00);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x00);
+    W8(Ram::Global_FixedColorData1Mirror, 0x20);
+    W8(Ram::Global_FixedColorData2Mirror, 0x40);
+    W8(Ram::Global_FixedColorData3Mirror, 0x80);
+    // USA: the `else` of the PAL overscan ifdef.
+    W8(Reg::InitialScreenSettings, 0x00);
+    // PLD. The sound-port bookkeeping CODE_22E677 keeps; A is still $80
+    // from the last mirror store when it reaches $120D.
+    W8(0x1208, 0x00);
+    W8(0x1209, 0x00);
+    W8(0x120E, 0x00);
+    W8(0x120F, 0x00);
+    W8(0x120A, 0x00);
+    W8(0x120B, 0x00);
+    W8(0x120D, 0x80);
+    W8(0x120C, 0x01);
+    // JMP CODE_208051
+}
+
+void Game::Init_CODE_208051() {
+    // CODE_208051 ($208051; line 63), up to the title call.
+    W8(0x7E3968, 0x1F);
+    W8(0x7E3969, 0x40);
+    W8(Ram::Global_LoadOverworldMusicBank, 0x01);
+    W8(0x0103, 0x00);
+    W8(0x7FFF03, 0x00);
+    W8(StripeImageUploadTable::LowByte(0), 0xFF);
+    W8(StripeImageUploadTable::HighByte(0), 0xFF);
+    // `LDA.b #$001602`: asar truncates to the low byte. The bank byte ($38)
+    // is left as it is.
+    W8(Ram::Global_StripeImageDataLo, 0x02);
+    W8(Ram::Global_StripeImageDataHi, 0x16);
+    // The VBlank skips its uploads while the flag is nonzero, until the
+    // first wait clears it.
+    W8(Ram::Global_WaitForVBlankFlag, static_cast<uint8_t>(R8(Ram::Global_WaitForVBlankFlag) + 1));
+    WriteNmiTimen(0x81);
+    W8(Reg::ScreenDisplayRegister, 0x81);
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x81);
+    ResetSpriteOAM();
+    ResetLayerPositions_CODE_20F9EC();
+    W8(Ram::Global_ScratchRAM00, 0x5C);
+    W8(Ram::Global_ScratchRAM01, 0x00);
+    ClearStripesAndVram_CODE_20FA0B();
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0x20);
+    W8(Ram::Global_CurrentRasterEffect, 0x20);
+    W8(0x02D7, 0x01);
+    // `if (!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB3_E) == $00`: USA takes it.
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_TitleScreen));
+    // JSR SMB3_ProcessTitleScreen_Main (FiberMain)
+}
+
+void Game::AfterTitleScreen_CODE_2080AE() {
+    // Lines 101-104: menu index 3 is Battle Mode.
+    if (R8(Ram::TitleScreen_MenuSelectionIndex) == 0x03) {
+        BlockingStub("SMB3_BattleMode_BootUpBattleMode_Main ($20A2D0)", "M9");
+    }
+    // CODE_2080B9 ($2080B9): CODE_29A700, the per-game resets and the
+    // cleared-levels wipe, then CODE_2080E5, the map.
+    BlockingStub("CODE_2080B9 ($2080B9: CODE_29A700, then the map at CODE_2080E5)", "M2");
+}
+
+void Game::ExitToShell() {
+    // JML SMAS_ResetToSMASTitleScreen_Main. The fiber is abandoned here --
+    // Cartridge destroys this module after the frame -- so this never
+    // returns, and nothing on the fiber's stack is unwound.
+    exitToShellRequested_ = true;
+    for (;;) {
+        Soup::Fiber::YieldToHost();
+    }
+}
+
+// --- the waits ---------------------------------------------------------------
+
+void Game::SpinUntilVBlankReleases() {
+    // `LDA #$01 / STA $1C / STZ flag / -: LDA flag / BPL - / STZ $1C / CLI`.
+    // $1C tells the VBlank that someone is waiting: only then does it poll
+    // the joypads, advance the RNG and set the flag's bit 7 (CODE_20F0AC).
+    W8(0x1C, 0x01);
+    W8(Ram::Global_WaitForVBlankFlag, 0x00);
+    spinWithoutRelease_ = 0;
+    while (!(R8(Ram::Global_WaitForVBlankFlag) & 0x80)) {
+        Soup::Fiber::YieldToHost();
+        if (++spinWithoutRelease_ == kSpinWarnFrames && !spinWarned_) {
+            spinWarned_ = true;
+            std::fprintf(stderr,
+                         "SMB3: a VBlank wait has spun %u frames without a release (NMI %s, "
+                         "VBlank path $%02X). The minigames do this legitimately.\n",
+                         kSpinWarnFrames, nmiEnabled_ ? "enabled" : "disabled",
+                         R8(Ram::Global_CurrentVBlankRoutinePath));
+        }
+    }
+    W8(0x1C, 0x00);
+}
+
+void Game::WaitForVBlank_CODE_20801F() {
+    // CODE_20801F ($20801F; line 29): stripe image $28 from DATA_228B5C,
+    // three bytes per entry, the index computed in 8 bits.
+    const uint8_t s = R8(0x28);
+    W8(Ram::Global_StripeImageDataLo, s);
+    const uint8_t y = static_cast<uint8_t>((s << 1) + s); // ASL / CLC / ADC $36
+    W8(Ram::Global_StripeImageDataLo, R8(kDATA_228B5C + y));
+    W8(Ram::Global_StripeImageDataHi, R8(kDATA_228B5C + y + 1));
+    W8(Ram::Global_StripeImageDataBank, R8(kDATA_228B5C + y + 2));
+    SpinUntilVBlankReleases();
+    // RTS
+}
+
+void Game::WaitForVBlankDuringCutscene() {
+    // SMB3_WaitForVBlankDuringCutscene_Main ($20A4B6; line 102667): two
+    // bytes per entry, bank $20.
+    const uint8_t x = static_cast<uint8_t>(R8(0x28) << 1);
+    W8(Ram::Global_StripeImageDataLo, R8(kDATA_20D2FE + x));
+    W8(Ram::Global_StripeImageDataHi, R8(kDATA_20D2FE + x + 1));
+    W8(Ram::Global_StripeImageDataBank, static_cast<uint8_t>(kDATA_20D2FE >> 16));
+    SpinUntilVBlankReleases();
+}
+
+// --- input and the RNG ---------------------------------------------------------
+
+void Game::PollJoypadInputs() {
+    // SMB3_PollJoypadInputs_Main ($20FB5E; listing line 11054). Both
+    // controllers, each through the port SMAS's controller check picked
+    // (the flags double as $4218-relative offsets); the current player's
+    // B/Y/Select/Start/D-pad half also goes to ControllerHold1/Press1.
+    W8(Reg::JoypadSerialPort1, 0x00);
+    uint8_t x = R8(Smas::SRAM_SMAS_Global_Controller1PluggedInFlag);
+    W8(Ram::Global_ScratchRAM00, R8(Reg::Joypad1Lo + x)); // A X L R
+    W8(Ram::Global_ScratchRAM01, R8(Reg::Joypad1Hi + x)); // B Y Sel St U D L R
+    uint8_t a = R8(Ram::Global_ScratchRAM00);
+    W8(Ram::Global_ControllerHold2P1, a);
+    W8(Ram::Global_ControllerPress2P1, static_cast<uint8_t>((a ^ R8(Ram::Global_P1CtrlDisableHi)) & a));
+    W8(Ram::Global_P1CtrlDisableHi, a);
+    a = R8(Ram::Global_ScratchRAM01);
+    W8(Ram::Global_ControllerHold1P1, a);
+    W8(Ram::Global_ControllerHold1, a);
+    uint8_t press = static_cast<uint8_t>((a ^ R8(Ram::Global_P1CtrlDisableLo)) & a);
+    W8(Ram::Global_ControllerPress1P1, press);
+    W8(Ram::Global_ControllerPress1, press);
+    W8(Ram::Global_P1CtrlDisableLo, a);
+
+    x = R8(Smas::SRAM_SMAS_Global_Controller2PluggedInFlag);
+    W8(Ram::Global_ScratchRAM00, R8(Reg::Joypad1Lo + x));
+    W8(Ram::Global_ScratchRAM01, R8(Reg::Joypad1Hi + x));
+    a = R8(Ram::Global_ScratchRAM00);
+    W8(Ram::Global_ControllerHold2P2, a);
+    W8(Ram::Global_ControllerPress2P2, static_cast<uint8_t>((a ^ R8(Ram::Global_P2CtrlDisableHi)) & a));
+    W8(Ram::Global_P2CtrlDisableHi, a);
+    a = R8(Ram::Global_ScratchRAM01);
+    W8(Ram::Global_ControllerHold1P2, a);
+    W8(Ram::Global_ControllerPress1P2, static_cast<uint8_t>((a ^ R8(Ram::Global_P2CtrlDisableLo)) & a));
+    W8(Ram::Global_P2CtrlDisableLo, a);
+
+    if (R8(Ram::Level_Player_CurrentCharacter) != 0) {
+        W8(Ram::Global_ControllerHold1, R8(Ram::Global_ControllerHold1P2));
+        W8(Ram::Global_ControllerPress1, R8(Ram::Global_ControllerPress1P2));
+    }
+}
+
+void Game::CheckWhichControllersArePluggedIn() {
+    // SMAS_CheckWhichControllersArePluggedIn ($0086F9, "Note: Call to SMAS
+    // function"), as SMB1 and SMB2U translate it: the flags double as the
+    // $4218-relative port offset each player polls (0 or 2). Soup::Input
+    // doesn't model $4016/$4017 reads, so the bus's open value gives
+    // "port 1 plugged in, port 2 not".
+    W8(Smas::SRAM_SMAS_Global_Controller1PluggedInFlag,
+       static_cast<uint8_t>(((R8(Reg::JoypadSerialPort1) & 0x01) ^ 0x01) << 1));
+    W8(Smas::SRAM_SMAS_Global_Controller2PluggedInFlag, static_cast<uint8_t>((R8(Reg::JoypadSerialPort2) & 0x01) << 1));
+}
+
+void Game::GetRand() {
+    // SMB3_GetRand_Main ($22E103): the NES game's 80-bit LFSR. The feedback
+    // bit is bit 1 of byte 1 XOR bit 1 of byte 2, rotated in at the top of
+    // byte 1; every byte's low bit carries into the next.
+    const uint8_t b1 = static_cast<uint8_t>(R8(Ram::Global_RandomByte01) & 0x02);
+    W8(Ram::Global_ScratchRAM00, b1);
+    bool carry = ((R8(Ram::Global_RandomByte02) & 0x02) ^ b1) != 0;
+    for (uint32_t address = Ram::Global_RandomByte01; address <= Ram::Global_RandomByte0A; ++address) {
+        const uint8_t v = R8(address);
+        W8(address, static_cast<uint8_t>((carry ? 0x80 : 0x00) | (v >> 1)));
+        carry = (v & 0x01) != 0;
+    }
+}
+
+void Game::ResetSpriteOAM() {
+    // SMB3_ResetSpriteOAMRt_Main ($22E0A9): D = the OAM buffer, and the word
+    // $F000 (X = $00, Y = $F0: off the bottom of the screen) into every
+    // entry's XDisp/YDisp, 32 entries per pass, X = $180 down to $000.
+    for (int x = 0x180; x >= 0; x -= 0x80) {
+        for (uint32_t i = 0; i < 0x20; ++i) {
+            W16(OAMBuffer::XDisp(i) + static_cast<uint32_t>(x), 0xF000);
+        }
+    }
+}
+
+// --- stubs -------------------------------------------------------------------
+
+void Game::Stub(const char* name, const char* milestone) {
+    std::string key = std::string(name) + " (" + milestone + ")";
+    if (stubsHit_.insert(key).second) {
+        std::fprintf(stderr, "SMB3 stub reached: %s\n", key.c_str());
+    }
+}
+
+void Game::BlockingStub(const char* name, const char* milestone) {
+    Stub(name, milestone);
+    for (;;) {
+        WaitForVBlank_CODE_20801F();
+    }
+}
+
+} // namespace Games::SMB3

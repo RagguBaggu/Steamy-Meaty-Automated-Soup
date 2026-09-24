@@ -10,6 +10,7 @@ constexpr uint32_t kCurrentGameX2Address = 0x7FFF00; // RAM_SMAS_Global_CurrentG
 constexpr uint8_t kGameX2SMB1 = 2;
 constexpr uint8_t kGameX2SMBLL = 4;
 constexpr uint8_t kGameX2SMB2U = 6;
+constexpr uint8_t kGameX2SMB3 = 8;
 } // namespace
 
 Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
@@ -26,6 +27,7 @@ void Cartridge::ConstructSubgames() {
     smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
     smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
     smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
 }
 
 void Cartridge::ConstructShell() {
@@ -48,6 +50,7 @@ void Cartridge::ConstructShell() {
             case kGameX2SMB1: smb1_->HandleIRQ(irqBus); break;
             case kGameX2SMBLL: smbll_->HandleIRQ(irqBus); break;
             case kGameX2SMB2U: smb2u_->HandleIRQ(irqBus); break;
+            case kGameX2SMB3: smb3_->HandleIRQ(irqBus); break;
             default: boot_->HandleIRQ(irqBus); break;
         }
     });
@@ -99,6 +102,12 @@ void Cartridge::RunFrame() {
                 ReturnToShell(); // destroys the module, abandoning its fiber
             }
             break;
+        case kGameX2SMB3:
+            smb3_->RunFrame();
+            if (smb3_->TakeExitToShellRequest()) {
+                ReturnToShell();
+            }
+            break;
         default:
             ReturnToShell(); // unreachable once every game has a module
             break;
@@ -106,6 +115,10 @@ void Cartridge::RunFrame() {
 }
 
 void Cartridge::LaunchGame(uint8_t gameX2) {
+    // SMB3's raster IRQ handler waits for HBlank several times per split
+    // (docs/SMB3_PORT_PLAN.md section 3), so it runs on Soup::IRQ's fiber;
+    // every other program's handler runs as a plain call, as before.
+    irq_.SetHandlerMayWaitForHBlank(gameX2 == kGameX2SMB3);
     switch (gameX2) {
         case kGameX2SMB1:
             // A fresh module first: its members are the WRAM the shell's
@@ -130,10 +143,16 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
             smb2u_->Init();
             break;
+        case kGameX2SMB3:
+            // SMB3_InitAndMainLoop_Main -> SMASSMB3Reset, on its own fiber
+            // (docs/SMB3_PORT_PLAN.md 1.1). SMAS's attract demo for SMB3 is
+            // SMB3's own title screen, which leaves by itself (Start, or the
+            // menu's idle timeout, with RunningDemoFlag set).
+            smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb3_->Init();
+            break;
         default:
-            // SMB3: not ported yet. Bounce straight back to the title
-            // screen instead of hanging on a black screen.
-            ReturnToShell();
+            ReturnToShell(); // no such game
             break;
     }
 }
@@ -156,6 +175,14 @@ void Cartridge::DebugLaunchSMB2U(uint8_t world, uint8_t level, bool skipTitleScr
     }
 }
 
+void Cartridge::DebugLaunchSMB3(uint8_t world, uint8_t level, bool skipTitleScreen) {
+    DebugLaunchGame(kGameX2SMB3, world, level);
+    if (skipTitleScreen) {
+        smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
+        smb3_->Init(SMB3::Game::Entry::AfterTitleScreen);
+    }
+}
+
 void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
     bus_.Write8(0x700008, world); // SRAM_SMAS_InitialSelectedWorld
     bus_.Write8(0x700009, level); // SRAM_SMAS_InitialSelectedLevel
@@ -173,6 +200,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 
 void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
+    irq_.SetHandlerMayWaitForHBlank(false);
     ConstructSubgames();
     ConstructShell();
     boot_->ResetToTitleScreen();

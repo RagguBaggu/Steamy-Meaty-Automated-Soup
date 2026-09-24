@@ -109,6 +109,12 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Layer2.cpp
     Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
+    Source/Games/SMB3/Game.cpp
+    Source/Games/SMB3/VBlank.cpp
+    Source/Games/SMB3/IRQ.cpp
+    Source/Games/SMB3/Common.cpp
+    Source/Games/SMB3/TitleScreen.cpp
+    Source/Games/SMB3/TitleSprites.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)
@@ -172,6 +178,20 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:Smb2uProbe>
+    )
+endif()
+
+# The SMB3 port's headless check (docs/SMB3_PORT_PLAN.md, P0.4): runs SMB3
+# through the shell or the debug launcher, asserts the P0 gate (--check),
+# and dumps states for oracle_check.py, which runs the cartridge's own code
+# from them. See Tools/Smb3Probe/README.md.
+add_executable(Smb3Probe Tools/Smb3Probe/main.cpp)
+target_link_libraries(Smb3Probe PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET Smb3Probe POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:Smb3Probe>
     )
 endif()
 

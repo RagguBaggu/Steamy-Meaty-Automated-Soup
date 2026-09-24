@@ -8,6 +8,7 @@
 #include "Games/SMB1/Game.h"
 #include "Games/SMBLL/Game.h"
 #include "Games/SMB2U/Game.h"
+#include "Games/SMB3/Game.h"
 
 namespace Soup {
 class Bus;
@@ -65,6 +66,7 @@ public:
     SMB1::Game& Smb1() { return *smb1_; }
     SMBLL::Game& Smbll() { return *smbll_; }
     SMB2U::Game& Smb2u() { return *smb2u_; }
+    SMB3::Game& Smb3() { return *smb3_; }
     uint8_t ActiveGameX2() const;
 
     // Debug: launch SMB1 at a world/level (0-based) the way the shell's
@@ -79,6 +81,10 @@ public:
     // SMB2U_ProcessTitleScreen (SMB2U::Game::Entry::AfterTitleScreen), the
     // way into the level code while the title screen (M1) is unported.
     void DebugLaunchSMB2U(uint8_t world, uint8_t level, bool skipTitleScreen);
+    // The same for SMB3. `skipTitleScreen` starts the fiber past
+    // SMB3_ProcessTitleScreen (SMB3::Game::Entry::AfterTitleScreen), the
+    // way into the map and level code without playing through the title.
+    void DebugLaunchSMB3(uint8_t world, uint8_t level, bool skipTitleScreen);
 
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
@@ -107,6 +113,7 @@ private:
     std::optional<SMB1::Game> smb1_;
     std::optional<SMBLL::Game> smbll_;
     std::optional<SMB2U::Game> smb2u_;
+    std::optional<SMB3::Game> smb3_;
 };
 
 } // namespace Games::SMAS

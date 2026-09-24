@@ -760,7 +760,23 @@ here.
   the player's entrance placement; 115 cases x 5 entrance/state variants
   identical in WRAM and VRAM). Nothing calls Units 1-3 yet -- the level
   preview and the loader (Unit 4) are still a blocking stub.
-  SMB3: nothing yet (launching it bounces back to the title).
+  **SMB3 (`Source/Games/SMB3/`, plan in `docs/SMB3_PORT_PLAN.md`): P0.0-P0.4
+  done 2026-09-24** -- the placement index (`Tools/Smb3Index`; take every
+  address from its `labels.json`, the names are SMASW (USA)'s), the libSoup
+  work (a re-armable V-IRQ whose handler can wait for HBlank on a fiber,
+  per-scanline INIDISP/BGMODE/TM/TS, the WRAM port, the math unit, the H/V
+  latch), and the skeleton on SMB2U's model: a fiber, all RAM in Bus WRAM
+  through the generated `Defs.h`, the init, the three waits, the whole
+  VBlank and IRQ routines (checked register write for register write
+  against the cartridge's code on the 65816 oracle) and the decompressor.
+  **M1 (the title screen) is code-complete the same day**: the curtain, the
+  scripted Mario/Luigi scene with its sprite engine, the logo drop and
+  palette fade, and the 1P/2P/Battle menu, every routine checked against
+  the cartridge's own code (`Tools/Smb3Probe --oracle-title`, 233 samples
+  identical); SMAS's SMB3 attract demo now plays it. Picking a game stops
+  at the map (M2). It found a shell bug: `SMAS_LoadSaveFileData` copies
+  `$120` save bytes, not `$20` (a 16-bit `CPX.b $0E`). The manifest maps
+  SMB3's code and graphics banks whole -- **re-import the ROM**.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

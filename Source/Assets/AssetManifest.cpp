@@ -521,6 +521,73 @@ constexpr std::array kManifest = {
     // terminator, ending at $1FECD6 where the listing's FREE_BYTES begins;
     // the size here is only a bound (the importer stops at the terminator).
     Entry{Game::SMB2U, "SMB2U_MusicBank", 0x1FC000, 0x4000, S},
+
+    // ------------------------------------------------------------------
+    // SMB3 (docs/SMB3_PORT_PLAN.md section 5). Addresses from
+    // Tools/Smb3Index/labels.json, not from label names.
+    // ------------------------------------------------------------------
+    // The eleven code banks, whole. SMB3 keeps its tables inside its code
+    // banks (the VBlank's in $21, the waits' stripe pointers in $20 and $22,
+    // the level data between the tileset routines in $24-$27), and bank $21
+    // is nothing but tables; mapping each bank whole puts every `LDA.l
+    // table,x` -- over-reads into the neighbouring code included -- on the
+    // cartridge's own bytes. Each ends in $FF padding.
+    Entry{Game::SMB3, "SMB3_Bank20", 0x208000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank21", 0x218000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank22", 0x228000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank23", 0x238000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank24", 0x248000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank25", 0x258000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank26", 0x268000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank27", 0x278000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank28", 0x288000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank29", 0x298000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_Bank2A", 0x2A8000, 0x8000, R},
+    // The two music banks the shell and SMB3 upload through the SPC
+    // handshake: SMB3_UploadMusicBank_Level ($008B47, and the shell's
+    // $008B37 before launching SMB3) and SMB3_UploadMusicBank_Overworld
+    // ($008B63). One block each, to SPC $C000; the sizes include the
+    // zero-size terminator (walked in the cartridge).
+    Entry{Game::SMB3, "SMB3_MusicBank_Level", 0x0C8000, 0x3475, S},
+    Entry{Game::SMB3, "SMB3_MusicBank_Overworld", 0x07C000, 0x1CFE, S},
+    // Graphics (M1 on), placed per SMAS/RomMap/ROM_Map_SMAS_U.asm. The banks
+    // SMB3 has to itself are mapped whole: $2D/$2E (backgrounds), $30-$37
+    // (the NES game's CHR banks $40-$47), $39, $3A, $3E and $3F. The
+    // listing's graphics are placeholder incbins, so everything past a
+    // bank's start is addressed from labels.json.
+    Entry{Game::SMB3, "SMB3_GFX_Bank2D", 0x2D8000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank2E", 0x2E8000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank30", 0x308000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank31", 0x318000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank32", 0x328000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank33", 0x338000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank34", 0x348000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank35", 0x358000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank36", 0x368000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank37", 0x378000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank39", 0x398000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3A", 0x3A8000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3E", 0x3E8000, 0x8000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3F", 0x3F8000, 0x8000, R},
+    // SMB3's parts of the banks it shares:
+    //  - $0C: the world roll call's Mario sprites, after the level music bank.
+    //  - $38: the Layer 3 graphics up to SMAS_PauseMenuGFX ($38B000), then
+    //    Battle Mode's results tilemap ($38B800) and the overworld sprites.
+    //  - $3C: the palettes (SMB3_Palettes, $3C8800, with SMAS's unused
+    //    blank palette at $3C8E00 inside the range) up to
+    //    SMAS_GameSelectScreenPalette ($3CB400), and the eight compressed
+    //    tilemaps with their pads ($3CC600 to the bank's end).
+    //  - $3D: Battle Mode's players and sprites up to SMAS's blank
+    //    game-select graphics ($3DA800), the unused SMW Koopa ($3DB000),
+    //    and the roll call's Luigi sprites ($3DE000).
+    Entry{Game::SMB3, "SMB3_GFX_Bank0C", 0x0CD000, 0x2800, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank38Layer3", 0x388000, 0x3000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank38Upper", 0x38B800, 0x4800, R},
+    Entry{Game::SMB3, "SMB3_Palettes", 0x3C8800, 0x2C00, R},
+    Entry{Game::SMB3, "SMB3_CompressedTilemaps", 0x3CC600, 0x3A00, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3DBattleMode", 0x3D8000, 0x2800, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3DKoopa", 0x3DB000, 0x1000, R},
+    Entry{Game::SMB3, "SMB3_GFX_Bank3DRollcall", 0x3DE000, 0x1800, R},
 };
 
 } // namespace

@@ -2643,11 +2643,11 @@ void Boot::GameMode07_InitializeSelectedGame() {
                     audioSampleData_.smb2uMusicBank.size());
             }
             break;
-        default:
-            // TODO: SMAS_UploadSMB3LevelMusicBank_Main once SMB3's assets
-            // exist. The engine is left waiting in its receiver; the subgame
-            // launch below bounces back to the title screen anyway
-            // (Cartridge), which power-cycles it.
+        default: // SMAS_UploadSMB3LevelMusicBank_Main ($008B37)
+            if (hasAudioSampleData_ && !audioSampleData_.smb3LevelMusicBank.empty()) {
+                apu_.SongProvider().UploadApuData(audioSampleData_.smb3LevelMusicBank.data(),
+                    audioSampleData_.smb3LevelMusicBank.size());
+            }
             break;
     }
 
@@ -2706,13 +2706,17 @@ void Boot::GameMode08_LoadSelectedGame() {
     // (PLB x3: the original unwinds its stack here; the JMP below never
     // returns to the shell's main loop.)
 
-    // SMAS_LoadSaveFileData_Main (line 5490): 32 bytes of the chosen save
+    // SMAS_LoadSaveFileData_Main (line 5495): $120 bytes of the chosen save
     // chunk (SRAM_SMAS_Global_SaveFileBaseOffset + SaveFileIndex) into
     // RAM_SMAS_Global_InitialWorld ($7FFB00...), then the world/level the
     // player picked on top, and -- SMB1 only -- the hard-mode flag from the
     // eligibility table into RAM_SMB1_Global_SaveBuffer_HardModeActiveFlag.
+    // $120, not $20: the routine stores $20 at $0E and $01 at $0F, then
+    // compares with `CPX.b $0E` while X is 16-bit, so the bound is $0120 --
+    // a whole save file's worth, which SMB3's 262-byte slot needs (its
+    // title reads $7FFC03, the menu's option set, from it).
     uint16_t saveFileIndex = bus_.Read16(0x700004); // SRAM_SMAS_Global_SaveFileIndexLo/Hi
-    for (uint32_t x = 0; x < 0x20; ++x) {
+    for (uint32_t x = 0; x < 0x120; ++x) {
         bus_.Write8(0x7FFB00 + x, bus_.Read8(0x700010 + saveFileIndex + x));
     }
     bus_.Write8(0x7FFB00, bus_.Read8(0x700008)); // SRAM_SMAS_Global_InitialSelectedWorld
