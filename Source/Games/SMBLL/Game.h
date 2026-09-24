@@ -231,8 +231,45 @@ private:
     void SaveGame();                        // SMBLL_SaveGame_Main ($0090AC)
     void StoreTopScoreToSRAM();             // CODE_0090E7
     void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
-    void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
+    void GameMode02_Cutscene();       // CODE_0D8667 (Cutscene.cpp)
     void GameMode03_GameOverScreen(); // CODE_0D9FC6 (Cutscene.cpp)
+    // Cutscene.cpp: the end-of-castle cutscene (M4 Unit 4).
+    void CutsceneStateDispatch();                           // CODE_0D867C
+    void PeachCutscene_State01_LoadPeachGraphics();         // CODE_0D876D
+    void ToadCutscene_State01_LoadToadGraphics();           // CODE_0D8773
+    void Cutscene_LatchWalkTarget();                        // CODE_0D877C
+    void Cutscene_WalkRight();                              // CODE_0D878B
+    void BumpCutsceneScrollFlag();
+    uint8_t CutsceneScriptedInput();                        // CODE_00C3DA
+    void QueueEndingGraphicsChunk();                        // CODE_00C555
+    void StartEndingGraphicsUpload();                       // CODE_00C654
+    void ToadCutscene_State03_WaitForToadToBreakOutOfBag(); // CODE_0D87FA
+    void ToadCutscene_State04_SayFamousLine();              // CODE_0D8810
+    void ToadCutscene_FinishSpeech();
+    void PeachCutscene_State03_CheckIfPlayerIsSmall();      // CODE_0D86B9
+    void SpawnMushroomDuringPeachCutscene();                // CODE_00C62D
+    void PeachCutscene_State04_WaitForPlayerToFinishGrowing(); // CODE_0D86CD
+    void PeachCutscene_State06_PreparePeachToStandUp();     // CODE_0D86F6
+    void PeachCutscene_State07_PeachRunsTowardsPlayer();    // CODE_0D86FD
+    void ProcessPeachMovement();                            // CODE_00C45F
+    void PeachCutscene_State08_InitializeCloseupImage();    // CODE_0D870C
+    void LoadEndingPaletteAndText();                        // CODE_00C060
+    void BufferEndingText();                                // CODE_00C0C3
+    void PeachCutscene_State09_ProcessCloseupImage();       // CODE_0D871D -> CODE_00C68B
+    void DrawCloseupImage(uint8_t variant);
+    uint16_t EmitCloseupTiles(uint16_t source, uint16_t y, bool offsetByCharacter);
+    void DrawCutsceneHeart();
+    void FixUpLuigiCloseupTiles();                          // CODE_00CA21
+    void ScrollEndingLayer3();                              // CODE_00E543
+    void EndingWaitForStart();                              // CODE_0E8171
+    void BufferPushStartText();                             // CODE_00E574
+    void Cutscene_AddTimerToScore();                        // CODE_0D8734
+    void Cutscene_Finish();                                 // CODE_0D8857
+    void AdvanceToNextWorld();                              // CODE_0D885C
+    void SetUpCutsceneWindow();                             // CODE_0FD9F9
+    void GrowCutsceneWindow();                              // CODE_0E81F6
+    void EndingPauseMenuInitialize();                       // CODE_0E819D
+    void EndingPauseMenuProcess();                          // CODE_0E81E3
     void GameOver_State00_InitializeRAM(); // CODE_0D9FD4
     void GameOver_State02_Process();  // CODE_0D9980
     void GameOver_Confirm();          // CODE_0D9A11
@@ -406,6 +443,7 @@ private:
     void UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, uint8_t friction, uint8_t maxSpeed); // CODE_0DBF7E
     void ScrollLevel();                         // CODE_0DAC76
     void ScrollScreenBy(uint8_t amount);        // CODE_0DACAA: ScrollLevel's second half
+    void ClampPlayerToScreenEdges();    // CODE_0DAD07
     void TriggerColumnPipeline();               // CODE_0DAC52: the tail of CODE_0DAB9D
     void ComputeScreenPosition(uint8_t slot, uint8_t entry);  // CODE_0DFD6E
     void ComputeOffscreenFlags(uint8_t slot, uint8_t entry);  // CODE_0DFDF1
@@ -978,10 +1016,22 @@ private:
     uint8_t unknownRAM0EF0_ = 0;                // $0EF0: water-level decoration alternation
     uint8_t unknownRAM0EF4_ = 0;                // $0EF4: VRAM column after the goal object
     uint8_t unknownRAM0EF5_ = 0;                // $0EF5: its tilemap page
+    uint8_t cutsceneToadLineToDisplay_ = 0;     // $0719
+    uint8_t cutsceneToadTextTimer_ = 0;         // $0749
+    uint8_t cutsceneToadInitializedFlag_ = 0;   // $0B9C
     uint8_t cutsceneRustlingBagFrame_ = 0;      // $0F7D: Toad's bag, before he breaks out
     uint8_t cutsceneToadPoppedOutFlag_ = 0;     // $0F7E
+    uint8_t cutsceneToadBreakoutTimer_ = 0;     // $0F7F
+    uint8_t cutsceneCloseupFrame_ = 0;          // $0F80
+    uint8_t cutsceneCloseupTimer_ = 0;          // $0F81
     uint8_t unknownRAM0F82_ = 0;                // $0F82: freeze the level data (ending)
+    uint8_t endingGfxChunkIndex_ = 0;           // $0F83
+    uint8_t cutsceneInputIndex_ = 0;            // $0F84
+    uint8_t cutsceneInputHoldTimer_ = 0;        // $0F85
+    uint8_t cutsceneInputButtons_ = 0;          // $0F86
     uint8_t cutscenePeachState_ = 0;            // $0F87: Peach's state in the last castle
+    uint8_t cutscenePeachStateTimer_ = 0;       // $0F88
+    uint8_t cutsceneHeartCounter_ = 0;          // $0F89
     std::array<uint8_t, 4> unknownRAM0FB4_{};   // $0FB4-$0FB7: set to $FF by the flagpole object
     std::array<uint8_t, 10> unknownRAM1305_{};  // $1305-$130E: per-slot object stream index (5 words)
     std::array<uint8_t, 5> unknownRAM130F_{};   // $130F-$1313: per-slot alternation (platform edges, bridge ropes)

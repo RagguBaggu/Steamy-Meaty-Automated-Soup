@@ -1364,9 +1364,16 @@ void Game::ScrollLevel() {
     }
     if (!scrolled) {
         unknownRAM0775_ = 0x00;
+        ClampPlayerToScreenEdges(); // falls into CODE_0DAD07
     }
-    // CODE_0DAD07: if the player has walked into either screen edge, put
-    // them back on it and cancel the speed they walked in with.
+}
+
+// CODE_0DAD07: if the player has walked into either screen edge, put them
+// back on it and cancel the speed they walked in with. The scroll step
+// (CODE_0DACAA) ends in a `BRA` to this, so it runs once per frame whether
+// or not the screen scrolled -- and also when the end-of-castle
+// cutscene calls the scroll step on its own.
+void Game::ClampPlayerToScreenEdges() {
     uint8_t offscreen = ComputeHorizontalOffscreenBits(0);
     uint8_t edge = 0xFF;
     if ((offscreen & 0x80) != 0) {
@@ -1410,6 +1417,7 @@ void Game::ScrollScreenBy(uint8_t amount) {
     unknownRAM0778_ = static_cast<uint8_t>((unknownRAM0778_ & 0xFE) | (layer1XPosHi_ & 0x01));
     unknownRAM071B_ = ComputeRightEdgeScreen();
     timers0788_[0x19] = 0x08; // $07A1
+    ClampPlayerToScreenEdges(); // `BRA CODE_0DAD07`
 }
 
 // ---------------------------------------------------------------------------

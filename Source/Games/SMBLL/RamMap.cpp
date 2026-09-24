@@ -167,6 +167,7 @@ void Game::RegisterRamMap() {
     Reg(0x0716, playerDisableObjectInteractionFlag_, "Level_Player_DisableObjectInteractionFlag");
     Reg(0x0717, attractDemoScriptIndex_, "$0717");
     Reg(0x0718, attractDemoHoldCounter_, "$0718");
+    Reg(0x0719, cutsceneToadLineToDisplay_, "$0719");
     Reg(0x071A, layer1XPosHi_, "$071A");
     Reg(0x071B, unknownRAM071B_, "$071B");
     Reg(0x071C, unknownRAM071C_, "$071C");
@@ -202,6 +203,7 @@ void Game::RegisterRamMap() {
     Reg(0x0746, unknownRAM0746_, "$0746");
     Reg(0x0747, freezeSpritesTimer_, "$0747");
     Reg(0x0748, unknownRAM0748_, "$0748");
+    Reg(0x0749, cutsceneToadTextTimer_, "$0749");
     Reg(0x074F, levelLoadScratch074F_, "$074F");
     Reg(0x0750, sublevelIDAndTileset_, "Level_SublevelIDAndTileset");
     Reg(0x0751, sublevelStartingScreen_, "$0751");
@@ -256,6 +258,7 @@ void Game::RegisterRamMap() {
     Reg(0x0B78, blinkingCursorFrameCounter_, "$0B78");
     Reg(0x0B7A, unknownRAM0B7A_, "$0B7A");
     Reg(0x0B9A, unknownRAM0B9A_, "$0B9A");
+    Reg(0x0B9C, cutsceneToadInitializedFlag_, "$0B9C");
     Reg(0x0BA5, unknownRAM0BA5_, "$0BA5");
     Reg(0x0E1A, unknownRAM0E1A_, "$0E1A");
     Reg(0x0E21, levelPreviewImageToUse_, "$0E21");
@@ -338,8 +341,17 @@ void Game::RegisterRamMap() {
     Reg(0x0F4C, unknownRAM0F4C_, "$0F4C");
     Reg(0x0F7D, cutsceneRustlingBagFrame_, "$0F7D");
     Reg(0x0F7E, cutsceneToadPoppedOutFlag_, "$0F7E");
+    Reg(0x0F7F, cutsceneToadBreakoutTimer_, "$0F7F");
+    Reg(0x0F80, cutsceneCloseupFrame_, "$0F80");
+    Reg(0x0F81, cutsceneCloseupTimer_, "$0F81");
     Reg(0x0F82, unknownRAM0F82_, "$0F82");
+    Reg(0x0F83, endingGfxChunkIndex_, "$0F83");
+    Reg(0x0F84, cutsceneInputIndex_, "$0F84");
+    Reg(0x0F85, cutsceneInputHoldTimer_, "$0F85");
+    Reg(0x0F86, cutsceneInputButtons_, "$0F86");
     Reg(0x0F87, cutscenePeachState_, "$0F87");
+    Reg(0x0F88, cutscenePeachStateTimer_, "$0F88");
+    Reg(0x0F89, cutsceneHeartCounter_, "$0F89");
     Reg(0x0FB4, unknownRAM0FB4_, "$0FB4-$0FB7");
     Reg(0x0FF4, controllerHold1_, "$0FF4");
     Reg(0x0FF6, controllerPress1_, "$0FF6");

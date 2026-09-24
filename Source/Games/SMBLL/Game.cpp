@@ -740,7 +740,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // ProcessGameMode and the whole title-screen chain are real as of M1;
 // they live in GameModes.cpp. These are the leaves that chain still
 // calls, each waiting on its own M1 file or on M2's level engine.
-void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
 // DATA_0D89C5's remaining sub-states; each lands with its own M1 file.
 // The four marked (new) have no SMB1 counterpart to copy.
 //

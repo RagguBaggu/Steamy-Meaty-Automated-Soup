@@ -315,6 +315,7 @@ inline constexpr uint8_t kLevelMusic_PassedLevel = 0x0C;
 inline constexpr uint8_t kLevelMusic_LowerVolumeCommand = 0xF1;
 inline constexpr uint8_t kLevelMusic_RestoreVolumeCommand = 0xF2;
 inline constexpr uint8_t kLevelMusic_CopyOfMusicFade = 0xF3;
+inline constexpr uint8_t kLevelMusic_SMBLLPeachRescued = 0x10;
 inline constexpr uint8_t kSound0060_HitHead = 0x01;
 inline constexpr uint8_t kSound0060_Contact = 0x02;
 inline constexpr uint8_t kSound0060_Stomp1 = 0x13;
@@ -339,6 +340,7 @@ inline constexpr uint8_t kSound0063_CastleCollapse = 0x16;
 inline constexpr uint8_t kSound0063_FireSpit = 0x17;
 inline constexpr uint8_t kSound0063_LemmyWendyLandInLava = 0x20;
 inline constexpr uint8_t kSound0063_Thunder = 0x18;
+inline constexpr uint8_t kSound0063_OverworldTileReveal = 0x15;
 
 // !Joypad_* as SMB1 masks them: "1" bytes are the $4219 half (B Y Sel St
 // U D L R), "2" bytes the $4218 half (A X L R).
