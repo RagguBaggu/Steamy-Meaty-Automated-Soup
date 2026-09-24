@@ -736,8 +736,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // disassembly; `py -3.13 Tools/SmbllAlign/align.py --diff <addr>` shows how
 // far it is from the SMB1 translation to copy.
 // ---------------------------------------------------------------------------
-void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
-void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 
 // ProcessGameMode and the whole title-screen chain are real as of M1;
 // they live in GameModes.cpp. These are the leaves that chain still

@@ -202,7 +202,7 @@ private:
 
     // -- leaves later milestones fill in ------------------------------------
     void LevelTileAnimations();       // CODE_0FF000 (LevelGraphics.cpp)
-    void CheckForPauseButton();       // TODO M4: CODE_0FD94F
+    void CheckForPauseButton();       // CODE_0FD94F (Pause.cpp)
     void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
     void CheckIfBowserTouchedLava();  // CODE_0FE26D, which ends in the palette engine
     void HandlePaletteAnimations();   // CODE_0FED86 (LevelGraphics.cpp)
@@ -210,7 +210,26 @@ private:
     void BonusRoomPaletteAnimation(); // CODE_0FEE44
     void CavePaletteAnimation();      // CODE_0FEE71
     void ThunderEffect();             // CODE_0FEF53
-    void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
+    void ProcessPauseMenu();          // CODE_0FDA33 (Pause.cpp)
+    // Pause.cpp's own (M4 Unit 2).
+    void OpenPauseMenu();                   // CODE_0FDA18
+    void InitializePauseWindow();           // CODE_0FDA4C
+    void QueuePauseMenuGraphics();          // CODE_0FD9BB
+    void QueueSpriteGraphicsRestore();      // CODE_0FD9DA
+    void FillWindowTable();                 // CODE_0FDE85
+    void ArmWindowHDMA();                   // CODE_0FDE22
+    void PauseMenu_State00_OpenWindow();    // CODE_0FDD00
+    void PauseMenu_State01_Menu();          // CODE_0FDA6F
+    void PauseMenu_State02_WaitToClose();   // CODE_0FDDFC
+    void PauseMenu_State03_CloseWindow();   // CODE_0FDD6A
+    void RewriteWindowSpan();
+    bool PauseMenuIsTwoRow() const;
+    void FinishPauseMenu();                 // CODE_0FDDCD
+    void DrawPauseMenuLetters();            // CODE_0FDC34
+    void DrawPauseMenuCursor();
+    void StoreSaveByte(uint16_t& index, uint16_t& checksum, uint8_t value);
+    void SaveGame();                        // SMBLL_SaveGame_Main ($0090AC)
+    void StoreTopScoreToSRAM();             // CODE_0090E7
     void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
     void GameMode03_GameOverScreen(); // TODO M4

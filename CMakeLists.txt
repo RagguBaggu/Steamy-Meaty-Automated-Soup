@@ -96,6 +96,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/SpritesScenery.cpp
     Source/Games/SMBLL/Wind.cpp
     Source/Games/SMBLL/Layer2.cpp
+    Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
 )
 
