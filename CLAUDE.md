@@ -713,8 +713,21 @@ here.
   relocated byte for byte); SMB1's audit found world 6's fall clamp
   reading a `$02` the port's VBlank never wrote -- fixed in both games.
   **SMBLL is code-complete as of 2026-09-24**: no named stubs remain.
-  M4's gate (Mesen checks of the ending, the save and the unlocks) is
-  next.
+  **M4's gate passed on hardware the same day**, run through a Mesen
+  bridge (`smas_bridge.lua`: a fixed-verb command file the port session
+  writes -- pad, wait, savestates, dumps, screenshots, the ending probe)
+  and a new `Smb1PlayerProbe --smbll --replay`, which restores the
+  console's low-WRAM snapshot at the axe and replays its pads and APU-port
+  reads pass by pass: 6-4's Toad cutscene and 8-4's whole ending (Peach,
+  the heart close-up, PUSH START, the ending menu's SAVE moving the file
+  to world 9) replay IDENTICAL, and all eight saves the cartridge made --
+  the ending, pause SAVE/END, both game-over saves, a fresh file, and a
+  save from 1-1 that correctly kept a world-9 file -- match a model of
+  `SMBLL_SaveGame_Main` from the listing. Two tooling lessons: Mesen's
+  debug peek of `$2140-$2143` always reads 0 (hook the CPU's reads), and
+  SMBLL's close-up is picked by SMB1's heart-eyes flag at SRAM `$70000F`,
+  outside the save slot. **SMBLL is a release candidate**, not complete,
+  by the same rule as SMB1.
   **SMB2U (`Source/Games/SMB2U/`, plan in `docs/SMB2U_PORT_PLAN.md`):
   Phase 0 and M1 done 2026-09-24.** SMB2U runs on a `Soup::Fiber` (its screens
   are blocking code; the four WaitForVBlank loops are the only yields),
