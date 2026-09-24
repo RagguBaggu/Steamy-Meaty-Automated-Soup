@@ -1142,6 +1142,19 @@ its listing first, then SMBLL's from it):
    "only the M0 skeleton" are stale; they are left for a quiet moment in
    the shell files.
 2. `Pause.cpp`: `CheckForPauseButton`, `ProcessPauseMenu`, `SMBLL_SaveGame`.
+   **Done 2026-09-23.** SMB1's file audited clean (scratch only, 6628d71).
+   SMBLL's deltas: one controller; a two-row layout (QUIT / SAVE & QUIT)
+   while `$1680` is non-zero and not `$10`; only `$1680 == $10` hands back
+   to the cutscene; the hold returns to the shell for END or `$1680 == 1`;
+   and SMBLL's own six-byte save (world, level display, level, lives,
+   `NoWorld9Flag`, the title menu index) with a world-then-level "only
+   moves forward" rule. A new manifest entry,
+   `SMBLL_PauseWindowHDMATable` ($0FDE7E, 7 bytes), carries the HDMA
+   table channel 3 reads by address -- re-import the ROM once. **Staging
+   trap:** `$700004` is whatever the loaded `global.sav` last picked, and
+   the file offsets are relative to `$700010` (SMBLL's slot in file N is
+   `$700010 + SMAS_SaveFileLocations[N][1]`, e.g. file 3 at `$700259`);
+   point the index at an SMBLL slot before testing a save.
 3. `GameMode03_GameOverScreen` (the demo ends in it too).
 4. `Cutscene.cpp`: `GameMode02_Cutscene`, the ending, the world 9/A-D
    unlocks.

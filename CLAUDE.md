@@ -700,6 +700,9 @@ here.
   six units listed in the plan. Unit 1: `LevelTileAnimations`
   (`CODE_0FF000`, SMB1's minus its `$0B76` gate), and the shell's demo 1
   now plays SMBLL end to end (all 16 script entries match the ROM).
+  Unit 2: `Pause.cpp` -- the pause menu (with SMBLL's two-row QUIT
+  layout) and `SMBLL_SaveGame`; SMB1's copy audited clean. New manifest
+  entry `SMBLL_PauseWindowHDMATable`, so the ROM needs re-importing once.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
