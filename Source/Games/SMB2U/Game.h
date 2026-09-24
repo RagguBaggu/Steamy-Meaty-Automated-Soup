@@ -125,6 +125,12 @@ public:
     // WRAM just before CODE_12FAD5 -- state that only exists on a sublevel
     // load, such as being inside a vase. Host side only.
     void DebugDecodeLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeSublevel = {});
+    // Debug: M2 Unit 2's gate -- the terrain pass, then the level loader
+    // CODE_1181A8 from CODE_1181E0 to SMB2U_UploadLayer3Graphics, exactly
+    // as oracle_level.py's run_loader runs it in the cartridge's code
+    // (the sprite list, the NMI enable and the VBlank wait are left out on
+    // both sides). `beforeLoad` is written just before the loader part.
+    void DebugLoadLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad = {});
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -184,6 +190,43 @@ private:
     void DecodeAllSublevels_CODE_12F4F1();     // $12F4F1
     void LoadCurrentSublevel_CODE_12FAD5();    // $12FAD1 (JSL target, RTL)
     void HandleLevelDataHacks();               // SMB2U_HandleLevelDataHacks_Main ($12FF1A)
+
+    // --- LevelGraphics.cpp (M2 Unit 2): the loader's graphics half ---
+    void UploadGiantTreeOrIceRockFGGraphicsHack();   // SMB2U_UploadGiantTreeOrIceRockFGGraphicsHack_Main ($13873D)
+    void UploadLevelGraphics_CODE_1385DA();          // $1385DA
+    void UploadBossSpriteGraphics();                 // SMB2U_UploadBossSpriteGraphics_Main ($138780)
+    void UploadLayer3Graphics();                     // SMB2U_UploadLayer3Graphics_Main ($1389A3)
+    void ClearMode2TableAreaAndHideOam_CODE_14F9A0(uint8_t x); // $14F9A0; x = caller's X
+    void PointAtLayer2Header_CODE_12F5EF();          // $12F5EB
+    void LoadLayer2BGHeader();                       // SMB2U_LoadLayer2BGHeader_Main ($12FCF7)
+    void PointAtLayer3Map16_CODE_14F634(uint8_t x);  // $14F634
+    void ClearLayer3Map16Table_CODE_14F64A();        // $14F64A
+    // SMAS_InitializeSelectedRAM_Entry2: fill bank:dest, $00 bytes, with $02.
+    void InitializeSelectedRAM_Entry2(uint16_t dest, uint8_t bank);
+    void Layer3Background_CODE_14F500();             // $14F500
+    void Layer3Layout_CODE_14F538();                 // $14F538
+    void Layer3Block_CODE_14F5CF(uint8_t x);         // $14F5CF; x = caller's X
+    void Layer3Patches_CODE_14F777();                // $14F777
+    void Layer3Patches_CODE_14F782();                // $14F782
+    void PointAtSublevelHeader_CODE_12F5D2();        // $12F5CE
+    void BufferLevelPalette();                       // SMB2U_BufferLevelPalette_Main ($12F2EF)
+    void BufferFixedBgRows_CODE_13DD50();            // $13DD50
+    void BufferSpriteRowD0_CODE_13DC00();            // $13DC00
+    void BufferAreaSpriteRows_CODE_13E457();         // $13E457
+    void BufferVasePalette_CODE_12FF53();            // $12FF4F
+    void SetFixedColorAndColorMath_CODE_14D0F2();    // $14D0F2
+
+    // INC/DEC on a WRAM byte; returns the new value (for the flags).
+    uint8_t Inc8(uint32_t address) {
+        const uint8_t v = static_cast<uint8_t>(R8(address) + 1);
+        W8(address, v);
+        return v;
+    }
+    uint8_t Dec8(uint32_t address) {
+        const uint8_t v = static_cast<uint8_t>(R8(address) - 1);
+        W8(address, v);
+        return v;
+    }
 
     // `.b operand,x` with the direct page at `d`: D + the operand's low byte
     // + X, wrapping in bank 0 (native mode never wraps within the page).

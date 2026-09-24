@@ -746,8 +746,15 @@ here.
   `Tools/Smb2uIndex/cpu65816.py` runs the cartridge's own decoder from the
   port's RAM, and `decode_sweep.py` finds all 128 KB of WRAM identical on
   every level and sublevel (115 cases, x3 state variants). Three new
-  manifest entries, so **re-import the ROM once**. Nothing calls it yet --
-  the level preview and the loader (Unit 4) are still a blocking stub.
+  manifest entries, so **re-import the ROM once**. **M2 Unit 2 (same
+  day): `LevelGraphics.cpp`**, the loader's graphics half -- the
+  foreground/background/boss/Layer 3 uploads, the Layer 2 header flags,
+  the Layer 3 background, the level palette and the colour math -- checked
+  the same way with a VRAM model added to the oracle (115 cases x3, WRAM
+  and VRAM identical; only VRAM bytes DMAed out of the stack page are
+  skipped). SMB2U's graphics are now mapped as whole banks; **re-import
+  again**. Nothing calls Units 1-2 yet -- the level preview and the loader
+  (Unit 4) are still a blocking stub.
   SMB3: nothing yet (launching it bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

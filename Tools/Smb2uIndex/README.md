@@ -114,12 +114,15 @@ RAM state, without Mesen.
 | --- | --- |
 | `oracle_mode2.py` | Validates the interpreter on a routine already verified two other ways (the Mode 2 table builder): 99/99 cases agree. |
 | `oracle_level.py SNAPSHOT` | Runs the level decoder in the cartridge's code -- `CODE_12F240` x4 (one per fade step), `CODE_12F4F1`, `CODE_12FAD5`, `SMB2U_HandleLevelDataHacks`, with `$0768` INCed around the first two as `CODE_118921` does -- from a `Smb2uProbe --snapshot`; `--compare` diffs the port's result (`Smb2uProbe --decode-check`). |
-| `decode_sweep.py DIR` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`. |
+| `decode_sweep.py DIR [--load]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; with `--load`, M2 Unit 2's loader sequence (`oracle_level.run_loader`) against `Smb2uProbe --load-sweep DIR`, comparing VRAM too. |
 | `check_tables.py` | Byte-checks every table transcribed into `Source/Games/SMB2U/*.cpp` (`constexpr uint8_t kNAME[] = {...}; // $ADDRESS`) against the ROM. |
 | `reach.py LABEL...` | Everything reachable from some entry points (branches, calls, `JMP (table,x)` tables): the labels, and the listing line ranges to read. How a unit is scoped. |
 
 The compares skip the stack page `$0100-$01FF`: the interpreter's JSR/PHA
-pushes land there, and the port, calling natively, writes nothing.
+pushes land there, and the port, calling natively, writes nothing. The
+interpreter also models VRAM and CGRAM through their ports (seeded from the
+snapshot, which carries them after WRAM and SRAM), and records which VRAM
+bytes a DMA copied out of the stack page; `--load` skips exactly those.
 
 Last run (2026-09-24), M2 Unit 1's gate: `decode_sweep.py` over all 20
 levels x every sublevel from the loader-start state of a real run (title
@@ -137,3 +140,11 @@ The vase flag must be a `--poke-late`: set during the terrain pass it
 decodes every sublevel onto the same screens, which the cartridge never
 does, and `CODE_159D4B` then misses its lookup and reads `DATA_159D33`
 at index `$FF` (the port's table guard stops there).
+
+M2 Unit 2's gate (2026-09-24): `decode_sweep.py --load`, the same 115
+cases -- **0 differing** in WRAM or VRAM, as the cartridge runs it and with
+`--poke-late 04EF:02 --poke-late 0628:01 --poke-late 051B:01` (a vase) and
+`--poke-late 0770:01 --poke-late 0771:01 --poke-late 04EF:01` (subspace, an
+odd warp type). 65 of the 115 sublevels upload WRAM `$0000-$07FF` as a
+graphics set (their pick is zero), so their stack-page images in VRAM are
+the only bytes not compared.

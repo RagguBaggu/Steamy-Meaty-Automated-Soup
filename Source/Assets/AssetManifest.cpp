@@ -460,19 +460,30 @@ constexpr std::array kManifest = {
     // DATA_12F1ED and into CODE_12F1F3 itself. Mapped out to the furthest
     // byte an 8-bit index can reach from DATA_12F1ED ($12F2EC).
     Entry{Game::SMB2U, "SMB2U_TowerRoofTileTables", 0x12F1E3, 0x010A, R},
-    // Title-screen graphics, uploaded by SMB2U_UploadTitleScreenGraphics
-    // ($1387D8) and SMB2U_UploadCharacterSelectScreenGraphics ($138846)
-    // through CODE_138AC4. Addresses and sizes are read from those
-    // routines' own operands in the cartridge (the listing's graphics are
-    // placeholder incbins, so its labels cannot be sized); each size is the
-    // DMA's.
-    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenBorder", 0x198000, 0x800, R},         // VRAM $2000
-    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenLogo", 0x19A000, 0x800, R},           // VRAM $2400
-    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenCharacters", 0x199000, 0x800, R},     // VRAM $2800
-    Entry{Game::SMB2U, "SMB2U_GFX_GameOverTiles", 0x19F000, 0x800, R},             // VRAM $2C00
-    Entry{Game::SMB2U, "SMB2U_GFX_Curtain", 0x19B000, 0x1000, R},                  // VRAM $3000
-    Entry{Game::SMB2U, "SMB2U_GFX_CharacterSelectCharacters", 0x19A800, 0x800, R}, // VRAM $3800
-    Entry{Game::SMB2U, "SMB2U_GFX_ErrorMessageFont", 0x199800, 0x800, R},          // VRAM $3C00
+    // SMB2U's graphics: every bank that holds nothing else, mapped whole
+    // (M2 Unit 2 -- the level loader DMAs from all of them, by per-sublevel
+    // tables). The listing's graphics are placeholder incbins, so no label
+    // past each bank's first can be sized; the banks' contents are the
+    // SMB2UBank16..1EMacros in Routine_Macros_SMB2U.asm, and the addresses
+    // the port uses are read from the cartridge's own tables and operands.
+    //  - $16/$17: sprites (enemies, bosses, Wart), $18: foreground tiles,
+    //    $19: title/character-select/game-over/font graphics (with the
+    //    shell's error-message font at $199800), $1B/$1C: level-preview
+    //    border, rocky ground and the backgrounds, $1D: the loader's
+    //    special foreground sets (ice rock, giant tree, brick building,
+    //    vegetable machine, pyramid, sky fortress) and Giant Phanto.
+    //  - $1A: only $1A8000-$1AE7FF is SMB2U's (the sleeping-Mario animation
+    //    and the pause menu); SMB1 and SMBLL share the rest of the bank.
+    //  - $1E: the Layer 3 tiles, $1E8000-$1E8FFF.
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank16", 0x168000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank17", 0x178000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank18", 0x188000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank19", 0x198000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank1A", 0x1A8000, 0x6800, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank1B", 0x1B8000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank1C", 0x1C8000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Bank1D", 0x1D8000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_Layer3", 0x1E8000, 0x1000, R},
     // SMB2U_UploadLevelPreviewOrPauseMenuGraphics ($138A10) streams the
     // level-preview/character-select BG graphics into VRAM $2000-$2FFF in
     // 16 $200-byte chunks, one per VBlank, from DATA_1389C0/E0/F0 -- 80
@@ -485,12 +496,25 @@ constexpr std::array kManifest = {
     // by world*2 with world masked only to 0-15, so an out-of-range world
     // reads on into that code -- mapped so the port over-reads the same way.
     Entry{Game::SMB2U, "SMB2U_PreviewPaletteTables", 0x13DCDA, 0x30, R},
-    Entry{Game::SMB2U, "SMB2U_GFX_FG_AnimatedTilesBank18", 0x18D000, 0x800, R},  // VRAM $2000
-    Entry{Game::SMB2U, "SMB2U_GFX_LevelPreviewTiles", 0x1CF000, 0x800, R},       // VRAM $2400
-    Entry{Game::SMB2U, "SMB2U_GFX_ShadedFont", 0x19F800, 0x800, R},              // VRAM $2800
-    Entry{Game::SMB2U, "SMB2U_GFX_LevelPreviewBorder", 0x1BB000, 0x800, R},      // VRAM $2C00
-    Entry{Game::SMB2U, "SMB2U_GFX_PauseMenu", 0x1AE000, 0x800, R},               // VRAM $7000
-    Entry{Game::SMB2U, "SMB2U_GFX_Sprite_StandardEnemies", 0x16D000, 0x800, R},  // VRAM $7000
+    // M2 Unit 2's tables in bank $13:
+    //  - DATA_138000 up to CODE_138062: the boss sprite graphics list
+    //    (DATA_13802A, low words in bank $17) and the tables before it.
+    //  - DATA_13812A up to SMB2U_UploadBossSpriteGraphics: the per-sublevel
+    //    graphics picks CODE_1385DA reads (DATA_13812A/1381F2/1382BA/
+    //    138382/13844A/138512), that routine's own code, DATA_138739 (the
+    //    ice rock / giant tree pick, indexed by Player_VaseWarpType, which
+    //    is set from Y at vase entry -- mapped with the bytes after it so
+    //    any index reads what the CPU reads) and DATA_138779 (boss rooms).
+    //  - DATA_139E00 up to CODE_13DC00: the Layer 2 background headers and
+    //    their data (SMB2U_LoadLayer2BGHeader, CODE_12F5EF).
+    Entry{Game::SMB2U, "SMB2U_Bank13BossGfxTables", 0x138000, 0x0062, R},
+    Entry{Game::SMB2U, "SMB2U_Bank13LevelGfxTables", 0x13812A, 0x0656, R},
+    Entry{Game::SMB2U, "SMB2U_Bank13Layer2Data", 0x139E00, 0x3E00, R},
+    // Bank $14's palettes, DATA_148000 up to the cast list's OAM data
+    // ($14C564): the per-world level palettes behind DATA_148000's
+    // pointer tables, the per-level and boss-room sprite palettes, and the
+    // fixed rows the loader patches in (DATA_14B9BC/B9CC, DATA_14BF00-BF80).
+    Entry{Game::SMB2U, "SMB2U_Bank14Palettes", 0x148000, 0x4564, R},
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

@@ -41,16 +41,67 @@ def addr(name):
     return int(LABELS[name]["smas_u"][1:], 16)
 
 
-def run_decoder(rom, snapshot, late_pokes=()):
+def defs():
+    """Ram:: addresses by name, from the port's generated Defs.h."""
+    import re
+    text = open(os.path.join(HERE, "..", "..", "Source", "Games", "SMB2U", "Generated", "Defs.h")).read()
+    return {m.group(1): int(m.group(2), 16)
+            for m in re.finditer(r"uint32_t (\w+) = (0x[0-9A-F]+);", text)}
+
+
+def machine(rom, snapshot):
+    """A Machine at the level loader's start: WRAM, SRAM, and -- when the
+    snapshot carries them (Smb2uProbe dumps from M2 Unit 2 on) -- VRAM and
+    CGRAM after them."""
     wram, sram = snapshot[:0x20000], snapshot[0x20000:0x22000]
     m = cpu65816.Machine(rom, wram, sram)
-    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
-    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    if len(snapshot) >= 0x32200:
+        m.load_ppu(snapshot[0x22000:0x32000], snapshot[0x32000:0x32200])
+    return m
 
+
+def run_loader(rom, snapshot, late_pokes=()):
+    """M2 Unit 2's sequence: the terrain pass as run_decoder does it, then
+    CODE_1181A8 from CODE_1181E0 on, as the loader calls it, up to
+    SMB2U_UploadLayer3Graphics. Left out, on both sides: the sprite list
+    (SMB2U_BufferSpriteListData, M3), and the NMI enable, the VBlank wait
+    and CODE_118890 before the Layer 3 upload."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    d = defs()
+    hooks = _hooks()
+    _terrain(m, hooks)
+    for a in (0x02B8, 0x0776, d["Level_WaitBeforeRestoringPreviousMusicTimer"],
+              d["Player_BobombAndBrownDoorState"], d["Player_DoorTypeBeingEntered"]):
+        m.wram[a] = 0
+    m.wram[0x0100] = 0x80
+    m.wram[0x0217] = 0x80
+    for a, v in late_pokes:
+        m.wram[a] = v
+
+    def jsl(name):
+        m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+        m.run(addr(name), hooks=hooks)
+    for name in ("SMB2U_UploadGiantTreeOrIceRockFGGraphicsHack_Main", "CODE_1385DA",
+                 "CODE_14F64A", "CODE_12FAD5", "SMB2U_LoadLayer2BGHeader_Main",
+                 "SMB2U_HandleLevelDataHacks_Main", "CODE_14F500"):
+        jsl(name)
+    # CODE_118218: the BG mode mirror, Mode 1 with BG3 priority indoors.
+    m.wram[d["Global_BGModeAndTileSizeSetting"]] = 0x09 if m.wram[d["Level_IsAnInteriorAreaFlag"]] else 0x01
+    for name in ("SMB2U_BufferLevelPalette_Main", "CODE_14D0F2",
+                 "SMB2U_UploadBossSpriteGraphics_Main", "CODE_14F9F0", "CODE_14F9A0",
+                 "SMB2U_UploadLayer3Graphics_Main"):
+        jsl(name)
+    return m
+
+
+def _hooks():
     def wait_hook(mm):
         raise cpu65816.Stop("the decoder waited for VBlank -- not expected")
-    hooks = {addr("SMB2U_WaitForVBlankRt_Global_Main"): wait_hook}
+    return {addr("SMB2U_WaitForVBlankRt_Global_Main"): wait_hook}
 
+
+def _terrain(m, hooks):
     # CODE_118921: INC $0768 (a new level) before CODE_12F4D0, STZ after.
     m.wram[0x0768] = (m.wram[0x0768] + 1) & 0xFF
     saved_fe = m.wram[0xFE]
@@ -59,10 +110,19 @@ def run_decoder(rom, snapshot, late_pokes=()):
         m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
         m.run_jsr(addr("CODE_12F240"), hooks=hooks)
     m.wram[0xFE] = saved_fe
-
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
     m.run_jsr(addr("CODE_12F4F1"), hooks=hooks)
     m.wram[0x0768] = 0
+
+
+def run_decoder(rom, snapshot, late_pokes=()):
+    """M2 Unit 1's sequence: the terrain pass, then CODE_12FAD5 and the
+    level-data hacks (SMB2U_LoadLayer2BGHeader, which runs between them on
+    the cartridge, writes nothing they read)."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    hooks = _hooks()
+    _terrain(m, hooks)
     for a, v in late_pokes:  # state a sublevel load has and the terrain pass never does
         m.wram[a] = v
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X

@@ -25,6 +25,10 @@
 //                start state (written as D/base.bin), set the level, world and
 //                sublevel and write D/LLL_S_after.bin for each
 //                (Tools/Smb2uIndex/decode_sweep.py compares them all).
+// --load-sweep D  the same with the level loader's graphics half too
+//                (Game::DebugLoadLevel; M2 Unit 2): the dumps carry VRAM and
+//                CGRAM after WRAM and SRAM, and each case starts from the
+//                base's VRAM/CGRAM (Tools/Smb2uIndex/decode_sweep.py --load).
 // --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
 //                (hex) before each case -- the state the sweep's base leaves
 //                at its title-screen values (vase flag, $0768, $0771, ...).
@@ -85,6 +89,7 @@ int main(int argc, char** argv) {
     std::string snapshotPath;
     std::string decodeCheckPrefix;
     std::string decodeSweepDir;
+    bool loadSweep = false;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
     int frames = 300;
@@ -120,6 +125,7 @@ int main(int argc, char** argv) {
         else if (a == "--snapshot" && i + 1 < argc) snapshotPath = argv[++i];
         else if (a == "--decode-check" && i + 1 < argc) decodeCheckPrefix = argv[++i];
         else if (a == "--decode-sweep" && i + 1 < argc) decodeSweepDir = argv[++i];
+        else if (a == "--load-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; loadSweep = true; }
         else if ((a == "--decode-poke" || a == "--decode-poke-late") && i + 1 < argc) {
             std::string v = argv[++i];
             size_t colon = v.find(':');
@@ -289,6 +295,10 @@ int main(int argc, char** argv) {
             if (!out) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
             for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) std::fputc(bus.Read8(addr), out);
             for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) std::fputc(bus.Read8(addr), out);
+            // VRAM (64 KB) and CGRAM (512 bytes) after them; the WRAM-only
+            // tools read the first $22000 bytes and ignore the rest.
+            std::fwrite(ppu.DebugVRAM(), 1, 0x10000, out);
+            std::fwrite(ppu.DebugCGRAM(), 1, 0x200, out);
             std::fclose(out);
             return true;
         };
@@ -320,6 +330,21 @@ int main(int argc, char** argv) {
                 std::vector<uint8_t> base;
                 for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) base.push_back(bus.Read8(addr));
                 for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) base.push_back(bus.Read8(addr));
+                const std::vector<uint8_t> baseVram(ppu.DebugVRAM(), ppu.DebugVRAM() + 0x10000);
+                const std::vector<uint8_t> baseCgram(ppu.DebugCGRAM(), ppu.DebugCGRAM() + 0x200);
+                // Put VRAM and CGRAM back the way the game would: through
+                // the ports ($2115-$2119, $2121/$2122).
+                auto restorePpu = [&] {
+                    bus.Write8(0x2115, 0x80);
+                    bus.Write8(0x2116, 0x00);
+                    bus.Write8(0x2117, 0x00);
+                    for (uint32_t i = 0; i < 0x10000; i += 2) {
+                        bus.Write8(0x2118, baseVram[i]);
+                        bus.Write8(0x2119, baseVram[i + 1]);
+                    }
+                    bus.Write8(0x2121, 0x00);
+                    for (uint32_t i = 0; i < 0x200; ++i) bus.Write8(0x2122, baseCgram[i]);
+                };
                 int cases = 0;
                 // 20 levels: three a world, world 7 has two. DATA_11CF30 is
                 // each level's highest sublevel.
@@ -334,7 +359,12 @@ int main(int argc, char** argv) {
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentWorld, world);
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentSublevelOfLevel, sub);
                         for (const auto& [addr, value] : decodePokes) bus.Write8(addr, value);
-                        cart.Smb2u().DebugDecodeLevel(decodeLatePokes);
+                        if (loadSweep) {
+                            restorePpu();
+                            cart.Smb2u().DebugLoadLevel(decodeLatePokes);
+                        } else {
+                            cart.Smb2u().DebugDecodeLevel(decodeLatePokes);
+                        }
                         char name[64];
                         std::snprintf(name, sizeof name, "/%03u_%u_after.bin", level, sub);
                         if (!dumpWram(decodeSweepDir + name)) return 1;

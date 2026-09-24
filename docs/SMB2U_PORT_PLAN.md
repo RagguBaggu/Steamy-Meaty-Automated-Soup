@@ -763,6 +763,39 @@ from `Tools/Smb2uIndex/labels.json`.
   `SMB2U_CheckIfLevelUsesAnHDMAGradient`/`BufferHDMAGradient`,
   `SMB2U_SetLevelMusic`. **Gate:** CGRAM and the uploaded VRAM character
   data for 1-1.
+  **Done 2026-09-24** -- `Source/Games/SMB2U/LevelGraphics.cpp`, the
+  loader's graphics half in `CODE_1181A8`'s order: the ice rock / giant
+  tree and brick building (`$4000`/`$4400`), `CODE_1385DA`'s per-sublevel
+  foreground and background sets (`$2C00`-`$3C00`, the pyramid over
+  `$3000`), the Layer 3 Map16 clear `CODE_14F64A`, the Layer 2 header
+  flags, the Layer 3 background `CODE_14F500` (its block copy and patches
+  from bank $15), the level palette (`SMB2U_BufferLevelPalette` and its
+  four bank-$13 helpers), the fixed colour and colour math
+  (`CODE_14D0F2`), the boss graphics and the Layer 3 tiles. About 1,000
+  listing lines; ordinary `Game` members, not register level. Not here
+  after all: `SMB2U_SetLevelMusic` and the HDMA gradient check, which run
+  in the loader's tail (`CODE_118257`, after the layer streamers), so they
+  go with Units 3-4; and `SMB2U_BufferSpriteListData` (M3). Manifest: SMB2U's graphics are now mapped as whole banks
+  (`SMB2U_GFX_Bank16`-`1D`, `SMB2U_GFX_Layer3`), replacing thirteen `$800`
+  pieces, plus bank $13's three data regions and bank $14's palettes --
+  **re-import the ROM**. The graphics' addresses come from the
+  cartridge's operands; the listing's graphics are placeholder incbins, so
+  no label past each bank's first has an address. `CODE_14F52C`'s jump
+  table has one entry, so a header with bits 7-6 = 1 or 2 would jump into
+  RAM on the cartridge; the port stops there instead (no level has one).
+  **Gate:** the oracle again, extended with a VRAM/CGRAM model --
+  `oracle_level.run_loader` runs the loader's sequence in the cartridge's
+  code, `Smb2uProbe --load-sweep` the port's, `decode_sweep.py --load`
+  compares WRAM *and* VRAM on every level and sublevel: **115/115
+  identical**, as the cartridge runs it and in two flag variants (a vase
+  with warp type 2; the subspace flags with warp type 1). One exclusion,
+  measured rather than assumed: 65 of the 115 sublevels have a zero
+  graphics pick, so `CODE_1385DA` DMAs WRAM `$0000-$07FF` -- the live stack
+  page included -- into a tile slot, and the 16-17 VRAM bytes that are
+  images of the stack are skipped (the interpreter tracks exactly which).
+  On the console those bytes are whatever the stack held; presumably the
+  slot is unused in those sublevels, which the Unit 4 play-through will
+  show.
 - **Unit 3 -- the layer streamers.** The horizontal loaders
   `CODE_14ED60`/`CODE_13F000`/`CODE_158000`, `CODE_119451`, and the VBlank's
   `SMB2U_UpdateLayer2Tilemap`/`UpdateLayer3Tilemap` (currently stubs).

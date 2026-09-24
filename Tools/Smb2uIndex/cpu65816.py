@@ -40,6 +40,20 @@ class Machine:
         self.m7b_last = 0
         self.m7_latch = 0
         self.dma = [bytearray(16) for _ in range(8)]
+        # A minimal PPU memory model: VRAM through $2115-$2119 (no address
+        # remapping -- a nonzero VMAIN bit 2-3 stops the run), CGRAM through
+        # $2121/$2122. Seed them with load_ppu() to start from a port state.
+        self.vram = bytearray(0x10000)
+        self.cgram = bytearray(0x200)
+        self.vmain = 0
+        self.vaddr = 0
+        self.cgaddr = 0
+        self.cglatch = None
+        # VRAM bytes a DMA copied out of the stack page ($0100-$01FF): the
+        # interpreter's stack holds its own JSR/PHA bytes there, which no
+        # port that calls natively can reproduce, so compares skip these.
+        self.vram_from_stack = set()
+        self._dma_from_stack = False
         # CPU
         self.a = 0
         self.x = 0
@@ -126,6 +140,32 @@ class Machine:
             self.wram_port = (self.wram_port & 0x100FF) | (v << 8)
         elif r == 0x2183:
             self.wram_port = (self.wram_port & 0x0FFFF) | ((v & 1) << 16)
+        elif r == 0x2115:
+            if v & 0x0C:
+                raise Stop("VMAIN address remapping ($%02X) is not modelled" % v)
+            self.vmain = v
+        elif r == 0x2116:
+            self.vaddr = (self.vaddr & 0xFF00) | v
+        elif r == 0x2117:
+            self.vaddr = (self.vaddr & 0x00FF) | (v << 8)
+        elif r in (0x2118, 0x2119):
+            i = ((self.vaddr & 0x7FFF) << 1) | (r - 0x2118)
+            self.vram[i] = v
+            if self._dma_from_stack:
+                self.vram_from_stack.add(i)
+            if bool(self.vmain & 0x80) == (r == 0x2119):
+                self.vaddr = (self.vaddr + (1, 32, 128, 128)[self.vmain & 3]) & 0xFFFF
+        elif r == 0x2121:
+            self.cgaddr = v
+            self.cglatch = None
+        elif r == 0x2122:
+            if self.cglatch is None:
+                self.cglatch = v
+            else:
+                self.cgram[self.cgaddr * 2] = self.cglatch
+                self.cgram[self.cgaddr * 2 + 1] = v & 0x7F
+                self.cgaddr = (self.cgaddr + 1) & 0xFF
+                self.cglatch = None
         elif 0x4300 <= r <= 0x437F:
             self.dma[(r >> 4) & 7][r & 0xF] = v
         elif r == 0x420B:
@@ -152,10 +192,17 @@ class Machine:
             if b_to_a:
                 self.write(a, self.io_read(b))
             else:
+                kind, i = self._decode(a)
+                self._dma_from_stack = kind == "wram" and 0x0100 <= i <= 0x01FF
                 self.io_write(b, self.read(a))
+                self._dma_from_stack = False
             a_addr = (a_addr + step) & 0xFFFF
         c[2], c[3] = a_addr & 0xFF, a_addr >> 8
         c[5] = c[6] = 0
+
+    def load_ppu(self, vram, cgram):
+        self.vram[:] = vram
+        self.cgram[:] = cgram
 
     # --- helpers ----------------------------------------------------------
 

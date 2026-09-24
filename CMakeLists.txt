@@ -59,6 +59,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/Screens.cpp
     Source/Games/SMB2U/CharacterSelect.cpp
     Source/Games/SMB2U/LevelLoad.cpp
+    Source/Games/SMB2U/LevelGraphics.cpp
     Source/Games/SMB1/Game.cpp
     Source/Games/SMB1/GameModes.cpp
     Source/Games/SMB1/LevelLoad.cpp
