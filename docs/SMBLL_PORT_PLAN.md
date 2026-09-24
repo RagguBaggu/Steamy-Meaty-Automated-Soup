@@ -1106,6 +1106,10 @@ skeleton, byte-check every table, and verify by staging.
    machine to be reached; Toad's per-world scenes are M4's.
 7. `HandlePaletteAnimations`, the coin-heaven platform, and the gate: the
    sprite-aware Mesen trace and the 13-world population sweep.
+   **Code done 2026-09-23** (the coin-heaven platform was already in from
+   Units 1 and 5). The sweep (`Tools/Smb1PlayerProbe/smbll_sweep.py`)
+   passes 52/52 levels. The sprite-aware Mesen trace and the
+   castle-and-Bowser play session are the user's.
 
 ### M4 -- worlds 9 and A-D, the ending, pause and save
 

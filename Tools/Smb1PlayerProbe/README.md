@@ -1034,6 +1034,49 @@ Luigi run is 10 frames later than Mario's on the port alone, from the
 extra menu input); `compare.py` rebases `$0009` and prints a `NOTE`, and
 1-1 has nothing gated on the phase that the player touches.
 
+**Result, 2026-09-23: IDENTICAL for both brothers** over all 300 frames.
+
+### M3's gate: the same trace with its enemies in it
+
+The counterpart of SMB1's M3h. `smbll_player_probe.lua` now defaults to
+`SUPPRESS_SPRITES = false` and appends the six sprite-slot column groups
+(exists, ID, status, X hi, X lo, Y for slots 0-5); the port prints the
+same 65 columns with `--live-sprites`:
+
+```
+build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace --live-sprites > port_live.txt
+py -3.13 Tools\Smb1PlayerProbe\compare.py "D:\SMAS Disassembly\tools\mesen\log.txt" port_live.txt
+```
+
+On the port the player dies to 1-1's enemies around t=170; the console
+should agree frame for frame. Set `SUPPRESS_SPRITES = true` again to rerun
+the M2 gate.
+
+### `smbll_sweep.py`: the sprite-list population sweep
+
+```
+py -3.13 Tools\Smb1PlayerProbe\smbll_sweep.py [report.txt]
+```
+
+Every world (1-8, 9, A-D) and level, run on the **Release** probe with six
+run/jump cadences (star power refreshed every 100 frames), keeping the one
+that gets furthest. It checks the port's sprite-list parser against an
+independent decode of each level's list from the ROM: the list pointer
+the port loaded must be the one the ROM tables give (worlds A-D's
+overworld remap included), and every value the parser's index `$0739`
+takes must be an entry boundary -- SMB1's M3c parser bug (3 bytes where
+the ROM advances 2) lands between entries. The slot IDs seen are listed
+next to the list IDs passed for a plausibility read.
+
+Two traps it hit on the way, both about *which* frames to read: the title
+screen loads 1-1's list behind itself, so only game-mode-1 frames count
+and the level's list is the pointer most of them run on; and the game can
+move on by the last frame (a world-9 death goes to world A), so the world
+and level come from the frames on that list. Castles are thinly covered --
+the script stalls early in several.
+
+**Result, 2026-09-23: 52 levels, 0 problems.**
+
 ## The Layer 2 model (`l2_model.py`)
 
 SMB1's Layer 2 background goes through five links:

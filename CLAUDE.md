@@ -677,6 +677,22 @@ here.
   M4's cutscene state machine calls it; Toad's per-world scenes
   (`CODE_00D626`) are M4's. SMB1's eight traces and the SMBLL physics
   compare against the cartridge are unchanged.
+  **M3 Unit 7 (2026-09-23): the palette engine and M3's gate.**
+  `HandlePaletteAnimations` (`CODE_0FED86`, in `LevelGraphics.cpp`) --
+  SMB1's audited routine (no divergences; 6accd35 adds 8-4's thunder
+  scratch) with SMBLL's deltas: a `$0200` gate on the whole engine, and
+  the per-area animation picked by `$0F26` (bonus room, cave, thunder)
+  through a `JMP ($00E4)` table where SMB1 tests area numbers. The coin-
+  heaven platform was already in (Units 1 and 5). **The Mesen gates:** M2's
+  physics compare came back IDENTICAL for both brothers, and M1's compare
+  now reports 0 sections differing -- the title's CGRAM is identical, and
+  the preview/level differences are verified to be only palette-cycle
+  phase (each console group is exactly one table step; the console's
+  level-entry stalls shift `$0E74`). M3's own gate has two halves:
+  `smbll_sweep.py` (new) passes 52/52 levels -- every list pointer
+  matches the ROM tables and the parser never lands between entries --
+  and the sprite-aware Mesen trace (`smbll_player_probe.lua`, now live by
+  default, against `--smbll --trace --live-sprites`) is the user's to run.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
