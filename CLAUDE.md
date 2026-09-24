@@ -696,6 +696,10 @@ here.
   on hardware the same day** -- 300 frames x 65 columns, including Mario
   jumping into 1-1's Parakoopa and dying at t=148 on both sides. **M3 is
   complete**; only its castle-and-Bowser play session is outstanding.
+  **M4 (worlds 9/A-D, the ending, pause and save) started 2026-09-23**, in
+  six units listed in the plan. Unit 1: `LevelTileAnimations`
+  (`CODE_0FF000`, SMB1's minus its `$0B76` gate), and the shell's demo 1
+  now plays SMBLL end to end (all 16 script entries match the ROM).
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

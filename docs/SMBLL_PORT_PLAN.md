@@ -1129,6 +1129,25 @@ probe's `--demo` mode.
 **Done when:** SMBLL has no named stubs and the ending, the save and the
 world-9/A-D unlocks are verified against the cartridge.
 
+**Units (2026-09-23)**, the same method as M3 (audit SMB1's file against
+its listing first, then SMBLL's from it):
+
+1. `LevelTileAnimations` and the shell's demo 1. **Done 2026-09-23.** The
+   routine is SMB1's without its `$0B76` gate, on SMBLL's frames at
+   `$10C000`. Demo 1 needed nothing new: `Cartridge` already launches
+   SMBLL for `$7FFF00 == 4`. `--demo` reaches it at frame 2819 (the
+   shell's title idles longer than the mode's 2000-frame default), and
+   all 16 timed script entries match `DATA_0FF73D`/`DATA_0FF74D`.
+   `Boot.cpp`'s comment that demos 1-3 bounce back and `Cartridge.cpp`'s
+   "only the M0 skeleton" are stale; they are left for a quiet moment in
+   the shell files.
+2. `Pause.cpp`: `CheckForPauseButton`, `ProcessPauseMenu`, `SMBLL_SaveGame`.
+3. `GameMode03_GameOverScreen` (the demo ends in it too).
+4. `Cutscene.cpp`: `GameMode02_Cutscene`, the ending, the world 9/A-D
+   unlocks.
+5. `CutsceneToad.cpp`: `CODE_00D626`, Toad's per-world scenes.
+6. The gate: Mesen checks of the ending, the save and the unlocks.
+
 ---
 
 ## 9. Suggested file layout
