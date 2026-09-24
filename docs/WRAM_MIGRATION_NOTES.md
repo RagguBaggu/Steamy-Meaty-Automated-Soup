@@ -11,10 +11,10 @@ the bottom of each section.
 | --- | --- | --- |
 | 0.1 gate script + baselines | done, 154 runs | inputs delivered |
 | 0.2 `Bus::Wram()` | done | -- |
-| 0.3 `WramView.h` | done | reviews |
+| 0.3 `WramView.h` | done | reviewed: OK |
 | 0.4 `wram_` members | done, gate identical | done (by SMB1 session) |
 | mechanical checker | -- | done (`Tools/SmbllAlign/wram_check.py`) |
-| 1 `$0008-$00FF` | done: 41 members, gate identical, check OK | go ahead |
+| 1 `$0008-$00FF` | done: 41 members, gate identical, check OK | done: 40 members, check OK, gate identical bar `smb1.demo` (SMB3 WIP, see notes) |
 | 2 `$0000-$0007` | | |
 | 3 `$0100-$07FF` | | |
 | 4 `$0800-$1FFF` | | |
@@ -160,6 +160,39 @@ argument passed to these functions is a local:
 There are also no `auto x = member_;` copies, no address-of on a
 multi-byte member, and no `std::array` calls outside the planned
 `WramArray` API (`at`/`front`/`back`/`swap`, array `==`).
+
+### Phase 0 review (2026-09-24)
+
+No problems found.
+- `WramView.h`: copy construction is deleted and copy assignment copies
+  the value; the compound operators cover every use.
+- `wram_` comes before every data member in SMBLL's `Game.h`, and the
+  constructor initializes it first.
+- `using Common::...` at namespace scope is fine.
+- The SMB1 session's two traps (printf varargs, and `sizeof`/`memcpy` on
+  a view) don't occur in SMBLL. The one `fprintf` in `Layer2.cpp` passes
+  8-bit references, which decay to values.
+- `Le24` masks to 24 bits. None of SMBLL's five 24-bit members do
+  wrapping arithmetic that would reach bit 24.
+
+### Phase 1 (2026-09-24)
+
+`wram_convert.py --game SMBLL --range 0008-00FF` converted 40 members.
+- It built with no hand edits, and `wram_check.py check` is OK.
+- The gate was run from a scratch git worktree: HEAD, plus the probe from
+  HEAD, plus the SMB3 session's uncommitted shell files as they stood
+  then. All 153 runs other than `smb1.demo` were identical, SMB1's and
+  every `smbll.*` included.
+- **`smb1.demo` differs at frame 11414, and it isn't this change.** At
+  that frame the shell launches game `$08`, where the baseline returned
+  to the title. That's the SMB3 session's uncommitted `Cartridge.cpp`,
+  which now runs SMB3's attract demo instead of bouncing. `smbll.demo`,
+  which covers the loop through SMBLL's own demo, is identical.
+- That run's baseline is stale until the next re-capture, which picks up
+  the SMB3 shell as it is by then.
+- **Lesson:** the baseline depends on the other sessions' uncommitted
+  shell work. Before re-capturing, note which of those files are dirty,
+  or the demo runs will move for reasons outside this migration.
 
 ## SMB1 session
 
