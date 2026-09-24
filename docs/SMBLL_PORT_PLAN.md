@@ -1164,7 +1164,22 @@ its listing first, then SMBLL's from it):
    --poke 00BB:02@400` on 1-1 gives a game over at frame 617 and the menu
    at 639.
 4. `Cutscene.cpp`: `GameMode02_Cutscene`, the ending, the world 9/A-D
-   unlocks.
+   unlocks. **Done 2026-09-24.** SMB1's cutscene audited first: one latent
+   gap -- the scroll step `CODE_03AE82` ends `BRA CODE_03AED8`, the
+   screen-edge clamp, which the cutscene's direct call skipped -- fixed in
+   both games (b95ba49). SMBLL's deltas: `$0EC4` picks Peach's table;
+   worlds 8 and D script the walk; Toad's speech is stripes `$0C`/`$0D`
+   with an `$08` hold; the finish (`CODE_0D8857`) is SMBLL's world advance
+   with the `NoWorld9Flag` skip; PUSH START sets `$07FC`; the ending's menu
+   (`CODE_0E819D`) moves the file on to world 9 or A. **Trap:** SMBLL's
+   `hardModeActiveFlag_` is `$07FB`; `$07FC` has no member. Three manifest
+   entries carry the relocated bank-`$00` tables. **Staging recipe** (1-4):
+   `--poke 0EC4:01@340 --poke 0770:02@340 --poke 0772:01@340 --poke
+   0754:00@344 --poke 0772:03@365`, Start after `$0BA3` reaches `$C0`, and
+   `--poke 002140:00@2470` -- the probe has no SPC engine, so APU port 0
+   echoes the last sound and `CODE_0E81E3`'s "music done" wait never ends.
+   Drop the `$0EC4` poke for the Toad path. The walk itself cannot be
+   staged at a level's start (the walls stop it).
 5. `CutsceneToad.cpp`: `CODE_00D626`, Toad's per-world scenes.
 6. The gate: Mesen checks of the ending, the save and the unlocks.
 

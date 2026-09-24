@@ -705,6 +705,10 @@ here.
   entry `SMBLL_PauseWindowHDMATable`, so the ROM needs re-importing once.
   Unit 3: the game-over screen (`GameMode03`, SMB1's one-player path);
   SMB1's audit found its two-player score wipe indexing past two arrays.
+  Unit 4: the end-of-castle cutscene and the ending (`GameMode02`, the
+  Toad and Peach paths, the close-up, SMBLL's world-9/A advance); SMB1's
+  audit found the cutscene's scroll step skipping the screen-edge clamp,
+  fixed in both games. Three more manifest entries (bank `$00` tables).
   **SMB2U (`Source/Games/SMB2U/`, plan in `docs/SMB2U_PORT_PLAN.md`):
   Phase 0 and M1 done 2026-09-24.** SMB2U runs on a `Soup::Fiber` (its screens
   are blocking code; the four WaitForVBlank loops are the only yields),
