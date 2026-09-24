@@ -1,22 +1,41 @@
 # SMB2U port plan (Super Mario Bros. 2, USA)
 
-Status: **not started.** This is the plan, written 2026-09-18 after a survey
-of `SMB2U/` in the disassembly checkout (see the `disassembly-checkout-location`
-memory note). SMB1 is being worked on in parallel by a separate session; see
-"Working alongside the SMB1 port" below before touching any shared file.
+Status: **Phase 0 done 2026-09-24** -- see "P0 results" in section 9.
+M1 (the title screen) is next. Second revision, 2026-09-23. The first revision was
+written 2026-09-18, before SMB1 became a release candidate and before SMBLL's
+M0-M3. This revision re-measures every claim the first one made against the
+disassembly (all of them held; two were understated), adds four findings the
+first survey missed, and re-draws the milestones around what the SMB1 and
+SMBLL ports actually taught.
 
 Source of truth: `SMB2U/Routine_Macros_SMB2U.asm` (54,571 lines, vs SMB1's
-38,765), `SMB2U/RAM_Map_SMB2U.asm` (835 lines), `SMB2U/Misc_Defines_SMB2U.asm`,
-and `SMAS/RomMap/ROM_Map_SMAS_U.asm` for placement. In a SMAS cart SMB2U keeps
-its standalone bank numbers -- banks `$11`-`$19`, `$1A` (graphics), `$1B`-`$1E`,
-`$2F`, plus the music bank at `$1FC000` -- so every `CODE_11xxxx` /
-`DATA_11xxxx` label in the disassembly *is* a real SMAS(USA) address and drops
-straight into the sparse ROM without relocation.
+38,765), `SMB2U/RAM_Map_SMB2U.asm` (835 lines),
+`SMB2U/Misc_Defines_SMB2U.asm` (509), and `SMAS/RomMap/ROM_Map_SMAS_U.asm`
+for placement, in the checkout named by the `disassembly-checkout-location`
+memory note.
 
-As with SMB1, only the `== $00` arm of every
+As with SMB1 and SMBLL, only the `== $00` arm of every
 `if ...(!ROM_SMB2U_U|!ROM_SMB2U_E|!ROM_SMB2U_J)` applies: no standalone reset
-prologue, no own SPC engine upload, no own splash/file select. USA is the
-`else` of the PAL and Japanese ifdefs.
+prologue, no own SPC engine upload, no own splash or file select. **Re-read
+the build-arm rule in CLAUDE.md before trusting any conditional**; SMB1's M3e
+found a second conditional family whose sense is the *opposite* of the first,
+and SMB2U has more ifdefs than either game ported so far.
+
+---
+
+## 0. What changed in this revision
+
+| Revision 1 said | Re-measured 2026-09-23 |
+| --- | --- |
+| 152 `WaitForVBlank` call sites | 141 lines reference them, across 4 variants (86 `_Global`, 23 `_TitleWarpZoneAndGameOverScreen`, 19 `_EndingPart3`, 13 `_EndingPart1And2`). The count was high, **but the conclusion was understated in the other direction**: there are only **four** yield *sites*, one spin loop per variant. See 1.1. |
+| Player is sprite slot 0 | Confirmed verbatim from `RAM_Map_SMB2U.asm:35-49`. Stride `$0A`, index 0 = player, 1-9 = sprites. |
+| Offset-per-tile needed, `Soup::PPU` lacks it | Confirmed still absent (`PPU.cpp:407`, `BppForBG` returns -1 for BG3 in modes 2/4/6 and nothing consumes the table). Mode 2 is entered in **six** places, not just the title screen. |
+| Open Q1: does the SMAS build show SMB2U's own title/character select? | **Answered: yes.** `SMB2U_ProcessTitleScreen_Main` is called unconditionally at line 212; only `SMB2U_ProcessFileSelect_Main` sits inside the standalone-only arm. M1 is on the critical path. |
+| "every `CODE_11xxxx` label *is* a real SMAS address, no relocation" | **False** (found by P0.0). The labels are SMASW (USA) addresses; SMAS (USA) differs in whole regions of banks `$00`, `$11` and `$12` (2.6). Separately, two SMB2U routines are placed in the shell's bank `$00` (`SaveGame` at `$009152`, `UnknownRoutine` at `$0091F9`), and the music-bank uploader is `%ROUTINE_SMAS_UploadSMB2UMusicBank($008B27)`. |
+
+New in this revision: 2.3 (the macro listing), 2.4 (direct page as a register
+window), 2.5 (nothing transfers from SMB1/SMBLL), 4 (the fiber contract
+written out), 7 (method), and a concrete ordering in 9.
 
 ---
 
@@ -24,305 +43,687 @@ prologue, no own SPC engine upload, no own splash/file select. USA is the
 
 ### 1.1 SMB2U's control flow is blocking, not a per-frame state machine
 
-SMB1's main loop is a game-mode/state table, which is why
+SMB1's and SMBLL's main loops are game-mode/state tables, which is why
 `Games::SMB1::Game::RunFrame()` can be "one main-loop iteration, then the
-VBlank routine". SMB2U is not written that way. It calls
-`SMB2U_WaitForVBlankRt_*` **152 times** (SMB1: 3, in one unported ending
-routine). Whole screens are straight-line code with waits in the middle --
-`SMB2U_ProcessTitleScreen_Main` (line 45993) runs the entire title screen,
-story text crawl and character select inside one call that never returns
-until the player has picked a character; the level loader at `CODE_1181A8`
-likewise force-blanks, loads, waits for VBlank, loads more, and only then
-enters the gameplay loop at `CODE_1182CE`.
+VBlank routine". SMB2U is not written that way. Whole screens are
+straight-line code with waits in the middle: `SMB2U_ProcessTitleScreen`
+(defined at line 45993, placed at `$128F48`) runs the entire title screen,
+story crawl and character select inside one call that does not return until
+the player has picked a character. The level loader at `CODE_1181A8`
+force-blanks, loads, waits for VBlank, loads more, and only then enters the
+gameplay loop.
 
 Three ways to handle that:
 
 | Approach | Verdict |
 | --- | --- |
-| Hand-restructure each blocking routine into an explicit state machine | **No.** 152 wait sites; every one becomes an invented state variable with no counterpart in the disassembly. It destroys the 1:1 property the whole port is built on and makes every future bug a "did we translate it or did we restructure it?" question. |
+| Hand-restructure each blocking routine into an explicit state machine | **No.** Every wait becomes an invented state variable with no counterpart in the disassembly. It destroys the 1:1 property the whole port is built on and makes every future bug a "did we translate it or did we restructure it?" question. |
 | C++20 coroutines | **No.** `co_await` has to propagate through every caller, so the entire `JSL` call graph becomes coroutine-typed -- including routines shared with non-blocking callers. |
-| Run the game module on its own stack (fiber), `WaitForVBlank` yields to the host | **Yes.** The translated code keeps the original's shape exactly; the yield is confined to one primitive. |
+| Run the game module on its own stack (fiber), the wait loop yields to the host | **Yes.** The translated code keeps the original's shape exactly; the yield is confined to one primitive. |
 
-**Decision: a fiber-based execution model, `Soup::Fiber`, in `Source/Core/`.**
-`Games::SMB2U::Game::RunFrame()` resumes the game fiber; the fiber runs until
-some translated routine calls `WaitForVBlank()`, which switches back to the
-host; the host then runs `SMB2U_VBlankRoutine` (an ordinary non-blocking
-function, on the host stack) and returns from `RunFrame()`. Next frame
-resumes the fiber where it left off. Because it is a fiber, not a thread,
-there is exactly one runnable context at a time and nothing needs locking.
+**Decision stands: a fiber-based execution model, `Soup::Fiber`, in
+`Source/Core/`.**
 
-Implementation: `CreateFiber`/`SwitchToFiber`/`ConvertThreadToFiber` on
-Windows behind a small interface, so a `ucontext`/thread-handshake backend
-can be dropped in later without touching game code. The build is
-Windows-only today (CLAUDE.md, "Build"), so ship the Win32 backend first and
-leave the seam.
+**The anatomy, read off the source rather than assumed.** All four variants
+are the same shape. `SMB2U_WaitForVBlankRt_Global` (line 16) is the model:
 
-**Known cost, flag it now:** a fiber's stack is not serializable. If the
-project ever wants save states or rewind, SMB2U becomes the hard case. The
-alternative -- restructuring 152 wait sites by hand -- trades a save-state
-problem for a fidelity problem, which is the worse trade for this port.
-Revisit only if save states become a real requirement.
+```
+.TurnOnFBlank:   STZ HDMAEnableMirror / LDA #$80 / BRA +
+.TurnOffFBlank:  LDA #$0F
++:               STA ScreenDisplayRegisteMirror
+.Main:           <reload the stripe-image pointer from DATA_11C1D0,x>
+                 STZ WaitForVBlankFlag
+-:               LDA WaitForVBlankFlag
+                 BPL -                    ; <-- THE ONLY YIELD POINT
+                 JSL SMB2U_PollJoypadInputs_Main
+                 CLI
+                 RTL
+```
 
-Details to get right in the primitive:
+So the fiber work is **four small functions containing one `Yield()` each**,
+not 141 rewrites. Everything around the yield -- the force-blank mirror, the
+pointer reload, the joypad poll -- is ordinary translated code.
 
-- `SMB2U_WaitForVBlankRt_Global_Main` (line 16) also reloads the stripe-image
-  pointer from `DATA_11C1D0` and polls the joypad *after* the wait -- all of
-  that is translated code around the yield, not part of the yield.
-- There are four wait variants (`_Global`, `_EndingPart1And2`,
-  `_EndingPart3`, `_TitleWarpZoneAndGameOverScreen`); they differ in what
-  they do around the yield, not in the yield itself.
-- Loops that spin on `$13` (e.g. the layer-loader loop at `CODE_118257`) run
-  with NMI disabled and are terminated by the loader routines themselves,
-  not by VBlank. They need no yield -- do not "helpfully" add one.
+The four differ only in what surrounds the yield, and the differences are
+real and must be kept:
+
+| Variant | Placed at | Stripe pointer table | Stride | Bank byte | Tail |
+| --- | --- | --- | --- | --- | --- |
+| `_Global` | `$118009` | `DATA_11C1D0` | 3 | from the table | `CLI` / `RTL` |
+| `_EndingPart1And2` | `$1291E4` | `DATA_119C17` | 2 | constant `DATA_119C17>>16` | `CLI` / **`RTS`** |
+| `_EndingPart3` | `$13E700` | `DATA_11BDA6` | 2 | constant **`DATA_11BDBA>>16`** (a different label to the table; same bank, so harmless -- transcribe it as written) | `CLI` / **`RTS`** |
+| `_TitleWarpZoneAndGameOverScreen` | `$14F900` | `DATA_15E000` (long) | 3 | from the table | **no `CLI`** / `RTL` |
+
+**The release side is the VBlank routine, and it is conditional.**
+`SMB2U_VBlankRoutine` (line 42123; the listing says `$1191F0`, the
+cartridge has it at `$119194` with `Main` at `$1191C2` -- see 2.6) reads the flag and
+`BNE CODE_119216` -- if the flag is *nonzero*, i.e. nobody armed a wait, it
+takes a short path that does **not** `DEC` the flag. Only the two arming
+paths (lines 42136 and 42230) release the waiter. So the faithful
+translation of the spin loop is a loop, not a single yield:
+
+```cpp
+while (!(ReadWaitForVBlankFlag() & 0x80)) { fiber.Yield(); }
+```
+
+That matters: it is what makes a wait taken with NMI disabled hang exactly
+the way the cartridge hangs, instead of silently running on. Add a debug-only
+watchdog (e.g. assert after ~600 consecutive yields with no release) so a
+translation bug shows up as a diagnosable stall rather than a frozen window.
+
+**Two flags on this routine** (the second settled by P0.0). The disassembly's own comment reads
+"Glitch: This routine uses non-VBlank safe scratch RAM addresses!" -- a
+retail defect, so it belongs in the faithful path and on the list for the
+eventual retail-bug-toggle CVar (see the `smas_retail_bug_toggle_idea`
+memory note). And `SMB2U_WaitForVBlankRt_EndingPart3.TurnOnFBlank` does
+`LDA #$80` then `BEQ +`, which the disassembly annotates "Note: This will
+always branch" -- with A = `$80` the Z flag is *clear*, so it does not
+branch and falls into `.TurnOffFBlank`. **Do not trust the comment.**
+The cartridge settles it without Mesen: `$13E700` is `A9 80 F0 02 A9 0F`,
+so `TurnOnFBlank` falls through and stores brightness `$0F` -- the screen
+comes *on*, not blanked. Translate the instructions, not the comment. This is the same "read, don't infer" shape that produced
+SMBLL's `DATA_0D89C5` 16-entry finding.
+
+**Known cost, flagged again:** a fiber's stack is not serializable. If the
+project ever wants save states or rewind, SMB2U is the hard case. The
+alternative -- restructuring by hand -- trades a save-state problem for a
+fidelity problem, which is the worse trade for this port. Revisit only if
+save states become a real requirement.
+
+**Loops that do not get a yield.** Loops that spin on `$13` (e.g. the
+layer-loader loop at `CODE_118257`) run with NMI disabled and are terminated
+by the loader routines themselves, not by VBlank. They need no yield -- do
+not "helpfully" add one.
 
 ### 1.2 The player is sprite slot 0
 
-`RAM_Map_SMB2U.asm` lines 35-49: `Player_XPosHi = $0014`,
-`NorSpr_XPosHi = $0015`, `Player_YPosHi = $001E` -- i.e. one set of parallel
-arrays with stride `$0A`, index 0 = player, indices 1-9 = the nine normal
-sprite slots. Position, speed, state, facing and timers all share this layout.
+`RAM_Map_SMB2U.asm:35-49`: `Player_XPosHi = $0014`, `NorSpr_XPosHi = $0015`,
+`Player_YPosHi = $001E`, `Player_XPosLo = $0028`, `Player_XSpeed = $003C`,
+`Player_CurrentState = $0050`, `NorSpr_CurrentStatus = $0051` -- one set of
+parallel arrays with stride `$0A`, index 0 = player, indices 1-9 = the nine
+normal sprite slots. Position, speed, state, facing and timers all share the
+layout.
 
-Consequence: **the SMB1 milestone shape does not transfer.** SMB1 could ship
-"player physics, no enemies" (its M2) because its player is a separate
-subsystem. In SMB2U, the player's movement, the carry/throw system and the
-sprite engine read and write the same tables through the same helpers, so the
-sprite slot machinery has to exist before the player does anything
-interesting. The milestones below are ordered accordingly: slot management
-comes first, and "playable" and "enemies" sit much closer together than they
-did in SMB1.
+Consequence: **the SMB1/SMBLL milestone shape does not transfer.** Those
+games could ship "player physics, no enemies" as their M2 because their
+player is a separate subsystem. In SMB2U the player's movement, the
+carry/throw system and the sprite engine read and write the same tables
+through the same helpers, so slot machinery has to exist before the player
+does anything interesting. The milestones below are ordered accordingly:
+slot management comes first, and "playable" and "enemies" sit much closer
+together than they did in SMB1.
+
+Practical consequence for `RamMap.cpp`: these are ten-element arrays with the
+player at index 0, so register them as arrays, not as a scalar plus a
+separate nine-entry table. SMBLL's M1 lost time to exactly this class of
+error twice (`$075C` with two C++ members and one registration; the
+graphics-upload mirrors registered at SMB1's label *names* rather than both
+games' addresses).
 
 ---
 
-## 2. Other structural differences from SMB1 (things not to assume)
+## 2. Structural differences from SMB1/SMBLL -- things not to assume
+
+### 2.1 Level and layer layout
 
 - **Whole-level Map16 buffer.** `RAM_SMB2U_Level_LevelDataMap16Lo = $7E2000`
   / `...Hi = $7E9000`: the loader decodes the *entire* sublevel up front,
-  then the layer routines stream tilemap from it. Nothing like SMB1's
+  then the layer routines stream tilemap out of it. Nothing like SMB1's
   two-screen sliding buffer and per-column pipeline. Layer 2 Map16 lives at
   `$7F2000`, Layer 3 at `$7FC000`.
+  **This removes the single largest source of SMB1 defects.** The hills bug,
+  the `$073D` carry-flag bug and the §R1 method note were all properties of
+  the column pipeline. SMB2U has no column pipeline, so do not import that
+  anxiety -- but do not import the `--l2check` instrument either; it answers
+  a question SMB2U does not ask.
 - **Horizontal and vertical levels.** `RAM_SMB2U_Level_IsHorizontalLevelFlag`
   forks the main loop into two near-duplicate paths (`CODE_118257` vs
   `CODE_11833B`) with two sets of layer loaders: horizontal
   `CODE_14ED60`/`CODE_13F000`/`CODE_158000` (layers 1/2/3), vertical
   `CODE_14E6B0`/`CODE_13F500`/`CODE_158500`. Both must be ported; 1-1 alone
-  exercises both (its vase interiors are vertical).
-- **Sublevels.** Levels are split into up to 6 sublevels each
-  (`Levels/<world>-<level>/*_Level_Sub0N.bin` in the disassembly = contiguous
-  ROM from `DATA_11D251` onward), with separate sprite-data streams, plus
-  vase-interior sublevels with their own pointer tables
-  (`SMB2U_VaseInteriorLevelDataPtrs`, line 40073) and checkpoint state
+  exercises both, because its vase interiors are vertical.
+- **Sublevels.** Levels are split into up to 6 sublevels each. Confirmed in
+  the listing at line 5972 onward: `DATA_11D251` is 1-1 sublevel 0, and the
+  sublevels are contiguous `incbin`s from there, addressed by a split
+  low-byte/high-byte pointer pair (lines 5927 and 5950) with bank `$11`
+  implied. Vase interiors have their own pointer table
+  (`SMB2U_VaseInteriorLevelDataPtrs`) and checkpoint state
   (`SMB2U_StoreNewCheckpointInformation` / `...LoadCheckpointInformation`).
-- **Four playable characters** with different physics
-  (`SMB2U_CharacterStats`, line 4321) chosen on a per-life character-select
-  screen.
-- **BG Mode 1 for gameplay, BG Mode 2 for the title screen** -- see the PPU
-  gap below.
+- **Four playable characters** with different physics (`SMB2U_CharacterStats`)
+  chosen on a per-life character-select screen. The nine player states are a
+  proper `dw` dispatch table at line 6380
+  (`PlayerState00_Normal` .. `PlayerState08_HasBeenHurt`) -- **read it, do
+  not infer it from the `!Define_SMB2U_PlayerStateNN_*` constants**, which is
+  the trap SMBLL's 16-entry loader table set.
+- **BG Mode 1 for gameplay, BG Mode 2 for the title screen and five other
+  places.** See section 3.
+
+### 2.2 Sprites
+
+71 unique `SMB2U_NorSprNN_*` IDs (SMB1's engine has roughly half that), on
+top of a separate nine-entry *status* dispatch (`NorSprStatus00_EmptySlot`
+.. `NorSprStatus09_DrawDeadMiniFryguy`, table at line 10449). So SMB2U has
+**two orthogonal sprite dispatches**, ID and status, where SMB1 has one ID
+dispatch plus a handful of special cases. Budget M4 accordingly.
+
+### 2.3 The listing is macro-placed, not linear (new)
+
+SMB2U's listing has **163 `macro` definitions and 148
+`InsertMacroAtXPosition` sites**, against SMB1's 44 macros. A routine's body
+is defined in one place in the file and *placed* at a ROM address somewhere
+else entirely -- `ROUTINE_SMB2U_ProcessTitleScreen` is defined at line 45993
+and placed by a `%ROUTINE_SMB2U_ProcessTitleScreen(NULLROM) ; $128F48` at
+line 8705, inside a build-arm `if/elseif/else`.
+
+Three consequences, all of them address-correctness hazards of exactly the
+kind that produced SMB1's bank-`$05` shift regions:
+
+1. **A routine's real address is on its invocation line (as a comment) or on
+   its first inner `CODE_xxxxxx` label -- never its position in the file.**
+   `ProcessTitleScreen`'s body begins `Main:` with no address, and the very
+   next label is `CODE_128F50`, which is the truth.
+2. **Reading the file top to bottom gives you the wrong order and the wrong
+   neighbours**, so the usual "size a table by the gap to the next label"
+   technique is unsafe here. Size tables from the invocation sites, or by
+   reading the bytes out of the user's ROM at `rom/`.
+3. **`NULLROM` invocations are real.** A `%ROUTINE_...(NULLROM)` inside a
+   build arm means "placed at the current assembly position in this bank",
+   and the trailing comment carries the address for the USA build. A
+   `%FREE_BYTES(NULLROM, n, $FF)` next to it is padding, not code.
+
+**Build a placement index first (P0.0) -- done, and it found more than
+this section predicted; see 2.6.** One pass over the listing
+extracting every `%ROUTINE_*`/`%DATATABLE_*` invocation with its build arm
+and its address comment, written to a checked-in table, is a few hours and
+removes an entire bug class. `Tools/ManualIndex` already exists as a
+precedent for a small index-building utility.
+
+### 2.4 Direct page is used as a register window (new)
+
+`CODE_11803C` and `SMB2U_VBlankRoutine` both do `PHD / TCD` to `$2100` and
+then address PPU registers with **direct-page** instructions:
+
+```
+LDA.b #!REGISTER_ScreenDisplayRegister>>8 / XBA
+LDA.b #!REGISTER_ScreenDisplayRegister    / TCD
+...
+STA.b !REGISTER_BG1HorizScrollOffset      ; this is $2110, not zero page
+```
+
+The main code otherwise runs with `TCD` to `$0000`, where `.b` addressing
+*is* zero page. **Any mechanical "`.b` means WRAM" reading of this listing is
+wrong**, and it is wrong in the VBlank routine, once per frame, on the
+scroll registers. SMB1's init has a similar block; SMB2U does it in the hot
+path. When translating, check what `D` is before reading any `.b` operand.
+
+### 2.5 Nothing transfers from SMB1 or SMBLL at the code level (new)
+
+SMBLL was a modified *copy* of SMB1's engine, ~83% instruction-identical,
+which is why `Tools/SmbllAlign` and the seed-from-SMB1 method worked and why
+auditing SMB1 first paid for itself eight times over.
+
+**SMB2U shares none of that.** It is a different game (Doki Doki Panic's
+engine), with its own RAM map, its own object format, its own sprite engine
+and its own control-flow model. Concretely:
+
+- **Do not run the aligner against it.** `Tools/SmbllAlign` answers "which
+  SMB1 routine is this a copy of", and the answer here is "none".
+- **Do not seed files from `Source/Games/SMB1/`.** Section 6.1 of the SMBLL
+  plan is specific to SMBLL and does not generalise.
+- **`docs/SMB1_AUDIT_LOG.md` gets no new entries from this port.** The
+  audit-first discipline existed because SMBLL inherited SMB1's *bugs*;
+  there is nothing to inherit here.
+
+What *does* transfer is the process, and it is most of the value -- see
+section 7.
+
+### 2.6 What P0.0 found: the listing's addresses are SMASW (USA)'s (new)
+
+`Tools/Smb2uIndex/` (README there) finds every placed routine in the
+cartridge, sizes the whole listing for SMAS (USA), and checks every label
+against the ROM's bytes: 5,496 labels, 4,937 checked, **0 failures**. It
+turned the macro-placement worry of 2.3 into something bigger:
+
+- **The disassembly's `CODE_xxxxxx` names are SMASW (USA) addresses**, not
+  SMAS (USA)'s -- measured by sizing one stretch of bank `$11` under every
+  build the disassembly knows; only SMASW (USA) / SMAS J2 reproduce the
+  cartridge's `-$5C`. 40 of 121 placed routines, and whole stretches of
+  plain code between them, sit at a different address from their name:
+  bank `$11` has three regions (0, `-$12`, `-$5C`), bank `$12` five (0,
+  `-7`, `-6`, 0, `-4`), bank `$00`'s relocated `SaveGame` has its internal
+  labels `+$42` off. Banks `$13`-`$15` are clean. **Rule: take every address
+  from `Tools/Smb2uIndex/labels.json`, never from a label's name.** The
+  cartridge's own NMI/IRQ vectors (`$118003: JMP $91C2`, `$118006:
+  JMP $956C`) independently confirm the bank-`$11` numbers.
+- **The later revision has code SMAS (USA) does not**, and it sits on build
+  arms a by-eye reading will not notice: a 16/32-frame level-entry **pause
+  delay** (`AllowPauseFlag`/`PreventPauseTimer`, in both main-loop paths and
+  their shared helper `CODE_118550`) and an extra `JSL
+  SMB2U_BufferSpriteListData` in the main loop. **Do not translate them.**
+- **asar has no operator precedence** (nothing in the disassembly enables
+  `math pri`), and its defines are text. `#(!REGISTER_WriteToVRAMPortLo&$0000FF<<8)+$01`
+  is `$1801` in the cartridge; C++ precedence gives `$2101`. There are 45
+  precedence-sensitive expressions in SMB2U. **Parenthesise every translated
+  constant in asar's left-to-right order**, and check it against the ROM
+  with `Tools/Smb2uIndex/explain.py` when in doubt.
+- Smaller asar syntax the translation must read correctly: ` : ` separates
+  two statements on one line (`db $F0 : dw !RAM_X` is 3 bytes); `dw "STORY"`
+  is two bytes per character; a bare `.Main` is a sublabel and a bare row of
+  dashes is an anonymous label, not a comment.
 
 ---
 
 ## 3. libSoup gap: offset-per-tile
 
-`SMB2U_InitializeMode2ScreenScrolling` (line 47317) and
-`SMB2U_UpdateMode2ScreenScrollingData` (47344) set
-`!BGModeAndTileSizeSetting_Mode02Enable` and build a 4x32-entry table at
-`RAM_SMB2U_TitleScreen_Mode2LayerScrollingDataTable`, uploaded to VRAM
-`$4800`. That is genuine **SNES Mode 2 offset-per-tile scrolling**, used to
-slide the title screen's story-text columns.
+`SMB2U_InitializeMode2ScreenScrolling` (placed at `$14D78D`) sets
+`!BGModeAndTileSizeSetting_Mode02Enable`, points at VRAM `$4800` with a
+`$0080`-byte table, and calls `SMB2U_UpdateMode2ScreenScrollingData`
+(`$14D7BD`), which builds the 4x32-entry table at
+`RAM_SMB2U_TitleScreen_Mode2LayerScrollingDataTable`. That is genuine
+**SNES Mode 2 offset-per-tile scrolling**, used to slide the title screen's
+story-text columns.
 
-`Soup::PPU` does not implement it. `PPU::BppForBG` (Source/Core/PPU.cpp:276)
+It is entered from **six** sites (lines 188, 1262, 1509, 1606, 1639, 31060),
+not one, so it is not a title-screen curiosity that can be special-cased.
+
+`Soup::PPU` does not implement it. `PPU::BppForBG` (Source/Core/PPU.cpp:407)
 returns `-1` for BG3 in modes 2/4/6 with the comment "repurposed as an
 offset-per-tile table", but nothing consumes that table -- BG1/BG2 render
-with plain BG1HOFS/BG1VOFS scroll in those modes.
+with plain BG1HOFS/BG1VOFS in those modes.
 
-Work item (**P0.4**, blocking M1): implement offset-per-tile in
-`PPU::DecodeBGPixel`'s tilemap lookup for modes 2, 4 and 6 -- per 8-pixel
-column, fetch the BG3 tilemap entries at the current H position and apply the
-H and/or V offset to BG1/BG2 per the mode's rules (mode 4 packs both into one
-entry, modes 2/6 use two). This is a real-hardware feature with fiddly edge
-cases (the leftmost column is never offset; the offset applies to the tile
-fetch, not the pixel). Verify against a Mesen trace of the SMB2U title screen
-before trusting it.
+Work item **P0.4**: implement offset-per-tile in `PPU::DecodeBGPixel`'s
+tilemap lookup for modes 2, 4 and 6 -- per 8-pixel column, fetch the BG3
+tilemap entries at the current H position and apply the H and/or V offset to
+BG1/BG2 per the mode's rules (mode 4 packs both into one entry, modes 2/6 use
+two). Real-hardware feature with fiddly edge cases: the leftmost column is
+never offset, and the offset applies to the *tile fetch*, not the pixel.
+Book I has the register-level description; the `smas_snes_dev_manuals` memory
+note has the OCR search workflow.
 
-Everything else SMB2U leans on is already in libSoup: HDMA (wavy screen
-effect, sky gradients, the vase-interior window), windows + color math
-(pause menu), the V-count raster IRQ, general DMA, the SPC ports.
+**This is the one piece of libSoup that SMB2U needs and that has no consumer
+today, so it also has no test today.** Write it against a Mesen capture of
+the SMB2U title screen before trusting it, and treat it as a `libSoup`
+contribution in its own right (the `libsoup_reusable_library_goal` memory
+note): it is a generic PPU feature, not an SMB2U workaround.
+
+Everything else SMB2U leans on is already in libSoup: HDMA (wavy screen,
+sky gradients, the vase-interior window), windows + colour math (pause menu),
+the V-count raster IRQ, general DMA, the SPC ports.
 
 ---
 
-## 4. Assets
+## 4. The fiber contract
 
-New `AssetManifest.cpp` entries, all `Kind::RomRange` except where noted.
-Addresses come from the labels named here; sizes by the usual next-label-gap
-technique. Append them at the end of the table (see section 7).
+`Source/Core/Fiber.h/.cpp`. Small: create / switch / destroy, a Win32
+`CreateFiber`/`SwitchToFiber`/`ConvertThreadToFiber` backend behind a thin
+interface so a `ucontext` or thread-handshake backend can be dropped in later
+without touching game code. The build is Windows-only today (CLAUDE.md,
+"Build"), so ship Win32 first and leave the seam.
+
+The per-frame protocol:
+
+```
+Cartridge::RunFrame()
+  -> SMB2U::Game::RunFrame()
+       resume the game fiber          // returns when the fiber yields
+       run SMB2U_VBlankRoutine        // ordinary function, HOST stack
+       return
+```
+
+Because it is a fiber, not a thread, exactly one context is runnable at a
+time and nothing needs locking.
+
+Four rules that fall out of the design, all of them load-bearing:
+
+1. **No non-trivial destructors in translated routines.** Exiting to the
+   shell is `JML.l SMAS_ResetToSMASTitleScreen_Main` from deep inside the
+   call stack (lines 31225, 31324, 46154, 46320, and a `CopyOf...` variant at
+   46350) -- it never returns. `Cartridge::ReturnToShell` destroys the module
+   and therefore the suspended fiber, and a destroyed fiber's frames are
+   **not** unwound. Keep translated locals POD, which is what a faithful
+   65816 translation produces anyway. Make this a rule in the module's header
+   comment so it survives the sessions that come later.
+2. **Exit is a request, not a jump.** Translate the `JML` as "set
+   `exitToShellRequested_`, then yield", and have `RunFrame` check it after
+   the resume returns -- the same `TakeExitToShellRequest()` shape SMB1 and
+   SMBLL already use (`Source/Games/SMB1/Game.h:85`), so `Cartridge` needs no
+   new concept.
+3. **Debug launch starts the fiber at a different entry point.** SMB1 and
+   SMBLL have a jump-to-level debug panel, and it is the single biggest
+   productivity tool in this port. With blocking control flow the equivalent
+   is "run the fiber body from `CODE_11817F` with world/level pre-set"
+   instead of from `CODE_11803C` -- cheap, because the fiber entry is just a
+   function pointer. Build it in P0.2, not later; it is what lets M2 be
+   worked on without M1 being finished.
+4. **Stack size: start at 1 MB and measure.** The original's stack is a few
+   hundred bytes of 65816 stack; what matters is the translated C++ call
+   depth, which is unknown until the deep paths (level load inside the main
+   loop inside the title handoff) exist. Instrument it once in P0.1 by
+   filling the stack with a pattern and reporting the high-water mark in the
+   debug panel.
+
+---
+
+## 5. Assets
+
+New `AssetManifest.cpp` entries, all `Kind::RomRange` except the music bank.
+`Game::SMB2U` already exists in the manifest's enum
+(`Source/Assets/AssetManifest.cpp:440`), so this is purely additive.
+**Append a new SMB2U section at the end of the table; never reorder existing
+entries.**
+
+Banks, confirmed from `SMAS/RomMap/ROM_Map_SMAS_U.asm`: `$11`-`$1E`
+(`%SMB2UBank11Macros` .. `%SMB2UBank1EMacros`), graphics at
+`%DATATABLE_SMB2U_Bank1AGraphics($1A8000)`, `$2F` (`%SMB2UBank2FMacros`),
+**(every other address in this section: from `Tools/Smb2uIndex/labels.json`,
+not from label names -- 2.6)**
+the music bank at `%ROUTINE_RT01_SMB2U_UploadMusicBank($1FC000)`, **plus two
+routines in the shell's own bank `$00`**: `%ROUTINE_SMB2U_SaveGame($009152)`
+and `%ROUTINE_SMB2U_UnknownRoutine($0091F9)`.
 
 | Group | Where |
 | --- | --- |
-| Level data | contiguous from `DATA_11D251` (1-1 sublevel 0) through the end of bank `$11`, plus the pointer tables that precede it |
-| Sprite data | `DATATABLE_SMB2U_LevelSpriteData` (line 43147) |
-| Uncompressed graphics | ~60 `SMB2U_UncompressedGFX_*` labels across banks `$18`, `$19`, `$1A` (`DATATABLE_SMB2U_Bank1AGraphics` at `$1A8000`), `$1B`, `$1C`, `$1D` -- FG tilesets, BG tilesets, per-world enemy sets, boss sets, title/character-select/ending/slot-machine tiles |
+| Level data | contiguous `incbin`s from `DATA_11D251` (1-1 sublevel 0) through the end of the region, plus the split lo/hi pointer tables that precede it (listing lines 5927 / 5950) |
+| Sprite data | `DATATABLE_SMB2U_LevelSpriteData` |
+| Uncompressed graphics | ~351 `SMB2U_UncompressedGFX_*` label references across banks `$18`, `$19`, `$1A`, `$1B`, `$1C`, `$1D` -- FG/BG tilesets, per-world enemy sets, boss sets, title/character-select/ending/slot-machine/pause tiles. Group them by tileset, not one entry per label. |
 | Palettes | the tables inside the `SMB2U_Buffer*PaletteData` routines (title, level preview, subspace, boss flash, ice crystal, Layer 3 stars, ending parts 1-3) |
-| Tilemaps / stripe images | mostly `db`-inline in the code (title border/logo, character select, level-preview border, game over, warp zone, ending) -- transcribe into C++ and byte-check, per CLAUDE.md's manifest rule, except the big ones (`DATATABLE_SMB2U_LevelPreviewTilemaps`, `DATATABLE_SMB2U_CastListOAMData`, `DATATABLE_SMB2U_VaseInteriorWindowHDMAData`) |
-| Music bank | `$1FC000`, `Kind::SpcUploadStream` (`ROUTINE_RT01_SMB2U_UploadMusicBank`, line 42777) |
+| Tilemaps / stripe images | mostly `db`-inline in the code (title border/logo, character select, level-preview border, game over, warp zone, ending) -- transcribe into C++ and byte-check against `rom/`, per CLAUDE.md's manifest rule, except the big ones (`DATATABLE_SMB2U_LevelPreviewTilemaps`, `DATATABLE_SMB2U_CastListOAMData`, `DATATABLE_SMB2U_VaseInteriorWindowHDMAData`) |
+| Music bank | `$1FC000`, `Kind::SpcUploadStream` (`ROUTINE_RT01_SMB2U_UploadMusicBank`) |
+| Stripe-pointer tables | `DATA_11C1D0`, `DATA_119C17`, `DATA_11BDA6`, `DATA_15E000` -- needed by the four wait variants, so needed in P0.2, before anything renders |
 
----
-
-## 5. Milestones
-
-Line numbers are the disassembly's, as a rough size signal.
-
-### Phase 0 -- skeleton, execution model, handoff
-
-- **P0.1 `Soup::Fiber`** (`Source/Core/Fiber.h/.cpp`): create/switch/destroy,
-  Win32 backend, a smoke test. ~200 lines.
-- **P0.2 `Games::SMB2U::Game` skeleton** (`Source/Games/SMB2U/Game.h/.cpp`):
-  `Init()` = `CODE_11803C`'s SMAS arm (the `$7FFB00` save-buffer unpack, the
-  PPU register block, `SMB2U_InitializeMode2ScreenScrolling`,
-  `CheckWhichControllersArePluggedIn`); `RunFrame()` = resume fiber + run
-  VBlank; `HandleIRQ()` = `SMB2U_IRQRoutine` (line 42459); the four
-  `WaitForVBlank` variants; `SMB2U_PollJoypadInputs` (42532); the full
-  `SMB2U_VBlankRoutine` (42123-42458: scroll registers, stripe-image uploads,
-  OAM/CGRAM DMA, HDMA re-arm); `RamMap.cpp` registering the `$00xx` and
-  `$02xx`-`$07xx` mirrors the way SMB1 does.
-- **P0.3 Shell handoff**: `Cartridge` gains `case 6` (construct / dispatch /
-  IRQ / exit-request, exactly the SMB1 shape) and a `DebugLaunchSMB2U`;
-  `Boot::GameMode07_InitializeSelectedGame`'s `default:` TODO
-  (Source/Games/SMAS/Boot.cpp:2613) gains the SMB2U arm uploading the
-  `$1FC000` bank; `Boot::AudioSampleData` gains `smb2uMusicBank`; `main.cpp`
-  loads it.
-- **P0.4 Offset-per-tile in `Soup::PPU`** (section 3). Independent of the
-  rest of Phase 0 -- can be done first or in parallel.
-- **Verification**: headless -- game select, Start on "Super Mario Bros. 2"
-  reaches `SMB2U::Game::Init()`, `$7FFF00` == 6, the boot DMAs land in VRAM,
-  the fiber survives a few hundred frames of yields.
-
-### M1 -- title screen, story crawl and character select
-
-`SMB2U_ProcessTitleScreen` (45993, ~370 lines) plus
-`SMB2U_UploadTitleScreenGraphics` (21506),
-`SMB2U_UploadCharacterSelectScreenGraphics` (21562),
-`SMB2U_BufferTitleScreenPaletteData` (45175),
-`SMB2U_UpdateMode2ScreenScrollingData`, the stripe-image upload engine,
-`SMB2U_HighlightCurrentlySelectedPlayer` (44999),
-`SMB2U_BufferCharacterSelectLifeCounterText` (22208), and the title /
-character-select tile and stripe data.
-
-Deliberately first: it is the smallest complete thing that proves *both*
-pieces of new infrastructure (the fiber model and offset-per-tile) on real
-translated code, and it is the game's actual entry point.
-
-**Verification**: Mesen Lua trace (the `mesen_lua_trace_workflow` memory
-note) -- BG1/BG2/BG3 tilemaps, the `$4800` offset table and CGRAM byte-exact
-at a few fixed frame counts.
-
-### M2 -- a level on screen (1-1, first screen)
-
-The level-load half of the main loop (`CODE_1181A8`-`CODE_1182C1`):
-`SMB2U_LoadLayer2BGHeader` (20499), `SMB2U_HandleLevelDataHacks` (20819),
-the object-stream to Map16 decoder, the horizontal layer 1/2/3 loaders
-(`CODE_14ED60`/`CODE_13F000`/`CODE_158000`), `SMB2U_BufferLevelPalette`,
-`SMB2U_CheckIfLevelUsesAnHDMAGradient` (47045) + `SMB2U_BufferHDMAGradient`
-(47066), `SMB2U_UploadLayer3Graphics` (21739), `SMB2U_SetLevelMusic` (31962),
-the level-preview screen (`SMB2U_UploadLevelPreviewLevelTilemap` 42790,
-`...PaletteData` 45321) and `SMB2U_DrawHealthCounter` (29107).
-
-Then the vertical variants (`CODE_14E6B0`/`CODE_13F500`/`CODE_158500` and
-`CODE_11833B`) as M2b -- 1-1 needs them for its vase interiors.
-
-**Verification**: the `$7E2000` Map16 buffer and the three tilemaps
-byte-exact against Mesen, same method as SMB1's M1.
-
-### M3 -- 1-1 playable
-
-Sprite-slot infrastructure first (`SMB2U_FindFreeNormalSpriteSlot` 47452,
-`SMB2U_SubOffScreen` 12013, `SMB2U_BufferSpriteListData` 43769,
-`SMB2U_UpdatePlayerSpritePosition` 46514,
-`SMB2U_CheckIfGeneratorShouldSpawnNewSprite` 44891), then the player: the
-nine `SMB2U_PlayerStateNN_*` handlers (6400-6800), per-character stats, tile
-collision, `SMB2U_DrawPlayerSprite` (42564),
-`SMB2U_CheckIfPlayerIsTouchingTheScreenEdge` (8138), scrolling, pick-up and
-throw, veggies, doors and vases (`SMB2U_ProcessBobOmbDoor` 40551,
-`SMB2U_LoadVaseInteriorLevelData` 37465,
-`SMB2U_InitializeVaseInteriorWindowHDMA` 30857,
-`SMB2U_GoToReturnPointUponLeavingVaseOrSubspace` 8404), subspace, and
-checkpoints.
-
-Biggest milestone by a distance, and the one where 1.2 bites -- budget for it
-accordingly.
-
-### M4 -- enemies, bosses, the rest of the loop
-
-Bank `$12`'s sprite handlers (lines 6342-20981, ~14.6k lines: every
-`NorSprNN_*`), generator sprites, the bosses and
-`SMB2U_UploadBossSpriteGraphics` (21455), the pause menu
-(`SMB2U_HandleLevelPauseMenuWindowingAndColorMath` 22339 and friends), game
-over, warp zones, and the slot-machine bonus game (44185-44846).
-
-### M5 -- endings and polish
-
-`SMB2U_ProcessEndingPart1/2/3` (8741 / 9085 / 26541), the cast list,
-`SMB2U_ProcessTheEnding` (1917), `SMB2U_SaveGame` (46361), level tile
-animations (22031) and the remaining palette animations.
+Note the disassembly's `SMB2U/Graphics/` folder is a placeholder; graphics
+live in the ROM and come out through `RomImporter` like everything else. The
+`SMB2U/Levels/*.bin` files (291 of them) are useful as a cross-check on the
+level-data manifest entry's bounds, nothing more -- **no asset bytes go in
+this repo.**
 
 ---
 
 ## 6. Suggested file layout
 
-Mirrors `Source/Games/SMB1/`:
+Mirrors `Source/Games/SMB1/` and `Source/Games/SMBLL/`:
 
 ```
 Source/Games/SMB2U/
-  Game.h / Game.cpp        init, main loop, VBlank, IRQ, joypad, WaitForVBlank
+  Game.h / Game.cpp        init, main loop, VBlank, IRQ, joypad, the 4 waits
   Constants.h              Misc_Defines_SMB2U transcriptions
-  RamMap.cpp               the $00xx / $02xx-$07xx mirror registry
-  TitleScreen.cpp          M1
-  LevelLoad.cpp            object stream -> Map16                     M2
-  LevelGraphics.cpp        tilesets, palettes, HDMA gradient, Layer 3 M2
-  Layers.cpp               the six layer 1/2/3 loaders (H and V)      M2
-  LevelText.cpp            preview screen, health counter, stripes    M2
-  Player.cpp               the nine player states + physics           M3
-  Sprites.cpp              slot management, off-screen, spawn         M3
-  Collision.cpp            tile probes against $7E2000                M3
-  Vases.cpp                doors, vase interiors, subspace            M3
-  Enemies.cpp / Bosses.cpp bank $12                                   M4
-  Menus.cpp                pause, game over, warp zone, slot machine  M4
-  Ending.cpp                                                          M5
-Source/Core/Fiber.h / Fiber.cpp                                       P0.1
+  RamMap.cpp               the $00xx / $02xx-$07xx registry (see 1.2!)
+  TitleScreen.cpp          title, story crawl, character select        M1
+  LevelLoad.cpp            object stream -> the $7E2000 whole-level map M2
+  LevelGraphics.cpp        tilesets, palettes, HDMA gradient, Layer 3   M2
+  Layers.cpp               the six layer 1/2/3 loaders (H and V)        M2
+  LevelText.cpp            preview screen, health counter, stripes      M2
+  Player.cpp               the nine player states + per-character stats M3
+  Sprites.cpp              slot management, off-screen, spawn, status   M3
+  Collision.cpp            tile probes against $7E2000                  M3
+  Vases.cpp                doors, vase interiors, subspace              M3
+  Enemies.cpp / Bosses.cpp bank $12's 71 IDs                            M4
+  Menus.cpp                pause, game over, warp zone, slot machine    M4
+  Ending.cpp                                                            M5
+Source/Core/Fiber.h / Fiber.cpp                                         P0.1
+Tools/Smb2uIndex/          the placement index (2.3)                    P0.0
 ```
 
 ---
 
-## 7. Working alongside the SMB1 port
+## 7. Method: what transfers from SMB1 and SMBLL
 
-Another session is actively editing `Source/Games/SMB1/` (Blocks.cpp,
-Fireballs.cpp, LevelEnd.cpp and Player.cpp were all touched on 2026-09-18).
-Everything above lives in new files except these shared touchpoints:
+Code does not transfer (2.5). Process does, and it is what turned SMBLL's M1
+from "32/32 levels pass" into "32/32 levels pass *and* three of those passes
+were vacuous". Carry these over:
 
-| File | Why | How to keep it clean |
-| --- | --- | --- |
-| `Source/Core/PPU.cpp/.h` | offset-per-tile (P0.4) | Self-contained change inside `DecodeBGPixel`/`BppForBG`; SMB1 M3/M4 is sprite and block logic, so a collision is unlikely -- but commit it alone. |
-| `Source/Assets/AssetManifest.cpp` | SMB2U blobs | Append a new SMB2U section at the end of the table; never reorder existing entries. |
-| `Source/Games/SMAS/Cartridge.h/.cpp` | `case 6` dispatch | Small and additive; the SMB1 session has no reason to touch it now. |
-| `Source/Games/SMAS/Boot.cpp` | GameMode07 music-bank arm | One `case` in the existing `switch` at line 2605. |
-| `CMakeLists.txt`, `Source/Platform/main.cpp` | new sources, debug panel | Additive; expect to re-merge if the SMB1 session adds files at the same time. |
-
-Do the P0.3 / P0.4 shared-file edits as their own small commits, early, before
-the SMB2U tree grows -- not bundled into a large SMB2U feature commit.
+1. **Build an independent model, in Python, from the listing, and diff it.**
+   Every SMBLL unit that found a real bug found it this way, not by the port
+   failing. SMB2U's first candidates: the offset-per-tile table
+   (`UpdateMode2ScreenScrollingData` is 4x32 entries of pure arithmetic --
+   an ideal first model, and it validates P0.4 at the same time), the level
+   object decoder, and the stripe-image upload engine.
+2. **Distrust a sweep that passes.** The `probe_sweep_runtime` memory note
+   and the vacuous-sweep section of `Tools/Smb1PlayerProbe/README.md` both
+   exist because a 32/32 pass meant nothing while three subsystems were dead.
+   Before believing a sweep, **check that the sweep reaches the changed
+   path** -- add a counter to the thing under test and assert it moved.
+3. **Never conclude from "nothing writes this address."** Two SMB1
+   conclusions were retracted for exactly that (`smb1_rep20_16bit_lda_trap`):
+   a 16-bit `LDA` under `REP #$20` reads the next label too, and a block wipe
+   is invisible to a label grep.
+4. **Read dispatch tables; never infer them.** SMBLL's loader has 16
+   sub-states where SMB1 has 15, and its extended-object handler bases are
+   `$18`/`$28`/`$36` -- copying the shape would have mis-dispatched
+   everything. SMB2U has two orthogonal sprite dispatches and a nine-entry
+   player-state table. Read all three.
+5. **Play the Release build at the end of every milestone.** Nineteen SMB1
+   defects came from the user playing it, none from the compares, and the
+   compares stayed byte-identical through all nineteen
+   (`smas_rc_not_complete`). The compares prove the thing they measure and
+   nothing else.
+6. **Record what only the cartridge can settle.** The
+   `smas_pending_mesen_checks` memory note is the queue; add to it as
+   questions come up rather than guessing. SMB2U starts with one: whether
+   the story crawl really runs in the SMAS build or is skipped by a timing
+   path. (`EndingPart3`'s always-branch comment was settled by the ROM's
+   bytes -- often the cartridge answers without Mesen; try that first.)
 
 ---
 
-## 8. Open questions
+## 8. Verification
 
-1. **Character select in a SMAS cart.** `ProcessTitleScreen` is called on both
-   arms of the standalone/SMAS ifdef, so SMB2U appears to show its own title
-   and character select even when launched from the shell -- worth confirming
-   against the real ROM early (a Mesen trace after picking SMB2U in game
-   select), because it decides whether M1 is on the critical path or a detour.
+The port half of every compare lives in `Tools/Smb1PlayerProbe` -- which,
+despite its name, is now the universal probe (it grew `--smbll` modes for the
+whole SMBLL port). SMB2U should add `--smb2u` modes there rather than start a
+new tool: `compare.py`, `stripe_check.py` and the Mesen-side workflow are all
+already built around it.
+
+**Coordination caveat**: `Tools/Smb1PlayerProbe/main.cpp` is one of the files
+the SMBLL session currently has open (section 10). Do not add `--smb2u` modes
+until SMBLL's changes land; P0.0-P0.2 need no probe changes, so this is not
+on the critical path.
+
+Ground truth comes from Mesen Lua traces (`mesen_lua_trace_workflow` memory
+note: the script goes in the disassembly checkout's `tools/mesen`, the user
+runs it, output lands in `log.txt`).
+
+Per-milestone gates, in the SMB1/SMBLL shape:
+
+| Milestone | Gate |
+| --- | --- |
+| P0 | Headless: game select -> Start on "Super Mario Bros. 2" reaches `SMB2U::Game::Init()`, `$7FFF00 == 6`, the boot DMAs land byte-exact in VRAM, and the fiber survives a few hundred frames of yields with a stable stack high-water mark. |
+| P0.4 | The Python model of `UpdateMode2ScreenScrollingData` matches the port's `$4800` table on every frame of the title crawl, **and** a Mesen pixel capture of the title screen matches the PPU's output. |
+| M1 | BG1/BG2/BG3 tilemaps, the `$4800` offset table and CGRAM byte-exact against Mesen at fixed frame counts. |
+| M2 | The `$7E2000`/`$7E9000` whole-level Map16 buffer and the three tilemaps byte-exact, for a horizontal *and* a vertical area. |
+| M3 | A physics trace in the SMB1 M2f shape -- but note 1.2: the player's columns come out of the same slot arrays as the sprites, so build the trace slot-aware from the start rather than retrofitting it the way SMB1 did at M3h. |
+| M4 | A population sweep in `smbll_sweep.py`'s shape over all levels *and* sublevels, with the reaches-the-path check from 7.2. |
+
+---
+
+## 9. Milestones
+
+### P0 -- index, execution model, skeleton, handoff
+
+Do these in this order; P0.4 is independent and can go in parallel.
+
+- **P0.0 The placement index** (2.3) -- **done 2026-09-23**,
+  `Tools/Smb2uIndex/`. Grew from "one pass over the listing" into a
+  ROM-verified address for every label once it turned out the listing's
+  addresses are another revision's (2.6). `index.py --check` passes.
+- **P0.1 `Soup::Fiber`** (`Source/Core/Fiber.h/.cpp`): create/switch/destroy,
+  Win32 backend, stack high-water instrumentation, a smoke test. ~200 lines.
+- **P0.2 `Games::SMB2U::Game` skeleton**: `Init()` = `CODE_11803C`'s SMAS arm
+  (the `$7FFB00` save-buffer unpack at line 190, the PPU register block,
+  **none of the later revision's pause-delay code** (2.6),
+  `SMB2U_InitializeMode2ScreenScrolling`,
+  `CheckWhichControllersArePluggedIn`); `RunFrame()` = resume fiber + run
+  VBlank; `HandleIRQ()` = `SMB2U_IRQRoutine` (`$1195C8`); the four wait
+  variants with their four stripe-pointer tables; `SMB2U_PollJoypadInputs`;
+  the full `SMB2U_VBlankRoutine` (`$1191F0`, lines 42123-42458 -- **mind the
+  direct-page register window**, 2.4); `RamMap.cpp` with the slot arrays
+  registered as arrays (1.2); the debug alternate entry point (4.3).
+- **P0.3 Shell handoff**: `Cartridge` gains `kGameX2SMB2U = 6` in all four
+  places SMB1 and SMBLL appear (construct, `RunFrame` dispatch, `LaunchGame`,
+  the IRQ lambda) plus a `DebugLaunchSMB2U`;
+  `Boot::GameMode07_InitializeSelectedGame`'s `case 2` replaces the TODO at
+  `Source/Games/SMAS/Boot.cpp:2641` with the `$1FC000` upload;
+  `Boot::AudioSampleData` gains `smb2uMusicBank`; `main.cpp` loads it.
+  The shell is otherwise already SMB2U-aware -- the file-select window
+  variant (`DisplaySMB2UFileSelectWindow`) and the game-select arms are
+  translated and live.
+- **P0.4 Offset-per-tile in `Soup::PPU`** (section 3). Independent; commit it
+  on its own.
+
+### P0 results (2026-09-24)
+
+Everything below is checked headlessly; `Tools/Smb2uProbe`,
+`Tools/FiberSmoke` and `Tools/OffsetPerTileSmoke` reproduce it.
+
+- **P0.0** `Tools/Smb2uIndex/index.py --check` passes: 5,496 labels sized
+  for SMAS (USA), 4,937 checked against the cartridge's bytes, 0 failures;
+  117/117 ROM-verified routine entries agree with the sizer. Its companion
+  `gen_defs.py` generates `Source/Games/SMB2U/Generated/Defs.h` (RAM,
+  defines, registers, struct fields) with asar's own arithmetic.
+- **P0.1** `Soup::Fiber` (`Source/Core/Fiber.h/.cpp`): 26/26 smoke checks,
+  Debug and Release, including a model of the WaitForVBlank loop and its
+  conditional release, exception transport, abandonment without unwinding,
+  and a real stack high-water mark (the TIB's committed stack). The yield
+  is `YieldToHost()`, not `Yield()`: `<winbase.h>` defines a `Yield()` macro.
+- **P0.2** `Games::SMB2U::Game` (`Game.cpp`, `VBlank.cpp`,
+  `TitleScreen.cpp`): init, the four waits, the joypad poll, the whole
+  VBlank routine (OAM/Mode 2/palette DMA, the stripe-image loader, the APU
+  port writer), the IRQ routine and the Mode 2 table builder. Game RAM
+  lives in Bus WRAM at real addresses (user decision; memory note
+  `smb2u-ram-in-bus-wram`). The head of `ProcessTitleScreen` is translated
+  too, because that is where NMI is first switched on -- without it the
+  game (correctly) spins in its first wait forever with no VBlank.
+- **P0.3** The real handoff, driven through the shell's own menus (title ->
+  game select -> SMB2 -> file): GameMode07 uploads the SMB2U music bank
+  ($1FC000, 11,478 bytes = exactly the listing's `$2CD6`) through the SPC
+  handshake, GameMode08 commits, `$7FFF00 = 6`, and SMB2U runs 300 frames
+  with 300 VBlanks. The Mode 2 table lands in VRAM $4800 byte-identical to
+  WRAM; the fiber peaks at 12 KB of stack. SMB1's M2f trace is IDENTICAL
+  to the cartridge (log6.txt) with all of this in.
+- **The Mode 2 table builder is checked by an independent model**
+  (`Tools/Smb2uIndex/mode2_model.py`): 99 inputs (screens 0/2/4 x frames
+  0-32), 99 distinct tables, 0 mismatches -- including the two bytes it
+  writes *before* the table and the 24-bit carry into bank $80 (ROM, so
+  dropped) for frames above 16.
+- **P0.4** offset-per-tile in `Soup::PPU` (`ApplyOffsetPerTile`): 15/15
+  rule checks in `OffsetPerTileSmoke` (H and V entries, the exempt left
+  column, the per-BG enable bits, fine-scroll retention, BG3's own scroll,
+  Mode 4's single entry, and no effect outside modes 2/4/6). An A/B render
+  with HEAD's PPU is byte-identical for SMB1, so the refactor changed
+  nothing for existing modes. **Still owed: the check against a real
+  capture** -- that needs M1's title graphics, and is M1's gate.
+
+Two things found on the way that are not SMB2U's:
+
+- `SMB1PlayerProbe --gfx screen --at 77 --set power` does **not** match
+  `logscreen.txt` at HEAD either (first difference at scanline 23; the
+  mid-screen `PIX` pixels differ outright, and the capture predates the
+  `TIME` line). So that capture no longer describes today's probe run --
+  worth a fresh Mesen capture before trusting the "224/224" claim again.
+- `asmlib.py` (Tools/SmbllAlign) evaluates with Python's operator
+  precedence and pre-evaluated defines; asar does neither (2.6). Harmless
+  for alignment, wrong for reading constants.
+
+### M1 -- title screen, story crawl and character select
+
+`SMB2U_ProcessTitleScreen` (`$128F48`) plus
+`SMB2U_UploadTitleScreenGraphics`, `SMB2U_UploadCharacterSelectScreenGraphics`,
+`SMB2U_BufferTitleScreenPaletteData`, `SMB2U_UpdateMode2ScreenScrollingData`,
+the stripe-image upload engine, `SMB2U_HighlightCurrentlySelectedPlayer`,
+`SMB2U_BufferCharacterSelectLifeCounterText`, and the title /
+character-select tile and stripe data.
+
+First, and now known to be **on the critical path** rather than a possible
+detour (0, open Q1): it is the smallest complete thing that exercises *both*
+pieces of new infrastructure -- the fiber model and offset-per-tile -- on
+real translated code, and it is the game's actual entry point.
+
+### M2 -- a level on screen (1-1, first screen)
+
+The level-load half of the main loop (`CODE_1181A8`-`CODE_1182C1`):
+`SMB2U_LoadLayer2BGHeader`, `SMB2U_HandleLevelDataHacks`, the object-stream
+to Map16 decoder, the horizontal layer 1/2/3 loaders
+(`CODE_14ED60`/`CODE_13F000`/`CODE_158000`), `SMB2U_BufferLevelPalette`,
+`SMB2U_CheckIfLevelUsesAnHDMAGradient` + `SMB2U_BufferHDMAGradient`,
+`SMB2U_UploadLayer3Graphics`, `SMB2U_SetLevelMusic`, the level-preview screen
+and `SMB2U_DrawHealthCounter`.
+
+**M2b**: the vertical variants (`CODE_14E6B0`/`CODE_13F500`/`CODE_158500` and
+`CODE_11833B`) -- 1-1 needs them for its vase interiors, so M2 is not really
+done without them.
+
+### M3 -- 1-1 playable
+
+Slot infrastructure first (`SMB2U_FindFreeNormalSpriteSlot`,
+`SMB2U_SubOffScreen`, `SMB2U_BufferSpriteListData`,
+`SMB2U_UpdatePlayerSpritePosition`,
+`SMB2U_CheckIfGeneratorShouldSpawnNewSprite`, and the nine-entry
+`NorSprStatus` dispatch), then the player: the nine `PlayerStateNN_*`
+handlers off the line-6380 table, per-character stats, tile collision,
+`SMB2U_DrawPlayerSprite`, `SMB2U_CheckIfPlayerIsTouchingTheScreenEdge`,
+scrolling, pick-up and throw, veggies, doors and vases
+(`SMB2U_ProcessBobOmbDoor`, `SMB2U_LoadVaseInteriorLevelData`,
+`SMB2U_InitializeVaseInteriorWindowHDMA`,
+`SMB2U_GoToReturnPointUponLeavingVaseOrSubspace`), subspace, and checkpoints.
+
+Biggest milestone by a distance, and the one where 1.2 bites -- budget for it
+accordingly and expect it to subdivide the way SMB1's M2 and M3 did.
+
+### M4 -- enemies, bosses, the rest of the loop
+
+Bank `$12`'s 71 sprite IDs, generator sprites, the bosses and
+`SMB2U_UploadBossSpriteGraphics`, the pause menu
+(`SMB2U_HandleLevelPauseMenuWindowingAndColorMath`), game over, warp zones,
+and the slot-machine bonus game.
+
+### M5 -- endings, save, polish
+
+`SMB2U_ProcessEndingPart1/2/3`, the cast list, `SMB2U_ProcessTheEnding`,
+`SMB2U_SaveGame` (**note: placed at `$009152`, in bank `$00`**), level tile
+animations and the remaining palette animations.
+
+---
+
+## 10. Working alongside the other sessions
+
+A separate session is actively porting SMBLL and currently has uncommitted
+changes in `Source/Games/SMBLL/{Game.cpp,Game.h,LevelGraphics.cpp}`,
+`Source/Games/SMAS/Boot.h`, `Tools/Smb1PlayerProbe/main.cpp` and
+`Tools/Smb1PlayerProbe/smbll_m1_compare.py`.
+
+Everything in this plan lives in new files except these touchpoints:
+
+| File | Why | How to keep it clean |
+| --- | --- | --- |
+| `Tools/Smb1PlayerProbe/main.cpp` | `--smb2u` modes | **Currently open in the other session.** Not needed before M1; wait for it to land. |
+| `Source/Games/SMAS/Boot.h` / `.cpp` | `smb2uMusicBank`, the GameMode07 arm | **`Boot.h` is currently open in the other session.** `Boot.cpp:2641` is one `case` and is not currently modified there, but coordinate before touching the header. |
+| `Source/Core/PPU.cpp/.h` | offset-per-tile (P0.4) | Self-contained inside `DecodeBGPixel`/`BppForBG`. Commit it alone. |
+| `Source/Assets/AssetManifest.cpp` | SMB2U blobs | Append a new SMB2U section at the end; never reorder existing entries. |
+| `Source/Games/SMAS/Cartridge.h/.cpp` | `case 6` dispatch | Small and additive; four sites. |
+| `CMakeLists.txt`, `Source/Platform/main.cpp` | new sources, debug panel | Additive; expect to re-merge if the other session adds files at the same time. |
+
+Do the P0.3 / P0.4 shared-file edits as their own small commits, early,
+before the SMB2U tree grows -- not bundled into a large feature commit.
+
+---
+
+## 11. Open questions
+
+1. ~~Character select in a SMAS cart.~~ **Answered 2026-09-23**: the SMAS
+   build does run SMB2U's own title and character select
+   (`ProcessTitleScreen` is unconditional at line 212, `ProcessFileSelect` is
+   not). Confirm on the cartridge when M1 is testable, but plan for it.
 2. **Level-data region bounds.** The `incbin`s are contiguous from
-   `DATA_11D251`, but the exact end (and whether sprite data is interleaved)
+   `DATA_11D251`, but the exact end, and whether sprite data is interleaved,
    needs reading off the bank `$11` macro before writing manifest entries.
-3. **Fiber stack size.** The original's stack is a few hundred bytes of 65816
-   stack; the translated C++ call depth is what actually matters. Start at
-   1 MB and measure.
-4. **PAL / Japanese ifdefs.** USA-only for now, same as SMB1, but SMB2U has
-   noticeably more of them (timers, text) -- if region support is ever wanted,
-   decide before the translation calcifies.
+   Cross-check against the 291 `SMB2U/Levels/*.bin` files' total size.
+3. **Fiber stack size.** Start at 1 MB and measure (4.4).
+4. ~~`EndingPart3.TurnOnFBlank`'s "always branch" comment.~~ **Settled
+   2026-09-23 from the ROM's bytes**: it falls through; brightness `$0F`.
+5. **PAL / Japanese ifdefs.** USA-only for now, same as SMB1 and SMBLL, but
+   SMB2U has noticeably more of them (timers, text). If region support is
+   ever wanted, decide before the translation calcifies.
+6. **Does the whole-level Map16 buffer overlap anything libSoup cares
+   about?** `$7E2000`-`$7E9000` plus `$7F2000` and `$7FC000` is a lot of
+   WRAM, and `$7FFF00` (`CurrentGameX2`) and `$7FFB00` (the save buffer) live
+   in the same bank. Check for collisions before M2, not after.
