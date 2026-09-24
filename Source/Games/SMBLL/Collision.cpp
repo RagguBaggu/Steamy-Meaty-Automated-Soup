@@ -65,7 +65,11 @@ constexpr uint8_t kProbeYDisplacement[28] = {
 
 // DATA_0DE261: the lowest Y the ceiling probe runs at, per player size
 // (+1 when ducking).
-constexpr uint8_t kCeilingProbeMinimumY[2] = {0x20, 0x10};
+// Three entries: a small player ducking makes X = 2, and the ROM reads on
+// past the table's two bytes into the next instruction's $AD (ROM
+// $0DE261 = 20 10 AD). Probably unreachable -- CODE_0DB0E5 clears $0714
+// for a small player every frame -- but it is what the cartridge reads.
+constexpr uint8_t kCeilingProbeMinimumY[3] = {0x20, 0x10, 0xAD};
 
 // DATA_0DE656 / DATA_0DE661: per tile class (the tile's top two bits),
 // the values CODE_0DE65A and CODE_0DE665 compare the tile against. SMB1's
@@ -253,7 +257,7 @@ void Game::HandlePlayerLevelCollision() {
         static_cast<uint8_t>(playerCurrentSize_ + (playerIsDuckingFlag_ != 0 ? 1 : 0));
 
     // ---- CODE_0DE2BA: the ceiling probe ----
-    if (playerYPosLo_ >= kCeilingProbeMinimumY[heightIndex & 0x01]) {
+    if (playerYPosLo_ >= kCeilingProbeMinimumY[heightIndex]) {
         scratch00E4_ = 0x01;
         const uint8_t tile = ProbeLevelTile(firstProbe, 0x00); // CODE_0DEAF7
         if (tile != kTile_Blank) {

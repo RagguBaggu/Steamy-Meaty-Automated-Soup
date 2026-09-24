@@ -963,7 +963,7 @@ void Game::PulleyPlatformMain(uint8_t slot) {
             return;
         }
         SlotWrite(kRAM_NorSpr_YPosLo, slot, 0x2D + 0x02);
-        StopPulleyPair(slot, partner);
+        StopPulleyPair(slot, partner, 0x2D + 0x02); // A is still $2F
         return;
     }
     if (0x2D >= SlotRead(kRAM_NorSpr_YPosLo, partner)) {
@@ -972,7 +972,7 @@ void Game::PulleyPlatformMain(uint8_t slot) {
             return;
         }
         SlotWrite(kRAM_NorSpr_YPosLo, partner, 0x2D + 0x02);
-        StopPulleyPair(slot, partner);
+        StopPulleyPair(slot, partner, 0x2D + 0x02); // A is still $2F
         return;
     }
 
@@ -989,7 +989,7 @@ void Game::PulleyPlatformMain(uint8_t slot) {
         } else if (high != 0x00) {
             PlatformGravity(slot, 0x01);
         } else if (low < 0x0B) {
-            StopPulleyPair(slot, partner);
+            StopPulleyPair(slot, partner, low); // `LDA $00` -- A is the low sum
             stopped = true;
         } else {
             PlatformGravity(slot, 0x01);
@@ -1027,22 +1027,29 @@ void Game::PulleyPlatformMain(uint8_t slot) {
 // CODE_0DDA11: the player rode one half all the way up, so the rope
 // snaps. `TYX` hands the partner to CODE_0DFDE1 only -- that routine ends
 // `LDX $9E` -- so the score, the facing flag that sends this slot into
-// CODE_0DDA34's fall next frame, and one of the two speed clears all land
-// on the running slot; CODE_0DDA2A's `STA ...,y` clears the partner's.
+// CODE_0DDA34's fall next frame, and CODE_0DC5E1's speed clear all land
+// on the running slot. CODE_0DFDE1 also returns Y = 1 (CODE_0DDFC3 keeps
+// it), and A holds the 1 just stored to $47: so CODE_0DDA2A's
+// `STA $00A1,y / STA $043D,y` sets *sprite slot 1's* speeds to 1 and
+// leaves the partner alone (until 2026-09-24 the port zeroed the partner).
 void Game::PulleyRopeSnaps(uint8_t slot, uint8_t partner) {
     ComputeOffscreenFlags(static_cast<uint8_t>(partner + 1), 0x01);
     SetScoreSprite(slot, 0x06);
     SlotWrite(kRAM_ScoreSpr_XPosLo, slot, ReadRam(kTblScreenXLo));
     SlotWrite(kRAM_ScoreSpr_YPosLo, slot, playerYPosLo_);
     SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);
-    StopPulleyPair(slot, partner);  // CODE_0DDA2A
+    (void)partner;
+    StopPulleyPair(slot, 0x01, 0x01);  // CODE_0DDA2A with Y = 1, A = 1
 }
 
-// CODE_0DDA2A
-void Game::StopPulleyPair(uint8_t slot, uint8_t partner) {
+// CODE_0DDA2A: `JSR CODE_0DC5E1 / STA $00A1,y / STA $043D,y`. SMBLL's
+// CODE_0DC5E1 is two STZs and leaves A alone, so the Y slot's speeds get
+// whatever A held on the way in -- not 0, as SMB1's `LDA #$00` version
+// gives (until 2026-09-24 the port stored 0 here too).
+void Game::StopPulleyPair(uint8_t slot, uint8_t target, uint8_t a) {
     ClearSpriteYSpeed(slot);
-    SlotWrite(kRAM_NorSpr_YSpeed, partner, 0x00);
-    SlotWrite(kRAM_NorSpr_SubYSpeed, partner, 0x00);
+    SlotWrite(kRAM_NorSpr_YSpeed, target, a);
+    SlotWrite(kRAM_NorSpr_SubYSpeed, target, a);
 }
 
 // CODE_0DDA34
@@ -1276,8 +1283,13 @@ void Game::DrawCoinHeavenPlatform(uint8_t slot) {
     // stored so that they overlap into the single byte each one is read
     // back through. The five the size loop reads work out to the same
     // offsets DATA_0FD603 places the tiles at.
-    const uint16_t absoluteX = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, slot) |
-                                                    (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
+    // `LDX $9E`: the size half reads the slot in $9E, not the caller's X.
+    // The same slot from the platform's own draw; from the fade's final
+    // redraw (FadeOutAndRestartState) whatever $9E last held.
+    (void)slot;
+    const uint8_t sizeSlot = static_cast<uint8_t>(unknownRAM009E_ & 0xFF);
+    const uint16_t absoluteX = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, sizeSlot) |
+                                                    (SlotRead(kRAM_NorSpr_XPosHi, sizeSlot) << 8));
     const uint16_t d0 = static_cast<uint16_t>(absoluteX - 0x0008 - scratch0042_);
     const uint16_t highBytes[5] = {
         static_cast<uint16_t>(d0),          // entry 1: + $00
@@ -1473,7 +1485,11 @@ void Game::SpringboardMain(uint8_t slot) {
         if (frame >= 0x01) {
             const uint8_t jump = static_cast<uint8_t>(controllerABXYHeld_ & (kPad2_A | kPad1_B));
             if (jump != 0 && (jump & copyOfControllerABXYHeld_) == 0) {
-                unknownRAM06DB_ = 0xF4;  // the tall bounce
+                // The tall bounce -- and CODE_0DB767's world test: worlds
+                // 2, 3, 7 and C ($075F = 1, 2, 6, $0B) get the Lost Levels'
+                // super springboard, $E0 (USA; PAL $E1).
+                const uint8_t w = currentWorld_;
+                unknownRAM06DB_ = (w == 0x0B || w == 0x01 || w == 0x02 || w == 0x06) ? 0xE0 : 0xF4;
             }
         }
         if (frame == 0x03) {

@@ -551,7 +551,10 @@ void Game::PlayerState06_ShowLevelIntro() {
     if ((currentLevelNumberDisplay_ & 0x02) != 0) {
         ++index;
     }
-    uint8_t packed = kResumeScreenByWorld[index & 0x0F];
+    // No mask: `LDY DATA_0D9F64,x` with X up to 25, and worlds A-D read
+    // the table's all-zero tail (until 2026-09-24 `& $0F` wrapped them
+    // onto worlds 2-5's checkpoints).
+    uint8_t packed = kResumeScreenByWorld[index];
     uint8_t screen = ((currentLevelNumberDisplay_ & 0x01) != 0) ? packed
                                                                 : static_cast<uint8_t>(packed >> 4);
     screen &= 0x0F;
@@ -1264,7 +1267,10 @@ void Game::AccelerateHorizontally(uint8_t held) {
 // hands to the scroll code as $06FF.
 uint8_t Game::UpdateXPosition(uint8_t slot) {
     if (slot == 0 && unknownRAM070E_ != 0) {
-        return 0x00; // standing on a compressing springboard
+        // Standing on a compressing springboard: `LDA $070E / BNE` to the
+        // RTS, so the caller's `STA $06FF` scrolls the screen by $070E --
+        // the retail creep on a springboard (0 until 2026-09-24).
+        return unknownRAM070E_;
     }
     uint8_t speed = SlotRead(kTblXSpeed, slot);
     uint8_t fraction = static_cast<uint8_t>(speed << 4);

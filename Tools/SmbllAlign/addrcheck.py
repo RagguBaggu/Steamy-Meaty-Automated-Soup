@@ -278,6 +278,13 @@ def check_addresses(truth, files, sram_names):
                 exact = truth.listing_labels.get(addr & 0x7FFFFF)
                 manifest = truth.manifest_entry(addr)
                 named = [lab for lab in context_labels(lines, i) if lab.startswith(("DATA_", "PTR"))]
+                # The port's ROM is sparse: only asset-manifest blobs are on
+                # the bus, so a right address outside them still reads junk.
+                if not manifest:
+                    out.append(("PROBLEM", "rom", where, addr,
+                                "not inside any asset-manifest blob -- the sparse ROM "
+                                "has no bytes here, so a bus read returns nothing"))
+                    continue
                 if own and truth.real_of(own.group(1), int(own.group(1)[-6:], 16)) == (addr & 0x7FFFFF):
                     out.append(("ok", "rom", where, addr, "%s, as named" % own.group(1)))
                     continue

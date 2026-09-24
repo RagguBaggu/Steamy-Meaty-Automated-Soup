@@ -389,8 +389,11 @@ void Game::RunTitleScreenEngine() {
     soundCh3_ = pendingSound3;
     // `LDA $0F / CMP #$06`: once the level engine reaches state 6 the
     // title screen clears $0EC8.
+    // Then it falls straight into CODE_0D85EC and restarts the title (the
+    // port stopped at the STZ until 2026-09-24).
     if (playerCurrentState_ == 0x06) {
         unknownRAM0EC8_ = 0;
+        TitleScreen_RestartTitle(); // CODE_0D85EC
     }
 }
 
@@ -442,7 +445,10 @@ void Game::Level_State00_InitializeLevelPreview() {
     uint8_t a = ComputeRightEdgeScreen();
     unknownRAM0720_ = (a & 0x01) ? 0x04 : 0x00;
     unknownRAM0721_ = 0;
-    unknownRAM06A0_ = static_cast<uint8_t>(a << 4);
+    // `AND #$01 / ... / ASL x4 / STA $06A0`: only the low bit is shifted
+    // in, so $06A0 is $00 or $10 (until 2026-09-24 the whole screen
+    // number, which put an even start screen >= 2 in the wrong half).
+    unknownRAM06A0_ = static_cast<uint8_t>((a & 0x01) << 4);
     unknownRAM1300_.fill(0xFF);
     unknownRAM071E_ = 0x0B;
     LoadLevelHeader();
@@ -874,7 +880,7 @@ void Game::BuildLevelPalette() {
         }
         x += 0x20;
     } while (x != 0x01E0);
-    if (unknownRAM02F8_ != 0 && currentCharacter_ != 0) {
+    if ((unknownRAM02F8_ != 0 || ReadRam(0x02F9) != 0) && currentCharacter_ != 0) {
         for (uint32_t i = 0; i < 16; ++i) { // CODE_0E9253
             bus_.Write16(kPaletteMirror + 0xE0 + i * 2, kLuigiBonusRoomPalette[i]);
         }

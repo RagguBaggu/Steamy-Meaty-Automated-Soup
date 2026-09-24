@@ -449,7 +449,7 @@ void Game::ProcessPeachMovement() {
     scratch00_ = cutscenePeachState_ == 0x03   ? 0xB0
                  : cutscenePeachState_ == 0x04 ? 0xA0
                                                : 0x9F;
-    scratch01_ = 0xDC;
+    scratch01_ = 0xC4; // SMBLL's bank-$00 targets (SMB1's were $DCxx)
     switch (cutscenePeachState_) {
         case 0x04:
             // CODE_00C4A0, which then falls into CODE_00C4B0.

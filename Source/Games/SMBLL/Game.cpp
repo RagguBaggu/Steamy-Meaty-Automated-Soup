@@ -251,10 +251,14 @@ void Game::RunFrame() {
                 exitToShellRequested_ = true;  // JML SMAS_ResetToSMASTitleScreen_Main
                 return;
             }
-        } else if (unknownRAM0ED6_ != 0 && unknownRAM07B0_ != 0) {
+        } else if (unknownRAM0ED6_ != 0 && timers0788_[0x28] != 0) {
+            // $07B0 is the timer block's $0788+$28 -- the level card's and
+            // the game-over screen's wait, which A/B/Start cut short. (Until
+            // 2026-09-24 this read a stray member nothing ever wrote, so the
+            // skip never fired; SMB1's port had it right.)
             if ((controllerPress2_[0] & 0x80) ||        // A
                 (controllerPress1_[0] & 0x90)) {        // Start | B
-                unknownRAM07B0_ = 0;
+                timers0788_[0x28] = 0;
                 unknownRAM0ED6_ = 0;
             }
         }
@@ -273,7 +277,7 @@ void Game::RunFrame() {
         if (fellThroughToTimers) {
             DecrementTimers();
             // CODE_0D813E
-            if (unknownRAM07B0_ == 0) {
+            if (timers0788_[0x28] == 0) { // $07B0
                 unknownRAM0ED6_ &= 0x80;
             }
             ++frameCounter_;
@@ -458,14 +462,31 @@ void Game::CompressOAMTileSizeBuffer() {
     // 2-bit size/X-high-bit entry, four per byte, into the upper OAM
     // table. (SMBLL builds the top pair with LSR/ROR/ROR rather than four
     // ASLs, which lands the same two bits in bits 7:6.)
+    //
+    // Exactly as the ROM does it: no mask on the entries (every writer
+    // stores 0-3, but the shifts would carry higher bits along), and the
+    // top pair is built in $0C01 -- a spare byte in entry 0's stride, not
+    // an entry -- which keeps the last group's value.
+    uint8_t work = 0;
     for (uint32_t group = 0; group < 32; ++group) {
-        uint8_t packed = 0;
-        for (uint32_t i = 0; i < 4; ++i) {
-            uint8_t entry = bus_.Read8(kOAMTileSizeBuffer + (group * 4 + i) * 4);
-            packed |= static_cast<uint8_t>((entry & 0x03) << (i * 2));
+        auto entry = [&](uint32_t i) {
+            return bus_.Read8(kOAMTileSizeBuffer + (group * 4 + i) * 4);
+        };
+        // `LDA e3 / LSR / ROR / ROR`: bit 0 to bit 6, bit 1 to bit 7.
+        uint8_t a = entry(3);
+        bool carry = (a & 0x01) != 0;
+        a = static_cast<uint8_t>(a >> 1);
+        for (int r = 0; r < 2; ++r) {
+            const bool out = (a & 0x01) != 0;
+            a = static_cast<uint8_t>((a >> 1) | (carry ? 0x80 : 0x00));
+            carry = out;
         }
-        bus_.Write8(kUpperOAMBuffer + group, packed);
+        work = a;                                                // STA $0C01
+        work |= static_cast<uint8_t>(entry(2) << 4);             // TSB
+        work |= static_cast<uint8_t>(entry(1) << 2);             // TSB
+        bus_.Write8(kUpperOAMBuffer + group, static_cast<uint8_t>(entry(0) | work));
     }
+    bus_.Write8(kOAMTileSizeBuffer + 1, work); // $0C01
 }
 
 // ---------------------------------------------------------------------------
@@ -642,6 +663,11 @@ void Game::UploadStripeImage(uint32_t pointer) {
     // ends the image. DMA channel 1's source bank is hard-wired to
     // DATA_0FF69F's bank ($0F) whatever the pointer says.
     uint32_t y = 0;
+    // The scratch it leaves, as the next frame sees it (the shell's NMI
+    // wrapper restores only $00/$01): `STZ $06` on every call; per entry
+    // $04/$03 the VRAM address, $07 the increment bit, $05 the RLE flag,
+    // then CODE_0D9800's 16-bit `STX $03` puts the bytes consumed in $03/$04.
+    scratch06_ = 0x00;
     for (;;) {
         uint8_t first = bus_.Read8(pointer + y);
         if (first & 0x80) {
@@ -654,6 +680,10 @@ void Game::UploadStripeImage(uint32_t pointer) {
         uint8_t flags = bus_.Read8(pointer + y);
         uint8_t incrementValue = (flags & 0x80) ? 0x01 : 0x00;
         uint8_t rle = static_cast<uint8_t>(flags & 0x40);
+        scratch04_ = addressHi;
+        scratch03_ = addressLo;
+        scratch07_ = incrementValue;
+        scratch05_ = rle;
         bus_.Write8(0x4310, static_cast<uint8_t>((rle >> 3) | 0x01));
         bus_.Write8(0x4311, 0x18);
         uint16_t vramAddress = static_cast<uint16_t>((addressHi << 8) | addressLo);
@@ -684,6 +714,8 @@ void Game::UploadStripeImage(uint32_t pointer) {
             consumed = 2;
         }
         y += consumed;
+        scratch03_ = static_cast<uint8_t>(consumed & 0xFF);
+        scratch04_ = static_cast<uint8_t>(consumed >> 8);
         bus_.Write8(0x2115, static_cast<uint8_t>(incrementValue | 0x80));
         bus_.Write8(0x420B, 0x02);
     }

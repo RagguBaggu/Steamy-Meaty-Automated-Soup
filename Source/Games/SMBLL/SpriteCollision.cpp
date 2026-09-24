@@ -552,7 +552,9 @@ void Game::KillSpriteWithFireball(uint8_t slot) {
         WriteRam(0x014B, 0x08);
         unknownRAM0F4C_ = 0xFF;
         ClearSpriteYSpeed(target);
-        SlotWrite(kRAM_NorSpr_XSpeed, target, 0x00);
+        // `JSR CODE_0DC5E1 / STA $5E,x`: SMBLL's CODE_0DC5E1 is two STZs,
+        // so A still holds the $FF just stored to $0F4C (SMB1: 0).
+        SlotWrite(kRAM_NorSpr_XSpeed, target, 0xFF);
         spriteToRandomlyGenerate_ = 0;
         SlotWrite(kRAM_NorSpr_YSpeed, target, 0xFE);
         const uint8_t revealed = kBowserRevealedEnemy[currentWorld_];

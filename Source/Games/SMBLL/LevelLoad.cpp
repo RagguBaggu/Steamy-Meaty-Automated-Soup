@@ -115,14 +115,19 @@ void Game::SetObjectSlotIndex(uint8_t slot, uint16_t index) {
 }
 
 uint8_t Game::ColumnTile(uint8_t row) const {
-    // The original reads $06A1,x for whatever x the data gives; rows past
-    // 12 land in unrelated RAM ($06AE..) that is 0 in practice.
-    return row < kColumnRows ? nextColumnOfLevelData_[row] : 0;
+    // The original reads $06A1,x for whatever x the data gives. Rows past
+    // 12 are real RAM, and not idle: $06AE is the hammer-owner slot, which
+    // a tree-top stalk built at row 11 reaches (CODE_0DAA15 X = $0D).
+    // Until 2026-09-24 the port read 0 there and dropped the write.
+    return row < kColumnRows ? nextColumnOfLevelData_[row]
+                             : ReadRam(static_cast<uint16_t>(0x06A1 + row));
 }
 
 void Game::SetColumnTile(uint8_t row, uint8_t tile) {
     if (row < kColumnRows) {
         nextColumnOfLevelData_[row] = tile;
+    } else {
+        WriteRam(static_cast<uint16_t>(0x06A1 + row), tile);
     }
 }
 

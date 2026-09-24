@@ -151,6 +151,16 @@ void Game::UploadTilesetGraphicsRt(uint8_t index) {
     RunDMA(0, 0x01, 0x18, graphicsUploadPointer_, graphicsUploadSize_);
 }
 
+// DATA_0FF0A2 ($0FF051: bank $0F's -$51 region): the words CODE_0FF08E
+// jumps through, per tileset. Only their value in $00/$01 is kept; the
+// dispatch itself is kTilesetCompanions' switch.
+constexpr uint16_t kTilesetCompanionAddresses[32] = {
+    0xF0A0, 0xF0C1, 0xF0AC, 0xF0C1, 0xF0D4, 0xF0AC, 0xF0A0, 0xF0C8,
+    0xF091, 0xF0C8, 0xF0E0, 0xF0AC, 0xF0AC, 0xF0A0, 0xF0AC, 0xF0A0,
+    0xF0AC, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0,
+    0xF0C1, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0, 0xF0A0,
+};
+
 void Game::UploadTilesetGraphics() {
     // CODE_0FF078: the area's background set ($99), then whatever
     // DATA_0FF0A2 adds for it.
@@ -160,6 +170,13 @@ void Game::UploadTilesetGraphics() {
     }
     // CODE_0FF08E
     UploadTilesetGraphicsRt(unknownRAM0099_);
+    // `LDA $99 / ASL / TAX / LDA DATA_0FF0A2,x / STA $00 ... JMP ($0000)`:
+    // the companion's address is left in $00/$01.
+    {
+        const uint16_t target = kTilesetCompanionAddresses[unknownRAM0099_ & 0x1F];
+        scratch00_ = static_cast<uint8_t>(target & 0xFF);
+        scratch01_ = static_cast<uint8_t>(target >> 8);
+    }
     switch (kTilesetCompanions[unknownRAM0099_ & 0x1F]) {
         case Companion::Cave: // CODE_0FF0FD
             // The three areas that take $12 instead of $17 are $13/$19/$2F,
@@ -323,22 +340,26 @@ void Game::BufferLayer3CloudRows() {
 // which picks the image the screen shows.
 // ---------------------------------------------------------------------------
 
-void Game::InitializeLevelIntroPosition() {
+uint8_t Game::InitializeLevelIntroPosition() {
     // CODE_0DF999: the intro's image and flags from the world and
     // sublevel, then park the scroll position in $9B-$9D and zero every
     // layer position (CODE_0E90CB restores it).
     const uint8_t x = static_cast<uint8_t>(currentWorld_ * 5 + currentLevel_);
     unknownRAM0E22_ = bus_.Read8(kROM_LevelIntroFlags + x);
     levelPreviewImageToUse_ = bus_.Read8(kROM_LevelIntroImages + x);
-    // CODE_0DF9C0's prologue has no SMB1 counterpart: an image index of
-    // $21 or more is reduced by $21 and multiplied by five into Y, for
-    // worlds 9 and A-D. Nothing reads that Y -- the routine restores
-    // $0E21 from the stack and returns without using it, and its caller
-    // reloads Y itself -- so the whole branch is dead but harmless, and
-    // it is translated as the store it makes and then undoes.
-    if (levelPreviewImageToUse_ >= 0x21) {
-        levelPreviewImageToUse_ = static_cast<uint8_t>(levelPreviewImageToUse_ - 0x21);
+    // CODE_0DF9C0's prologue has no SMB1 counterpart: an image of $21 or
+    // more (worlds 9 and A-D) is reduced by $21, and five times the result
+    // goes into Y. $0E21 is put back from the stack, but Y is returned:
+    // CODE_0DF883 goes straight into CODE_0DF920's `TYX` with it, which
+    // indexes DATA_0FF900's 20 rows for worlds 9-D. (Until 2026-09-24 this
+    // was taken for dead code and the caller used the unreduced image,
+    // reading past the table for every world 9-D preview.)
+    uint8_t reduced = levelPreviewImageToUse_;
+    if (reduced >= 0x21) {
+        reduced = static_cast<uint8_t>(reduced - 0x21);
+        levelPreviewImageToUse_ = reduced; // STA $0E21
     }
+    const uint8_t y = static_cast<uint8_t>((reduced << 2) + reduced); // ASL / ASL / ADC $0E21
     levelPreviewImageToUse_ = bus_.Read8(kROM_LevelIntroImages + x); // PLA / STA $0E21
     unknownRAM009C_ = unknownRAM071C_;
     unknownRAM009D_ = layer1XPosHi_;
@@ -352,6 +373,7 @@ void Game::InitializeLevelIntroPosition() {
     for (uint16_t reg : {0x210D, 0x210D, 0x210F, 0x210F, 0x2111, 0x2111}) {
         bus_.Write8(reg, 0x00);
     }
+    return y; // nothing after the PLA touches Y
 }
 
 void Game::ClearTilemapsForPreview() {
@@ -530,6 +552,7 @@ uint16_t Game::DrawPlayerTileRows(uint8_t tileIndex, uint16_t oamOffset) {
         y = static_cast<uint16_t>(y + 0x08);
         tile = static_cast<uint8_t>(tile + 2);
     }
+    scratch07_ = 0x00; // `DEC $07 / BNE`: the count ends at 0
     // CODE_0DFBA0: standing at the very right of the screen forces the
     // lower half to the small OAM size.
     if (scratch05_ >= 0xF8) {
@@ -603,9 +626,7 @@ void Game::DrawPreviewSpriteRow(uint16_t parkFrom) {
         bus_.Write8(kOAMBuffer + 1 + y, 0xF0);
         bus_.Write8(kOAMBuffer + 0x101 + y, 0xF0);
     }
-    InitializeLevelIntroPosition(); // JSR CODE_0DF999
-
-    const uint16_t row = static_cast<uint16_t>(levelPreviewImageToUse_ * 5);
+    const uint16_t row = InitializeLevelIntroPosition(); // JSR CODE_0DF999: Y
     WriteRam(0x00E2, 0x30); // the running X the sprites are spaced along
     for (uint8_t slot = 0; slot < 5; ++slot) { // CODE_0DF899
         if (!SetUpPreviewSprite(slot, static_cast<uint16_t>(row + slot))) {
@@ -724,6 +745,7 @@ void Game::DrawLakituAboveSpinyInPreview(uint8_t slot) {
         bus_.Write8(oam + 6, kPreviewLakituTiles[tile + 1]);
         scratchE2_ = static_cast<uint16_t>(scratchE2_ + 0x0200);
     }
+    scratch03_ = 0x00; // `LDA #$03 / STA $03` ... `DEC $03 / BNE`
 }
 
 void Game::DrawFireworksInPreview(uint8_t slot) {

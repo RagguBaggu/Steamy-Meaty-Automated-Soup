@@ -239,7 +239,9 @@ void Game::UploadPlayerPose() {
         }
         bus_.Write8(kOAMTileSizeBuffer + 0x04 * 4 + y, size); // $0C10,y
         bus_.Write8(oam + 0x04 * 4 + 2,                       // $0812,y
-                    static_cast<uint8_t>(((playerCurrentPose_ - 0x28) >> 2) + 0x08));
+                    // 8-bit: `SEC / SBC #$28 / LSR / LSR / CLC / ADC #$08`, so a
+                    // pose below $28 wraps (0 gives $3E; as an int it gave $FE).
+                    static_cast<uint8_t>((static_cast<uint8_t>(playerCurrentPose_ - 0x28) >> 2) + 0x08));
         const uint8_t lower = bus_.Read8(oam + 0x06 * 4 + 1); // $0819,y
         if (lower >= 0xF0) {
             bus_.Write8(oam + 0x04 * 4 + 1, 0xF0);
@@ -374,7 +376,9 @@ void Game::RunSkidDustAnimation() {
             }
         }
         if (!visible) {
-            bus_.Write8(kOAMBuffer + y + 1, 0xF0); // USA; the J builds use $F8
+            // CODE_0FE608: SMBLL's is an unconditional `LDA #$F8` -- only
+            // SMB1's copy has the USA $F0 / J $F8 arms.
+            bus_.Write8(kOAMBuffer + y + 1, 0xF8);
         }
         y += 4;
         ++skidDustFrame_[x];

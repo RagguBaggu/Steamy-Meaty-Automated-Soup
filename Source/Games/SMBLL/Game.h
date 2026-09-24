@@ -321,7 +321,7 @@ private:
     void ExpandTileBehaviorMap();    // CODE_0E9327, identical to SMB1's CODE_04973C
     void LoadLevelPreviewGraphics(); // CODE_0E8F43: the preview screen's image and palette
     void ClearTilemapsForPreview();  // CODE_0480EF, duplicated from SMB1
-    void InitializeLevelIntroPosition(); // CODE_0DF999: $0E21/$0E22 and the parked scroll
+    uint8_t InitializeLevelIntroPosition(); // returns CODE_0DF999's Y // CODE_0DF999: $0E21/$0E22 and the parked scroll
     void BufferGameOverPaletteRows(uint32_t source, uint32_t& paletteOffset,
                                    uint32_t& sourceOffset); // CODE_0E930F
     void BufferGameOverCursor();     // CODE_0D99CA (new; M4's menu shares it)
@@ -752,7 +752,7 @@ private:
     void RightMovingPlatformMain(uint8_t slot);             // CODE_0DDAB9
     void PulleyPlatformMain(uint8_t slot);                  // CODE_0DD807
     void PulleyRopeSnaps(uint8_t slot, uint8_t partner);    // CODE_0DDA11
-    void StopPulleyPair(uint8_t slot, uint8_t partner);     // CODE_0DDA2A
+    void StopPulleyPair(uint8_t slot, uint8_t target, uint8_t a);     // CODE_0DDA2A
     void PulleyPlatformFalling(uint8_t slot, uint8_t partner); // CODE_0DDA34
     uint16_t ComputePulleyRopeAddress(uint8_t slot, uint8_t sign); // CODE_0DD9BC
     void QueuePulleyRopeStripe(uint8_t slot, uint8_t sign, bool drawRope,
@@ -1234,7 +1234,6 @@ private:
     // The RNG chain at CODE_0D807E ($07B7-$07BD) and the timer block.
     std::array<uint8_t, 7> randomBytes_{};       // $07B7-$07BD
     uint8_t unknownRAM07C7_ = 0;
-    uint8_t unknownRAM07B0_ = 0;
     uint8_t freezeSpritesTimer_ = 0;               // $0747
     uint8_t genericTimer_ = 0;               // $0787
     std::array<uint8_t, 0x2C> timers0788_{};     // $0788-$07B3
