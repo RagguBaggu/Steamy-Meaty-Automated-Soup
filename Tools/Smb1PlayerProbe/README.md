@@ -42,6 +42,43 @@ because it is a reference-side tool, not part of the port.
    py -3.13 Tools\Smb1PlayerProbe\compare.py port.txt "D:\SMAS Disassembly\tools\mesen\log.txt"
    ```
 
+## `--state-digest` and `wram_gate.py`: the whole-state A/B
+
+`--state-digest` works in any mode. After every frame the probe runs, it
+adds one line:
+
+```
+D <frame> <game> <$0000-$0007 raw> <32 page hashes> | <16 VRAM hashes> <CGRAM> <OAM>
+```
+
+- `<game>` is `$7FFF00` (`02` SMB1, `04` SMBLL).
+- Low WRAM is read through the running game's `DebugPeekRam`. The page
+  hashes are FNV-1a per `$100` page, and page 0 starts at `$0008`.
+- The VRAM hashes are per 4 KB.
+
+The digest has no Mesen counterpart. It exists so an A/B of two port
+builds covers every byte of state, not only the columns a mode prints.
+
+`wram_gate.py` is the WRAM migration's gate
+(`docs/WRAM_MIGRATION_PLAN.md`).
+
+- **What it runs:** 154 probe runs, each with `--state-digest`:
+  - every trace and replay in both games' audit logs, and the Toad
+    scenes;
+  - every level, driven for 1500 frames;
+  - the attract loop;
+  - `smbll_m1_compare.py` and `smbll_sweep.py`.
+- **What it compares against:** a frozen baseline in the gitignored
+  `wram_baseline/`. That directory also holds the console replay inputs
+  and a copy of `Save/` passed as `--save`.
+- **How it builds the probe:** in a git worktree pinned at
+  `wram_baseline/PIN`, with only the migration's directories overlaid
+  from the working tree. Other sessions' shell work therefore can't move
+  it.
+- **Running it:** `--overlay smb1|smbll` gives each game its own worktree
+  and build dir. `--capture` records a new baseline and pins HEAD.
+  `--only` selects runs.
+
 ## `--entry`: the level-entry trace
 
 `Smb1PlayerProbe --entry` is a second, input-free trace of the level-entry
