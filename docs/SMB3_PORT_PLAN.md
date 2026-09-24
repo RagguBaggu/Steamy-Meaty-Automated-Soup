@@ -1,0 +1,650 @@
+# SMB3 port plan (Super Mario Bros. 3)
+
+Status: **P0.0 done 2026-09-24** (`Tools/Smb3Index`, `CHECK: PASS`; see
+"P0.0 results" in section 9). The four open design questions were decided
+the same day (section 11). P0.1, the libSoup work, is next. No game code
+yet. Written while the
+SMBLL port (M4) and the SMB2U port (M2) are in flight in the same working
+tree. Section 10 covers how to start without getting in their way.
+
+Source of truth: `SMB3/Routine_Macros_SMB3.asm` (128,828 lines),
+`SMB3/RAM_Map_SMB3.asm` (1,339), `SMB3/Misc_Defines_SMB3.asm` (506), and
+`SMAS/RomMap/ROM_Map_SMAS_U.asm` for placement, in the checkout named by
+the `disassembly-checkout-location` memory note.
+
+Every number below was measured against that checkout and the user's
+cartridge in `rom/` on 2026-09-24. Nothing here is carried over from the
+SMB1, SMBLL or SMB2U plans without being re-measured.
+
+---
+
+## 0. What kind of port this is
+
+| | SMB1 | SMB2U | **SMB3** |
+| --- | --- | --- | --- |
+| Listing lines | 38,765 | 54,571 | **128,828** |
+| Instruction lines (same count for each game) | 24,080 | 32,050 | **82,072** |
+| `macro` definitions / macro placements | 44 / 31 | 163 / 148 | **286 / 275** |
+| Build-arm conditionals | 201 | 247 | **454** |
+| Control flow | per-frame state machine | blocking | **blocking** |
+| Label names = SMAS (USA) addresses? | yes, with shift regions | no (SMASW's) | **no** (1.2) |
+| Code banks | `$03`-`$05` | `$11`-`$15` | **`$20`-`$2A`** (11 banks) |
+
+SMB3 is about **3.4 times SMB1's code**. SMB1's faithful port came to
+about 23,000 lines of C++, so SMB3's is likely to land around 75-80,000.
+It has an overworld engine, a level engine, about 186 normal-sprite
+routine families, 25 extended sprites, shooter and generator sprites,
+three minigames (the Spade game, the card-flip game and the sliding
+picture), a two-part ending (the Peach rescue and the world roll call), and
+a complete second game engine for **Battle Mode** with its own sprite
+tables at `$1800` (banks `$23`/`$25`/`$26`).
+
+Where the code lives, by which RAM tags each bank touches:
+
+| Bank | Instr. lines | Mostly |
+| --- | --- | --- |
+| `$20` | 8,646 | init, main flow, title, VBlank, IRQ, loaders |
+| `$21` | 0 | **pure data** (9,582 lines of tables) |
+| `$22` | 4,052 | level sprites (bosses, Chain Chomp, Lakitu, Thwomp) |
+| `$23` | 14,247 | level engine **and** Battle Mode sprites |
+| `$24` | 382 | level data plus tileset initialisers |
+| `$25` | 3,234 | Battle Mode; tileset initialisers and level data |
+| `$26` | 6,231 | Battle Mode |
+| `$27` | 8,265 | sprite engine spine, extended/shooter sprites |
+| `$28` | 4,181 | normal sprites |
+| `$29` | 10,201 | normal sprites, overworld, generators, status bar |
+| `$2A` | 6,123 | overworld layout, minigames, BG tilemaps |
+| placed bodies | 16,510 | the 275 macro-placed routines, spread over all of the above |
+
+---
+
+## 1. The findings that shape everything
+
+### 1.1 Blocking control flow: reuse `Soup::Fiber`
+
+SMB3's SNES code keeps the NES game's shape: straight-line code that goes
+title, then map, then level, with VBlank waits in the middle.
+`CODE_208051` runs init, calls `SMB3_ProcessTitleScreen_Main`
+inline, jumps to Battle Mode if the menu index is 3, and otherwise carries
+on into the map setup at `CODE_2080E5`. This is SMB2U's execution model,
+so **`Soup::Fiber` (P0.1 of the SMB2U plan) is already the answer.** Read
+`docs/SMB2U_PORT_PLAN.md` §1.1 and §4 before writing any of this. The
+four fiber rules there apply unchanged: no non-trivial destructors in
+translated routines, exit is a request and not a jump, debug launch is an
+alternate fiber entry, and measure the stack.
+
+**There are exactly three yield sites.** Found by scanning the whole listing
+for tight self-loops. All three have the same shape:
+
+| Site | Loop label | Stripe pointer source | Tail |
+| --- | --- | --- | --- |
+| `CODE_20801F` (and `CODE_20804D`, its `JSL` wrapper) | `CODE_208044` | `DATA_228B5C`, 3 bytes per `$28` | `STZ $1C` / `CLI` / `RTS` |
+| `CODE_20B583` (the title's own) | `CODE_20B59C` | constant `DATA_2AF1B1` | carries on into the title |
+| `SMB3_WaitForVBlankDuringCutscene` (`$20A4B6`) | `CODE_20A4D1` | `DATA_20D2FE`, 2 bytes per `$28` | `STZ $1C` / `CLI` / `RTS` |
+
+Each is `LDA #$01 / STA $1C / STZ WaitForVBlankFlag / - LDA WaitForVBlankFlag
+/ BPL -`. **The release is conditional**, as in SMB2U. The VBlank routine
+(`$20F000`) runs the joypad poll, `GetRand` and the `DEC WaitForVBlankFlag`
+at `CODE_20F0B7` only when `$1C` is nonzero. So translate the wait as a
+loop (`while (!(flag & 0x80)) YieldToHost();`), not as a single yield.
+
+Every other self-loop in the listing is either a counted fill, the SPC
+handshake (the shell's, reached through `UploadApuData`), or one of the
+IRQ routine's HBlank waits (1.3). None of them gets a yield.
+
+**Exits to the shell: 17 sites** (`JML SMAS_ResetToSMASTitleScreen_Main`
+and the `CopyOf` variant). Five of them are the attract demo's
+`RunningDemoFlag` checks (2.9). Each one becomes "set the exit request,
+then yield", in SMB2U's `TakeExitToShellRequest()` shape.
+
+### 1.2 The listing's addresses are not SMAS (USA)'s, and the fix already exists
+
+SMB3's listing is **more** macro-placed than SMB2U's (286 macros and 275
+placements, against 163 and 148). A routine's file position tells you
+nothing about its address.
+
+**Trial run, 2026-09-24.** A scratch copy of `Tools/Smb2uIndex` was pointed
+at SMB3. The only change was the game's file names; nothing in
+`Tools/Smb2uIndex` itself was edited. Results:
+
+- **10,555 labels sized, 188 ROM anchors agree with the sizer (0
+  disagree), and 9,782 labels were checked against the cartridge's bytes
+  with 0 failures** (773 are too short to check).
+- **The names drift from the cartridge**, exactly as SMB2U's did:
+
+  | Bank | Label shift (count of labels) |
+  | --- | --- |
+  | `$00` (relocated `SMB3_SaveGame`) | +`$42` (all 9) |
+  | `$20` | 0 (404), **+3** (469), **+`$3B`** (238), **−1** (90), plus strays |
+  | `$23` | 0, with three odd single labels to look at |
+  | `$27` | 0 (618), **−1** (325), **−3** (127), **−9** (47) |
+  | `$29` | 0, with four odd single labels |
+  | `$21`, `$22`, `$24`-`$26`, `$28`, `$2A`, `$3C` | 0 |
+
+  So `SMB3_ProcessTitleScreen` is `$20B0EF` in the listing and `$20B0F2` in
+  the cartridge, and `LoadLevelDataAndHeader` is `$2098D0` against
+  `$20990B`. Reading an address off a label's name in bank `$20` or `$27`
+  is wrong more often than it is right.
+- It reported `CHECK: FAIL` only because some things never resolved, not
+  because anything mismatched. There were 59 points where the PC was lost:
+  graphics and music `incbin`s absent from the checkout, a
+  `base $000000` at line 100737, `%InsertVersionExclusiveFile` at line
+  8063, and `incbin "...":6-` offset syntax the sizer does not parse yet.
+  Placements: 187 verified, 9 verified by region, 27 inferred, 23 weak
+  signatures, 2 ambiguous (`UploadGraphicsFiles`, `CopyOfDMADataToVRAM`).
+
+**Rule, as in SMB2U: take every address from `Tools/Smb3Index/labels.json`,
+never from a label's name.** P0.0 turned the trial into that tool and closed
+every gap above; its results are in section 9 and its README. In short: the
+names are **SMAS+World (USA)** addresses, as SMB2U's were (11,072 of 11,083
+land on their names under that build), and there are **twelve places where
+SMAS (USA) runs different code** from the revision the names come from
+(`Tools/Smb3Index/README.md` lists them; `revision.py --arms` regenerates
+the list). Several are retail bugs the later revision fixed, and the port
+keeps them.
+
+### 1.3 The IRQ routine needs two things `Soup::IRQ` does not do
+
+`SMB3_IRQRoutine` (`$20F304`, 361 lines) dispatches on
+`CurrentRasterEffect` into nine arms (`$80` none, `$40`, `$20`, `$60`,
+`$A0`, `$55`, `$75`, `$95`, and the default status-bar split). Two
+properties of those arms matter:
+
+1. **It re-arms VTIME from inside the handler** to get a second split in the
+   same frame (`CODE_20F408` loads `DATA_21CEE4,x`, `CODE_20F529` loads
+   `DATA_21CEE8,x`, and three more arms write VTIME directly).
+   `Soup::IRQ` latches `firedThisFrame_` after the first IRQ
+   (`Source/Core/IRQ.cpp:18`), so every second split would be silently
+   dropped.
+2. **One handler spans several scanlines.** The status-bar split does
+   `BIT $4212 / BVC -` (wait for HBlank), force-blanks, waits again,
+   switches BG mode, main-screen layers, colour math and scroll, then waits
+   a third time and restores brightness. There are 15 of these waits, all in
+   this routine. `Soup::IRQ` runs a handler at one scanline boundary.
+   SMB2U's handler has one wait and treats the boundary as that wait
+   (`Source/Games/SMB2U/Game.cpp:452`), which is right for SMB2U and wrong
+   here: collapsing three waits into one removes the black lines the
+   force-blank really produces, and the pixel compare will see it.
+
+HTIME is always written as 0 and `NMITIMEN` is `$A1`, so every IRQ is
+**V-count only**. No H-IRQ mode is needed.
+
+Both arms of the IRQ and VBlank routines use SMB2U's **direct-page register
+window** (`TCD` to `$2100`, then `STA.b !REGISTER_...`). See SMB2U plan §2.4.
+
+Proposed design, P0.1: see section 3.
+
+### 1.4 The player's arrays sit beside the sprites' (like SMB1, not SMB2U)
+
+`Player_XPosHi = $0043` with `NorSpr_XPosHi = $0044`, and likewise for X
+low (`$5E`/`$5F`) and X speed (`$8B`/`$8C`): the player is index 0 of a
+table whose other entries are the normal sprites. That is **SMB1's layout**,
+where the player also has its own code, so SMB1's "player first, enemies
+later" milestone split should work here. (SMB2U can't do that; see its
+§1.2.) Still, confirm that the player code really is separate during M4's
+survey before relying on it. Register the arrays as arrays whatever the
+answer.
+
+Battle Mode has its own parallel set at `$1800` (`MariosState`,
+`LuigisState`, then `BattleNorSpr_*` at `+$02`, stride `$11`), with Mario
+and Luigi as indices 0 and 1 of the same arrays.
+
+---
+
+## 2. Structural facts, and things not to assume
+
+### 2.1 Nothing transfers at the code level
+
+SMB3 is its own engine. There is no SMB1-derived code to align against, so
+**do not run `Tools/SmbllAlign`**, **do not seed files from another game's
+module**, and expect **no `docs/SMB1_AUDIT_LOG.md` entries**. What *does*
+transfer:
+
+- **Execution model and shell integration** from SMB2U: `Soup::Fiber`, the
+  exit request, the debug alternate entry, the `Cartridge` wiring.
+- **Tooling** from SMB2U: the placement index, `gen_defs.py`'s generated
+  `Defs.h`, the `cpu65816.py` oracle and its reachability tool (in flight
+  in the SMB2U session; see section 10).
+- **Process** from all three games; see section 7.
+
+### 2.2 Levels
+
+- **Whole-level Map16 buffer** at `RAM_SMB3_Global_LevelDataMap16Lo =
+  $7E2000`, as in SMB2U. The disassembly itself marks the high-byte half
+  (`+$7000`) as a guess, so confirm it in M3. There is no SMB1-style column
+  pipeline, so SMB1's §R1 anxieties and its `--l2check` do not apply.
+- **Horizontal and vertical levels** (`IsVerticalLevelFlag = $0425`) and
+  **sublevels** (`SublevelLevelData*` at `$1DFE`, `PreviousLevelData*` at
+  `$1EBB`).
+- **Level data is interleaved with per-tileset code.** Banks `$24`-`$27`
+  alternate `InitializeTilesetNN*` routines with `LevelData` blocks (the
+  NES game's per-tileset PRG banks). Each tileset brings its own object
+  generators, so "the level decoder" is really about 15 of them.
+  `LoadLevelDataAndHeader` (`$20990B`) and `LoadLevelRoutine` (`$209C00`)
+  are the entry points.
+- `SMB3/Levels/` in the checkout (655 KB, 32 folders) is useful as a
+  cross-check on the manifest's level-data bounds and for nothing else. No
+  asset bytes go in this repo.
+
+### 2.3 Compression: translate the decompressor, don't pre-decompress
+
+`SMB3_GraphicsDecompressionRoutines` (`$20A1BE`, 187 lines) is a
+command-byte LZ variant terminated by `$FF`, with four entry points (the
+general buffer at `$7FA500`, the two world-roll-call tilemaps, and an
+unreferenced `$7F0000` one) and 11 call sites. Its inputs are the eight
+`CompressedTilemaps` blocks at `$3CC600`-`$3CEF00`, among others.
+
+**Translate it like any other routine**, and import the compressed bytes
+exactly as they are in the ROM. The alternative, decompressing inside
+`RomImporter`, would make SMB3 the only game whose assets differ from the
+cartridge's bytes, break the "tables are where `LDA.l` reads them" rule, and
+give mods two formats to deal with. The port has no decompressor today (the
+manifest's comment at line 69 says so for SMB1), so this is new code, but
+it is a normal translation job.
+
+### 2.4 Two music banks, swapped at runtime
+
+The level bank is at `$0C8000` and the overworld bank at `$07C000`, both as
+SPC upload streams. `SMB3_UploadMusicBank_Level` (`$008B47`) uploads
+straight from ROM; `_Overworld` (`$008B63`) first copies the bank into
+`$7F0000` and then **wipes `$7F0000`-`$7FBFFF`** afterwards. That wipe stops
+short of `$7FFB00` and `$7FFF00`, but it is not harmless to anything else
+that lives in that range. There are four call sites in the SMAS build (a
+fifth, at listing line 3841, is in the standalone-only reset path next to
+its own splash screen), on the map-to-level and level-to-map paths. `ISongProvider::UploadApuData` (the handshake
+the title screen's sample swaps use) already covers this.
+
+The shell's half is `Boot.cpp:2647`'s TODO:
+`SMAS_UploadSMB3LevelMusicBank_Main` (`$008B37`) in `GameMode07`'s
+`default` arm.
+
+### 2.5 The H counter as a random number
+
+`NorSpr09E_Podoboo_Status02` (`$298010`, listing line ~120548) latches
+the H/V counter (`$2137`) and uses `$213C & 7` to jitter where its flame
+spawns. A translated port has no cycle count, so **this cannot be
+byte-exact.** It needs a decision (open question 2), a pending-Mesen-checks
+entry, and the Podoboo's flame X masked out of any compare that goes near
+a castle. Look for other `HCounter`/`VCounter` reads during P0.0; this was
+the only one a grep found.
+
+### 2.6 Save data
+
+`SMB3_SaveGame` is **placed in the shell's bank `$00` at `$00922D`**, with
+its labels at +`$42`, and has four call sites. It writes the world byte, the
+128-byte `LevelsClearedBits` and more into the SRAM slot. On the way into
+the game, `CODE_2081B5` unpacks the `$7FFB00` save buffer (lives, the
+reserve/card items at `$7FFBBC`, the overworld sprites at `$7FFB04`, the
+cleared bits at `$7FFB3C`) and then masks the cleared bits by world with
+`DATA_218000`. The SRAM layout is in the `smas_sram_save_layout` memory
+note. SMB3's slot is the big one, with a 262-byte template.
+
+### 2.7 Build arms: read CLAUDE.md's rule, then these counts
+
+| Conditional | Count | SMAS (USA) takes |
+| --- | --- | --- |
+| `(!ROM_SMASW_E\|!ROM_SMAS_E\|!ROM_SMB3_E) != $00` | 234 | **the `else` arm** (the `if` arm holds PAL code) |
+| `(!ROM_SMB3_U\|!ROM_SMB3_E\|!ROM_SMB3_J) != $00` | 25 | **neither**: standalone-SMB3 only (reset prologue, `RTI` epilogues, own SPC upload) |
+| `(... ) == $00` of the same | 12 | the `if` arm, which is the SMAS code (the demo exits, for one) |
+| `(!ROM_SMAS_U\|!ROM_SMAS_J1) != $00` | 9 | **the `if` arm**, the opposite sense from the first row |
+| `(!ROM_SMAS_U) != $00` | 4 | the `if` arm |
+
+SMB1's M3e found the opposite-sense family the hard way. SMB3 has 13
+instances of it.
+
+### 2.8 `NULLROM` placements and padding
+
+As in SMB2U: a `%ROUTINE_...(NULLROM)` means "at the current position", with
+the USA address in the trailing comment, and `%FREE_BYTES` is padding. The
+index handles both. A human reading the listing by eye will not.
+
+### 2.9 The attract demo is SMB3's own title screen
+
+SMAS's fourth demo launches SMB3, which runs its own curtain and scripted
+title sequence. Pressing Start (three sites) or reaching the end of the
+sequence exits with `JML SMAS_ResetToSMASTitleScreen_Main` or its `CopyOf`
+twin when `RunningDemoFlag` is set. **So M1 (the title screen) also
+completes the shell's attract-demo cycle.** `Cartridge` currently bounces
+demo 3 back to the title.
+
+---
+
+## 3. libSoup work
+
+Every item here goes in its own commit, before any SMB3 code, with **A/B
+traces of SMB1, SMBLL and SMB2U byte-identical** against the previous build.
+These are shared files; see section 10.
+
+| Item | Why SMB3 needs it | Size |
+| --- | --- | --- |
+| **Re-armable V-IRQ** | 1.3 item 1. Instead of latching after the first IRQ, fire whenever the scanline counter passes the *current* VTIME and VTIME has been re-armed since the last fire. That is what the hardware does. | small |
+| **An IRQ handler that spans scanlines** | 1.3 item 2 | medium; see below |
+| **`$2180`-`$2183` WRAM port** | `SMB3_DMADataBlockToRAM` DMAs ROM to WRAM through the B bus (listing line 127246). The shell's version was translated as a copy, but this makes the DMA work as written. | small |
+| **`$4202`/`$4203` multiplier (and `$4204`-`$4206` divider)** | one call site (listing line 100179) | small |
+| **`$2137`/`$213C` H/V counter latch** | 2.5. It can only return a deterministic stand-in, so document it as such. | trivial |
+
+Already there: offset-per-tile (SMB2U P0.4), the `$2134` product that the
+`InitializeSelectedRAM` fill uses (`23efebb`), mosaic, windows, full colour
+math, HDMA and general DMA in both directions.
+
+**The scanline-spanning handler: proposed design.** Run the IRQ handler on
+its own `Soup::Fiber`, and translate each `BIT $4212 / BVC -` as
+`WaitForHBlank()`, which yields back to `PPU::RenderFrame`. The renderer
+draws one more scanline, then resumes the handler. The fiber object already
+exists, the translated handler keeps the listing's shape (three waits stay
+three calls), and handlers that never wait behave exactly as they do today.
+The cost is a new optional API on `Soup::IRQ` (register a *fiber-backed*
+handler), so this is a libSoup contract change. It needs the user's go-ahead
+(open question 4) and has to be additive: SMB1's, SMBLL's, SMB2U's and the
+shell's handlers stay plain callbacks.
+
+The first check for it is `Tools/OffsetPerTileSmoke`'s style: a synthetic
+handler that force-blanks on one line and restores two lines later, with
+the rendered rows asserted.
+
+---
+
+## 4. RAM model
+
+SMB2U keeps all game RAM in Bus WRAM at real addresses, with generated
+address constants (`Source/Games/SMB2U/Generated/Defs.h` from
+`gen_defs.py`). SMB1 and SMBLL use C++ members plus a `RamMap.cpp`
+registry. **Recommend SMB2U's model for SMB3**, for three reasons:
+
+- it is blocking code, like SMB2U's;
+- the RAM map is 1,339 lines, with named structures (`SMB3_IndividualPlayerData`,
+  `SMB3_StripeImageUploadTable`, `SMB3_OAMTileSizeBuffer`), so a
+  generated header saves a large amount of hand transcription;
+- SMBLL's M1 lost days to registry bugs (a member registered at a label
+  *name*, two members on one byte, an unregistered wipe), and SMB2U's model
+  makes that whole class impossible.
+
+**Decided 2026-09-24: SMB2U's model** (section 11, question 1).
+
+---
+
+## 5. Assets
+
+New `AssetManifest.cpp` entries, **appended as a new SMB3 section at the
+end** and never reordering anything. Run `ExtractAssets` again right away,
+so the other sessions' builds don't stop on a missing asset.
+`Game::SMB3` already exists in the enum (`AssetManifest.cpp:509`).
+
+| Group | Where (placement addresses from `ROM_Map_SMAS_U.asm`) |
+| --- | --- |
+| Music banks | `$07C000` (overworld) and `$0C8000` (level), `Kind::SpcUploadStream` |
+| Pure data bank | bank `$21`, all of it (9,582 lines, no code): one entry, sized from the index |
+| Level data | the `LevelData` blocks in banks `$24`-`$27`, sized from the index, *not* from the gap to the next label (2.8) |
+| Graphics | `$0CD000`, `$2D8000`, `$2E8000`, `$308000`-`$378000` (8 banks), `$388000`/`$38C000`, `$398000`, `$3A8000`, `$3D8000`/`$3DB000`/`$3DE000`, `$3E8000`, `$3F8000` |
+| Palettes | `$3C8800`, `$3C9000` |
+| Compressed tilemaps | `$3CC600`-`$3CEF00` (eight blocks) |
+| Battle Mode results tilemap | `$38B800` |
+| Data tails of the code banks | as SMB2U's M1 did for banks `$11`/`$15`: one entry per bank's data-only tail rather than one per table, once the index says where each tail starts |
+
+Several of these banks (`$38`, `$3C`, `$3D`) also hold SMB1/SMBLL/SMAS
+content that already has entries. Check for overlaps before adding a
+range, since the manifest is a flat table.
+
+---
+
+## 6. File layout
+
+```
+Source/Games/SMB3/
+  Game.h / Game.cpp          init (CODE_208051), the fiber body, joypad, GetRand
+  VBlank.cpp                 SMB3_VBlankRoutine, all seven path arms
+  IRQ.cpp                    SMB3_IRQRoutine, all nine raster effects
+  Generated/Defs.h           from Tools/Smb3Index/gen_defs.py (section 4)
+  Common.cpp                 stripe upload, DMA helpers, decompressor, OAM reset
+  TitleScreen.cpp            title, curtain, demo sequence, menu          M1
+  Overworld*.cpp             map load, movement, OW sprites, map events   M2/M6
+  LevelLoad.cpp              header, the per-tileset object generators    M3
+  LevelGraphics.cpp          tilesets, palettes, tile animations          M3
+  StatusBar.cpp              status bar, timer, cards, world/player text  M3
+  Player*.cpp                physics, power-ups, collision, drawing       M4
+  Sprites*.cpp               spine, status dispatch, collision, drawing   M5
+  Enemies*/Bosses*.cpp       the ~186 families, by bank                   M5/M7
+  Minigames.cpp              spade, card flip, sliding picture            M6
+  Ending.cpp                 Peach rescue, world roll call                M8
+  BattleMode*.cpp            the second engine                            M9
+Tools/Smb3Index/             placement index + gen_defs                   P0.0
+Tools/Smb3Probe/             headless probe, SMB3's own                   P0.4
+```
+
+**Give SMB3 its own probe** (`Tools/Smb3Probe`), as SMB2U did, rather than
+adding modes to `Tools/Smb1PlayerProbe/main.cpp`. That file is the most
+contended one in the repo.
+
+---
+
+## 7. Method
+
+Read SMB2U plan §7 first, because all six points apply. Four SMB3-specific
+additions:
+
+1. **Build independent models early, and start with the pure ones.** Good
+   first candidates, each of which is pure arithmetic with an obvious
+   oracle: the decompressor (run it on all eight compressed tilemaps and
+   compare the output with a Python model); `GetRand` (`$22E103`); the
+   stripe-image uploader (`$29E8AB`); the IRQ's VTIME re-arm tables. The
+   SMB2U session's `cpu65816.py` oracle (in flight, untracked; see
+   section 10) runs listing code directly. Once it lands, it may be the
+   cheapest oracle of all.
+2. **Sweep over tilesets, not just levels.** The level decoder is really
+   about 15 tileset-specific decoders (2.2). A level sweep that happens to
+   stay in world 1 exercises three of them. Assert that each tileset's
+   generator actually ran, which is SMB2U §7.2's "reaches the path" check.
+3. **Label the non-byte-exact points before comparing.** The Podoboo's H
+   counter (2.5) and anything else P0.0 finds that has no cycle-accurate
+   translation need a mask in `compare.py`'s successor, set up before the
+   first trace. Otherwise the first diff hides every real one behind it.
+4. **Every tile number and palette literal goes in a named table**
+   (CLAUDE.md, "Future goals"), so the faithful path is the future OBJ
+   atlas's identity mapping. SMB3 has more sprites than the other three
+   games combined, so this matters more here than anywhere else.
+
+---
+
+## 8. Verification
+
+| Milestone | Gate |
+| --- | --- |
+| P0.0 | `Tools/Smb3Index/index.py --check` passes with every placement resolved and every PC gap closed (or each remaining gap listed with its reason). |
+| P0.1 | The synthetic multi-split and HBlank-wait checks pass; A/B traces of SMB1 (`--set` traces, M2f), SMBLL and SMB2U are byte-identical. |
+| P0.2-3 | Headless: game select → SMB3 → Start reaches `SMB3::Game::Init()`, `$7FFF00 == 8`, the level music bank goes through the SPC handshake, and the fiber survives a few hundred frames. |
+| M1 | Title VRAM/CGRAM byte-exact against Mesen at fixed frames; the demo's length matches; both exits reach the shell. |
+| M2 | World 1's map: BG tilemaps, CGRAM and the status bar byte-exact. |
+| M3 | 1-1's `$7E2000` buffer and tilemaps byte-exact, for one horizontal and one vertical level. |
+| M4 | A physics trace in the M2f shape, player columns only, over a scripted run of 1-1. |
+| M5 onward | The trace grows sprite columns (SMB1's M3h shape); population sweeps per tileset (7.2). |
+
+Ground truth comes from Mesen Lua traces (the `mesen_lua_trace_workflow`
+memory note). The user runs them.
+
+---
+
+## 9. Milestones
+
+Ordered by the cartridge's own control flow, which is how the shell and the
+other three games were done: title, then map, then level.
+
+### P0: index, libSoup, skeleton, handoff
+
+- **P0.0 `Tools/Smb3Index`.** Fork `Tools/Smb2uIndex` with the game as a
+  parameter (the trial needed only file-name changes), and don't edit the
+  SMB2U tree (section 10). Close the trial's gaps: the `incbin
+  "...":6-` syntax, `base $000000`, `%InsertVersionExclusiveFile`, and the
+  two ambiguous and 23 weak placements. Measure which revision the names
+  are. Scan for every H/V-counter read. Port `gen_defs.py` to emit
+  `Source/Games/SMB3/Generated/Defs.h`. **Needs no shared files**, so it can
+  start while the other two sessions are busy. **Done 2026-09-24**, below.
+- **P0.1 libSoup** (section 3): the re-armable IRQ, the scanline-spanning
+  handler, `$2180`, the multiplier/divider, and the counter latch. Each is
+  its own commit with A/B traces.
+- **P0.2 `Games::SMB3::Game` skeleton:** `CODE_208051`'s SMAS arm up to
+  the title call; the three waits; `SMB3_PollJoypadInputs`; `GetRand`;
+  `ResetSpriteOAMRt`; the full VBlank routine (seven paths); the full IRQ
+  routine (nine raster effects); the stripe uploader; the DMA helpers;
+  the decompressor; and the debug alternate entry (SMB2U §4.3).
+- **P0.3 Shell handoff:** `kGameX2SMB3 = 8` in `Cartridge`'s four places
+  plus `DebugLaunchSMB3`; `Boot.cpp:2647`'s TODO becomes the `$008B37`
+  upload; `Boot::AudioSampleData` gains both SMB3 music banks, and
+  `main.cpp` loads them.
+- **P0.4 `Tools/Smb3Probe`:** `--shell`, `--frames`, `--shot`, `--ram`,
+  `--poke`, in the shape of `Smb2uProbe`.
+
+### P0.0 results (2026-09-24)
+
+`py -3.13 Tools/Smb3Index/index.py --check` passes. Everything below is
+reproduced by that command and by `revision.py`; details in
+`Tools/Smb3Index/README.md`.
+
+- **Every live label has an address: 11,221 of 11,221** address-named
+  labels on a live SMAS (USA) arm (the trial reached 9,125). `--check`
+  now fails if any is missed, because a missed label is simply absent from
+  `labels.json` and absence failed nothing before.
+- **12,369 labels checked against the cartridge's bytes, 0 failures;**
+  196 ROM-verified routine entries and **159 asset-table file starts** all
+  agree with the sizer.
+- All 248 placements are confirmed: 198 found in the ROM, 50 sized (bodies
+  that open with an `incbin` or a pointer table). The 27 unplaced bodies are
+  the standalone build's `CUSTOM_` routines.
+- The trial's gaps turned out to be five things SMB2U's listing never used:
+  open-ended `incbin` ranges with **hex** bounds, a `base $000000` block
+  (the roll call's sprite tables, whose labels are offsets), `..` sublabels,
+  `%InsertVersionExclusiveFile`, and ~160 files the checkout lacks, which
+  are sized from the disassembly's own extraction table
+  (`SMAS/AsarScripts/AssetPointersAndFiles.asm`) or, for the two music
+  banks, by walking the SPC upload stream in the ROM.
+- **One region guess was wrong**, and the sizer caught it:
+  `RT08_SMB3_LevelData` sits at `$27E5B0`, not the `$27E5A7` a neighbour's
+  shift suggested (that address is `$FF` padding). Region inference is now
+  subordinate to the sizer.
+- **The names are SMAS+World (USA)'s** (1.2), and **twelve build arms run
+  different code in SMAS (USA)**, all of them the opposite-sense
+  `(!ROM_SMAS_U|!ROM_SMAS_J1)` family (2.7). Among them are three retail
+  bugs the port keeps: the stomp-chain sound's `ORA $05F5,y` (listing
+  line 64342), a 16-bit index missing its `AND #$00FF` (line 123088), and a
+  status-bar IRQ arm with one HBlank wait fewer than the later revision's
+  (line 102554). That last one feeds straight into section 3's IRQ design.
+- **The Podoboo is the only H/V-counter reader** in the game (2.5).
+- `Source/Games/SMB3/Generated/Defs.h`: 876 RAM addresses, 221 shell
+  RAM/SRAM addresses, 489 constants, 104 registers and 17 structs. It
+  compiles cleanly under MSVC `/W4`. It isn't in any CMake target yet;
+  P0.2 adds it.
+
+### M1: the title screen (and the fourth attract demo)
+
+`SMB3_ProcessTitleScreen` (`$20B0F2`), `HandleCurrentTitleScreenProcess`
+and its states (the curtain rise first), `LoadTitleScreenGraphics`,
+`BufferInitialTitleScreenPalettes`, `BufferTitleScreenSpritePalettes`,
+`DrawCopyrightInfo`, `UploadCurtainTilemap`, the scripted Mario/Luigi
+sequence, the 1P/2P/Battle menu, and the five demo exits.
+
+### M2: world 1's map on screen
+
+From `CODE_2080E5` to the first map frame: the overworld bank upload, the
+`$7FFB00` unpack (2.6), `OverworldLayoutDataAndPointers` (`$2AE256`), the
+map's graphics, palettes and tile animations (`$29BD35`), the status bar
+(`DrawWorldNumberOnStatusBar`, `DrawPlayerLetterOnStatusBar`), and the map
+music. Mario stands on the start tile. Nothing moves yet.
+
+### M3: a level on screen (1-1, then a vertical level)
+
+Walking into 1-1 on the map (the minimum of map movement needed to get
+there), the level bank upload, `LoadLevelDataAndHeader`, the tileset
+initialiser and object generators for 1-1's tileset, the layer streaming,
+the status bar and its IRQ split, and `LevelTileAnimations`. Then a
+vertical level, and the tileset loaders one at a time as sweeps need them.
+
+### M4: the player (1-1, no enemies)
+
+Physics, collision against `$7E2000`, the power-ups (super, fire, raccoon,
+tanooki, frog, hammer, P-wing, the Kuribo's shoe), sliding, flying, pipes,
+blocks and coins, the timer, death and the return to the map. Gate: the
+M2f-shaped physics trace.
+
+### M5: the sprite engine and world 1's enemies
+
+The spine (`NorSprStatus01_Init`/`02_Normal` in banks `$27` and `$28`,
+`NorSprStatus04_Carried`, gravity, position, the off-screen and slot code),
+the extended, shooter and generator sprites, sprite collision, and the
+end-of-level card (`NorSpr041_EndOfLevelCard`, 502 lines). Gate: world 1
+playable from its map, one level at a time.
+
+### M6: the map as a game
+
+Map movement in full, overworld sprites (Hammer Brothers and the rest),
+Toad houses, the three minigames, the pipes and warp whistle, the canoe,
+world 8's darkness, the airship's escape, the item inventory, and the
+2-player map with the duel. Gate: world 1 playable end to end, airship
+included.
+
+### M7: worlds 2-8
+
+The remaining sprite families by bank, the Koopalings (`NorSpr00E_KoopaKid`
+and its three bodies), Boom Boom, the fortresses, the tank and ship levels,
+the giant world, the sky, the pipe maze and Bowser. Budget for this to split
+into units, as SMB1's M3 did.
+
+### M8: ending, pause, save and fidelity
+
+The Peach rescue, the world roll call (`ProcessEndingWorldRollcallScreen`,
+all of its states), the pause menu, `SMB3_SaveGame` (placed in bank `$00`),
+and the remaining palette and tile animations.
+
+### M9: Battle Mode
+
+The second engine (banks `$23`/`$25`/`$26`, `BattleNorSprStatus00`-`04`,
+bounce and smoke sprites, the results screen and its tilemap at `$38B800`).
+It is reached from the title menu (index 3), so the entry point already
+exists after M1. It is last because nothing else depends on it, not because
+it is optional. It is part of SMAS and part of the faithful port.
+
+---
+
+## 10. Working alongside the other sessions
+
+As of 2026-09-24 the SMB2U session has uncommitted work in
+`Tools/Smb2uProbe/main.cpp`, `Source/Games/SMB2U/LevelLoad.cpp` and four new
+files under `Tools/Smb2uIndex/`. The SMBLL session is committing unit by
+unit. The coordination memory notes (`coexist_with_other_agent`,
+`coexist_with_parallel_sessions`) apply to an SMB3 session in full.
+
+| File | Why SMB3 touches it | How |
+| --- | --- | --- |
+| `Tools/Smb2uIndex/*` | the index to fork | **Copy, never edit.** It has uncommitted files right now. Merging into a shared, game-parameterised tool is worth doing later, but only with the SMB2U session's work landed. |
+| `Source/Core/IRQ.*`, `Bus.*` | section 3 | Additive APIs only, each its own commit, with A/B traces of all three other games. Check `git diff` first. |
+| `Source/Games/SMAS/Cartridge.*` | `case 8` | Four small sites. |
+| `Source/Games/SMAS/Boot.cpp` / `.h` | the `$008B37` upload, `AudioSampleData` | One `case` and one struct member. |
+| `Source/Assets/AssetManifest.cpp` | section 5 | Append at the end, then run `ExtractAssets` right away. If the file holds the other sessions' hunks, stage only SMB3's lines (the index-write recipe in `coexist_with_other_agent`). |
+| `CMakeLists.txt`, `Source/Platform/main.cpp` | sources, debug panel, music banks | Additive. |
+| `CLAUDE.md` | status | Keep SMB3's status in this file while `CLAUDE.md` has other sessions' uncommitted edits. |
+
+**P0.0 touches nothing shared**, which is why it comes first.
+
+---
+
+## 11. Open questions
+
+Questions 1-4 were answered by the user on 2026-09-24; the answers are
+kept here with the question so the reasoning survives.
+
+1. ~~RAM model.~~ **Decided: SMB2U's model.** All game RAM lives in Bus
+   WRAM at real addresses, and code uses the generated
+   `Source/Games/SMB3/Generated/Defs.h`. No `RamMap.cpp`.
+2. ~~The H-counter randomness (2.5).~~ **Decided: a deterministic value
+   derived from the frame counter.** The flame still jitters, runs stay
+   reproducible, and the compare masks that one byte. It lives behind the
+   `$2137`/`$213C` latch in libSoup (section 3), documented as a stand-in.
+3. ~~Start date.~~ **Decided: start now** ("let's begin", 2026-09-24).
+   P0.0 is done. P0.1 onward touches shared files, so it follows section
+   10's rules.
+4. ~~The scanline-spanning IRQ handler.~~ **Decided: a fiber-backed handler**,
+   added to `Soup::IRQ` as a new optional API. The existing handlers stay
+   plain callbacks, and every other game's traces must stay byte-identical.
+5. **The disassembly's guesses.** The RAM map marks some addresses as
+   guesses (the level Map16 high-byte half, for one), and the sprite notes
+   in `SMB3/Notes.txt` were found by poking a Goomba's ID. Treat both as
+   leads, not facts, and settle each against the ROM or Mesen before
+   building on it.
