@@ -424,6 +424,11 @@ def selftest():
         consts = read(f'Source/Games/{g}/Constants.h')
         converted = convert_in_memory(g, s, gameh)
         no_regs = '\n'.join(l for l in ramcpp.splitlines() if not REG_RE.match(l))
+        # The old registry, rebuilt from the snapshot, so the "two homes" case
+        # does not depend on how far the migration has got. (The check reads
+        # only the address and member name off a Reg line.)
+        all_regs = '\n'.join(f'    Reg(0x{m["address"]:04X}, {m["member"]}, "{m["name"]}");'
+                             for m in s['members'])
         labelled = next(m['member'] for m in s['members'] if not m['name'].startswith('$'))
         scalar = next(m['member'] for m in s['members'] if m['size'] == 1)
         array = next(m['member'] for m in s['members'] if m['size'] > 3)
@@ -441,7 +446,7 @@ def selftest():
 
         cases = [
             ('clean conversion', converted, no_regs, True),
-            ('unconverted tree', gameh, ramcpp, True),
+            ('working tree', gameh, ramcpp, True),
             ('address off by one', edit(converted, scalar, lambda l: re.sub(
                 r'0x([0-9A-F]{4})', lambda m: f'0x{int(m.group(1), 16) + 1:04X}', l, count=1)), no_regs, False),
             ('comment lost its label', edit(converted, labelled, lambda l: l.split('//')[0] + '// ?'),
@@ -450,7 +455,7 @@ def selftest():
              no_regs, False),
             ('back to a plain member', edit(converted, scalar, lambda l: f'{indent(l)}uint8_t {scalar} = 0;'),
              no_regs, False),
-            ('view and still registered', converted, ramcpp, False),
+            ('view and still registered', converted, all_regs, False),
             ('stray new view', converted + '\n    uint8_t& bogus_ = wram_[0x1FFF]; // bogus', no_regs, False),
         ]
         for label, gh, rc, want_clean in cases:
