@@ -724,6 +724,61 @@ the circle generator (its 16-bit radius compare included). Every bank-$04
 table, the SMAS circle data and the window HDMA table byte-checked. Two
 comments about the window table's layout were wrong and are fixed.
 
+## M4 Unit 5 (2026-09-24): Toad's per-world scenes (CutsceneToad.cpp)
+
+Two subagents over the whole file, against the listing and a disassembly of
+the cartridge's own bytes for `$04EE26-$04FD73`. This file had been
+checked before only against an independent second transcription
+(`toad_model.py`), which cannot catch a misreading both copies share --
+and that is what the audit found.
+
+### Behavioural
+
+1. **World 6's fall clamp read the wrong `$02`.** CODE_04F605 sets only
+   `$00`/`$01` before `JSL CODE_03C18F`, so CODE_03C193's `CMP $02 / BMI`
+   clamps Toad's fall speed against whatever `$02` holds. On hardware that
+   is `$03`: SMB1_VBlankRoutine's `LDA #DATA_0399C5>>16 / STA $02` (bytes
+   `A9 03 85 02` at `$038333`, again at `$038346`) runs every non-lag
+   frame, the SMAS NMI wrapper restores only `$00`/`$01`, and nothing
+   between the NMI and the scene rewrites it. The disassembly flags the
+   line itself ("Changing this will also affect the world 6 toad
+   cutscene!"). The port's VBlank never wrote `scratch02_`, so the clamp
+   ran against the previous frame's player-draw leftover (around
+   `$C0-$E0`, a negative speed): Toad shot upward instead of making a
+   49-frame arc. Reachable in every world-6 castle. VBlankRoutine now
+   writes `$02 = $03`. Both the probe's `--toad` staging and the model
+   had the same blind spots: `$02` staged at 0 and Toad at Y `$C0`, where
+   CODE_03C6C0 puts him at `$B8`, so the staged world 6 landed on its first
+   frame and never reached the clamp. Both now stage `$B8`, and set
+   `$02 = $03` each frame as the VBlank does. Port vs model: identical
+   over 400 frames x 13 world indices x both sizes. SMBLL's VBlank does
+   the same with its own bank, `$0F`.
+
+### Scratch (fixed)
+
+CODE_04F9FC's `STA $02` (the pose) and CODE_04FA7B's `$00`/`$01` (the
+bag state's routine address). Not written (never read before being
+overwritten): the dispatch's and CODE_04FBA4's `$00`/`$01` pointers,
+the banner's `JMP ($0000)` leftovers, `DrawSpin`'s final `$00 = 0` and
+`DrawFinale`'s last sparkle tile in `$00`.
+
+### Left as they are
+
+- The world index clamp to 12 before the two 13-entry tables (the ROM
+  would read past them; SMB1's worlds are 0-7, and world 8 never gets
+  here). SMBLL reaches index 12 legitimately and it is in bounds.
+- The `& 1` on `$0B9D` (only ever 0 or 1) and `DrawToadPose`'s unchecked
+  pose index (every caller passes 0-7).
+- One comment gave the wrong reason the fourth Toad's Y is unclamped
+  (an explicit `LDA $0238 / SEC / SBC #$24` reload); behaviour is right.
+
+### Faithful
+
+The dispatch and init, the chassis (CODE_04FD66, CODE_04FD29,
+CODE_04F9D5, CODE_04F9FC, all four bag states), and all seven scenes
+apart from item 1. Every table byte-checked; the bank-$03 `JSL` resolves
+to `$03C187` (the known -8 shift).
+
 ---
 
 ## Files not yet audited
@@ -731,6 +786,5 @@ comments about the window table's layout were wrong and are fixed.
 The remaining SMB1 files will be audited the same way when their SMBLL
 units come up:
 
-- **M4:** CutsceneToad.cpp.
 - **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
   LevelText.cpp, Layer2.cpp and GameModes.cpp.

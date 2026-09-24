@@ -183,6 +183,7 @@ void Game::FinishToadScene() {
 // -- at ($00, $01), posed by `pose`. Only the third entry's size byte is
 // written; the two above it keep whatever the scene left there.
 void Game::DrawToadPose(uint8_t pose, uint8_t band) {
+    scratch02_ = pose; // `STA $02` on entry
     const uint8_t index = static_cast<uint8_t>(pose * 3); // ASL / CLC / ADC $02
     const uint8_t x = scratch00_;
     bus_.Write8(Oam(0x00, kX, band), x);
@@ -215,7 +216,11 @@ void Game::AdvanceBagBreakout() {
     }
 
     // DATA_04FAA7. State 3 is the tail of state 2, so it draws the lower
-    // pair without the knot above it.
+    // pair without the knot above it. The dispatch leaves the state's
+    // routine address in $00/$01.
+    static constexpr uint16_t kBagStateRoutine[4] = {0xFAAF, 0xFB18, 0xFB5E, 0xFB77};
+    scratch00_ = static_cast<uint8_t>(kBagStateRoutine[phase] & 0xFF);
+    scratch01_ = static_cast<uint8_t>(kBagStateRoutine[phase] >> 8);
     if (phase == 0x00) {
         // CODE_04FAAF: the knot still tied, and both halves of the bag.
         bus_.Write8(Oam(0x16, kX), 0x94);
@@ -1015,10 +1020,10 @@ void Game::ToadScene_World6() {
         return;
     }
     // CODE_04F605. The SMAS build sets $00 and *$01* and leaves $02
-    // alone, so CODE_03C193's downward clamp runs against whatever the
-    // VBlank routine happened to leave there. The disassembly flags it
-    // as a bug and the standalone SMB1 builds fix it with `LDA #$03 /
-    // STA $02`; this is the SMAS arm, so the leftover is reproduced.
+    // alone, so CODE_03C193's downward clamp runs against what the VBlank
+    // routine left there: $03, the stripe tables' bank (VBlankRoutine now
+    // writes it). The standalone SMB1 builds add `LDA #$03 / STA $02` to
+    // recreate exactly that value.
     ToadJumpSoundOnce();
     scratch00_ = 0x20;
     scratch01_ = 0x04;
@@ -1283,7 +1288,9 @@ void Game::DebugStageToadScene(uint8_t world) {
     // ground a little right of centre, not moving.
     SlotWrite(kRAM_NorSpr_XPosLo, 0x00, 0x80);
     SlotWrite(kRAM_NorSpr_XPosHi, 0x00, 0x00);
-    SlotWrite(kRAM_NorSpr_YPosLo, 0x00, 0xC0);
+    // $B8, where CODE_03C6C0 puts the pair (this was $C0, which landed
+    // world 6's jump on its first frame and hid its fall clamp).
+    SlotWrite(kRAM_NorSpr_YPosLo, 0x00, 0xB8);
     SlotWrite(kRAM_NorSpr_YPosHi, 0x00, 0x01);
     SlotWrite(kRAM_NorSpr_YSpeed, 0x00, 0x00);
     SlotWrite(kRAM_NorSpr_SubYSpeed, 0x00, 0x00);
@@ -1298,7 +1305,7 @@ void Game::DebugStageToadScene(uint8_t world) {
     cutsceneToadInitializedFlag_ = 0x00; // makes the next step run CODE_04FBA4
     scratch00_ = 0x00;
     scratch01_ = 0x00;
-    scratch02_ = 0x00;
+    scratch02_ = 0x03; // what the VBlank leaves (see DebugStepToadScene)
     soundCh1_ = 0x00;
     soundCh2_ = 0x00;
     for (uint32_t byte = 0; byte < 0x80 * 4; ++byte) {
@@ -1311,6 +1318,7 @@ void Game::DebugStepToadScene(uint8_t frame) {
     frameCounter_ = frame;
     soundCh1_ = 0x00;
     soundCh2_ = 0x00;
+    scratch02_ = 0x03; // VBlankRoutine's `STA $02` (the stripe bank), every frame
     DrawToadBreakingOutOfBag();
 }
 

@@ -457,6 +457,14 @@ void Game::VBlankRoutine() {
     // Stripe images: the one StripeImageToUpload selects, plus the base
     // WRAM table when it's entry 6.
     uint8_t stripe = static_cast<uint8_t>(stripeImageToUpload_ % 19);
+    // `LDA #DATA_0399C5>>16 / STA $02`: the stripe tables' bank goes
+    // through $02, and nothing between here and the next frame's code
+    // rewrites it -- the SMAS shell's NMI wrapper restores only $00/$01.
+    // World 6's Toad scene (CODE_04F605) runs its fall clamp against it,
+    // which the disassembly flags ("Changing this will also affect the
+    // world 6 toad cutscene!"); without it the clamp read the player
+    // draw's leftover and Toad shot upward.
+    scratch02_ = 0x03;
     UploadStripeImage(kStripeImageBank | kStripeImagePointers[stripe]);
     if (stripeImageToUpload_ == 0x06) {
         UploadStripeImage(kStripeImageBank | kStripeImagePointers[0]);

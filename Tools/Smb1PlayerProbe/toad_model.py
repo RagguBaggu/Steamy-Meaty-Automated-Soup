@@ -1053,7 +1053,7 @@ def main():
     machine.w(0x0F7E, 0x01)
     machine.w(NORSPR_XPOSLO, 0x80)
     machine.w(NORSPR_XPOSHI, 0x00)
-    machine.w(NORSPR_YPOSLO, 0xC0)
+    machine.w(NORSPR_YPOSLO, 0xB8)   # CODE_03C6C0's $B8
     machine.w(NORSPR_YPOSHI, 0x01)
     machine.w(0x03AE, 0x80)
     for i in range(7):
@@ -1067,6 +1067,10 @@ def main():
         machine.w(FRAME_COUNTER, frame & 0xFF)
         machine.w(SOUND_CH1, 0x00)
         machine.w(SOUND_CH2, 0x00)
+        # SMB1_VBlankRoutine's `LDA #DATA_0399C5>>16 / STA $02` (bank $03)
+        # runs every frame and nothing rewrites $02 before world 6's clamp
+        # reads it (CODE_04F605) -- the SMAS NMI wrapper restores $00/$01.
+        machine.w(0x0002, 0x03)
         machine.run()
         row = ["%03d" % frame]
         row += ["%02X" % machine.r(a) for a in TRACE_COLUMNS]
