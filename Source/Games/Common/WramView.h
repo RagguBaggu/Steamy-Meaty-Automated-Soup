@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 
 // Views onto bus WRAM, so a game's RAM variables can keep their C++ names
 // (`playerXSpeed_ += 2`) while the bytes themselves live at their real
@@ -110,6 +111,21 @@ public:
     WramArray& operator=(const WramArray& other) {
         for (size_t i = 0; i < N; ++i) {
             p_[i] = other.p_[i];
+        }
+        return *this;
+    }
+
+    // `table_ = {a, b, c};` as on a std::array: the listed bytes in order,
+    // the rest of the table zeroed.
+    WramArray& operator=(std::initializer_list<uint8_t> values) {
+        size_t i = 0;
+        for (uint8_t v : values) {
+            if (i < N) {
+                p_[i++] = v;
+            }
+        }
+        for (; i < N; ++i) {
+            p_[i] = 0;
         }
         return *this;
     }

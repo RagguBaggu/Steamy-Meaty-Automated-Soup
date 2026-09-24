@@ -1042,8 +1042,8 @@ private:
     uint8_t& unknownRAM06D3_ = wram_[0x06D3];   // $06D3: how many sprites a $37-$3E list entry still owes
     uint8_t& unknownRAM06D9_ = wram_[0x06D9];   // $06D9: correct maze rooms walked so far (world 7 only)
     uint8_t& unknownRAM06DA_ = wram_[0x06DA];   // $06DA: maze rooms walked so far
-    uint8_t unknownRAM0EDB_ = 0;                // $0EDB: the maze's right/wrong jingle already played
-    uint8_t unknownRAM0F4C_ = 0;                // $0F4C: Bowser's hit flash / "defeated" counter
+    uint8_t& unknownRAM0EDB_ = wram_[0x0EDB];   // $0EDB: the maze's right/wrong jingle already played
+    uint8_t& unknownRAM0F4C_ = wram_[0x0F4C];   // $0F4C: Bowser's hit flash / "defeated" counter
     uint8_t& unknownRAM0744_ = wram_[0x0744];   // $0744: header bit 2 / "special" flag
     uint8_t& unknownRAM0745_ = wram_[0x0745];   // $0745: set by a type-$0D object with value $4B
     uint8_t& spriteListDataIndex_ = wram_[0x0739]; // RAM_SMB1_Level_SpriteListDataIndex $0739
@@ -1104,153 +1104,153 @@ private:
     uint8_t& unknownRAM07FF_ = wram_[0x07FF];   // $07FF: $A5 once the RAM has been initialised
 
     // ---- $0B00-$0FFF ----
-    uint16_t unknownRAM0B6B_ = 0;               // $0B6B: frames left in the pause window's open/close animation
-    uint16_t unknownRAM0B6D_ = 0;               // $0B6D: the window's left edge, 2 pixels a frame
-    uint16_t unknownRAM0B6F_ = 0;               // $0B6F: its right edge
-    uint16_t unknownRAM0B71_ = 0;               // $0B71: the first scanline of the open span, as a $7FF000 byte offset
-    uint16_t unknownRAM0B73_ = 0;               // $0B73: one past its last
-    uint8_t unknownRAM0B75_ = 0;                // $0B75: the pause menu's own state (DATA_05DEAE)
-    uint8_t unknownRAM0B76_ = 0;                // $0B76: remaining $800-byte chunks of a multi-frame graphics upload
-    uint8_t unknownRAM0B9A_ = 0;                // $0B9A
-    uint8_t unknownRAM0BA5_ = 0;                // $0BA5
-    uint8_t unknownRAM0B77_ = 0;                // $0B77: the pause menu's cursor index (0 continue, 1 save, 2 end)
-    uint8_t unknownRAM0B78_ = 0;                // RAM_SMB1_Global_BlinkingCursorFrameCounter $0B78
-    uint8_t unknownRAM0B7A_ = 0;                // $0B7A: the level engine is driving the controller, not the player
-    uint8_t unknownRAM0E1A_ = 0;                // $0E1A
-    uint8_t unknownRAM0E20_ = 0;                // $0E20
-    uint8_t levelPreviewImageToUse_ = 0;        // RAM_SMB1_Level_LevelPreviewImageToUse $0E21 (1-based, from DATA_05ED64)
-    uint8_t unknownRAM0E22_ = 0;                // $0E22: level-intro flags (DATA_05ED37); nonzero also blocks CODE_049A7D
-    uint8_t unknownRAM0E23_ = 0;                // $0E23: the preview image's tileset flag bits (CODE_0492C6 & $E0)
-    uint8_t unknownRAM0E24_ = 0;                // $0E24
-    uint8_t unknownRAM0E40_ = 0;                // $0E40: the skid dust puff has been started
-    uint8_t unknownRAM0E41_ = 0;                // $0E41: the player turned around this frame
-    std::array<uint8_t, 4> skidDustFrame_{};    // $0E42-$0E45: CODE_05D7A1's four puff animation counters
-    std::array<uint8_t, 4> skidDustXPos_{};     // $0E46-$0E49
-    std::array<uint8_t, 4> skidDustYPos_{};     // $0E4A-$0E4D
-    uint8_t unknownRAM0E4E_ = 0;                // $0E4E: the player is inside a pipe
-    uint8_t enableMosaicFadesFlag_ = 0;         // RAM_SMB1_Global_EnableMosaicFadesFlag $0E4F
-    uint8_t unknownRAM0E65_ = 0;                // $0E65: the real area number while area $0C borrows another's palette
-    uint8_t unknownRAM0E66_ = 0;                // $0E66
-    uint8_t unknownRAM0E67_ = 0;                // $0E67
-    uint8_t podobooAnimationFrameCounter_ = 0;  // RAM_SMB1_NorSpr00C_Podoboo_AnimationFrameCounter $0E68
-    uint8_t freeMovementDebugFlag_ = 0;         // RAM_SMB1_Level_FreeMovementDebugFlag $0E73
-    uint8_t unknownRAM0EB6_ = 0;                // $0EB6: the integer part of this frame's X movement
-    uint8_t unknownRAM0EC2_ = 0;                // RAM_SMB1_Global_UseLuigisPlayerGraphics $0EC2
-    uint8_t mosaicSizeAndBGEnableMirror_ = 0;   // $0E7E
-    uint8_t fadeDirection_ = 0;                 // RAM_SMB1_Global_FadeDirection $0E7F (1 = out, 2 = in)
-    uint16_t unknownRAM0EC0_ = 0;               // $0EC0/$0EC1: the Layer 2 interpreter's screen counter
-    uint8_t unknownRAM0EC3_ = 0;                // $0EC3: which pad the frame-advance debug reads
-    uint8_t unknownRAM0EC8_ = 0;                // $0EC8: title screen is showing
-    uint8_t unknownRAM0EC9_ = 0;                // $0EC9: level data frozen for the ending (CODE_048817)
-    uint8_t unknownRAM0ECA_ = 0;                // $0ECA: platform object's slot
-    uint8_t unknownRAM0ECB_ = 0;                // $0ECB: platform object's remaining width
-    uint16_t unknownRAM0ECC_ = 0;               // $0ECC/$0ECD: VRAM column address of the column being converted
-    uint16_t unknownRAM0ECE_ = 0;               // $0ECE/$0ECF: water-surface stripe state (lo = emitted, hi = surface seen)
-    uint8_t unknownRAM0ED1_ = 0;                // $0ED1: nonzero = Layer 3 cloud mode (BG2 carries the cloud layer)
-    uint8_t layer2YPosLo_ = 0;                  // $0ED2
-    uint8_t layer2YPosHi_ = 0;                  // $0ED3
-    uint8_t layer2QueuePendingFlag_ = 0;        // $0ED4: $7F2002 queue has entries
-    uint8_t unknownRAM0ED6_ = 0;                // $0ED6
-    uint16_t unknownRAM0ED7_ = 0;               // $0ED7/$0ED8: parked Layer 3 position
-    uint16_t unknownRAM0ED9_ = 0;               // $0ED9/$0EDA: Layer 3 cloud tilemap offset
-    uint8_t unknownRAM0EDF_ = 0;                // $0EDF: music request already made for area $21
-    uint8_t enableLayer3BGFlag_ = 0;            // $0EDC
-    uint8_t unknownRAM0EDD_ = 0;                // $0EDD: Layer 3 column-trigger toggle
-    uint8_t irqEnableFlag_ = 0;                 // $0EDE
-    std::array<uint8_t, 3> fixedColorDataMirror_{}; // $0EE0-$0EE2
-    uint8_t unknownRAM0EE6_ = 0;                // $0EE6
-    uint16_t unknownRAM0EEC_ = 0;               // $0EEC/$0EED: the underwater wave table's phase (CODE_0488BF reads it 16-bit)
-    uint8_t unknownRAM0EE7_ = 0;                // $0EE7: goal object spawned in this column (1-2)
-    uint8_t unknownRAM0EE8_ = 0;                // $0EE8: columns laid so far (ground-tile alternation)
-    uint8_t unknownRAM0EE9_ = 0;                // $0EE9: $0EE8 + row, for the castle checkerboard
-    uint8_t layer3XPosLo_ = 0;                  // $0EEE
-    uint8_t layer3XPosHi_ = 0;                  // $0EEF
-    uint8_t unknownRAM0EF0_ = 0;                // $0EF0: water-level decoration alternation
-    uint8_t unknownRAM0EF3_ = 0;                // $0EF3: underwater Layer 2 HDMA bookkeeping
-    uint8_t scanlineToTriggerIRQ_ = 0;          // RAM_SMB1_Global_ScanlineToTriggerIRQ $0EF2
-    uint8_t unknownRAM0EF4_ = 0;                // $0EF4: VRAM column after the goal object
-    uint8_t unknownRAM0EF5_ = 0;                // $0EF5: its tilemap page
-    uint8_t unknownRAM0EF6_ = 0;                // $0EF6
-    uint8_t unknownRAM0EF7_ = 0;                // $0EF7
-    uint8_t unknownRAM0EF8_ = 0;                // $0EF8
-    uint8_t layer1QueuePendingFlag_ = 0;        // $0EF9: $7F0002 queue has entries (the BG2 tile columns)
-    uint16_t unknownRAM0EFA_ = 0;               // $0EFA/$0EFB: tile columns left to emit
-    uint8_t unknownRAM0EFC_ = 0;                // $0EFC: Layer 2 column-trigger toggle
-    uint8_t layer2XPosLo_ = 0;                  // $0EFD
-    uint8_t layer2XPosHi_ = 0;                  // $0EFE
-    uint8_t unknownRAM0F03_ = 0;                // $0F03: this player has finished the game
-    uint8_t unknownRAM0F0B_ = 0;                // $0F0B
-    uint8_t unknownRAM0F8A_ = 0;                // $0F8A: the game-over menu's confirmation timer
-    uint8_t gameOverBlinkingCursorPos_ = 0;     // RAM_SMB1_GameOverScreen_BlinkingCursorPos $0F06
-    uint8_t unknownRAM0F82_ = 0;                // $0F82: freeze the level data (ending)
+    Le16 unknownRAM0B6B_{wram_ + 0x0B6B};       // $0B6B: frames left in the pause window's open/close animation
+    Le16 unknownRAM0B6D_{wram_ + 0x0B6D};       // $0B6D: the window's left edge, 2 pixels a frame
+    Le16 unknownRAM0B6F_{wram_ + 0x0B6F};       // $0B6F: its right edge
+    Le16 unknownRAM0B71_{wram_ + 0x0B71};       // $0B71: the first scanline of the open span, as a $7FF000 byte offset
+    Le16 unknownRAM0B73_{wram_ + 0x0B73};       // $0B73: one past its last
+    uint8_t& unknownRAM0B75_ = wram_[0x0B75];   // $0B75: the pause menu's own state (DATA_05DEAE)
+    uint8_t& unknownRAM0B76_ = wram_[0x0B76];   // $0B76: remaining $800-byte chunks of a multi-frame graphics upload
+    uint8_t& unknownRAM0B9A_ = wram_[0x0B9A];   // $0B9A
+    uint8_t& unknownRAM0BA5_ = wram_[0x0BA5];   // $0BA5
+    uint8_t& unknownRAM0B77_ = wram_[0x0B77];   // PauseMenuCursorIndex -- $0B77: the pause menu's cursor index (0 continue, 1 save, 2 end)
+    uint8_t& unknownRAM0B78_ = wram_[0x0B78];   // RAM_SMB1_Global_BlinkingCursorFrameCounter $0B78
+    uint8_t& unknownRAM0B7A_ = wram_[0x0B7A];   // $0B7A: the level engine is driving the controller, not the player
+    uint8_t& unknownRAM0E1A_ = wram_[0x0E1A];   // $0E1A
+    uint8_t& unknownRAM0E20_ = wram_[0x0E20];   // $0E20
+    uint8_t& levelPreviewImageToUse_ = wram_[0x0E21]; // RAM_SMB1_Level_LevelPreviewImageToUse $0E21 (1-based, from DATA_05ED64)
+    uint8_t& unknownRAM0E22_ = wram_[0x0E22];   // $0E22: level-intro flags (DATA_05ED37); nonzero also blocks CODE_049A7D
+    uint8_t& unknownRAM0E23_ = wram_[0x0E23];   // $0E23: the preview image's tileset flag bits (CODE_0492C6 & $E0)
+    uint8_t& unknownRAM0E24_ = wram_[0x0E24];   // $0E24
+    uint8_t& unknownRAM0E40_ = wram_[0x0E40];   // $0E40: the skid dust puff has been started
+    uint8_t& unknownRAM0E41_ = wram_[0x0E41];   // $0E41: the player turned around this frame
+    WramArray<4> skidDustFrame_{wram_ + 0x0E42}; // SkidDustFrame -- $0E42-$0E45: CODE_05D7A1's four puff animation counters
+    WramArray<4> skidDustXPos_{wram_ + 0x0E46}; // SkidDustXPos -- $0E46-$0E49
+    WramArray<4> skidDustYPos_{wram_ + 0x0E4A}; // SkidDustYPos -- $0E4A-$0E4D
+    uint8_t& unknownRAM0E4E_ = wram_[0x0E4E];   // $0E4E: the player is inside a pipe
+    uint8_t& enableMosaicFadesFlag_ = wram_[0x0E4F]; // RAM_SMB1_Global_EnableMosaicFadesFlag $0E4F
+    uint8_t& unknownRAM0E65_ = wram_[0x0E65];   // $0E65: the real area number while area $0C borrows another's palette
+    uint8_t& unknownRAM0E66_ = wram_[0x0E66];   // $0E66
+    uint8_t& unknownRAM0E67_ = wram_[0x0E67];   // $0E67
+    uint8_t& podobooAnimationFrameCounter_ = wram_[0x0E68]; // RAM_SMB1_NorSpr00C_Podoboo_AnimationFrameCounter $0E68
+    uint8_t& freeMovementDebugFlag_ = wram_[0x0E73]; // RAM_SMB1_Level_FreeMovementDebugFlag $0E73
+    uint8_t& unknownRAM0EB6_ = wram_[0x0EB6];   // $0EB6: the integer part of this frame's X movement
+    uint8_t& unknownRAM0EC2_ = wram_[0x0EC2];   // RAM_SMB1_Global_UseLuigisPlayerGraphics $0EC2
+    uint8_t& mosaicSizeAndBGEnableMirror_ = wram_[0x0E7E]; // MosaicSizeAndBGEnableMirror -- $0E7E
+    uint8_t& fadeDirection_ = wram_[0x0E7F];    // RAM_SMB1_Global_FadeDirection $0E7F (1 = out, 2 = in)
+    Le16 unknownRAM0EC0_{wram_ + 0x0EC0};       // $0EC0/$0EC1: the Layer 2 interpreter's screen counter
+    uint8_t& unknownRAM0EC3_ = wram_[0x0EC3];   // $0EC3: which pad the frame-advance debug reads
+    uint8_t& unknownRAM0EC8_ = wram_[0x0EC8];   // $0EC8: title screen is showing
+    uint8_t& unknownRAM0EC9_ = wram_[0x0EC9];   // $0EC9: level data frozen for the ending (CODE_048817)
+    uint8_t& unknownRAM0ECA_ = wram_[0x0ECA];   // $0ECA: platform object's slot
+    uint8_t& unknownRAM0ECB_ = wram_[0x0ECB];   // $0ECB: platform object's remaining width
+    Le16 unknownRAM0ECC_{wram_ + 0x0ECC};       // $0ECC/$0ECD: VRAM column address of the column being converted
+    Le16 unknownRAM0ECE_{wram_ + 0x0ECE};       // $0ECE/$0ECF: water-surface stripe state (lo = emitted, hi = surface seen)
+    uint8_t& unknownRAM0ED1_ = wram_[0x0ED1];   // $0ED1: nonzero = Layer 3 cloud mode (BG2 carries the cloud layer)
+    uint8_t& layer2YPosLo_ = wram_[0x0ED2];     // CurrentLayer2YPosLo -- $0ED2
+    uint8_t& layer2YPosHi_ = wram_[0x0ED3];     // CurrentLayer2YPosHi -- $0ED3
+    uint8_t& layer2QueuePendingFlag_ = wram_[0x0ED4]; // $0ED4: $7F2002 queue has entries
+    uint8_t& unknownRAM0ED6_ = wram_[0x0ED6];   // $0ED6
+    Le16 unknownRAM0ED7_{wram_ + 0x0ED7};       // $0ED7/$0ED8: parked Layer 3 position
+    Le16 unknownRAM0ED9_{wram_ + 0x0ED9};       // $0ED9/$0EDA: Layer 3 cloud tilemap offset
+    uint8_t& unknownRAM0EDF_ = wram_[0x0EDF];   // $0EDF: music request already made for area $21
+    uint8_t& enableLayer3BGFlag_ = wram_[0x0EDC]; // EnableLayer3BGFlag -- $0EDC
+    uint8_t& unknownRAM0EDD_ = wram_[0x0EDD];   // $0EDD: Layer 3 column-trigger toggle
+    uint8_t& irqEnableFlag_ = wram_[0x0EDE];    // $0EDE
+    WramArray<3> fixedColorDataMirror_{wram_ + 0x0EE0}; // FixedColorData1-3Mirror -- $0EE0-$0EE2
+    uint8_t& unknownRAM0EE6_ = wram_[0x0EE6];   // $0EE6
+    Le16 unknownRAM0EEC_{wram_ + 0x0EEC};       // $0EEC/$0EED: the underwater wave table's phase (CODE_0488BF reads it 16-bit)
+    uint8_t& unknownRAM0EE7_ = wram_[0x0EE7];   // $0EE7: goal object spawned in this column (1-2)
+    uint8_t& unknownRAM0EE8_ = wram_[0x0EE8];   // $0EE8: columns laid so far (ground-tile alternation)
+    uint8_t& unknownRAM0EE9_ = wram_[0x0EE9];   // $0EE9: $0EE8 + row, for the castle checkerboard
+    uint8_t& layer3XPosLo_ = wram_[0x0EEE];     // CurrentLayer3XPosLo -- $0EEE
+    uint8_t& layer3XPosHi_ = wram_[0x0EEF];     // CurrentLayer3XPosHi -- $0EEF
+    uint8_t& unknownRAM0EF0_ = wram_[0x0EF0];   // $0EF0: water-level decoration alternation
+    uint8_t& unknownRAM0EF3_ = wram_[0x0EF3];   // $0EF3: underwater Layer 2 HDMA bookkeeping
+    uint8_t& scanlineToTriggerIRQ_ = wram_[0x0EF2]; // RAM_SMB1_Global_ScanlineToTriggerIRQ $0EF2
+    uint8_t& unknownRAM0EF4_ = wram_[0x0EF4];   // $0EF4: VRAM column after the goal object
+    uint8_t& unknownRAM0EF5_ = wram_[0x0EF5];   // $0EF5: its tilemap page
+    uint8_t& unknownRAM0EF6_ = wram_[0x0EF6];   // $0EF6
+    uint8_t& unknownRAM0EF7_ = wram_[0x0EF7];   // $0EF7
+    uint8_t& unknownRAM0EF8_ = wram_[0x0EF8];   // $0EF8
+    uint8_t& layer1QueuePendingFlag_ = wram_[0x0EF9]; // $0EF9: $7F0002 queue has entries (the BG2 tile columns)
+    Le16 unknownRAM0EFA_{wram_ + 0x0EFA};       // $0EFA/$0EFB: tile columns left to emit
+    uint8_t& unknownRAM0EFC_ = wram_[0x0EFC];   // $0EFC: Layer 2 column-trigger toggle
+    uint8_t& layer2XPosLo_ = wram_[0x0EFD];     // CurrentLayer2XPosLo -- $0EFD
+    uint8_t& layer2XPosHi_ = wram_[0x0EFE];     // CurrentLayer2XPosHi -- $0EFE
+    uint8_t& unknownRAM0F03_ = wram_[0x0F03];   // $0F03: this player has finished the game
+    uint8_t& unknownRAM0F0B_ = wram_[0x0F0B];   // $0F0B
+    uint8_t& unknownRAM0F8A_ = wram_[0x0F8A];   // $0F8A: the game-over menu's confirmation timer
+    uint8_t& gameOverBlinkingCursorPos_ = wram_[0x0F06]; // RAM_SMB1_GameOverScreen_BlinkingCursorPos $0F06
+    uint8_t& unknownRAM0F82_ = wram_[0x0F82];   // $0F82: freeze the level data (ending)
     // The cutscene's own bytes. $0719/$0749 pace Toad's speech, $0B9C
     // and $0F7D-$0F89 belong to the ending.
     uint8_t& cutsceneToadLineToDisplay_ = wram_[0x0719]; // RAM_SMB1_Cutscene_ToadLineToDisplay $0719
     uint8_t& cutsceneToadTextTimer_ = wram_[0x0749]; // RAM_SMB1_Cutscene_ToadTextTimer $0749
-    uint8_t cutsceneToadInitializedFlag_ = 0;   // RAM_SMB1_Cutscene_ToadHasBeenInitializedFlag $0B9C
-    uint8_t cutsceneRustlingBagFrame_ = 0;      // RAM_SMB1_Cutscene_RustlingBagAnimationFrame $0F7D
-    uint8_t cutsceneToadPoppedOutFlag_ = 0;     // RAM_SMB1_Cutscene_ToadPoppedOutOfBagFlag $0F7E
-    uint8_t cutsceneToadBreakoutTimer_ = 0;     // RAM_SMB1_Cutscene_WaitBeforeToadBreaksOutOfBag $0F7F
-    uint8_t cutsceneCloseupFrame_ = 0;          // RAM_SMB1_Cutscene_PeachCloseUpAnimationFrame $0F80
-    uint8_t cutsceneCloseupTimer_ = 0;          // $0F81: frames the current close-up frame has been up
-    uint8_t endingGfxChunkIndex_ = 0;           // $0F83: which of CODE_04DD55's ten chunks is next
-    uint8_t cutsceneInputIndex_ = 0;            // $0F84: which scripted (hold, buttons) pair is next
-    uint8_t cutsceneInputHoldTimer_ = 0;        // $0F85: frames left of the current one
-    uint8_t cutsceneInputButtons_ = 0;          // $0F86: the buttons it holds
-    uint8_t cutscenePeachState_ = 0;            // RAM_SMB1_Cutscene_PeachCurrentState $0F87
-    uint8_t cutscenePeachStateTimer_ = 0;       // RAM_SMB1_Cutscene_PeachStateTimer $0F88
-    uint8_t cutsceneHeartCounter_ = 0;          // $0F89: the floating heart's animation counter
-    std::array<uint8_t, 4> unknownRAM0FB4_{};   // $0FB4-$0FB7: set to $FF by the flagpole object
+    uint8_t& cutsceneToadInitializedFlag_ = wram_[0x0B9C]; // RAM_SMB1_Cutscene_ToadHasBeenInitializedFlag $0B9C
+    uint8_t& cutsceneRustlingBagFrame_ = wram_[0x0F7D]; // RAM_SMB1_Cutscene_RustlingBagAnimationFrame $0F7D
+    uint8_t& cutsceneToadPoppedOutFlag_ = wram_[0x0F7E]; // RAM_SMB1_Cutscene_ToadPoppedOutOfBagFlag $0F7E
+    uint8_t& cutsceneToadBreakoutTimer_ = wram_[0x0F7F]; // RAM_SMB1_Cutscene_WaitBeforeToadBreaksOutOfBag $0F7F
+    uint8_t& cutsceneCloseupFrame_ = wram_[0x0F80]; // RAM_SMB1_Cutscene_PeachCloseUpAnimationFrame $0F80
+    uint8_t& cutsceneCloseupTimer_ = wram_[0x0F81]; // $0F81: frames the current close-up frame has been up
+    uint8_t& endingGfxChunkIndex_ = wram_[0x0F83]; // $0F83: which of CODE_04DD55's ten chunks is next
+    uint8_t& cutsceneInputIndex_ = wram_[0x0F84]; // $0F84: which scripted (hold, buttons) pair is next
+    uint8_t& cutsceneInputHoldTimer_ = wram_[0x0F85]; // $0F85: frames left of the current one
+    uint8_t& cutsceneInputButtons_ = wram_[0x0F86]; // $0F86: the buttons it holds
+    uint8_t& cutscenePeachState_ = wram_[0x0F87]; // RAM_SMB1_Cutscene_PeachCurrentState $0F87
+    uint8_t& cutscenePeachStateTimer_ = wram_[0x0F88]; // RAM_SMB1_Cutscene_PeachStateTimer $0F88
+    uint8_t& cutsceneHeartCounter_ = wram_[0x0F89]; // $0F89: the floating heart's animation counter
+    WramArray<4> unknownRAM0FB4_{wram_ + 0x0FB4}; // $0FB4-$0FB7: set to $FF by the flagpole object
     // RAM_SMB1_Global_Controller{Hold1,Hold2,Press1,Press2}P{1,2}
     // ($0FF4-$0FFB): index 0 = player 1, 1 = player 2, exactly the
     // original's consecutive-byte layout (it indexes them by
     // CurrentCharacter). "1" = the $4219 byte (B Y Sel St U D L R),
     // "2" = the $4218 byte (A X L R).
-    std::array<uint8_t, 2> controllerHold1_{};
-    std::array<uint8_t, 2> controllerPress1_{};
-    std::array<uint8_t, 2> controllerHold2_{};
-    std::array<uint8_t, 2> controllerPress2_{};
-    uint8_t p1CtrlDisableLo_ = 0;               // $0FFC: previous frame's $4219 byte
-    uint8_t p1CtrlDisableHi_ = 0;               // $0FFD: previous frame's $4218 byte
-    uint8_t p2CtrlDisableHi_ = 0;               // $0FFE
-    uint8_t p2CtrlDisableLo_ = 0;               // $0FFF
+    WramArray<2> controllerHold1_{wram_ + 0x0FF4}; // ControllerHold1P1/P2
+    WramArray<2> controllerPress1_{wram_ + 0x0FF6}; // ControllerPress1P1/P2
+    WramArray<2> controllerHold2_{wram_ + 0x0FF8}; // ControllerHold2P1/P2
+    WramArray<2> controllerPress2_{wram_ + 0x0FFA}; // ControllerPress2P1/P2
+    uint8_t& p1CtrlDisableLo_ = wram_[0x0FFC];  // P1CtrlDisableLo -- $0FFC: previous frame's $4219 byte
+    uint8_t& p1CtrlDisableHi_ = wram_[0x0FFD];  // P1CtrlDisableHi -- $0FFD: previous frame's $4218 byte
+    uint8_t& p2CtrlDisableHi_ = wram_[0x0FFE];  // P2CtrlDisableHi -- $0FFE
+    uint8_t& p2CtrlDisableLo_ = wram_[0x0FFF];  // P2CtrlDisableLo -- $0FFF
 
     // ---- $1200-$121F PPU register mirrors, flushed by VBlankRoutine ----
-    uint8_t updateEntirePaletteFlag_ = 0;       // $1200
-    uint8_t screenDisplayRegisterMirror_ = 0;   // $1201
-    uint8_t hdmaEnableMirror_ = 0;              // $1203
-    uint8_t bg1And2WindowMaskSettingsMirror_ = 0;   // $1204
-    uint8_t bg3And4WindowMaskSettingsMirror_ = 0;   // $1205
-    uint8_t objectAndColorWindowSettingsMirror_ = 0;// $1206
-    uint8_t mainScreenWindowMaskMirror_ = 0;    // $1207
-    uint8_t subScreenWindowMaskMirror_ = 0;     // $1208
-    uint8_t colorMathInitialSettingsMirror_ = 0;// $1209
-    uint8_t colorMathSelectAndEnableMirror_ = 0;// $120A
-    uint8_t mainScreenLayersMirror_ = 0;        // $120B
-    uint8_t subScreenLayersMirror_ = 0;         // $120C
-    uint8_t bgModeAndTileSizeSettingMirror_ = 0;// $120D
-    uint8_t window2LeftPositionMirror_ = 0;     // $120E
-    uint8_t window2RightPositionMirror_ = 0;    // $120F
-    uint8_t unknownRAM1210_ = 0;                // $1210: a 4th fixed-color byte written before the mirrors
-    std::array<uint8_t, 5> unknownRAM1300_{};   // $1300-$1304: object-decoder slot countdowns ($FF = free)
-    std::array<uint8_t, 10> unknownRAM1305_{};  // $1305-$130E: per-slot object stream index (5 words)
-    std::array<uint8_t, 5> unknownRAM130F_{};   // $130F-$1313: per-slot alternation (platform edges, bridge ropes)
-    std::array<uint8_t, 5> unknownRAM1314_{};   // $1314-$1318: per-slot half-width (platform variant 1)
+    uint8_t& updateEntirePaletteFlag_ = wram_[0x1200]; // UpdateEntirePaletteFlag -- $1200
+    uint8_t& screenDisplayRegisterMirror_ = wram_[0x1201]; // ScreenDisplayRegisterMirror -- $1201
+    uint8_t& hdmaEnableMirror_ = wram_[0x1203]; // HDMAEnableMirror -- $1203
+    uint8_t& bg1And2WindowMaskSettingsMirror_ = wram_[0x1204]; // BG1And2WindowMaskSettingsMirror -- $1204
+    uint8_t& bg3And4WindowMaskSettingsMirror_ = wram_[0x1205]; // BG3And4WindowMaskSettingsMirror -- $1205
+    uint8_t& objectAndColorWindowSettingsMirror_ = wram_[0x1206]; // ObjectAndColorWindowSettingsMirror -- $1206
+    uint8_t& mainScreenWindowMaskMirror_ = wram_[0x1207]; // MainScreenWindowMaskMirror -- $1207
+    uint8_t& subScreenWindowMaskMirror_ = wram_[0x1208]; // SubScreenWindowMaskMirror -- $1208
+    uint8_t& colorMathInitialSettingsMirror_ = wram_[0x1209]; // ColorMathInitialSettingsMirror -- $1209
+    uint8_t& colorMathSelectAndEnableMirror_ = wram_[0x120A]; // ColorMathSelectAndEnableMirror -- $120A
+    uint8_t& mainScreenLayersMirror_ = wram_[0x120B]; // MainScreenLayersMirror -- $120B
+    uint8_t& subScreenLayersMirror_ = wram_[0x120C]; // SubScreenLayersMirror -- $120C
+    uint8_t& bgModeAndTileSizeSettingMirror_ = wram_[0x120D]; // BGModeAndTileSizeSettingMirror -- $120D
+    uint8_t& window2LeftPositionMirror_ = wram_[0x120E]; // Window2LeftPositionMirror -- $120E
+    uint8_t& window2RightPositionMirror_ = wram_[0x120F]; // Window2RightPositionMirror -- $120F
+    uint8_t& unknownRAM1210_ = wram_[0x1210];   // $1210: a 4th fixed-color byte written before the mirrors
+    WramArray<5> unknownRAM1300_{wram_ + 0x1300}; // $1300-$1304: object-decoder slot countdowns ($FF = free)
+    WramArray<10> unknownRAM1305_{wram_ + 0x1305}; // $1305-$130E: per-slot object stream index (5 words)
+    WramArray<5> unknownRAM130F_{wram_ + 0x130F}; // $130F-$1313: per-slot alternation (platform edges, bridge ropes)
+    WramArray<5> unknownRAM1314_{wram_ + 0x1314}; // $1314-$1318: per-slot half-width (platform variant 1)
 
     // ---- $1600-$160F: sound requests + the APU port writer's bookkeeping ----
-    uint8_t soundCh1_ = 0;                      // RAM_SMB1_Global_SoundCh1 $1600 -> $2140
-    uint8_t soundCh2_ = 0;                      // $1601 -> $2141
-    uint8_t musicCh1_ = 0;                      // $1602 -> $2142
-    uint8_t soundCh3_ = 0;                      // $1603 -> $2143
-    std::array<uint8_t, 4> soundShadow1604_{};  // $1604-$1607: last value sent per port
-    uint8_t unknownRAM1608_ = 0;                // $1608
-    uint8_t unknownRAM1609_ = 0;                // $1609
-    std::array<uint8_t, 4> soundRetry160A_{};   // $160A-$160D: frames the echo has mismatched
-    uint8_t unknownRAM160E_ = 0;                // $160E
-    uint8_t soundCh3PanToggle160F_ = 0;         // $160F: alternates $00/$80 on coin/1up/fireball/cannon
-    uint8_t frameAdvanceDebugActiveFlag_ = 0;   // $15E5
-    uint8_t unknownRAM1680_ = 0;                // $1680
-    uint8_t unknownRAM1681_ = 0;                // $1681
+    uint8_t& soundCh1_ = wram_[0x1600];         // RAM_SMB1_Global_SoundCh1 $1600 -> $2140
+    uint8_t& soundCh2_ = wram_[0x1601];         // SoundCh2 -- $1601 -> $2141
+    uint8_t& musicCh1_ = wram_[0x1602];         // MusicCh1 -- $1602 -> $2142
+    uint8_t& soundCh3_ = wram_[0x1603];         // SoundCh3 -- $1603 -> $2143
+    WramArray<4> soundShadow1604_{wram_ + 0x1604}; // $1604-$1607: last value sent per port
+    uint8_t& unknownRAM1608_ = wram_[0x1608];   // $1608
+    uint8_t& unknownRAM1609_ = wram_[0x1609];   // $1609
+    WramArray<4> soundRetry160A_{wram_ + 0x160A}; // $160A-$160D: frames the echo has mismatched
+    uint8_t& unknownRAM160E_ = wram_[0x160E];   // $160E
+    uint8_t& soundCh3PanToggle160F_ = wram_[0x160F]; // $160F: alternates $00/$80 on coin/1up/fireball/cannon
+    uint8_t& frameAdvanceDebugActiveFlag_ = wram_[0x15E5]; // FrameAdvanceDebugActiveFlag -- $15E5
+    uint8_t& unknownRAM1680_ = wram_[0x1680];   // $1680
+    uint8_t& unknownRAM1681_ = wram_[0x1681];   // $1681
 };
 
 } // namespace Games::SMB1
