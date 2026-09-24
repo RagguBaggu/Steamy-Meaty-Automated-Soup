@@ -94,11 +94,12 @@ constexpr uint32_t kROM_CircleRadii = 0x0096FF;
 constexpr uint32_t kROM_CircleAngleSteps = 0x009780;
 
 // DATA_05E27B, USA at $05E22A (bank $05's -$51 region): the two-entry
-// indirect HDMA table the window's left/right columns are fed through.
+// indirect HDMA table. Each $F8 entry covers 120 scanlines of (left,
+// right) byte pairs: $7FF000 holds lines 0-119, $7FF0F0 lines 120-239.
 constexpr uint32_t kROM_CutsceneWindowHDMATable = 0x05E22A;
 
-// $7FF000: the window table CODE_04871F fills and channel 3 reads. The
-// left column is $7FF000, the right $7FF0F0 (see DATA_05E27B).
+// $7FF000: the window table CODE_04871F fills and channel 3 reads, one
+// (left, right) pair per scanline in two 120-line halves (see DATA_05E27B).
 constexpr uint32_t kWindowTable = 0x7FF000;
 
 // ---- bank $03 ----
@@ -496,7 +497,12 @@ void Game::ProcessPeachMovement() {
         cutscenePeachStateTimer_ = bus_.Read8(kROM_PeachStateTimers + cutscenePeachState_);
     }
     // CODE_04DC7D -> DATA_04DC91. Peach is sprite slot 0, which the
-    // player-based tables reach as slot 1.
+    // player-based tables reach as slot 1. The dispatch leaves the target
+    // address in $00/$01 (CODE_04DCB0, CODE_04DCA0 or the RTL at $04DC9F).
+    scratch00_ = cutscenePeachState_ == 0x03   ? 0xB0
+                 : cutscenePeachState_ == 0x04 ? 0xA0
+                                               : 0x9F;
+    scratch01_ = 0xDC;
     switch (cutscenePeachState_) {
         case 0x04:
             // CODE_04DCA0, which then falls into CODE_04DCB0.
@@ -549,6 +555,7 @@ void Game::BufferEndingText() {
     if (bus_.Read8(kSRAM_CutsceneHeartEyesFlag) == 0 && hardModeActiveFlag_ != 0) {
         world = 0x0C;
     }
+    scratch00_ = static_cast<uint8_t>(currentCharacter_ << 2); // `STA $00` before the ORA
     const uint8_t y = static_cast<uint8_t>((currentCharacter_ << 2) | ((world & 0x08) >> 2));
     uint32_t source = kROM_EndingText + bus_.Read16(kROM_EndingTextPointers + y);
     uint16_t index = StripeIndex();
@@ -653,6 +660,7 @@ uint16_t Game::EmitCloseupTiles(uint16_t source, uint16_t y, bool offsetByCharac
         bus_.Write8(kOAMBuffer + 2 + y, tile);
         // Tiles below $80 are the player's, so they take his palette.
         const uint8_t paletteBit = (tile < 0x80) ? currentCharacter_ : 0x00;
+        scratch00_ = paletteBit; // built in $00 before the ORA
         bus_.Write8(kOAMBuffer + 3 + y,
                     static_cast<uint8_t>(bus_.Read8(kROM_CloseupOAMData + source) | paletteBit | 0x20));
         ++source;
@@ -668,7 +676,8 @@ void Game::DrawCutsceneHeart() {
     uint8_t x = static_cast<uint8_t>((cutsceneHeartCounter_ >> 3) & 0x03);
     bus_.Write8(kOAMBuffer + 0,
                 static_cast<uint8_t>(bus_.Read8(kROM_CloseupHeartXOffset + x) + 0xB0));
-    bus_.Write8(kOAMBuffer + 1, static_cast<uint8_t>(0x60 - (cutsceneHeartCounter_ >> 2)));
+    scratch00_ = static_cast<uint8_t>(cutsceneHeartCounter_ >> 2); // `STA $00`, then $60 - $00
+    bus_.Write8(kOAMBuffer + 1, static_cast<uint8_t>(0x60 - scratch00_));
     x = static_cast<uint8_t>((cutsceneHeartCounter_ >> 5) & 0x03);
     bus_.Write8(kOAMBuffer + 2, bus_.Read8(kROM_CloseupHeartTile + x));
     bus_.Write8(kOAMBuffer + 3, 0x26);
@@ -810,8 +819,10 @@ void Game::SetUpCutsceneWindow() {
     subScreenWindowMaskMirror_ = 0x02;
 }
 
-// CODE_05E282: every scanline's window starts fully closed ($FF/$FF is
-// an empty span, because the left edge is past the right one).
+// CODE_05E282: every scanline's window starts fully closed ($00FF: left
+// $FF, right $00, an empty span because the left edge is past the right
+// one). ArmCutsceneWindowHDMA then zeroes the first $200 bytes, so only
+// $7FF200-$7FF3BF keeps it.
 void Game::FillCutsceneWindowTable() {
     for (int32_t x = 0x01A0; x >= 0; x -= 0x20) {
         for (uint32_t i = 0; i < 0x20; i += 2) {

@@ -684,6 +684,46 @@ world-9 skip), the cursor, the confirm (the clear order, the USA
 `LDY #$11` wipe, the save before the quit), `CODE_03A1EF`, and the
 two-player screen apart from the wipe. All four tables at their labels.
 
+## M4 Unit 4 (2026-09-24): the cutscene (Cutscene.cpp)
+
+Two subagents over the whole end-of-castle cutscene (the game-over screen
+and the Peach/Toad draws were audited in Units 3 and M3 Unit 6), against
+the listing and the cartridge's own code bytes. Both pointer tables were
+decoded from the ROM (Toad's 7 states, Peach's 15 with no `$0F` in the USA
+build).
+
+### Behavioural (latent)
+
+1. **The walk's scroll step skipped the screen-edge clamp.**
+   `CODE_03AE82` does not return: it ends `LDA #$08 / STA $07A1 /
+   BRA CODE_03AED8`, the tail that pins the player inside the screen and
+   clears `$03A1`. The port had put that tail only in `ScrollLevel`, so
+   the cutscene's direct call (`Cutscene_WalkRight`) never ran it. Now its
+   own routine, `ClampPlayerToScreenEdges`, which the scroll step ends in
+   and `ScrollLevel` runs only when nothing scrolled -- once per frame on
+   every path, as in the ROM. Probably unreachable in retail (the camera
+   moves at the walk's own top speed), but structurally wrong. The same
+   split was made in SMBLL, whose `CODE_0DACAA` ends `BRA CODE_0DAD07`.
+
+### Scratch (fixed)
+
+`$00` in CODE_04D8C3 (character << 2), CODE_04DED5/CODE_04DF17 (the last
+tile's palette bit) and the heart (`$0F89 >> 2`); `$00`/`$01` in
+CODE_04DC7D (the dispatch's target address). Not written: CODE_04871F's
+`$0B80-$0B99` and the `$4202/$4203` multiply (nothing else reads them),
+and CODE_03AE82/CODE_03FE1E's own scratch.
+
+### Faithful
+
+Everything else: the dispatch and both tables, both graphics loads, the
+walk's USA thresholds, the scripted input, the ending uploads, the Toad
+states and speech, the Peach states, the mushroom, Peach's movement, the
+close-up's three variants, the heart, the Luigi tile patch, the Layer 3
+slide and PUSH START, the timer count, the finish, the window setup and
+the circle generator (its 16-bit radius compare included). Every bank-$04
+table, the SMAS circle data and the window HDMA table byte-checked. Two
+comments about the window table's layout were wrong and are fixed.
+
 ---
 
 ## Files not yet audited
@@ -691,6 +731,6 @@ two-player screen apart from the wipe. All four tables at their labels.
 The remaining SMB1 files will be audited the same way when their SMBLL
 units come up:
 
-- **M4:** Cutscene.cpp and CutsceneToad.cpp.
+- **M4:** CutsceneToad.cpp.
 - **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
   LevelText.cpp, Layer2.cpp and GameModes.cpp.

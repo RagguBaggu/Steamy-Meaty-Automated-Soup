@@ -476,6 +476,7 @@ private:
     void UpdateYPosition(uint8_t slot, uint8_t applyFriction, uint8_t accel, uint8_t friction, uint8_t maxSpeed); // CODE_03C193
     void ScrollLevel();                         // CODE_03AE4E
     void ScrollScreenBy(uint8_t amount);        // CODE_03AE82: ScrollLevel's second half
+    void ClampPlayerToScreenEdges();    // CODE_03AED8
     void TriggerColumnPipeline();               // CODE_03AE2C: the tail of CODE_03AD74
     void ComputeScreenPosition(uint8_t slot, uint8_t entry);  // CODE_03FD58, reached via CODE_03FD13 and friends
     void ComputeOffscreenFlags(uint8_t slot, uint8_t entry);  // CODE_03FDDB, reached via CODE_03FD9C and friends
