@@ -1180,8 +1180,17 @@ its listing first, then SMBLL's from it):
    echoes the last sound and `CODE_0E81E3`'s "music done" wait never ends.
    Drop the `$0EC4` poke for the Toad path. The walk itself cannot be
    staged at a level's start (the walls stop it).
-5. `CutsceneToad.cpp`: `CODE_00D626`, Toad's per-world scenes.
+5. `CutsceneToad.cpp`: `CODE_00D626`, Toad's per-world scenes. **Done
+   2026-09-24.** Byte-identical to SMB1's `CODE_04EE26` once relocated, so
+   the file is SMB1's relabelled. SMB1's audit found world 6's fall clamp
+   reading `$02` that the port's VBlank never wrote (the ROM's VBlank
+   leaves the stripe bank there: `$03` SMB1, `$0F` SMBLL); fixed in both
+   (33850c6), along with the `--toad` staging and `toad_model.py`, which
+   shared the blind spot. `--smbll --toad` matches the model over 13 world
+   indices x both sizes. **SMBLL has no named stubs left.**
 6. The gate: Mesen checks of the ending, the save and the unlocks.
+   Everything above is verified by staging; this is the only M4 item left,
+   and it is the user's to run.
 
 ---
 

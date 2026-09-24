@@ -709,6 +709,12 @@ here.
   Toad and Peach paths, the close-up, SMBLL's world-9/A advance); SMB1's
   audit found the cutscene's scroll step skipping the screen-edge clamp,
   fixed in both games. Three more manifest entries (bank `$00` tables).
+  Unit 5: Toad's per-world scenes (`CutsceneToad.cpp`, SMB1's code
+  relocated byte for byte); SMB1's audit found world 6's fall clamp
+  reading a `$02` the port's VBlank never wrote -- fixed in both games.
+  **SMBLL is code-complete as of 2026-09-24**: no named stubs remain.
+  M4's gate (Mesen checks of the ending, the save and the unlocks) is
+  next.
   **SMB2U (`Source/Games/SMB2U/`, plan in `docs/SMB2U_PORT_PLAN.md`):
   Phase 0 and M1 done 2026-09-24.** SMB2U runs on a `Soup::Fiber` (its screens
   are blocking code; the four WaitForVBlank loops are the only yields),
