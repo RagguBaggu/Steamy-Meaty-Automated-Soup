@@ -38,7 +38,8 @@
 // --entry-sweep D  M2 Unit 4: CODE_118921 and the loader CODE_1181A8 up to
 //                the main loop, every level and sublevel, VBlank waits
 //                released at once (decode_sweep.py --entry). --decode-poke
-//                applies; --decode-poke-late does not.
+//                applies; --decode-poke-late does not. Also dumps
+//                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
 // --sweep-case L:S  with any sweep: just level L, sublevel S (decimal).
 // --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
 //                (hex) before each case -- the state the sweep's base leaves
@@ -69,6 +70,7 @@
 #include "Core/IRQ.h"
 #include "Core/Input.h"
 #include "Core/PPU.h"
+#include "Core/SilentSongProvider.h"
 #include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
@@ -422,6 +424,18 @@ int main(int argc, char** argv) {
                         char name[64];
                         std::snprintf(name, sizeof name, "/%03u_%u_after.bin", level, sub);
                         if (!dumpWram(decodeSweepDir + name)) return 1;
+                        if (entrySweep) {
+                            // Then three VBlanks from there, for vblank_check.py.
+                            // CODE_119640 branches on the APU ports' echo, which
+                            // the real engine makes and the oracle cannot: with
+                            // no engine the ports echo the CPU's last write, as
+                            // the oracle's register model does, from 0 on both.
+                            apu.SetSongProvider(std::make_unique<Soup::Audio::SilentSongProvider>());
+                            for (uint32_t port = 0x2140; port <= 0x2143; ++port) bus.Write8(port, 0x00);
+                            for (int v = 0; v < 3; ++v) cart.Smb2u().DebugVBlank();
+                            std::snprintf(name, sizeof name, "/%03u_%u_vafter.bin", level, sub);
+                            if (!dumpWram(decodeSweepDir + name)) return 1;
+                        }
                         ++cases;
                     }
                 }

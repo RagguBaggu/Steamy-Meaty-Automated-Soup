@@ -552,4 +552,10 @@ void Game::DebugEnterLevel() {
     debugStopAtMainLoop_ = false;
 }
 
+void Game::DebugVBlank() {
+    // A main-loop wait armed (`STZ flag`), then the NMI's routine.
+    W8(Ram::Global_WaitForVBlankFlag, 0x00);
+    VBlankRoutine();
+}
+
 } // namespace Games::SMB2U

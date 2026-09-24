@@ -73,7 +73,7 @@ def main():
     base = bytearray(open(os.path.join(d, "base.bin"), "rb").read())
     bad = 0
     stack_images = 0
-    cases = sorted(glob.glob(os.path.join(d, "*_after.bin")))
+    cases = sorted(p for p in glob.glob(os.path.join(d, "*_after.bin")) if not p.endswith("_vafter.bin"))
     for path in cases:
         level, sub = map(int, re.match(r"(\d+)_(\d+)_after", os.path.basename(path)).groups())
         snap = bytearray(base)

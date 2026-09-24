@@ -143,6 +143,9 @@ public:
     // as oracle_level.py's run_entry runs them. Called from the host at the
     // point SOUP_SMB2U_HOLD_BEFORE_LEVEL=1 holds the fiber (before CODE_118921).
     void DebugEnterLevel();
+    // Debug: one VBlank routine as the NMI would run it (its wait armed:
+    // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
+    void DebugVBlank();
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---

@@ -115,6 +115,7 @@ RAM state, without Mesen.
 | `oracle_mode2.py` | Validates the interpreter on a routine already verified two other ways (the Mode 2 table builder): 99/99 cases agree. |
 | `oracle_level.py SNAPSHOT` | Runs the level decoder in the cartridge's code -- `CODE_12F240` x4 (one per fade step), `CODE_12F4F1`, `CODE_12FAD5`, `SMB2U_HandleLevelDataHacks`, with `$0768` INCed around the first two as `CODE_118921` does -- from a `Smb2uProbe --snapshot`; `--compare` diffs the port's result (`Smb2uProbe --decode-check`). |
 | `decode_sweep.py DIR [--load\|--layer2\|--stream]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; `--load` is M2 Unit 2's loader sequence (`run_loader`, against `--load-sweep`, comparing VRAM too), `--layer2` Unit 3a's Layer 2 decoder (`run_layer2`, `--layer2-sweep`), `--stream` Unit 3b's full sequence with the streaming loop (`run_stream`, `--stream-sweep`; columns, or rows on a vertical sublevel since Unit 5), `--entry` Unit 4's level entry (`run_entry`, `--entry-sweep`: `CODE_118921` and `CODE_1181A8` up to the main loop, every VBlank wait released at once). `Smb2uProbe --sweep-case L:S` runs one case. |
+| `vblank_check.py DIR` | The VBlank routine: from each `--entry-sweep` case's state at the main loop, `SMB2U_VBlankRoutine_Main` three times (wait armed each time) in the cartridge's code, against the port's (`NNN_S_vafter.bin`); WRAM, VRAM and CGRAM. |
 | `check_tables.py` | Byte-checks every table transcribed into `Source/Games/SMB2U/*.cpp` (`constexpr uint8_t kNAME[] = {...}; // $ADDRESS`) against the ROM. |
 | `reach.py LABEL...` | Everything reachable from some entry points (branches, calls, `JMP (table,x)` tables): the labels, and the listing line ranges to read. How a unit is scoped. |
 
@@ -175,3 +176,9 @@ releases each wait by hooking the spin loop at `$11802D` (the NMI's
 `DEC flag`, no VBlank routine) and returns at once from the four M3
 routines the sequence calls, as the port's stubs do; the probe runs the
 same with `Game::DebugEnterLevel`.
+
+The VBlank check (2026-09-24): `vblank_check.py`, **115 cases, 0 differing** in WRAM, VRAM and CGRAM. The
+probe swaps the SPC engine for `SilentSongProvider` and zeroes the four
+APU ports first: `CODE_119640` branches on the ports' echo, which the real
+engine produces and the oracle cannot, and with no engine both sides echo
+the CPU's last write.

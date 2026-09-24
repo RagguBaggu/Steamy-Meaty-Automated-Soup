@@ -880,6 +880,11 @@ from `Tools/Smb2uIndex/labels.json`.
   --press 470:A --shot 850` shows 1-1's opening: the red door in the sky
   above the clouds, under the gradient. The in-app run and a Mesen compare
   are the user's.
+  The VBlank routine is checked the same way (`vblank_check.py`): three
+  VBlanks from each case's state at the main loop, in the cartridge's code
+  and the port's -- **115/115 identical** in WRAM, VRAM and CGRAM, with the APU
+  ports echoing the CPU on both sides (the real engine's echo is the one
+  input the oracle cannot supply).
   Since the game no longer stops at `CODE_118921`, `Smb2uProbe` sets
   `SOUP_SMB2U_HOLD_BEFORE_LEVEL=1` for every dump and sweep, which parks
   the fiber there as the old stub did.
