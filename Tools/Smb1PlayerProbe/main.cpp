@@ -772,6 +772,13 @@ int main(int argc, char** argv) {
     // camera has not reached yet is legitimately unwritten, which is the
     // trap that produced three wrong diagnoses before this existed.
     bool l2check = false;
+    // --state-digest: after every frame the probe runs, one "D" line of
+    // hashes of the whole machine state a game keeps -- low WRAM $0000-$1FFF
+    // per $100 page as the running game's DebugPeekRam sees it, then VRAM
+    // per 4 KB, CGRAM and OAM. The WRAM migration's gate (wram_gate.py)
+    // diffs these, so a byte that moves on a path no column prints still
+    // shows up.
+    bool stateDigest = false;
     int oamSlot = -1;
     struct Poke {
         int frame;
@@ -868,6 +875,8 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--window takes FIRST:LAST\n");
                 return 2;
             }
+        } else if (std::strcmp(argv[i], "--state-digest") == 0) {
+            stateDigest = true;
         } else if (std::strcmp(argv[i], "--l2check") == 0) {
             l2check = true;
         } else if (std::strcmp(argv[i], "--scroll") == 0 && i + 1 < argc) {
@@ -1032,6 +1041,46 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
 
+    int digestFrame = 0;
+    auto emitDigest = [&]() {
+        if (!stateDigest) {
+            return;
+        }
+        auto fnv = [](uint32_t h, uint8_t byte) { return (h ^ byte) * 16777619u; };
+        const uint8_t active = cart.ActiveGameX2();
+        auto peek = [&](uint16_t address) -> uint8_t {
+            if (active == 2) {
+                return cart.Smb1().DebugPeekRam(address);
+            }
+            if (active == 4) {
+                return cart.Smbll().DebugPeekRam(address);
+            }
+            return bus.Read8(address);
+        };
+        std::printf("D %05d %02X", digestFrame++, active);
+        for (uint32_t page = 0; page < 0x2000; page += 0x100) {
+            uint32_t h = 2166136261u;
+            for (uint32_t a = page; a < page + 0x100; ++a) {
+                h = fnv(h, peek(static_cast<uint16_t>(a)));
+            }
+            std::printf(" %08X", h);
+        }
+        auto block = [&](const uint8_t* bytes, uint32_t size) {
+            uint32_t h = 2166136261u;
+            for (uint32_t k = 0; k < size; ++k) {
+                h = fnv(h, bytes[k]);
+            }
+            std::printf(" %08X", h);
+        };
+        std::printf(" |");
+        for (uint32_t chunk = 0; chunk < 0x10000; chunk += 0x1000) {
+            block(ppu.DebugVRAM() + chunk, 0x1000);
+        }
+        block(ppu.DebugCGRAM(), 512);
+        block(ppu.DebugOAM(), 544);
+        std::printf("\n");
+    };
+
     if (smbllMode && replayPath != nullptr) {
         // SMBLL M4's gate: a castle's cutscene (and, from 8-4, the whole
         // ending) replayed from the console's own starting point, since
@@ -1121,6 +1170,7 @@ int main(int argc, char** argv) {
                 portsRead->read = read->second;
             }
             cart.RunFrame();
+            emitDigest();
             std::printf("R %04d", t);
             for (uint16_t column : log.columns) {
                 std::printf(" %02X", g.DebugPeekRam(column));
@@ -1202,6 +1252,7 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             cart.RunFrame();
+            emitDigest();
             if (!smbllLiveSprites && g.GameMode() == 1) {
                 for (uint16_t slot = 0; slot < 9; ++slot) {
                     g.DebugPokeRam(static_cast<uint16_t>(0x0010 + slot), 0x00); // exists
@@ -1269,6 +1320,7 @@ int main(int argc, char** argv) {
                 }
             }
             game.DebugStepToadScene(static_cast<uint8_t>(frame & 0xFF));
+            emitDigest();
             std::printf("%03d", frame);
             for (uint16_t address : {0x0B9C, 0x0B9D, 0x0B9E, 0x0B9F, 0x0BA0, 0x0BA1, 0x0BA4,
                                      0x0BA6, 0x0BA7, 0x0BB0, 0x0BB1, 0x0BB2, 0x0BB3, 0x0BB4,
@@ -1370,6 +1422,7 @@ int main(int argc, char** argv) {
             }
             std::printf("%c", 10);
             cart.RunFrame();
+            emitDigest();
             if (recordFile != nullptr) {
                 RecordReplayPass(recordFile, recordPass, g, bus, pad);
             }
@@ -1541,6 +1594,7 @@ int main(int argc, char** argv) {
             input.DebugSetState(0, 0);
             input.DebugSetState(1, 0);
             cart.RunFrame();
+            emitDigest();
             // --at N --ppm FILE: render the SHELL's own picture at frame N.
             // Nothing else in this tool can do that -- every other mode
             // jumps straight into SMB1 via DebugLaunchSMB1 -- so a report
@@ -1630,6 +1684,7 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             cart.RunFrame();
+            emitDigest();
 
             if (!entryArmed) {
                 if (game.GameMode() != 1) {
@@ -1762,6 +1817,7 @@ int main(int argc, char** argv) {
         // starts the game would pick the two-player entry.
         input.DebugSetState(1, (gMirrorToPad2 && armed) ? pad : 0);
         cart.RunFrame();
+        emitDigest();
         // Only while the level is actually being played: during a death,
         // a level reload or a fade, BG2 is legitimately cleared and every
         // visible column reports CLEAR. Reporting those is how this check

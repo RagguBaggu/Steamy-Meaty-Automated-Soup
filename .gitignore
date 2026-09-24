@@ -39,3 +39,6 @@ Tools/SmbllAlign/report.json
 
 # Smb1PlayerProbe --raw-dump / --ppm output
 capture.*
+
+# The WRAM migration gate's baseline (console WRAM dumps, probe outputs)
+/Tools/Smb1PlayerProbe/wram_baseline/

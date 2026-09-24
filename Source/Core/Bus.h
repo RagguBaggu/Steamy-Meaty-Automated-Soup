@@ -45,6 +45,13 @@ public:
     uint16_t Read16(uint32_t address) const;
     void Write16(uint32_t address, uint16_t value);
 
+    // The 128 KB of WRAM itself, index 0 = $7E:0000 (so $00-$1FFF, the
+    // low-WRAM mirror, is indices 0-$1FFF). For code that keeps its RAM
+    // variables as views onto WRAM (SMB1/SMBLL's Game.h) rather than
+    // going through Read8/Write8; the pointer is stable for the Bus's
+    // lifetime. Each game takes it once, in its constructor.
+    uint8_t* Wram() { return wram_.data(); }
+
     // The ROM address space is SPARSE: this port never loads a whole
     // cartridge image. Instead the asset pipeline (Source/Assets) maps each
     // extracted blob back in at the SNES address it came from, so ported

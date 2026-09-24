@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "Games/Common/WramView.h"
+
 namespace Soup {
 class Bus;
 class PPU;
@@ -13,6 +15,11 @@ class IRQ;
 } // namespace Soup
 
 namespace Games::SMBLL {
+
+// The WRAM views (Games/Common/WramView.h) the RAM variables are declared as.
+using Common::Le16;
+using Common::Le24;
+using Common::WramArray;
 
 enum class Layer2Handler : uint8_t; // Layer2.cpp: the CODE_0F8000 object handlers
 
@@ -842,6 +849,10 @@ private:
     Soup::APU& apu_;
     Soup::Input& input_;
     Soup::IRQ& irq_;
+    // Bus WRAM, index 0 = $7E:0000. The only path to WRAM storage: every
+    // RAM variable below is a view onto it (docs/WRAM_MIGRATION_PLAN.md),
+    // so it must stay declared before all of them.
+    uint8_t* const wram_;
 
     bool exitToShellRequested_ = false;
 
