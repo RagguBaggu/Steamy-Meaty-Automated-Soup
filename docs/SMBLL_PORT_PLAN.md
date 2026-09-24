@@ -1155,7 +1155,14 @@ its listing first, then SMBLL's from it):
    the file offsets are relative to `$700010` (SMBLL's slot in file N is
    `$700010 + SMAS_SaveFileLocations[N][1]`, e.g. file 3 at `$700259`);
    point the index at an SMBLL slot before testing a save.
-3. `GameMode03_GameOverScreen` (the demo ends in it too).
+3. `GameMode03_GameOverScreen` (the demo ends in it too). **Done
+   2026-09-23.** SMBLL's is SMB1's one-player path only (no two-player
+   screen, no pad merging, no world-9 skip), and its init also zeroes the
+   cursor. The cursor drawing and the loader's game-over arms were
+   already in from M1. SMB1's audit found its two-player score wipe
+   running off two arrays (33abeaf). Staging recipe: `--poke 075A:00@300
+   --poke 00BB:02@400` on 1-1 gives a game over at frame 617 and the menu
+   at 639.
 4. `Cutscene.cpp`: `GameMode02_Cutscene`, the ending, the world 9/A-D
    unlocks.
 5. `CutsceneToad.cpp`: `CODE_00D626`, Toad's per-world scenes.

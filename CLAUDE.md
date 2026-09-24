@@ -703,6 +703,8 @@ here.
   Unit 2: `Pause.cpp` -- the pause menu (with SMBLL's two-row QUIT
   layout) and `SMBLL_SaveGame`; SMB1's copy audited clean. New manifest
   entry `SMBLL_PauseWindowHDMATable`, so the ROM needs re-importing once.
+  Unit 3: the game-over screen (`GameMode03`, SMB1's one-player path);
+  SMB1's audit found its two-player score wipe indexing past two arrays.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
