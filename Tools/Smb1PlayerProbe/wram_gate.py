@@ -51,6 +51,15 @@ PIN_FILE = os.path.join(BASE, 'PIN')
 # worktree. Everything else (the shell, Core, SMB2U/SMB3) is the PIN's.
 OVERLAY = ['Source/Games/SMB1', 'Source/Games/SMBLL', 'Source/Games/Common',
            'Tools/Smb1PlayerProbe', 'Tools/SmbllAlign']
+# --overlay smb1|smbll: take only that game's directory from the working
+# tree (the other game's comes from the PIN), in its own worktree and build
+# dir, so the SMB1 and SMBLL sessions can convert and gate at the same time
+# without either one's uncommitted edits leaking into the other's runs.
+OVERLAY_FOR = {
+    'all': OVERLAY,
+    'smb1': [p for p in OVERLAY if p != 'Source/Games/SMBLL'],
+    'smbll': [p for p in OVERLAY if p != 'Source/Games/SMB1'],
+}
 OVERLAY_SKIP = {'wram_baseline', '__pycache__'}
 
 
@@ -59,13 +68,13 @@ def git(*args, cwd=REPO):
                           text=True).stdout.strip()
 
 
-def sync_and_build(pin):
+def sync_and_build(pin, overlay):
     """Check the worktree out at `pin`, overlay the migration's paths, build."""
     if not os.path.isdir(WT):
         git('worktree', 'add', '--detach', WT, pin)
     git('checkout', '--detach', '--force', pin, cwd=WT)
     git('clean', '-fdq', cwd=WT)
-    for rel in OVERLAY:
+    for rel in overlay:
         src, dst = os.path.join(REPO, rel), os.path.join(WT, rel)
         if os.path.isdir(dst):
             shutil.rmtree(dst)
@@ -84,7 +93,7 @@ def sync_and_build(pin):
         sys.exit('probe build failed:\n' + '\n'.join(errors[:20]))
 
 
-SAVE =os.path.join(BASE, 'save')
+SAVE = os.path.join(BASE, 'save')
 INPUTS = os.path.join(BASE, 'inputs')
 
 
@@ -261,8 +270,13 @@ def main():
     # sessions gating at once do not rebuild each other's binary).
     ap.add_argument('--probe', default=None)
     ap.add_argument('--pin', default=None, help='with --capture: the commit to pin (default HEAD)')
+    ap.add_argument('--overlay', choices=sorted(OVERLAY_FOR), default='all')
     opts = ap.parse_args()
-    global IGNORE_SCRATCH, PROBE
+    global IGNORE_SCRATCH, PROBE, WT, WT_BUILD
+    if opts.overlay != 'all':
+        WT += '-' + opts.overlay
+        WT_BUILD += '-' + opts.overlay
+        PROBE = os.path.join(WT_BUILD, 'Release', 'Smb1PlayerProbe.exe')
     if opts.probe:
         PROBE = os.path.abspath(opts.probe)
     else:
@@ -275,7 +289,7 @@ def main():
         else:
             sys.exit('no wram_baseline/PIN: capture first')
         print(f'building the probe at {pin[:10]} + the migration overlay ...', flush=True)
-        sync_and_build(pin)
+        sync_and_build(pin, OVERLAY_FOR[opts.overlay])
     IGNORE_SCRATCH = opts.ignore_scratch
 
     if not os.path.exists(PROBE):
@@ -296,7 +310,8 @@ def main():
         print(f'{n}: SKIPPED (input log missing)')
         del table[n]
 
-    outdir = os.path.join(BASE, 'out' if opts.capture else 'current')
+    outdir = os.path.join(BASE, 'out' if opts.capture else
+                          'current' + ('' if opts.overlay == 'all' else '-' + opts.overlay))
     os.makedirs(outdir, exist_ok=True)
     failures = []
     t0 = time.time()
