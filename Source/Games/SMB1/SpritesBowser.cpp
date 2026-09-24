@@ -154,19 +154,25 @@ constexpr uint8_t kBridgeRowOffset[11] = {0x00, 0x00, 0x01, 0x03, 0x06, 0x0A, 0x
 // (X, sign-extended and alternating either side of the centre),
 // DATA_05D58B (Y), DATA_05D5B3 (property, alternating X-flip) and
 // DATA_05D5BC (tile).
-constexpr uint8_t kLavaSplashX[40] = {
+// Step 5 indexes 40-47, past the end of both tables: the ROM reads on
+// into the next table, so its X offsets are DATA_05D58B's first eight
+// bytes and its Y bytes DATA_05D5B3's (the tables are contiguous at
+// $05D563/$05D58B/$05D5B3). Carried here as the tail of each.
+constexpr uint8_t kLavaSplashX[48] = {
     0xF6, 0x02, 0xF1, 0x07, 0xF2, 0x06, 0xED, 0x0B,
     0xF3, 0x05, 0xEE, 0x0A, 0xEF, 0x09, 0xEA, 0x0E,
     0xF1, 0x07, 0xEC, 0x0C, 0xED, 0x0B, 0xE8, 0x10,
     0xF0, 0x08, 0xEB, 0x0D, 0xEC, 0x0C, 0xE7, 0x11,
     0xEF, 0x09, 0xEA, 0x0E, 0xEB, 0x0D, 0xE6, 0x12,
+    0xF5, 0xF5, 0xF8, 0xF8, 0xF1, 0xF1, 0xF4, 0xF4, // DATA_05D58B[0-7]
 };
-constexpr uint8_t kLavaSplashY[40] = {
+constexpr uint8_t kLavaSplashY[48] = {
     0xF5, 0xF5, 0xF8, 0xF8, 0xF1, 0xF1, 0xF4, 0xF4,
     0xF4, 0xF4, 0xF7, 0xF7, 0xF0, 0xF0, 0xF3, 0xF3,
     0xF2, 0xF2, 0xF5, 0xF5, 0xEE, 0xEE, 0xF1, 0xF1,
     0xF1, 0xF1, 0xF4, 0xF4, 0xED, 0xED, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF3, 0xF3, 0xEC, 0xEC, 0xEF, 0xEF,
+    0x28, 0x68, 0x28, 0x68, 0x28, 0x68, 0x28, 0x68, // DATA_05D5B3[0-7]
 };
 constexpr uint8_t kLavaSplashProperty[9] = {0x28, 0x68, 0x28, 0x68, 0x28, 0x68, 0x28, 0x68, 0x28};
 constexpr uint8_t kLavaSplashTile[6] = {0x33, 0x33, 0x34, 0x35, 0x36, 0x37};
@@ -195,7 +201,8 @@ void Game::InitBowser(uint8_t slot) {
 // ---------------------------------------------------------------------------
 // SMB1_NorSpr02D_Bowser_MainRt ($03D55E): he paces a fixed distance
 // either side of where he started, jumps on a random cadence, breathes
-// fire in worlds 5 and up, and throws hammers in world 8.
+// fire in worlds 1-5 and 8, and throws hammers in worlds 6-8 (world
+// index 5 and up).
 // ---------------------------------------------------------------------------
 
 void Game::BowserMain(uint8_t slot) {
@@ -294,7 +301,8 @@ void Game::BowserJumpOrLand(uint8_t slot, bool frozen) {
     BowserBreatheFire(slot);
 }
 
-// CODE_03D647: worlds 5 and 7 (and 6, through the `BCS`) breathe fire.
+// CODE_03D647: world index 7 or below 5 breathes fire -- worlds 1-5
+// and 8.
 // The delay table is walked twice per cycle: once to open his mouth and
 // once to close it again.
 void Game::BowserBreatheFire(uint8_t slot) {
@@ -384,6 +392,7 @@ void Game::InitializeBridgeSegmentSprite(uint8_t column, uint8_t page) {
     SlotWrite(kRAM_BridgeSpr_AnimationFrame, index, 0x00);
     SlotWrite(kRAM_BridgeSpr_SpriteSlotExistsFlag, index, 0x01);
     const uint8_t pixels = static_cast<uint8_t>((column & 0x1F) << 3);
+    scratch00E4_ = pixels;
     SlotWrite(kRAM_BridgeSpr_XPosLo, index,
               static_cast<uint8_t>(pixels - static_cast<uint8_t>(scratch0042_ & 0xFF)));
     SlotWrite(kRAM_BridgeSpr_AnimationFrameTimer, index, 0x03);
@@ -420,7 +429,11 @@ void Game::BridgeDestructionState() {
         WriteRam(kRAM_Bowser_FacingPhase,
                  static_cast<uint8_t>(ReadRam(kRAM_Bowser_FacingPhase) ^ 0x01));
         const uint8_t broken = ReadRam(kRAM_Bowser_BrokenBridgeSegments);
+        // Unbounded in the ROM; unreachable past 14, since at $0F the
+        // status becomes $40 and this path is never taken again.
         const uint8_t column = kBridgeSegmentColumn[broken % 15];
+        scratch05_ = 0x02;
+        scratch04_ = column;
         InitializeBridgeSegmentSprite(column, 0x02);
         // The blank-tile group of the single-block stripe writer, at the
         // tilemap word ($02 << 8) | column, then CODE_0393BF's advance.
@@ -492,7 +505,9 @@ void Game::SpawnBowserFire(uint8_t slot) {
     WriteRam(kRAM_Fire_LastSlot, slot);
 }
 
-// CODE_03C9FE: the other spawn path, used when Bowser himself is there --
+// CODE_05CCB1: the other spawn path, used when Bowser himself is there --
+// reached from his draw when his mouth opens. (CODE_03C9FE in bank $03
+// is an identical copy nothing references.)
 // the fireball starts at his mouth and drifts towards one of four heights.
 void Game::SpawnBowserFireFromMouth(uint8_t slot, uint8_t bowserSlot) {
     bool carry = true;
@@ -533,6 +548,7 @@ void Game::BowserFireMain(uint8_t slot) {
     }
     if (freezeSpritesTimer_ == 0) {
         const uint8_t step = useLateStageSpriteBehaviorFlag_ != 0 ? 0x60 : 0x40;
+        scratch00_ = step;
         bool carry = true;
         SlotWrite(kRAM_NorSpr_SubXPos, slot,
                   SubWithBorrow(SlotRead(kRAM_NorSpr_SubXPos, slot), step, carry));
@@ -595,6 +611,7 @@ void Game::DrawBowserFireSprite(uint8_t slot) {
         SlotWrite(kRAM_Fire_Frame, slot, 0x00);
         frame = 0x00;
     }
+    scratch00E4_ = frame; // `STX $E4`
     bus_.Write8(kSpriteOAMBase + oam + 2, kBowserFireTile[frame % 3]);
     bus_.Write8(kSpriteOAMBase + oam + 4 + 2, static_cast<uint8_t>(kBowserFireTile[frame % 3] + 1));
 
@@ -611,6 +628,11 @@ void Game::DrawBowserFireSprite(uint8_t slot) {
                                                    (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8));
     const uint16_t left = static_cast<uint16_t>(absolute - scratch0042_);
     const uint16_t right = static_cast<uint16_t>(left + 0x0008);
+    WriteRam(0x00E5, static_cast<uint8_t>(left & 0xFF));
+    WriteRam(0x00E6, static_cast<uint8_t>(left >> 8));
+    WriteRam(0x00E7, static_cast<uint8_t>(right & 0xFF));
+    WriteRam(0x00E8, static_cast<uint8_t>(right >> 8));
+    WriteRam(0x00E9, 0x02);
     bus_.Write8(kSpriteOAMSizeBase + oam,
                 static_cast<uint8_t>(0x02 | ((left >> 8) != 0 ? 0x01 : 0x00)));
     bus_.Write8(kSpriteOAMSizeBase + oam + 4,
@@ -620,6 +642,9 @@ void Game::DrawBowserFireSprite(uint8_t slot) {
         const uint16_t trail = static_cast<uint16_t>(SlotRead(kRAM_Fire_TrailXLo, slot) |
                                                     (SlotRead(kRAM_Fire_TrailXHi, slot) << 8));
         const uint16_t trailScreen = static_cast<uint16_t>(trail - scratch0042_);
+        WriteRam(0x00E5, static_cast<uint8_t>(trailScreen & 0xFF));
+        WriteRam(0x00E6, static_cast<uint8_t>(trailScreen >> 8));
+        WriteRam(0x00E9, 0x00);
         bus_.Write8(kSpriteOAMBase + oam + 8, static_cast<uint8_t>(trailScreen & 0xFF));
         bus_.Write8(kSpriteOAMBase + oam + 8 + 1,
                     static_cast<uint8_t>((SlotRead(kRAM_Fire_Frame, slot) >> 1) + 0x04 +
@@ -692,6 +717,7 @@ void Game::DrawBowser(uint8_t slot) {
 
     // CODE_05D0C6: facing 1 draws unflipped, anything else X-flipped.
     const uint8_t facing = SlotRead(kRAM_NorSpr_Facing, slot); // $DE
+    WriteRam(0x00DE, facing);
     const uint8_t property = (facing == 0x01) ? 0x21 : 0x61;
     for (uint32_t entry = 0; entry < 6; ++entry) {
         bus_.Write8(kSpriteOAMBase + oam + entry * 4 + 3, property);
@@ -706,6 +732,7 @@ void Game::DrawBowser(uint8_t slot) {
         last = static_cast<uint8_t>(last + 0x2A);
         index = static_cast<uint8_t>(last - 0x06);
     }
+    WriteRam(0x00DD, last);
     for (; index != last; ++index) {
         bus_.Write8(kSpriteOAMBase + oam + 2, kBowserTiles[index % 84]);
         bus_.Write8(kSpriteOAMSizeBase + oam, 0x02);
@@ -724,6 +751,12 @@ void Game::DrawBowser(uint8_t slot) {
     const uint16_t nearColumn = static_cast<uint16_t>(absolute - scratch0042_);
     const uint16_t midColumn = static_cast<uint16_t>(nearColumn + 0x0008);
     const uint16_t farColumn = static_cast<uint16_t>(midColumn + 0x0008);
+    WriteRam(0x00E4, static_cast<uint8_t>(nearColumn & 0xFF));
+    WriteRam(0x00E5, static_cast<uint8_t>(nearColumn >> 8));
+    WriteRam(0x00E6, static_cast<uint8_t>(midColumn & 0xFF));
+    WriteRam(0x00E7, static_cast<uint8_t>(midColumn >> 8));
+    WriteRam(0x00E8, static_cast<uint8_t>(farColumn & 0xFF));
+    WriteRam(0x00E9, static_cast<uint8_t>(farColumn >> 8));
     oam = ReadRam(static_cast<uint16_t>(kSpriteOAMIndexTable + 1 + slot));
     if ((nearColumn >> 8) != 0) {
         bus_.Write8(kSpriteOAMSizeBase + oam + 0x00, 0x03);
@@ -837,12 +870,14 @@ void Game::DrawCrumblingBridgeSegments(uint8_t slot) {
     }
     // CODE_05CA13: every live segment, $20 OAM bytes apart.
     uint8_t oamOffset = 0x00; // $E7
+    WriteRam(0x00E7, oamOffset);
     for (uint8_t segment = 0; segment < 0x0D; ++segment) {
         if (SlotRead(kRAM_BridgeSpr_SpriteSlotExistsFlag, segment) == 0) {
             continue;
         }
         DrawOneBridgeSegment(segment, oamOffset); // CODE_05CA2E
         oamOffset = static_cast<uint8_t>(oamOffset + 0x20);
+        WriteRam(0x00E7, oamOffset);
     }
 }
 
@@ -854,6 +889,9 @@ void Game::DrawOneBridgeSegment(uint8_t segment, uint8_t oamOffset) {
     const uint8_t frame = SlotRead(kRAM_BridgeSpr_AnimationFrame, segment); // $E6
     const uint8_t rowA = static_cast<uint8_t>(kBridgeRowOffset[frame % 11] + 0xA0);
     const uint8_t rowB = static_cast<uint8_t>(kBridgeRowOffset[(frame + 1) % 11] + 0xA0);
+    WriteRam(0x00E6, frame);
+    WriteRam(0x00E4, rowA);
+    WriteRam(0x00E5, rowB);
 
     const uint8_t x = SlotRead(kRAM_BridgeSpr_XPosLo, segment);
     uint8_t y = WriteBridgeColumnX(x, oamOffset);
@@ -877,6 +915,7 @@ void Game::DrawOneBridgeSegment(uint8_t segment, uint8_t oamOffset) {
         bus_.Write8(kSpriteOAMBase + y + 2, kBridgeTiles[index % 72]);
         y = static_cast<uint8_t>(y + 4);
     }
+    WriteRam(0x00E8, 0x00); // the `DEC $E8` count
 
     // CODE_05CAAB: the frame timer, and the segment vanishing once its
     // animation reaches 9.
@@ -986,6 +1025,7 @@ void Game::CheckIfBowserTouchedLava() {
 // $08 up. Four or eight tiles depending on what fell in.
 void Game::DrawLavaSplash() {
     uint8_t remaining = ReadRam(kRAM_LavaSplashWidth); // $E4
+    scratch00E4_ = remaining;
     const uint8_t frame = static_cast<uint8_t>(ReadRam(kRAM_LavaSplashFrame) + 1);
     WriteRam(kRAM_LavaSplashFrame, frame);
     const uint8_t step = static_cast<uint8_t>(frame >> 2); // $DD
@@ -995,6 +1035,8 @@ void Game::DrawLavaSplash() {
         WriteRam(kRAM_LavaSplashWidth, 0x00);
         return;
     }
+    WriteRam(0x00DD, step);
+    WriteRam(0x00E9, 0x00);
     const uint16_t centre = static_cast<uint16_t>(ReadRam(kRAM_LavaSplashXLo) |
                                                  (ReadRam(static_cast<uint16_t>(kRAM_LavaSplashXLo + 1)) << 8));
     uint8_t index = static_cast<uint8_t>(step * 8);
@@ -1004,16 +1046,19 @@ void Game::DrawLavaSplash() {
         // sign extension is done by hand: an even index gets $FF in the
         // high byte, an odd one $00.
         const uint16_t offset =
-            static_cast<uint16_t>(kLavaSplashX[index % 40] | ((index & 1) ? 0x0000 : 0xFF00));
+            static_cast<uint16_t>(kLavaSplashX[index] | ((index & 1) ? 0x0000 : 0xFF00));
         const uint16_t screen = static_cast<uint16_t>(offset + centre - scratch0042_);
+        WriteRam(0x00E7, static_cast<uint8_t>(screen & 0xFF));
+        WriteRam(0x00E8, static_cast<uint8_t>(screen >> 8));
         bus_.Write8(kOAMBuffer + y, static_cast<uint8_t>(screen & 0xFF));
         // (The original tests the result's high byte here and then loads
         // 0 either way, so the size byte is always 0.)
         bus_.Write8(kOAMTileSizeBuffer + y, 0x00);
-        bus_.Write8(kOAMBuffer + y + 1, static_cast<uint8_t>(kLavaSplashY[index % 40] + 0xD8));
+        bus_.Write8(kOAMBuffer + y + 1, static_cast<uint8_t>(kLavaSplashY[index] + 0xD8));
         bus_.Write8(kOAMBuffer + y + 2, kLavaSplashTile[step % 6]);
         bus_.Write8(kOAMBuffer + y + 3, kLavaSplashProperty[remaining % 9]);
         y = static_cast<uint8_t>(y + 4);
+        scratch00E4_ = static_cast<uint8_t>(remaining - 1); // `DEC $E4`
     }
 }
 

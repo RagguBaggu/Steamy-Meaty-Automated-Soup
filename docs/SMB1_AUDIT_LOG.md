@@ -503,6 +503,79 @@ their smoke's draw path (the 16-bit `LDA $0EB5`); the whole goal object
 (timer into score, the castle flag); the fireworks; and the generators
 apart from item 7.
 
+## M3 Unit 6 (2026-09-23): SpritesBowser.cpp and SpritesEffects.cpp
+
+Two subagents: one on Bowser's behaviour, the bridge and the fire
+(SpritesBowser.cpp lines 1-610), one on his drawing, the lava splash,
+the score popup, the contact puff, and the two Cutscene.cpp draws the
+sprite engine reaches (Toad's bag and `DrawPeachInFinalCastle`). Bowser's
+behaviour half came back with no behavioural divergence at all.
+
+### Behavioural
+
+1. **The lava splash's last step reads past its tables** (shape 4).
+   CODE_05D4F2 draws steps 0-5 (`LSR / LSR / CMP #$06 / BCS`) from index
+   step*8, so step 5 reads indices 40-47 of the 40-byte DATA_05D563 and
+   DATA_05D58B. The tables are contiguous in the ROM ($05D563, $05D58B,
+   $05D5B3), so that step's X offsets are DATA_05D58B[0-7] (`F5 F5 F8 F8
+   F1 F1 F4 F4`) and its Y bytes DATA_05D5B3[0-7] (`28 68 ...`, drawn at
+   `+$D8`: Y $00 and $40). The port wrapped with `% 40` and drew step 0's
+   geometry again. Reachable: every castle's first splash (Bowser falling
+   after the axe, or anything else `$02FC` names). `$02F9` is never reset
+   by the routine, so later splashes in the same level stay past step 5.
+   **Mesen check:** what tile `$37` at Y `$00`/`$40` looks like there.
+
+### Scratch (fixed)
+
+The bridge step's `$04` (column) and `$05` (2), with
+`SMB1_InitializeBridgeSegmentSprite`'s `$E4`; CODE_03D70B's `$00` (the
+step); CODE_05CD01's `$E4`-`$E9` (frame, the two screen-X words, the size
+bit, and the trail's overwrite); `SMB1_BowserGFXRt`'s `$DD`, `$DE` and
+the three column words `$E4`-`$E9`; the bridge draw's `$E4`-`$E8`
+(`$E7` the running OAM offset); the lava splash's `$DD`, `$E4` counting
+down, `$E7`/`$E8` and `$E9`; CODE_038B3D's `$E0`, `$DD` and `$DE`/`$DF`;
+the bag's `$00` and CODE_04FCFD's 16-bit `$01`.
+
+### Left as they are
+
+- `kBridgeSegmentColumn[broken % 15]`: unbounded in the ROM, unreachable
+  past 14 -- at `$0F` the status becomes `$40` and the segment step is
+  never taken again.
+- `kBowserFireTile[frame % 3]`, `kBowserFireTrailTile[frame % 6]`: `$0F58`
+  is written only by CODE_05CD01, which resets it at frame 3.
+- `kBridgeRowOffset[... % 11]`, `kBridgeTiles[... % 72]`,
+  `kPeachCastleTile[state % 7]`: the frames and states never pass the
+  tables.
+- `unknownRAM009E_` is registered 16-bit, so `= slot` also zeroes `$9F`
+  where the ROM's `STX.b $9E` does not. The same convention runs through
+  the whole port and nothing reads `$9F`. `scratchF1_` likewise.
+- CODE_03D679's momentary `$9E` = partner slot is not modelled; nothing
+  runs in between that could see it.
+- `DATA_038B19`/`DATA_038B31` actually sit at `$038B0C`/`$038B24` (this
+  stretch of bank $03 is `-$0D`). The bytes were right; the comments are
+  now corrected.
+
+### Faithful
+
+Bowser's init and CODE_03C946; his main (the killed branch and its
+`$E0` wipe, the turn timer, the charge test, the pace step with its
+unsigned `$06DC` compare); CODE_03D60B/CODE_03D639 (hammers from world
+index 5, the hop); CODE_03D647 (fire in worlds 1-5 and 8, checked
+against ROM bytes); CODE_03D679/CODE_03D6D4/CODE_03D6F9; the bridge
+init and destruction and CODE_03D4EA; the fire's spawn CODE_03C976, the
+mouth spawn CODE_05CCB1 (its `BCC`/`INY` drift pick), the flight
+CODE_03D70B and the generator main; CODE_05CD01's geometry and size
+bits; `SMB1_BowserGFXRt` (the asymmetric row pick, the six entries, the
+`+$2A` facing half, the ninth-X bits, the mouth-at-phase-6 launch, the
+on-his-back flip); the woozy stars; the crumbling bridge's copy and
+segment draw; `SMB1_CheckIfBowserTouchedLava`'s exits and search;
+the score popup (the `$0B` cap with its `CPX #$09`, the `CMP #$2B` on
+the pre-DEC timer, the OAM pair search, the size bits); the contact
+puff's init and its three stages; Toad's bag and CODE_04FCFD; Peach's
+castle draw (the discarded carry in the size byte is right). Three
+comments were wrong and are corrected (the hammer and fire worlds, and
+CODE_05CCB1 named as CODE_03C9FE).
+
 ---
 
 ## Files not yet audited
@@ -510,7 +583,6 @@ apart from item 7.
 The remaining SMB1 files will be audited the same way when their SMBLL
 units come up:
 
-- **M3 Unit 6:** SpritesBowser.cpp and SpritesEffects.cpp.
 - **M4:** Cutscene.cpp, CutsceneToad.cpp and Pause.cpp.
 - **Only partly read so far:** LevelLoad.cpp, LevelGraphics.cpp,
   LevelText.cpp, Layer2.cpp and GameModes.cpp.

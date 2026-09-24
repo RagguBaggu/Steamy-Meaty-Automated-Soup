@@ -41,15 +41,16 @@ constexpr uint16_t kRAM_ContactSpr_ScratchXLo = 0x0B39;
 constexpr uint16_t kRAM_ContactSpr_ScratchXHi = 0x0B3A;
 constexpr uint16_t kRAM_ContactSpr_ScratchY = 0x0B3B;
 
-// DATA_038B19 ($038B19): the two tiles each score value draws, indexed
-// by the score sprite's id * 2.
+// DATA_038B19 (USA $038B0C -- this stretch of bank $03 sits $0D below
+// its label): the two tiles each score value draws, indexed by the score
+// sprite's id * 2.
 constexpr uint8_t kScoreSpriteTiles[24] = {
     0xFF, 0xFF, 0xF6, 0xFB, 0xF7, 0xFB, 0xF8, 0xFB,
     0xF9, 0xFB, 0xFA, 0xFB, 0xF6, 0x0E, 0xF7, 0x0E,
     0xF8, 0x0E, 0xF9, 0x0E, 0xFA, 0x0E, 0xFD, 0xFE,
 };
 
-// DATA_038B31 ($038B31): the points each id is worth, packed as
+// DATA_038B31 (USA $038B24): the points each id is worth, packed as
 // (digit index << 4) | value, so $41 means "4 into digit 4" = 400.
 constexpr uint8_t kScoreSpriteValue[12] = {
     0xFF, 0x41, 0x42, 0x44, 0x45, 0x48, 0x31, 0x32, 0x34, 0x35, 0x38, 0x00,
@@ -132,8 +133,11 @@ void Game::DrawScoreSprite(uint8_t slot) {
     const uint16_t screenX = static_cast<uint16_t>(
         bus_.Read8(kRAM_ScoreSpr_CameraDistance + slot * 2) |
         (bus_.Read8(kRAM_ScoreSpr_CameraDistance + slot * 2 + 1) << 8));
+    WriteRam(0x00E0, slot); // `STX $E0`
     scratchE2_ = screenX;
     const uint16_t screenX2 = static_cast<uint16_t>(screenX + 0x0008);
+    WriteRam(0x00DE, static_cast<uint8_t>(screenX2 & 0xFF));
+    WriteRam(0x00DF, static_cast<uint8_t>(screenX2 >> 8));
 
     // $DD is the OAM size byte being assembled: bit 0 is the ninth X
     // bit, bit 1 the 16x16 size. The left tile is always small; the
@@ -147,6 +151,7 @@ void Game::DrawScoreSprite(uint8_t slot) {
         sizeBits |= 0x01;
     }
     bus_.Write8(kOAMTileSizeBuffer + 4 + y, sizeBits);
+    WriteRam(0x00DD, sizeBits); // the size byte is assembled in $DD
 
     bus_.Write8(oam + 0, static_cast<uint8_t>(screenX & 0xFF));
     bus_.Write8(oam + 4, static_cast<uint8_t>(screenX2 & 0xFF));

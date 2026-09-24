@@ -1120,6 +1120,8 @@ void Game::TwoPlayerGameOver() {
 // bit from the high byte of the screen position.
 void Game::DrawCutscenePairColumn(uint16_t position, uint8_t y) {
     const uint16_t screen = static_cast<uint16_t>(position - 0x0008 - scratch0042_);
+    scratch01_ = static_cast<uint8_t>(screen & 0xFF); // 16-bit `STA $01`
+    scratch02_ = static_cast<uint8_t>(screen >> 8);
     const uint8_t low = static_cast<uint8_t>(screen & 0xFF);
     bus_.Write8(kSpriteOAMBase + y + 0x00, low);
     bus_.Write8(kSpriteOAMBase + y + 0x08, low);
@@ -1154,7 +1156,9 @@ void Game::DrawToadAndRelatedSprites() {
         }
     }
 
-    // CODE_04EDAF: two columns, 8 pixels apart.
+    // CODE_04EDAF: two columns, 8 pixels apart. `STA $00` keeps the
+    // frame for the tile pick below.
+    scratch00_ = frame;
     const uint16_t position = static_cast<uint16_t>(SlotRead(kRAM_NorSpr_XPosLo, 0x00) |
                                                    (SlotRead(kRAM_NorSpr_XPosHi, 0x00) << 8));
     DrawCutscenePairColumn(position, 0x00);
