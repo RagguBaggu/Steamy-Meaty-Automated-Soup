@@ -853,8 +853,12 @@ private:
     // RAM variable below is a view onto it (docs/WRAM_MIGRATION_PLAN.md),
     // so it must stay declared before all of them.
     uint8_t* const wram_;
-
+    // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
+    bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
+    // The carry CODE_0D85FE's `ASL` tests, threaded from its caller the
+    // way the port threads every other carry.
+    bool startGameCarry_ = false;
 
     // WRAM mirrors, named after RAM_Map_SMB1.asm where SMBLL's own map is
     // silent (which is nearly everywhere -- see Constants.h).
@@ -956,9 +960,6 @@ private:
     uint8_t unknownRAM0E22_ = 0;
     uint8_t disableAutoPaletteUpdate_ = 0;      // $0254
     std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns
-    // Not WRAM: the carry CODE_0D85FE's `ASL` tests, threaded from its
-    // caller the way the port threads every other carry.
-    bool startGameCarry_ = false;
 
     // -- the Layer 2 interpreter (Layer2.cpp) -----------------------------
     // Its direct-page scratch, mirrored so the RAM map stays comparable
@@ -973,8 +974,10 @@ private:
     uint16_t unknownRAM0EC0_ = 0;               // $0EC0/$0EC1: the interpreter's screen counter
     uint8_t unknownRAM0ED0_ = 0;                // $0ED0: the held Layer 2 screen byte (CODE_0E9970)
     uint8_t unknownRAM0F35_ = 0;                // $0F35: the area, saved across the interpreter
-    uint8_t layer2Column00_ = 0;                // $00/$01 as CODE_0E9A06's 16-bit VRAM column address (+$800)
-    uint8_t layer2Column01_ = 0;
+    // $00/$01 as CODE_0E9A06's 16-bit VRAM column address (+$800): the
+    // same bytes as scratch00_/01_, as on the cartridge.
+    uint8_t& layer2Column00_ = wram_[0x0000];   // ScratchRAM00
+    uint8_t& layer2Column01_ = wram_[0x0001];   // ScratchRAM01
     uint16_t unknownRAM0EFA_ = 0;               // $0EFA/$0EFB: tile columns left to emit
 
     // -- the column pipeline and the object decoder (LevelLoad.cpp) -------
@@ -984,16 +987,17 @@ private:
     // addresses (e.g. `$06A1,x`, `[$FA],y`, `$1305,x`, `STZ $06BC`).
     //
     // The 65816 scratch bytes $00-$07 that the decoder and its handlers
-    // pass values through are deliberately *not* in the RAM map, exactly
-    // as in SMB1's port -- they are per-call scratch, not state.
-    uint8_t scratch00_ = 0;
-    uint8_t scratch01_ = 0;
-    uint8_t scratch02_ = 0;
-    uint8_t scratch03_ = 0;
-    uint8_t scratch04_ = 0;
-    uint8_t scratch05_ = 0;
-    uint8_t scratch06_ = 0;
-    uint8_t scratch07_ = 0;
+    // pass values through. They are the same WRAM bytes the DMA fills
+    // stage at $0000 and CODE_0FF784's page-0 wipe clears, as on the
+    // cartridge.
+    uint8_t& scratch00_ = wram_[0x0000];        // ScratchRAM00
+    uint8_t& scratch01_ = wram_[0x0001];        // ScratchRAM01
+    uint8_t& scratch02_ = wram_[0x0002];        // ScratchRAM02
+    uint8_t& scratch03_ = wram_[0x0003];        // ScratchRAM03
+    uint8_t& scratch04_ = wram_[0x0004];        // ScratchRAM04
+    uint8_t& scratch05_ = wram_[0x0005];        // ScratchRAM05
+    uint8_t& scratch06_ = wram_[0x0006];        // ScratchRAM06
+    uint8_t& scratch07_ = wram_[0x0007];        // ScratchRAM07
     Le24 scratchF3_{wram_ + 0x00F3};            // ScratchRAMF3-F5 -- $00F3-$00F5: the alternate-object loader's copy of the level pointer
     uint8_t& useAlternateObjectsFlag_ = wram_[0x00F6]; // Level_UseAlternateObjectsFlag -- $00F6
     Le16 scratchF7_{wram_ + 0x00F7};            // ScratchRAMF7-F8 -- $00F7/$00F8: the object's stream index (16-bit Y)
@@ -1033,7 +1037,6 @@ private:
     uint8_t initialXPosHiOfSpriteListSprite_ = 0; // $073A
     uint8_t unknownRAM073B_ = 0;                // $073B: this sprite-list entry already bumped the screen
     uint8_t unknownRAM0F4C_ = 0;                // $0F4C: Bowser's hit flash / "defeated" counter
-    bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
     uint8_t warpZoneActiveFlag_ = 0;            // $06D6
     uint8_t unknownRAM071F_ = 0;                // $071F: column-pipeline step (8..0)
     uint8_t disableScrollingFlag_ = 0;          // $0723

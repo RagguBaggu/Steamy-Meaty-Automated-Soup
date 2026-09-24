@@ -162,6 +162,25 @@ Every step: SMB1's eight traces, SMBLL's three hardware traces, the
 and `addrcheck.py` passes. The fixes above sit off the paths those runs
 exercise, which is why they survived.
 
+## WRAM migration Phase 2: the scratch bytes $00-$07 (2026-09-24)
+
+`scratch00_`-`scratch07_` and `layer2Column00_`/`01_` became views onto
+WRAM `$0000-$0007` (see `docs/WRAM_MIGRATION_PLAN.md`, hazard 1). Before
+this, the members were separate from the bus bytes that the DMA fills
+stage at `$0000`, that the controller remap and the wind write through
+`WriteRam(0x0000)`, and that CODE_0FF784's page-0 wipe clears.
+
+**No behavioural finding.** With the raw `$0000-$0007` column blanked,
+all 94 SMBLL gate runs are identical: every state digest, VRAM, CGRAM,
+OAM and printed column.
+
+The raw column moved in every run, as expected. It used to show the bus's
+staging bytes (all zero) and now shows the real scratch. For example,
+`$02 = $0F` on every frame of the 1-1 trace, which is the value SMBLL's
+VBlank leaves there. The survey's 44 routines that read a scratch byte
+before writing it all read values their callers stage, so the merge
+changed none of them.
+
 ## Still to do
 
 2. The level decoder checked against the cartridge itself, running the

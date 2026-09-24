@@ -15,7 +15,7 @@ the bottom of each section.
 | 0.4 `wram_` members | done, gate identical | done (by SMB1 session) |
 | mechanical checker | -- | done (`Tools/SmbllAlign/wram_check.py`) |
 | 1 `$0008-$00FF` | done: 41 members, gate identical, check OK | done: 40 members, check OK, gate identical bar `smb1.demo` (SMB3 WIP, see notes) |
-| 2 `$0000-$0007` | done (3267b71): gate identical bar the raw scratch column, by design; re-baselined | |
+| 2 `$0000-$0007` | done (3267b71): gate identical bar the raw scratch column, by design; re-baselined || done: 10 hand-converted views, check OK; 94 SMBLL runs identical with --ignore-scratch |
 | 3 `$0100-$07FF` | done (651e9c2): 172 members, gate identical | |
 | 4 `$0800-$1FFF` | done (07db1a9): 136 members, gate identical; all 349 converted | |
 | 5 registry out | SMB1 session | |
