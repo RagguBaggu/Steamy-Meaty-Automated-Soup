@@ -29,47 +29,6 @@ void Game::Reg24(uint16_t address, uint32_t& value, const char* name) {
 void Game::RegisterRamMap() {
     ramMap_.clear();
     // Direct page
-    Reg(0x0009, frameCounter_, "FrameCounter");
-    Reg(0x000E, unknownRAM000E_, "$000E");
-    Reg(0x000A, controllerABXYHeld_, "ControllerABXYHeld");
-    Reg(0x000B, controllerUpDownHeld_, "ControllerUpDownHeld");
-    Reg(0x000C, controllerLeftRightHeld_, "ControllerLeftRightHeld");
-    Reg(0x000D, copyOfControllerABXYHeld_, "CopyOfControllerABXYHeld");
-    Reg(0x000F, playerCurrentState_, "Player_CurrentState");
-    Reg(0x001B, disableSpriteOAMResetFlag_, "DisableSpriteOAMResetFlag");
-    Reg(0x0028, playerCurrentPhysicsType_, "Level_Player_CurrentPhysicsType");
-    Reg(0x0033, fireballState_, "$0033 (fireball slots)");
-    Reg(0x0046, movementDirection_, "$0046");
-    Reg(0x005D, playerXSpeed_, "Player_XSpeed");
-    Reg(0x0078, playerXPosHi_, "Player_XPosHi");
-    Reg(0x009A, unknownRAM009A_, "$009A");
-    Reg(0x00A0, playerYSpeed_, "Player_YSpeed");
-    Reg(0x00BB, playerYPosHi_, "Player_YPosHi");
-    Reg16(0x0042, scratch0042_, "$0042");
-    Reg(0x005C, currentLevelType_, "Level_CurrentLevelType");
-    Reg(0x0096, unknownRAM0096_, "$0096");
-    Reg(0x0099, unknownRAM0099_, "$0099");
-    Reg(0x00BA, unknownRAM00BA_, "$00BA");
-    Reg(0x00DB, unknownRAM00DB_, "$00DB");
-    Reg16(0x00E2, scratchE2_, "ScratchRAME2");
-    Reg(0x00E4, scratch00E4_, "ScratchRAME4");
-    Reg(0x00E5, scratch00E5_, "ScratchRAME5");
-    Reg(0x00E6, scratchE6_, "ScratchRAME6");
-    Reg(0x00E8, scratchE8_, "ScratchRAME8");
-    Reg16(0x00EB, scratchEB_, "ScratchRAMEB");
-    Reg16(0x00ED, scratchED_, "ScratchRAMED");
-    Reg16(0x00EF, scratchEF_, "ScratchRAMEF");
-    Reg16(0x00F1, scratchF1_, "ScratchRAMF1");
-    Reg(0x009B, unknownRAM009B_, "$009B");
-    Reg(0x009C, unknownRAM009C_, "$009C");
-    Reg(0x009D, unknownRAM009D_, "$009D");
-    Reg16(0x009E, unknownRAM009E_, "$009E");
-    Reg24(0x00F3, scratchF3_, "ScratchRAMF3-F5");
-    Reg(0x00F6, useAlternateObjectsFlag_, "Level_UseAlternateObjectsFlag");
-    Reg16(0x00F7, scratchF7_, "ScratchRAMF7-F8");
-    Reg(0x00F9, scratchF9_, "ScratchRAMF9");
-    Reg24(0x00FA, levelDataPointer_, "Level_LevelDataPtr");
-    Reg24(0x00FD, spriteListDataPointer_, "Level_SpriteListData");
     // $0100-$01FF
     Reg(0x0109, unknownRAM0109_, "$0109");
     Reg(0x010B, threeByteObjectFlag_, "Level_3ByteObjectFlag");
