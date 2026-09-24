@@ -46,6 +46,7 @@ add_library(smas_engine STATIC
     Source/Core/HDMA.cpp
     Source/Core/DMA.cpp
     Source/Core/IRQ.cpp
+    Source/Core/Fiber.cpp
     Source/Core/APU.cpp
     Source/Core/SilentSongProvider.cpp
     Source/Core/SpcSongProvider.cpp
@@ -131,6 +132,12 @@ endif()
 # same importer the app runs at first boot, for scripted use.
 add_executable(ExtractAssets Tools/ExtractAssets/main.cpp)
 target_link_libraries(ExtractAssets PRIVATE smas_assets)
+
+# Soup::Fiber's smoke test (SMB2U plan P0.1): the resume/yield contract, the
+# SMB2U WaitForVBlank model, exceptions, abandonment and the stack
+# high-water mark. Exits nonzero on failure.
+add_executable(FiberSmoke Tools/FiberSmoke/main.cpp)
+target_link_libraries(FiberSmoke PRIVATE smas_engine)
 
 # Soup::PPU offset-per-tile (Modes 2/4/6) smoke test (SMB2U plan P0.4):
 # drives the PPU through its registers and checks every screen column
