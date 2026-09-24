@@ -52,11 +52,15 @@ def defs():
 def machine(rom, snapshot):
     """A Machine at the level loader's start: WRAM, SRAM, and -- when the
     snapshot carries them (Smb2uProbe dumps from M2 Unit 2 on) -- VRAM and
-    CGRAM after them."""
+    CGRAM after them, then the DMA channel registers (Unit 3 on: the
+    loader's VRAM fills inherit a channel's source bank)."""
     wram, sram = snapshot[:0x20000], snapshot[0x20000:0x22000]
     m = cpu65816.Machine(rom, wram, sram)
     if len(snapshot) >= 0x32200:
         m.load_ppu(snapshot[0x22000:0x32000], snapshot[0x32000:0x32200])
+    if len(snapshot) >= 0x32280:  # the DMA channel registers, $4300-$437F
+        for ch in range(8):
+            m.dma[ch][:] = snapshot[0x32200 + ch * 16:0x32200 + ch * 16 + 16]
     return m
 
 
@@ -68,9 +72,32 @@ def run_loader(rom, snapshot, late_pokes=()):
     and CODE_118890 before the Layer 3 upload."""
     m = machine(rom, snapshot)
     m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
-    d = defs()
     hooks = _hooks()
     _terrain(m, hooks)
+    _loader(m, hooks, late_pokes)
+    return m
+
+
+def run_stream(rom, snapshot, late_pokes=()):
+    """M2 Unit 3b's sequence: the preview's Layer 2 decode (CODE_12FD9A),
+    run_loader's, then -- on a horizontal level -- CODE_118257, the
+    loader's column-streaming loop, up to where it leaves ($11829F, after
+    `LDA $13 / BEQ CODE_118257`)."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    hooks = _hooks()
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    m.run(addr("CODE_12FD9A"), hooks=hooks)
+    _terrain(m, hooks)
+    _loader(m, hooks, late_pokes)
+    if m.wram[defs()["Level_IsHorizontalLevelFlag"]]:
+        m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+        m.run_until(addr("CODE_118257"), 0x11829F, hooks=hooks)
+    return m
+
+
+def _loader(m, hooks, late_pokes):
+    d = defs()
     for a in (0x02B8, 0x0776, d["Level_WaitBeforeRestoringPreviousMusicTimer"],
               d["Player_BobombAndBrownDoorState"], d["Player_DoorTypeBeingEntered"]):
         m.wram[a] = 0
@@ -92,7 +119,6 @@ def run_loader(rom, snapshot, late_pokes=()):
                  "SMB2U_UploadBossSpriteGraphics_Main", "CODE_14F9F0", "CODE_14F9A0",
                  "SMB2U_UploadLayer3Graphics_Main"):
         jsl(name)
-    return m
 
 
 def _hooks():
@@ -113,6 +139,18 @@ def _terrain(m, hooks):
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
     m.run_jsr(addr("CODE_12F4F1"), hooks=hooks)
     m.wram[0x0768] = 0
+
+
+def run_layer2(rom, snapshot, late_pokes=()):
+    """M2 Unit 3a: CODE_12FD9A, the Layer 2 background decoder (every
+    sublevel of the level into $7F2000), as CODE_118921 calls it."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    for a, v in late_pokes:
+        m.wram[a] = v
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    m.run(addr("CODE_12FD9A"), hooks=_hooks())
+    return m
 
 
 def run_decoder(rom, snapshot, late_pokes=()):

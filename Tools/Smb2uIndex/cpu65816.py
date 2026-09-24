@@ -446,6 +446,13 @@ class Machine:
         self.push16(0xFFFE)       # RTL returns to $FF:FFFF
         return self._run_until(lambda: self.pb == 0xFF and self.pc == 0xFFFF, max_steps, hooks)
 
+    def run_until(self, entry, stop, max_steps=20_000_000, hooks=None):
+        """Jump to `entry` (mid-routine is fine) and run until the PC
+        reaches the 24-bit address `stop` -- for a loop inside a routine
+        whose callers are not being run."""
+        self.pb, self.pc = entry >> 16, entry & 0xFFFF
+        return self._run_until(lambda: ((self.pb << 16) | self.pc) == stop, max_steps, hooks)
+
     def run_jsr(self, entry, max_steps=5_000_000, hooks=None):
         """JSR to `entry` (a routine ending in RTS) from its own bank and run
         until it returns to the sentinel $xx:FFFF in that bank."""

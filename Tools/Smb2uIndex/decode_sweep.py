@@ -15,6 +15,13 @@ in every case, to reach the paths the base state leaves unexercised;
 `--poke-late` (the probe's --decode-poke-late) sets them after the terrain
 pass, just before CODE_12FAD5.
 
+--layer2 (M2 Unit 3a) checks `Smb2uProbe --layer2-sweep DIR`: CODE_12FD9A,
+the Layer 2 background decoder, once per level (oracle_level.run_layer2).
+
+--stream (M2 Unit 3b) checks `Smb2uProbe --stream-sweep DIR`: the Layer 2
+decode, the loader, and on horizontal levels the column-streaming loop
+(oracle_level.run_stream), comparing WRAM and VRAM like --load.
+
 --load (M2 Unit 2) checks `Smb2uProbe --load-sweep DIR` instead: the
 terrain pass plus the level loader's graphics half (oracle_level.run_loader,
 --poke-late applying just before it), comparing VRAM as well as WRAM.
@@ -36,11 +43,17 @@ STACK = range(0x0100, 0x0200)
 def main():
     d = sys.argv[1]
     pokes, late = [], []
-    load = False
+    load = layer2 = stream = False
     args = sys.argv[2:]
     while args:
         if args[0] == "--load":
             load = True
+            args = args[1:]
+        elif args[0] == "--stream":
+            stream = load = True  # compares VRAM like --load
+            args = args[1:]
+        elif args[0] == "--layer2":
+            layer2 = True
             args = args[1:]
         elif args[0] in ("--poke", "--poke-late") and len(args) > 1:
             a, v = args[1].split(":")
@@ -61,7 +74,10 @@ def main():
         for a, v in pokes:
             snap[a] = v
         try:
-            m = (oracle_level.run_loader if load else oracle_level.run_decoder)(rom, bytes(snap), late)
+            run = (oracle_level.run_stream if stream else
+                   oracle_level.run_loader if load else
+                   oracle_level.run_layer2 if layer2 else oracle_level.run_decoder)
+            m = run(rom, bytes(snap), late)
         except cpu65816.Stop as e:
             print("level %2d sublevel %d: oracle stopped: %s" % (level, sub, e))
             bad += 1

@@ -75,8 +75,8 @@ void Game::VBlankRoutine() {
         }
         // CODE_11925D
         UploadStripeImages_CODE_119523();
-        Stub("SMB2U_UpdateLayer2Tilemap_Main ($11945A)", "M2");
-        Stub("SMB2U_UpdateLayer3Tilemap_Main ($158419)", "M2");
+        UpdateLayer2Tilemap(); // LayerStreamers.cpp
+        UpdateLayer3Tilemap();
         uint8_t a = static_cast<uint8_t>(0xB0 | R8(Ram::Global_Layer1XPosHi));
         if (R8(Ram::Level_IsHorizontalLevelFlag) == 0) { // LDY / BNE CODE_119275
             a = static_cast<uint8_t>((a & 0xFE) | R8(Ram::Global_Layer1YPosHi));

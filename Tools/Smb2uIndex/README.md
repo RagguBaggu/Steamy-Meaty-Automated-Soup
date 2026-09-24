@@ -114,15 +114,25 @@ RAM state, without Mesen.
 | --- | --- |
 | `oracle_mode2.py` | Validates the interpreter on a routine already verified two other ways (the Mode 2 table builder): 99/99 cases agree. |
 | `oracle_level.py SNAPSHOT` | Runs the level decoder in the cartridge's code -- `CODE_12F240` x4 (one per fade step), `CODE_12F4F1`, `CODE_12FAD5`, `SMB2U_HandleLevelDataHacks`, with `$0768` INCed around the first two as `CODE_118921` does -- from a `Smb2uProbe --snapshot`; `--compare` diffs the port's result (`Smb2uProbe --decode-check`). |
-| `decode_sweep.py DIR [--load]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; with `--load`, M2 Unit 2's loader sequence (`oracle_level.run_loader`) against `Smb2uProbe --load-sweep DIR`, comparing VRAM too. |
+| `decode_sweep.py DIR [--load\|--layer2\|--stream]` | The same for every level and sublevel, against `Smb2uProbe --decode-sweep DIR`; `--load` is M2 Unit 2's loader sequence (`run_loader`, against `--load-sweep`, comparing VRAM too), `--layer2` Unit 3a's Layer 2 decoder (`run_layer2`, `--layer2-sweep`), `--stream` Unit 3b's full sequence with the column-streaming loop (`run_stream`, `--stream-sweep`). `Smb2uProbe --sweep-case L:S` runs one case. |
 | `check_tables.py` | Byte-checks every table transcribed into `Source/Games/SMB2U/*.cpp` (`constexpr uint8_t kNAME[] = {...}; // $ADDRESS`) against the ROM. |
 | `reach.py LABEL...` | Everything reachable from some entry points (branches, calls, `JMP (table,x)` tables): the labels, and the listing line ranges to read. How a unit is scoped. |
 
 The compares skip the stack page `$0100-$01FF`: the interpreter's JSR/PHA
 pushes land there, and the port, calling natively, writes nothing. The
 interpreter also models VRAM and CGRAM through their ports (seeded from the
-snapshot, which carries them after WRAM and SRAM), and records which VRAM
-bytes a DMA copied out of the stack page; `--load` skips exactly those.
+snapshot, which carries them after WRAM and SRAM, then the DMA channel
+registers `$4300-$437F`), and records which VRAM bytes a DMA copied out of
+the stack page; `--load`/`--stream` skip exactly those. The DMA registers
+are in the snapshot because the loader's `CODE_14F9A0` fills VRAM by DMA
+without setting its channel's source bank -- it inherits the last one --
+and a sweep that did not carry them passed each case alone and failed in
+sequence.
+
+Two debug switches for a `--stream` difference: `SOUP_SMB2U_STRIPES=1`
+logs every record the three stripe uploads send, and
+`SOUP_SMB2U_STREAM_TRACE=1` prints Layer 1's column state each pass of the
+streaming loop (and gives up after 400).
 
 Last run (2026-09-24), M2 Unit 1's gate: `decode_sweep.py` over all 20
 levels x every sublevel from the loader-start state of a real run (title
@@ -148,3 +158,9 @@ cases -- **0 differing** in WRAM or VRAM, as the cartridge runs it and with
 odd warp type). 65 of the 115 sublevels upload WRAM `$0000-$07FF` as a
 graphics set (their pick is zero), so their stack-page images in VRAM are
 the only bytes not compared.
+
+M2 Unit 3's gates (2026-09-24): `--layer2`, **20/20 levels** identical;
+`--stream`, **115 cases x 5 variants, 0 differing** in WRAM and VRAM (78
+sublevels horizontal, so running the streaming loop) -- as the cartridge
+runs it, and with `--poke-late 0536:01` (door), `0536:02` (vase return),
+`0536:04` (potion door) and `0628:02` (subspace).

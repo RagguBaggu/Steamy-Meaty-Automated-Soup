@@ -29,6 +29,13 @@
 //                (Game::DebugLoadLevel; M2 Unit 2): the dumps carry VRAM and
 //                CGRAM after WRAM and SRAM, and each case starts from the
 //                base's VRAM/CGRAM (Tools/Smb2uIndex/decode_sweep.py --load).
+// --layer2-sweep D  M2 Unit 3a: CODE_12FD9A (the Layer 2 background
+//                decoder, every sublevel of the level) once per level, from
+//                the same base (decode_sweep.py --layer2).
+// --stream-sweep D  M2 Unit 3b: the Layer 2 decode, the loader's graphics
+//                half and (horizontal levels) its column-streaming loop,
+//                every level and sublevel (decode_sweep.py --stream).
+// --sweep-case L:S  with any sweep: just level L, sublevel S (decimal).
 // --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
 //                (hex) before each case -- the state the sweep's base leaves
 //                at its title-screen values (vase flag, $0768, $0771, ...).
@@ -90,6 +97,9 @@ int main(int argc, char** argv) {
     std::string decodeCheckPrefix;
     std::string decodeSweepDir;
     bool loadSweep = false;
+    bool layer2Sweep = false;
+    bool streamSweep = false;
+    int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
     int frames = 300;
@@ -126,6 +136,15 @@ int main(int argc, char** argv) {
         else if (a == "--decode-check" && i + 1 < argc) decodeCheckPrefix = argv[++i];
         else if (a == "--decode-sweep" && i + 1 < argc) decodeSweepDir = argv[++i];
         else if (a == "--load-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; loadSweep = true; }
+        else if (a == "--layer2-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; layer2Sweep = true; }
+        else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
+        else if (a == "--sweep-case" && i + 1 < argc) {
+            // L:S -- run just that level and sublevel (decimal)
+            std::string v = argv[++i];
+            size_t colon = v.find(':');
+            sweepOnlyLevel = std::atoi(v.substr(0, colon).c_str());
+            sweepOnlySublevel = colon == std::string::npos ? -1 : std::atoi(v.substr(colon + 1).c_str());
+        }
         else if ((a == "--decode-poke" || a == "--decode-poke-late") && i + 1 < argc) {
             std::string v = argv[++i];
             size_t colon = v.find(':');
@@ -299,6 +318,10 @@ int main(int argc, char** argv) {
             // tools read the first $22000 bytes and ignore the rest.
             std::fwrite(ppu.DebugVRAM(), 1, 0x10000, out);
             std::fwrite(ppu.DebugCGRAM(), 1, 0x200, out);
+            // Then the DMA channel registers ($4300-$437F): the loader's
+            // CODE_14F9A0 fills VRAM by DMA without setting channel 1's
+            // source bank, so it inherits whatever the last DMA left.
+            for (uint32_t addr = 0x4300; addr < 0x4380; ++addr) std::fputc(bus.Read8(addr), out);
             std::fclose(out);
             return true;
         };
@@ -332,6 +355,8 @@ int main(int argc, char** argv) {
                 for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) base.push_back(bus.Read8(addr));
                 const std::vector<uint8_t> baseVram(ppu.DebugVRAM(), ppu.DebugVRAM() + 0x10000);
                 const std::vector<uint8_t> baseCgram(ppu.DebugCGRAM(), ppu.DebugCGRAM() + 0x200);
+                std::vector<uint8_t> baseDma;
+                for (uint32_t addr = 0x4300; addr < 0x4380; ++addr) baseDma.push_back(bus.Read8(addr));
                 // Put VRAM and CGRAM back the way the game would: through
                 // the ports ($2115-$2119, $2121/$2122).
                 auto restorePpu = [&] {
@@ -344,14 +369,19 @@ int main(int argc, char** argv) {
                     }
                     bus.Write8(0x2121, 0x00);
                     for (uint32_t i = 0; i < 0x200; ++i) bus.Write8(0x2122, baseCgram[i]);
+                    for (uint32_t i = 0; i < 0x80; ++i) bus.Write8(0x4300 + i, baseDma[i]);
                 };
                 int cases = 0;
                 // 20 levels: three a world, world 7 has two. DATA_11CF30 is
                 // each level's highest sublevel.
                 for (uint8_t level = 0; level < 20; ++level) {
                     const uint8_t world = level < 18 ? level / 3 : 6;
-                    const uint8_t lastSublevel = bus.Read8(0x11CF30 + level);
+                    const uint8_t lastSublevel = layer2Sweep ? 0 : bus.Read8(0x11CF30 + level);
                     for (uint8_t sub = 0; sub <= lastSublevel; ++sub) {
+                        if (sweepOnlyLevel >= 0 && (level != sweepOnlyLevel ||
+                                                    (sweepOnlySublevel >= 0 && sub != sweepOnlySublevel))) {
+                            continue;
+                        }
                         size_t k = 0;
                         for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) bus.Write8(addr, base[k++]);
                         for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) bus.Write8(addr, base[k++]);
@@ -359,7 +389,12 @@ int main(int argc, char** argv) {
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentWorld, world);
                         bus.Write8(Games::SMB2U::Ram::Level_CurrentSublevelOfLevel, sub);
                         for (const auto& [addr, value] : decodePokes) bus.Write8(addr, value);
-                        if (loadSweep) {
+                        if (streamSweep) {
+                            restorePpu();
+                            cart.Smb2u().DebugStreamLevel(decodeLatePokes);
+                        } else if (layer2Sweep) {
+                            cart.Smb2u().DebugDecodeLayer2();
+                        } else if (loadSweep) {
                             restorePpu();
                             cart.Smb2u().DebugLoadLevel(decodeLatePokes);
                         } else {

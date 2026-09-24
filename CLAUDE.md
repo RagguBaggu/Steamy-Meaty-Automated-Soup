@@ -753,8 +753,13 @@ here.
   the same way with a VRAM model added to the oracle (115 cases x3, WRAM
   and VRAM identical; only VRAM bytes DMAed out of the stack page are
   skipped). SMB2U's graphics are now mapped as whole banks; **re-import
-  again**. Nothing calls Units 1-2 yet -- the level preview and the loader
-  (Unit 4) are still a blocking stub.
+  again**. **M2 Unit 3 (same day)**: `Layer2Decode.cpp` (the Layer 2
+  background decoder, register level; 20/20 levels identical) and
+  `LayerStreamers.cpp` (the loader's column-streaming loop -- the three
+  layer streamers, the stripe uploads, now also live in the VBlank, and
+  the player's entrance placement; 115 cases x 5 entrance/state variants
+  identical in WRAM and VRAM). Nothing calls Units 1-3 yet -- the level
+  preview and the loader (Unit 4) are still a blocking stub.
   SMB3: nothing yet (launching it bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

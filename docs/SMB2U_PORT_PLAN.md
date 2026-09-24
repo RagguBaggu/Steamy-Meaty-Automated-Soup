@@ -800,6 +800,42 @@ from `Tools/Smb2uIndex/labels.json`.
   `CODE_14ED60`/`CODE_13F000`/`CODE_158000`, `CODE_119451`, and the VBlank's
   `SMB2U_UpdateLayer2Tilemap`/`UpdateLayer3Tilemap` (currently stubs).
   **Gate:** BG1/BG2/BG3 tilemaps of 1-1's first screen byte-exact.
+  **Done 2026-09-24, in two parts.**
+  *3a* -- `Layer2Decode.cpp`: the Layer 2 background decoder `CODE_12FD9A`
+  (listed under Unit 4 above, but it is what the Layer 2 streamer reads):
+  clear `$7F2000`, then every sublevel's background stream through the
+  bank-$13 interpreter `CODE_139729` (~1,500 listing lines, register level,
+  93-entry object table). **20/20 levels identical** in WRAM against the
+  cartridge's code (`decode_sweep.py --layer2`), first run.
+  *3b* -- `LayerStreamers.cpp`: `CODE_118257`, the loader's horizontal
+  tail loop -- the three stripe uploads (`CODE_119451`,
+  `SMB2U_UpdateLayer2Tilemap`/`UpdateLayer3Tilemap`, now also live in the
+  VBlank routine) and the three column streamers, with the player's
+  entrance placement (`CODE_128DB6`, the six entrance types through
+  `SMB2U_ExecutePtr`, and the potion door's sprite) and
+  `SMB2U_SetLevelMusic`. Streamers at register level, uploads as `Game`
+  members. Two findings: `SMB2U_ExecutePtr` builds its jump in scratch
+  `$0A`-`$0D` and those bytes outlive the call, so the port writes them
+  too; and `CODE_15832E` can index `DATA_15832A` at -1, reading the RTL
+  before it. A `SOUP_SMB2U_STRIPES=1` log lists every record the uploads
+  send. **Gate:** `oracle_level.run_stream` (Layer 2 decode, terrain,
+  loader, stream loop, stopping at `$11829F`) against `Smb2uProbe
+  --stream-sweep`: **115/115 identical in WRAM and VRAM** (78 of them
+  horizontal, so running the loop), in five variants -- as the cartridge
+  runs it, entering by a door, from a vase back to the return point, by a
+  potion door (the door sprite spawns), and in subspace. Getting there
+  found one harness defect worth knowing: the loader's `CODE_14F9A0` fills
+  VRAM by DMA without setting channel 1's source bank, so it inherits the
+  last DMA's (`$7F` after a level's VBlank); the sweep passed every case
+  alone and failed in sequence until snapshots carried the DMA registers.
+  On the cartridge that inheritance is real and the port reproduces it,
+  because its DMA is register-level. Not covered: a vase (flag 1) on a
+  horizontal sublevel, where `CODE_119451`'s record stride ($44) and the
+  Layer 1 builder's ($40) disagree and the scan runs on into bank $11 code
+  looking for a terminator -- the port now addresses that scan exactly
+  (DB = $11, 16-bit X), but bank $11's code is not mapped, so it would
+  stop at a different byte. Whether any real load reaches that state is
+  Unit 5's question (vase interiors look vertical).
 - **Unit 4 -- the level-entry sequence.** `CODE_118921` (the preview's hold
   and exit: `LoadCheckpointInformation`, `CODE_12FD9A`, `CODE_12F4D0`,
   `CODE_118B2E`, `CODE_1190FE`, `CODE_138062`, `CODE_12FA14`,

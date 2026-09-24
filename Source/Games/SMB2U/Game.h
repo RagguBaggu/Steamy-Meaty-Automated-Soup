@@ -131,6 +131,13 @@ public:
     // (the sprite list, the NMI enable and the VBlank wait are left out on
     // both sides). `beforeLoad` is written just before the loader part.
     void DebugLoadLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad = {});
+    // Debug: M2 Unit 3a's gate -- CODE_12FD9A on the current WRAM, as
+    // oracle_level.py's run_layer2 runs it in the cartridge's code.
+    void DebugDecodeLayer2() { DecodeLayer2Backgrounds_CODE_12FD9A(); }
+    // Debug: M2 Unit 3b's gate -- the Layer 2 decode, DebugLoadLevel, then
+    // (horizontal levels) the streaming loop, as oracle_level.py's
+    // run_stream runs them. `beforeLoad` as for DebugLoadLevel.
+    void DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad = {});
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -190,6 +197,15 @@ private:
     void DecodeAllSublevels_CODE_12F4F1();     // $12F4F1
     void LoadCurrentSublevel_CODE_12FAD5();    // $12FAD1 (JSL target, RTL)
     void HandleLevelDataHacks();               // SMB2U_HandleLevelDataHacks_Main ($12FF1A)
+
+    // --- Layer2Decode.cpp (M2 Unit 3a): the Layer 2 background decoder ---
+    void DecodeLayer2Backgrounds_CODE_12FD9A();  // $12FD9A (JSL target, RTL)
+
+    // --- LayerStreamers.cpp (M2 Unit 3b) ---
+    void UploadLevelStripes_CODE_119451();     // $1193F5
+    void UpdateLayer2Tilemap();                // SMB2U_UpdateLayer2Tilemap_Main ($11945A)
+    void UpdateLayer3Tilemap();                // SMB2U_UpdateLayer3Tilemap_Main ($158419)
+    void StreamLevel_CODE_118257();            // $118257, the loader's horizontal tail loop
 
     // --- LevelGraphics.cpp (M2 Unit 2): the loader's graphics half ---
     void UploadGiantTreeOrIceRockFGGraphicsHack();   // SMB2U_UploadGiantTreeOrIceRockFGGraphicsHack_Main ($13873D)
