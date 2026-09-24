@@ -316,6 +316,10 @@ constexpr std::array kManifest = {
     // from ROM *by address*, so transcribing it into C++ would not do:
     // it has to exist in the sparse ROM.
     Entry{Game::SMBLL, "SMBLL_UnderwaterLayer2HDMATable", 0x0E9140, 0x07, R},
+    // DATA_0FDE7E: the pause menu's indirect HDMA table (channel 3 ->
+    // $7FF000/$7FF0F0). Seven bytes, identical to SMB1's $05E22A, but HDMA
+    // reads it by address at SMBLL's own location (M4 Unit 2, Pause.cpp).
+    Entry{Game::SMBLL, "SMBLL_PauseWindowHDMATable", 0x0FDE7E, 0x07, R},
     // The level palette chain CODE_0E91C1 walks: per-area slot
     // indices -> a word offset -> a 32-byte window of the pool. All
     // three placed by shiftmap.py at delta 0. SMBLL has 71 areas of
