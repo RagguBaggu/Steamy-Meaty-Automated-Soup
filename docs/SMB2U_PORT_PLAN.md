@@ -1,7 +1,8 @@
 # SMB2U port plan (Super Mario Bros. 2, USA)
 
-Status: **Phase 0 done 2026-09-24; M1a (the title screen and story crawl)
-done 2026-09-24** -- see section 9. M1b (character select) is next. Second revision, 2026-09-23. The first revision was
+Status: **Phase 0 and M1 done 2026-09-24** -- the title, story crawl,
+attract demo and character select all run (section 9). M2 (the level
+preview's own routine and the level loader) is next. Second revision, 2026-09-23. The first revision was
 written 2026-09-18, before SMB1 became a release candidate and before SMBLL's
 M0-M3. This revision re-measures every claim the first one made against the
 disassembly (all of them held; two were understated), adds four findings the
@@ -658,6 +659,33 @@ SMB2 is SMB2U's own title** (the only reads of `RunningDemoFlag` are here)
 -- `Smb2uProbe --demo` shows the shell launch it and SMB2U hand back after
 1,938 frames; X/Y fade out to the shell; Start returns into `CODE_11817F`.
 Still owed: a Mesen comparison (title VRAM/CGRAM and the demo's length).
+
+**M1b done 2026-09-24.** `CharacterSelect.cpp`: `CODE_118983` in full (the
+curtain opening, the Left/Right/Select loop, A/B/Start to choose, the
+raised hand, the curtain closing), `CODE_12FA39`'s per-character data load
+(direct page moved to `$1100`/`$1200` mid-routine), `CODE_118812`'s world,
+life and progress-square stripes, the highlight/unhighlight/arrow stripes,
+the preview palette and the colour/layer resets; `VBlank.cpp` gains
+`SMB2U_UploadLevelPreviewOrPauseMenuGraphics` (16 $200-byte chunks into
+VRAM $2000-$2FFF, and the pause menu's graphics for M4). Eight manifest
+entries, addresses again read from the cartridge's own tables and operands.
+**The curtain is `Soup::PPU`'s offset-per-tile on a real game**: mid-wipe
+the title splits down the centre and its halves slide outward while the
+selection screen appears between them. Selections map to SMB2's internal
+order (Mario 0, Peach 1, Toad 2, Luigi 3; Left increments, so Left from
+Mario wraps to Peach); the chosen character raises a hand; through the
+shell the life counter reads the save file's 5. After the curtain closes,
+the level-preview screen ("WORLD 1-1", progress squares, the preview
+tilemap) is already on screen from what M1 drew, and the game stops in
+the `CODE_118921` stub (M2). Two retail side effects kept: the preview
+upload's 16-bit `STA.b $0F` overwrites the frame counter at `$10` each
+upload frame, and the preview palette tables are read through the bus
+(mapped with the code after them) so an out-of-range world over-reads as
+on hardware instead of wrapping.
+
+Still owed for M1: the Mesen captures (title VRAM/CGRAM, the demo's
+1,938 frames, and above all the curtain -- the first real-game check of
+offset-per-tile). All three are on the pending-Mesen-checks list.
 
 The original M1 list, kept for reference:
 

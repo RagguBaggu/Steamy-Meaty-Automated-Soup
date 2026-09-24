@@ -222,8 +222,13 @@ void Game::AfterTitleScreen_CODE_11815B() {
     W8(0x06BF, static_cast<uint8_t>(R8(0x06BF) + 1));
     W8(0x059E, 0x02);
     W8(0x02E6, 0xFF);
-    // BRA CODE_11817F: the level loader and the main loops (M2).
-    BlockingStub("CODE_11817F (level loader and main loop)", "M2");
+    // BRA CODE_11817F ($11817F, line 222): character select, a fresh
+    // sublevel state, then CODE_118921 -- the level preview and the level
+    // loader (M2).
+    W8(0x0217, 0x00);
+    CharacterSelect_CODE_118983();
+    ResetSublevelState_CODE_118896();
+    BlockingStub("CODE_118921 ($1188C5, the level preview) and CODE_1181A8 (the level loader)", "M2");
 }
 
 void Game::ExitToShell() {

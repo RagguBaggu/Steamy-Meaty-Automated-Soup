@@ -453,6 +453,24 @@ constexpr std::array kManifest = {
     Entry{Game::SMB2U, "SMB2U_GFX_Curtain", 0x19B000, 0x1000, R},                  // VRAM $3000
     Entry{Game::SMB2U, "SMB2U_GFX_CharacterSelectCharacters", 0x19A800, 0x800, R}, // VRAM $3800
     Entry{Game::SMB2U, "SMB2U_GFX_ErrorMessageFont", 0x199800, 0x800, R},          // VRAM $3C00
+    // SMB2U_UploadLevelPreviewOrPauseMenuGraphics ($138A10) streams the
+    // level-preview/character-select BG graphics into VRAM $2000-$2FFF in
+    // 16 $200-byte chunks, one per VBlank, from DATA_1389C0/E0/F0 -- 80
+    // bytes of tables in a code bank, ending exactly at the routine. The
+    // four sources and the pause menu's two (flag 1 / flag 2) are read from
+    // those tables and the routine's operands in the cartridge.
+    Entry{Game::SMB2U, "SMB2U_PreviewGfxTables", 0x1389C0, 0x50, R},
+    // SMB2U_BufferLevelPreviewPaletteData's DATA_13DCDA/DATA_13DCE8 (7 words
+    // each) plus the routine's code bytes after them: the tables are indexed
+    // by world*2 with world masked only to 0-15, so an out-of-range world
+    // reads on into that code -- mapped so the port over-reads the same way.
+    Entry{Game::SMB2U, "SMB2U_PreviewPaletteTables", 0x13DCDA, 0x30, R},
+    Entry{Game::SMB2U, "SMB2U_GFX_FG_AnimatedTilesBank18", 0x18D000, 0x800, R},  // VRAM $2000
+    Entry{Game::SMB2U, "SMB2U_GFX_LevelPreviewTiles", 0x1CF000, 0x800, R},       // VRAM $2400
+    Entry{Game::SMB2U, "SMB2U_GFX_ShadedFont", 0x19F800, 0x800, R},              // VRAM $2800
+    Entry{Game::SMB2U, "SMB2U_GFX_LevelPreviewBorder", 0x1BB000, 0x800, R},      // VRAM $2C00
+    Entry{Game::SMB2U, "SMB2U_GFX_PauseMenu", 0x1AE000, 0x800, R},               // VRAM $7000
+    Entry{Game::SMB2U, "SMB2U_GFX_Sprite_StandardEnemies", 0x16D000, 0x800, R},  // VRAM $7000
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

@@ -150,6 +150,30 @@ private:
     void UploadTitleStripesAndPreview_CODE_14D84E(); // $14D84E
     void UploadLevelPreviewLevelTilemap();   // SMB2U_UploadLevelPreviewLevelTilemap_Main ($12F9BF)
 
+    // --- CharacterSelect.cpp (M1b) ---
+    void CharacterSelect_CODE_118983();           // $118927
+    void LoadCharacterData_CODE_12FA39();         // $12FA35
+    void WorldAndLifeStripes_CODE_118812(uint8_t x, uint8_t y); // $1187B6; X = world, Y = level
+    // CODE_1191DB ($11917F) / CODE_1191B1 ($119155): A -> ones tile, `y`
+    // <- tens tile or $BF; the two differ only in their digit tiles.
+    uint8_t Digits_CODE_1191DB(uint8_t a, uint8_t& y);
+    uint8_t Digits_CODE_1191B1(uint8_t a, uint8_t& y);
+    void BufferCharacterSelectLifeCounterText();  // SMB2U_BufferCharacterSelectLifeCounterText_Main ($138D67)
+    void CopyCharacterStripe(uint32_t table);
+    void HighlightCurrentlySelectedPlayer();      // SMB2U_HighlightCurrentlySelectedPlayer_Main ($118A84)
+    void UnhighlightPlayer_CODE_118B07();         // $118AAB
+    void Arrow_CODE_14D1D3();                     // $14D1D3
+    void BufferLevelPreviewPaletteData();         // SMB2U_BufferLevelPreviewPaletteData_Main ($13DCF6)
+    void ResetColorSettings_CODE_14D194();        // $14D194
+    void ResetBGLayerPositions();                 // SMB2U_ResetBGLayerPositions_Main ($14F92E)
+    void ResetSublevelState_CODE_118896();        // $11883A
+
+    // `.b operand,x` with the direct page at `d`: D + the operand's low byte
+    // + X, wrapping in bank 0 (native mode never wraps within the page).
+    static constexpr uint32_t DirectPage(uint16_t d, uint32_t operand, uint16_t x) {
+        return static_cast<uint16_t>(d + (operand & 0xFF) + x);
+    }
+
     // --- Screens.cpp: helpers the title, preview, game over and ending share ---
     void ClearVram_CODE_14F953();                         // $14F953
     void ClearMode2TableAreaAndHideOam_CODE_14F9B0(uint8_t x); // $14F9B0; x = caller's X
@@ -174,6 +198,7 @@ private:
     void UploadOamMode2AndPalette_CODE_11937D(); // $119321
     void CompressOamHighTable_CODE_1193F8();     // $11939C
     void UploadStripeImages_CODE_119523();       // $1194C7
+    void UploadLevelPreviewOrPauseMenuGraphics(); // SMB2U_UploadLevelPreviewOrPauseMenuGraphics_Main ($138A10)
     void UpdateApuPorts_CODE_119640();           // $1195E4
 
     // --- stubs ---

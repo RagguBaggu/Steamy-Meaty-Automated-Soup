@@ -53,7 +53,7 @@ void Game::VBlankRoutine() {
     }
 
     UploadOamMode2AndPalette_CODE_11937D();
-    Stub("SMB2U_UploadLevelPreviewOrPauseMenuGraphics_Main ($138A10)", "M2/M4");
+    UploadLevelPreviewOrPauseMenuGraphics();
 
     // BIT.w $0100: N = bit 7, V = bit 6.
     const uint8_t mode = R8(0x0100);
@@ -224,6 +224,49 @@ void Game::UploadOamMode2AndPalette_CODE_11937D() {
     // CODE_1193F1
     W8(Ram::Global_UpdateEntirePaletteFlag, 0x00);
     // PLD / RTS
+}
+
+void Game::UploadLevelPreviewOrPauseMenuGraphics() {
+    // SMB2U_UploadLevelPreviewOrPauseMenuGraphics_Main ($138A10), under
+    // REP #$20 with 8-bit X. Two independent uploads:
+    //  - while UploadLevelPreviewGraphicsIndex counts down from $10, one
+    //    $200-byte chunk of the preview/character-select BG graphics a
+    //    frame, from DATA_1389C0/E0/F0 (manifest SMB2U_PreviewGfxTables);
+    //  - the pause menu's graphics, when its flag is set (1: the menu's
+    //    tiles, 2: the standard enemies back).
+    constexpr uint32_t kDATA_1389C0 = 0x1389C0; // source addresses
+    constexpr uint32_t kDATA_1389E0 = 0x1389E0; // source banks
+    constexpr uint32_t kDATA_1389F0 = 0x1389F0; // VRAM addresses
+    const uint32_t s = Ram::Global_ScratchRAM00;
+    const uint16_t index = static_cast<uint16_t>(R16(Ram::Global_UploadLevelPreviewGraphicsIndex) & 0x00FF);
+    if (index != 0) {
+        // DEC.w under REP #$20 decrements the whole word.
+        W16(Ram::Global_UploadLevelPreviewGraphicsIndex,
+            static_cast<uint16_t>(R16(Ram::Global_UploadLevelPreviewGraphicsIndex) - 1));
+        uint8_t x = static_cast<uint8_t>(index - 1); // DEC / TAX (8-bit X)
+        // LDA.l DATA_1389E0,x / STA.b $0F -- a 16-bit load and store: the
+        // next entry's bank byte lands in $10, which is
+        // RAM_SMB2U_Global_FrameCounter. A retail side effect, kept.
+        W16(s + 0x0F, R16(kDATA_1389E0 + x));
+        x = static_cast<uint8_t>(x << 1); // TXA / ASL / TAX
+        W16(s + 0x0D, R16(kDATA_1389C0 + x));
+        W16(s + 0x0B, 0x0200);
+        UploadVram_CODE_138AC4(R16(kDATA_1389F0 + x));
+    }
+    // CODE_138A3A
+    const uint16_t pause = static_cast<uint16_t>(R16(Ram::Global_HandlePauseMenuGraphicsUploadFlag) & 0x00FF);
+    if (pause != 0) {
+        // Read from the routine's own operands in the cartridge: flag 2 is
+        // SMB2U_UncompressedGFX_Sprite_StandardEnemies, anything else
+        // SMB2U_UncompressedGFX_PauseMenu.
+        const uint32_t source = pause == 0x0002 ? 0x16D000 : 0x1AE000;
+        W16(s + 0x0D, static_cast<uint16_t>(source & 0xFFFF));
+        W8(s + 0x0F, static_cast<uint8_t>(source >> 16)); // STX (8-bit)
+        W16(s + 0x0B, 0x0800);
+        UploadVram_CODE_138AC4(0x7000); // CODE_138AE7, a duplicate of CODE_138AC4
+    }
+    // CODE_138A62: SEP #$20
+    W8(Ram::Global_HandlePauseMenuGraphicsUploadFlag, 0x00);
 }
 
 void Game::CompressOamHighTable_CODE_1193F8() {

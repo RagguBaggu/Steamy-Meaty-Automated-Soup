@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
         else if (a == "-v") verbose = true;
         else if (a == "--demo") demo = true;
         else if (a == "--press" && i + 1 < argc) {
-            // F:B -- tap button B (S=Start, X, Y, A, B) for 4 frames at
+            // F:B -- tap button B (S=Start, X, Y, A, B, L/R=d-pad, E=Select) for 4 frames at
             // SMB2U frame F.
             std::string v = argv[++i];
             size_t colon = v.find(':');
@@ -90,6 +90,9 @@ int main(int argc, char** argv) {
             else if (c == 'Y') b = Soup::Input::kY;
             else if (c == 'A') b = Soup::Input::kA;
             else if (c == 'B') b = Soup::Input::kB;
+            else if (c == 'L') b = Soup::Input::kLeft;
+            else if (c == 'R') b = Soup::Input::kRight;
+            else if (c == 'E') b = Soup::Input::kSelect; // sElect
             presses.push_back(Tap{std::atoi(v.substr(0, colon).c_str()), b});
         }
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
@@ -258,6 +261,11 @@ int main(int argc, char** argv) {
             return presses.empty() ? 1 : 0;
         }
     }
+    std::printf("character:         GFX set %02X, lives %02X, world %02X level %02X\n",
+                bus.Read8(Games::SMB2U::Ram::Player_CharacterGFXSet),
+                bus.Read8(Games::SMB2U::Ram::Player_CurrentLifeCount),
+                bus.Read8(Games::SMB2U::Ram::Level_CurrentWorld),
+                bus.Read8(Games::SMB2U::Ram::Level_CurrentLevel));
     std::printf("story:             index %02X, done %02X, state timer %02X\n",
                 bus.Read8(Games::SMB2U::Ram::TitleScreen_StoryTextDisplayIndex),
                 bus.Read8(Games::SMB2U::Ram::TitleScreen_DoneDisplayingTextFlag),

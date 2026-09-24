@@ -706,15 +706,17 @@ here.
   Unit 3: the game-over screen (`GameMode03`, SMB1's one-player path);
   SMB1's audit found its two-player score wipe indexing past two arrays.
   **SMB2U (`Source/Games/SMB2U/`, plan in `docs/SMB2U_PORT_PLAN.md`):
-  Phase 0 done 2026-09-24.** SMB2U runs on a `Soup::Fiber` (its screens
+  Phase 0 and M1 done 2026-09-24.** SMB2U runs on a `Soup::Fiber` (its screens
   are blocking code; the four WaitForVBlank loops are the only yields),
   keeps all game RAM in Bus WRAM at real addresses (no RamMap), and takes
   every address from `Tools/Smb2uIndex/labels.json` -- the listing's
   `CODE_xxxxxx` names are SMASW (USA) addresses and whole regions of banks
   $00/$11/$12 sit elsewhere in SMAS (USA). asar evaluates left to right
-  with textual defines. Launching SMB2 from game select reaches a running
-  game with VBlank, IRQ and the Mode 2 offset table (`Soup::PPU` now does
-  offset-per-tile); the title screen past its first three waits is M1.
+  with textual defines. Launching SMB2 from game select runs the title
+  screen, the story crawl and character select (whose curtain is
+  `Soup::PPU`'s new offset-per-tile) up to the level preview; the SMAS
+  attract demo for SMB2 is SMB2U's own title and returns to the shell.
+  The level preview's routine and the level loader are M2.
   SMB3: nothing yet (launching it bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
