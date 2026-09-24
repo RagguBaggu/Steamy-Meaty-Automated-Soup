@@ -1,7 +1,7 @@
 # SMB2U port plan (Super Mario Bros. 2, USA)
 
-Status: **Phase 0 done 2026-09-24** -- see "P0 results" in section 9.
-M1 (the title screen) is next. Second revision, 2026-09-23. The first revision was
+Status: **Phase 0 done 2026-09-24; M1a (the title screen and story crawl)
+done 2026-09-24** -- see section 9. M1b (character select) is next. Second revision, 2026-09-23. The first revision was
 written 2026-09-18, before SMB1 became a release candidate and before SMBLL's
 M0-M3. This revision re-measures every claim the first one made against the
 disassembly (all of them held; two were understated), adds four findings the
@@ -625,6 +625,41 @@ Two things found on the way that are not SMB2U's:
   for alignment, wrong for reading constants.
 
 ### M1 -- title screen, story crawl and character select
+
+**Re-scoped 2026-09-24 after reading the whole routine.** Two corrections
+to what this section first said:
+
+- **Character select is not part of `SMB2U_ProcessTitleScreen`.** On Start
+  the title fades the music, clears `$00-$EF`, hides OAM and returns;
+  character select is `CODE_118983` ($118927), which runs on the way into
+  every level from `CODE_11817F`.
+- **The Mode 2 offset-per-tile table is the character-select curtain, not
+  the story text.** The title is in Mode 2 with a static table (frame index
+  16, every entry `$2100`); `CODE_118983`'s `CODE_1189CB` loop animates the
+  frame index 16 -> 0 to slide the curtain open, and `CODE_118AB9` closes it
+  (screen index 2). So P0.4's real-game check belongs to M1b.
+
+Split accordingly: **M1a** the title and story, **M1b** character select.
+
+**M1a done 2026-09-24.** `TitleScreen.cpp` (the whole of
+`SMB2U_ProcessTitleScreen`, translated with gotos on its own labels because
+it is a web of BRLs, plus the graphics uploads, the palette buffer,
+`CODE_14D84E` and `UploadLevelPreviewLevelTilemap`) and `Screens.cpp` (the
+VRAM clear `CODE_14F953`/`CODE_14F9B0`, the OAM hide `CODE_14F9F0`, the VRAM
+DMA helper `CODE_138AC4`, the two fades). Nine new manifest entries: the
+data-only tails of banks `$11` (`$119780-$11FFFF`) and `$15`
+(`$15E000-$15FFFF`), which replace P0's four pointer-table entries, and
+seven title/character-select graphics, their addresses read from the
+upload routines' own operands in the cartridge. Verified headlessly with
+`Smb2uProbe --shot`: the title screen renders complete (border, logo,
+copyright, the characters), the story crawl writes "STORY" and its lines,
+wipes page one and writes page two. The exits: **the SMAS attract demo for
+SMB2 is SMB2U's own title** (the only reads of `RunningDemoFlag` are here)
+-- `Smb2uProbe --demo` shows the shell launch it and SMB2U hand back after
+1,938 frames; X/Y fade out to the shell; Start returns into `CODE_11817F`.
+Still owed: a Mesen comparison (title VRAM/CGRAM and the demo's length).
+
+The original M1 list, kept for reference:
 
 `SMB2U_ProcessTitleScreen` (`$128F48`) plus
 `SMB2U_UploadTitleScreenGraphics`, `SMB2U_UploadCharacterSelectScreenGraphics`,

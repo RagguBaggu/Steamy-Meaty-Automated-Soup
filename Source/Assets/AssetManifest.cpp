@@ -427,15 +427,32 @@ constexpr std::array kManifest = {
     // Sizes are the gap to the next label in *cartridge* order, also from
     // labels.json; the listing's file order is not ROM order.
     //
-    // The four WaitForVBlank variants' stripe-image pointer tables: entry
-    // RAM_SMB2U_Global_StripeImageToUpload of each is loaded into the
-    // StripeImageData pointer before every wait. DATA_11C1D0 and
-    // DATA_15E000 are 3-byte (long) entries, the ending's two are 2-byte
-    // with a fixed bank. All four happen to sit in shift-0 regions.
-    Entry{Game::SMB2U, "SMB2U_StripePtrs_Global", 0x11C1D0, 0x51, R},         // DATA_11C1D0, 27 entries
-    Entry{Game::SMB2U, "SMB2U_StripePtrs_EndingPart1And2", 0x119C17, 0x16, R}, // DATA_119C17, 11 entries
-    Entry{Game::SMB2U, "SMB2U_StripePtrs_EndingPart3", 0x11BDA6, 0x14, R},    // DATA_11BDA6, 10 entries
-    Entry{Game::SMB2U, "SMB2U_StripePtrs_TitleWarpZoneGameOver", 0x15E000, 0x0F, R}, // DATA_15E000, 5 entries
+    // Two data-only regions, mapped whole because the game reaches into
+    // them through pointer tables (stripe images, story text, preview
+    // tilemaps, palettes) and there is no code between the tables:
+    //  - bank $11 from DATA_119780 -- right after CODE_119703's RTS, the
+    //    bank's last code -- to the end: the four WaitForVBlank variants'
+    //    stripe-pointer tables (DATA_11C1D0, DATA_119C17, DATA_11BDA6), the
+    //    stripe images they point at, and the level data from DATA_11D251.
+    //  - bank $15 from DATA_15E000 to the end: the title/warp-zone/game-over
+    //    stripe-pointer table and its images, the title and slot-machine
+    //    palettes, the story text, the character-select stripes, the level
+    //    preview tilemaps and palettes, and the vase-interior HDMA data.
+    Entry{Game::SMB2U, "SMB2U_Bank11Data", 0x119780, 0x6880, R},
+    Entry{Game::SMB2U, "SMB2U_Bank15Data", 0x15E000, 0x2000, R},
+    // Title-screen graphics, uploaded by SMB2U_UploadTitleScreenGraphics
+    // ($1387D8) and SMB2U_UploadCharacterSelectScreenGraphics ($138846)
+    // through CODE_138AC4. Addresses and sizes are read from those
+    // routines' own operands in the cartridge (the listing's graphics are
+    // placeholder incbins, so its labels cannot be sized); each size is the
+    // DMA's.
+    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenBorder", 0x198000, 0x800, R},         // VRAM $2000
+    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenLogo", 0x19A000, 0x800, R},           // VRAM $2400
+    Entry{Game::SMB2U, "SMB2U_GFX_TitleScreenCharacters", 0x199000, 0x800, R},     // VRAM $2800
+    Entry{Game::SMB2U, "SMB2U_GFX_GameOverTiles", 0x19F000, 0x800, R},             // VRAM $2C00
+    Entry{Game::SMB2U, "SMB2U_GFX_Curtain", 0x19B000, 0x1000, R},                  // VRAM $3000
+    Entry{Game::SMB2U, "SMB2U_GFX_CharacterSelectCharacters", 0x19A800, 0x800, R}, // VRAM $3800
+    Entry{Game::SMB2U, "SMB2U_GFX_ErrorMessageFont", 0x199800, 0x800, R},          // VRAM $3C00
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

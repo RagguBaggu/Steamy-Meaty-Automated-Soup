@@ -11,6 +11,9 @@
 //                Cartridge::DebugLaunchSMB2U.
 // --frames N     frames to run after SMB2U starts (default 300).
 // --render       also run the PPU each frame (needed for the raster IRQ).
+// --shot N       save the frame rendered N frames after SMB2U starts as
+//                <shot-dir>/smb2u_N.ppm (repeatable; implies --render).
+// --shot-dir D   where --shot writes (default: the current directory).
 // --dump-mode2   print the Mode 2 offset table as WRAM holds it and as it
 //                landed in VRAM $4800 (for Tools/Smb2uIndex/mode2_model.py).
 // --mode2-sweep  run the port's table builder for every screen (0/2/4) and
@@ -58,7 +61,11 @@ int main(int argc, char** argv) {
     bool render = false;
     bool dumpMode2 = false;
     bool mode2Sweep = false;
+    std::vector<int> shots;
+    std::string shotDir = ".";
     bool verbose = false;
+    bool demo = false;
+    std::vector<Tap> presses;
     int frames = 300;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -66,7 +73,25 @@ int main(int argc, char** argv) {
         else if (a == "--render") render = true;
         else if (a == "--dump-mode2") dumpMode2 = true;
         else if (a == "--mode2-sweep") mode2Sweep = true;
+        else if (a == "--shot" && i + 1 < argc) { shots.push_back(std::atoi(argv[++i])); render = true; }
+        else if (a == "--shot-dir" && i + 1 < argc) shotDir = argv[++i];
         else if (a == "-v") verbose = true;
+        else if (a == "--demo") demo = true;
+        else if (a == "--press" && i + 1 < argc) {
+            // F:B -- tap button B (S=Start, X, Y, A, B) for 4 frames at
+            // SMB2U frame F.
+            std::string v = argv[++i];
+            size_t colon = v.find(':');
+            if (colon == std::string::npos) { std::fprintf(stderr, "--press F:BUTTON\n"); return 2; }
+            uint16_t b = 0;
+            char c = v[colon + 1];
+            if (c == 'S') b = Soup::Input::kStart;
+            else if (c == 'X') b = Soup::Input::kX;
+            else if (c == 'Y') b = Soup::Input::kY;
+            else if (c == 'A') b = Soup::Input::kA;
+            else if (c == 'B') b = Soup::Input::kB;
+            presses.push_back(Tap{std::atoi(v.substr(0, colon).c_str()), b});
+        }
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
         else {
             std::fprintf(stderr, "unknown argument %s\n", argv[i]);
@@ -124,6 +149,35 @@ int main(int argc, char** argv) {
     };
 
     int shellFrames = 0;
+    if (demo) {
+        // The SMAS title idles into an attract demo by itself; point its
+        // demo counter (SRAM_SMAS_TitleScreen_CurrentGameDemo, $701FF0) at
+        // demo 2 -- SMB2 -- and wait. For SMB2 the demo *is* SMB2U's own
+        // title and story; its timeout must hand control back to the shell.
+        bus.Write8(0x701FF0, 0x02);
+        const int limit = 6000;
+        int launched = -1;
+        for (shellFrames = 0; shellFrames < limit; ++shellFrames) {
+            input.DebugSetState(0, 0);
+            step();
+            const uint8_t game = bus.Read8(0x7FFF00);
+            if (launched < 0 && game == 6) {
+                launched = shellFrames;
+                std::printf("demo: the shell launched SMB2U at frame %d (RunningDemoFlag %02X)\n",
+                            shellFrames, bus.Read8(0x701FF2));
+            } else if (launched < 0 && game != 0) {
+                std::printf("FAIL: the demo launched $7FFF00=%02X, not SMB2U\n", game);
+                return 1;
+            } else if (launched >= 0 && game == 0) {
+                std::printf("demo: SMB2U handed back to the shell after %d frames (shell GameMode %02X)\n",
+                            shellFrames - launched, cart.Shell().GameMode());
+                return 0;
+            }
+        }
+        std::printf("FAIL: %s after %d frames\n",
+                    launched < 0 ? "no demo launched" : "SMB2U never handed the demo back", limit);
+        return 1;
+    }
     if (viaShell) {
         // Title -> Start; game select: Right to the third box (SMB2), Start
         // opens its file window, Start again picks the file and launches.
@@ -170,13 +224,44 @@ int main(int argc, char** argv) {
     }
 
     const Games::SMB2U::Game& g = cart.Smb2u();
+    auto writePpm = [&](int f) {
+        // The PPU's framebuffer is RGBA8888 as packed by PPU::DecodeColor
+        // (R in the low byte).
+        std::string path = shotDir + "/smb2u_" + std::to_string(f) + ".ppm";
+        FILE* out = std::fopen(path.c_str(), "wb");
+        if (!out) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return; }
+        std::fprintf(out, "P6\n256 224\n255\n");
+        for (uint32_t px : fb) {
+            const unsigned char rgb[3] = {static_cast<unsigned char>(px & 0xFF),
+                                          static_cast<unsigned char>((px >> 8) & 0xFF),
+                                          static_cast<unsigned char>((px >> 16) & 0xFF)};
+            std::fwrite(rgb, 1, 3, out);
+        }
+        std::fclose(out);
+        std::printf("shot: %s\n", path.c_str());
+    };
     for (int f = 0; f < frames; ++f) {
+        uint16_t pad = 0;
+        for (const Tap& t : presses) {
+            if (f >= t.frame && f < t.frame + kTapFrames) pad = t.buttons;
+        }
+        input.DebugSetState(0, pad);
         step();
+        for (int s : shots) {
+            if (s == f) writePpm(f);
+        }
         if (bus.Read8(0x7FFF00) != 6) {
-            std::printf("FAIL: left SMB2U after %d frames ($7FFF00=%02X)\n", f, bus.Read8(0x7FFF00));
-            return 1;
+            // Expected when a --press asked for it (X/Y leave for the shell);
+            // otherwise a failure.
+            std::printf("%s: left SMB2U after %d frames ($7FFF00=%02X, shell GameMode %02X)\n",
+                        presses.empty() ? "FAIL" : "exit", f, bus.Read8(0x7FFF00), cart.Shell().GameMode());
+            return presses.empty() ? 1 : 0;
         }
     }
+    std::printf("story:             index %02X, done %02X, state timer %02X\n",
+                bus.Read8(Games::SMB2U::Ram::TitleScreen_StoryTextDisplayIndex),
+                bus.Read8(Games::SMB2U::Ram::TitleScreen_DoneDisplayingTextFlag),
+                bus.Read8(Games::SMB2U::Ram::TitleScreen_CurrentStateTimer));
 
     namespace Ram = Games::SMB2U::Ram;
     const uint32_t table = Ram::TitleScreen_Mode2LayerScrollingDataTable;

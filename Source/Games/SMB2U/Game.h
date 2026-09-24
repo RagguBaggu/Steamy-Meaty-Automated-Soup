@@ -144,6 +144,21 @@ private:
 
     // --- TitleScreen.cpp (M1) ---
     void ProcessTitleScreen();               // SMB2U_ProcessTitleScreen_Main ($128F48)
+    void UploadTitleScreenGraphics();        // SMB2U_UploadTitleScreenGraphics_Main ($1387D8)
+    void UploadCharacterSelectScreenGraphics(); // ..._UploadCharacterSelectScreenGraphics_Main ($138846)
+    void BufferTitleScreenPaletteData();     // SMB2U_BufferTitleScreenPaletteData_Main ($13DC5E)
+    void UploadTitleStripesAndPreview_CODE_14D84E(); // $14D84E
+    void UploadLevelPreviewLevelTilemap();   // SMB2U_UploadLevelPreviewLevelTilemap_Main ($12F9BF)
+
+    // --- Screens.cpp: helpers the title, preview, game over and ending share ---
+    void ClearVram_CODE_14F953();                         // $14F953
+    void ClearMode2TableAreaAndHideOam_CODE_14F9B0(uint8_t x); // $14F9B0; x = caller's X
+    void HideOam_CODE_14F9F0();                           // $14F9F0
+    void UploadVram_CODE_138AC4(uint16_t vramAddress);    // $138AC4: source $0D-$0F, size $0B
+    // The callers' `LDA #src / STA $0D ... / JSR CODE_138AC4` prologue.
+    void UploadVram(uint32_t source, uint16_t size, uint16_t vramAddress);
+    void FadeOut_CODE_11961C();                           // $1195C0
+    void FadeIn_CODE_11962D();                            // $1195D1
 
     void PollJoypadInputs();                 // SMB2U_PollJoypadInputs_Main ($14FA99)
     void CheckWhichControllersArePluggedIn(); // SMAS_CheckWhichControllersArePluggedIn ($0086F9)

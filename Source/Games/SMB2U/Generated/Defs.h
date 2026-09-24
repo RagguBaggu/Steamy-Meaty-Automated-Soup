@@ -1747,6 +1747,25 @@ inline constexpr uint32_t ROMBankSplitFlag = 0x000001; // SNES.asm:604
 inline constexpr uint32_t InROMMirror = 0x000001; // SNES.asm:623
 } // namespace Hw
 
+// Controller bits (Global/Controllers/StandardJoypad.asm, !Joypad_*), as
+// the 16-bit value: `!Joypad_Start>>8` is `Joy::Start >> 8`.
+namespace Joy {
+inline constexpr uint32_t None = 0x000000; // StandardJoypad.asm:2
+inline constexpr uint32_t DPadR = 0x000100; // StandardJoypad.asm:3
+inline constexpr uint32_t DPadL = 0x000200; // StandardJoypad.asm:4
+inline constexpr uint32_t DPadD = 0x000400; // StandardJoypad.asm:5
+inline constexpr uint32_t DPadU = 0x000800; // StandardJoypad.asm:6
+inline constexpr uint32_t Start = 0x001000; // StandardJoypad.asm:7
+inline constexpr uint32_t Select = 0x002000; // StandardJoypad.asm:8
+inline constexpr uint32_t Y = 0x004000; // StandardJoypad.asm:9
+inline constexpr uint32_t B = 0x008000; // StandardJoypad.asm:10
+inline constexpr uint32_t R = 0x000010; // StandardJoypad.asm:13
+inline constexpr uint32_t L = 0x000020; // StandardJoypad.asm:14
+inline constexpr uint32_t X = 0x000040; // StandardJoypad.asm:15
+inline constexpr uint32_t A = 0x000080; // StandardJoypad.asm:16
+inline constexpr uint32_t Signature = 0x000000; // StandardJoypad.asm:18
+} // namespace Joy
+
 // asar structs: `NAME[$i].Field` is Base + i*Stride + offset(Field).
 namespace OAMBuffer {
 inline constexpr uint32_t Base = 0x000800;

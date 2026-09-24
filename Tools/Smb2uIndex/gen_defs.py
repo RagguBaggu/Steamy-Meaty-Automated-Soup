@@ -17,6 +17,7 @@ Namespaces (all inside Games::SMB2U):
   Def::    !Define_SMB2U_<Name>     -> Def::<Name>          (IDs, constants)
   Reg::    !REGISTER_<Name>         -> Reg::<Name>          (hardware registers)
   Hw::     every other define in SNES.asm (register bit values)
+  Joy::    !Joypad_<Name>           -> Joy::<Name>          (controller bits)
   Struct accessors, one constexpr function per field:
            SMB2U_OAMBuffer[$05].Tile -> OAMBuffer::Tile(5)
            DMA[$01].SourceBank       -> Dma::SourceBank(1)
@@ -43,6 +44,7 @@ FILES = {
     "smas_ram": ("SMAS", "RAM_Map_SMAS.asm"),
     "smas_sram": ("SMAS", "SRAM_Map_SMAS.asm"),
     "snes": (None, os.path.join("Global", "HardwareRegisters", "SNES.asm")),
+    "joy": (None, os.path.join("Global", "Controllers", "StandardJoypad.asm")),
 }
 
 _DEF = re.compile(r"^\s*!([A-Za-z0-9_]+)\s*#?=\s*(.+?)\s*$")
@@ -70,12 +72,12 @@ def main():
                                          ("SMB2U", "Misc_Defines_SMB2U.asm")]
     adefs = asarmath.Defines(disasm, files)
 
-    groups = {"Ram": [], "Smas": [], "Def": [], "Reg": [], "Hw": []}
+    groups = {"Ram": [], "Smas": [], "Def": [], "Reg": [], "Hw": [], "Joy": []}
     skipped = []
     seen = set()
     structs = []
 
-    for key in ("ram", "misc", "smas_ram", "smas_sram", "snes"):
+    for key in ("ram", "misc", "smas_ram", "smas_sram", "snes", "joy"):
         path = path_of(key, disasm)
         cur = None
         for no, raw in enumerate(asmlib._read(path), 1):
@@ -120,6 +122,8 @@ def main():
                 groups["Reg"].append((name[len("REGISTER_"):], v, key, no))
             elif key == "snes":
                 groups["Hw"].append((name, v, key, no))
+            elif key == "joy" and name.startswith("Joypad_"):
+                groups["Joy"].append((name[len("Joypad_"):], v, key, no))
             elif key == "misc":
                 groups["Def"].append((name, v, key, no))
             # Anything else (a SMAS define that is not an address) is not
@@ -143,8 +147,9 @@ def main():
         "Def": "Misc_Defines_SMB2U.asm: IDs and constants (!Define_SMB2U_* with the prefix\n// dropped, plus the file's other defines under their own names).",
         "Reg": "Hardware registers (Global/HardwareRegisters/SNES.asm, !REGISTER_*).",
         "Hw": "Register bit values and other hardware constants from SNES.asm.",
+        "Joy": "Controller bits (Global/Controllers/StandardJoypad.asm, !Joypad_*), as\n// the 16-bit value: `!Joypad_Start>>8` is `Joy::Start >> 8`.",
     }
-    for ns in ("Ram", "Smas", "Def", "Reg", "Hw"):
+    for ns in ("Ram", "Smas", "Def", "Reg", "Hw", "Joy"):
         w("")
         w("// " + titles[ns])
         w("namespace %s {" % ns)
