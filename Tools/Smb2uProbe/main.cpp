@@ -40,6 +40,10 @@
 //                released at once (decode_sweep.py --entry). --decode-poke
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
+// --frame-check D  M3: dump the state just before and after every level
+//                frame routine (CODE_14DF1F/CODE_14DFCB) as
+//                D/frame_NNNNN_before.bin / _after.bin, with no sound engine
+//                (Tools/Smb2uIndex/frame_check.py).
 // --sweep-case L:S  with any sweep: just level L, sublevel S (decimal).
 // --decode-poke A:V  with --decode-sweep, also write byte V to WRAM address A
 //                (hex) before each case -- the state the sweep's base leaves
@@ -106,6 +110,8 @@ int main(int argc, char** argv) {
     bool layer2Sweep = false;
     bool streamSweep = false;
     bool entrySweep = false;
+    std::string frameCheckDir;
+    int frameCheckCount = 0;
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
@@ -146,6 +152,7 @@ int main(int argc, char** argv) {
         else if (a == "--layer2-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; layer2Sweep = true; }
         else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
+        else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
         else if (a == "--sweep-case" && i + 1 < argc) {
             // L:S -- run just that level and sublevel (decimal)
             std::string v = argv[++i];
@@ -316,6 +323,37 @@ int main(int argc, char** argv) {
         std::fclose(out);
         std::printf("shot: %s\n", path.c_str());
     };
+    auto dumpWram = [&](const std::string& path) {
+        FILE* out = std::fopen(path.c_str(), "wb");
+        if (!out) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
+        for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) std::fputc(bus.Read8(addr), out);
+        for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) std::fputc(bus.Read8(addr), out);
+        // VRAM (64 KB) and CGRAM (512 bytes) after them; the WRAM-only
+        // tools read the first $22000 bytes and ignore the rest.
+        std::fwrite(ppu.DebugVRAM(), 1, 0x10000, out);
+        std::fwrite(ppu.DebugCGRAM(), 1, 0x200, out);
+        // Then the DMA channel registers ($4300-$437F): the loader's
+        // CODE_14F9A0 fills VRAM by DMA without setting channel 1's
+        // source bank, so it inherits whatever the last DMA left.
+        for (uint32_t addr = 0x4300; addr < 0x4380; ++addr) std::fputc(bus.Read8(addr), out);
+        // Then what the four APU ports read back ($2140-$2143): the
+        // level frame branches on $2142.
+        for (uint32_t addr = 0x2140; addr <= 0x2143; ++addr) std::fputc(bus.Read8(addr), out);
+        std::fclose(out);
+        return true;
+    };
+    if (!frameCheckDir.empty()) {
+        // M3's frame check: the state around every level frame routine
+        // call. The APU ports then echo the CPU's last write (no engine),
+        // as the oracle's register model does.
+        apu.SetSongProvider(std::make_unique<Soup::Audio::SilentSongProvider>());
+        cart.Smb2u().SetDebugFrameHook([&](bool after) {
+            char name[64];
+            std::snprintf(name, sizeof name, "/frame_%05d_%s.bin", frameCheckCount, after ? "after" : "before");
+            if (after) ++frameCheckCount;
+            dumpWram(frameCheckDir + name);
+        });
+    }
     for (int f = 0; f < frames; ++f) {
         uint16_t pad = 0;
         for (const Tap& t : presses) {
@@ -326,22 +364,6 @@ int main(int argc, char** argv) {
         for (int s : shots) {
             if (s == f) writePpm(f);
         }
-        auto dumpWram = [&](const std::string& path) {
-            FILE* out = std::fopen(path.c_str(), "wb");
-            if (!out) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
-            for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) std::fputc(bus.Read8(addr), out);
-            for (uint32_t addr = 0x700000; addr <= 0x701FFF; ++addr) std::fputc(bus.Read8(addr), out);
-            // VRAM (64 KB) and CGRAM (512 bytes) after them; the WRAM-only
-            // tools read the first $22000 bytes and ignore the rest.
-            std::fwrite(ppu.DebugVRAM(), 1, 0x10000, out);
-            std::fwrite(ppu.DebugCGRAM(), 1, 0x200, out);
-            // Then the DMA channel registers ($4300-$437F): the loader's
-            // CODE_14F9A0 fills VRAM by DMA without setting channel 1's
-            // source bank, so it inherits whatever the last DMA left.
-            for (uint32_t addr = 0x4300; addr < 0x4380; ++addr) std::fputc(bus.Read8(addr), out);
-            std::fclose(out);
-            return true;
-        };
         if (!decodeCheckPrefix.empty()) {
             // M2 Unit 1's gate: at the loader's start, write the state, run
             // the PORT's level decoder (the three steps oracle_level.py runs

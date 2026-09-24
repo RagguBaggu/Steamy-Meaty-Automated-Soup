@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -146,6 +147,9 @@ public:
     // Debug: one VBlank routine as the NMI would run it (its wait armed:
     // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
     void DebugVBlank();
+    // Debug: called with false just before and true just after every level
+    // frame routine (CODE_14DF1F/CODE_14DFCB) -- M3's frame check.
+    void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -241,6 +245,38 @@ private:
     bool FrameAdvanceSkipsFrame();               // the SMAS debug mode's frame advance
     bool MainLoopHorizontal_CODE_1182CE();       // $1182CE; true = teleport
     bool MainLoopVertical_CODE_1183F9();         // $1183E7; true = teleport
+
+    // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
+    void LevelFrameHorizontal_CODE_14DF1F();      // $14DF1F
+    void LevelFrameVertical_CODE_14DFCB();        // $14DFCB
+    void HorizontalPlayerTail_CODE_14DF6F();      // $14DF6F
+    void RestoreMusicTimer();                     // CODE_14DF30 / CODE_14DFDF
+    void FrameTail_CODE_14DF7D();                 // $14DF7D
+    void Timers_CODE_14DF9F();                    // $14DF9F
+    void RotateSpriteSlots_CODE_14DEB1();         // $14DEB1
+    void ScrollSpeed_CODE_14E137();               // $14E137
+    void OnScreenPosition_CODE_14E0A8();          // $14E0A8
+    void ClimbingScreenExit_CODE_14E10D();        // $14E10D
+    void KillPlayer_CODE_14E39F();                // $14E39F
+    void ScrollLock_CODE_14E2C9();                // $14E2C9
+    void PlayerScreen_CODE_14E2B1();              // $14E2B1
+    uint8_t ScreenOfY_CODE_14E2F8(uint8_t lo, uint8_t hi); // $14E2F8; returns Y
+    void PaletteCycleTimer_CODE_14E44F();         // $14E44F
+    // The unit-sized pieces (stubs until their M3 unit lands).
+    void PlayerNoInput_CODE_128000();             // $128000 (Unit 1)
+    void Player_CODE_128008();                    // $128008 (Unit 1)
+    void EnterDoor_CODE_128932();                 // $128932 (Unit 1)
+    void ScrollHorizontal_CODE_14EE7A();          // $14EE7A (Unit 2)
+    void ScrollVertical_CODE_14E754();            // $14E754 (Unit 2)
+    void DrawPlayerSprite();                      // SMB2U_DrawPlayerSprite_Main ($14E14A) (Unit 3)
+    void DrawHealthCounter();                     // SMB2U_DrawHealthCounter ($13FB12) (Unit 3)
+    void BufferCandleFlamePaletteAnimationData(); // (Unit 3)
+    void BufferGiantPhantoBGPaletteAnimationData(); // (Unit 3)
+    void BufferIceCrystalBGPaletteAnimationData(); // (Unit 3)
+    void BufferLayer3StarBGPaletteAnimationData(); // (Unit 3)
+    void DrawStationaryBobOmbDoor();              // SMB2U_DrawStationaryBobOmbDoor_Main ($15D11D) (Unit 3)
+    void Sprites_CODE_129B00();                   // $129B00 (Unit 4)
+    void BufferSpriteListData();                  // SMB2U_BufferSpriteListData_Main ($14E3DE) (Unit 4)
 
     // --- LevelGraphics.cpp (M2 Unit 2): the loader's graphics half ---
     void UploadGiantTreeOrIceRockFGGraphicsHack();   // SMB2U_UploadGiantTreeOrIceRockFGGraphicsHack_Main ($13873D)
@@ -344,6 +380,7 @@ private:
     // flag, no VBlank routine), and the loader stops before the main loop.
     bool debugInstantVBlank_ = false;
     bool debugStopAtMainLoop_ = false;
+    std::function<void(bool after)> debugFrameHook_;
 };
 
 } // namespace Games::SMB2U

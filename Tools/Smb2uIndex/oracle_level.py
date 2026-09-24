@@ -61,6 +61,9 @@ def machine(rom, snapshot):
     if len(snapshot) >= 0x32280:  # the DMA channel registers, $4300-$437F
         for ch in range(8):
             m.dma[ch][:] = snapshot[0x32200 + ch * 16:0x32200 + ch * 16 + 16]
+    if len(snapshot) >= 0x32284:  # what the APU ports read back, $2140-$2143
+        for i in range(4):
+            m.regs[0x2140 + i] = snapshot[0x32280 + i]
     return m
 
 

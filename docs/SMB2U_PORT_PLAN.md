@@ -939,6 +939,61 @@ scrolling, pick-up and throw, veggies, doors and vases
 Biggest milestone by a distance, and the one where 1.2 bites -- budget for it
 accordingly and expect it to subdivide the way SMB1's M2 and M3 did.
 
+#### M3 units (surveyed 2026-09-24)
+
+The level's frame is `CODE_14DF1F` (horizontal) / `CODE_14DFCB` (vertical),
+bank `$14`: the player (`CODE_128000`/`CODE_128008`, the state machine off
+`DATA_12803F`), the scroll (`CODE_14EE7A` / `CODE_14E754`), the on-screen
+position and screen-exit checks (`CODE_14E0A8`), the player's draw, then
+`CODE_14DF7D`: the sprites (`CODE_129B00`, whose first frame initialises
+and whose every later frame is `CODE_129C6B`), the health counter, four
+palette animations, `CODE_14E44F`, `CODE_14E2B1` and the Bob-omb door.
+`reach.py` sizes (each with the others as leaves; macro-placed routines
+are not followed, so these undercount): the player ~2,200 lines, the two
+scrolls ~1,000 each (much of it the streamers already ported), the sprite
+engine ~6,200 with every sprite (M4's included).
+
+- **Unit 0 -- the frame check.** The M2 gates' shape, per frame: the probe
+  plays a level with scripted input and dumps the state before and after
+  each call of the frame routine; `frame_check.py` runs the cartridge's
+  frame routine from each "before" and compares with the "after". Routines
+  the port still stubs are hooked to return at once on the oracle side
+  too, so each unit is checked in place as it lands.
+  **Done 2026-09-24** -- `Smb2uProbe --frame-check DIR` (the hook is
+  `Game::SetDebugFrameHook`; the run uses `SilentSongProvider`, since the
+  frame reads `$2142` and the dump now carries the four APU ports) and
+  `Tools/Smb2uIndex/frame_check.py`. With it, `LevelFrame.cpp`: both frame
+  routines and their small leaves translated (`CODE_14DEB1`, `CODE_14E137`,
+  `CODE_14E0A8` with the screen exits and `CODE_14E39F`, `CODE_14E2C9`,
+  `CODE_14E2B1`/`CODE_14E2F8`, `CODE_14E44F`, the timers), and every
+  unit-sized piece a named stub the units replace. 233 frames of 1-1,
+  0 differing. Two retail details: the vertical frame's world-clear branch
+  runs the *horizontal* frame's tail, horizontal scroll included, and the
+  frames test the door type differently (`BCC` vs `BNE` against 5).
+  Open: `CODE_14E39F` saves the caller's X to `$0D` when the player dies
+  carrying something; X there is the scroll routine's, unknown until Unit
+  2, so the port leaves that store out for now.
+- **Unit 1 -- the player.** `CODE_128008` and everything under it: the
+  nine states, the per-character physics (`SMB2U_CharacterStats`), tile
+  collision against the level buffer, climbing, doors (`CODE_128932`),
+  and the hurt/grow checks.
+- **Unit 2 -- scrolling.** `CODE_14EE7A` and `CODE_14E754` with the
+  streamers' scroll-direction halves (the row/column pointers going up and
+  left), `CODE_14E137`, `CODE_14E0A8`, `CODE_14E2C9`, `CODE_14E2B1`.
+- **Unit 3 -- the player's draw and the HUD.** `SMB2U_DrawPlayerSprite`,
+  `SMB2U_DrawHealthCounter` (with the layer shake it calls), the four
+  palette animations, `CODE_14E44F`, the Bob-omb door.
+- **Unit 4 -- the sprite engine's spine.** `CODE_129B00`/`CODE_129C6B`,
+  `SMB2U_BufferSpriteListData`, slot management, the status dispatch, and
+  the shared services (sprite vs tiles, vs player, carrying and throwing,
+  the draw).
+- **Unit 5 -- 1-1's sprites.** Whatever 1-1 spawns (Shy Guys, Tweeters,
+  Trouters, Birdo and her egg, the vegetables and other pluckables, the
+  potion and its door, the mushroom, the crystal ball, the Hawkmouth),
+  taken from the level's sprite list, not guessed.
+  **Gate for M3:** 1-1 played start to finish in the app, and the frame
+  check clean over scripted runs of it.
+
 ### M4 -- enemies, bosses, the rest of the loop
 
 Bank `$12`'s 71 sprite IDs, generator sprites, the bosses and

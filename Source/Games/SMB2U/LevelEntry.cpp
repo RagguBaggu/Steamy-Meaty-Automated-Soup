@@ -181,12 +181,10 @@ void Game::FadeIn_CODE_118B5A() {
         WaitForVBlank_Global(FBlank::Keep);
         FadeInStep_CODE_14D1C2();
         if (R8(0x0D13) != 0) { // CODE_118B7B
-            Stub("SMB2U_DrawHealthCounter ($13FB12)", "M3");
-            Stub("CODE_129B00 ($129B00, the player's first frame)", "M3");
+            DrawHealthCounter();
+            Sprites_CODE_129B00();
         }
-        if (R8(Ram::Player_YPosHi) == 0) {
-            Stub("SMB2U_DrawStationaryBobOmbDoor ($15D11D)", "M3");
-        }
+        if (R8(Ram::Player_YPosHi) == 0) DrawStationaryBobOmbDoor();
     } while (R8(0x02B7) == 0); // CODE_118B75
 }
 
@@ -311,7 +309,7 @@ bool Game::LoadSublevel_CODE_1181B5() {
     W8(0x0217, 0x80);
     UploadGiantTreeOrIceRockFGGraphicsHack();
     UploadLevelGraphics_CODE_1385DA();
-    Stub("SMB2U_BufferSpriteListData ($14E3DE)", "M3");
+    BufferSpriteListData();
     ClearLayer3Map16Table_CODE_14F64A();
     LoadCurrentSublevel_CODE_12FAD5();
     LoadLayer2BGHeader();
@@ -489,7 +487,9 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
             } else {
                 // CODE_118311
                 HideOam_CODE_14F9F0();
-                Stub("CODE_14DF1F ($14DF1F, the horizontal level's frame)", "M3");
+                if (debugFrameHook_) debugFrameHook_(false);
+                LevelFrameHorizontal_CODE_14DF1F();
+                if (debugFrameHook_) debugFrameHook_(true);
                 if (R8(Ram::Level_ExitLevelAction) != 0) {
                     BlockingStub("CODE_118B8D ($118B31, leaving the level)", "M3");
                 }
@@ -513,7 +513,9 @@ bool Game::MainLoopVertical_CODE_1183F9() {
             } else {
                 // CODE_118431
                 HideOam_CODE_14F9F0();
-                Stub("CODE_14DFCB ($14DFCB, the vertical level's frame)", "M3");
+                if (debugFrameHook_) debugFrameHook_(false);
+                LevelFrameVertical_CODE_14DFCB();
+                if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
                 if (R8(Ram::Level_ExitLevelAction) != 0) {
                     BlockingStub("CODE_118B8D ($118B31, leaving the level)", "M3");
