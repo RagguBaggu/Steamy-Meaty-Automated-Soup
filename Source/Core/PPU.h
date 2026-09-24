@@ -52,6 +52,11 @@ class IRQ;
 // via $213E's range-over/time-over flags). EXTBG's priority slot (like the
 // rest of Mode 7's tables) is a best-effort guess, not verified against
 // real hardware/games.
+// Also implemented (2026-09-24): offset-per-tile in Modes 2, 4 and 6 --
+// BG3's tilemap as a per-column scroll table for BG1/BG2 (see
+// ApplyOffsetPerTile). First consumer: SMB2U's title screen. Checked by
+// Tools/OffsetPerTileSmoke against the documented rules, not yet against a
+// capture of a real game; Mode 6's hi-res width is still not modelled.
 //
 // As of 2026-09-19 the following are taken from the SNES Development
 // Manual (Book I, `docs/book1.pdf`) rather than inferred, each cited at
@@ -247,6 +252,12 @@ private:
     uint16_t TilemapBaseWords(int bg) const;
     void GetTilemapDims(int bg, int& tilesWide, int& tilesHigh) const;
     bool UsesLargeTiles(int bg) const;
+    // The tilemap entry at map-pixel (mapX, mapY) of `bg`, wrapped to the
+    // map's size -- shared by DecodeBGPixel and the offset-per-tile lookup.
+    uint16_t TilemapEntryAt(int bg, int mapX, int mapY) const;
+    // Modes 2/4/6: replace BG1/BG2's scrolled map coordinates for this
+    // pixel's column from BG3's offset table (see the definition).
+    void ApplyOffsetPerTile(int bg, int x, int y, int& mapX, int& mapY) const;
 
     struct BGPixel {
         bool opaque;

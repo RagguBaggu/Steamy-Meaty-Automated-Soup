@@ -132,6 +132,12 @@ endif()
 add_executable(ExtractAssets Tools/ExtractAssets/main.cpp)
 target_link_libraries(ExtractAssets PRIVATE smas_assets)
 
+# Soup::PPU offset-per-tile (Modes 2/4/6) smoke test (SMB2U plan P0.4):
+# drives the PPU through its registers and checks every screen column
+# against the documented rules. Exits nonzero on failure.
+add_executable(OffsetPerTileSmoke Tools/OffsetPerTileSmoke/main.cpp)
+target_link_libraries(OffsetPerTileSmoke PRIVATE smas_engine)
+
 # The port half of the SMB1 physics compare (milestone M2f): boots the
 # cart headlessly, drives 1-1 with a fixed input script and prints one
 # line of player state per frame, in the same layout the Mesen-side

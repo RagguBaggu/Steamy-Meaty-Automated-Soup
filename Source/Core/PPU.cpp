@@ -440,6 +440,91 @@ bool PPU::UsesLargeTiles(int bg) const {
     return (bgMode_ & (0x10 << bg)) != 0;
 }
 
+// The tilemap entry under map-pixel (mapX, mapY) of `bg`, with the map's own
+// tile size and screen size, wrapping at the map's edges.
+uint16_t PPU::TilemapEntryAt(int bg, int mapX, int mapY) const {
+    int tilesWide = 0, tilesHigh = 0;
+    GetTilemapDims(bg, tilesWide, tilesHigh);
+    int tileSize = UsesLargeTiles(bg) ? 16 : 8;
+    int px = mapX & (tilesWide * tileSize - 1);
+    int py = mapY & (tilesHigh * tileSize - 1);
+    int tileCol = px / tileSize;
+    int tileRow = py / tileSize;
+
+    int page = 0;
+    int localCol = tileCol;
+    int localRow = tileRow;
+    if (tilesWide > 32 && tileCol >= 32) { page += 1; localCol -= 32; }
+    if (tilesHigh > 32 && tileRow >= 32) { page += 2; localRow -= 32; }
+
+    uint16_t tilemapWordAddr =
+        static_cast<uint16_t>(TilemapBaseWords(bg) + page * 0x400 + localRow * 32 + localCol);
+    return static_cast<uint16_t>(vram_[tilemapWordAddr * 2] | (vram_[tilemapWordAddr * 2 + 1] << 8));
+}
+
+// Offset-per-tile (Modes 2, 4 and 6; Book I, the BG mode table's "offset
+// change" modes). BG3 is not a picture in these modes: its tilemap is a
+// table of per-column scroll values for BG1 and BG2. For each 8-pixel
+// column of the screen after the first, the column's entry replaces the
+// BG's scroll for that column, if the entry's enable bit for this BG is set
+// (bit 13 for BG1, bit 14 for BG2):
+//
+//   * Modes 2 and 6: two entries per column -- BG3 map row BG3VOFS holds the
+//     H offsets and the row 8 pixels below holds the V offsets.
+//   * Mode 4: one entry; bit 15 says whether it is an H (0) or V (1) offset.
+//   * An H offset replaces the coarse scroll only (bits 3-9); the BG's own
+//     fine scroll (BGnHOFS & 7) is kept. A V offset replaces the whole
+//     vertical scroll.
+//   * The table is read at BG3's own scroll, coarse horizontally
+//     (BG3HOFS & ~7) and without the one-line BG V gap.
+//   * The leftmost column -- the partial one the fine scroll exposes -- is
+//     never affected.
+//
+// Behaviour modelled on bsnes's ppu-fast (Line::renderBackground), adapted
+// to this compositor's per-pixel shape and its y + 1 BG line convention.
+// Mode 6's 512-pixel hi-res is not modelled by this PPU at all (a separate,
+// pre-existing gap), so Mode 6 gets Mode 2's lookup at 256-pixel width.
+// First consumer: SMB2U's title screen (docs/SMB2U_PORT_PLAN.md section 3).
+void PPU::ApplyOffsetPerTile(int bg, int x, int y, int& mapX, int& mapY) const {
+    const int mode = bgMode_ & 0x07;
+    if ((mode != 2 && mode != 4 && mode != 6) || bg > 1) {
+        return;
+    }
+    const int hscroll = bgHOFSValue_[bg];
+    // Screen x of this pixel's column, plus the fine scroll: the column
+    // holding screen x = 0 has offsetX 0 and is exempt.
+    const int offsetX = (x + (hscroll & 7)) & ~7;
+    if (offsetX < 8) {
+        return;
+    }
+    const uint16_t validBit = static_cast<uint16_t>(0x2000 << bg);
+    const int tableX = (offsetX - 8) + (bgHOFSValue_[2] & ~7);
+    const int tableY = bgVOFSValue_[2];
+    const uint16_t hEntry = TilemapEntryAt(2, tableX, tableY);
+    // The replaced coordinates keep the entry's high bits (the flags); the
+    // caller masks to the map size, which drops them -- as the hardware's
+    // own map-size masking does.
+    auto applyH = [&](uint16_t e) { mapX = x + (hscroll & 7) + (e & 0xFFF8); };
+    auto applyV = [&](uint16_t e) { mapY = y + 1 + e; };
+    if (mode == 4) {
+        if (hEntry & validBit) {
+            if (hEntry & 0x8000) {
+                applyV(hEntry);
+            } else {
+                applyH(hEntry);
+            }
+        }
+        return;
+    }
+    const uint16_t vEntry = TilemapEntryAt(2, tableX, tableY + 8);
+    if (hEntry & validBit) {
+        applyH(hEntry);
+    }
+    if (vEntry & validBit) {
+        applyV(vEntry);
+    }
+}
+
 // --- Rendering ---
 
 PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
@@ -465,21 +550,16 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     // BGnVOFS = V the first displayed scanline shows BG row V+1, while an
     // OBJ at V-position N has its top row on screen row N (which is why
     // DecodeSprite leaves sprite Y alone).
-    int scrolledY = (y + 1 + bgVOFSValue_[bg]) & (mapPixelHeight - 1);
-    int tileRow = scrolledY / tileSize;
+    int mapX = x + bgHOFSValue_[bg];
+    int mapY = y + 1 + bgVOFSValue_[bg];
+    ApplyOffsetPerTile(bg, x, y, mapX, mapY);
+    int scrolledY = mapY & (mapPixelHeight - 1);
     int withinTileY = scrolledY % tileSize;
-    int scrolledX = (x + bgHOFSValue_[bg]) & (mapPixelWidth - 1);
-    int tileCol = scrolledX / tileSize;
+    int scrolledX = mapX & (mapPixelWidth - 1);
     int withinTileX = scrolledX % tileSize;
 
-    int page = 0;
-    int localCol = tileCol;
-    int localRow = tileRow;
-    if (tilesWide > 32 && tileCol >= 32) { page += 1; localCol -= 32; }
-    if (tilesHigh > 32 && tileRow >= 32) { page += 2; localRow -= 32; }
-
-    uint16_t tilemapWordAddr = static_cast<uint16_t>(tilemapBase + page * 0x400 + localRow * 32 + localCol);
-    uint16_t entry = static_cast<uint16_t>(vram_[tilemapWordAddr * 2] | (vram_[tilemapWordAddr * 2 + 1] << 8));
+    (void)tilemapBase;
+    uint16_t entry = TilemapEntryAt(bg, scrolledX, scrolledY);
     int tileNumber = entry & 0x03FF;
     int paletteGroup = (entry >> 10) & 0x07;
     bool priority = (entry & 0x2000) != 0;
