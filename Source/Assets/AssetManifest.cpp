@@ -320,6 +320,12 @@ constexpr std::array kManifest = {
     // $7FF000/$7FF0F0). Seven bytes, identical to SMB1's $05E22A, but HDMA
     // reads it by address at SMBLL's own location (M4 Unit 2, Pause.cpp).
     Entry{Game::SMBLL, "SMBLL_PauseWindowHDMATable", 0x0FDE7E, 0x07, R},
+    // The ending (M4 Unit 4, Cutscene.cpp): SMB1's bank-$04 cutscene tables
+    // relocated $1800 lower into bank $00 -- the same bytes, read by
+    // address at SMBLL's labels. Same spans as SMB1's three entries.
+    Entry{Game::SMBLL, "SMBLL_EndingCutsceneTables", 0x00C083, 0x5AA, R},    // DATA_00C083..
+    Entry{Game::SMBLL, "SMBLL_PeachCloseupTables", 0x00CA55, 0xA75, R},      // DATA_00CA55..
+    Entry{Game::SMBLL, "SMBLL_PeachAndToadGfxPointers", 0x00D55A, 0x20, R},  // DATA_00D55A
     // The level palette chain CODE_0E91C1 walks: per-area slot
     // indices -> a word offset -> a 32-byte window of the pool. All
     // three placed by shiftmap.py at delta 0. SMBLL has 71 areas of
