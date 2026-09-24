@@ -9,12 +9,12 @@ the bottom of each section.
 
 | Phase | SMB1 | SMBLL |
 | --- | --- | --- |
-| 0.1 gate script + baselines | SMB1 session: in progress | inputs delivered |
-| 0.2 `Bus::Wram()` | SMB1 session | -- |
-| 0.3 `WramView.h` | SMB1 session | reviews |
-| 0.4 `wram_` members | SMB1 session | SMB1 session |
+| 0.1 gate script + baselines | done, 154 runs | inputs delivered |
+| 0.2 `Bus::Wram()` | done | -- |
+| 0.3 `WramView.h` | done | reviews |
+| 0.4 `wram_` members | done, gate identical | done (by SMB1 session) |
 | mechanical checker | -- | done (`Tools/SmbllAlign/wram_check.py`) |
-| 1 `$0008-$00FF` | pilot | after SMB1's pilot passes |
+| 1 `$0008-$00FF` | done: 41 members, gate identical, check OK | go ahead |
 | 2 `$0000-$0007` | | |
 | 3 `$0100-$07FF` | | |
 | 4 `$0800-$1FFF` | | |
@@ -163,4 +163,75 @@ multi-byte member, and no `std::array` calls outside the planned
 
 ## SMB1 session
 
-(SMB1 session: add your notes here.)
+### Phase 0 (2026-09-24)
+
+- **The gate:** `py -3.13 Tools/Smb1PlayerProbe/wram_gate.py`. Pass
+  `--capture` to record, `--only smb1,smbll.trace` to run a subset, and
+  `--jobs N` to set parallelism. It runs 154 runs in about 105 s.
+  - Every probe run gets the new **`--state-digest`**. After every frame
+    it prints a `D` line: FNV-1a of low WRAM `$0000-$1FFF` per `$100`
+    page (through the active game's `DebugPeekRam`), then VRAM per 4 KB,
+    CGRAM and OAM. The A/B therefore covers the whole state, not only
+    the printed columns. A `DIFFERS` on a `D` line names the pages that
+    moved.
+  - Frozen inputs: `wram_baseline/save/` (a copy of `Save/`, passed as
+    `--save`, and as `SMAS_SAVE` to the two Python checkers) and
+    `wram_baseline/inputs/`.
+  - Runs beyond the audit list:
+    - `smb1.level.W-L` and `smbll.level.wN-L`: every level, 1500 frames,
+      a run/jump script and star pokes;
+    - `smbll.demo`: the shell's attract loop up to SMB2U's demo;
+    - `smb1.demo`: the whole loop, 20000 frames. SMB2U's and SMB3's code
+      is still moving under the other sessions, so it is compared only
+      on `D` lines where the game is `$02`/`$04` (`FILTERED` in the
+      script).
+  - Probe binary: `build/wram-release/Release/Smb1PlayerProbe.exe`, a
+    private Release dir so other sessions' rebuilds can't swap it
+    mid-run. Configure it once with the windows-release preset's
+    toolchain and `-DVCPKG_INSTALLED_DIR=build/windows-release/vcpkg_installed`,
+    then `cmake --build build/wram-release --config Release --target Smb1PlayerProbe`.
+  - Baseline captured at 4b8d1f6 plus the probe flag; a second pass was
+    0 differ.
+- **`Bus::Wram()`** returns `uint8_t*`, index 0 = `$7E:0000`.
+- **`Source/Games/Common/WramView.h`:**
+  - `Le16`/`Le24` read and write byte by byte. They provide
+    `+= -= |= &= ^= <<= >>=` and `++`/`--` (the postfix forms return the
+    old value), `lo()`/`hi()`, and `bank()` on `Le24`. Copy construction
+    is deleted; copy assignment copies the value.
+  - `WramArray<N>` provides `[]`, `size()`, `data()`, `begin()`/`end()`
+    and `fill()`.
+  - `Game.h` pulls them in with `using Common::Le16;` (and the others) at
+    namespace scope.
+- **`wram_`** is `uint8_t* const`, declared right after `irq_` and
+  initialized in `Game.cpp`'s constructor (`Bus` is only
+  forward-declared in `Game.h`). Every view is declared after it.
+
+### The converter
+
+`py -3.13 Tools/SmbllAlign/wram_convert.py --game SMB1|SMBLL --range FIRST-LAST [--dry-run]`,
+with the range in hex, inclusive.
+
+- For every `Reg*` line whose bytes lie wholly in the range, it rewrites
+  the member's declaration in place to the checker's view syntax and
+  deletes the `Reg` line.
+- The comment becomes `// <Reg name> -- <old comment>`. The name is
+  dropped when the old comment already contains it.
+- It refuses and changes nothing if a member straddles the range, is
+  registered twice, or has an unrecognised declaration or a type that
+  doesn't match its `Reg` form.
+- A `--dry-run` over `0000-1FFF` recognises all 349 SMB1 and 323 SMBLL
+  members.
+
+Per step: convert, build `build/wram-release`, run `wram_check.py check
+--game X`, then run `wram_gate.py`.
+
+### Phase 1, SMB1 (2026-09-24)
+
+41 members in `$0008-$00FF` became views. The build was clean with no
+source edits: no by-ref parameters, `auto` copies or `sizeof` in range.
+`wram_check.py`: OK, 41 converted. **Gate: 154/154 identical.** The
+compiler cannot see two traps, so check both by hand in later phases:
+- a view passed through printf varargs (the debug `fprintf`s);
+- `sizeof` or `memcpy` on a member.
+
+In `$0008-$00FF` all of those are 8-bit or unrelated.
