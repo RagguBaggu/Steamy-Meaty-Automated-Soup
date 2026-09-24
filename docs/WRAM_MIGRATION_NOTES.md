@@ -15,9 +15,9 @@ the bottom of each section.
 | 0.4 `wram_` members | done, gate identical | done (by SMB1 session) |
 | mechanical checker | -- | done (`Tools/SmbllAlign/wram_check.py`) |
 | 1 `$0008-$00FF` | done: 41 members, gate identical, check OK | done: 40 members, check OK, gate identical bar `smb1.demo` (SMB3 WIP, see notes) |
-| 2 `$0000-$0007` | | |
-| 3 `$0100-$07FF` | | |
-| 4 `$0800-$1FFF` | | |
+| 2 `$0000-$0007` | done (3267b71): gate identical bar the raw scratch column, by design; re-baselined | |
+| 3 `$0100-$07FF` | done (651e9c2): 172 members, gate identical | |
+| 4 `$0800-$1FFF` | done (07db1a9): 136 members, gate identical; all 349 converted | |
 | 5 registry out | SMB1 session | |
 | 6 documents | | |
 
@@ -268,3 +268,49 @@ compiler cannot see two traps, so check both by hand in later phases:
 - `sizeof` or `memcpy` on a member.
 
 In `$0008-$00FF` all of those are 8-bit or unrelated.
+
+### The gate, second shape (2026-09-24)
+
+- **Pinned build.** The first baseline had captured the SMB3 session's
+  uncommitted shell work, so `smb1.demo` drifted as that work moved.
+  `wram_gate.py` now builds its probe in a git worktree at the commit in
+  `wram_baseline/PIN`, and overlays only the migration's paths from the
+  working tree. `--capture` pins HEAD. Re-capture only at a committed
+  state, and tell the other session first.
+- **`--overlay smb1|smbll`** (c04b751). Each game gets its own worktree,
+  build dir and `current-<game>/` output, with the other game taken from
+  the PIN. Two sessions can then convert and gate at once. The default
+  `all` is for `--capture`.
+- **The `D` line has 55 fields** since 8c94c31. `$0000-$0007` come raw
+  right after the game byte, and page 0's hash starts at `$0008`. Use
+  `--ignore-scratch` for Phase 2, where that column moves by design.
+- **Baselines so far:**
+  - `out_v1_dirtyshell`: the first capture, old format;
+  - `out_v2_pin55a705c`: both games' Phase 1;
+  - `out`: PIN 3267b71, SMB1 Phase 2.
+
+  Each re-capture was checked against the one before: the non-digest
+  output was identical, and v2 to v3 was identical outside the scratch
+  column.
+
+### Phases 2-4, SMB1 (2026-09-24)
+
+- **Phase 2** (3267b71): converted by hand. Findings and the one scratch
+  gap are in `SMB1_AUDIT_LOG.md`, under "WRAM migration Phase 2". A
+  background survey of every read-before-write of `$00-$07` predicted no
+  behaviour change, and the gate agreed.
+  - The raw scratch column moved in exactly the 60 SMB1 runs. It had been
+    showing the bus's DMA-fill staging.
+  - `playerRelativeCarry_` joined `exitToShellRequested_` under
+    `// --- port state, not WRAM ---`.
+- **Phase 3** (651e9c2): 172 members, converter only.
+- **Phase 4** (07db1a9): 136 members.
+  - `WramView.h` gained `WramArray::operator=(std::initializer_list)`,
+    which works like `std::array`'s: the listed bytes, the rest zeroed.
+    It was for `fixedColorDataMirror_ = {0x20, 0x40, 0x80};`, and SMBLL
+    probably has the same line.
+- **No wide view reaches a printf vararg, sizeof, memcpy or memset.**
+  Checked by grep on each phase's new `Le16`/`Le24`/`WramArray` names,
+  including the multi-line debug `fprintf`s.
+- **Every phase gated identical.** None of the four hazards produced a
+  difference in SMB1. Phase 5 (registry out) waits for SMBLL's Phase 4.
