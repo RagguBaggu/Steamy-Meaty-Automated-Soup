@@ -203,6 +203,31 @@ read on every call, and the port's `AdvanceRNG` does the same. Only dumps
 and `--replay`'s restore saw the stale byte, and the replay restore's
 poke is overwritten before it is read.
 
+## WRAM migration Phase 4: $0800-$1FFF (2026-09-24)
+
+`wram_convert.py` converted 122 members. The six `$1604-$160F` sound
+members that the old registry never had (hazard 3) were converted by
+hand. Every SMBLL member is now a view: 323 converted, 17 new, none
+registered.
+
+**One finding, in the debug view only.** 92 of the 94 gate runs differ,
+and only in the hash of WRAM page `$16xx`. No printed line moved in any
+run. That includes the three console ending replays (their rows and
+final saves), which were the one path the survey thought might move.
+
+A low-WRAM dump of 1-1 differs in two bytes, which the port always held
+in its unregistered members while the debug view read bus zeros:
+- `$160C = $01` from the reset's `STA.w $160C` (listing line 4217). The
+  retry logic at lines 3744-3747 counts it down.
+- `$1606 = $02`, the last music request, from SMBLL's APU port writer
+  (`STA.w $1606`, line 3689, which later compares against it with
+  `CPY.w $1606`).
+
+Neither value changed, only its visibility. `--replay`'s low-WRAM
+restore now reaches these bytes as well. The replay outputs are
+identical, so the console's values and the port's agree at every restore
+point the three logs use.
+
 ## Still to do
 
 2. The level decoder checked against the cartridge itself, running the
