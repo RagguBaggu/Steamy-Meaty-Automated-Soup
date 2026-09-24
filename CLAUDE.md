@@ -375,8 +375,8 @@ here.
   are fixed: the low-WRAM wipe was `$0200-$1DFF` where the original's
   length means `$0200-$1FFF`, and `SRAM $701FF8/$701FF9` (SMB1's
   hard-mode/world carry-over from `CODE_05EBAB`) were never zeroed.
-  SMB1 is a **release candidate** as of 2026-09-20 -- see "Status"
-  below.
+  SMB1 is at **release candidate 2** as of 2026-09-24 (RC1 2026-09-20)
+  -- see "Status" below.
   **SMBLL (`Source/Games/SMBLL/`, plan in `docs/SMBLL_PORT_PLAN.md`,
   second revision 2026-09-21): M0 done and audited; M1 code-complete
   2026-09-22; Mesen gate run 2026-09-23 -- Map16 and every visible
@@ -1017,7 +1017,21 @@ Two conclusions were retracted along the way, both from stopping at
 "nothing writes this address"; the write-ups of all nineteen defects,
 retractions included, are `docs/SMB1_RENDERING_PLAN.md` §R1-§R7.
 
-**SMB1 is a release candidate as of 2026-09-20.** The faithful port is
+**SMB1 is at release candidate 2 as of 2026-09-24.** Since RC1 (2026-09-20)
+it has had 44 divergences from its listing fixed, found by auditing each
+SMB1 file against `Routine_Macros_SMB1.asm` before porting the matching
+SMBLL unit (every one with its asm evidence in `docs/SMB1_AUDIT_LOG.md`;
+none showed on any trace, because none of the scripted runs reaches those
+paths). It also moved onto bus WRAM (the WRAM migration: one home per RAM
+byte, byte-identical on the 154-run whole-state gate). All of its saved
+console logs were re-run after the migration: M3h and the stomp script
+are IDENTICAL, and the power/damage/shell/Bowser scripts and the OAM
+dump are IDENTICAL once the frame-counter phase is aligned
+(`--start-frame`). The VRAM dump and the level-entry trace differ only
+in the ways `Tools/Smb1PlayerProbe/README.md` documents. RC1's text, still
+accurate for everything below:
+
+**SMB1 became a release candidate on 2026-09-20.** The faithful port is
 code-complete (Phase 0 through M4), byte-exact against the cartridge
 everywhere a compare exists -- the pixel compare now closes at 224/224
 scanlines, not 216 -- and plays start to finish; every defect reported
