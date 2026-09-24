@@ -23,11 +23,16 @@
 //     build\windows-debug\Debug\Smb1PlayerProbe.exe > port.txt
 //     build\windows-debug\Debug\Smb1PlayerProbe.exe --entry > port_entry.txt
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
+#include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -443,6 +448,241 @@ uint16_t PadFor(const char* buttons) {
     return pad;
 }
 
+// --replay: a console run of smbll_ending_probe.lua (in the Mesen scripts
+// folder), replayed. The log carries a low-WRAM snapshot taken after the
+// main-loop pass that set $0770 to 2, the pad for every pass after it,
+// what the four APU ports read, and rows of state for
+// smbll_replay_compare.py. Only the last run in the log counts.
+struct ReplayLog {
+    std::vector<uint8_t> wram = std::vector<uint8_t>(0x2000, 0);
+    std::vector<uint16_t> columns;                // HDR
+    std::map<int, std::string> pads;              // I: pass -> letters from then on
+    std::map<int, std::array<uint8_t, 4>> ports;  // A: pass -> what the ports read after it
+    uint32_t slotAddress = 0;                     // the first S line
+    std::vector<uint8_t> slot;
+    std::vector<uint8_t> topScore;                // the first T line
+    int lastPass = -1;
+    bool complete = false;
+};
+
+bool LoadReplayLog(const char* path, ReplayLog& log) {
+    std::ifstream in(path);
+    if (!in) {
+        return false;
+    }
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+    }
+    size_t begin = lines.size();
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].rfind("TRACE BEGIN smbll_ending_probe", 0) == 0) {
+            begin = i;
+        }
+    }
+    if (begin == lines.size()) {
+        return false;
+    }
+    auto hexByte = [](const std::string& text, size_t at) {
+        return static_cast<uint8_t>(std::stoul(text.substr(at, 2), nullptr, 16));
+    };
+    bool sawStartSave = false;
+    for (size_t i = begin; i < lines.size(); ++i) {
+        std::istringstream fields(lines[i]);
+        std::string tag;
+        fields >> tag;
+        if (tag == "HDR") {
+            std::string token;
+            fields >> token; // "t"
+            while (fields >> token) {
+                log.columns.push_back(static_cast<uint16_t>(std::stoul(token, nullptr, 16)));
+            }
+        } else if (tag == "W") {
+            std::string address, hex;
+            fields >> address >> hex;
+            const uint32_t base = std::stoul(address, nullptr, 16);
+            for (size_t k = 0; k + 1 < hex.size(); k += 2) {
+                if (base + k / 2 < log.wram.size()) {
+                    log.wram[base + k / 2] = hexByte(hex, k);
+                }
+            }
+        } else if (tag == "S" && !sawStartSave) {
+            std::string address, byte;
+            fields >> address;
+            log.slotAddress = std::stoul(address, nullptr, 16);
+            while (fields >> byte) {
+                log.slot.push_back(hexByte(byte, 0));
+            }
+        } else if (tag == "T" && !sawStartSave) {
+            std::string byte;
+            while (fields >> byte) {
+                log.topScore.push_back(hexByte(byte, 0));
+            }
+            sawStartSave = true;
+        } else if (tag == "A") {
+            std::string entry;
+            while (fields >> entry) {
+                const size_t colon = entry.find(':');
+                const int pass = std::stoi(entry.substr(0, colon));
+                const std::string hex = entry.substr(colon + 1);
+                std::array<uint8_t, 4> read{};
+                for (size_t k = 0; k < 4; ++k) {
+                    read[k] = hexByte(hex, k * 2);
+                }
+                log.ports[pass] = read;
+                log.lastPass = std::max(log.lastPass, pass);
+            }
+        } else if (tag == "I") {
+            int pass = 0;
+            std::string letters;
+            fields >> pass >> letters;
+            log.pads[pass] = letters == "-" ? "" : letters;
+        } else if (tag == "R") {
+            int pass = 0;
+            fields >> pass;
+            log.lastPass = std::max(log.lastPass, pass);
+        } else if (lines[i] == "TRACE COMPLETE") {
+            log.complete = true;
+            break;
+        }
+    }
+    return !log.columns.empty();
+}
+
+// The console's side of the four APU ports, fed from the log: the probe
+// has no sound engine, and without one a port reads back the CPU's own
+// last write, which never lets CODE_0E81E3's "the music has finished"
+// wait end. Writes go nowhere.
+//
+// `echo` (--replay-echo) instead reads back the CPU's own last write, the
+// way the probe's silent provider does, for replaying a --record-replay
+// log: that side's echo is instant, which a once-per-pass port log cannot
+// express.
+class ReplayPortsProvider : public Soup::Audio::ISongProvider {
+public:
+    std::array<uint8_t, 4> read{};
+    bool echo = false;
+    void PlayMusic(uint8_t) override {}
+    void PlaySoundEffect(uint8_t) override {}
+    void StopAll() override {}
+    void RenderAudio(int16_t* out, size_t frameCount, int) override {
+        std::fill(out, out + frameCount * 2, static_cast<int16_t>(0));
+    }
+    bool EmulatesPorts() const override { return true; }
+    void WritePort(int port, uint8_t value) override {
+        if (echo) {
+            read[static_cast<size_t>(port) & 3] = value;
+        }
+    }
+    uint8_t ReadPort(int port) override { return read[static_cast<size_t>(port) & 3]; }
+};
+
+// The save slot the --replay log names and the top score, as S/T lines.
+void PrintSaveLines(std::FILE* out, Soup::Bus& bus, uint32_t slot) {
+    std::fprintf(out, "S %06X", slot);
+    for (uint32_t k = 0; k < 8; ++k) {
+        std::fprintf(out, " %02X", bus.Read8(slot + k));
+    }
+    std::fprintf(out, "\nT");
+    for (uint32_t k = 0; k < 6; ++k) {
+        std::fprintf(out, " %02X", bus.Read8(0x701FE8 + k));
+    }
+    std::fprintf(out, "\n");
+}
+
+// smbll_ending_probe.lua's COLS. KEEP IN SYNC -- the replay itself takes
+// its columns from the log's HDR line; this copy is only for
+// --record-replay.
+constexpr uint16_t kReplayColumns[] = {
+    0x0770, 0x0772, 0x075F, 0x0760, 0x075C, 0x075A, 0x07FB, 0x07FC, 0x0F2B,
+    0x1680, 0x0776, 0x0B75, 0x0B77, 0x0F80, 0x0F87, 0x0719, 0x0754,
+    0x0009, 0x0219, 0x0078, 0x0237, 0x021A, 0x0238, 0x00A1, 0x0B9F, 0x0BA0,
+    0x0B9A, 0x0BA3, 0x0749, 0x07B1, 0x07E9, 0x07EA, 0x07EB, 0x0F7D, 0x0F7E,
+    0x0F7F, 0x0F81, 0x0F89, 0x03CE, 0x1600, 0x1601, 0x1602, 0x1603,
+};
+
+std::string LettersFor(uint16_t pad) {
+    std::string letters;
+    const std::pair<uint16_t, char> buttons[] = {
+        {Soup::Input::kRight, 'R'}, {Soup::Input::kLeft, 'L'}, {Soup::Input::kUp, 'U'},
+        {Soup::Input::kDown, 'D'},  {Soup::Input::kB, 'B'},    {Soup::Input::kY, 'Y'},
+        {Soup::Input::kA, 'A'},     {Soup::Input::kX, 'X'},    {Soup::Input::kStart, 'S'},
+        {Soup::Input::kSelect, 's'},
+    };
+    for (const auto& [bit, letter] : buttons) {
+        if ((pad & bit) != 0) {
+            letters += letter;
+        }
+    }
+    return letters;
+}
+
+// --record-replay, one RunFrame at a time: `pass` is -2 until $0770 first
+// reads 2 (then the snapshot, as the Lua takes it), and counts the passes
+// after that. Every pass gets a row -- the Lua's change-only rows are a
+// log-size economy the compare does not depend on.
+void RecordReplayPass(std::FILE* out, int& pass, const Games::SMBLL::Game& g, Soup::Bus& bus,
+                      uint16_t pad) {
+    static std::string lastLetters;
+    static std::string lastPorts;
+    auto portsNow = [&] {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%02X%02X%02X%02X", bus.Read8(0x2140),
+                      bus.Read8(0x2141), bus.Read8(0x2142), bus.Read8(0x2143));
+        return std::string(text);
+    };
+    if (pass == -2) {
+        if (g.GameMode() != 2) {
+            return;
+        }
+        std::fprintf(out, "TRACE BEGIN smbll_ending_probe menu_choice=port\nHDR  t   ");
+        for (uint16_t column : kReplayColumns) {
+            std::fprintf(out, " %04X", column);
+        }
+        std::fprintf(out, "\n");
+        for (uint32_t row = 0; row < 0x2000; row += 0x80) {
+            std::string hex;
+            bool any = false;
+            for (uint32_t k = 0; k < 0x80; ++k) {
+                const uint8_t v = g.DebugPeekRam(static_cast<uint16_t>(row + k));
+                any = any || v != 0;
+                char byte[3];
+                std::snprintf(byte, sizeof(byte), "%02X", v);
+                hex += byte;
+            }
+            if (any) {
+                std::fprintf(out, "W %04X %s\n", row, hex.c_str());
+            }
+        }
+        PrintSaveLines(out, bus, 0x700010 + bus.Read8(0x700004) + bus.Read8(0x700005) * 256u);
+        lastPorts = portsNow();
+        lastLetters.clear();
+        std::fprintf(out, "A -1:%s\n", lastPorts.c_str());
+        pass = 0;
+        return;
+    }
+    const std::string letters = LettersFor(pad);
+    if (letters != lastLetters) {
+        std::fprintf(out, "I %04d %s\n", pass, letters.empty() ? "-" : letters.c_str());
+        lastLetters = letters;
+    }
+    std::fprintf(out, "R %04d", pass);
+    for (uint16_t column : kReplayColumns) {
+        std::fprintf(out, " %02X", g.DebugPeekRam(column));
+    }
+    std::fprintf(out, "\n");
+    const std::string ports = portsNow();
+    if (ports != lastPorts) {
+        std::fprintf(out, "A %d:%s\n", pass, ports.c_str());
+        lastPorts = ports;
+    }
+    ++pass;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -457,6 +697,10 @@ int main(int argc, char** argv) {
     bool smbllLuigi = false;        // --luigi: with --smbll --trace, pick LUIGI GAME
     bool smbllLiveSprites = false;  // --live-sprites: with --smbll --trace, do not clear the slots
     bool map16Mode = false;         // --map16: with --smbll, dump the $0500 metatile buffer
+    const char* replayPath = nullptr; // --replay LOG: with --smbll, replay smbll_ending_probe.lua
+    bool replayNoVBlank = false;    // --replay-no-vblank: skip the snapshot pass's own VBlank
+    bool replayEcho = false;        // --replay-echo: ports read back the CPU's writes (self-test)
+    const char* recordPath = nullptr; // --record-replay FILE: with --smbll, write a --replay log
     const char* gfxMode = nullptr;  // --gfx vram|cgram|oam|screen
     int gfxAtFrame = -1;            // --at N (default: the window's end)
     const char* ppmPath = nullptr;  // --ppm FILE, with --gfx screen
@@ -546,6 +790,14 @@ int main(int argc, char** argv) {
             smbllLuigi = true;
         } else if (std::strcmp(argv[i], "--live-sprites") == 0) {
             smbllLiveSprites = true;
+        } else if (std::strcmp(argv[i], "--replay") == 0 && i + 1 < argc) {
+            replayPath = argv[++i];
+        } else if (std::strcmp(argv[i], "--replay-no-vblank") == 0) {
+            replayNoVBlank = true;
+        } else if (std::strcmp(argv[i], "--replay-echo") == 0) {
+            replayEcho = true;
+        } else if (std::strcmp(argv[i], "--record-replay") == 0 && i + 1 < argc) {
+            recordPath = argv[++i];
         } else if (std::strcmp(argv[i], "--map16") == 0) {
             map16Mode = true;
         } else if (std::strcmp(argv[i], "--demo") == 0) {
@@ -761,6 +1013,103 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
 
+    if (smbllMode && replayPath != nullptr) {
+        // SMBLL M4's gate: a castle's cutscene (and, from 8-4, the whole
+        // ending) replayed from the console's own starting point, since
+        // there is no way to stage one faithfully by hand. The level the
+        // log was taken in is booted only to get the game running; the
+        // snapshot then replaces all of low WRAM, the save slot and top
+        // score are copied into the same SRAM file, and from there every
+        // main-loop pass gets the console's pad and APU-port reads.
+        ReplayLog log;
+        if (!LoadReplayLog(replayPath, log)) {
+            std::fprintf(stderr, "no smbll_ending_probe run in %s\n", replayPath);
+            return 1;
+        }
+        if (!log.complete) {
+            std::fprintf(stderr, "warning: %s has no TRACE COMPLETE; replaying what is there\n",
+                         replayPath);
+        }
+        const uint8_t logWorld = log.wram[0x075F];
+        const uint8_t logLevel = log.wram[0x075C];
+        cart.DebugLaunchSMBLL(logWorld < 0x08 ? logWorld : 0x00, logWorld < 0x08 ? logLevel : 0x00);
+        Games::SMBLL::Game& g = cart.Smbll();
+        bool running = false;
+        for (int frame = 0; frame < 3000 && !running; ++frame) {
+            uint16_t pad = 0;
+            if (g.GameMode() == 0 && g.CurrentState() == 3 && frame > startFrame &&
+                frame <= startFrame + 6) {
+                pad |= Soup::Input::kStart;
+            }
+            input.DebugSetState(0, pad);
+            cart.RunFrame();
+            running = g.GameMode() == 1 && g.CurrentState() == 3;
+        }
+        if (!running) {
+            std::fprintf(stderr, "never reached SMBLL gameplay to replay into\n");
+            return 1;
+        }
+
+        // The save file: the same slot offset, its bytes and the top score.
+        if (log.slotAddress >= 0x700010) {
+            const uint32_t offset = log.slotAddress - 0x700010;
+            bus.Write8(0x700004, static_cast<uint8_t>(offset & 0xFF));
+            bus.Write8(0x700005, static_cast<uint8_t>(offset >> 8));
+            for (size_t k = 0; k < log.slot.size(); ++k) {
+                bus.Write8(log.slotAddress + static_cast<uint32_t>(k), log.slot[k]);
+            }
+        }
+        for (size_t k = 0; k < log.topScore.size(); ++k) {
+            bus.Write8(0x701FE8 + static_cast<uint32_t>(k), log.topScore[k]);
+        }
+
+        auto ports = std::make_unique<ReplayPortsProvider>();
+        ReplayPortsProvider* portsRead = ports.get();
+        portsRead->echo = replayEcho;
+        apu.SetSongProvider(std::move(ports));
+        if (auto first = log.ports.find(-1); first != log.ports.end()) {
+            portsRead->read = first->second;
+        }
+        for (uint32_t address = 0; address < 0x2000; ++address) {
+            g.DebugPokeRam(static_cast<uint16_t>(address), log.wram[address]);
+        }
+        // Mesen's endFrame -- where the snapshot was taken -- comes before
+        // the NMI, so the snapshot pass's own VBlank is still to run.
+        if (!replayNoVBlank) {
+            g.DebugRunVBlank();
+        }
+
+        std::printf("TRACE BEGIN smbll_ending_replay port passes=%d\n", log.lastPass + 1);
+        std::printf("HDR  t   ");
+        for (uint16_t column : log.columns) {
+            std::printf(" %04X", column);
+        }
+        std::printf("\n");
+        for (int t = 0; t <= log.lastPass; ++t) {
+            std::string letters;
+            if (auto next = log.pads.upper_bound(t); next != log.pads.begin()) {
+                letters = std::prev(next)->second;
+            }
+            input.DebugSetState(0, PadFor(letters.c_str()));
+            cart.RunFrame();
+            std::printf("R %04d", t);
+            for (uint16_t column : log.columns) {
+                std::printf(" %02X", g.DebugPeekRam(column));
+            }
+            std::printf("\n");
+            if (auto read = log.ports.find(t); read != log.ports.end() && !replayEcho) {
+                portsRead->read = read->second;
+            }
+            if (cart.ActiveGameX2() != 0x04) {
+                std::printf("LEFT SMBLL at pass %d (game x2 = %d)\n", t, cart.ActiveGameX2());
+                break;
+            }
+        }
+        PrintSaveLines(stdout, bus, log.slotAddress);
+        std::printf("TRACE COMPLETE\n");
+        return 0;
+    }
+
     if (smbllMode && smbllTrace) {
         // SMBLL M2's gate: the M2f physics compare, run on SMBLL's 1-1.
         // Same anchor, same input script, same 29 player columns as the
@@ -942,6 +1291,16 @@ int main(int argc, char** argv) {
         // run stays on the title screen, which is what M0 checked.
         const bool enterLevel = levelWasGiven;
         bool startSent = false;
+        // --record-replay FILE: write what smbll_ending_probe.lua would
+        // have logged from this run, so --replay can be checked against
+        // the port itself (replay it with --replay-no-vblank: this side's
+        // snapshot is taken after RunFrame, VBlank included).
+        std::FILE* recordFile = recordPath != nullptr ? std::fopen(recordPath, "w") : nullptr;
+        int recordPass = -2; // -2 waiting for $0770 = 2
+        if (recordPath != nullptr && recordFile == nullptr) {
+            std::fprintf(stderr, "cannot write %s\n", recordPath);
+            return 1;
+        }
         for (int frame = 0; frame < frames; ++frame) {
             uint16_t pad = 0;
             if (enterLevel && !startSent && g.GameMode() == 0 && g.CurrentState() == 3 &&
@@ -981,6 +1340,15 @@ int main(int argc, char** argv) {
             }
             std::printf("%c", 10);
             cart.RunFrame();
+            if (recordFile != nullptr) {
+                RecordReplayPass(recordFile, recordPass, g, bus, pad);
+            }
+        }
+        if (recordFile != nullptr) {
+            PrintSaveLines(recordFile, bus,
+                           0x700010 + bus.Read8(0x700004) + bus.Read8(0x700005) * 256u);
+            std::fprintf(recordFile, "TRACE COMPLETE\n");
+            std::fclose(recordFile);
         }
         // Checksum the three VRAM windows the boot DMAs fill, plus the
         // BG3 tilemap CODE_0480AE writes.

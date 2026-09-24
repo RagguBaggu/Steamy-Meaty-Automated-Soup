@@ -1096,6 +1096,68 @@ the script stalls early in several.
 
 **Result, 2026-09-23: 52 levels, 0 problems.**
 
+### M4's gate: `--smbll --replay` + `smbll_ending_probe.lua`
+
+```
+Smb1PlayerProbe --smbll --replay log.txt > port.txt
+py -3.13 Tools\Smb1PlayerProbe\smbll_replay_compare.py log.txt port.txt
+```
+
+A castle's cutscene -- and from 8-4 the whole ending: Peach, the close-up,
+PUSH START, the ending's menu moving the file on to world 9 or A -- cannot
+be staged faithfully by hand (the walk needs a castle's own geometry), so
+the gate replays the cartridge's own starting point instead.
+`smbll_ending_probe.lua` (Mesen scripts folder) waits for `$0770 = 2`,
+dumps low WRAM `$0000-$1FFF`, the file's save slot and the top score,
+then drives the pad itself (Start at PUSH START, then `MENU_CHOICE` in the
+ending's menu) and logs rows of cutscene state plus what the four APU
+ports read. `--replay` boots the logged level, overwrites low WRAM with
+the snapshot, copies the slot and top score into the same SRAM file, and
+runs pass by pass with the console's pad and port reads. The comparator
+checks each console row (the Lua logs only rows where a key byte changes,
+plus every 32nd) against the port's row for that pass, then the final
+save slot and top score.
+
+Three details the replay depends on:
+
+- **A row is a pass of the main loop, not a video frame.** The Lua counts
+  executions of `CODE_0D817F`'s `STZ $0154` (`$0D8183`) and skips an
+  endFrame with no new pass, so a console lag frame does not shift the
+  trace. It reports the count as `L lag_frames=N`.
+- **The snapshot pass's VBlank.** Mesen's endFrame comes before the NMI,
+  so by default the replay runs `DebugRunVBlank()` once after restoring.
+  `--replay-no-vblank` skips it (this side's own snapshots are taken after
+  `RunFrame`, VBlank included).
+- **The APU ports.** The probe has no sound engine, and a port with no
+  engine reads back the CPU's own last write -- `CODE_0E81E3`'s "music
+  done" wait would never end. The replay installs a provider that returns
+  the console's logged values, each from the pass after it was read.
+
+**Self-test**: `--record-replay FILE` (in the `--smbll` boot mode) writes
+the Lua's log format from a port run, and replaying it with
+`--replay-no-vblank --replay-echo` (`--replay-echo` gives the ports this
+side's instant echo, which a per-pass log cannot carry) must reproduce the
+run exactly. The staged 1-4 ending -- `--frames 2600 --poke 0EC4:01@340
+--poke 0770:02@340 --poke 0772:03@340 --poke 0754:00@340 --script
+"0:,1571:S,1575:,1696:D,1699:,1704:S,1708:"` -- replays **2259 of 2259
+rows identical**, the save slot and top score included (2026-09-24): low
+WRAM is all the state the cutscene needs.
+
+### `smbll_save_check.py`: every save the cartridge makes
+
+```
+py -3.13 Tools\Smb1PlayerProbe\smbll_save_check.py log.txt
+py -3.13 Tools\Smb1PlayerProbe\smbll_save_check.py --selftest
+```
+
+`smbll_save_probe.lua` hooks `SMBLL_SaveGame_Main` (`$0090AC`) itself, so
+it sees every caller -- the pause menu's SAVE and END, the game-over
+screen's two saves and the ending's -- and logs the routine's inputs at
+entry and the slot and top score a frame later. The checker recomputes
+each from a model transcribed from the listing (not from `Pause.cpp`):
+the keep-or-move comparison, the negative-lives 4, the 16-bit
+two's-complement checksum and the six-digit top-score chain.
+
 ## The Layer 2 model (`l2_model.py`)
 
 SMB1's Layer 2 background goes through five links:

@@ -100,6 +100,9 @@ public:
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
     void DebugStageToadScene(uint8_t world);
     void DebugStepToadScene(uint8_t frame);
+    // The --replay probe mode: the VBlank routine on its own, for the NMI
+    // that follows the pass a console snapshot was taken after.
+    void DebugRunVBlank() { VBlankRoutine(); }
 
 private:
     // --- RAM address map (RamMap.cpp) ---

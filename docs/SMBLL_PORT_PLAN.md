@@ -1190,7 +1190,18 @@ its listing first, then SMBLL's from it):
    indices x both sizes. **SMBLL has no named stubs left.**
 6. The gate: Mesen checks of the ending, the save and the unlocks.
    Everything above is verified by staging; this is the only M4 item left,
-   and it is the user's to run.
+   and it is the user's to run. **Tooling written 2026-09-24** (see the
+   probe README): `smbll_ending_probe.lua` snapshots low WRAM when a
+   castle's axe is touched and logs the cutscene with its own inputs;
+   `Smb1PlayerProbe --smbll --replay` restores the snapshot and replays
+   the console's pads and APU-port reads pass by pass, and
+   `smbll_replay_compare.py` diffs the two. Replaying a port-recorded run
+   of the staged ending reproduces all 2259 rows, save included, so low
+   WRAM carries all the state the cutscene needs. `smbll_save_probe.lua` +
+   `smbll_save_check.py` check every save against a model of
+   `SMBLL_SaveGame_Main` taken from the listing. Runs wanted: a Toad
+   castle (6-4 especially), 8-4 with the ending's SAVE, and a play session
+   saving every way the pause and game-over menus allow.
 
 ---
 
