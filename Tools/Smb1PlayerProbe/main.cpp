@@ -776,7 +776,10 @@ int main(int argc, char** argv) {
         // the cursor, then Start. On the console, do the same by hand.
         cart.DebugLaunchSMBLL(static_cast<uint8_t>(world), static_cast<uint8_t>(level));
         Games::SMBLL::Game& g = cart.Smbll();
-        constexpr int kPlayerColumns = 29; // kColumns up to $0772
+        // kColumns up to $0772 for the M2 gate; with --live-sprites, M3's
+        // gate, the whole list -- the six sprite-slot groups SMB1's M3h
+        // added, matching smbll_player_probe.lua with SUPPRESS_SPRITES off.
+        const int kPlayerColumns = smbllLiveSprites ? static_cast<int>(std::size(kColumns)) : 29;
         std::printf("TRACE BEGIN smbll_player_probe len=%d script=%s window=0-%d %s port\n",
                     scriptLength, gCustomScript.empty() ? "m2f" : "custom", scriptLength - 1,
                     smbllLuigi ? "luigi" : "mario");

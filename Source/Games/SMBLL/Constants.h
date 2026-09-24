@@ -336,6 +336,7 @@ inline constexpr uint8_t kSound0063_HitVineBlock = 0x03;
 inline constexpr uint8_t kSound0063_CastleCollapse = 0x16;
 inline constexpr uint8_t kSound0063_FireSpit = 0x17;
 inline constexpr uint8_t kSound0063_LemmyWendyLandInLava = 0x20;
+inline constexpr uint8_t kSound0063_Thunder = 0x18;
 
 // !Joypad_* as SMB1 masks them: "1" bytes are the $4219 half (B Y Sel St
 // U D L R), "2" bytes the $4218 half (A X L R).

@@ -907,4 +907,226 @@ void Game::UpdateUnderwaterWaveTable() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// CODE_0FED86: the palette animation engine, reached every frame at the end
+// of CheckIfBowserTouchedLava (CODE_0FE26D). M3 Unit 7. SMB1's
+// SMB1_HandlePaletteAnimations was audited against its listing first (no
+// divergences, docs/SMB1_AUDIT_LOG.md) and this is that routine with
+// SMBLL's deltas:
+//
+//   - `LDA $0200 / BEQ`: the whole engine is skipped (not even the frame
+//     counter advances) while $0200 is set;
+//   - the per-area animation is picked by $0F26, the byte CODE_0E8F35 sets
+//     per area, through a four-entry `JMP ($00E4)` table -- 1 the bonus
+//     room, 3 the cave, 4 the thunder, 0 and 2 nothing -- where SMB1
+//     compares area numbers behind a $0E20 gate and skips areas $00/$1B
+//     outright (question block included). $0F26 is only ever 0-4.
+//
+// The routines under the dispatch (CODE_0FEE08/CODE_0FEE0D, CODE_0FEE44,
+// CODE_0FEE71, CODE_0FEF53) are SMB1's instruction for instruction, and
+// every table matches SMB1's bytes.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// DATA_0FECA6 / DATA_0FECBE / DATA_0FECD6 / DATA_0FECEE: three colours per
+// step, three steps. DATA_0FECA6 is the coin's entries $13-$15,
+// DATA_0FECBE its $16-$18 and DATA_0FECEE its $05-$07; DATA_0FECD6 is the
+// question block's $19-$1B.
+constexpr uint16_t kCoinPalette[12] = {
+    0x1BDF, 0x027F, 0x0139, 0x0000, 0x4BFF, 0x1F5F, 0x0D9C, 0x0000, 0x7FFF, 0x4BFF, 0x19FF, 0x0000,
+};
+constexpr uint16_t kCoinPaletteB[12] = {
+    0x1ADA, 0x0DF3, 0x050D, 0x0000, 0x2B5E, 0x1E77, 0x1170, 0x0000, 0x3BDF, 0x2EFB, 0x1DD3, 0x0000,
+};
+constexpr uint16_t kQuestionBlockPalette[12] = {
+    0x477F, 0x3298, 0x15B1, 0x0000, 0x671B, 0x4A34, 0x2D4D, 0x0000, 0x7E97, 0x6DB0, 0x54EA, 0x0000,
+};
+constexpr uint16_t kCoinPaletteC[12] = {
+    0x035F, 0x0259, 0x3800, 0x0000, 0x03FF, 0x02BC, 0x0016, 0x0000, 0x7FFF, 0x47FF, 0x00DF, 0x0000,
+};
+// DATA_0FED06: the cave's rolling gradient, eight steps of eight words.
+constexpr uint16_t kCavePalette[64] = {
+    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
+    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
+    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
+    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
+    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
+    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
+    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
+    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
+};
+// DATA_0FEEA3-DATA_0FEEE3: the bonus room's five cycling colours.
+constexpr uint16_t kBonusRoomPalette[5][8] = {
+    {0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230},
+    {0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF},
+    {0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38},
+    {0x69C9, 0x6187, 0x5945, 0x5103, 0x69C9, 0x69C9, 0x69C9, 0x5946},
+    {0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4},
+};
+// DATA_0FEEF3 / DATA_0FEF33: the storm's sky, and the two colours the
+// flash leaves behind it.
+constexpr uint16_t kThunderSky[32] = {
+    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
+    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
+};
+constexpr uint16_t kThunderPair[16] = {
+    0x0077, 0x017A, 0x0098, 0x019B, 0x00B9, 0x01BC, 0x00FB, 0x01FE,
+    0x00DA, 0x01DD, 0x00B9, 0x01BC, 0x0098, 0x019B, 0x0077, 0x017A,
+};
+
+constexpr uint16_t kRAM_PaletteEngineDisable = 0x0200;
+constexpr uint16_t kRAM_PaletteAnimationFrameCounter = 0x0E74;
+constexpr uint16_t kRAM_CoinPaletteAnimationFrameCounter = 0x0E75;
+constexpr uint16_t kRAM_QuestionBlockPaletteFrameCounter = 0x0E76;
+constexpr uint16_t kRAM_ThunderActive = 0x0EB7;
+constexpr uint16_t kRAM_ThunderRed = 0x0EB8; // $0EB8/$0EB9/$0EBA: the flash, fading
+constexpr uint16_t kRAM_ThunderGreen = 0x0EB9;
+constexpr uint16_t kRAM_ThunderBlue = 0x0EBA;
+
+// DATA_0FEE00: the `JMP ($00E4)` targets, as the addresses the routine
+// copies into $E4/$E5 before jumping.
+constexpr uint16_t kPaletteDispatch[4] = {0xEE44, 0xEE08, 0xEE71, 0xEF53};
+
+} // namespace
+
+void Game::HandlePaletteAnimations() {
+    if (ReadRam(kRAM_PaletteEngineDisable) != 0) {
+        return; // `PLB / RTL`
+    }
+    const uint8_t counter = static_cast<uint8_t>(ReadRam(kRAM_PaletteAnimationFrameCounter) + 1);
+    WriteRam(kRAM_PaletteAnimationFrameCounter, counter);
+    if ((counter & 0x07) != 0) {
+        QuestionBlockPaletteAnimation(); // JMP CODE_0FEE0D
+        return;
+    }
+    // CODE_0FED9A: the coin colours, three steps.
+    uint8_t step = static_cast<uint8_t>(ReadRam(kRAM_CoinPaletteAnimationFrameCounter) + 1);
+    if (step == 0x03) {
+        step = 0x00;
+    }
+    WriteRam(kRAM_CoinPaletteAnimationFrameCounter, step);
+    const uint32_t x = static_cast<uint32_t>(step) * 4;
+    for (uint32_t i = 0; i < 3; ++i) {
+        bus_.Write16(kPaletteMirror + (0x13 + i) * 2, kCoinPalette[x + i]);
+        bus_.Write16(kPaletteMirror + (0x05 + i) * 2, kCoinPaletteC[x + i]);
+        bus_.Write16(kPaletteMirror + (0x16 + i) * 2, kCoinPaletteB[x + i]);
+    }
+    const uint8_t variant = unknownRAM0F26_;
+    if (variant == 0) {
+        updateEntirePaletteFlag_ = 0x01; // CODE_0FEE08
+        QuestionBlockPaletteAnimation();
+        return;
+    }
+    const uint16_t target = kPaletteDispatch[(variant - 1) & 0x03];
+    scratch00E4_ = static_cast<uint8_t>(target & 0xFF);
+    scratch00E5_ = static_cast<uint8_t>(target >> 8);
+    scratch00E6_ = 0x05; // `LDA #$05 / STA $E6`, unused by JMP ($00E4)
+    switch (variant) {
+    case 0x01: BonusRoomPaletteAnimation(); break; // CODE_0FEE44
+    case 0x03: CavePaletteAnimation(); break;      // CODE_0FEE71
+    case 0x04: ThunderEffect(); break;             // CODE_0FEF53
+    default:                                       // 2: CODE_0FEE08
+        updateEntirePaletteFlag_ = 0x01;
+        QuestionBlockPaletteAnimation();
+        break;
+    }
+}
+
+// CODE_0FEE0D: the question block, every fourth frame, three steps.
+void Game::QuestionBlockPaletteAnimation() {
+    if ((ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x03) != 0) {
+        return; // CODE_0FEE42
+    }
+    uint8_t step = static_cast<uint8_t>(ReadRam(kRAM_QuestionBlockPaletteFrameCounter) + 1);
+    if (step == 0x03) {
+        step = 0x00;
+    }
+    WriteRam(kRAM_QuestionBlockPaletteFrameCounter, step);
+    const uint32_t x = static_cast<uint32_t>(step) * 4;
+    for (uint32_t i = 0; i < 3; ++i) {
+        bus_.Write16(kPaletteMirror + (0x19 + i) * 2, kQuestionBlockPalette[x + i]);
+    }
+    updateEntirePaletteFlag_ = 0x01;
+}
+
+// CODE_0FEE44: the bonus room's five colours, stepping on bits 3-5 of the
+// frame counter, then JMP CODE_0FEE08.
+void Game::BonusRoomPaletteAnimation() {
+    const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) >> 2;
+    static constexpr uint32_t kEntry[5] = {0x73, 0x74, 0x7D, 0x7E, 0x7F};
+    for (uint32_t i = 0; i < 5; ++i) {
+        bus_.Write16(kPaletteMirror + kEntry[i] * 2, kBonusRoomPalette[i][x / 2]);
+    }
+    updateEntirePaletteFlag_ = 0x01;
+    QuestionBlockPaletteAnimation();
+}
+
+// CODE_0FEE71: the cave's six-colour gradient rolling one step.
+void Game::CavePaletteAnimation() {
+    const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) * 2;
+    for (uint32_t i = 0; i < 6; ++i) {
+        bus_.Write16(kPaletteMirror + (0x73 + i) * 2, kCavePalette[x / 2 + i]);
+    }
+    updateEntirePaletteFlag_ = 0x01;
+    QuestionBlockPaletteAnimation();
+}
+
+// CODE_0FEF53: the storm. The sky cycles, and one frame in sixteen (on the
+// RNG) sets off a flash that fades back.
+void Game::ThunderEffect() {
+    const uint8_t counter = ReadRam(kRAM_PaletteAnimationFrameCounter);
+    const uint32_t x = counter & 0x38;
+    const uint32_t y = x >> 1;
+    for (uint32_t i = 0; i < 4; ++i) {
+        bus_.Write16(kPaletteMirror + (0x71 + i) * 2, kThunderSky[x / 2 + i]);
+    }
+    bus_.Write16(kPaletteMirror + 0x7E * 2, kThunderPair[y / 2]);
+    bus_.Write16(kPaletteMirror + 0x7F * 2, kThunderPair[y / 2 + 1]);
+
+    // Peach and Toad standing there means the level is over: no flash.
+    if (SlotRead(kRAM_NorSpr_SpriteID, 0x00) != kSpriteID_PeachAndToad) {
+        bool draw = true;
+        if (ReadRam(kRAM_ThunderActive) == 0) {
+            if ((randomBytes_[1] & 0x0F) != 0) {
+                draw = false;
+            } else {
+                if (playerCurrentState_ == 0x08) {
+                    soundCh3_ = kSound0063_Thunder;
+                }
+                // CODE_0FEFA0
+                WriteRam(kRAM_ThunderRed, 0x11);
+                WriteRam(kRAM_ThunderGreen, 0x1F);
+                WriteRam(kRAM_ThunderBlue, 0x1F);
+                WriteRam(kRAM_ThunderActive, static_cast<uint8_t>(ReadRam(kRAM_ThunderActive) + 1));
+            }
+        } else {
+            // CODE_0FEFB2: red fades two a frame, green and blue four.
+            WriteRam(kRAM_ThunderRed, static_cast<uint8_t>(ReadRam(kRAM_ThunderRed) - 2));
+            WriteRam(kRAM_ThunderGreen, static_cast<uint8_t>(ReadRam(kRAM_ThunderGreen) - 4));
+            WriteRam(kRAM_ThunderBlue, static_cast<uint8_t>(ReadRam(kRAM_ThunderBlue) - 4));
+            if (ReadRam(kRAM_ThunderRed) == 0x03) {
+                WriteRam(kRAM_ThunderActive, 0x00);
+            }
+        }
+        if (draw) {
+            // CODE_0FEFDA: red << 10 | green << 5 | blue, the blue ORed in
+            // as a word ($0EBA/$0EBB), assembled in $E4/$E5.
+            const uint16_t red = static_cast<uint16_t>(ReadRam(kRAM_ThunderRed) << 10);
+            const uint16_t green = static_cast<uint16_t>(ReadRam(kRAM_ThunderGreen) << 5);
+            const uint16_t blue = static_cast<uint16_t>(
+                ReadRam(kRAM_ThunderBlue) |
+                (ReadRam(static_cast<uint16_t>(kRAM_ThunderBlue + 1)) << 8));
+            const uint16_t flash = static_cast<uint16_t>(red | green | blue);
+            scratch00E4_ = static_cast<uint8_t>(flash & 0xFF);
+            scratch00E5_ = static_cast<uint8_t>(flash >> 8);
+            bus_.Write16(kPaletteMirror + 0x71 * 2, flash);
+        }
+    }
+    updateEntirePaletteFlag_ = 0x01; // CODE_0FEFFD: JMP CODE_0FEE08
+    QuestionBlockPaletteAnimation();
+}
+
 } // namespace Games::SMBLL

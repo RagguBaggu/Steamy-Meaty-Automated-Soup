@@ -49,6 +49,39 @@ for _b in (14, 15, 16, 17, 18, 19, 21):
 # it: the console run of 2026-09-23 showed "x 5" (4 lives) on the preview.
 SAVE_SEED = ["--poke", "7FFB03:04@0"]
 
+# CODE_0FED86's palette cycles: colour groups and the three steps each
+# cycles through (DATA_0FECA6/BE/D6/EE, byte-checked). The counters that
+# pick the step ($0E74-$0E76) advance only on frames the main loop runs
+# un-faded, and the console stalls during level entry where the port does
+# not, so by the preview the two sides are at different points in the
+# cycle. A group differing is then only a *phase* difference if the
+# console's three words are exactly one step of the table -- which proves
+# the tables and the step-to-colour mapping, but not the counter phase,
+# which the log does not record.
+PALETTE_CYCLES = {
+    "coin $13-$15": (0x13, [(0x1BDF, 0x027F, 0x0139), (0x4BFF, 0x1F5F, 0x0D9C), (0x7FFF, 0x4BFF, 0x19FF)]),
+    "coin $16-$18": (0x16, [(0x1ADA, 0x0DF3, 0x050D), (0x2B5E, 0x1E77, 0x1170), (0x3BDF, 0x2EFB, 0x1DD3)]),
+    "coin $05-$07": (0x05, [(0x035F, 0x0259, 0x3800), (0x03FF, 0x02BC, 0x0016), (0x7FFF, 0x47FF, 0x00DF)]),
+    "?-block $19-$1B": (0x19, [(0x477F, 0x3298, 0x15B1), (0x671B, 0x4A34, 0x2D4D), (0x7E97, 0x6DB0, 0x54EA)]),
+}
+
+
+def cycle_phase(colors, cc, pc):
+    """The differing colours that are only palette-cycle phase, and a note
+    per group; an empty set if any differing colour is not explained."""
+    word = lambda buf, i: buf[2 * i] | buf[2 * i + 1] << 8
+    explained, notes = set(), []
+    for name, (first, steps) in PALETTE_CYCLES.items():
+        group = range(first, first + 3)
+        if not any(i in colors for i in group):
+            continue
+        console = tuple(word(cc, i) for i in group)
+        port = tuple(word(pc, i) for i in group)
+        if console in steps and port in steps:
+            explained.update(group)
+            notes.append(f"{name}: console step {steps.index(console)}, port step {steps.index(port)}")
+    return explained, notes
+
 
 # ---------------------------------------------------------------------------
 # The log
@@ -238,7 +271,10 @@ def compare(tag, console, port):
             cw = cc[2 * i] | cc[2 * i + 1] << 8
             pw = pc[2 * i] | pc[2 * i + 1] << 8
             print(f"    colour ${i:02X}: console {cw:04X} port {pw:04X}{note}")
-        bad_sections += bool(colors)
+        explained, notes = cycle_phase(set(colors), cc, pc)
+        for n in notes:
+            print(f"    palette-cycle phase only -- {n}")
+        bad_sections += any(i not in explained for i in colors)
 
     if "vramhash" in console:
         blocks = [b for b in range(32) if console["vramhash"][b] != port["vramhash"][b]]

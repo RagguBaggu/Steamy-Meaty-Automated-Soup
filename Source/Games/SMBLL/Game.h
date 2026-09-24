@@ -205,7 +205,11 @@ private:
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
     void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
     void CheckIfBowserTouchedLava();  // CODE_0FE26D, which ends in the palette engine
-    void HandlePaletteAnimations();   // TODO M3 Unit 7: CODE_0FED86
+    void HandlePaletteAnimations();   // CODE_0FED86 (LevelGraphics.cpp)
+    void QuestionBlockPaletteAnimation(); // CODE_0FEE0D
+    void BonusRoomPaletteAnimation(); // CODE_0FEE44
+    void CavePaletteAnimation();      // CODE_0FEE71
+    void ThunderEffect();             // CODE_0FEF53
     void ProcessPauseMenu();          // TODO M4: CODE_0FDA33
     void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667

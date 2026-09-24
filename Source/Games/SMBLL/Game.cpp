@@ -738,7 +738,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // ---------------------------------------------------------------------------
 void Game::LevelTileAnimations() {}        // TODO M4: CODE_0FF000
 void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
-void Game::HandlePaletteAnimations() {}    // TODO M3 Unit 7: CODE_0FED86
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 
 // ProcessGameMode and the whole title-screen chain are real as of M1;
