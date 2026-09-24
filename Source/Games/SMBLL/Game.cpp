@@ -736,7 +736,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // disassembly; `py -3.13 Tools/SmbllAlign/align.py --diff <addr>` shows how
 // far it is from the SMB1 translation to copy.
 // ---------------------------------------------------------------------------
-void Game::LevelTileAnimations() {}        // TODO M4: CODE_0FF000
 void Game::CheckForPauseButton() {}        // TODO M4: CODE_0FD94F
 void Game::ProcessPauseMenu() {}           // TODO M4: CODE_0FDA33
 

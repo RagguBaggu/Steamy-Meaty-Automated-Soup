@@ -203,9 +203,9 @@ void Game::UploadTilesetGraphics() {
     // Not in the original, and carried over from SMB1's port for the same
     // reason: LevelTileAnimations (CODE_0FF000) only replaces the $1C00
     // tiles every eighth frame, so without a frame-0 upload here the
-    // ?-blocks and coins are blank for up to seven frames after a load --
-    // and until M4 ports CODE_0FF000, forever. The console has them left
-    // over from the previous level; the port wipes VRAM between loads.
+    // ?-blocks and coins are blank for up to seven frames after a load.
+    // The console has them left over from the previous level; the port
+    // wipes VRAM between loads.
     bus_.Write8(0x2115, 0x80);
     SetVRAMAddress(0x1C00);
     RunDMA(0, 0x01, 0x18, kROM_GFX_AnimatedTiles, 0x0600);
@@ -905,6 +905,48 @@ void Game::UpdateUnderwaterWaveTable() {
                         bus_.Read8(kLayer2TilemapQueue + entry));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// CODE_0FF000: the animated tiles -- the ?-block/coin/water frames at VRAM
+// $1C00, one of eight every eighth frame, and on the frame four after,
+// the Layer 3 tiles at $5160. M4 Unit 1. SMB1's LevelTileAnimations
+// ($05E685, verified in SMB1's M4 against an independent model) with
+// SMBLL's two deltas: there is no `LDA $0B76 / BNE` gate, so it runs on
+// every call, and the frames come from SMBLL's own set at $10C000
+// (`LDA #$8000 ... ADC #$4000`).
+// ---------------------------------------------------------------------------
+
+void Game::LevelTileAnimations() {
+    unknownRAM028D_ = 0;
+    if ((frameCounter_ & 0x07) == 0) {
+        // `LDA #$8000`, eight `ADC #$0800`s and `ADC #$4000`: the frame's
+        // 16-bit offset, with the bank kept separately.
+        const uint8_t frame = static_cast<uint8_t>((frameCounter_ & 0x38) >> 3);
+        scratch04_ = frame;
+        graphicsUploadPointer_ = (kROM_GFX_AnimatedTiles & 0xFF0000) |
+                                 ((kROM_GFX_AnimatedTiles + frame * 0x0800) & 0xFFFF);
+        graphicsUploadVRAMAddress_ = 0x1C00;
+        graphicsUploadSize_ = 0x0600;
+        ++unknownRAM028D_;
+        return;
+    }
+    // CODE_0FF041. The 8-bit `STA` lands in the *low byte of the upload
+    // pointer*, which is then read back 16-bit -- so $0285 is clobbered on
+    // every frame this branch runs, including the seven eighths that
+    // return straight afterwards. The `AND #$0038` means the high byte
+    // it also reads never matters.
+    const uint8_t phase = static_cast<uint8_t>(frameCounter_ + 0x04);
+    graphicsUploadPointer_ = (graphicsUploadPointer_ & 0xFFFF00) | phase;
+    if ((phase & 0x07) != 0) {
+        return;
+    }
+    const uint16_t offset = static_cast<uint16_t>((phase & 0x0038) << 3);
+    graphicsUploadPointer_ = (kROM_GFX_Layer3 & 0xFF0000) |
+                             ((kROM_GFX_Layer3 + 0x0300 + offset) & 0xFFFF);
+    graphicsUploadVRAMAddress_ = 0x5160;
+    graphicsUploadSize_ = 0x0040;
+    ++unknownRAM028D_;
 }
 
 // ---------------------------------------------------------------------------

@@ -201,7 +201,7 @@ private:
     void SetColumnTile(uint8_t row, uint8_t tile);     // $06A1,x (writes past row 12 are dropped)
 
     // -- leaves later milestones fill in ------------------------------------
-    void LevelTileAnimations();       // TODO M4: CODE_0FF000
+    void LevelTileAnimations();       // CODE_0FF000 (LevelGraphics.cpp)
     void CheckForPauseButton();       // TODO M4: CODE_0FD94F
     void UpdateTopScore();            // CODE_0D98F2 (GameModes.cpp)
     void CheckIfBowserTouchedLava();  // CODE_0FE26D, which ends in the palette engine

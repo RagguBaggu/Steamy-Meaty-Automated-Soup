@@ -33,10 +33,6 @@ EXPECTED_VRAM = {
     3: "words $0C00-$0FFF: BG2's second screen, which nothing has written yet on either side -- the "
        "console's words there are power-on/shell leftovers and the port's are 0 (every differing word "
        "is port 0000; the 256 the port does write match)",
-    7: "words $1C00-$1FFF: the animated ?-block/coin tiles; LevelTileAnimations (CODE_0FF000) is M4's, "
-       "so the port holds frame 0 where the console holds whatever frame it is on",
-    20: "words $5000-$53FF: CODE_0FF000 also animates the Layer 3 tiles at $5160 every eighth frame "
-        "(SMB1's CODE_05E6CB) -- M4's, as above",
 }
 # SMAS_BoxArtGFX: the shell uploads it for game select and SMBLL never
 # overwrites it, while the probe's DebugLaunchSMBLL skips the shell. The
@@ -196,9 +192,55 @@ def vram_word(vram, w):
     return vram[w * 2] | vram[w * 2 + 1] << 8
 
 
+# CODE_0FF000's two animated uploads: eight frames of $600 bytes at VRAM
+# $1C00 from SMBLL_UncompressedGFX_AnimatedTiles ($10C000), and eight of
+# $40 bytes at $5160 from the Layer 3 tiles + $300. Which frame a dump
+# shows depends on $0009, and the console's level-entry stalls leave its
+# frame counter a few frames off the port's, so a differing block is
+# checked by putting each frame in turn into the port's block: a match
+# with the console's hash means the difference is animation phase only.
+ANIMATED_UPLOADS = {
+    7: (0x1C00, [0x10C000 + f * 0x800 for f in range(8)], 0x600),
+    20: (0x5160, [0x0CF800 + 0x300 + (p << 3) for p in range(0, 0x40, 8)], 0x40),
+}
+
+
+def rom_bytes(addr, n):
+    import glob
+    rom = open(glob.glob("rom/*.sfc")[0], "rb").read()
+    off = ((addr >> 16) & 0x7F) * 0x8000 + (addr & 0x7FFF)
+    return rom[off:off + n]
+
+
+def block_hash(vram, block):
+    s = 0
+    for w in range(block * 0x400, block * 0x400 + 0x400):
+        s = (s * 31 + vram_word(vram, w)) & 0xFFFFFFFF
+    return s
+
+
+def animation_phase(block, console_hash, vram):
+    """(console frame, port frame) if substituting a frame reproduces the
+    console's hash, else None."""
+    if block not in ANIMATED_UPLOADS:
+        return None
+    word, sources, size = ANIMATED_UPLOADS[block]
+    port_frame = None
+    matches = []
+    for f, src in enumerate(sources):
+        data = rom_bytes(src, size)
+        v = bytearray(vram)
+        v[word * 2:word * 2 + size] = data
+        if bytes(v[word * 2:word * 2 + size]) == bytes(vram[word * 2:word * 2 + size]):
+            port_frame = f
+        if block_hash(v, block) == console_hash:
+            matches.append(f)
+    return (matches[0], port_frame) if matches else None
+
+
 def port_sections(d):
     vram, ram = d["vram"], d["ram"]
-    sec = {"map16": [], "cgram": list(d["cgram"]), "vramhash": []}
+    sec = {"map16": [], "cgram": list(d["cgram"]), "vramhash": [], "vram": vram}
     for row in range(13):
         sec["map16"].append([ram[0x500 + (c // 16) * 0xD0 + (c % 16) + row * 0x10] for c in range(32)])
     for name, base in TILEMAPS:
@@ -283,11 +325,20 @@ def compare(tag, console, port):
         # above apart from unwritten off-screen words.
         maps = {b for name, base in TILEMAPS if name in clean_maps
                 for b in (base // 0x400, base // 0x400 + 1)}
+        phased = {}
+        for b in blocks:
+            if "vram" in port:
+                hit = animation_phase(b, console["vramhash"][b], port["vram"])
+                if hit is not None:
+                    phased[b] = hit
         for b in blocks:
             why = EXPECTED_VRAM.get(b) or ("a tilemap block; see its line above" if b in maps else None)
+            if b in phased:
+                why = (f"animation phase only -- console on frame {phased[b][0]}, port on frame "
+                       f"{phased[b][1]}; with the console's frame put in, the hashes match")
             print(f"    words ${b * 0x400:04X}-${b * 0x400 + 0x3FF:04X}" +
                   (f"  (expected: {why})" if why else ""))
-        bad_sections += any(b not in EXPECTED_VRAM and b not in maps for b in blocks)
+        bad_sections += any(b not in EXPECTED_VRAM and b not in maps and b not in phased for b in blocks)
     return bad_sections
 
 
