@@ -1149,6 +1149,10 @@ the ending's save matching `smbll_save_check.py`'s model -- once the
 replay restored `$70000F`: SMBLL's close-up variant is picked by SMB1's
 heart-eyes flag, which lives in SRAM outside the slot. The probes now log
 the SMAS-global SRAM (`G 700000`, `G 701FE0`) and the replay restores it.
+**1-4 with Bowser still alive** (the bridge collapse, `CODE_0DD3BA`)
+replays **IDENTICAL** as well: 51 rows over 1208 passes, the collapse
+state ending on pass 135 on both sides -- it waits for Bowser to fall off
+screen, so that is his fall's timing, though no column follows his slot.
 
 **Self-test**: `--record-replay FILE` (in the `--smbll` boot mode) writes
 the Lua's log format from a port run, and replaying it with
