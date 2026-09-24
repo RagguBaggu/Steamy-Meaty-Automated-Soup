@@ -24,8 +24,8 @@ using Games::Common::AddWithCarry;
 using Games::Common::SubWithBorrow;
 
 // ---------------------------------------------------------------------------
-// WRAM the original addresses absolutely and hardware DMAs from, so it
-// stays in Soup::Bus WRAM rather than becoming a C++ member.
+// WRAM the original addresses absolutely and hardware DMAs from, used by
+// address rather than through a named view in Game.h.
 // ---------------------------------------------------------------------------
 inline constexpr uint32_t kOAMBuffer = 0x000800;          // RAM_SMBLL_Global_OAMBuffer, 128 x 4
 inline constexpr uint32_t kUpperOAMBuffer = 0x000A00;     // SMBLL_UpperOAMBuffer, 32 bytes

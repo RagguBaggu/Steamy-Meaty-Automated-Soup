@@ -58,8 +58,7 @@ constexpr uint32_t kROM_PauseWindowHDMATable = 0x0FDE7E;
 constexpr uint32_t kROM_PauseMenuGFX = 0x38B000;
 constexpr uint32_t kROM_SpriteGlobalTilesTail = 0x078000 + 0x3800;
 
-// The pause state. Unregistered in the RAM map, so bus-backed (the
-// level-load wipes reach them there).
+// The pause state, read and written by address (no view in Game.h).
 constexpr uint16_t kRAM_UnpauseDebounce = 0x0777;   // $0777
 constexpr uint16_t kRAM_PauseMenuOption = 0x0B77;   // $0B77: 0 CONTINUE, 1 SAVE, 2 END
 constexpr uint16_t kRAM_PauseHoldTimer = 0x0F8A;    // $0F8A
@@ -68,7 +67,7 @@ constexpr uint16_t kRAM_WindowLeft = 0x0B6D;
 constexpr uint16_t kRAM_WindowRight = 0x0B6F;
 constexpr uint16_t kRAM_WindowTop = 0x0B71;
 constexpr uint16_t kRAM_WindowBottom = 0x0B73;
-// $1204-$1208, the window mirrors (bus-backed in SMBLL's port).
+// $1204-$1208, the window mirrors (by address in SMBLL's port).
 constexpr uint32_t kBG1And2WindowMaskSettings = 0x001204;
 constexpr uint32_t kBG3And4WindowMaskSettings = 0x001205;
 constexpr uint32_t kObjectAndColorWindowSettings = 0x001206;

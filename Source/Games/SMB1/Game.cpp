@@ -11,9 +11,7 @@ namespace Games::SMB1 {
 
 
 Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq)
-    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), wram_(bus.Wram()) {
-    RegisterRamMap();
-}
+    : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), wram_(bus.Wram()) {}
 
 bool Game::TakeExitToShellRequest() {
     bool requested = exitToShellRequested_;

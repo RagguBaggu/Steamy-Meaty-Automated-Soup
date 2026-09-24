@@ -838,15 +838,11 @@ int main(int argc, char** argv) {
                             wram[w] = bus.Read8(static_cast<uint32_t>(0x7E0000 + w));
                         }
                         writeBin("capture.wram", wram.data(), wram.size());
-                        // SMB1 splits its RAM between Soup::Bus and C++
-                        // members, and the loop above goes through the bus
-                        // -- so every member-backed address in capture.wram
-                        // is garbage. That is most of the game state worth
-                        // having in a capture (game mode, player state, the
-                        // level loader's sub-state), which made a capture
-                        // useless for anything but rendering. DebugPeekRam
-                        // routes through the member map, so this second
-                        // file is the one to read for game state.
+                        // capture.smb1ram is low WRAM through DebugPeekRam.
+                        // Since the WRAM migration it equals the first $2000
+                        // bytes of capture.wram (SMB1's RAM lives in bus WRAM);
+                        // it predates that, when most of SMB1's state was in
+                        // C++ members, and stays for the tools that read it.
                         {
                             std::vector<uint8_t> smb1(0x2000);
                             for (size_t r = 0; r < smb1.size(); ++r) {
@@ -930,7 +926,8 @@ int main(int argc, char** argv) {
                         std::string bytes;
                         for (uint16_t i = 0; i < var.size && i < 16; ++i) {
                             char buf[4];
-                            std::snprintf(buf, sizeof(buf), "%02X ", var.data[i]);
+                            std::snprintf(buf, sizeof(buf), "%02X ",
+                                          g.DebugPeekRam(static_cast<uint16_t>(var.address + i)));
                             bytes += buf;
                         }
                         if (var.size > 16) {
@@ -1074,12 +1071,10 @@ int main(int argc, char** argv) {
             // otherwise fires constantly at hofs=0000 and drowns out the
             // real thing. $7FFF00 = CurrentGameX2 ($02 = SMB1), $0772 = the
             // game mode (1 = in a level), $000F = the player state.
-            // Read SMB1's state through DebugPeekRam, NOT through the bus:
-            // a large part of SMB1's RAM map lives in C++ members rather
-            // than in Soup::Bus, so bus.Read8(0x7E0772) reads unrelated
-            // memory. Both $0772 (CurrentState) and $000F (player state)
-            // are members -- gating on the bus made this watch silently
-            // never fire, which is worse than no watch at all.
+            // (SMB1's RAM has lived in bus WRAM since the WRAM migration,
+            // so DebugPeekRam and a bus read of $7E0000+ now agree. Before
+            // it, most of this state was in C++ members and a bus read
+            // silently never matched -- which made this watch never fire.)
             bool inSmb1Level = false;
             if (cart && cart->ActiveGameX2() == 0x02) {
                 const Games::SMB1::Game& smb1watch = cart->Smb1();

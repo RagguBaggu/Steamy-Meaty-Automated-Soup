@@ -776,7 +776,7 @@ void Game::AdvanceToNextWorld() {
 void Game::SetUpCutsceneWindow() {
     FillWindowTable(); // CODE_0FDE85 (Pause.cpp)
     ArmWindowHDMA();   // CODE_0FDE22 (Pause.cpp)
-    bus_.Write8(0x1204, 0x22); // the window mirrors are bus-backed here
+    bus_.Write8(0x1204, 0x22); // the window mirrors, by address here
     bus_.Write8(0x1205, 0x02);
     bus_.Write8(0x1207, 0x15);
     bus_.Write8(0x1208, 0x02);
