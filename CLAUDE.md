@@ -379,7 +379,9 @@ here.
   below.
   **SMBLL (`Source/Games/SMBLL/`, plan in `docs/SMBLL_PORT_PLAN.md`,
   second revision 2026-09-21): M0 done and audited; M1 code-complete
-  2026-09-22, its Mesen gate still to run.** M0 is the boot path, main loop, VBlank and IRQ, with
+  2026-09-22; Mesen gate run 2026-09-23 -- Map16 and every visible
+  tilemap word IDENTICAL on the title, preview and first screen, only
+  `CODE_0FED86`'s palette-cycle colours (M3 Unit 7) left.** M0 is the boot path, main loop, VBlank and IRQ, with
   `Cartridge` dispatching `$7FFF00 == 4`; it was re-read line by line
   against the disassembly on 2026-09-21 and one real bug came out --
   `PollJoypadInputs` had copied SMB1's two-player loop, where SMBLL polls
@@ -546,8 +548,10 @@ here.
   `$0900` OAM page, and `CODE_0FF24F` pushes the player a pixel right
   every other or every fourth frame on overworld levels. A sweep of
   worlds 1-8 with Right held found it in 7-3; traced and rendered there.
-  **M2 is code-complete as of 2026-09-23.** Its gate -- the Mesen physics
-  compare for both brothers -- is next.
+  **M2 is code-complete as of 2026-09-23, and its gate passed the same
+  day**: the Mesen physics compare is IDENTICAL over 300 frames for both
+  Mario and Luigi. The user also confirmed on the cartridge that 1-1's
+  middle ?-block is a poison mushroom.
   **M3 Unit 1 (2026-09-23): `Sprites.cpp`**, the sprite engine's spine
   -- from SMB1's, whose own audit found only unwritten scratch bytes.
   SMBLL's deltas: twelve maze checkpoints with a per-checkpoint room

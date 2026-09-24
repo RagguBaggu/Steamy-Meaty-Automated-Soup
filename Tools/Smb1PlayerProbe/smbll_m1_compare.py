@@ -30,9 +30,24 @@ TILEMAPS = (("bg1", 0x0000), ("bg2", 0x0800), ("bg3", 0x5800))
 # VRAM blocks whose content is expected to differ at this milestone, and
 # why. Block n covers words n*$400..n*$400+$3FF.
 EXPECTED_VRAM = {
+    3: "words $0C00-$0FFF: BG2's second screen, which nothing has written yet on either side -- the "
+       "console's words there are power-on/shell leftovers and the port's are 0 (every differing word "
+       "is port 0000; the 256 the port does write match)",
     7: "words $1C00-$1FFF: the animated ?-block/coin tiles; LevelTileAnimations (CODE_0FF000) is M4's, "
        "so the port holds frame 0 where the console holds whatever frame it is on",
+    20: "words $5000-$53FF: CODE_0FF000 also animates the Layer 3 tiles at $5160 every eighth frame "
+        "(SMB1's CODE_05E6CB) -- M4's, as above",
 }
+# SMAS_BoxArtGFX: the shell uploads it for game select and SMBLL never
+# overwrites it, while the probe's DebugLaunchSMBLL skips the shell. The
+# same gap SMB1's compare settled with smb1_vram_gap_probe.lua.
+for _b in (14, 15, 16, 17, 18, 19, 21):
+    EXPECTED_VRAM[_b] = "the shell's box art (SMAS_BoxArtGFX), which the probe's direct launch never uploads"
+
+# The save chunk the shell's GameMode08 copies to $7FFB00 is skipped by the
+# direct launch too, and CODE_0FD051 reads the life count from +3, so seed
+# it: the console run of 2026-09-23 showed "x 5" (4 lives) on the preview.
+SAVE_SEED = ["--poke", "7FFB03:04@0"]
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +146,7 @@ def level_args(header):
 
 
 def port_dump(tag, header, workdir):
-    base = [] if tag == "title" else level_args(header)
+    base = SAVE_SEED + ([] if tag == "title" else level_args(header))
     rows = trace_rows(base + ["--frames", "900"])
     t = trigger_frame(rows, tag)
     if t is None:
@@ -186,17 +201,28 @@ def compare(tag, console, port):
             print(f"    row {r} col {c}: console {console['map16'][r][c]:02X} port {port['map16'][r][c]:02X}")
         bad_sections += bool(diffs)
 
+    clean_maps = set()
     for name, base in TILEMAPS:
         if name not in console:
             print(f"  {name}       missing from the log")
             continue
         diffs = [(r, c) for r in range(32) for c in range(64)
                  if console[name][r][c] != port[name][r][c]]
-        print(f"  {name}       {'IDENTICAL' if not diffs else f'{len(diffs)} of 2048 words differ'}")
+        # Off the first screen's 32x28 visible area with the port at 0:
+        # a word neither side has written yet, holding power-on or shell
+        # leftovers on the console (the direct launch skips the shell).
+        # Counted, not failed.
+        leftover = [(r, c) for r, c in diffs
+                    if port[name][r][c] == 0 and (c >= 32 or r >= 28)]
+        diffs = [d for d in diffs if d not in leftover]
+        note = f"  (+{len(leftover)} unwritten off-screen words, port 0000)" if leftover else ""
+        print(f"  {name}       {'IDENTICAL' if not diffs else f'{len(diffs)} of 2048 words differ'}{note}")
         for r, c in diffs[:6]:
             addr = base + (c // 32) * 0x400 + r * 32 + (c % 32)
             print(f"    ${addr:04X} (row {r} col {c}): console {console[name][r][c]:04X} port {port[name][r][c]:04X}")
         bad_sections += bool(diffs)
+        if not diffs:
+            clean_maps.add(name)
 
     if "cgram" in console:
         cc, pc = console["cgram"], port["cgram"]
@@ -217,10 +243,15 @@ def compare(tag, console, port):
     if "vramhash" in console:
         blocks = [b for b in range(32) if console["vramhash"][b] != port["vramhash"][b]]
         print(f"  vram      {'IDENTICAL (32 blocks)' if not blocks else f'{len(blocks)} of 32 blocks differ'}")
+        # A tilemap block is explained when its tilemap compared clean
+        # above apart from unwritten off-screen words.
+        maps = {b for name, base in TILEMAPS if name in clean_maps
+                for b in (base // 0x400, base // 0x400 + 1)}
         for b in blocks:
+            why = EXPECTED_VRAM.get(b) or ("a tilemap block; see its line above" if b in maps else None)
             print(f"    words ${b * 0x400:04X}-${b * 0x400 + 0x3FF:04X}" +
-                  (f"  (expected: {EXPECTED_VRAM[b]})" if b in EXPECTED_VRAM else ""))
-        bad_sections += bool(blocks)
+                  (f"  (expected: {why})" if why else ""))
+        bad_sections += any(b not in EXPECTED_VRAM and b not in maps for b in blocks)
     return bad_sections
 
 

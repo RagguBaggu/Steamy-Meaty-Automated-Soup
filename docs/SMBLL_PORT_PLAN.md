@@ -997,6 +997,19 @@ on M3's draw engine (`CODE_0DEE6F`), the level's own entry setup on M2's
 `GameMode03_GameOverScreen` -- which is also why `CODE_0D99CA` and the
 `CODE_0D8B34` arm are translated but not yet exercised by any run.
 
+**M1's Mesen gate, run 2026-09-23** (`log_probe_m1.txt`): Map16, BG1,
+BG2 and BG3 are IDENTICAL on every visible word of the title, the preview
+and 1-1's first screen. `smbll_m1_compare.py` now separates out what is
+not the port's fault. It counts, rather than fails, off-screen tilemap
+words the port holds at 0 (neither side has written them). It annotates
+the shell's box art, the M4 tile animations (the `$1C00` block *and* the
+Layer 3 tiles at `$5160`) and BG2's unwritten second screen. It also
+seeds `$7FFB03` (the life count the shell's save chunk carries, which
+the direct launch skips; the preview's "x 5" came out "x 1" without it).
+What remains is CGRAM `$05-$07`/`$13-$1B`, which is exactly what
+`CODE_0FED86` writes (mirror words `$100A-$100E` and `$1026-$1036`), so
+it closes with M3 Unit 7. Rerun the compare on the same log then.
+
 **One thing to check on hardware**: on the probe's debug-launch path the
 preview reads one life, because `$7FFB03` arrives as zero. The routine
 that reads it is verified correct by staging -- poking `$7FFB03` moves
