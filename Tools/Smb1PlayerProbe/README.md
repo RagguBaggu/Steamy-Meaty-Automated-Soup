@@ -1142,7 +1142,13 @@ Three details the replay depends on:
 bridge (`smas_bridge.lua`, `ending 0`) from a savestate at the axe, replays
 **IDENTICAL** -- all 40 console rows over 910 passes (19 console lag frames
 skipped), through the world advance into 7-1, save slot and top score
-included, with or without the snapshot pass's VBlank.
+included, with or without the snapshot pass's VBlank. **8-4** (Peach, the
+heart close-up, PUSH START, the ending menu's SAVE moving the file to
+world 9) replays **IDENTICAL** too -- 141 console rows over 1637 passes,
+the ending's save matching `smbll_save_check.py`'s model -- once the
+replay restored `$70000F`: SMBLL's close-up variant is picked by SMB1's
+heart-eyes flag, which lives in SRAM outside the slot. The probes now log
+the SMAS-global SRAM (`G 700000`, `G 701FE0`) and the replay restores it.
 
 **Self-test**: `--record-replay FILE` (in the `--smbll` boot mode) writes
 the Lua's log format from a port run, and replaying it with

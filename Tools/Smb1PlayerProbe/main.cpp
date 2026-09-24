@@ -468,6 +468,10 @@ struct ReplayLog {
     // fed to the same pass. (Mesen's debug peek of $2140-$2143 always
     // returns 0, which is what the first console log recorded.)
     bool portsAreReads = false;
+    // G lines: SMAS-global SRAM outside the save slot, as it was at the
+    // trigger. The ending reads some of it -- $70000F, SMB1's heart-eyes
+    // flag, picks the close-up SMBLL shows.
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> sram;
 };
 
 bool LoadReplayLog(const char* path, ReplayLog& log) {
@@ -516,6 +520,15 @@ bool LoadReplayLog(const char* path, ReplayLog& log) {
                     log.wram[base + k / 2] = hexByte(hex, k);
                 }
             }
+        } else if (tag == "G") {
+            std::string address, hex;
+            fields >> address >> hex;
+            std::vector<uint8_t> bytes;
+            for (size_t k = 0; k + 1 < hex.size(); k += 2) {
+                bytes.push_back(hexByte(hex, k));
+            }
+            log.sram.emplace_back(static_cast<uint32_t>(std::stoul(address, nullptr, 16)),
+                                  std::move(bytes));
         } else if (tag == "S" && !sawStartSave) {
             std::string address, byte;
             fields >> address;
@@ -1056,7 +1069,13 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        // The save file: the same slot offset, its bytes and the top score.
+        // The global SRAM the log carries, then the save file: the same
+        // slot offset, its bytes and the top score.
+        for (const auto& [address, bytes] : log.sram) {
+            for (size_t k = 0; k < bytes.size(); ++k) {
+                bus.Write8(address + static_cast<uint32_t>(k), bytes[k]);
+            }
+        }
         if (log.slotAddress >= 0x700010) {
             const uint32_t offset = log.slotAddress - 0x700010;
             bus.Write8(0x700004, static_cast<uint8_t>(offset & 0xFF));

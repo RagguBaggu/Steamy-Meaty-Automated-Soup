@@ -1199,9 +1199,10 @@ its listing first, then SMBLL's from it):
    of the staged ending reproduces all 2259 rows, save included, so low
    WRAM carries all the state the cutscene needs. `smbll_save_probe.lua` +
    `smbll_save_check.py` check every save against a model of
-   `SMBLL_SaveGame_Main` taken from the listing. Runs wanted: a Toad
-   castle (6-4 especially), 8-4 with the ending's SAVE, and a play session
-   saving every way the pause and game-over menus allow.
+   `SMBLL_SaveGame_Main` taken from the listing. **Run 2026-09-24 through
+   the Mesen bridge: 6-4 (Toad) and 8-4 (Peach, the ending menu's SAVE,
+   world 9) both replay IDENTICAL**, and the ending's save matches the
+   model. Still wanted: saves from the pause and game-over menus.
 
 ---
 
