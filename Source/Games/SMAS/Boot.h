@@ -134,6 +134,7 @@ public:
 
     uint32_t FrameCounter() const { return frameCounter_; }
     uint8_t GameMode() const { return gameMode_; }
+    uint8_t TitleScreenState() const { return titleScreenState_; } // probe/debug view
 
     // SMAS_ResetToSMASTitleScreen_Main (Routine_Macros_SMAS.asm:154-194):
     // what every subgame jumps to when it hands control back (X+Y quit,

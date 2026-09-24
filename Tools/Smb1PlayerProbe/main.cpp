@@ -1108,9 +1108,20 @@ int main(int argc, char** argv) {
             char row[256];
             if (gameX2 == 0) {
                 std::snprintf(row, sizeof(row), "   %02X        %02X    %02X      %02X"
-                                                "       --    --   --   --   --      --      --    --",
+                                                "       --    --   --   --   --      --      --    --  title %02X",
                               gameX2, cart.Shell().GameMode(), bus.Read8(0x701FF0),
-                              bus.Read8(0x701FF2));
+                              bus.Read8(0x701FF2), cart.Shell().TitleScreenState());
+            } else if (gameX2 == 0x04) {
+                // Demo 1 is SMBLL. Same columns, read from SMBLL's module;
+                // PADHOLD is its $0FF4, the pad CODE_0FF760's script drives.
+                Games::SMBLL::Game& g = cart.Smbll();
+                std::snprintf(row, sizeof(row), "   %02X        --    %02X      %02X"
+                                                "       %02X    %02X   %02X   %02X   %02X   %02X      %02X      %02X    %02X",
+                              gameX2, bus.Read8(0x701FF0), bus.Read8(0x701FF2),
+                              g.GameMode(), g.CurrentState(), g.DebugPeekRam(0x0717),
+                              g.DebugPeekRam(0x0718), g.DebugPeekRam(0x07FB),
+                              g.DebugPeekRam(0x0FF4), g.DebugPeekRam(0x0086),
+                              g.DebugPeekRam(0x0400), g.DebugPeekRam(0x0057));
             } else {
                 Games::SMB1::Game& g = cart.Smb1();
                 std::snprintf(row, sizeof(row), "   %02X        --    %02X      %02X"
