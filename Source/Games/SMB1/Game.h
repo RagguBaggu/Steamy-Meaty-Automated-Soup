@@ -860,7 +860,9 @@ private:
     // RAM variable below is a view onto it (docs/WRAM_MIGRATION_PLAN.md),
     // so it must stay declared before all of them.
     uint8_t* const wram_;
+    // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
+    bool playerRelativeCarry_ = false;          // the carry SMB1_CheckPlayerPositionRelativeToSprite_X returns
     std::vector<RamVar> ramMap_;
 
     // ---- Direct page / low WRAM ($0000-$00FF) ----
@@ -905,21 +907,21 @@ private:
     uint8_t& scratchF9_ = wram_[0x00F9];        // RAM_SMB1_Global_ScratchRAMF9: castle ceiling run counter
     Le24 levelDataPointer_{wram_ + 0x00FA};     // RAM_SMB1_Level_LevelDataPtrLo/Hi/Bank $00FA-$00FC
     Le24 spriteListDataPointer_{wram_ + 0x00FD}; // RAM_SMB1_Level_SpriteListDataLo/Hi/Bank $00FD-$00FF
-    // The level engine's direct-page scratch bytes $00-$07. Not in the
-    // address map: DMA sources are staged at bus $0000 by the fade code,
-    // so these must not shadow the bus there. They only carry values
-    // between the object decoder and its handlers within one frame.
-    bool playerRelativeCarry_ = false;          // the carry SMB1_CheckPlayerPositionRelativeToSprite_X returns
-    uint8_t scratch00_ = 0;
-    uint8_t scratch01_ = 0;
-    uint8_t scratch02_ = 0;
-    uint8_t scratch03_ = 0;
-    uint8_t scratch04_ = 0;
-    uint8_t scratch05_ = 0;
-    uint8_t scratch06_ = 0;
-    uint8_t scratch07_ = 0;
-    uint8_t layer2Column00_ = 0;                // $00/$01 as CODE_049BBC's 16-bit VRAM column address (+$800)
-    uint8_t layer2Column01_ = 0;
+    // The direct-page scratch bytes $00-$07. The same bytes the DMA fills
+    // stage their source at (ClearLayer3Tilemap, ClearTilemapsAfterFadeOut,
+    // ClearTilemapsForPreview), and the same bytes CODE_039F3E's page-0
+    // wipe zeroes -- one home each, as on the cartridge.
+    uint8_t& scratch00_ = wram_[0x0000];        // ScratchRAM00
+    uint8_t& scratch01_ = wram_[0x0001];        // ScratchRAM01
+    uint8_t& scratch02_ = wram_[0x0002];        // ScratchRAM02
+    uint8_t& scratch03_ = wram_[0x0003];        // ScratchRAM03
+    uint8_t& scratch04_ = wram_[0x0004];        // ScratchRAM04
+    uint8_t& scratch05_ = wram_[0x0005];        // ScratchRAM05
+    uint8_t& scratch06_ = wram_[0x0006];        // ScratchRAM06
+    uint8_t& scratch07_ = wram_[0x0007];        // ScratchRAM07
+    // $00/$01 again, as CODE_049BBC's 16-bit VRAM column address (+$800).
+    uint8_t& layer2Column00_ = wram_[0x0000];   // ScratchRAM00
+    uint8_t& layer2Column01_ = wram_[0x0001];   // ScratchRAM01
 
     // ---- $0100-$01FF ----
     uint8_t unknownRAM0109_ = 0;                // $0109: a gap was seen in this column's ground mask

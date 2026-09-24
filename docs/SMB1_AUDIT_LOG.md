@@ -830,6 +830,34 @@ The eight SMB1 traces are byte-identical. None of them reaches a
 springboard, a swimming big player, an even checkpoint, a row-11 tree
 top, a pulley snap or a busy coin slot, which is why these survived.
 
+## WRAM migration Phase 2 (2026-09-24): the scratch bytes $00-$07
+
+`scratch00_`-`07_` and `layer2Column00_`/`01_` became views onto bus
+`$0000-$0007` (docs/WRAM_MIGRATION_PLAN.md, hazard 1). A read-before-write
+survey of every use found no behaviour change, and the gate agrees: 154/154
+identical with the raw `$00-$07` digest column masked. That column moved
+in the 60 SMB1 runs, by design: it used to read the bus's DMA-fill staging,
+and now reads the scratch bytes themselves (e.g. the VBlank's `$02 = $03`).
+
+### Now faithful (no reader depended on the difference)
+
+- **CODE_039F3E's page-0 wipe zeroes `$00-$07` on the cartridge.** The
+  port's unregistered scratch members used to survive it. No read
+  consumes the zeros before a write.
+- **The three DMA fills leave `$00 = 0`** (`ClearLayer3Tilemap`,
+  `ClearTilemapsAfterFadeOut`, `ClearTilemapsForPreview`, each
+  `STA $00`/DMA). No `$00` read can follow one before a write.
+- **`BufferLevelColumn` leaves the Layer 2 column address in `$00/$01`**,
+  as the ROM does, where the port used to leave `$20`/`$40` and a stale
+  `$01`. Nothing reads it afterwards.
+
+### Scratch gap (left alone)
+
+- `CODE_049BBC` also leaves `$02/$03` (`STA $02`, a 16-bit count down
+  from `$0020`) and `$04/$05` (`STX $04`, the Map16 index), and the
+  port's `EmitLayer2Columns` writes neither. Nothing reads them before
+  writing them.
+
 ---
 
 ## Files not yet audited
