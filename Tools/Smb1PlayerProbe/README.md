@@ -1052,6 +1052,25 @@ The player jumps into 1-1's Parakoopa and dies at t=148. **Result,
 2026-09-23: IDENTICAL on hardware**, all 300 frames x 65 columns. Set `SUPPRESS_SPRITES = true` again to rerun
 the M2 gate.
 
+### `--smbll --toad`: SMBLL's Toad scenes against the same model
+
+SMBLL's CODE_00D626 is SMB1's CODE_04EE26 relocated byte for byte, so
+`toad_model.py` checks both games. `--smbll --toad --world N` stages and
+steps SMBLL's copy exactly as `--toad` does SMB1's (the trace header still
+reads `smb1_toad_probe`):
+
+```
+for w in 1..13, size 1/0:  Smb1PlayerProbe --smbll --toad --world w --frames 400 [--poke 754:00@0]
+                           toad_model.py --world w --frames 400 --size s
+```
+
+**Result, 2026-09-24: identical**, 13 world indices x both sizes x 400
+frames. The staging now puts the pair at Y `$B8` (CODE_03C6C0 /
+CODE_0DC56E) and sets `$02` each frame as each game's VBlank does (`$03`
+SMB1, `$0F` SMBLL); with the old `$C0` and `$02 = 0`, world 6 landed on
+its first frame and its fall clamp -- the one the M4 Unit 5 audit found
+reading the wrong `$02` -- was never exercised.
+
 ### `smbll_sweep.py`: the sprite-list population sweep
 
 ```

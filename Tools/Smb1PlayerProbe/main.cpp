@@ -857,6 +857,68 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    // CODE_04EE26 / SMBLL's CODE_00D626 on its own (--toad). A generic
+    // lambda so the same staging and trace serve both games -- SMBLL's
+    // scenes are SMB1's code relocated, so toad_model.py checks both.
+    auto runToadTrace = [&](auto& game) {
+        // CODE_04EE26 on its own. The level underneath is only there to
+        // give the scene a booted Game to run in: the trace stages the
+        // pair sprite by hand and then steps the scene directly, with
+        // the frame counter driven off the trace index and the RNG held
+        // at a fixed pattern, so the whole thing is a pure function of
+        // (world, frame) that a model can reproduce.
+        //
+        // `--world N` picks which of the seven scenes runs (1-based, as
+        // everywhere else); `--frames N` how long to run it for.
+        game.DebugStageToadScene(static_cast<uint8_t>(world));
+        for (uint8_t i = 0; i < 7; ++i) {
+            game.DebugPokeRam(static_cast<uint16_t>(0x07B7 + i), static_cast<uint8_t>(i + 1));
+        }
+        const int frames = scriptLength == kScriptLength ? 240 : scriptLength;
+        std::printf("TRACE BEGIN smb1_toad_probe world=%d len=%d port\n", world + 1, frames);
+        std::printf("HDR    n  B9C B9D B9E B9F BA0 BA1 BA4 BA6 BA7 "
+                    "BB0 BB1 BB2 BB3 BB4 BB5 BB6 BB7 BB8 BB9 BBA BBB "
+                    "F7D F7F 021D 03AE 03CE 0E67 YLO YSP SYS SYP CH1 CH2 OAM...\n");
+        for (int frame = 0; frame < frames; ++frame) {
+            for (const Poke& poke : pokes) {
+                if (poke.frame == frame) {
+                    if (poke.address > 0xFFFF) {
+                        bus.Write8(poke.address, poke.value);
+                    } else {
+                        game.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
+                    }
+                }
+            }
+            game.DebugStepToadScene(static_cast<uint8_t>(frame & 0xFF));
+            std::printf("%03d", frame);
+            for (uint16_t address : {0x0B9C, 0x0B9D, 0x0B9E, 0x0B9F, 0x0BA0, 0x0BA1, 0x0BA4,
+                                     0x0BA6, 0x0BA7, 0x0BB0, 0x0BB1, 0x0BB2, 0x0BB3, 0x0BB4,
+                                     0x0BB5, 0x0BB6, 0x0BB7, 0x0BB8, 0x0BB9, 0x0BBA, 0x0BBB,
+                                     0x0F7D, 0x0F7F, 0x021D, 0x03AE, 0x03CE, 0x0E67, 0x0238,
+                                     0x00A1, 0x043D, 0x041D, 0x1600, 0x1601}) {
+                std::printf(" %02X", game.DebugPeekRam(address));
+            }
+            // The sparkle band (OAM entries $00-$03) and the whole
+            // sprite band ($40-$7F), then their tile-size bytes.
+            for (uint32_t byte = 0x0800; byte < 0x0810; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            for (uint32_t byte = 0x0900; byte < 0x0A00; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            for (uint32_t byte = 0x0D00; byte < 0x0E00; ++byte) {
+                std::printf(" %02X", bus.Read8(byte));
+            }
+            std::printf("\n");
+        }
+        std::printf("TRACE COMPLETE\n");
+    };
+    if (toadMode && smbllMode) {
+        cart.DebugLaunchSMBLL(static_cast<uint8_t>(world), static_cast<uint8_t>(level));
+        runToadTrace(cart.Smbll());
+        return 0;
+    }
+
     if (smbllMode) {
         // SMBLL's M0 skeleton: SMASSMBLLReset, then the main loop and the
         // VBlank routine with every game-mode leaf still stubbed. What
@@ -1212,57 +1274,7 @@ int main(int argc, char** argv) {
     }
 
     if (toadMode) {
-        // CODE_04EE26 on its own. The level underneath is only there to
-        // give the scene a booted Game to run in: the trace stages the
-        // pair sprite by hand and then steps the scene directly, with
-        // the frame counter driven off the trace index and the RNG held
-        // at a fixed pattern, so the whole thing is a pure function of
-        // (world, frame) that a model can reproduce.
-        //
-        // `--world N` picks which of the seven scenes runs (1-based, as
-        // everywhere else); `--frames N` how long to run it for.
-        game.DebugStageToadScene(static_cast<uint8_t>(world));
-        for (uint8_t i = 0; i < 7; ++i) {
-            game.DebugPokeRam(static_cast<uint16_t>(0x07B7 + i), static_cast<uint8_t>(i + 1));
-        }
-        const int frames = scriptLength == kScriptLength ? 240 : scriptLength;
-        std::printf("TRACE BEGIN smb1_toad_probe world=%d len=%d port\n", world + 1, frames);
-        std::printf("HDR    n  B9C B9D B9E B9F BA0 BA1 BA4 BA6 BA7 "
-                    "BB0 BB1 BB2 BB3 BB4 BB5 BB6 BB7 BB8 BB9 BBA BBB "
-                    "F7D F7F 021D 03AE 03CE 0E67 YLO YSP SYS SYP CH1 CH2 OAM...\n");
-        for (int frame = 0; frame < frames; ++frame) {
-            for (const Poke& poke : pokes) {
-                if (poke.frame == frame) {
-                    if (poke.address > 0xFFFF) {
-                        bus.Write8(poke.address, poke.value);
-                    } else {
-                        game.DebugPokeRam(static_cast<uint16_t>(poke.address), poke.value);
-                    }
-                }
-            }
-            game.DebugStepToadScene(static_cast<uint8_t>(frame & 0xFF));
-            std::printf("%03d", frame);
-            for (uint16_t address : {0x0B9C, 0x0B9D, 0x0B9E, 0x0B9F, 0x0BA0, 0x0BA1, 0x0BA4,
-                                     0x0BA6, 0x0BA7, 0x0BB0, 0x0BB1, 0x0BB2, 0x0BB3, 0x0BB4,
-                                     0x0BB5, 0x0BB6, 0x0BB7, 0x0BB8, 0x0BB9, 0x0BBA, 0x0BBB,
-                                     0x0F7D, 0x0F7F, 0x021D, 0x03AE, 0x03CE, 0x0E67, 0x0238,
-                                     0x00A1, 0x043D, 0x041D, 0x1600, 0x1601}) {
-                std::printf(" %02X", game.DebugPeekRam(address));
-            }
-            // The sparkle band (OAM entries $00-$03) and the whole
-            // sprite band ($40-$7F), then their tile-size bytes.
-            for (uint32_t byte = 0x0800; byte < 0x0810; ++byte) {
-                std::printf(" %02X", bus.Read8(byte));
-            }
-            for (uint32_t byte = 0x0900; byte < 0x0A00; ++byte) {
-                std::printf(" %02X", bus.Read8(byte));
-            }
-            for (uint32_t byte = 0x0D00; byte < 0x0E00; ++byte) {
-                std::printf(" %02X", bus.Read8(byte));
-            }
-            std::printf("\n");
-        }
-        std::printf("TRACE COMPLETE\n");
+        runToadTrace(game);
         return 0;
     }
 

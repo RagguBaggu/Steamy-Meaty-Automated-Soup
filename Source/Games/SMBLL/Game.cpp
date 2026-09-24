@@ -497,6 +497,11 @@ void Game::VBlankRoutine() {
             x = 0x21;
         }
     }
+    // `LDA #DATA_0FF69F>>16 / STA DMA[$01].SourceBank / STA $02`: the
+    // bank goes through $02 too, and world 6's Toad scene (CODE_00DDFA,
+    // SMB1's CODE_04F605) runs its fall clamp against the leftover -- $0F
+    // here where SMB1's is $03.
+    scratch02_ = 0x0F;
     UploadStripeImage(kStripeImageBank | StripeImagePointer(x));
     if (stripeImageToUpload_ == 0x06) {
         UploadStripeImage(kStripeImageBank | StripeImagePointer(0));
@@ -751,9 +756,5 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // (CODE_0D8AE0 jumps straight to $08, CODE_0D9A4C's game-over arm bumps
 // $0772 instead), so "it already increments" is not a reason to keep the
 // line when the real body lands.
-
-// Toad's per-world scenes once he breaks out of the bag -- M4's, with the
-// rest of the ending (SMB1's CutsceneToad.cpp is the counterpart).
-void Game::DrawToadBreakingOutOfBag() {}             // TODO M4: CODE_00D626
 
 } // namespace Games::SMBLL

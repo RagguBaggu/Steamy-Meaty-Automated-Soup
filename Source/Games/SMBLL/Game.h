@@ -97,6 +97,9 @@ public:
     // registered member if one covers the address, else from bus WRAM.
     uint8_t DebugPeekRam(uint16_t address) const;
     void DebugPokeRam(uint16_t address, uint8_t value);
+    // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
+    void DebugStageToadScene(uint8_t world);
+    void DebugStepToadScene(uint8_t frame);
 
 private:
     // --- RAM address map (RamMap.cpp) ---
@@ -643,7 +646,35 @@ private:
     void DrawPeachInFinalCastle();                   // CODE_00C4BB
     void DrawToadAndRelatedSprites();                // CODE_00D57A
     void DrawCutscenePairColumn(uint16_t position, uint8_t y); // CODE_00E4FD
-    void DrawToadBreakingOutOfBag();                 // TODO M4: CODE_00D626
+    // CutsceneToad.cpp: Toad's per-world scenes (M4 Unit 5).
+    void DrawToadBreakingOutOfBag();                 // CODE_00D626
+    void InitializeToadScene();                      // CODE_00E3A4 + DATA_00E3E4
+    void AdvanceBagBreakout();                       // CODE_00E27B + DATA_00E2A7
+    void ToadJumpSoundOnce();                        // CODE_00E566
+    void StepToadLanding();                          // CODE_00E529
+    void FinishToadScene();                          // CODE_00E1D5
+    void DrawToadPose(uint8_t pose, uint8_t band);   // CODE_00E1FC
+    void ApplyToadGravity();                         // the shared JSL CODE_0DBF7A
+    void ToadScene_World1();                         // CODE_00D661
+    void ToadScene_World2();                         // CODE_00D6E4
+    void ToadScene_World3();                         // CODE_00D785
+    void ToadScene_World3_DrawOne();                 // CODE_00D817
+    void ToadScene_World3_DrawThree();               // CODE_00D831
+    void ToadScene_World3_ArmsWide(uint8_t band);    // CODE_00D891
+    void ToadScene_World3_ArmsMid(uint8_t band);     // CODE_00D8ED
+    void ToadScene_World3_ArmsNarrow(uint8_t band);  // CODE_00D924
+    void ToadScene_World4();                         // CODE_00D95A
+    void ToadScene_World4_RaiseStack();              // CODE_00D9D7
+    void ToadScene_World4_DrawBanner();              // CODE_00DAAB
+    void ToadScene_World5();                         // CODE_00DBA1
+    void ToadScene_World5_DrawSpin();                // CODE_00DD86
+    void ToadScene_World5_DrawFinale();              // CODE_00DC12
+    void ToadScene_World6();                         // CODE_00DDFA
+    void ToadScene_World6_DrawJump(uint8_t band);    // CODE_00DEF9
+    void ToadScene_World6_DrawSwim();                // CODE_00DF4C
+    void ToadScene_World7();                         // CODE_00E096
+    void ToadScene_World7_Draw(uint8_t phase);       // CODE_00E0DC
+
 
     // SpriteGraphics.cpp: the sprite draw engine (M3 Unit 3).
     void DrawGenericSprite(uint8_t slot);       // CODE_0DEE40

@@ -89,6 +89,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Player.cpp
     Source/Games/SMBLL/Collision.cpp
     Source/Games/SMBLL/Cutscene.cpp
+    Source/Games/SMBLL/CutsceneToad.cpp
     Source/Games/SMBLL/PlayerGraphics.cpp
     Source/Games/SMBLL/Fireballs.cpp
     Source/Games/SMBLL/Blocks.cpp
