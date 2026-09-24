@@ -227,7 +227,9 @@ void Game::AdvanceBagBreakout() {
     // DATA_00E2A7. State 3 is the tail of state 2, so it draws the lower
     // pair without the knot above it. The dispatch leaves the state's
     // routine address in $00/$01.
-    static constexpr uint16_t kBagStateRoutine[4] = {0xFAAF, 0xFB18, 0xFB5E, 0xFB77};
+    // SMBLL's own addresses, SMB1's $04FAAF... relocated $1800 lower (until
+    // 2026-09-24 these were still SMB1's; addrcheck.py).
+    static constexpr uint16_t kBagStateRoutine[4] = {0xE2AF, 0xE318, 0xE35E, 0xE377};
     scratch00_ = static_cast<uint8_t>(kBagStateRoutine[phase] & 0xFF);
     scratch01_ = static_cast<uint8_t>(kBagStateRoutine[phase] >> 8);
     if (phase == 0x00) {

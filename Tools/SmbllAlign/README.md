@@ -13,6 +13,35 @@ instructions from scratch.
 | `asmlib.py` | reads a `Routine_Macros_*.asm` into normalised routines; everything else builds on it |
 | `align.py` | matches every SMBLL routine to its SMB1 counterpart and reports the diff |
 | `shiftmap.py` | finds where the disassembly's label addresses drift from the cartridge's |
+| `addrcheck.py` | checks every ROM/SRAM address and inline table in `Source/Games/SMBLL` against the cartridge |
+
+## addrcheck.py
+
+```
+py -3.13 Tools/SmbllAlign/addrcheck.py          # summary + anything wrong; exit 1 if so
+py -3.13 Tools/SmbllAlign/addrcheck.py --all    # every item and why it passed
+```
+
+The relabel from SMB1's port has put an SMB1 address behind an SMBLL name
+before, so this checks, without reading code, that every 24-bit ROM
+literal is where the cartridge keeps what it claims to be -- inside a
+table `shiftmap.py` located by its bytes, or equal to a listing label
+plus its region's shift, or inside an asset-manifest blob; that every
+`$70xxxx` literal is a named SRAM define; and that every `constexpr` byte
+or word array is found in the ROM where a label in its comment really is.
+SMB1's bank `$04` (the sky gradient SMBLL `JSL`s into) and the shell's bank
+`$00` are included. Tables the byte search cannot place (operand-built
+stripes, pointer tables kept as indexes, RAM-address lists) are in
+`VERIFIED`, each with the reason it was accepted by hand **and its current
+bytes**, so editing one flags it again.
+
+**Result, 2026-09-24:** 136 ROM addresses, 11 SRAM addresses and 217
+tables pass (33 too short or built from named constants to place). The
+first run found **two real divergences**, both relabel leftovers and both
+only visible in scratch RAM: `kBagStateRoutine` still held SMB1's `$FAAF`
+routine addresses where SMBLL's relocated code is at `$E2AF`, and
+`kPaletteDispatch` held the listing's labels where the table sits in the
+`-$51` region (`$EDF3...`, not `$EE44...`). See `docs/SMBLL_AUDIT_LOG.md`.
 
 They need the disassembly checkout, which is deliberately **not** part of
 this repo. Pass `--disasm <path>`, set `SMAS_DISASM`, or rely on the

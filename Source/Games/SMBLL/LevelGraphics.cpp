@@ -1028,9 +1028,12 @@ constexpr uint16_t kRAM_ThunderRed = 0x0EB8; // $0EB8/$0EB9/$0EBA: the flash, fa
 constexpr uint16_t kRAM_ThunderGreen = 0x0EB9;
 constexpr uint16_t kRAM_ThunderBlue = 0x0EBA;
 
-// DATA_0FEE00: the `JMP ($00E4)` targets, as the addresses the routine
-// copies into $E4/$E5 before jumping.
-constexpr uint16_t kPaletteDispatch[4] = {0xEE44, 0xEE08, 0xEE71, 0xEF53};
+// DATA_0FEE00 ($0FEDAF: this is bank $0F's -$51 region): the
+// `JMP ($00E4)` targets, as the addresses the routine copies into $E4/$E5
+// before jumping -- the cartridge's own words, which sit $51 below the
+// listing's CODE_0FEE44/0FEE08/0FEE71/0FEF53 labels like everything else
+// here. (Until 2026-09-24 these were the labels' values; addrcheck.py.)
+constexpr uint16_t kPaletteDispatch[4] = {0xEDF3, 0xEDB7, 0xEE20, 0xEF02};
 
 } // namespace
 
