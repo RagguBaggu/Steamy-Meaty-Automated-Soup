@@ -463,6 +463,11 @@ struct ReplayLog {
     std::vector<uint8_t> topScore;                // the first T line
     int lastPass = -1;
     bool complete = false;
+    // "ports=reads" in the TRACE BEGIN line: each A entry is what the CPU
+    // read *during* that pass (a read hook), not a peek after it, so it is
+    // fed to the same pass. (Mesen's debug peek of $2140-$2143 always
+    // returns 0, which is what the first console log recorded.)
+    bool portsAreReads = false;
 };
 
 bool LoadReplayLog(const char* path, ReplayLog& log) {
@@ -482,6 +487,7 @@ bool LoadReplayLog(const char* path, ReplayLog& log) {
     for (size_t i = 0; i < lines.size(); ++i) {
         if (lines[i].rfind("TRACE BEGIN smbll_ending_probe", 0) == 0) {
             begin = i;
+            log.portsAreReads = lines[i].find("ports=reads") != std::string::npos;
         }
     }
     if (begin == lines.size()) {
@@ -1091,13 +1097,18 @@ int main(int argc, char** argv) {
                 letters = std::prev(next)->second;
             }
             input.DebugSetState(0, PadFor(letters.c_str()));
+            if (auto read = log.ports.find(t);
+                read != log.ports.end() && log.portsAreReads && !replayEcho) {
+                portsRead->read = read->second;
+            }
             cart.RunFrame();
             std::printf("R %04d", t);
             for (uint16_t column : log.columns) {
                 std::printf(" %02X", g.DebugPeekRam(column));
             }
             std::printf("\n");
-            if (auto read = log.ports.find(t); read != log.ports.end() && !replayEcho) {
+            if (auto read = log.ports.find(t);
+                read != log.ports.end() && !log.portsAreReads && !replayEcho) {
                 portsRead->read = read->second;
             }
             if (cart.ActiveGameX2() != 0x04) {

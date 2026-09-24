@@ -1131,7 +1131,18 @@ Three details the replay depends on:
 - **The APU ports.** The probe has no sound engine, and a port with no
   engine reads back the CPU's own last write -- `CODE_0E81E3`'s "music
   done" wait would never end. The replay installs a provider that returns
-  the console's logged values, each from the pass after it was read.
+  the console's logged values. **Mesen's debug peek of `$2140-$2143`
+  always returns 0**, so the Lua hooks the CPU's reads instead (a read
+  callback in every bank the code runs from) and logs, per pass, what each
+  port returned; a `ports=reads` header tells the replay to feed each value
+  to the same pass. `split_reads` counts ports that returned two different
+  values within one pass -- 0 so far, so one value per pass is exact.
+
+**Result, 2026-09-24:** 6-4's Toad cutscene, driven through the Mesen
+bridge (`smas_bridge.lua`, `ending 0`) from a savestate at the axe, replays
+**IDENTICAL** -- all 40 console rows over 910 passes (19 console lag frames
+skipped), through the world advance into 7-1, save slot and top score
+included, with or without the snapshot pass's VBlank.
 
 **Self-test**: `--record-replay FILE` (in the `--smbll` boot mode) writes
 the Lua's log format from a port run, and replaying it with
