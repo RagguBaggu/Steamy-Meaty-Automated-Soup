@@ -602,8 +602,13 @@ void Game::SpawnCoinSpriteFromBounce(uint8_t slot) {
 // from the Map16 column and row the probe left in $06/$02. The carry
 // into the `ADC #$20` is bit 4 of $06, left by the fourth `ASL`.
 void Game::SpawnCoinSpriteFromBlock(uint8_t slot) {
+    // The four ASLs that shift $06 into place run *after* the slot search, so the
+    // `ADC #$20` below always takes bit 4 of $06 -- whatever carry the slot
+    // search left is gone (until 2026-09-24 the port let the search's
+    // carry through when coin slot 8 was busy).
+    bool searchCarry = false;
+    const uint8_t coin = FindFreeCoinSlot(searchCarry);
     bool carry = (scratch06_ & 0x10) != 0;
-    const uint8_t coin = FindFreeCoinSlot(carry);
     SlotWrite(kRAM_CoinSpr_XPosHi, coin, SlotRead(kRAM_CoinSprBlockPosXHi, slot));
     SlotWrite(kRAM_CoinSpr_XPosLo, coin, static_cast<uint8_t>((scratch06_ << 4) | 0x05));
     SlotWrite(kRAM_CoinSpr_YPosLo, coin, AddWithCarry(scratch02_, 0x20, carry));

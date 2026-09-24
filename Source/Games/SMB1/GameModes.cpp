@@ -799,7 +799,10 @@ void Game::Level_State00_InitializeLevelPreview() {
     uint8_t a = ComputeRightEdgeScreen();
     unknownRAM0720_ = (a & 0x01) ? 0x04 : 0x00;
     unknownRAM0721_ = 0;
-    unknownRAM06A0_ = static_cast<uint8_t>(a << 4);
+    // `AND #$01 / ... / ASL x4 / STA $06A0`: only the low bit is shifted
+    // in, so $06A0 is $00 or $10 (until 2026-09-24 the whole screen
+    // number, which put an even start screen >= 2 in the wrong half).
+    unknownRAM06A0_ = static_cast<uint8_t>((a & 0x01) << 4);
     unknownRAM1300_.fill(0xFF);
     unknownRAM071E_ = 0x0B;
     LoadLevelHeader();

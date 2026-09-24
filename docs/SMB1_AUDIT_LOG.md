@@ -781,6 +781,57 @@ to `$03C187` (the known -8 shift).
 
 ---
 
+## From the SMBLL audit (2026-09-24): six shared divergences
+
+SMBLL's own audit (`docs/SMBLL_AUDIT_LOG.md`, step 3) read SMBLL's
+changed and new routines against its listing, following each into the
+code it shares with SMB1. Six of its findings are in code both games
+have, and SMB1's listing has the same instructions in each case.
+
+### Behavioural (fixed)
+
+1. **A springboard does not creep the screen.** `UpdateXPosition`
+   returned 0 for slot 0 while `$070E` was set. CODE_03C0BC is
+   `LDA $070E / BNE` to the `RTS`, so A = `$070E` (1-4), and the caller's
+   `STA $06FF` scrolls by it: the retail creep on a springboard.
+   (`Player.cpp`)
+2. **The swim frame's tile, for a pose below `$28`.** `((pose - $28) >> 2)
+   + 8` was computed as an `int`, so pose 0 gave `$FE`. The ROM's 8-bit
+   `SEC / SBC #$28 / LSR / LSR / CLC / ADC #$08` gives `$3E`. This shows
+   for a big player falling underwater. (`PlayerGraphics.cpp`)
+3. **`$06A0` got the whole starting screen.** The ROM does `AND #$01`
+   before the four `ASL`s (both listings), so it is `$00` or `$10`. An
+   even starting screen of 2 or more put the first column in the wrong
+   half of the Map16 buffer, so after a death past an even-page
+   checkpoint the leftmost column had no collision. (`GameModes.cpp`)
+4. **Column rows past 12 were dropped.** `ColumnTile`/`SetColumnTile`
+   returned 0 or skipped the store, and the comment said "0 in
+   practice". It isn't: row 13 is `$06AE`, the hammer-owner slot, and a
+   tree-top stalk built at row 11 reaches it. Rows past 12 now go to
+   real RAM. (`LevelLoad.cpp`)
+5. **The pulley's rope snap cleared the wrong slot.** CODE_03FDCB
+   returns Y = 1, and CODE_03E07E keeps it with `PHY/PLY`, so
+   CODE_03DB30's `STA ...,y` zeroes sprite slot 1's speeds. The port
+   zeroed the partner's. (`SpritesScenery.cpp`)
+6. **The coin knocked out of a block took the wrong carry into its Y.**
+   The four `ASL`s of `$06` run *after* the slot search (CODE_03BC7B), so
+   the `ADC #$20` always takes bit 4 of `$06`. The port let the search's
+   carry through when coin slot 8 was busy. (`Blocks.cpp`)
+
+### Scratch (fixed)
+
+- The stripe uploader (`UploadStripeImage`) leaves `$03-$07` as the next
+  frame sees them. The shell's NMI wrapper restores only `$00/$01`.
+  (`Game.cpp`)
+
+### Regressions
+
+The eight SMB1 traces are byte-identical. None of them reaches a
+springboard, a swimming big player, an even checkpoint, a row-11 tree
+top, a pulley snap or a busy coin slot, which is why these survived.
+
+---
+
 ## Files not yet audited
 
 The remaining SMB1 files will be audited the same way when their SMBLL

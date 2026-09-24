@@ -584,6 +584,11 @@ void Game::UploadStripeImage(uint32_t pointer) {
     // negative first byte ends the image. DMA channel 1's source bank is
     // hard-wired to DATA_0382DE's bank ($03) whatever the pointer says.
     uint32_t y = 0;
+    // The scratch it leaves, as the next frame sees it (the shell's NMI
+    // wrapper restores only $00/$01): `STZ $06` on every call; per entry
+    // $04/$03 the VRAM address, $07 the increment bit, $05 the RLE flag,
+    // then CODE_0D9800's 16-bit `STX $03` puts the bytes consumed in $03/$04.
+    scratch06_ = 0x00;
     for (;;) {
         uint8_t first = bus_.Read8(pointer + y);
         if (first & 0x80) {
@@ -595,7 +600,11 @@ void Game::UploadStripeImage(uint32_t pointer) {
         ++y;
         uint8_t flags = bus_.Read8(pointer + y);
         uint8_t incrementValue = (flags & 0x80) ? 0x01 : 0x00; // $07
-        uint8_t rle = static_cast<uint8_t>(flags & 0x40);        // $05
+        uint8_t rle = static_cast<uint8_t>(flags & 0x40);
+        scratch04_ = addressHi;
+        scratch03_ = addressLo;
+        scratch07_ = incrementValue;
+        scratch05_ = rle;        // $05
         bus_.Write8(0x4310, static_cast<uint8_t>((rle >> 3) | 0x01));
         bus_.Write8(0x4311, 0x18);
         uint16_t vramAddress = static_cast<uint16_t>((addressHi << 8) | addressLo);
@@ -627,6 +636,8 @@ void Game::UploadStripeImage(uint32_t pointer) {
         }
         // CODE_039C52
         y += consumed;
+        scratch03_ = static_cast<uint8_t>(consumed & 0xFF);
+        scratch04_ = static_cast<uint8_t>(consumed >> 8);
         bus_.Write8(0x2115, static_cast<uint8_t>(incrementValue | 0x80));
         bus_.Write8(0x420B, 0x02);
     }

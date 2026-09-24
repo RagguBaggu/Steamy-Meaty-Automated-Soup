@@ -320,7 +320,9 @@ void Game::UploadPlayerPose() {
         }
         bus_.Write8(kOAMTileSizeBuffer + 0x04 * 4 + y, size); // [$04].Slot,y
         bus_.Write8(oam + 0x04 * 4 + 2,                       // [$04].Tile,y
-                    static_cast<uint8_t>(((playerCurrentPose_ - 0x28) >> 2) + 0x08));
+                    // 8-bit: `SEC / SBC #$28 / LSR / LSR / CLC / ADC #$08`, so a
+                    // pose below $28 wraps (0 gives $3E; as an int it gave $FE).
+                    static_cast<uint8_t>((static_cast<uint8_t>(playerCurrentPose_ - 0x28) >> 2) + 0x08));
         uint8_t lower = bus_.Read8(oam + 0x06 * 4 + 1);       // [$06].YDisp,y
         if (lower >= 0xF0) {
             bus_.Write8(oam + 0x04 * 4 + 1, 0xF0);

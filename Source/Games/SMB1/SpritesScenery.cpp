@@ -985,14 +985,18 @@ void Game::PulleyPlatformMain(uint8_t slot) {
 // snaps. `TYX` hands the partner to CODE_03FDCB only -- that routine ends
 // `LDX $9E` -- so the score, the facing flag that sends this slot into
 // CODE_03DB3A's fall next frame, and one of the two speed clears all land
-// on the running slot; CODE_03DB30's `STA ...,y` clears the partner's.
+// on the running slot. CODE_03DB30's `STA ...,y` then lands on slot 1.
 void Game::PulleyRopeSnaps(uint8_t slot, uint8_t partner) {
     ComputeOffscreenFlags(static_cast<uint8_t>(partner + 1), 0x01);
     SetScoreSprite(slot, 0x06);
     SlotWrite(kRAM_ScoreSpr_XPosLo, slot, ReadRam(kTblScreenXLo));
     SlotWrite(kRAM_ScoreSpr_YPosLo, slot, playerYPosLo_);
     SlotWrite(kRAM_NorSpr_Facing, slot, 0x01);
-    StopPulleyPair(slot, partner);  // CODE_03DB30
+    // CODE_03FDCB returns Y = 1 (CODE_03E07E keeps it with PHY/PLY), so
+    // CODE_03DB30's `STA ...,y` zeroes *sprite slot 1's* speeds, not the
+    // partner's (the port zeroed the partner until 2026-09-24).
+    (void)partner;
+    StopPulleyPair(slot, 0x01);  // CODE_03DB30 with Y = 1
 }
 
 // CODE_03DB30

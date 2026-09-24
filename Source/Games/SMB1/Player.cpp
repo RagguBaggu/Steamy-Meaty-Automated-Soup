@@ -1195,7 +1195,10 @@ void Game::AccelerateHorizontally(uint8_t held) {
 // hands to the scroll code as $06FF.
 uint8_t Game::UpdateXPosition(uint8_t slot) {
     if (slot == 0 && unknownRAM070E_ != 0) {
-        return 0x00; // standing on a compressing springboard
+        // Standing on a compressing springboard: `LDA $070E / BNE` to the
+        // RTS (CODE_03C0BC), so the caller's `STA $06FF` scrolls the screen
+        // by $070E -- the retail creep on a springboard (0 until 2026-09-24).
+        return unknownRAM070E_;
     }
     uint8_t speed = SlotRead(kTblXSpeed, slot);
     uint8_t fraction = static_cast<uint8_t>(speed << 4);
