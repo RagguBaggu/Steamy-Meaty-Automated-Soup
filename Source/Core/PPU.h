@@ -276,6 +276,7 @@ private:
     int16_t m7A_ = 0, m7B_ = 0, m7C_ = 0, m7D_ = 0; // $211B-$211E, 8.8 fixed point
     int16_t m7X_ = 0, m7Y_ = 0; // $211F/$2120, sign-extended 13-bit
     uint8_t m7Latch_ = 0; // shared write latch across M7A-M7D/M7X/M7Y
+    uint8_t m7BLastByte_ = 0; // last byte written to $211C: the multiplier's operand ($2134-$2136)
     uint8_t setini_ = 0;  // $2133: bit6 = EXTBG
 
     // Renders one Mode 7 layer through the rotation/scale matrix instead of

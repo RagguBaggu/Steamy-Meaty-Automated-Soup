@@ -258,9 +258,32 @@ void OtherModesIgnoreTheTable() {
     Check(ColumnShown(rig, col, 8 * 5 + 4, kY) == 5, "no offset-per-tile outside modes 2/4/6");
 }
 
+// Not offset-per-tile, but the same kind of register-level PPU check, so it
+// lives here: MPYL/MPYM/MPYH ($2134-$2136), the M7A x M7B multiplier.
+void Multiplier() {
+    std::puts("Multiplier ($2134-$2136)");
+    Rig rig;
+    auto product = [&] {
+        return static_cast<uint32_t>(rig.bus.Read8(0x2134) | (rig.bus.Read8(0x2135) << 8) |
+                                     (rig.bus.Read8(0x2136) << 16));
+    };
+    rig.W(0x211B, 0x34); rig.W(0x211B, 0x12); // M7A = $1234
+    rig.W(0x211C, 0x10);                      // M7B's last byte = $10
+    Check(product() == 0x012340, "$1234 x $10 = $012340");
+    rig.W(0x211C, 0xFF);                      // -1
+    Check(product() == 0xFFEDCC, "the 8-bit operand is signed: $1234 x -1 = $FFEDCC");
+    rig.W(0x211B, 0x01); rig.W(0x211B, 0x00); // M7A = 1 (the SMAS RAM-fill idiom)
+    rig.W(0x211C, 0xAB);
+    Check(rig.bus.Read8(0x2134) == 0xAB, "M7A = 1 makes $2134 read back M7B's byte (the fill trick)");
+    rig.W(0x211B, 0x00); rig.W(0x211B, 0x80); // M7A = -32768
+    rig.W(0x211C, 0x80);                      // -128
+    Check(product() == 0x400000, "-32768 x -128 = $400000 (24 bits, positive)");
+}
+
 } // namespace
 
 int main() {
+    Multiplier();
     ModeTwoHorizontal();
     ModeTwoVertical();
     ModeFour();

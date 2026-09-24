@@ -1140,7 +1140,10 @@ void PPU::AttachToBus(Bus& bus) {
         uint16_t combined = static_cast<uint16_t>((v << 8) | m7Latch_);
         switch (offset) {
             case 0x211B: m7A_ = static_cast<int16_t>(combined); break;
-            case 0x211C: m7B_ = static_cast<int16_t>(combined); break;
+            case 0x211C:
+                m7B_ = static_cast<int16_t>(combined);
+                m7BLastByte_ = v; // the multiplier's 8-bit operand (MPYL-MPYH below)
+                break;
             case 0x211D: m7C_ = static_cast<int16_t>(combined); break;
             case 0x211E: m7D_ = static_cast<int16_t>(combined); break;
             case 0x211F: m7X_ = SignExtend13(combined); break;
@@ -1190,6 +1193,16 @@ void PPU::AttachToBus(Bus& bus) {
         if (v & 0x80) fixedColorB_ = intensity;
     });
 
+    // MPYL/MPYM/MPYH ($2134-$2136): the signed product of M7A (16-bit) and
+    // the most recent byte written to M7B (8-bit), 24 bits, available at
+    // once. Games use it as a fast multiplier outside Mode 7 -- and SMB2U,
+    // through the SMAS shell's InitializeSelectedRAM ($00868E), as a
+    // constant DMA source: M7A = 1, M7B = the fill byte, then a B->A DMA
+    // from $2134 fills WRAM with that byte.
+    bus.MapRegister(0x2134, 0x2136, [this](uint16_t offset) -> uint8_t {
+        const int32_t product = static_cast<int32_t>(m7A_) * static_cast<int8_t>(m7BLastByte_);
+        return static_cast<uint8_t>((product >> (8 * (offset - 0x2134))) & 0xFF);
+    }, nullptr);
     bus.MapRegister(0x2138, 0x2138, [this](uint16_t) -> uint8_t { return ReadOAMPort(); }, nullptr);
     bus.MapRegister(0x2139, 0x213A, [this](uint16_t offset) -> uint8_t { return ReadVRAMPort(offset); }, nullptr);
     bus.MapRegister(0x213B, 0x213B, [this](uint16_t) -> uint8_t { return ReadCGRAMPort(); }, nullptr);

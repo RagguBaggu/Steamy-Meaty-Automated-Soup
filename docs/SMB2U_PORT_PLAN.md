@@ -701,6 +701,48 @@ detour (0, open Q1): it is the smallest complete thing that exercises *both*
 pieces of new infrastructure -- the fiber model and offset-per-tile -- on
 real translated code, and it is the game's actual entry point.
 
+### M2 units (surveyed 2026-09-24)
+
+Read off the listing after M1, in dependency order. Every address below is
+from `Tools/Smb2uIndex/labels.json`.
+
+- **Unit 1 -- the level data decoder** (~3,800 listing lines). `CODE_12FAD5`
+  ($12FAD1: the sublevel header from `DATA_11D098`/`DATA_11D0AD`/`DATA_11D17F`
+  -> the `$D9/$DA` pointer, horizontal/vertical, screen count),
+  `CODE_12F263` (the buffer clear, through the SMAS shell's
+  `InitializeSelectedRAM_Entry2` -- translate that too), the object-stream
+  parser `CODE_12FBA8` ($12FBA4) with its 27-entry special-object table
+  `DATA_12FB8D`, the four object dispatchers `CODE_12E460`/`CODE_12E47F`/
+  `CODE_12E4A4`/`CODE_12EBA8` and everything under them (bank $12
+  $E000-$F2xx), `CODE_12F720` (the ground), `CODE_12FC45`/`CODE_12FCA5`, the
+  helpers `CODE_12F67C`/`CODE_12F690`/`CODE_12F8A7`, and
+  `SMB2U_HandleLevelDataHacks`. The buffer is 16 x 15 metatiles per screen
+  (`$F0` bytes; `DATA_11AAF0`/`AAFB`/`AB06` are the per-screen pointers
+  `$7E2000 + n*$F0`), low bytes at `$7E2000`, high bytes `$7000` above.
+  **Gate:** 1-1 sublevel 0's `$7E2000`/`$7E9000` byte-exact against a Mesen
+  dump.
+- **Unit 2 -- level graphics, palettes, header side effects.** `CODE_1385DA`
+  ($1385DA, the per-sublevel tileset uploads), the giant-tree/ice-rock
+  graphics hack, `SMB2U_BufferLevelPalette`, `CODE_14D0F2`,
+  `SMB2U_UploadBossSpriteGraphics`, `SMB2U_UploadLayer3Graphics`,
+  `CODE_14F500`/`CODE_14F64A` (Layer 3), `SMB2U_LoadLayer2BGHeader`,
+  `SMB2U_CheckIfLevelUsesAnHDMAGradient`/`BufferHDMAGradient`,
+  `SMB2U_SetLevelMusic`. **Gate:** CGRAM and the uploaded VRAM character
+  data for 1-1.
+- **Unit 3 -- the layer streamers.** The horizontal loaders
+  `CODE_14ED60`/`CODE_13F000`/`CODE_158000`, `CODE_119451`, and the VBlank's
+  `SMB2U_UpdateLayer2Tilemap`/`UpdateLayer3Tilemap` (currently stubs).
+  **Gate:** BG1/BG2/BG3 tilemaps of 1-1's first screen byte-exact.
+- **Unit 4 -- the level-entry sequence.** `CODE_118921` (the preview's hold
+  and exit: `LoadCheckpointInformation`, `CODE_12FD9A`, `CODE_12F4D0`,
+  `CODE_118B2E`, `CODE_1190FE`, `CODE_138062`, `CODE_12FA14`,
+  `CODE_11913B`), `CODE_1181A8`'s own body and `CODE_14E35A`, with the
+  per-frame main loop `CODE_118257` present but its sprite/player calls
+  stubbed for M3. **Gate:** Start through character select to 1-1 on
+  screen, headlessly and in the app.
+- **Unit 5 (M2b) -- vertical levels.** `CODE_11833B`, `CODE_14E6B0`/
+  `CODE_13F500`/`CODE_158500`. 1-1's vase interiors need them.
+
 ### M2 -- a level on screen (1-1, first screen)
 
 The level-load half of the main loop (`CODE_1181A8`-`CODE_1182C1`):
