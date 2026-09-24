@@ -478,6 +478,46 @@ additions:
 Ground truth comes from Mesen Lua traces (the `mesen_lua_trace_workflow`
 memory note). The user runs them.
 
+**The Mesen bridge** (`D:\SMAS Disassembly\tools\mesen\smas_bridge.lua`,
+written by the SMBLL session on 2026-09-24; memory note `mesen-bridge`) lets
+a session drive the user's running Mesen through files. Write
+`bridge/cmd.txt` (first line `id <new id>`, then one verb per line) and read
+`bridge/out.txt` and `bridge/status.txt`. The verbs are fixed data, never
+run as Lua: `pad`, `wait`, `waitram`, `save`/`load` (savestates), `dump`,
+`poke`, `shot`, `echo`, `stop`. It turns many of the checks above from
+"write a Lua, ask the user to run it" into something a session can do
+itself, **while the user has it running**. Four rules for SMB3's use of it:
+
+1. **Ask first, and share it.** It is one channel. Check `status.txt`
+   (`queue=0 busy=false`) before writing, use ids that say whose they are
+   (`smb3-1`, `smb3-2`, ...), and never overwrite a queue another session
+   is running.
+2. **`dump` reads the CPU bus only** (WRAM, SRAM, ROM). VRAM, CGRAM and OAM
+   are out of reach, so compare what SMB3 keeps in WRAM instead: the
+   palette mirror (`SMB3_PaletteMirror`), the stripe-image buffers, the OAM
+   buffer and the whole-level Map16 buffer at `$7E2000`. For anything only
+   visible on screen, use `shot`.
+3. **Its built-in probes are SMBLL's** (the always-on save probe, the
+   `ending` verb, and the fields in the heartbeat line). Leave them alone.
+   If SMB3 needs a probe of its own, propose a new verb to the SMBLL
+   session or write a separate SMB3 script, rather than editing theirs.
+4. **Script the inputs, then diff.** The M2f-style compare works unchanged:
+   the same `pad` script into the port's probe and into the bridge, and
+   `waitram` on SMB3's own state bytes to line the two up.
+
+First SMB3 uses, in the order they become testable:
+
+- **The status bar's two black lines** (P0.1's fiber IRQ): a `shot` of
+  any level on the cartridge next to the port's render of the same frame.
+  This is the check that settles whether the one-scanline-per-wait model
+  is exact. It becomes testable at M3.
+- **The Podoboo's alternating H-counter reads** (2.5 and P0.1): `waitram`
+  on a Podoboo's spawn, then `dump` its flame's X over several flames. The
+  alternation between the low byte and bit 8 should show as a pattern in
+  `X & 7`. Testable at M7 (world 2's fortress).
+- **The attract demo's length** (M1): `waitram $7FFF00 08` from power-on,
+  then count frames until it returns to `00`.
+
 ---
 
 ## 9. Milestones
