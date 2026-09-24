@@ -232,7 +232,10 @@ private:
     void StoreTopScoreToSRAM();             // CODE_0090E7
     void GameMode01_Level();          // CODE_0DAB70 -> DATA_0DAB78
     void GameMode02_Cutscene();       // TODO M4: CODE_0D8667
-    void GameMode03_GameOverScreen(); // TODO M4
+    void GameMode03_GameOverScreen(); // CODE_0D9FC6 (Cutscene.cpp)
+    void GameOver_State00_InitializeRAM(); // CODE_0D9FD4
+    void GameOver_State02_Process();  // CODE_0D9980
+    void GameOver_Confirm();          // CODE_0D9A11
     void ClearTilemapsAfterFadeOut(); // CODE_048000, duplicated from SMB1
     void ClearOAMBuffer();            // CODE_0DC124
     void ResetAfterFadeOut();         // CODE_0DC14F
@@ -279,6 +282,7 @@ private:
     void BufferGameOverPaletteRows(uint32_t source, uint32_t& paletteOffset,
                                    uint32_t& sourceOffset); // CODE_0E930F
     void BufferGameOverCursor();     // CODE_0D99CA (new; M4's menu shares it)
+    void DrawGameOverCursor();       // CODE_0D99D2, its tail
     void DrawLevelPreviewSprites();  // CODE_0DF85F
     void DrawPreviewSpriteRow(uint16_t parkFrom); // CODE_0DF883
     bool SetUpPreviewSprite(uint8_t slot, uint16_t entry); // CODE_0DF920

@@ -202,7 +202,12 @@ void Game::BufferGameOverCursor() {
     if (soundCh3_ != 0) {
         blinkingCursorFrameCounter_ = 0;
     }
-    // CODE_0D99D2
+    DrawGameOverCursor(); // falls into CODE_0D99D2
+}
+
+void Game::DrawGameOverCursor() {
+    // CODE_0D99D2, which the game-over menu's confirm path also enters
+    // directly -- past the sound check above.
     ++blinkingCursorFrameCounter_;
     bus_.Write8(kOAMTileSizeBuffer,
                 static_cast<uint8_t>(((blinkingCursorFrameCounter_ & 0x10) >> 4) | 0x02));

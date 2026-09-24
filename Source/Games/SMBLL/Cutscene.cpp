@@ -161,4 +161,109 @@ void Game::DrawPeachInFinalCastle() {
     bus_.Write8(kOAMBuffer + 0x7B * 4 + 2, 0x91);
 }
 
+// ---------------------------------------------------------------------------
+// CODE_0D9FC6 -> DATA_0D9FCE: the game-over screen. M4 Unit 3. SMB1's
+// SMB1_GameMode03_GameOverScreen with its one-player path only -- SMBLL
+// has no second player, so no two-player screen and no pad merging -- and
+// without SMB1's world-9 skip of the cursor. The menu's cursor is $0F06.
+// ---------------------------------------------------------------------------
+
+void Game::GameMode03_GameOverScreen() {
+    switch (currentState_) {
+        case 0x00: GameOver_State00_InitializeRAM(); break; // CODE_0D9FD4
+        case 0x01: LevelLoader(); break;                    // CODE_0D89BD
+        case 0x02: GameOver_State02_Process(); break;       // CODE_0D9FEC -> CODE_0D9980
+        default: break;
+    }
+}
+
+// CODE_0D9FD4. SMBLL also zeroes the menu cursor and its blink here,
+// where SMB1 leaves them.
+void Game::GameOver_State00_InitializeRAM() {
+    unknownRAM073C_ = 0x00;
+    copyOfDisableSpriteOAMResetFlag_ = 0x00; // $0722
+    gameOverBlinkingCursorPos_ = 0x00;       // $0F06
+    blinkingCursorFrameCounter_ = 0x00;      // $0B78
+    musicCh1_ = kLevelMusic_GameOver;
+    ++unknownRAM0774_;
+    ++currentState_;
+}
+
+// CODE_0D9980: CONTINUE / SAVE & CONTINUE / SAVE & QUIT.
+void Game::GameOver_State02_Process() {
+    const uint8_t press = controllerPress1_[0]; // $0FF6
+    if ((press & (kPad1_Up | kPad1_Down)) != 0) {
+        soundCh3_ = kSound0063_Coin;
+        uint8_t cursor = gameOverBlinkingCursorPos_;
+        if ((press & kPad1_Up) != 0) {
+            // `DEY / BPL`: at the top already, step back and stay silent.
+            --cursor;
+            if ((cursor & 0x80) != 0) {
+                ++cursor;
+                soundCh3_ = 0x00; // CODE_0D999F
+            }
+        } else {
+            // CODE_0D9999
+            ++cursor;
+            if (cursor == 0x03) {
+                --cursor;
+                soundCh3_ = 0x00;
+            }
+        }
+        gameOverBlinkingCursorPos_ = cursor; // CODE_0D99A2
+    }
+    // CODE_0D99A5
+    if (ReadRam(0x0F8A) != 0) {
+        GameOver_Confirm(); // CODE_0D9A11
+        return;
+    }
+    if ((press & kPad1_Start) != 0) {
+        // CODE_0D99F8 (the USA arm: the sound before the music fade).
+        WriteRam(0x0F8A, 0x20);
+        soundCh1_ = kSound0060_Pause1;
+        musicCh1_ = kLevelMusic_CopyOfMusicFade;
+        if (gameOverBlinkingCursorPos_ != 0) {
+            soundCh1_ = kSound0060_SaveGame;
+        }
+        GameOver_Confirm();
+        return;
+    }
+    if ((press & kPad1_Select) != 0) {
+        soundCh3_ = kSound0063_Coin;
+        ++gameOverBlinkingCursorPos_;
+        if (gameOverBlinkingCursorPos_ == 0x03) {
+            gameOverBlinkingCursorPos_ = 0x00;
+        }
+    }
+    BufferGameOverCursor(); // CODE_0D99CA
+}
+
+// CODE_0D9A11: $20 frames of blinking, then the choice is acted on.
+void Game::GameOver_Confirm() {
+    DrawGameOverCursor(); // JSR CODE_0D99D2
+    const uint8_t hold = static_cast<uint8_t>(ReadRam(0x0F8A) - 1);
+    WriteRam(0x0F8A, hold);
+    if (hold != 0) {
+        return;
+    }
+    // CODE_0D9A1D
+    blinkingCursorFrameCounter_ = 0x00;
+    playerCurrentLifeCount_ = 0x04;
+    playerCurrentCoinCount_ = 0x00;
+    // `LDY #$11 / STA $07CE,y / DEY / BPL`: $07CE-$07DF.
+    for (int y = 0x11; y >= 0; --y) {
+        WriteRam(static_cast<uint16_t>(0x07CE + y), 0x00);
+    }
+    ++canFindHidden1upFlag_; // $075D
+    if (gameOverBlinkingCursorPos_ != 0) {
+        SaveGame(); // JSL SMBLL_SaveGame_Main
+        if (gameOverBlinkingCursorPos_ != 0x01) {
+            // The SMAS build's `else` arm: JML SMAS_ResetToSMASTitleScreen_Main.
+            exitToShellRequested_ = true;
+            return;
+        }
+    }
+    StartNextLevelAfterDeath(); // CODE_0D9A49: JMP CODE_0DA009
+}
+
 } // namespace Games::SMBLL

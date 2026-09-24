@@ -741,7 +741,6 @@ void Game::HandleIRQ(Soup::Bus& bus) {
 // they live in GameModes.cpp. These are the leaves that chain still
 // calls, each waiting on its own M1 file or on M2's level engine.
 void Game::GameMode02_Cutscene() {}        // TODO M4: CODE_0D8667
-void Game::GameMode03_GameOverScreen() {}  // TODO M4
 // DATA_0D89C5's remaining sub-states; each lands with its own M1 file.
 // The four marked (new) have no SMB1 counterpart to copy.
 //
