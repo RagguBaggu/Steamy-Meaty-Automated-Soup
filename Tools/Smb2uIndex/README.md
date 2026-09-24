@@ -183,3 +183,9 @@ probe swaps the SPC engine for `SilentSongProvider` and zeroes the four
 APU ports first: `CODE_119640` branches on the ports' echo, which the real
 engine produces and the oracle cannot, and with no engine both sides echo
 the CPU's last write.
+
+M3's frame check (2026-09-24), Units 0-2 (the frame's skeleton, the
+player, scrolling): 1-1 from the level's first frame, 233 frames without
+input and 933 with `--hold`/`--press` scripted walking, jumping, running
+and a charged jump -- **0 differing**. The dumps are 200 KB a frame: put
+them on a drive with room (`build/` on D: here).

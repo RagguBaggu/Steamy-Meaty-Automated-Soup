@@ -347,28 +347,6 @@ void Game::PaletteCycleTimer_CODE_14E44F() {
 // Tools/Smb2uIndex/frame_check.py's STUBS in step with these.
 // ===========================================================================
 
-void Game::PlayerNoInput_CODE_128000() {
-    // CODE_128000 ($128000): the player with the controllers cleared (a
-    // door's walk-out), falling into CODE_128008. M3 Unit 1.
-    Stub("CODE_128000 ($128000, the player without input)", "M3 Unit 1");
-}
-
-void Game::Player_CODE_128008() {
-    Stub("CODE_128008 ($128008, the player)", "M3 Unit 1");
-}
-
-void Game::EnterDoor_CODE_128932() {
-    Stub("CODE_128932 ($128932, entering a door)", "M3 Unit 1");
-}
-
-void Game::ScrollHorizontal_CODE_14EE7A() {
-    Stub("CODE_14EE7A ($14EE7A, the horizontal scroll)", "M3 Unit 2");
-}
-
-void Game::ScrollVertical_CODE_14E754() {
-    Stub("CODE_14E754 ($14E754, the vertical scroll)", "M3 Unit 2");
-}
-
 void Game::DrawPlayerSprite() {
     Stub("SMB2U_DrawPlayerSprite ($14E14A)", "M3 Unit 3");
 }

@@ -26,11 +26,7 @@ import oracle_level  # noqa: E402
 
 # Stubbed in the port (all JSL targets, so each returns with RTL).
 STUBS = [
-    "CODE_128000",                                          # Unit 1: the player without input
-    "CODE_128008",                                          # Unit 1: the player
-    "CODE_128932",                                          # Unit 1: entering a door
-    "CODE_14EE7A",                                          # Unit 2: the horizontal scroll
-    "CODE_14E754",                                          # Unit 2: the vertical scroll
+    "SMB2U_ProcessBobOmbDoor_Main",                         # M4: 6-3's Bob-omb door (Player.cpp)
     "SMB2U_DrawPlayerSprite_Main",                          # Unit 3
     "SMB2U_DrawHealthCounter",                              # Unit 3
     "SMB2U_BufferCandleFlamePaletteAnimationData_Main",     # Unit 3

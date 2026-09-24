@@ -91,6 +91,30 @@ struct Tap {
 
 constexpr int kTapFrames = 4;
 
+// --hold F-G:BUTTONS: buttons held from SMB2U frame F up to (not incl.) G.
+struct Hold {
+    int from, to;
+    uint16_t buttons;
+};
+
+// Button letters: S=Start, E=Select, X, Y, A, B, L/R/U/D = the d-pad.
+uint16_t ParseButtons(const std::string& letters) {
+    uint16_t b = 0;
+    for (char c : letters) {
+        if (c == 'S') b |= Soup::Input::kStart;
+        else if (c == 'E') b |= Soup::Input::kSelect;
+        else if (c == 'X') b |= Soup::Input::kX;
+        else if (c == 'Y') b |= Soup::Input::kY;
+        else if (c == 'A') b |= Soup::Input::kA;
+        else if (c == 'B') b |= Soup::Input::kB;
+        else if (c == 'L') b |= Soup::Input::kLeft;
+        else if (c == 'R') b |= Soup::Input::kRight;
+        else if (c == 'U') b |= Soup::Input::kUp;
+        else if (c == 'D') b |= Soup::Input::kDown;
+    }
+    return b;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -103,6 +127,7 @@ int main(int argc, char** argv) {
     bool verbose = false;
     bool demo = false;
     std::vector<Tap> presses;
+    std::vector<Hold> holds;
     std::string snapshotPath;
     std::string decodeCheckPrefix;
     std::string decodeSweepDir;
@@ -143,6 +168,15 @@ int main(int argc, char** argv) {
             else if (c == 'R') b = Soup::Input::kRight;
             else if (c == 'E') b = Soup::Input::kSelect; // sElect
             presses.push_back(Tap{std::atoi(v.substr(0, colon).c_str()), b});
+        }
+        else if (a == "--hold" && i + 1 < argc) {
+            // F-G:BUTTONS -- hold the buttons (letters as --press, plus U/D,
+            // several at once) from SMB2U frame F up to G.
+            std::string v = argv[++i];
+            size_t dash = v.find('-'), colon = v.find(':');
+            if (dash == std::string::npos || colon == std::string::npos) { std::fprintf(stderr, "--hold F-G:BUTTONS\n"); return 2; }
+            holds.push_back(Hold{std::atoi(v.substr(0, dash).c_str()), std::atoi(v.substr(dash + 1, colon - dash - 1).c_str()),
+                                 ParseButtons(v.substr(colon + 1))});
         }
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
         else if (a == "--snapshot" && i + 1 < argc) snapshotPath = argv[++i];
@@ -358,6 +392,9 @@ int main(int argc, char** argv) {
         uint16_t pad = 0;
         for (const Tap& t : presses) {
             if (f >= t.frame && f < t.frame + kTapFrames) pad = t.buttons;
+        }
+        for (const Hold& h : holds) {
+            if (f >= h.from && f < h.to) pad = static_cast<uint16_t>(pad | h.buttons);
         }
         input.DebugSetState(0, pad);
         step();

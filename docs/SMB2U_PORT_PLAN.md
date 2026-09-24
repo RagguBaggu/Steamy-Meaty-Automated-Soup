@@ -977,9 +977,37 @@ engine ~6,200 with every sprite (M4's included).
   nine states, the per-character physics (`SMB2U_CharacterStats`), tile
   collision against the level buffer, climbing, doors (`CODE_128932`),
   and the hurt/grow checks.
+  **Done 2026-09-24** -- `Source/Games/SMB2U/Player.cpp`, register level,
+  ~1,900 lines: the state dispatch (through `SMB2U_ExecutePtr`, whose
+  scratch the port writes), all nine states, jump/gravity/hover, walking
+  and the speed caps, throwing, tile collision (`CODE_128565`: the probe
+  `CODE_13F900` and the solidity test `CODE_13F99C`), vines, cherries and
+  the star, quicksand, spikes, pulling items, vases, doors (orange,
+  locked, the brown door with its palette fade) and the tile writer
+  `CODE_128BF4`. The bank-$12 slot helpers the streamers already had moved
+  into `SpriteSlots.h`, shared. Stubbed: 6-3's Bob-omb door
+  (`SMB2U_ProcessBobOmbDoor`, M4). New manifest entry
+  `SMB2U_FlaggedTileTable` ($14CCBD, mapped $100: the probe indexes it by
+  any tile and reads on into code). Two things the translation had to
+  get right that are easy to miss: the vine grab's `PLA` x4 returns out of
+  the whole normal state, and in the jump the power-jump branch's
+  `LDA #Joypad_None` also zeroes A before the `ROL` that picks the jump
+  table's row. USA arms throughout (charge $3C, the plain movement add).
 - **Unit 2 -- scrolling.** `CODE_14EE7A` and `CODE_14E754` with the
   streamers' scroll-direction halves (the row/column pointers going up and
   left), `CODE_14E137`, `CODE_14E0A8`, `CODE_14E2C9`, `CODE_14E2B1`.
+  **Done 2026-09-24** -- in `LayerStreamers.cpp` beside the streamers it
+  drives: the vertical camera (18-frame, 72-pixel moves in 4-pixel steps
+  that lock everything, rows streamed every 8 pixels and the entered row
+  redrawn on the first frame) and the horizontal one (a pixel at a time,
+  Layer 2 at half speed, Layer 3 at a quarter, columns at every 16), with
+  the up/left halves of all three layers' pointer steps. The small
+  leaves were Unit 0's.
+  **Units 0-2's gate:** `frame_check.py` over 1-1 from the level's first
+  frame -- 233 frames with no input, and 933 with a script (walk, jump,
+  run, a charged power jump, walking off the hill into the next screen) --
+  **0 differing**, with the draws and the sprites hooked on both sides.
+  Not yet exercised: pulling, climbing, doors, vases, throwing.
 - **Unit 3 -- the player's draw and the HUD.** `SMB2U_DrawPlayerSprite`,
   `SMB2U_DrawHealthCounter` (with the layer shake it calls), the four
   palette animations, `CODE_14E44F`, the Bob-omb door.

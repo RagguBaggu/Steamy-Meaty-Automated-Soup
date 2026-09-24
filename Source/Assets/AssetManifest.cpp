@@ -521,6 +521,10 @@ constexpr std::array kManifest = {
     // SMB2U_BufferHDMAGradient's four index tables and its scanline and
     // colour tables (M2 Unit 4), $14FAC8-$14FD63 around its code.
     Entry{Game::SMB2U, "SMB2U_HDMAGradientTables", 0x14FAC8, 0x029C, R},
+    // DATA_14CCBD, a flagged cell's tile for the collision probes (M3 Unit
+    // 1): $93 bytes, mapped as $100 because a tile past the table reads on
+    // into the code after it.
+    Entry{Game::SMB2U, "SMB2U_FlaggedTileTable", 0x14CCBD, 0x0100, R},
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

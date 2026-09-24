@@ -34,6 +34,7 @@
 #include "Core/Bus.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB2U/RegisterMachine.h"
+#include "Games/SMB2U/SpriteSlots.h"
 
 namespace Games::SMB2U {
 
@@ -64,9 +65,9 @@ constexpr uint32_t kLayer2Map16DataPtrBank = 0x0002E1;
 // half, +$40.
 constexpr uint32_t kStripe = StripeImageUploadTable::Base; // $0302
 
-class LayerStreamer : RegisterMachine {
+class LayerStreamer : SpriteSlots {
 public:
-    explicit LayerStreamer(Soup::Bus& bus) : RegisterMachine(bus, "LayerStreamers") {}
+    explicit LayerStreamer(Soup::Bus& bus) : SpriteSlots(bus, "LayerStreamers") {}
 
     void Layer1() { CODE_14ED60(); }
     void Layer2() { CODE_13F000(); }
@@ -75,6 +76,8 @@ public:
     void Layer2Vertical() { CODE_13F500(); }
     void Layer3Vertical() { CODE_158500(); }
     void SetLevelMusic() { SMB2U_SetLevelMusic(); }
+    void ScrollVertical() { CODE_14E754(); }
+    void ScrollHorizontal() { CODE_14EE7A(); }
 
 private:
     // `LDA [dp],y` with a 16-bit Y (REP #$30 stretches).
@@ -989,150 +992,6 @@ private:
         c = true;
         Sbc(R8(0x0F));
         if (!c) --y;
-    }
-
-    // CODE_1299DB / CODE_1299E8: $E7 = $E6 + $E5, [$01] = screen $E9 of
-    // the level buffer (no sublevel offset inside a vase).
-    void CODE_1299DB() {
-        x = R8(0xE9);
-        CODE_1299E8();
-        a = R8(0xE6);
-        c = false;
-        Adc(R8(0xE5));
-        W8(0xE7, a);
-    }
-    void CODE_1299E8() {
-        W8(0x02F5, y);
-        a = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
-        if (a != 0) {
-            a = 0x00;
-        } else {
-            y = R8(Ram::Level_CurrentSublevelOfLevel); // CODE_1299F4
-            a = R8(Db(0x11AB11) + y);
-        }
-        // CODE_1299FA
-        c = false;
-        Adc(R8(Db(0x11AAFB) + x));
-        W8(0x02, a);
-        a = R8(Db(0x11AAF0) + x);
-        W8(0x01, a);
-        a = R8(Db(0x11AB06) + x);
-        W8(0x03, a);
-        y = R8(0x02F5);
-    }
-
-    // CODE_1298DD: the door sprite the player came out of (a potion door):
-    // any door sprite already there becomes a smoke puff, then a new one
-    // takes a free slot -- or the last slot, forced (lines 9773-9827).
-    void CODE_1298DD() {
-        a = 0x00;
-        const uint8_t pushed = a; // PHA
-        for (y = Def::MaxNormalSpriteSlot; !Neg(y); --y) { // CODE_1298E2
-            if (R8(Ram::NorSpr_CurrentStatus + y) == 0) continue;
-            if (R8(Ram::NorSpr_SpriteID + y) != Def::SpriteID_NorSpr3C_Door) continue;
-            W8(Ram::NorSpr_CurrentStatus + y, static_cast<uint8_t>(Def::NorSprStatus05_SmokePuff));
-            W8(Ram::NorSprStatus05_SmokePuff_DespawnTimer + y, 0x20);
-        }
-        if (!CODE_129AA5()) { // BPL on its N: no free slot
-            y = Def::MaxNormalSpriteSlot;
-            CODE_129AB4();
-        }
-        // CODE_129905
-        a = 0x00;
-        W8(Ram::Level_OrangeDoorAnimationFrameCounter, a);
-        W8(Ram::NorSpr3C_Door_DespawnTimer, a);
-        x = R8(0x00);
-        a = pushed; // PLA
-        W8(Ram::NorSpr3C_Door_IsLockedFlag + x, a);
-        a = static_cast<uint8_t>(Def::SpriteID_NorSpr3C_Door);
-        W8(Ram::NorSpr_SpriteID + x, a);
-        a = R8(Ram::Player_XPosLo);
-        Adc(0x08); // carry from CODE_129AB4's last ADC
-        a &= 0xF0;
-        W8(Ram::NorSpr_XPosLo + x, a);
-        a = R8(Ram::Player_XPosHi);
-        Adc(0x00);
-        W8(Ram::NorSpr_XPosHi + x, a);
-        y = R8(Ram::Player_EntranceTypeToUse) == 0x01 ? 0x00 : 0x01;
-        a = y; // CODE_129930
-        c = false;
-        Adc(R8(Ram::Player_YPosLo));
-        W8(Ram::NorSpr_YPosLo + x, a);
-        a = R8(Ram::Player_YPosHi);
-        Adc(0x00);
-        W8(Ram::NorSpr_YPosHi + x, a);
-        a = 0x41;
-        W8(Ram::NorSpr_PropertyBits0065 + x, a);
-        x = R8(Ram::NorSpr_CurrentSlotID);
-    }
-
-    // CODE_129AA5: the first free normal sprite slot from the top, set up
-    // by CODE_129AB4. Returns false (N set) if there is none.
-    bool CODE_129AA5() {
-        for (y = Def::MaxNormalSpriteSlot; !Neg(y); --y) { // CODE_129AAB
-            if (R8(Ram::NorSpr_CurrentStatus + y) == 0) {
-                CODE_129AB4();
-                return !Neg(x); // LDX NorSpr_CurrentSlotID's N
-            }
-        }
-        return false;
-    }
-
-    // CODE_129AB4: slot Y becomes a normal red Shy Guy placed at slot X's
-    // position + 5, then CODE_129970's reset. $00 = the slot.
-    void CODE_129AB4() {
-        a = static_cast<uint8_t>(Def::NorSprStatus01_Normal);
-        W8(Ram::NorSpr_CurrentStatus + y, a);
-        Lsr();
-        W8(Ram::NorSpr_IsABossFlag + y, a);
-        a = static_cast<uint8_t>(Def::SpriteID_NorSpr01_RedShyGuy);
-        W8(Ram::NorSpr_SpriteID + y, a);
-        a = R8(Ram::NorSpr_XPosLo + x);
-        Adc(0x05);
-        W8(Ram::NorSpr_XPosLo + y, a);
-        a = R8(Ram::NorSpr_XPosHi + x);
-        Adc(0x00);
-        W8(Ram::NorSpr_XPosHi + y, a);
-        W8(Ram::NorSpr_YPosLo + y, R8(Ram::NorSpr_YPosLo + x));
-        a = R8(Ram::NorSpr_YPosHi + x);
-        W8(Ram::NorSpr_YPosHi + y, a);
-        W8(0x00, y);
-        a = y;
-        x = a;
-        CODE_129970();
-        CODE_1299D5();
-        x = R8(Ram::NorSpr_CurrentSlotID);
-    }
-
-    // CODE_129970 / CODE_129978 / CODE_1299A4: clear slot X's state and
-    // load its property bytes for its sprite ID.
-    void CODE_129970() {
-        a = 0x00;
-        W8(Ram::NorSpr_DecrementingTable7E0086 + x, a);
-        W8(Ram::NorSpr_Table7E0079 + x, a);
-        for (uint32_t base : {Ram::NorSpr_Table7E00B1, Ram::NorSpr_HasBeenTossedTimer,
-                              Ram::NorSpr_IsBeingCarriedFlag, Ram::NorSpr_Table7E009F,
-                              Ram::NorSpr_DisableHorizontalMovement, uint32_t{0x5B},
-                              Ram::NorSpr_DecrementingTable7E0438, Ram::NorSpr_DecrementingTable7E0453,
-                              Ram::NorSpr_XSpeedOffset, Ram::NorSpr_YSpeedOffset, Ram::NorSpr_FlashingTimer,
-                              Ram::NorSpr_Table7E0477, Ram::NorSpr_Table7E0480, Ram::NorSpr_Table7E0465,
-                              Ram::NorSpr_YSpeed, Ram::NorSpr_XSpeed}) {
-            W8(base + x, 0x00);
-        }
-        // CODE_1299A4
-        y = R8(Ram::NorSpr_SpriteID + x);
-        a = static_cast<uint8_t>(R8(Db(0x11CC45) + y) & 0x7F);
-        W8(Ram::NorSpr_PropertyBits0065 + x, a);
-        a = R8(Db(0x11CC8C) + y);
-        W8(Ram::NorSpr_PropertyBits046E + x, a);
-        a = R8(Db(0x11CD1A) + y);
-        W8(Ram::NorSpr_PropertyBits0489 + x, a);
-        a = R8(Db(0x11CCD3) + y);
-        W8(Ram::NorSpr_PropertyBits0492 + x, a);
-    }
-    void CODE_1299D5() {
-        a = 0xFF;
-        W8(Ram::NorSpr_SpriteListIndex + x, a);
     }
 
     // =====================================================================
@@ -2112,6 +1971,562 @@ private:
         W8(0x074F, static_cast<uint8_t>(R8(0x074F) ^ 0x01));
     }
 
+    // =====================================================================
+    // Scrolling (M3 Unit 2): the level frame's camera -- vertical
+    // (bank $14, lines 32455-32850) and horizontal (lines 33451-33745) --
+    // and the streamers' up/left halves it steps
+    // =====================================================================
+
+    // DATA_14E748/DATA_14E74C/DATA_14E74E/DATA_14E752: Layer 2's and 3's
+    // vertical scroll per 4 pixels of Layer 1's (word, byte, word, byte;
+    // locked or indoors: 4, else 2), then the bytes after them (the start
+    // of CODE_14E754), which a flag above 1 would index.
+    static constexpr uint8_t kDATA_14E748[] = {0x02, 0x00, 0x04, 0x00, 0x02, 0x04, 0x02, 0x00,
+                                               0x04, 0x00, 0x02, 0x04, 0x9C, 0x65, 0x02, 0x9C}; // $14E748
+
+    // CODE_14F45B: A into $041B-$0422 (the player's and the sprites' lock
+    // bytes) while the camera moves a row.
+    void CODE_14F45B() {
+        for (x = 0x07; !Neg(x); --x) W8(Ram::Player_PlayerLocked + x, a); // CODE_14F45D
+    }
+
+    // CODE_14E754: a vertical level's camera. $D8 (CODE_14E2C9's verdict:
+    // 1 = up, 2 = down) starts an 18-frame, 72-pixel move in 4-pixel
+    // steps, locking everything ($0505 counts it down); every 8
+    // pixels each layer's row streamer takes a step, and the first frame of
+    // a move redraws the row it enters (CODE_14EC25/CODE_13F74D/
+    // CODE_15873F). Stops at the level's top and bottom (DATA_119B30-
+    // DATA_119B39 by screen).
+    void CODE_14E754() {
+        W8(0x0265, 0x00);
+        W8(0x073A, 0x00);
+        a = R8(0xD8);
+        if (!(a & 0x04)) {
+            a = static_cast<uint8_t>(R8(0xD8) & 0x07);
+            if (a == 0) goto CODE_14EA70;
+            // CODE_14E769
+            W8(0xD8, static_cast<uint8_t>(R8(0xD8) | 0x04));
+            W8(0x0505, 0x12);
+        }
+        // CODE_14E774
+        a = R8(0xD8);
+        Lsr();
+        a = R8(Ram::Global_Layer1YPosLo);
+        if (!c) goto CODE_14E8DF;
+        // CODE_14E77F: up.
+        if (a != 0) {
+            a = R8(0x0535);
+            Lsr();
+            Lsr();
+            y = a;
+            if (R8(0x119B30 + y) == R8(Ram::Global_Layer1YPosHi) && R8(0x119B33 + y) == R8(Ram::Global_Layer1YPosLo)) {
+                goto CODE_14EA70;
+            }
+        } else if ((R8(0xCF) & 0x0F) == 0x09 && R8(Ram::Global_Layer1YPosHi) == 0x01) { // CODE_14E79A
+            goto CODE_14EA70;
+        }
+        // CODE_14E7AC
+        a = 0x01;
+        CODE_14F45B();
+        {
+            // REP #$20
+            W16(Ram::Global_Layer1YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer1YPosLo) - 0x0004));
+            unsigned i = (R16(Ram::Level_DisableLayer2Scroll) & 0x000F) << 1;
+            W16(Ram::Global_Layer2YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer2YPosLo) - Word(0, i)));
+            i = (R16(Ram::Level_IsAnInteriorAreaFlag) & 0x000F) << 1;
+            W16(Ram::Global_Layer3YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer3YPosLo) - Word(6, i)));
+        }
+        a = R8(Ram::Global_CameraYPosLo);
+        c = true;
+        Sbc(0x04);
+        W8(Ram::Global_CameraYPosLo, a);
+        if (!c) Dec(Ram::Global_CameraYPosHi);
+        // CODE_14E7F0
+        x = R8(Ram::Level_DisableLayer2Scroll);
+        a = R8(0x02BD);
+        c = true;
+        Sbc(T(kDATA_14E748, 4u + x));
+        W8(0x02BD, a);
+        if (!c) Dec(0x02BC);
+        // CODE_14E803
+        x = R8(Ram::Level_IsAnInteriorAreaFlag);
+        a = R8(0x074A);
+        c = true;
+        Sbc(T(kDATA_14E748, 10u + x));
+        W8(0x074A, a);
+        if (!c) Dec(0x0749);
+        // CODE_14E816: the name-table flip.
+        if (R8(Ram::Global_Layer1YPosLo) == 0xFC) {
+            a = static_cast<uint8_t>(R8(0xC8) ^ 0x02);
+            W8(0xC8, a);
+            Lsr();
+            W8(0xC9, a);
+        }
+        // CODE_14E826
+        if (R8(Ram::Global_Layer1YPosLo) & 0x07) return;
+        // CODE_14E82E
+        x = 0x00;
+        CODE_14EB3E();
+        x = 0x01;
+        CODE_14EB3E();
+        if (!(R8(Ram::Global_Layer1YPosLo) & 0x0F)) {
+            x = 0x00;
+            CODE_14EB8E();
+            x = 0x01;
+            CODE_14EB8E();
+        }
+        // CODE_14E849
+        x = 0x01;
+        CODE_14EBCF();
+        if (!(R8(Ram::Global_Layer2YPosLo) & 0x07)) {
+            // CODE_14E857
+            Inc(0x0265);
+            x = 0x00;
+            CODE_13F651();
+            x = 0x01;
+            CODE_13F651();
+            bool step;
+            if (R8(Ram::Level_DisableLayer2Scroll) == 0 && (R8(0x0535) & 0x01)) {
+                step = (R8(Ram::Global_Layer2YPosLo) & 0x0F) == 0x08; // CODE_14E87B
+            } else {
+                step = (R8(Ram::Global_Layer2YPosLo) & 0x0F) == 0; // CODE_14E872
+            }
+            if (step) {
+                x = 0x00; // CODE_14E884
+                RowPointerUp(0x0258);
+                x = 0x01;
+                RowPointerUp(0x0258);
+            }
+            x = 0x01; // CODE_14E890
+            CODE_13F6F7();
+        }
+        // CODE_14E896
+        if (!(R8(Ram::Global_Layer3YPosLo) & 0x07)) {
+            Inc(0x073A);
+            x = 0x00;
+            CODE_15864B();
+            x = 0x01;
+            CODE_15864B();
+            bool step;
+            if (R8(Ram::Level_IsAnInteriorAreaFlag) == 0 && (R8(0x0535) & 0x01)) {
+                step = (R8(Ram::Global_Layer3YPosLo) & 0x0F) == 0x08; // CODE_14E8C1
+            } else {
+                step = (R8(Ram::Global_Layer3YPosLo) & 0x0F) == 0; // CODE_14E8B8
+            }
+            if (step) {
+                x = 0x00; // CODE_14E8CA
+                RowPointerUp(0x0726);
+                x = 0x01;
+                RowPointerUp(0x0726);
+            }
+            x = 0x01; // CODE_14E8D6
+            CODE_1586F1();
+        }
+        goto CODE_14EA20; // CODE_14E8DC
+
+    CODE_14E8DF: // down (A = Layer 1's Y, its Z)
+        if (a != 0) {
+            a = R8(0x0535);
+            if (a != 0) {
+                a = R8(Ram::Level_ScreensInLvl);
+                c = true;
+                Sbc(R8(0x0535));
+            } else {
+                a = R8(Ram::Level_ScreensInLvl); // CODE_14E8EF
+            }
+            // CODE_14E8F2
+            Lsr();
+            Lsr();
+            y = a;
+            if (R8(0x119B36 + y) == R8(Ram::Global_Layer1YPosHi) && R8(0x119B39 + y) == R8(Ram::Global_Layer1YPosLo)) {
+                goto CODE_14EA70; // CODE_14E920
+            }
+        } else {
+            // CODE_14E907
+            a = R8(Ram::Level_ScreensInLvl);
+            W8(0x0F, a);
+            if (a == 0x09) {
+                W8(0x0F, 0x00);
+            } else {
+                Inc(0x0F); // CODE_14E916
+            }
+            // CODE_14E918
+            if ((R8(0xD0) & 0x0F) == R8(0x0F)) goto CODE_14EA70;
+        }
+        // CODE_14E923
+        a = 0x01;
+        CODE_14F45B();
+        {
+            W16(Ram::Global_Layer1YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer1YPosLo) + 0x0004));
+            unsigned i = (R16(Ram::Level_DisableLayer2Scroll) & 0x000F) << 1;
+            W16(Ram::Global_Layer2YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer2YPosLo) + Word(0, i)));
+            i = (R16(Ram::Level_IsAnInteriorAreaFlag) & 0x000F) << 1;
+            W16(Ram::Global_Layer3YPosLo, static_cast<uint16_t>(R16(Ram::Global_Layer3YPosLo) + Word(6, i)));
+        }
+        a = R8(Ram::Global_CameraYPosLo);
+        c = false;
+        Adc(0x04);
+        W8(Ram::Global_CameraYPosLo, a);
+        if (c) Inc(Ram::Global_CameraYPosHi);
+        // CODE_14E967
+        x = R8(Ram::Level_DisableLayer2Scroll);
+        a = R8(0x02BD);
+        c = false;
+        Adc(T(kDATA_14E748, 4u + x));
+        W8(0x02BD, a);
+        if (c) Inc(0x02BC);
+        // CODE_14E97A
+        x = R8(Ram::Level_IsAnInteriorAreaFlag);
+        a = R8(0x074A);
+        c = false;
+        Adc(T(kDATA_14E748, 10u + x));
+        W8(0x074A, a);
+        if (c) Inc(0x0749);
+        // CODE_14E98D
+        if (R8(Ram::Global_Layer1YPosLo) & 0x07) return;
+        // CODE_14E995
+        if (R8(Ram::Global_Layer1YPosLo) == 0) {
+            a = static_cast<uint8_t>(R8(0xC8) ^ 0x02);
+            W8(0xC8, a);
+            Lsr();
+            W8(0xC9, a);
+        }
+        // CODE_14E9A3
+        x = 0x02;
+        CODE_14EB5F();
+        x = 0x01;
+        CODE_14EB5F();
+        if (!(R8(0xD4) & 0x20)) {
+            x = 0x02;
+            CODE_14EBB1();
+            x = 0x01;
+            CODE_14EBB1();
+        }
+        // CODE_14E9BD
+        x = 0x02;
+        CODE_14EBCF();
+        if (!(R8(Ram::Global_Layer2YPosLo) & 0x07)) {
+            Inc(0x0265);
+            x = 0x02;
+            CODE_13F674();
+            x = 0x01;
+            CODE_13F674();
+            if (!(R8(0x025D) & 0x20)) {
+                x = 0x02;
+                RowPointerDown(0x0257);
+                x = 0x01;
+                RowPointerDown(0x0257);
+            }
+            x = 0x02; // CODE_14E9EB
+            CODE_13F6F7();
+        }
+        // CODE_14E9F1
+        if (!(R8(Ram::Global_Layer3YPosLo) & 0x07)) {
+            Inc(0x073A);
+            x = 0x02;
+            AddressDown(0x073B, 0x0747);
+            x = 0x01;
+            AddressDown(0x073B, 0x0747);
+            if (!(R8(0x073E) & 0x20)) {
+                x = 0x02;
+                RowPointerDown(0x0725);
+                x = 0x01;
+                RowPointerDown(0x0725);
+            }
+            x = 0x02; // CODE_14EA1A
+            CODE_1586F1();
+        }
+
+    CODE_14EA20:
+        if (R8(0x0505) == 0x12) {
+            // The move's first frame: redraw the row entered.
+            W8(0xE4, 0x01);
+            a = R8(0xD8);
+            Lsr();
+            if (c) {
+                x = 0x01;
+                a = 0x00;
+            } else {
+                x = 0x02; // CODE_14EA36
+                a = 0x10;
+            }
+            W8(0x01, a); // CODE_14EA3A
+            CODE_14EC25();
+            if (R8(0x0265) != 0) CODE_13F74D();
+            if (R8(0x073A) != 0) CODE_15873F(); // CODE_14EA48
+        }
+        // CODE_14EA51
+        CODE_14EC4C();
+        if (R8(0x0265) != 0) CODE_13F77D();
+        if (R8(0x073A) != 0) CODE_15876F(); // CODE_14EA5D
+        // CODE_14EA66
+        if (Dec(0x0505) != 0) return;
+        a = 0x00;
+        CODE_14F45B();
+    CODE_14EA70:
+        a = 0x00;
+        W8(0xD8, a);
+    }
+
+    // The word at kDATA_14E748[base + i] (the LDA.l ...,x of a REP #$20
+    // block).
+    uint16_t Word(unsigned base, unsigned i) const {
+        return static_cast<uint16_t>(T(kDATA_14E748, base + i) | (T(kDATA_14E748, base + i + 1) << 8));
+    }
+
+    // CODE_14EB3E / CODE_13F651 / CODE_15864B: the tilemap address one row
+    // up (lo -= $20, borrowing from the address byte's wrapped copy at
+    // copies+x: $FF -> $0B, $07 -> $03).
+    void AddressUp(uint32_t lo, uint32_t copies) {
+        a = R8(lo + x);
+        c = true;
+        Sbc(0x20);
+        W8(lo + x, a);
+        if (c) return;
+        a = R8(copies + x);
+        c = true;
+        Sbc(0x01);
+        if (Cmp(a, 0xFF) == 0) {
+            a = 0x0B;
+        } else if (Cmp(a, 0x07) == 0) {
+            a = 0x03;
+        }
+        W8(copies + x, a);
+    }
+    void CODE_14EB3E() { AddressUp(0xD3, 0x0215); }
+    void CODE_13F651() { AddressUp(0x025C, 0x02B9); }
+    void CODE_15864B() { AddressUp(0x073D, 0x0747); }
+
+    // CODE_14EB8E / CODE_13F6A6 / CODE_1586A0: the row pointer one row up
+    // (before row 0: row 14 of the previous screen; before screen 0,
+    // screen 9).
+    void RowPointerUp(uint32_t table) {
+        a = R8(table + x);
+        c = true;
+        Sbc(0x10);
+        W8(table + x, a);
+        a &= 0xF0;
+        if (Cmp(a, 0xF0) != 0) return;
+        a = static_cast<uint8_t>(R8(table + x) & 0x0F);
+        c = false;
+        Adc(0xE0);
+        W8(table + x, a);
+        a = Dec(table + x);
+        if (Cmp(a, 0xDF) == 0) {
+            a = 0xE9;
+            W8(table + x, a);
+        }
+    }
+    void CODE_14EB8E() { RowPointerUp(0xCF); }
+
+    // CODE_14EC25 / CODE_13F74D / CODE_15873F: the first frame of a move --
+    // if the row pointer at `rows`+x is on an odd row, point the builder at
+    // the row $01 below it ($0F-frame busy loop included), then back.
+    void RowRedraw(uint32_t rows, uint32_t counter, void (LayerStreamer::*point)()) {
+        a = static_cast<uint8_t>(R8(rows + x) & 0x10);
+        if (a == 0) return;
+        a = R8(rows + x);
+        W8(0x03, a);
+        c = true;
+        Sbc(R8(0x01));
+        W8(rows + x, a);
+        (this->*point)();
+        W8(0xE3, 0x0F);
+        W8(counter, 0x00);
+        do { // CODE_14EC3D: DEC $E3 until it goes negative
+            a = Dec(0xE3);
+        } while (!Neg(a));
+        W8(rows + x, R8(0x03));
+        Dec(0xE4);
+        (this->*point)();
+    }
+    void CODE_14EC25() { RowRedraw(0xCE, 0xD6, &LayerStreamer::CODE_14EBCF); }
+    void CODE_13F74D() { RowRedraw(0x0257, 0x0255, &LayerStreamer::CODE_13F6F7); }
+    void CODE_15873F() { RowRedraw(0x0725, 0x0743, &LayerStreamer::CODE_1586F1); }
+
+    // CODE_14EE7A: a horizontal level's camera, one pixel at a time for
+    // ScreenScrollXSpeed pixels (CODE_14E137's target), stopping at the
+    // level's two ends; Layer 2 follows at half speed (or locked), Layer 3
+    // at a quarter (or locked, indoors). Each new 16-pixel column steps the
+    // three column pointers and builds the column at the edge moved toward.
+    void CODE_14EE7A() {
+        W8(0x051E, 0x00);
+        W8(0x0265, 0x00);
+        W8(0x073A, 0x00);
+        a = R8(Ram::Level_ScreenScrollXSpeed);
+        if (a == 0) return;
+        if (Neg(a)) {
+            W8(0xD8, 0x01);
+            goto CODE_14EF97;
+        }
+        // CODE_14EE93: right.
+        W8(0xD8, 0x02);
+        x = R8(Ram::Level_ScreenScrollXSpeed);
+        do {
+            // CODE_14EE99
+            if (R8(Ram::Global_Layer1XPosLo) == 0 && R8(Ram::Global_CameraXPosHi) == R8(Ram::Level_ScreensInLvl)) {
+                goto CODE_14F0D4;
+            }
+            // CODE_14EEA9
+            a = R8(Ram::Global_Layer1XPosLo);
+            c = false;
+            Adc(0x01);
+            W8(Ram::Global_Layer1XPosLo, a);
+            W8(Ram::Global_CameraXPosLo, a);
+            if (c) {
+                Inc(Ram::Global_CameraXPosHi);
+                FlipPage(Ram::Global_Layer1XPosHi, Ram::Global_Layer1YPosHi);
+            }
+            // CODE_14EEC6
+            if (R8(Ram::Level_DisableLayer2Scroll) != 0) {
+                W8(Ram::Global_Layer2XPosLo, R8(Ram::Global_Layer1XPosLo));
+                W8(Ram::Global_Layer2XPosHi, R8(Ram::Global_Layer1XPosHi));
+            } else {
+                W16(Ram::Global_Layer2XPosLo, CameraShifted(1)); // CODE_14EED9
+            }
+            // CODE_14EEEE
+            if (R8(Ram::Level_IsAnInteriorAreaFlag) != 0) {
+                W8(Ram::Global_Layer3XPosLo, R8(Ram::Global_Layer1XPosLo));
+                W8(Ram::Global_Layer3XPosHi, R8(Ram::Global_Layer1XPosHi));
+            } else {
+                W16(Ram::Global_Layer3XPosLo, CameraShifted(2)); // CODE_14EF01
+            }
+            // CODE_14EF17
+            if (R8(Ram::Global_CameraXPosHi) == R8(Ram::Level_ScreensInLvl)) break;
+            NewColumns(); // to CODE_14EF55
+        } while (--x != 0);
+        // CODE_14EF5B
+        if (R8(0x051E) == 0) goto CODE_14F0D4;
+        for (x = 0x02; x != 0; --x) { // CODE_14EF65
+            CODE_14F1ED();
+            if (R8(0x0265) != 0) NextColumn(0x0257);
+            if (R8(0x073A) != 0) NextColumn(0x0725); // CODE_14EF71
+        }
+        x = 0x02;
+        CODE_14F203();
+        if (R8(0x0265) != 0) CODE_13F238();
+        if (R8(0x073A) != 0) CODE_158236(); // CODE_14EF8B
+        goto CODE_14F0BF;
+
+    CODE_14EF97: // left
+        x = R8(Ram::Level_ScreenScrollXSpeed);
+        do {
+            // CODE_14EF99
+            if (R8(Ram::Global_Layer1XPosLo) == 0 && R8(Ram::Global_CameraXPosHi) == 0) goto CODE_14F0D4;
+            // CODE_14EFA6
+            a = R8(Ram::Global_Layer1XPosLo);
+            c = true;
+            Sbc(0x01);
+            W8(Ram::Global_Layer1XPosLo, a);
+            W8(Ram::Global_CameraXPosLo, a);
+            if (!c) {
+                Dec(Ram::Global_CameraXPosHi);
+                FlipPage(Ram::Global_Layer1XPosHi, Ram::Global_Layer1YPosHi);
+            }
+            // CODE_14EFC3
+            if (R8(Ram::Level_DisableLayer2Scroll) != 0) {
+                W8(Ram::Global_Layer2XPosLo, R8(Ram::Global_Layer1XPosLo));
+                W8(Ram::Global_Layer2XPosHi, R8(Ram::Global_Layer1XPosHi));
+            } else if (!(R8(Ram::Global_Layer1XPosLo) & 0x01)) { // CODE_14EFD6
+                StepLayerLeft(Ram::Global_Layer2XPosLo, Ram::Global_Layer2XPosHi, Ram::Global_Layer2YPosHi);
+            }
+            // CODE_14F008
+            if (R8(Ram::Level_IsAnInteriorAreaFlag) != 0) {
+                W8(Ram::Global_Layer3XPosLo, R8(Ram::Global_Layer1XPosLo));
+                W8(Ram::Global_Layer3XPosHi, R8(Ram::Global_Layer1XPosHi));
+            } else if (!(R8(Ram::Global_Layer1XPosLo) & 0x03)) { // CODE_14F01B
+                StepLayerLeft(Ram::Global_Layer3XPosLo, Ram::Global_Layer3XPosHi, Ram::Global_Layer3YPosHi);
+            }
+            // CODE_14F04D
+            NewColumns();
+        } while (++x != 0); // CODE_14F083
+        // CODE_14F089
+        if (R8(0x051E) == 0) goto CODE_14F0D4;
+        for (x = 0x02; x != 0; --x) { // CODE_14F090
+            ColumnPointerLeft(0xCE);
+            if (R8(0x0265) != 0) ColumnPointerLeft(0x0257);
+            if (R8(0x073A) != 0) ColumnPointerLeft(0x0725); // CODE_14F09C
+        }
+        x = 0x01;
+        CODE_14F203();
+        if (R8(0x0265) != 0) CODE_13F238();
+        if (R8(0x073A) != 0) CODE_158236(); // CODE_14F0B6
+
+    CODE_14F0BF:
+        CODE_14F24C();
+        if (R8(0x0265) != 0) CODE_13F277();
+        if (R8(0x073A) != 0) CODE_15826D(); // CODE_14F0CB
+    CODE_14F0D4:
+        W8(0xD8, 0x00);
+    }
+
+    // `LDA page / EOR #$01 / STA page / ASL / STA ypage`: a layer crosses
+    // into the other name table.
+    void FlipPage(uint32_t page, uint32_t ypage) {
+        a = static_cast<uint8_t>(R8(page) ^ 0x01);
+        W8(page, a);
+        Asl();
+        W8(ypage, a);
+    }
+
+    // CODE_14EED9 / CODE_14EF01: (CameraXPosHi:Layer1XPosLo) >> shift, in
+    // the other name table half (EOR #$0100), 9 bits.
+    uint16_t CameraShifted(unsigned shift) {
+        const uint16_t v = static_cast<uint16_t>((R8(Ram::Global_CameraXPosHi) << 8) | R8(Ram::Global_Layer1XPosLo));
+        return static_cast<uint16_t>(((v >> shift) ^ 0x0100) & 0x01FF);
+    }
+
+    // CODE_14EFD6 / CODE_14F01B: a background layer a pixel left, clamped
+    // at 0 on the level's first screen ($E9 = 0: the probes' last screen).
+    void StepLayerLeft(uint32_t lo, uint32_t hi, uint32_t yhi) {
+        a = R8(lo);
+        c = true;
+        Sbc(0x01);
+        W8(lo, a);
+        if (!c) FlipPage(hi, yhi);
+        // CODE_14EFF4 / CODE_14F039
+        if (R8(0xE9) == 0 && R8(hi) == 0 && Neg(R8(lo))) {
+            W8(lo, 0x00);
+            Inc(hi);
+        }
+    }
+
+    // CODE_14EF17-CODE_14EF55 / CODE_14F04D-CODE_14F083: a new 16-pixel
+    // column for Layer 1 ($051E), and for Layers 2 and 3 if theirs changed
+    // too ($0265, $073A).
+    void NewColumns() {
+        a = static_cast<uint8_t>(R8(Ram::Global_Layer1XPosLo) & 0xF0);
+        if (a == R8(0x0538)) return;
+        W8(0x0538, a);
+        W8(0x051E, 0x01);
+        a = static_cast<uint8_t>(R8(Ram::Global_Layer2XPosLo) & 0xF0);
+        if (a != R8(0x026C)) {
+            W8(0x026C, a);
+            W8(0x0265, 0x01);
+        }
+        a = static_cast<uint8_t>(R8(Ram::Global_Layer3XPosLo) & 0xF0);
+        if (a != R8(0x0750)) {
+            W8(0x0750, a);
+            W8(0x073A, 0x01);
+        }
+    }
+
+    // CODE_14F1D7 / CODE_13F202 / CODE_158200: the column pointer one
+    // column left (before column 0: column 15 of the previous screen;
+    // before screen 0, screen 9).
+    void ColumnPointerLeft(uint32_t table) {
+        a = R8(table + x);
+        c = true;
+        Sbc(0x10);
+        W8(table + x, a);
+        if (c) return;
+        a = Dec(table + x);
+        if (Cmp(a, 0xEF) == 0) {
+            a = 0xF9;
+            W8(table + x, a);
+        }
+    }
+
     // SMB2U_SetLevelMusic_Main ($14E32E): the sublevel's music, unless it
     // is already playing or star power is.
     void SMB2U_SetLevelMusic() {
@@ -2294,6 +2709,16 @@ void Game::StreamLevelPasses(bool vertical) {
         }
         streamer.SetLevelMusic();
     } while (R8(0x0013) == 0);
+}
+
+void Game::ScrollVertical_CODE_14E754() {
+    // M3 Unit 2: the vertical level's camera (LayerStreamer::CODE_14E754).
+    LayerStreamer(bus_).ScrollVertical();
+}
+
+void Game::ScrollHorizontal_CODE_14EE7A() {
+    // M3 Unit 2: the horizontal level's camera (LayerStreamer::CODE_14EE7A).
+    LayerStreamer(bus_).ScrollHorizontal();
 }
 
 void Game::DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad) {
