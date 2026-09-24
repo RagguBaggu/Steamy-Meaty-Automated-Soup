@@ -22,7 +22,10 @@ import subprocess
 import sys
 import tempfile
 
-PROBE = os.path.join("build", "windows-debug", "Debug", "Smb1PlayerProbe.exe")
+# SMAS_PROBE overrides the binary (the WRAM-migration gate runs one preset).
+PROBE = os.path.abspath(os.environ.get("SMAS_PROBE") or os.path.join("build", "windows-debug", "Debug", "Smb1PlayerProbe.exe"))
+# SMAS_SAVE points the probe at a frozen Save/ directory instead of the live one.
+SAVE_ARGS = ["--save", os.environ["SMAS_SAVE"]] if os.environ.get("SMAS_SAVE") else []
 DELAY = 5
 TAGS = ("title", "preview", "level")
 TILEMAPS = (("bg1", 0x0000), ("bg2", 0x0800), ("bg3", 0x5800))
@@ -140,7 +143,7 @@ def parse_log(paths):
 # ---------------------------------------------------------------------------
 
 def probe(args):
-    out = subprocess.run([PROBE, "--smbll"] + args, capture_output=True, text=True)
+    out = subprocess.run([PROBE] + SAVE_ARGS + ["--smbll"] + args, capture_output=True, text=True)
     return out.stdout.splitlines()
 
 

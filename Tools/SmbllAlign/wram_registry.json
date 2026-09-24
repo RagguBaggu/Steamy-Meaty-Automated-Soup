@@ -1,0 +1,5427 @@
+{
+ "base_rev": "4b8d1f6",
+ "games": {
+  "SMB1": {
+   "members": [
+    {
+     "member": "frameCounter_",
+     "address": 9,
+     "size": 1,
+     "name": "FrameCounter",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_FrameCounter)"
+    },
+    {
+     "member": "unknownRAM000E_",
+     "address": 14,
+     "size": 1,
+     "name": "$000E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerABXYHeld_",
+     "address": 10,
+     "size": 1,
+     "name": "ControllerABXYHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerABXYHeld)"
+    },
+    {
+     "member": "controllerUpDownHeld_",
+     "address": 11,
+     "size": 1,
+     "name": "ControllerUpDownHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerUpDownHeld)"
+    },
+    {
+     "member": "controllerLeftRightHeld_",
+     "address": 12,
+     "size": 1,
+     "name": "ControllerLeftRightHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerLeftRightHeld)"
+    },
+    {
+     "member": "copyOfControllerABXYHeld_",
+     "address": 13,
+     "size": 1,
+     "name": "CopyOfControllerABXYHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CopyOfControllerABXYHeld)"
+    },
+    {
+     "member": "playerCurrentState_",
+     "address": 15,
+     "size": 1,
+     "name": "Player_CurrentState",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "disableSpriteOAMResetFlag_",
+     "address": 27,
+     "size": 1,
+     "name": "DisableSpriteOAMResetFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_DisableSpriteOAMResetFlag)"
+    },
+    {
+     "member": "playerCurrentPhysicsType_",
+     "address": 40,
+     "size": 1,
+     "name": "Level_Player_CurrentPhysicsType",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "fireballState_",
+     "address": 51,
+     "size": 2,
+     "name": "$0033 (fireball slots)",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "movementDirection_",
+     "address": 70,
+     "size": 1,
+     "name": "$0046",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerXSpeed_",
+     "address": 93,
+     "size": 1,
+     "name": "Player_XSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerXPosHi_",
+     "address": 120,
+     "size": 1,
+     "name": "Player_XPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM009A_",
+     "address": 154,
+     "size": 1,
+     "name": "$009A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerYSpeed_",
+     "address": 160,
+     "size": 1,
+     "name": "Player_YSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerYPosHi_",
+     "address": 187,
+     "size": 1,
+     "name": "Player_YPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scratch0042_",
+     "address": 66,
+     "size": 2,
+     "name": "$0042",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentLevelType_",
+     "address": 92,
+     "size": 1,
+     "name": "Level_CurrentLevelType",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0096_",
+     "address": 150,
+     "size": 1,
+     "name": "$0096",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0099_",
+     "address": 153,
+     "size": 1,
+     "name": "$0099",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM00BA_",
+     "address": 186,
+     "size": 1,
+     "name": "$00BA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM00DB_",
+     "address": 219,
+     "size": 1,
+     "name": "$00DB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratchE2_",
+     "address": 226,
+     "size": 2,
+     "name": "ScratchRAME2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME2)"
+    },
+    {
+     "member": "scratch00E4_",
+     "address": 228,
+     "size": 1,
+     "name": "ScratchRAME4",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME4)"
+    },
+    {
+     "member": "scratch00E5_",
+     "address": 229,
+     "size": 1,
+     "name": "ScratchRAME5",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME5)"
+    },
+    {
+     "member": "scratchE6_",
+     "address": 230,
+     "size": 1,
+     "name": "ScratchRAME6",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME6)"
+    },
+    {
+     "member": "scratchE8_",
+     "address": 232,
+     "size": 1,
+     "name": "ScratchRAME8",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME8)"
+    },
+    {
+     "member": "scratchEB_",
+     "address": 235,
+     "size": 2,
+     "name": "ScratchRAMEB",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMEB)"
+    },
+    {
+     "member": "scratchED_",
+     "address": 237,
+     "size": 2,
+     "name": "ScratchRAMED",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMED)"
+    },
+    {
+     "member": "scratchEF_",
+     "address": 239,
+     "size": 2,
+     "name": "ScratchRAMEF",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMEF)"
+    },
+    {
+     "member": "scratchF1_",
+     "address": 241,
+     "size": 2,
+     "name": "ScratchRAMF1",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF1)"
+    },
+    {
+     "member": "unknownRAM009B_",
+     "address": 155,
+     "size": 1,
+     "name": "$009B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009C_",
+     "address": 156,
+     "size": 1,
+     "name": "$009C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009D_",
+     "address": 157,
+     "size": 1,
+     "name": "$009D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009E_",
+     "address": 158,
+     "size": 2,
+     "name": "$009E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratchF3_",
+     "address": 243,
+     "size": 3,
+     "name": "ScratchRAMF3-F5",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF3)"
+    },
+    {
+     "member": "useAlternateObjectsFlag_",
+     "address": 246,
+     "size": 1,
+     "name": "Level_UseAlternateObjectsFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scratchF7_",
+     "address": 247,
+     "size": 2,
+     "name": "ScratchRAMF7-F8",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF7)"
+    },
+    {
+     "member": "scratchF9_",
+     "address": 249,
+     "size": 1,
+     "name": "ScratchRAMF9",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF9)"
+    },
+    {
+     "member": "levelDataPointer_",
+     "address": 250,
+     "size": 3,
+     "name": "Level_LevelDataPtr",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Level_LevelDataPtrLo)"
+    },
+    {
+     "member": "spriteListDataPointer_",
+     "address": 253,
+     "size": 3,
+     "name": "Level_SpriteListData",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Level_SpriteListDataLo)"
+    },
+    {
+     "member": "unknownRAM0109_",
+     "address": 265,
+     "size": 1,
+     "name": "$0109",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "threeByteObjectFlag_",
+     "address": 267,
+     "size": 1,
+     "name": "Level_3ByteObjectFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "goalFlagScoreYPosLo_",
+     "address": 269,
+     "size": 1,
+     "name": "Level_GoalFlagScoreYPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerXPosLo_",
+     "address": 537,
+     "size": 1,
+     "name": "Player_XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "goalFlagScoreSubYPos_",
+     "address": 270,
+     "size": 1,
+     "name": "Level_GoalFlagScoreSubYPos",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "goalFlagScoreAmountIndex_",
+     "address": 271,
+     "size": 1,
+     "name": "Level_GoalFlagScoreAmountIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scoreSprSpriteID_",
+     "address": 272,
+     "size": 10,
+     "name": "Level_ScoreSpr_SpriteID",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scoreSprXPosLo_",
+     "address": 282,
+     "size": 10,
+     "name": "Level_ScoreSpr_XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scoreSprYPosLo_",
+     "address": 292,
+     "size": 10,
+     "name": "Level_ScoreSpr_YPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scoreSprDisplayTimer_",
+     "address": 312,
+     "size": 10,
+     "name": "Level_ScoreSpr_DisplayTimer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0144_",
+     "address": 324,
+     "size": 1,
+     "name": "$0144",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "addToScoreBuffer_",
+     "address": 325,
+     "size": 6,
+     "name": "Level_ScoreSpr_AddToScoreBuffer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerFacingDirection_",
+     "address": 514,
+     "size": 1,
+     "name": "Level_Player_FacingDirection",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0256_",
+     "address": 598,
+     "size": 1,
+     "name": "$0256",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0284_",
+     "address": 644,
+     "size": 1,
+     "name": "$0284",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM02F7_",
+     "address": 759,
+     "size": 1,
+     "name": "$02F7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM02FD_",
+     "address": 765,
+     "size": 1,
+     "name": "$02FD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM02FE_",
+     "address": 766,
+     "size": 1,
+     "name": "$02FE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "growVineAtLevelEntranceFlag_",
+     "address": 566,
+     "size": 1,
+     "name": "Level_GrowVineAtLevelEntranceFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerYPosLo_",
+     "address": 567,
+     "size": 1,
+     "name": "Player_YPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "disableAutoPaletteUpdate_",
+     "address": 596,
+     "size": 1,
+     "name": "Player_DisableAutoPaletteUpdate",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM026A_",
+     "address": 618,
+     "size": 1,
+     "name": "$026A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "bulletShooterXPosHi_",
+     "address": 619,
+     "size": 6,
+     "name": "Level_BulletShooterXPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "bulletShooterXPosLo_",
+     "address": 625,
+     "size": 6,
+     "name": "Level_BulletShooterXPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "bulletShooterYPosLo_",
+     "address": 631,
+     "size": 6,
+     "name": "Level_BulletShooterYPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "graphicsUploadPointer_",
+     "address": 645,
+     "size": 3,
+     "name": "GraphicsUploadPointer",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GraphicsUploadPointerLo)"
+    },
+    {
+     "member": "graphicsUploadSize_",
+     "address": 648,
+     "size": 2,
+     "name": "GraphicsUploadSize",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "graphicsUploadVRAMAddress_",
+     "address": 650,
+     "size": 2,
+     "name": "GraphicsUploadVRAMAddress",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GraphicsUploadVRAMAddressLo)"
+    },
+    {
+     "member": "unknownRAM028C_",
+     "address": 652,
+     "size": 1,
+     "name": "$028C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM028D_",
+     "address": 653,
+     "size": 1,
+     "name": "$028D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM028E_",
+     "address": 654,
+     "size": 1,
+     "name": "$028E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerGraphicsPointer_",
+     "address": 655,
+     "size": 3,
+     "name": "Player_GraphicsPointer",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_GraphicsPointerLo)"
+    },
+    {
+     "member": "playerGraphicsUploadSize_",
+     "address": 659,
+     "size": 2,
+     "name": "Player_GraphicsUploadSize",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_GraphicsUploadSizeLo)"
+    },
+    {
+     "member": "playerVRAMAddress_",
+     "address": 661,
+     "size": 2,
+     "name": "Player_VRAMAddress",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_VRAMAddressLo)"
+    },
+    {
+     "member": "unknownRAM02F8_",
+     "address": 760,
+     "size": 1,
+     "name": "$02F8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM03A0_",
+     "address": 928,
+     "size": 1,
+     "name": "$03A0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerSubYPos_",
+     "address": 1052,
+     "size": 1,
+     "name": "Player_SubYPos",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerSubYSpeed_",
+     "address": 1084,
+     "size": 1,
+     "name": "Player_SubYSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "minimumXSpeed_",
+     "address": 1117,
+     "size": 1,
+     "name": "$045D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "maximumXSpeed_",
+     "address": 1123,
+     "size": 1,
+     "name": "$0463",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "enabledJoypadMask_",
+     "address": 1152,
+     "size": 1,
+     "name": "$0480",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerHitboxSizeIndex_",
+     "address": 1167,
+     "size": 1,
+     "name": "Player_HitboxSizeIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "levelDataMap16_",
+     "address": 1280,
+     "size": 416,
+     "name": "Level_LevelDataMap16",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Level_LevelDataMap16Lo)"
+    },
+    {
+     "member": "unknownRAM06A0_",
+     "address": 1696,
+     "size": 1,
+     "name": "$06A0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "nextColumnOfLevelData_",
+     "address": 1697,
+     "size": 13,
+     "name": "Level_NextColumnOfLevelDataTable",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06BB_",
+     "address": 1723,
+     "size": 1,
+     "name": "$06BB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "blockSlotIndex_",
+     "address": 1008,
+     "size": 1,
+     "name": "Level_BlockSlotIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "blocksThatChangedStateCounter_",
+     "address": 1010,
+     "size": 1,
+     "name": "Level_BlocksThatChangedStateCounter",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "tenCoinBlockHasBeenHitFlag_",
+     "address": 1724,
+     "size": 1,
+     "name": "Level_10CoinBlockHasBeenHitFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06C9_",
+     "address": 1737,
+     "size": 1,
+     "name": "$06C9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "spriteToRandomlyGenerate_",
+     "address": 1739,
+     "size": 1,
+     "name": "Level_SpriteToRandomlyGenerate",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "useLateStageSpriteBehaviorFlag_",
+     "address": 1740,
+     "size": 1,
+     "name": "UseLateStageSpriteBehaviorFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_UseLateStageSpriteBehaviorFlag)"
+    },
+    {
+     "member": "spriteToSpawnFromGeneratorObject_",
+     "address": 1741,
+     "size": 1,
+     "name": "Level_SpriteToSpawnFromGeneratorObject",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerCurrentPose_",
+     "address": 1749,
+     "size": 1,
+     "name": "Player_CurrentPose",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06CE_",
+     "address": 1742,
+     "size": 1,
+     "name": "$06CE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06DB_",
+     "address": 1755,
+     "size": 1,
+     "name": "$06DB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerWaitBeforeWarpingInPipe_",
+     "address": 1758,
+     "size": 1,
+     "name": "Player_WaitBeforeWarpingInPipe",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06FF_",
+     "address": 1791,
+     "size": 1,
+     "name": "$06FF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "absoluteXSpeed_",
+     "address": 1792,
+     "size": 1,
+     "name": "$0700",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "xAccelerationHi_",
+     "address": 1793,
+     "size": 1,
+     "name": "$0701",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "xAccelerationLo_",
+     "address": 1794,
+     "size": 1,
+     "name": "$0702",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0703_",
+     "address": 1795,
+     "size": 1,
+     "name": "$0703",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "underwaterLevelFlag_",
+     "address": 1796,
+     "size": 1,
+     "name": "Level_UnderwaterLevelFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerSubXSpeed_",
+     "address": 1797,
+     "size": 1,
+     "name": "$0705",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0706_",
+     "address": 1798,
+     "size": 1,
+     "name": "$0706",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0707_",
+     "address": 1799,
+     "size": 1,
+     "name": "$0707",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0708_",
+     "address": 1800,
+     "size": 1,
+     "name": "$0708",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentGravity_",
+     "address": 1801,
+     "size": 1,
+     "name": "$0709",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "fallingGravity_",
+     "address": 1802,
+     "size": 1,
+     "name": "$070A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerSizeChangeAnimationFlag_",
+     "address": 1803,
+     "size": 1,
+     "name": "Level_Player_SizeChangeAnimationFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM070C_",
+     "address": 1804,
+     "size": 1,
+     "name": "$070C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM070D_",
+     "address": 1805,
+     "size": 1,
+     "name": "$070D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM070E_",
+     "address": 1806,
+     "size": 1,
+     "name": "$070E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM070F_",
+     "address": 1807,
+     "size": 1,
+     "name": "$070F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "warpZoneActiveFlag_",
+     "address": 1750,
+     "size": 1,
+     "name": "Level_WarpZoneActiveFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "levelEntrancePositionIndex_",
+     "address": 1808,
+     "size": 1,
+     "name": "Player_LevelEntrancePositionIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0711_",
+     "address": 1809,
+     "size": 1,
+     "name": "$0711",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0712_",
+     "address": 1810,
+     "size": 1,
+     "name": "$0712",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0713_",
+     "address": 1811,
+     "size": 1,
+     "name": "$0713",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerIsDuckingFlag_",
+     "address": 1812,
+     "size": 1,
+     "name": "Level_Player_IsDuckingFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerDisableObjectInteractionFlag_",
+     "address": 1814,
+     "size": 1,
+     "name": "Level_Player_DisableObjectInteractionFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0715_",
+     "address": 1813,
+     "size": 1,
+     "name": "$0715",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1XPosHi_",
+     "address": 1818,
+     "size": 1,
+     "name": "CurrentLayer1XPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer1XPosHi)"
+    },
+    {
+     "member": "unknownRAM071B_",
+     "address": 1819,
+     "size": 1,
+     "name": "$071B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071C_",
+     "address": 1820,
+     "size": 1,
+     "name": "$071C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071D_",
+     "address": 1821,
+     "size": 1,
+     "name": "$071D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071E_",
+     "address": 1822,
+     "size": 1,
+     "name": "$071E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071F_",
+     "address": 1823,
+     "size": 1,
+     "name": "$071F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0720_",
+     "address": 1824,
+     "size": 1,
+     "name": "$0720",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0721_",
+     "address": 1825,
+     "size": 1,
+     "name": "$0721",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "copyOfDisableSpriteOAMResetFlag_",
+     "address": 1826,
+     "size": 1,
+     "name": "CopyOfDisableSpriteOAMResetFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CopyOfDisableSpriteOAMResetFlag)"
+    },
+    {
+     "member": "disableScrollingFlag_",
+     "address": 1827,
+     "size": 1,
+     "name": "Level_DisableScrollingFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0725_",
+     "address": 1829,
+     "size": 1,
+     "name": "$0725",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0726_",
+     "address": 1830,
+     "size": 1,
+     "name": "$0726",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0727_",
+     "address": 1831,
+     "size": 1,
+     "name": "$0727",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0728_",
+     "address": 1832,
+     "size": 1,
+     "name": "$0728",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0729_",
+     "address": 1833,
+     "size": 1,
+     "name": "$0729",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM072A_",
+     "address": 1834,
+     "size": 1,
+     "name": "$072A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM072B_",
+     "address": 1835,
+     "size": 1,
+     "name": "$072B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelDataIndex_",
+     "address": 1836,
+     "size": 2,
+     "name": "Level_LevelDataIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0733_",
+     "address": 1843,
+     "size": 1,
+     "name": "$0733",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0734_",
+     "address": 1844,
+     "size": 1,
+     "name": "$0734",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0735_",
+     "address": 1845,
+     "size": 1,
+     "name": "$0735",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM073C_",
+     "address": 1852,
+     "size": 1,
+     "name": "$073C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1XPosLo_",
+     "address": 1855,
+     "size": 1,
+     "name": "CurrentLayer1XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer1XPosLo)"
+    },
+    {
+     "member": "layer1YPosLo_",
+     "address": 1856,
+     "size": 1,
+     "name": "CurrentLayer1YPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer1YPosLo)"
+    },
+    {
+     "member": "unknownRAM0741_",
+     "address": 1857,
+     "size": 1,
+     "name": "$0741",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0742_",
+     "address": 1858,
+     "size": 1,
+     "name": "$0742",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0743_",
+     "address": 1859,
+     "size": 1,
+     "name": "$0743",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0744_",
+     "address": 1860,
+     "size": 1,
+     "name": "$0744",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0745_",
+     "address": 1861,
+     "size": 1,
+     "name": "$0745",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "spriteListDataIndex_",
+     "address": 1849,
+     "size": 1,
+     "name": "Level_SpriteListDataIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "initialXPosHiOfSpriteListSprite_",
+     "address": 1850,
+     "size": 1,
+     "name": "Level_InitialXposHiOfSpriteListSprite",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM073B_",
+     "address": 1851,
+     "size": 1,
+     "name": "$073B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06D3_",
+     "address": 1747,
+     "size": 1,
+     "name": "$06D3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06D9_",
+     "address": 1753,
+     "size": 1,
+     "name": "$06D9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06DA_",
+     "address": 1754,
+     "size": 1,
+     "name": "$06DA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EDB_",
+     "address": 3803,
+     "size": 1,
+     "name": "$0EDB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F4C_",
+     "address": 3916,
+     "size": 1,
+     "name": "$0F4C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "freezeSpritesTimer_",
+     "address": 1863,
+     "size": 1,
+     "name": "Level_FreezeSpritesTimer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0746_",
+     "address": 1862,
+     "size": 1,
+     "name": "$0746",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0748_",
+     "address": 1864,
+     "size": 1,
+     "name": "$0748",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0755_",
+     "address": 1877,
+     "size": 1,
+     "name": "$0755",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0775_",
+     "address": 1909,
+     "size": 1,
+     "name": "$0775",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelLoadScratch074F_",
+     "address": 1871,
+     "size": 1,
+     "name": "LevelLoad_ScratchRAM7E074F",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "sublevelIDAndTileset_",
+     "address": 1872,
+     "size": 1,
+     "name": "Level_SublevelIDAndTileset",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "sublevelStartingScreen_",
+     "address": 1873,
+     "size": 1,
+     "name": "Level_SublevelStartingScreen",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "triggeredScreenExitFlag_",
+     "address": 1874,
+     "size": 1,
+     "name": "Level_Player_TriggeredScreenExitFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "currentCharacter_",
+     "address": 1875,
+     "size": 1,
+     "name": "Player_CurrentCharacter",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerCurrentSize_",
+     "address": 1876,
+     "size": 1,
+     "name": "Player_CurrentSize",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerCurrentPowerUp_",
+     "address": 1878,
+     "size": 1,
+     "name": "Player_CurrentPowerUp",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0757_",
+     "address": 1879,
+     "size": 1,
+     "name": "$0757",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "vineScreenExitFlag_",
+     "address": 1880,
+     "size": 1,
+     "name": "Player_VineScreenExitFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0759_",
+     "address": 1881,
+     "size": 1,
+     "name": "$0759",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentLifeCount_",
+     "address": 1882,
+     "size": 1,
+     "name": "Player_CurrentLifeCount",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "currentStartingScreen_",
+     "address": 1883,
+     "size": 1,
+     "name": "Player_CurrentStartingScreen",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "currentLevelNumberDisplay_",
+     "address": 1884,
+     "size": 1,
+     "name": "Player_CurrentLevelNumberDisplay",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "canFindHidden1upFlag_",
+     "address": 1885,
+     "size": 1,
+     "name": "Level_CanFindHidden1upFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerCurrentCoinCount_",
+     "address": 1886,
+     "size": 1,
+     "name": "Player_CurrentCoinCount",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "currentWorld_",
+     "address": 1887,
+     "size": 1,
+     "name": "Player_CurrentWorld",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "currentLevel_",
+     "address": 1888,
+     "size": 1,
+     "name": "Player_CurrentLevel",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersLifeCount_",
+     "address": 1889,
+     "size": 1,
+     "name": "Player_OtherPlayersLifeCount",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersStartingScreen_",
+     "address": 1890,
+     "size": 1,
+     "name": "Player_OtherPlayersStartingScreen",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersLevelNumberDisplay_",
+     "address": 1891,
+     "size": 1,
+     "name": "Player_OtherPlayersLevelNumberDisplay",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0764_",
+     "address": 1892,
+     "size": 1,
+     "name": "$0764",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "otherPlayersCoinCount_",
+     "address": 1893,
+     "size": 1,
+     "name": "Player_OtherPlayersCoinCount",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersWorld_",
+     "address": 1894,
+     "size": 1,
+     "name": "Player_OtherPlayersWorld",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersLevel_",
+     "address": 1895,
+     "size": 1,
+     "name": "Player_OtherPlayersLevel",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0769_",
+     "address": 1897,
+     "size": 1,
+     "name": "$0769",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "useHardModeEnemyBehaviorFlag_",
+     "address": 1898,
+     "size": 1,
+     "name": "UseHardModeEnemyBehaviorFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_UseHardModeEnemyBehaviorFlag)"
+    },
+    {
+     "member": "gameMode_",
+     "address": 1904,
+     "size": 1,
+     "name": "GameMode",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GameMode)"
+    },
+    {
+     "member": "currentState_",
+     "address": 1906,
+     "size": 1,
+     "name": "CurrentState",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "stripeImageToUpload_",
+     "address": 1907,
+     "size": 1,
+     "name": "StripeImageToUpload",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_StripeImageToUpload)"
+    },
+    {
+     "member": "unknownRAM0774_",
+     "address": 1908,
+     "size": 1,
+     "name": "$0774",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "displayPauseMenuFlag_",
+     "address": 1910,
+     "size": 1,
+     "name": "DisplayPauseMenuFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_DisplayPauseMenuFlag)"
+    },
+    {
+     "member": "unknownRAM0777_",
+     "address": 1911,
+     "size": 1,
+     "name": "$0777",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0778_",
+     "address": 1912,
+     "size": 1,
+     "name": "$0778",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "twoPlayerGameFlag_",
+     "address": 1914,
+     "size": 1,
+     "name": "Level_TwoPlayerGameFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM077F_",
+     "address": 1919,
+     "size": 1,
+     "name": "$077F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0780_",
+     "address": 1920,
+     "size": 1,
+     "name": "$0780",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0781_",
+     "address": 1921,
+     "size": 1,
+     "name": "$0781",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "genericTimer_",
+     "address": 1927,
+     "size": 1,
+     "name": "GenericTimer",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GenericTimer)"
+    },
+    {
+     "member": "timers0788_",
+     "address": 1928,
+     "size": 44,
+     "name": "RAM7E0788 timers",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_RAM7E0788)"
+    },
+    {
+     "member": "randomBytes_",
+     "address": 1975,
+     "size": 7,
+     "name": "RandomByte1-7",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_RandomByte1)"
+    },
+    {
+     "member": "rngScratch07C7_",
+     "address": 1991,
+     "size": 1,
+     "name": "RNGRoutineScratchRAM07C7",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_RNGRoutineScratchRAM07C7)"
+    },
+    {
+     "member": "topScoreDigits_",
+     "address": 1992,
+     "size": 6,
+     "name": "TitleScreen_TopScore digits",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "scoreDigits_",
+     "address": 1998,
+     "size": 12,
+     "name": "Player score digits",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM07DA_",
+     "address": 2010,
+     "size": 12,
+     "name": "$07DA digits",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "timerDigits_",
+     "address": 2025,
+     "size": 3,
+     "name": "Level_Timer digits",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM07FB_",
+     "address": 2043,
+     "size": 1,
+     "name": "$07FB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "hardModeActiveFlag_",
+     "address": 2044,
+     "size": 1,
+     "name": "Player_HardModeActiveFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM07FF_",
+     "address": 2047,
+     "size": 1,
+     "name": "$07FF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B6B_",
+     "address": 2923,
+     "size": 2,
+     "name": "$0B6B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B6D_",
+     "address": 2925,
+     "size": 2,
+     "name": "$0B6D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B6F_",
+     "address": 2927,
+     "size": 2,
+     "name": "$0B6F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B71_",
+     "address": 2929,
+     "size": 2,
+     "name": "$0B71",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B73_",
+     "address": 2931,
+     "size": 2,
+     "name": "$0B73",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B75_",
+     "address": 2933,
+     "size": 1,
+     "name": "$0B75",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B76_",
+     "address": 2934,
+     "size": 1,
+     "name": "$0B76",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B77_",
+     "address": 2935,
+     "size": 1,
+     "name": "PauseMenuCursorIndex",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM0B9A_",
+     "address": 2970,
+     "size": 1,
+     "name": "$0B9A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0BA5_",
+     "address": 2981,
+     "size": 1,
+     "name": "$0BA5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E1A_",
+     "address": 3610,
+     "size": 1,
+     "name": "$0E1A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E20_",
+     "address": 3616,
+     "size": 1,
+     "name": "$0E20",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelPreviewImageToUse_",
+     "address": 3617,
+     "size": 1,
+     "name": "Level_LevelPreviewImageToUse",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0E22_",
+     "address": 3618,
+     "size": 1,
+     "name": "$0E22",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E23_",
+     "address": 3619,
+     "size": 1,
+     "name": "$0E23",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E24_",
+     "address": 3620,
+     "size": 1,
+     "name": "$0E24",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E40_",
+     "address": 3648,
+     "size": 1,
+     "name": "$0E40",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E41_",
+     "address": 3649,
+     "size": 1,
+     "name": "$0E41",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "skidDustFrame_",
+     "address": 3650,
+     "size": 4,
+     "name": "SkidDustFrame",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "skidDustXPos_",
+     "address": 3654,
+     "size": 4,
+     "name": "SkidDustXPos",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "skidDustYPos_",
+     "address": 3658,
+     "size": 4,
+     "name": "SkidDustYPos",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "enableMosaicFadesFlag_",
+     "address": 3663,
+     "size": 1,
+     "name": "EnableMosaicFadesFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_EnableMosaicFadesFlag)"
+    },
+    {
+     "member": "unknownRAM0B78_",
+     "address": 2936,
+     "size": 1,
+     "name": "BlinkingCursorFrameCounter",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_BlinkingCursorFrameCounter)"
+    },
+    {
+     "member": "unknownRAM0B7A_",
+     "address": 2938,
+     "size": 1,
+     "name": "$0B7A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E4E_",
+     "address": 3662,
+     "size": 1,
+     "name": "$0E4E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EB6_",
+     "address": 3766,
+     "size": 1,
+     "name": "$0EB6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC2_",
+     "address": 3778,
+     "size": 1,
+     "name": "UseLuigisPlayerGraphics",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_UseLuigisPlayerGraphics)"
+    },
+    {
+     "member": "unknownRAM0E65_",
+     "address": 3685,
+     "size": 1,
+     "name": "$0E65",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E66_",
+     "address": 3686,
+     "size": 1,
+     "name": "$0E66",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E67_",
+     "address": 3687,
+     "size": 1,
+     "name": "$0E67",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "podobooAnimationFrameCounter_",
+     "address": 3688,
+     "size": 1,
+     "name": "Podoboo_AnimationFrameCounter",
+     "label": "ok",
+     "label_detail": "SMB1 label (as NorSpr00C_Podoboo_AnimationFrameCounter)"
+    },
+    {
+     "member": "freeMovementDebugFlag_",
+     "address": 3699,
+     "size": 1,
+     "name": "Level_FreeMovementDebugFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "mosaicSizeAndBGEnableMirror_",
+     "address": 3710,
+     "size": 1,
+     "name": "MosaicSizeAndBGEnableMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_MosaicSizeAndBGEnableMirror)"
+    },
+    {
+     "member": "fadeDirection_",
+     "address": 3711,
+     "size": 1,
+     "name": "FadeDirection",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_FadeDirection)"
+    },
+    {
+     "member": "unknownRAM0EC0_",
+     "address": 3776,
+     "size": 2,
+     "name": "$0EC0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC3_",
+     "address": 3779,
+     "size": 1,
+     "name": "$0EC3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC8_",
+     "address": 3784,
+     "size": 1,
+     "name": "$0EC8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC9_",
+     "address": 3785,
+     "size": 1,
+     "name": "$0EC9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECA_",
+     "address": 3786,
+     "size": 1,
+     "name": "$0ECA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECB_",
+     "address": 3787,
+     "size": 1,
+     "name": "$0ECB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECC_",
+     "address": 3788,
+     "size": 2,
+     "name": "$0ECC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECE_",
+     "address": 3790,
+     "size": 2,
+     "name": "$0ECE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED1_",
+     "address": 3793,
+     "size": 1,
+     "name": "$0ED1",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2YPosLo_",
+     "address": 3794,
+     "size": 1,
+     "name": "CurrentLayer2YPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer2YPosLo)"
+    },
+    {
+     "member": "layer2YPosHi_",
+     "address": 3795,
+     "size": 1,
+     "name": "CurrentLayer2YPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer2YPosHi)"
+    },
+    {
+     "member": "layer2QueuePendingFlag_",
+     "address": 3796,
+     "size": 1,
+     "name": "$0ED4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED6_",
+     "address": 3798,
+     "size": 1,
+     "name": "$0ED6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED7_",
+     "address": 3799,
+     "size": 2,
+     "name": "$0ED7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED9_",
+     "address": 3801,
+     "size": 2,
+     "name": "$0ED9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EDF_",
+     "address": 3807,
+     "size": 1,
+     "name": "$0EDF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "enableLayer3BGFlag_",
+     "address": 3804,
+     "size": 1,
+     "name": "EnableLayer3BGFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_EnableLayer3BGFlag)"
+    },
+    {
+     "member": "unknownRAM0EDD_",
+     "address": 3805,
+     "size": 1,
+     "name": "$0EDD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "irqEnableFlag_",
+     "address": 3806,
+     "size": 1,
+     "name": "$0EDE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "fixedColorDataMirror_",
+     "address": 3808,
+     "size": 3,
+     "name": "FixedColorData1-3Mirror",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM0EE6_",
+     "address": 3814,
+     "size": 1,
+     "name": "$0EE6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EEC_",
+     "address": 3820,
+     "size": 2,
+     "name": "$0EEC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE7_",
+     "address": 3815,
+     "size": 1,
+     "name": "$0EE7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE8_",
+     "address": 3816,
+     "size": 1,
+     "name": "$0EE8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE9_",
+     "address": 3817,
+     "size": 1,
+     "name": "$0EE9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer3XPosLo_",
+     "address": 3822,
+     "size": 1,
+     "name": "CurrentLayer3XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer3XPosLo)"
+    },
+    {
+     "member": "layer3XPosHi_",
+     "address": 3823,
+     "size": 1,
+     "name": "CurrentLayer3XPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer3XPosHi)"
+    },
+    {
+     "member": "unknownRAM0EF0_",
+     "address": 3824,
+     "size": 1,
+     "name": "$0EF0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF3_",
+     "address": 3827,
+     "size": 1,
+     "name": "$0EF3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scanlineToTriggerIRQ_",
+     "address": 3826,
+     "size": 1,
+     "name": "ScanlineToTriggerIRQ",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScanlineToTriggerIRQ)"
+    },
+    {
+     "member": "unknownRAM0EF4_",
+     "address": 3828,
+     "size": 1,
+     "name": "$0EF4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF5_",
+     "address": 3829,
+     "size": 1,
+     "name": "$0EF5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF6_",
+     "address": 3830,
+     "size": 1,
+     "name": "$0EF6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF7_",
+     "address": 3831,
+     "size": 1,
+     "name": "$0EF7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF8_",
+     "address": 3832,
+     "size": 1,
+     "name": "$0EF8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1QueuePendingFlag_",
+     "address": 3833,
+     "size": 1,
+     "name": "$0EF9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EFA_",
+     "address": 3834,
+     "size": 2,
+     "name": "$0EFA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EFC_",
+     "address": 3836,
+     "size": 1,
+     "name": "$0EFC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2XPosLo_",
+     "address": 3837,
+     "size": 1,
+     "name": "CurrentLayer2XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer2XPosLo)"
+    },
+    {
+     "member": "layer2XPosHi_",
+     "address": 3838,
+     "size": 1,
+     "name": "CurrentLayer2XPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CurrentLayer2XPosHi)"
+    },
+    {
+     "member": "gameOverBlinkingCursorPos_",
+     "address": 3846,
+     "size": 1,
+     "name": "GameOverScreen_BlinkingCursorPos",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0F0B_",
+     "address": 3851,
+     "size": 1,
+     "name": "$0F0B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F03_",
+     "address": 3843,
+     "size": 1,
+     "name": "$0F03",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F8A_",
+     "address": 3978,
+     "size": 1,
+     "name": "$0F8A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F82_",
+     "address": 3970,
+     "size": 1,
+     "name": "$0F82",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadLineToDisplay_",
+     "address": 1817,
+     "size": 1,
+     "name": "Cutscene_ToadLineToDisplay",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneToadTextTimer_",
+     "address": 1865,
+     "size": 1,
+     "name": "Cutscene_ToadTextTimer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneToadInitializedFlag_",
+     "address": 2972,
+     "size": 1,
+     "name": "Cutscene_ToadHasBeenInitializedFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneRustlingBagFrame_",
+     "address": 3965,
+     "size": 1,
+     "name": "Cutscene_RustlingBagAnimationFrame",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneToadPoppedOutFlag_",
+     "address": 3966,
+     "size": 1,
+     "name": "Cutscene_ToadPoppedOutOfBagFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneToadBreakoutTimer_",
+     "address": 3967,
+     "size": 1,
+     "name": "Cutscene_WaitBeforeToadBreaksOutOfBag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneCloseupFrame_",
+     "address": 3968,
+     "size": 1,
+     "name": "Cutscene_PeachCloseUpAnimationFrame",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneCloseupTimer_",
+     "address": 3969,
+     "size": 1,
+     "name": "$0F81",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "endingGfxChunkIndex_",
+     "address": 3971,
+     "size": 1,
+     "name": "$0F83",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputIndex_",
+     "address": 3972,
+     "size": 1,
+     "name": "$0F84",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputHoldTimer_",
+     "address": 3973,
+     "size": 1,
+     "name": "$0F85",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputButtons_",
+     "address": 3974,
+     "size": 1,
+     "name": "$0F86",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutscenePeachState_",
+     "address": 3975,
+     "size": 1,
+     "name": "Cutscene_PeachCurrentState",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutscenePeachStateTimer_",
+     "address": 3976,
+     "size": 1,
+     "name": "Cutscene_PeachStateTimer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "cutsceneHeartCounter_",
+     "address": 3977,
+     "size": 1,
+     "name": "$0F89",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0FB4_",
+     "address": 4020,
+     "size": 4,
+     "name": "$0FB4-$0FB7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerHold1_",
+     "address": 4084,
+     "size": 2,
+     "name": "ControllerHold1P1/P2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerHold1P1)"
+    },
+    {
+     "member": "controllerPress1_",
+     "address": 4086,
+     "size": 2,
+     "name": "ControllerPress1P1/P2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerPress1P1)"
+    },
+    {
+     "member": "controllerHold2_",
+     "address": 4088,
+     "size": 2,
+     "name": "ControllerHold2P1/P2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerHold2P1)"
+    },
+    {
+     "member": "controllerPress2_",
+     "address": 4090,
+     "size": 2,
+     "name": "ControllerPress2P1/P2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerPress2P1)"
+    },
+    {
+     "member": "p1CtrlDisableLo_",
+     "address": 4092,
+     "size": 1,
+     "name": "P1CtrlDisableLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_P1CtrlDisableLo)"
+    },
+    {
+     "member": "p1CtrlDisableHi_",
+     "address": 4093,
+     "size": 1,
+     "name": "P1CtrlDisableHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_P1CtrlDisableHi)"
+    },
+    {
+     "member": "p2CtrlDisableHi_",
+     "address": 4094,
+     "size": 1,
+     "name": "P2CtrlDisableHi",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_P2CtrlDisableHi)"
+    },
+    {
+     "member": "p2CtrlDisableLo_",
+     "address": 4095,
+     "size": 1,
+     "name": "P2CtrlDisableLo",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_P2CtrlDisableLo)"
+    },
+    {
+     "member": "updateEntirePaletteFlag_",
+     "address": 4608,
+     "size": 1,
+     "name": "UpdateEntirePaletteFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_UpdateEntirePaletteFlag)"
+    },
+    {
+     "member": "screenDisplayRegisterMirror_",
+     "address": 4609,
+     "size": 1,
+     "name": "ScreenDisplayRegisterMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScreenDisplayRegisterMirror)"
+    },
+    {
+     "member": "hdmaEnableMirror_",
+     "address": 4611,
+     "size": 1,
+     "name": "HDMAEnableMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_HDMAEnableMirror)"
+    },
+    {
+     "member": "bg1And2WindowMaskSettingsMirror_",
+     "address": 4612,
+     "size": 1,
+     "name": "BG1And2WindowMaskSettingsMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_BG1And2WindowMaskSettingsMirror)"
+    },
+    {
+     "member": "bg3And4WindowMaskSettingsMirror_",
+     "address": 4613,
+     "size": 1,
+     "name": "BG3And4WindowMaskSettingsMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_BG3And4WindowMaskSettingsMirror)"
+    },
+    {
+     "member": "objectAndColorWindowSettingsMirror_",
+     "address": 4614,
+     "size": 1,
+     "name": "ObjectAndColorWindowSettingsMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ObjectAndColorWindowSettingsMirror)"
+    },
+    {
+     "member": "mainScreenWindowMaskMirror_",
+     "address": 4615,
+     "size": 1,
+     "name": "MainScreenWindowMaskMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_MainScreenWindowMaskMirror)"
+    },
+    {
+     "member": "subScreenWindowMaskMirror_",
+     "address": 4616,
+     "size": 1,
+     "name": "SubScreenWindowMaskMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_SubScreenWindowMaskMirror)"
+    },
+    {
+     "member": "colorMathInitialSettingsMirror_",
+     "address": 4617,
+     "size": 1,
+     "name": "ColorMathInitialSettingsMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ColorMathInitialSettingsMirror)"
+    },
+    {
+     "member": "colorMathSelectAndEnableMirror_",
+     "address": 4618,
+     "size": 1,
+     "name": "ColorMathSelectAndEnableMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ColorMathSelectAndEnableMirror)"
+    },
+    {
+     "member": "mainScreenLayersMirror_",
+     "address": 4619,
+     "size": 1,
+     "name": "MainScreenLayersMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_MainScreenLayersMirror)"
+    },
+    {
+     "member": "subScreenLayersMirror_",
+     "address": 4620,
+     "size": 1,
+     "name": "SubScreenLayersMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_SubScreenLayersMirror)"
+    },
+    {
+     "member": "bgModeAndTileSizeSettingMirror_",
+     "address": 4621,
+     "size": 1,
+     "name": "BGModeAndTileSizeSettingMirror",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_BGModeAndTileSizeSettingMirror)"
+    },
+    {
+     "member": "window2LeftPositionMirror_",
+     "address": 4622,
+     "size": 1,
+     "name": "Window2LeftPositionMirror",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "window2RightPositionMirror_",
+     "address": 4623,
+     "size": 1,
+     "name": "Window2RightPositionMirror",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM1210_",
+     "address": 4624,
+     "size": 1,
+     "name": "$1210",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1300_",
+     "address": 4864,
+     "size": 5,
+     "name": "$1300-$1304",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1305_",
+     "address": 4869,
+     "size": 10,
+     "name": "$1305-$130E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM130F_",
+     "address": 4879,
+     "size": 5,
+     "name": "$130F-$1313",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1314_",
+     "address": 4884,
+     "size": 5,
+     "name": "$1314-$1318",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "frameAdvanceDebugActiveFlag_",
+     "address": 5605,
+     "size": 1,
+     "name": "FrameAdvanceDebugActiveFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_FrameAdvanceDebugActiveFlag)"
+    },
+    {
+     "member": "soundCh1_",
+     "address": 5632,
+     "size": 1,
+     "name": "SoundCh1",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_SoundCh1)"
+    },
+    {
+     "member": "soundCh2_",
+     "address": 5633,
+     "size": 1,
+     "name": "SoundCh2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_SoundCh2)"
+    },
+    {
+     "member": "musicCh1_",
+     "address": 5634,
+     "size": 1,
+     "name": "MusicCh1",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_MusicCh1)"
+    },
+    {
+     "member": "soundCh3_",
+     "address": 5635,
+     "size": 1,
+     "name": "SoundCh3",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_SoundCh3)"
+    },
+    {
+     "member": "soundShadow1604_",
+     "address": 5636,
+     "size": 4,
+     "name": "$1604-$1607",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1608_",
+     "address": 5640,
+     "size": 1,
+     "name": "$1608",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1609_",
+     "address": 5641,
+     "size": 1,
+     "name": "$1609",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "soundRetry160A_",
+     "address": 5642,
+     "size": 4,
+     "name": "$160A-$160D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM160E_",
+     "address": 5646,
+     "size": 1,
+     "name": "$160E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "soundCh3PanToggle160F_",
+     "address": 5647,
+     "size": 1,
+     "name": "$160F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1680_",
+     "address": 5760,
+     "size": 1,
+     "name": "$1680",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1681_",
+     "address": 5761,
+     "size": 1,
+     "name": "$1681",
+     "label": "ok",
+     "label_detail": "address in name"
+    }
+   ],
+   "old_overlaps": [],
+   "unregistered_decls": [
+    "exitToShellRequested_",
+    "layer2Column00_",
+    "layer2Column01_",
+    "playerRelativeCarry_",
+    "scratch00_",
+    "scratch01_",
+    "scratch02_",
+    "scratch03_",
+    "scratch04_",
+    "scratch05_",
+    "scratch06_",
+    "scratch07_"
+   ]
+  },
+  "SMBLL": {
+   "members": [
+    {
+     "member": "frameCounter_",
+     "address": 9,
+     "size": 1,
+     "name": "$0009",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerABXYHeld_",
+     "address": 10,
+     "size": 1,
+     "name": "ControllerABXYHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerABXYHeld)"
+    },
+    {
+     "member": "controllerUpDownHeld_",
+     "address": 11,
+     "size": 1,
+     "name": "ControllerUpDownHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerUpDownHeld)"
+    },
+    {
+     "member": "controllerLeftRightHeld_",
+     "address": 12,
+     "size": 1,
+     "name": "ControllerLeftRightHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ControllerLeftRightHeld)"
+    },
+    {
+     "member": "copyOfControllerABXYHeld_",
+     "address": 13,
+     "size": 1,
+     "name": "CopyOfControllerABXYHeld",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_CopyOfControllerABXYHeld)"
+    },
+    {
+     "member": "unknownRAM000E_",
+     "address": 14,
+     "size": 1,
+     "name": "$000E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentState_",
+     "address": 15,
+     "size": 1,
+     "name": "$000F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "disableSpriteOAMResetFlag_",
+     "address": 27,
+     "size": 1,
+     "name": "$001B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentPhysicsType_",
+     "address": 40,
+     "size": 1,
+     "name": "Level_Player_CurrentPhysicsType",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "fireballState_",
+     "address": 51,
+     "size": 2,
+     "name": "$0033 (fireball slots)",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratch0042_",
+     "address": 66,
+     "size": 2,
+     "name": "$0042",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "movementDirection_",
+     "address": 70,
+     "size": 1,
+     "name": "$0046",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentLevelType_",
+     "address": 92,
+     "size": 1,
+     "name": "$005C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerXSpeed_",
+     "address": 93,
+     "size": 1,
+     "name": "Player_XSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerXPosHi_",
+     "address": 120,
+     "size": 1,
+     "name": "Player_XPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0096_",
+     "address": 150,
+     "size": 1,
+     "name": "$0096",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0099_",
+     "address": 153,
+     "size": 1,
+     "name": "$0099",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009B_",
+     "address": 155,
+     "size": 1,
+     "name": "$009B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009C_",
+     "address": 156,
+     "size": 1,
+     "name": "$009C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009D_",
+     "address": 157,
+     "size": 1,
+     "name": "$009D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM009E_",
+     "address": 158,
+     "size": 2,
+     "name": "$009E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerYSpeed_",
+     "address": 160,
+     "size": 1,
+     "name": "Player_YSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM00BA_",
+     "address": 186,
+     "size": 1,
+     "name": "$00BA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerYPosHi_",
+     "address": 187,
+     "size": 1,
+     "name": "Player_YPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM00DB_",
+     "address": 219,
+     "size": 1,
+     "name": "$00DB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratchE2_",
+     "address": 226,
+     "size": 2,
+     "name": "ScratchRAME2-E3",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME2)"
+    },
+    {
+     "member": "scratch00E4_",
+     "address": 228,
+     "size": 1,
+     "name": "$00E4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratch00E5_",
+     "address": 229,
+     "size": 1,
+     "name": "$00E5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratch00E6_",
+     "address": 230,
+     "size": 1,
+     "name": "$00E6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scratchE8_",
+     "address": 232,
+     "size": 1,
+     "name": "ScratchRAME8",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAME8)"
+    },
+    {
+     "member": "scratchEB_",
+     "address": 235,
+     "size": 2,
+     "name": "ScratchRAMEB-EC",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMEB)"
+    },
+    {
+     "member": "scratchED_",
+     "address": 237,
+     "size": 2,
+     "name": "ScratchRAMED-EE",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMED)"
+    },
+    {
+     "member": "scratchEF_",
+     "address": 239,
+     "size": 2,
+     "name": "ScratchRAMEF-F0",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMEF)"
+    },
+    {
+     "member": "scratchF1_",
+     "address": 241,
+     "size": 2,
+     "name": "ScratchRAMF1-F2",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF1)"
+    },
+    {
+     "member": "scratchF3_",
+     "address": 243,
+     "size": 3,
+     "name": "ScratchRAMF3-F5",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF3)"
+    },
+    {
+     "member": "useAlternateObjectsFlag_",
+     "address": 246,
+     "size": 1,
+     "name": "Level_UseAlternateObjectsFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "scratchF7_",
+     "address": 247,
+     "size": 2,
+     "name": "ScratchRAMF7-F8",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF7)"
+    },
+    {
+     "member": "scratchF9_",
+     "address": 249,
+     "size": 1,
+     "name": "ScratchRAMF9",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_ScratchRAMF9)"
+    },
+    {
+     "member": "levelDataPointer_",
+     "address": 250,
+     "size": 3,
+     "name": "Level_LevelDataPtr",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Level_LevelDataPtrLo)"
+    },
+    {
+     "member": "spriteListDataPointer_",
+     "address": 253,
+     "size": 3,
+     "name": "Level_SpriteListDataPtr",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM0109_",
+     "address": 265,
+     "size": 1,
+     "name": "$0109",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "threeByteObjectFlag_",
+     "address": 267,
+     "size": 1,
+     "name": "Level_3ByteObjectFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "goalFlagScoreYPosLo_",
+     "address": 269,
+     "size": 1,
+     "name": "Level_GoalFlagScoreYPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "addToScoreBuffer_",
+     "address": 325,
+     "size": 6,
+     "name": "Level_ScoreSpr_AddToScoreBuffer",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerFacingDirection_",
+     "address": 514,
+     "size": 1,
+     "name": "Level_Player_FacingDirection",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerXPosLo_",
+     "address": 537,
+     "size": 1,
+     "name": "Player_XPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "growVineAtLevelEntranceFlag_",
+     "address": 566,
+     "size": 1,
+     "name": "Level_GrowVineAtLevelEntranceFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerYPosLo_",
+     "address": 567,
+     "size": 1,
+     "name": "Player_YPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "disableAutoPaletteUpdate_",
+     "address": 596,
+     "size": 1,
+     "name": "$0254",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0256_",
+     "address": 598,
+     "size": 1,
+     "name": "$0256",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM026A_",
+     "address": 618,
+     "size": 1,
+     "name": "$026A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "bulletShooterXPosHi_",
+     "address": 619,
+     "size": 6,
+     "name": "Level_BulletShooterXPosHi",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "bulletShooterXPosLo_",
+     "address": 625,
+     "size": 6,
+     "name": "Level_BulletShooterXPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "bulletShooterYPosLo_",
+     "address": 631,
+     "size": 6,
+     "name": "Level_BulletShooterYPosLo",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0284_",
+     "address": 644,
+     "size": 1,
+     "name": "$0284",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "graphicsUploadPointer_",
+     "address": 645,
+     "size": 3,
+     "name": "GraphicsUploadPointer",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GraphicsUploadPointerLo)"
+    },
+    {
+     "member": "graphicsUploadSize_",
+     "address": 648,
+     "size": 2,
+     "name": "GraphicsUploadSize",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "graphicsUploadVRAMAddress_",
+     "address": 650,
+     "size": 2,
+     "name": "GraphicsUploadVRAMAddress",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Global_GraphicsUploadVRAMAddressLo)"
+    },
+    {
+     "member": "unknownRAM028C_",
+     "address": 652,
+     "size": 1,
+     "name": "$028C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM028D_",
+     "address": 653,
+     "size": 1,
+     "name": "$028D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM028E_",
+     "address": 654,
+     "size": 1,
+     "name": "$028E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerGraphicsPointer_",
+     "address": 655,
+     "size": 3,
+     "name": "Player_GraphicsPointer",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_GraphicsPointerLo)"
+    },
+    {
+     "member": "playerGraphicsUploadSize_",
+     "address": 659,
+     "size": 2,
+     "name": "Player_GraphicsUploadSize",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_GraphicsUploadSizeLo)"
+    },
+    {
+     "member": "playerVRAMAddress_",
+     "address": 661,
+     "size": 2,
+     "name": "Player_VRAMAddress",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Player_VRAMAddressLo)"
+    },
+    {
+     "member": "unknownRAM02F7_",
+     "address": 759,
+     "size": 1,
+     "name": "$02F7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM02F8_",
+     "address": 760,
+     "size": 1,
+     "name": "$02F8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM03A0_",
+     "address": 928,
+     "size": 1,
+     "name": "$03A0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM03AD_",
+     "address": 941,
+     "size": 1,
+     "name": "$03AD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM03B8_",
+     "address": 952,
+     "size": 1,
+     "name": "$03B8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "blockSlotIndex_",
+     "address": 1008,
+     "size": 1,
+     "name": "Level_BlockSlotIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "blocksThatChangedStateCounter_",
+     "address": 1010,
+     "size": 1,
+     "name": "$03F2",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerSubYPos_",
+     "address": 1052,
+     "size": 1,
+     "name": "Player_SubYPos",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerSubYSpeed_",
+     "address": 1084,
+     "size": 1,
+     "name": "Player_SubYSpeed",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "minimumXSpeed_",
+     "address": 1117,
+     "size": 1,
+     "name": "$045D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "maximumXSpeed_",
+     "address": 1123,
+     "size": 1,
+     "name": "$0463",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "enabledJoypadMask_",
+     "address": 1152,
+     "size": 1,
+     "name": "$0480",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerHitboxSizeIndex_",
+     "address": 1167,
+     "size": 1,
+     "name": "Player_HitboxSizeIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "levelDataMap16_",
+     "address": 1280,
+     "size": 416,
+     "name": "Level_LevelDataMap16",
+     "label": "ok",
+     "label_detail": "SMB1 label (as Level_LevelDataMap16Lo)"
+    },
+    {
+     "member": "unknownRAM06A0_",
+     "address": 1696,
+     "size": 1,
+     "name": "$06A0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "nextColumnOfLevelData_",
+     "address": 1697,
+     "size": 13,
+     "name": "Level_NextColumnOfLevelDataTable",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "tenCoinBlockHasBeenHitFlag_",
+     "address": 1724,
+     "size": 1,
+     "name": "Level_10CoinBlockHasBeenHitFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06C9_",
+     "address": 1737,
+     "size": 1,
+     "name": "$06C9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "spriteToRandomlyGenerate_",
+     "address": 1739,
+     "size": 1,
+     "name": "Level_SpriteToRandomlyGenerate",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "useLateStageSpriteBehaviorFlag_",
+     "address": 1740,
+     "size": 1,
+     "name": "$06CC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "spriteToSpawnFromGeneratorObject_",
+     "address": 1741,
+     "size": 1,
+     "name": "Level_SpriteToSpawnFromGeneratorObject",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06CE_",
+     "address": 1742,
+     "size": 1,
+     "name": "$06CE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06D3_",
+     "address": 1747,
+     "size": 1,
+     "name": "$06D3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentPose_",
+     "address": 1749,
+     "size": 1,
+     "name": "Player_CurrentPose",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "warpZoneActiveFlag_",
+     "address": 1750,
+     "size": 1,
+     "name": "Level_WarpZoneActiveFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06D9_",
+     "address": 1753,
+     "size": 1,
+     "name": "$06D9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06DA_",
+     "address": 1754,
+     "size": 1,
+     "name": "$06DA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM06DB_",
+     "address": 1755,
+     "size": 1,
+     "name": "$06DB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerWaitBeforeWarpingInPipe_",
+     "address": 1758,
+     "size": 1,
+     "name": "Player_WaitBeforeWarpingInPipe",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM06FF_",
+     "address": 1791,
+     "size": 1,
+     "name": "$06FF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "absoluteXSpeed_",
+     "address": 1792,
+     "size": 1,
+     "name": "$0700",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "xAccelerationHi_",
+     "address": 1793,
+     "size": 1,
+     "name": "$0701",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "xAccelerationLo_",
+     "address": 1794,
+     "size": 1,
+     "name": "$0702",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0703_",
+     "address": 1795,
+     "size": 1,
+     "name": "$0703",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "underwaterLevelFlag_",
+     "address": 1796,
+     "size": 1,
+     "name": "Level_UnderwaterLevelFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "playerSubXSpeed_",
+     "address": 1797,
+     "size": 1,
+     "name": "$0705",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0706_",
+     "address": 1798,
+     "size": 1,
+     "name": "$0706",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0707_",
+     "address": 1799,
+     "size": 1,
+     "name": "$0707",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0708_",
+     "address": 1800,
+     "size": 1,
+     "name": "$0708",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentGravity_",
+     "address": 1801,
+     "size": 1,
+     "name": "$0709",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "fallingGravity_",
+     "address": 1802,
+     "size": 1,
+     "name": "$070A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerSizeChangeAnimationFlag_",
+     "address": 1803,
+     "size": 1,
+     "name": "Level_Player_SizeChangeAnimationFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM070C_",
+     "address": 1804,
+     "size": 1,
+     "name": "$070C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM070D_",
+     "address": 1805,
+     "size": 1,
+     "name": "$070D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM070E_",
+     "address": 1806,
+     "size": 1,
+     "name": "$070E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelEntrancePositionIndex_",
+     "address": 1808,
+     "size": 1,
+     "name": "$0710",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0711_",
+     "address": 1809,
+     "size": 1,
+     "name": "$0711",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0712_",
+     "address": 1810,
+     "size": 1,
+     "name": "$0712",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0713_",
+     "address": 1811,
+     "size": 1,
+     "name": "$0713",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerIsDuckingFlag_",
+     "address": 1812,
+     "size": 1,
+     "name": "Level_Player_IsDuckingFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0715_",
+     "address": 1813,
+     "size": 1,
+     "name": "$0715",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerDisableObjectInteractionFlag_",
+     "address": 1814,
+     "size": 1,
+     "name": "Level_Player_DisableObjectInteractionFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "attractDemoScriptIndex_",
+     "address": 1815,
+     "size": 1,
+     "name": "$0717",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "attractDemoHoldCounter_",
+     "address": 1816,
+     "size": 1,
+     "name": "$0718",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadLineToDisplay_",
+     "address": 1817,
+     "size": 1,
+     "name": "$0719",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1XPosHi_",
+     "address": 1818,
+     "size": 1,
+     "name": "$071A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071B_",
+     "address": 1819,
+     "size": 1,
+     "name": "$071B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071C_",
+     "address": 1820,
+     "size": 1,
+     "name": "$071C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071D_",
+     "address": 1821,
+     "size": 1,
+     "name": "$071D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071E_",
+     "address": 1822,
+     "size": 1,
+     "name": "$071E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM071F_",
+     "address": 1823,
+     "size": 1,
+     "name": "$071F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0720_",
+     "address": 1824,
+     "size": 1,
+     "name": "$0720",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0721_",
+     "address": 1825,
+     "size": 1,
+     "name": "$0721",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "copyOfDisableSpriteOAMResetFlag_",
+     "address": 1826,
+     "size": 1,
+     "name": "$0722",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "disableScrollingFlag_",
+     "address": 1827,
+     "size": 1,
+     "name": "Level_DisableScrollingFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0725_",
+     "address": 1829,
+     "size": 1,
+     "name": "$0725",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0726_",
+     "address": 1830,
+     "size": 1,
+     "name": "$0726",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0727_",
+     "address": 1831,
+     "size": 1,
+     "name": "$0727",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0728_",
+     "address": 1832,
+     "size": 1,
+     "name": "$0728",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0729_",
+     "address": 1833,
+     "size": 1,
+     "name": "$0729",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM072A_",
+     "address": 1834,
+     "size": 1,
+     "name": "$072A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM072B_",
+     "address": 1835,
+     "size": 1,
+     "name": "$072B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelDataIndex_",
+     "address": 1836,
+     "size": 2,
+     "name": "Level_LevelDataIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0733_",
+     "address": 1843,
+     "size": 1,
+     "name": "$0733",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0734_",
+     "address": 1844,
+     "size": 1,
+     "name": "$0734",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0735_",
+     "address": 1845,
+     "size": 1,
+     "name": "$0735",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "spriteListDataIndex_",
+     "address": 1849,
+     "size": 1,
+     "name": "Level_SpriteListDataIndex",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "initialXPosHiOfSpriteListSprite_",
+     "address": 1850,
+     "size": 1,
+     "name": "Level_InitialXposHiOfSpriteListSprite",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM073B_",
+     "address": 1851,
+     "size": 1,
+     "name": "$073B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM073C_",
+     "address": 1852,
+     "size": 1,
+     "name": "$073C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1XPosLo_",
+     "address": 1855,
+     "size": 1,
+     "name": "$073F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1YPosLo_",
+     "address": 1856,
+     "size": 1,
+     "name": "$0740",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0741_",
+     "address": 1857,
+     "size": 1,
+     "name": "$0741",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0742_",
+     "address": 1858,
+     "size": 1,
+     "name": "$0742",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0743_",
+     "address": 1859,
+     "size": 1,
+     "name": "$0743",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0744_",
+     "address": 1860,
+     "size": 1,
+     "name": "$0744",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0745_",
+     "address": 1861,
+     "size": 1,
+     "name": "$0745",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0746_",
+     "address": 1862,
+     "size": 1,
+     "name": "$0746",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "freezeSpritesTimer_",
+     "address": 1863,
+     "size": 1,
+     "name": "$0747",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0748_",
+     "address": 1864,
+     "size": 1,
+     "name": "$0748",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadTextTimer_",
+     "address": 1865,
+     "size": 1,
+     "name": "$0749",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelLoadScratch074F_",
+     "address": 1871,
+     "size": 1,
+     "name": "$074F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "sublevelIDAndTileset_",
+     "address": 1872,
+     "size": 1,
+     "name": "Level_SublevelIDAndTileset",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "sublevelStartingScreen_",
+     "address": 1873,
+     "size": 1,
+     "name": "$0751",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "triggeredScreenExitFlag_",
+     "address": 1874,
+     "size": 1,
+     "name": "$0752",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentCharacter_",
+     "address": 1875,
+     "size": 1,
+     "name": "$0753",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentSize_",
+     "address": 1876,
+     "size": 1,
+     "name": "$0754",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0755_",
+     "address": 1877,
+     "size": 1,
+     "name": "$0755",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentPowerUp_",
+     "address": 1878,
+     "size": 1,
+     "name": "$0756",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0757_",
+     "address": 1879,
+     "size": 1,
+     "name": "$0757",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "vineScreenExitFlag_",
+     "address": 1880,
+     "size": 1,
+     "name": "Player_VineScreenExitFlag",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "unknownRAM0759_",
+     "address": 1881,
+     "size": 1,
+     "name": "$0759",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentLifeCount_",
+     "address": 1882,
+     "size": 1,
+     "name": "$075A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentStartingScreen_",
+     "address": 1883,
+     "size": 1,
+     "name": "$075B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentLevelNumberDisplay_",
+     "address": 1884,
+     "size": 1,
+     "name": "$075C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "canFindHidden1upFlag_",
+     "address": 1885,
+     "size": 1,
+     "name": "$075D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "playerCurrentCoinCount_",
+     "address": 1886,
+     "size": 1,
+     "name": "$075E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentWorld_",
+     "address": 1887,
+     "size": 1,
+     "name": "$075F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentLevel_",
+     "address": 1888,
+     "size": 1,
+     "name": "$0760",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "otherPlayersLifeCount_",
+     "address": 1889,
+     "size": 1,
+     "name": "$0761",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "otherPlayersStartingScreen_",
+     "address": 1890,
+     "size": 1,
+     "name": "Player_OtherPlayersStartingScreen",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersLevelNumberDisplay_",
+     "address": 1891,
+     "size": 1,
+     "name": "$0763",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0764_",
+     "address": 1892,
+     "size": 1,
+     "name": "$0764",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "otherPlayersCoinCount_",
+     "address": 1893,
+     "size": 1,
+     "name": "Player_OtherPlayersCoinCount",
+     "label": "ok",
+     "label_detail": "SMB1 label"
+    },
+    {
+     "member": "otherPlayersWorld_",
+     "address": 1894,
+     "size": 1,
+     "name": "$0766",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "otherPlayersLevel_",
+     "address": 1895,
+     "size": 1,
+     "name": "$0767",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0769_",
+     "address": 1897,
+     "size": 1,
+     "name": "$0769",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "useHardModeEnemyBehaviorFlag_",
+     "address": 1898,
+     "size": 1,
+     "name": "$076A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "gameMode_",
+     "address": 1904,
+     "size": 1,
+     "name": "$0770",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "currentState_",
+     "address": 1906,
+     "size": 1,
+     "name": "$0772",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "stripeImageToUpload_",
+     "address": 1907,
+     "size": 1,
+     "name": "$0773",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0774_",
+     "address": 1908,
+     "size": 1,
+     "name": "$0774",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0775_",
+     "address": 1909,
+     "size": 1,
+     "name": "$0775",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "displayPauseMenuFlag_",
+     "address": 1910,
+     "size": 1,
+     "name": "$0776",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0778_",
+     "address": 1912,
+     "size": 1,
+     "name": "$0778",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "menuSelectionIndex077A_",
+     "address": 1914,
+     "size": 1,
+     "name": "$077A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM077F_",
+     "address": 1919,
+     "size": 1,
+     "name": "$077F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0780_",
+     "address": 1920,
+     "size": 1,
+     "name": "$0780",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0781_",
+     "address": 1921,
+     "size": 1,
+     "name": "$0781",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "genericTimer_",
+     "address": 1927,
+     "size": 1,
+     "name": "$0787",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "timers0788_",
+     "address": 1928,
+     "size": 44,
+     "name": "$0788",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "randomBytes_",
+     "address": 1975,
+     "size": 7,
+     "name": "$07B7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "topScoreDigits_",
+     "address": 1992,
+     "size": 6,
+     "name": "$07C8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM07DA_",
+     "address": 2010,
+     "size": 12,
+     "name": "$07DA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "timerDigits_",
+     "address": 2025,
+     "size": 3,
+     "name": "Level_Timer digits",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "hardModeActiveFlag_",
+     "address": 2043,
+     "size": 1,
+     "name": "$07FB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM07FF_",
+     "address": 2047,
+     "size": 1,
+     "name": "$07FF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B75_",
+     "address": 2933,
+     "size": 1,
+     "name": "$0B75",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B76_",
+     "address": 2934,
+     "size": 1,
+     "name": "$0B76",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "blinkingCursorFrameCounter_",
+     "address": 2936,
+     "size": 1,
+     "name": "$0B78",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B7A_",
+     "address": 2938,
+     "size": 1,
+     "name": "$0B7A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0B9A_",
+     "address": 2970,
+     "size": 1,
+     "name": "$0B9A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadInitializedFlag_",
+     "address": 2972,
+     "size": 1,
+     "name": "$0B9C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0BA5_",
+     "address": 2981,
+     "size": 1,
+     "name": "$0BA5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E1A_",
+     "address": 3610,
+     "size": 1,
+     "name": "$0E1A",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "levelPreviewImageToUse_",
+     "address": 3617,
+     "size": 1,
+     "name": "$0E21",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E22_",
+     "address": 3618,
+     "size": 1,
+     "name": "$0E22",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E24_",
+     "address": 3620,
+     "size": 1,
+     "name": "$0E24",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E40_",
+     "address": 3648,
+     "size": 1,
+     "name": "$0E40",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E41_",
+     "address": 3649,
+     "size": 1,
+     "name": "$0E41",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "skidDustFrame_",
+     "address": 3650,
+     "size": 4,
+     "name": "SkidDustFrame",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "skidDustXPos_",
+     "address": 3654,
+     "size": 4,
+     "name": "SkidDustXPos",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "skidDustYPos_",
+     "address": 3658,
+     "size": 4,
+     "name": "SkidDustYPos",
+     "label": "unchecked",
+     "label_detail": "not a RAM-map label"
+    },
+    {
+     "member": "unknownRAM0E4E_",
+     "address": 3662,
+     "size": 1,
+     "name": "$0E4E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "enableMosaicFadesFlag_",
+     "address": 3663,
+     "size": 1,
+     "name": "$0E4F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E65_",
+     "address": 3685,
+     "size": 1,
+     "name": "$0E65",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E66_",
+     "address": 3686,
+     "size": 1,
+     "name": "$0E66",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E67_",
+     "address": 3687,
+     "size": 1,
+     "name": "$0E67",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0E68_",
+     "address": 3688,
+     "size": 1,
+     "name": "$0E68",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "freeMovementDebugFlag_",
+     "address": 3699,
+     "size": 1,
+     "name": "$0E73",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "mosaicSizeAndBGEnableMirror_",
+     "address": 3710,
+     "size": 1,
+     "name": "$0E7E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "fadeDirection_",
+     "address": 3711,
+     "size": 1,
+     "name": "$0E7F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EB6_",
+     "address": 3766,
+     "size": 1,
+     "name": "$0EB6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC0_",
+     "address": 3776,
+     "size": 2,
+     "name": "$0EC0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC2_",
+     "address": 3778,
+     "size": 1,
+     "name": "$0EC2",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC3_",
+     "address": 3779,
+     "size": 1,
+     "name": "$0EC3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC4_",
+     "address": 3780,
+     "size": 1,
+     "name": "$0EC4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC8_",
+     "address": 3784,
+     "size": 1,
+     "name": "$0EC8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EC9_",
+     "address": 3785,
+     "size": 1,
+     "name": "$0EC9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECA_",
+     "address": 3786,
+     "size": 1,
+     "name": "$0ECA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECB_",
+     "address": 3787,
+     "size": 1,
+     "name": "$0ECB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECC_",
+     "address": 3788,
+     "size": 2,
+     "name": "$0ECC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ECE_",
+     "address": 3790,
+     "size": 2,
+     "name": "$0ECE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED0_",
+     "address": 3792,
+     "size": 1,
+     "name": "$0ED0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED1_",
+     "address": 3793,
+     "size": 1,
+     "name": "$0ED1",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2YPosLo_",
+     "address": 3794,
+     "size": 1,
+     "name": "$0ED2",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2YPosHi_",
+     "address": 3795,
+     "size": 1,
+     "name": "$0ED3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2QueuePendingFlag_",
+     "address": 3796,
+     "size": 1,
+     "name": "$0ED4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED6_",
+     "address": 3798,
+     "size": 1,
+     "name": "$0ED6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED7_",
+     "address": 3799,
+     "size": 1,
+     "name": "$0ED7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0ED9_",
+     "address": 3801,
+     "size": 2,
+     "name": "$0ED9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EDB_",
+     "address": 3803,
+     "size": 1,
+     "name": "$0EDB",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "enableLayer3BGFlag_",
+     "address": 3804,
+     "size": 1,
+     "name": "$0EDC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EDD_",
+     "address": 3805,
+     "size": 1,
+     "name": "$0EDD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "irqEnableFlag_",
+     "address": 3806,
+     "size": 1,
+     "name": "$0EDE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EDF_",
+     "address": 3807,
+     "size": 1,
+     "name": "$0EDF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "fixedColorDataMirror_",
+     "address": 3808,
+     "size": 3,
+     "name": "$0EE0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE6_",
+     "address": 3814,
+     "size": 1,
+     "name": "$0EE6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE7_",
+     "address": 3815,
+     "size": 1,
+     "name": "$0EE7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE8_",
+     "address": 3816,
+     "size": 1,
+     "name": "$0EE8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EE9_",
+     "address": 3817,
+     "size": 1,
+     "name": "$0EE9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EEC_",
+     "address": 3820,
+     "size": 2,
+     "name": "$0EEC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer3XPosLo_",
+     "address": 3822,
+     "size": 1,
+     "name": "$0EEE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer3XPosHi_",
+     "address": 3823,
+     "size": 1,
+     "name": "$0EEF",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF0_",
+     "address": 3824,
+     "size": 1,
+     "name": "$0EF0",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "scanlineToTriggerIRQ_",
+     "address": 3826,
+     "size": 1,
+     "name": "$0EF2",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF3_",
+     "address": 3827,
+     "size": 1,
+     "name": "$0EF3",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF4_",
+     "address": 3828,
+     "size": 1,
+     "name": "$0EF4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF5_",
+     "address": 3829,
+     "size": 1,
+     "name": "$0EF5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF6_",
+     "address": 3830,
+     "size": 1,
+     "name": "$0EF6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF7_",
+     "address": 3831,
+     "size": 1,
+     "name": "$0EF7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EF8_",
+     "address": 3832,
+     "size": 1,
+     "name": "$0EF8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer1QueuePendingFlag_",
+     "address": 3833,
+     "size": 1,
+     "name": "$0EF9",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EFA_",
+     "address": 3834,
+     "size": 2,
+     "name": "$0EFA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0EFC_",
+     "address": 3836,
+     "size": 1,
+     "name": "$0EFC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2XPosLo_",
+     "address": 3837,
+     "size": 1,
+     "name": "$0EFD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "layer2XPosHi_",
+     "address": 3838,
+     "size": 1,
+     "name": "$0EFE",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F02_",
+     "address": 3842,
+     "size": 1,
+     "name": "$0F02",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F03_",
+     "address": 3843,
+     "size": 1,
+     "name": "$0F03",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F04_",
+     "address": 3844,
+     "size": 1,
+     "name": "$0F04",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F05_",
+     "address": 3845,
+     "size": 1,
+     "name": "$0F05",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "gameOverBlinkingCursorPos_",
+     "address": 3846,
+     "size": 1,
+     "name": "$0F06",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F07_",
+     "address": 3847,
+     "size": 1,
+     "name": "$0F07",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F08_",
+     "address": 3848,
+     "size": 1,
+     "name": "$0F08",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F09_",
+     "address": 3849,
+     "size": 1,
+     "name": "$0F09",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F0B_",
+     "address": 3851,
+     "size": 1,
+     "name": "$0F0B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F24_",
+     "address": 3876,
+     "size": 1,
+     "name": "$0F24",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F25_",
+     "address": 3877,
+     "size": 1,
+     "name": "$0F25",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F26_",
+     "address": 3878,
+     "size": 1,
+     "name": "$0F26",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "noWorld9Flag_",
+     "address": 3883,
+     "size": 1,
+     "name": "$0F2B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "sceneryPaletteSelect_",
+     "address": 3888,
+     "size": 3,
+     "name": "$0F30-$0F32",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F35_",
+     "address": 3893,
+     "size": 1,
+     "name": "$0F35",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F4C_",
+     "address": 3916,
+     "size": 1,
+     "name": "$0F4C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneRustlingBagFrame_",
+     "address": 3965,
+     "size": 1,
+     "name": "$0F7D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadPoppedOutFlag_",
+     "address": 3966,
+     "size": 1,
+     "name": "$0F7E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneToadBreakoutTimer_",
+     "address": 3967,
+     "size": 1,
+     "name": "$0F7F",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneCloseupFrame_",
+     "address": 3968,
+     "size": 1,
+     "name": "$0F80",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneCloseupTimer_",
+     "address": 3969,
+     "size": 1,
+     "name": "$0F81",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0F82_",
+     "address": 3970,
+     "size": 1,
+     "name": "$0F82",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "endingGfxChunkIndex_",
+     "address": 3971,
+     "size": 1,
+     "name": "$0F83",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputIndex_",
+     "address": 3972,
+     "size": 1,
+     "name": "$0F84",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputHoldTimer_",
+     "address": 3973,
+     "size": 1,
+     "name": "$0F85",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneInputButtons_",
+     "address": 3974,
+     "size": 1,
+     "name": "$0F86",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutscenePeachState_",
+     "address": 3975,
+     "size": 1,
+     "name": "$0F87",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutscenePeachStateTimer_",
+     "address": 3976,
+     "size": 1,
+     "name": "$0F88",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "cutsceneHeartCounter_",
+     "address": 3977,
+     "size": 1,
+     "name": "$0F89",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM0FB4_",
+     "address": 4020,
+     "size": 4,
+     "name": "$0FB4-$0FB7",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerHold1_",
+     "address": 4084,
+     "size": 2,
+     "name": "$0FF4",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerPress1_",
+     "address": 4086,
+     "size": 2,
+     "name": "$0FF6",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerHold2_",
+     "address": 4088,
+     "size": 2,
+     "name": "$0FF8",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "controllerPress2_",
+     "address": 4090,
+     "size": 2,
+     "name": "$0FFA",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "p1CtrlDisableLo_",
+     "address": 4092,
+     "size": 1,
+     "name": "$0FFC",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "p1CtrlDisableHi_",
+     "address": 4093,
+     "size": 1,
+     "name": "$0FFD",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "updateEntirePaletteFlag_",
+     "address": 4608,
+     "size": 1,
+     "name": "$1200",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "screenDisplayRegisterMirror_",
+     "address": 4609,
+     "size": 1,
+     "name": "$1201",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "hdmaEnableMirror_",
+     "address": 4611,
+     "size": 1,
+     "name": "$1203",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "mainScreenLayersMirror_",
+     "address": 4619,
+     "size": 1,
+     "name": "$120B",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "subScreenLayersMirror_",
+     "address": 4620,
+     "size": 1,
+     "name": "$120C",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "bgModeAndTileSizeSettingMirror_",
+     "address": 4621,
+     "size": 1,
+     "name": "$120D",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1300_",
+     "address": 4864,
+     "size": 5,
+     "name": "$1300-$1304",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1305_",
+     "address": 4869,
+     "size": 10,
+     "name": "$1305-$130E",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM130F_",
+     "address": 4879,
+     "size": 5,
+     "name": "$130F-$1313",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1314_",
+     "address": 4884,
+     "size": 5,
+     "name": "$1314-$1318",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM15E5_",
+     "address": 5605,
+     "size": 1,
+     "name": "$15E5",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "soundCh1_",
+     "address": 5632,
+     "size": 1,
+     "name": "$1600",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "soundCh2_",
+     "address": 5633,
+     "size": 1,
+     "name": "$1601",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "musicCh1_",
+     "address": 5634,
+     "size": 1,
+     "name": "$1602",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "soundCh3_",
+     "address": 5635,
+     "size": 1,
+     "name": "$1603",
+     "label": "ok",
+     "label_detail": "address in name"
+    },
+    {
+     "member": "unknownRAM1680_",
+     "address": 5760,
+     "size": 1,
+     "name": "$1680",
+     "label": "ok",
+     "label_detail": "address in name"
+    }
+   ],
+   "old_overlaps": [],
+   "unregistered_decls": [
+    "exitToShellRequested_",
+    "layer2Column00_",
+    "layer2Column01_",
+    "playerRelativeCarry_",
+    "scratch00_",
+    "scratch01_",
+    "scratch02_",
+    "scratch03_",
+    "scratch04_",
+    "scratch05_",
+    "scratch06_",
+    "scratch07_",
+    "soundCh3PanToggle160F_",
+    "soundRetry160A_",
+    "soundShadow1604_",
+    "startGameCarry_",
+    "unknownRAM07C7_",
+    "unknownRAM1608_",
+    "unknownRAM1609_",
+    "unknownRAM160E_"
+   ]
+  }
+ }
+}

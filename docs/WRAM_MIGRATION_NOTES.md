@@ -1,0 +1,166 @@
+# WRAM migration: working notes
+
+Hand-off notes between the SMB1 session and the SMBLL session for
+[WRAM_MIGRATION_PLAN.md](WRAM_MIGRATION_PLAN.md). Each session writes only
+its own section; append rather than edit the other's. Newest entries at
+the bottom of each section.
+
+## Status
+
+| Phase | SMB1 | SMBLL |
+| --- | --- | --- |
+| 0.1 gate script + baselines | SMB1 session: in progress | inputs delivered |
+| 0.2 `Bus::Wram()` | SMB1 session | -- |
+| 0.3 `WramView.h` | SMB1 session | reviews |
+| 0.4 `wram_` members | SMB1 session | SMB1 session |
+| mechanical checker | -- | done (`Tools/SmbllAlign/wram_check.py`) |
+| 1 `$0008-$00FF` | pilot | after SMB1's pilot passes |
+| 2 `$0000-$0007` | | |
+| 3 `$0100-$07FF` | | |
+| 4 `$0800-$1FFF` | | |
+| 5 registry out | SMB1 session | |
+| 6 documents | | |
+
+## Split of work (agreed 2026-09-24)
+
+- **SMB1 session:** `wram_gate.py`, the baselines
+  (`Tools/Smb1PlayerProbe/wram_baseline/`, gitignored: `inputs/` and
+  `out/`), `Bus::Wram()`, `Source/Games/Common/WramView.h`, the `wram_`
+  members and the converter script.
+- **SMBLL session:** the independent mechanical checker, the registry
+  snapshot, the SMBLL gate inputs and argument lines, and a read-only
+  survey of SMBLL's hazards ahead of Phases 2-4. No SMBLL code edits until
+  the SMB1 session says "baseline captured".
+
+## SMBLL session
+
+### The mechanical checker (2026-09-24)
+
+`Tools/SmbllAlign/wram_check.py`, written independently of the converter.
+
+- `snapshot` has already been run. It read both games' `RamMap.cpp` and
+  `Game.h` **at 4b8d1f6** (through `git show`, not the working tree) into
+  `Tools/SmbllAlign/wram_registry.json`: 349 SMB1 and 323 SMBLL members,
+  with address, size and label. Do not re-run it after the conversion
+  starts, because the snapshot is the reference.
+- `check` compares the working tree against the snapshot. Each member must
+  be one of two things:
+  - still registered at its old address, which counts as pending;
+  - a view at its old address and size, with the old label in its
+    trailing comment and no leftover `Reg` line.
+
+  It also fails on any of these:
+  - a new view not in `EXPECTED_NEW`;
+  - two views sharing a byte that aren't in `ALIASES`;
+  - a member that went back to being a plain value.
+
+  Exit 1 on any problem. Run it after every conversion step.
+- `selftest` converts `Game.h` in memory into the plan's view syntax and
+  plants six kinds of mistakes: an address off by one, a lost label, a
+  shortened array, a member reverted to a plain value, a member both a
+  view and still registered, and a stray view. All are caught in both
+  games, and the clean conversion passes.
+- **The view syntax it parses** is the plan's table, one declaration per
+  line:
+  - `uint8_t& name_ = wram_[0xADDR];`
+  - `Le16 name_{wram_ + 0xADDR};` and `Le24 name_{wram_ + 0xADDR};`
+  - `WramArray<N> name_{wram_ + 0xADDR};`
+
+  Each is followed by `// Label`. If the converter emits anything else,
+  tell me and I'll widen `VIEW_RE`.
+- **Label check:** every registry name either resolves in
+  `RAM_Map_<game>.asm` (SMB1's map is the fallback for SMBLL) to the
+  registered address, or is a `$xxxx`/`$xxxx-$yyyy` name that matches.
+  - SMB1: 337 of 349 pass and 12 are not RAM-map labels.
+  - SMBLL: 317 of 323 pass and 6 are not.
+  - Neither game has a mismatch. The old registry's addresses are right,
+    so any address error after the migration is the conversion's own.
+- `EXPECTED_NEW` holds the views the registry never had. For SMBLL that
+  is `scratch00_`-`07_`, `layer2Column00_`/`01_`, and hazard 3's seven
+  members. The seven addresses were checked against SMB1's
+  registrations of the same members.
+
+### SMBLL gate lines (sent to the SMB1 session)
+
+`P` is the probe and `I` is `wram_baseline/inputs/`.
+
+- `P --smbll --trace`, `--trace --luigi` and `--trace --live-sprites`.
+- `P --smbll --replay I/ending64b.txt`, `I/ending84_run.txt` and
+  `I/ending14_run.txt`. The `_run` files **are** the console logs.
+  `ending84.txt`/`ending14.txt` are appended multi-run bridge logs; don't
+  use them.
+- 26 Toad runs: `P --smbll --toad --world 1..13 --frames 400`, each also
+  with `--poke 754:00@0`.
+- `P --smbll --frames 3`, `P --smbll --frames 30 --map16` and
+  `P --smbll --world 1 --level 1 --frames 301`.
+- `SMAS_PROBE=P smbll_m1_compare.py I/log_probe_m1.txt`, capturing all of
+  its output.
+- `SMAS_PROBE=P smbll_sweep.py`. `SMAS_PROBE` is new; both scripts
+  hard-coded a preset.
+- `smbll_save_check.py` runs no port code, so it can't catch a
+  regression.
+- **Outputs that read the bus will change by design:** `--raw-dump`'s
+  `.wram` file, and any bus dump. `.smbllram` goes through `DebugPeekRam`
+  and has to stay identical.
+
+### SMBLL hazard survey (read-only, at 4b8d1f6)
+
+**Hazard 1: `$0000-$0007`.** The port writes bus `$0000` directly in
+three places: the two DMA-fill sites in `Game.cpp:175-182` and
+`GameModes.cpp:715-722`, and the palette fill in
+`LevelGraphics.cpp:388-403`. Each stages the fill byte at `$0000`, DMAs
+it, then writes `$00`. That matches the ROM's `STA $00` / DMA, so after
+Phase 2 `scratch00_` will hold what the ROM leaves there.
+
+Two `WriteRam(0x0000, …)` sites also bypass `scratch00_` today:
+- `Player.cpp:169`, the controller remap, which leaves press2's A/X bits;
+- `Wind.cpp:80`, the wind mask (`STY $0000`).
+
+`ClearRAMPages` wipes page 0 in full and does reach the bus bytes, but
+it misses the unregistered `scratch00_`-`07_` members. So any routine
+that reads `$00-$07` before writing it can change after Phase 2. That is
+a finding to prove against the listing, not a regression. No probe
+column reads `$00-$07`, so the traces can only move indirectly.
+
+**Hazard 2: members in `$0000-$000F` and `$0100-$01FF`.** There are 11:
+- `$0009-$000F`: frame counter, pad bytes, `$000E`, player state;
+- `$0109`, `$010B`, `$010D`;
+- `$0145-$014A`, the add-to-score buffer.
+
+`$0009` is set by `Init` (`STA $09` = `$81`). Check the rest against the
+reset if a diff lands there.
+
+No registered member in either game has a nonzero default initializer, so
+dropping the initializers loses nothing.
+
+**Hazard 3: the seven unregistered members.**
+- **`$07C7`** is the RNG's scratch. `AdvanceRNG` writes it before reading
+  it every frame, so nothing observable changes. Today
+  `DebugPeekRam(0x07C7)` reads a bus byte the port never writes, so
+  `.smbllram` shows a stale `$07C7` until Phase 3.
+- **`$1604-$160F`** are the sound shadows and retry counters. `Init` sets
+  them, and `GameMode08`'s `$0200-$1FFF` wipe zeroes them first, so they
+  start the same either way.
+- **The one real exposure is `--replay`.** Its low-WRAM restore pokes
+  `$1604-$160F` through `DebugPokeRam`. Today those pokes land on the bus
+  and the members keep the port's values. After Phase 4 the shadows take
+  the console's values, which is more faithful. They only affect which
+  port writes are retried. The replay rows print `$1600-$1603` and
+  `$1680`, all already registered, so a diff is unlikely but possible. If
+  one appears in Phase 4, this is the cause.
+
+**Hazard 5: 16-bit reads across a member boundary.** Not surveyed yet;
+the traces will show it.
+
+**Hazard 6: by-reference parameters.** SMBLL has none to fix. Every
+argument passed to these functions is a local:
+- `StoreSaveByte`, `L2NextCell`, `BufferGameOverPaletteRows`,
+  `EmitShellSpinTilePair`.
+
+There are also no `auto x = member_;` copies, no address-of on a
+multi-byte member, and no `std::array` calls outside the planned
+`WramArray` API (`at`/`front`/`back`/`swap`, array `==`).
+
+## SMB1 session
+
+(SMB1 session: add your notes here.)

@@ -28,7 +28,10 @@ import subprocess
 import sys
 
 REPO = os.getcwd()
-PROBE = REPO + '/build/windows-release/Release/Smb1PlayerProbe.exe'
+# SMAS_PROBE overrides the binary (the WRAM-migration gate runs one preset).
+PROBE = os.path.abspath(os.environ.get('SMAS_PROBE') or REPO + '/build/windows-release/Release/Smb1PlayerProbe.exe')
+# SMAS_SAVE points the probe at a frozen Save/ directory instead of the live one.
+SAVE_ARGS = ['--save', os.environ['SMAS_SAVE']] if os.environ.get('SMAS_SAVE') else []
 ROM = open(glob.glob(REPO + '/rom/*.sfc')[0], 'rb').read()
 OUT = sys.argv[1] if len(sys.argv) > 1 else None
 FRAMES = 3001
@@ -55,7 +58,7 @@ RAM = ['0739', '073A', '00FD', '00FE', '00FF', '075F', '075C', '0760', '071A', '
 
 
 def run(world, level, run_len, jump_len):
-    out = subprocess.run([PROBE, '--smbll', '--world', str(world), '--level', str(level),
+    out = subprocess.run([PROBE, *SAVE_ARGS, '--smbll', '--world', str(world), '--level', str(level),
                           '--frames', str(FRAMES), '--script', script(run_len, jump_len),
                           *POKES, '--ram', ','.join(RAM)],
                          capture_output=True, text=True, cwd=REPO).stdout.splitlines()
