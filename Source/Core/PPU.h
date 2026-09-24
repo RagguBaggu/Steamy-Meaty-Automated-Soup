@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 namespace Soup {
 
@@ -68,9 +69,14 @@ class IRQ;
 // coordinates. See docs/HARDWARE_FIDELITY_PLAN.md for what is still
 // deliberately missing -- chiefly offset-change mode, overscan,
 // interlace/hi-res, and every register in its §H2 table.
-// INIDISP's master brightness (bits 0-3) is applied as a linear scale over
-// the finished frame -- every fade in SMAS is this register stepping by one
-// per frame, so it has to be honored for fades to be visible at all.
+// INIDISP's master brightness (bits 0-3) is applied as a linear scale, and
+// its forced-blank bit (7) blacks the line -- both sampled per scanline, so
+// an IRQ or HDMA write partway down the screen takes effect from the next
+// line (SMB3's status bar blanks two lines this way). Every fade in SMAS is
+// this register stepping by one per frame, so it has to be honored for
+// fades to be visible at all. BGMODE, TM and TS are re-read per scanline
+// too (SMB3's status bar switches BG mode mid-frame); a switch between
+// Mode 7 and Modes 0-6 mid-frame is not modelled.
 // HDMA doesn't run during forced blank (INIDISP bit 7) -- a real chip
 // keeps ticking it regardless of display output, which only matters if
 // ported code depends on HDMA-driven register writes continuing while
@@ -105,6 +111,15 @@ public:
     // --hide-bg). Bit 0-3 = BG1-BG4, bit 4 = OBJ.
     uint8_t DebugMainScreen() const { return tm_; }  // $212C
     uint8_t DebugSubScreen() const { return ts_; }   // $212D
+
+    // What the H/V counter latch ($2137, read back through $213C/$213D)
+    // reports. A translated port has no beam position, so a game that uses
+    // the counters -- SMB3's Podoboo takes `$213C & 7` as a random number --
+    // installs a deterministic stand-in here (SMB3 derives it from its frame
+    // counter, so runs stay reproducible; see docs/SMB3_PORT_PLAN.md 2.5).
+    // With no source installed both counters latch as 0.
+    using HVCounterSource = std::function<void(uint16_t& h, uint16_t& v)>;
+    void SetHVCounterSource(HVCounterSource source);
 
     // The BG configuration the compositor is about to use. Paired with
     // DebugVRAM() this lets a harness decode a tilemap offline and name the
@@ -233,6 +248,14 @@ private:
 
     mutable bool rangeOverFlag_ = false; // $213E bit6, latched for the whole frame
     mutable bool timeOverFlag_ = false;  // $213E bit7
+
+    // $2137/$213C/$213D/$213F: the H/V counter latch (SetHVCounterSource).
+    HVCounterSource hvCounterSource_;
+    uint16_t latchedH_ = 0;
+    uint16_t latchedV_ = 0;
+    bool ophctHigh_ = false; // next $213C read returns bit 8
+    bool opvctHigh_ = false; // next $213D read returns bit 8
+    bool hvLatched_ = false; // $213F bit 6
 
     // --- Display control / backgrounds ---
     uint8_t inidisp_ = 0;

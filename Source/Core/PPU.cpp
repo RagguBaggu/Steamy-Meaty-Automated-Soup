@@ -851,28 +851,47 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
         for (int i = 0; i < kScreenWidth * kScreenHeight; ++i) {
             framebufferRGBA[i] = 0xFF000000u;
         }
+        irq.FinishFrame(bus);
         return; // HDMA/IRQ don't run here -- see the class comment in PPU.h
     }
 
     hdma.InitFrame(bus); // does scanline 0's transfer too
     irq.InitFrame();
 
-    // INIDISP bits 0-3: master brightness, 0 (black) to 15 (full). Applied
-    // as a linear scale over the finished frame -- this is what every
-    // fade-in/fade-out in SMAS is (the shell steps this register by one
-    // per frame; see Boot::IntroProcess01/03/04), so without it every fade
-    // renders as a hard cut.
-    const uint32_t brightness = inidisp_ & 0x0F;
+    // INIDISP, per scanline. Bits 0-3 are the master brightness, 0 (black)
+    // to 15 (full), applied as a linear scale -- every fade in SMAS is this
+    // register stepping by one per frame (Boot::IntroProcess01/03/04), so
+    // without it a fade renders as a hard cut. Bit 7 is forced blank. Both
+    // are sampled at the start of each line rather than once per frame,
+    // because an IRQ or HDMA can change them mid-screen: SMB3's status-bar
+    // split force-blanks two lines to hide its BG-mode switch. A frame that
+    // *starts* force-blanked is still the early return above.
+    uint8_t lineBrightness[kScreenHeight];
+    bool lineBlank[kScreenHeight];
+    auto sampleDisplay = [&](int y) {
+        lineBlank[y] = (inidisp_ & 0x80) != 0;
+        lineBrightness[y] = static_cast<uint8_t>(inidisp_ & 0x0F);
+    };
     auto applyBrightness = [&]() {
-        if (brightness == 15) {
-            return;
-        }
-        for (int i = 0; i < kScreenWidth * kScreenHeight; ++i) {
-            uint32_t p = framebufferRGBA[i];
-            uint32_t c0 = ((p & 0xFF) * brightness) / 15;
-            uint32_t c1 = (((p >> 8) & 0xFF) * brightness) / 15;
-            uint32_t c2 = (((p >> 16) & 0xFF) * brightness) / 15;
-            framebufferRGBA[i] = (p & 0xFF000000u) | (c2 << 16) | (c1 << 8) | c0;
+        for (int y = 0; y < kScreenHeight; ++y) {
+            uint32_t* row = framebufferRGBA + y * kScreenWidth;
+            if (lineBlank[y]) {
+                for (int x = 0; x < kScreenWidth; ++x) {
+                    row[x] = 0xFF000000u;
+                }
+                continue;
+            }
+            const uint32_t brightness = lineBrightness[y];
+            if (brightness == 15) {
+                continue;
+            }
+            for (int x = 0; x < kScreenWidth; ++x) {
+                uint32_t p = row[x];
+                uint32_t c0 = ((p & 0xFF) * brightness) / 15;
+                uint32_t c1 = (((p >> 8) & 0xFF) * brightness) / 15;
+                uint32_t c2 = (((p >> 16) & 0xFF) * brightness) / 15;
+                row[x] = (p & 0xFF000000u) | (c2 << 16) | (c1 << 8) | c0;
+            }
         }
     };
 
@@ -905,6 +924,10 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
             if (y > 0) {
                 hdma.RunScanline(bus);
                 irq.RunScanline(bus);
+            }
+            sampleDisplay(y);
+            if (lineBlank[y]) {
+                continue; // applyBrightness blacks the line
             }
             int activeIndices[32];
             int activeCount = 0;
@@ -975,40 +998,61 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
             }
         }
         applyBrightness();
+        irq.FinishFrame(bus);
         return;
     }
 
-    // Mode/TM/OAM are read once per frame here rather than per scanline, so
-    // an HDMA channel that targets BGMODE, TM, or OAM (all legal but very
-    // unusual HDMA destinations) won't take effect until the next frame.
+    // BGMODE, TM and TS are re-read at every scanline and the layer setup
+    // below rebuilt whenever one of them changed: SMB3's status-bar IRQ
+    // switches BG mode and the main-screen layers partway down the screen.
+    // (A switch between Mode 7 and Modes 0-6 mid-frame is still not
+    // modelled -- the path is chosen once, above -- and OAM is decoded once
+    // per frame, so an HDMA channel writing OAM takes effect next frame.)
     PriorityTier tiers[12];
-    int tierCount = BuildPriorityOrder(bgMode_, tiers);
-
-    bool bgValid[4]; // this mode gives the BG a tile-graphics layer at all
-    for (int bg = 0; bg < 4; ++bg) {
-        bgValid[bg] = BppForBG(bg) > 0;
-    }
+    int tierCount = 0;
     bool bgActiveMain[4], bgActiveSub[4];
-    for (int bg = 0; bg < 4; ++bg) {
-        bgActiveMain[bg] = bgValid[bg] && (tm_ & (1 << bg)) != 0;
-        bgActiveSub[bg] = bgValid[bg] && (ts_ & (1 << bg)) != 0;
-    }
-    bool spritesActiveMain = (tm_ & 0x10) != 0;
-    bool spritesActiveSub = (ts_ & 0x10) != 0;
-    bool spritesNeeded = spritesActiveMain || spritesActiveSub;
-
+    bool spritesActiveMain = false;
+    bool spritesActiveSub = false;
+    bool spritesNeeded = false;
+    uint8_t layersForMode = 0xFF, layersForTm = 0, layersForTs = 0;
+    bool haveLayers = false;
     SpriteInfo sprites[128];
-    if (spritesNeeded) {
-        for (int i = 0; i < 128; ++i) {
-            sprites[i] = DecodeSprite(i);
+    bool spritesDecoded = false;
+    auto refreshLayers = [&]() {
+        if (haveLayers && layersForMode == bgMode_ && layersForTm == tm_ && layersForTs == ts_) {
+            return;
         }
-    }
+        haveLayers = true;
+        layersForMode = bgMode_;
+        layersForTm = tm_;
+        layersForTs = ts_;
+        tierCount = BuildPriorityOrder(bgMode_, tiers);
+        for (int bg = 0; bg < 4; ++bg) {
+            const bool valid = BppForBG(bg) > 0; // this mode gives the BG a tile-graphics layer at all
+            bgActiveMain[bg] = valid && (tm_ & (1 << bg)) != 0;
+            bgActiveSub[bg] = valid && (ts_ & (1 << bg)) != 0;
+        }
+        spritesActiveMain = (tm_ & 0x10) != 0;
+        spritesActiveSub = (ts_ & 0x10) != 0;
+        spritesNeeded = spritesActiveMain || spritesActiveSub;
+        if (spritesNeeded && !spritesDecoded) {
+            for (int i = 0; i < 128; ++i) {
+                sprites[i] = DecodeSprite(i);
+            }
+            spritesDecoded = true;
+        }
+    };
 
     for (int y = 0; y < kScreenHeight; ++y) {
         if (y > 0) {
             hdma.RunScanline(bus);
             irq.RunScanline(bus);
         }
+        sampleDisplay(y);
+        if (lineBlank[y]) {
+            continue; // applyBrightness blacks the line
+        }
+        refreshLayers();
         int activeIndices[32];
         int activeCount = 0;
         if (spritesNeeded) {
@@ -1103,6 +1147,7 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
         }
     }
     applyBrightness();
+    irq.FinishFrame(bus);
 }
 
 // --- Bus wiring ---
@@ -1212,6 +1257,41 @@ void PPU::AttachToBus(Bus& bus) {
         if (timeOverFlag_) v |= 0x80;
         return v;
     }, nullptr);
+
+    // $2137 SLHV: reading latches the H/V counters (the value read is open
+    // bus; 0 here). $213C OPHCT / $213D OPVCT: each read returns the low 8
+    // bits, then bit 8, alternating on its own flip-flop; $213F resets both.
+    // There is no beam position in a translated port, so the latched values
+    // come from a source the game installs (see SetHVCounterSource).
+    bus.MapRegister(0x2137, 0x2137, [this](uint16_t) -> uint8_t {
+        latchedH_ = latchedV_ = 0;
+        if (hvCounterSource_) {
+            hvCounterSource_(latchedH_, latchedV_);
+        }
+        latchedH_ &= 0x1FF;
+        latchedV_ &= 0x1FF;
+        hvLatched_ = true;
+        return 0x00;
+    }, nullptr);
+    bus.MapRegister(0x213C, 0x213D, [this](uint16_t offset) -> uint8_t {
+        bool& high = offset == 0x213C ? ophctHigh_ : opvctHigh_;
+        const uint16_t value = offset == 0x213C ? latchedH_ : latchedV_;
+        const uint8_t out = high ? static_cast<uint8_t>(value >> 8) : static_cast<uint8_t>(value);
+        high = !high;
+        return out;
+    }, nullptr);
+    bus.MapRegister(0x213F, 0x213F, [this](uint16_t) -> uint8_t {
+        // STAT78: bit 6 = counters latched since the last read, bit 4 = 0
+        // (NTSC), bits 0-3 = PPU2 version (3).
+        const uint8_t v = static_cast<uint8_t>((hvLatched_ ? 0x40 : 0x00) | 0x03);
+        hvLatched_ = false;
+        ophctHigh_ = opvctHigh_ = false;
+        return v;
+    }, nullptr);
+}
+
+void PPU::SetHVCounterSource(HVCounterSource source) {
+    hvCounterSource_ = std::move(source);
 }
 
 } // namespace Soup

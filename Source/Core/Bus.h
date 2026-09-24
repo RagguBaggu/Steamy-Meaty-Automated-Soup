@@ -20,6 +20,22 @@ public:
     using RegisterRead = std::function<uint8_t(uint16_t offset)>;
     using RegisterWrite = std::function<void(uint16_t offset, uint8_t value)>;
 
+    // Maps the CPU-side I/O the bus itself owns, because it lives next to
+    // WRAM and the CPU rather than in any PPU/APU module:
+    //  * $2180-$2183, the WRAM port: WMDATA reads/writes WRAM at the 17-bit
+    //    address in WMADD and then increments it. Games DMA ROM data into
+    //    WRAM through it (SMB3's DMADataBlockToRAM).
+    //  * $4202-$4206 / $4214-$4217, the multiply/divide unit: writing
+    //    WRMPYB starts an unsigned 8x8 multiply (RDMPY = A * B, RDDIV = B),
+    //    writing WRDIVB a 16/8 divide (RDDIV = quotient, RDMPY =
+    //    remainder; dividing by zero gives $FFFF and the dividend). The
+    //    hardware takes 8 or 16 cycles; ported code already waits them out,
+    //    so results are ready at once.
+    Bus();
+    // Its own registers capture `this`, so a copy would write to the original.
+    Bus(const Bus&) = delete;
+    Bus& operator=(const Bus&) = delete;
+
     uint8_t Read8(uint32_t address) const;
     void Write8(uint32_t address, uint8_t value);
 
@@ -75,6 +91,13 @@ private:
     std::vector<uint8_t> rom_;
     std::vector<uint8_t> sram_;
     std::vector<RegisterRange> registers_;
+
+    // The bus's own CPU-side registers (see the constructor).
+    uint32_t wmadd_ = 0;        // $2181-$2183, 17 bits
+    uint8_t wrmpya_ = 0xFF;     // $4202
+    uint16_t wrdiv_ = 0xFFFF;   // $4204-$4205
+    uint16_t rddiv_ = 0;        // $4214-$4215
+    uint16_t rdmpy_ = 0;        // $4216-$4217
 };
 
 } // namespace Soup

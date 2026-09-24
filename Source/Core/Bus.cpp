@@ -4,6 +4,56 @@
 
 namespace Soup {
 
+Bus::Bus() {
+    // $2180 WMDATA / $2181-$2183 WMADD. The address is 17 bits into
+    // $7E0000-$7FFFFF and increments after every access, read or write.
+    MapRegister(0x2180, 0x2180,
+        [this](uint16_t) -> uint8_t {
+            const uint8_t v = wram_[wmadd_];
+            wmadd_ = (wmadd_ + 1) & 0x1FFFF;
+            return v;
+        },
+        [this](uint16_t, uint8_t v) {
+            wram_[wmadd_] = v;
+            wmadd_ = (wmadd_ + 1) & 0x1FFFF;
+        });
+    MapRegister(0x2181, 0x2183, nullptr, [this](uint16_t offset, uint8_t v) {
+        const int shift = (offset - 0x2181) * 8;
+        wmadd_ = ((wmadd_ & ~(0xFFu << shift)) | (static_cast<uint32_t>(v) << shift)) & 0x1FFFF;
+    });
+
+    // $4202-$4206: the multiply/divide unit's inputs (write-only).
+    MapRegister(0x4202, 0x4206, nullptr, [this](uint16_t offset, uint8_t v) {
+        switch (offset) {
+            case 0x4202: wrmpya_ = v; break;
+            case 0x4203: // WRMPYB: multiply, and RDDIV takes the multiplier
+                rdmpy_ = static_cast<uint16_t>(wrmpya_ * v);
+                rddiv_ = v;
+                break;
+            case 0x4204: wrdiv_ = static_cast<uint16_t>((wrdiv_ & 0xFF00) | v); break;
+            case 0x4205: wrdiv_ = static_cast<uint16_t>((wrdiv_ & 0x00FF) | (v << 8)); break;
+            case 0x4206: // WRDIVB: divide
+                if (v == 0) {
+                    rddiv_ = 0xFFFF;
+                    rdmpy_ = wrdiv_;
+                } else {
+                    rddiv_ = static_cast<uint16_t>(wrdiv_ / v);
+                    rdmpy_ = static_cast<uint16_t>(wrdiv_ % v);
+                }
+                break;
+        }
+    });
+    // $4214-$4217: RDDIVL/H, RDMPYL/H.
+    MapRegister(0x4214, 0x4217, [this](uint16_t offset) -> uint8_t {
+        switch (offset) {
+            case 0x4214: return static_cast<uint8_t>(rddiv_);
+            case 0x4215: return static_cast<uint8_t>(rddiv_ >> 8);
+            case 0x4216: return static_cast<uint8_t>(rdmpy_);
+            default:     return static_cast<uint8_t>(rdmpy_ >> 8);
+        }
+    }, nullptr);
+}
+
 uint32_t Bus::AddWithinBank(uint32_t address, uint16_t delta) {
     uint32_t bank = address & 0xFF0000;
     uint16_t offset = static_cast<uint16_t>(address + delta);

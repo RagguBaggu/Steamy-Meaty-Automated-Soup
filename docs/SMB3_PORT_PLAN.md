@@ -2,8 +2,9 @@
 
 Status: **P0.0 done 2026-09-24** (`Tools/Smb3Index`, `CHECK: PASS`; see
 "P0.0 results" in section 9). The four open design questions were decided
-the same day (section 11). P0.1, the libSoup work, is next. No game code
-yet. Written while the
+the same day (section 11). **P0.1 done 2026-09-24** (the libSoup work;
+A/B byte-identical for every other game). P0.2, the game skeleton, is
+next. No game code yet. Written while the
 SMBLL port (M4) and the SMB2U port (M2) are in flight in the same working
 tree. Section 10 covers how to start without getting in their way.
 
@@ -342,6 +343,22 @@ The first check for it is `Tools/OffsetPerTileSmoke`'s style: a synthetic
 handler that force-blanks on one line and restores two lines later, with
 the rendered rows asserted.
 
+**Two more gaps found while building it** (both done in P0.1, see section
+9). The status-bar split is useless without them:
+
+- **`PPU::RenderFrame` read INIDISP, BGMODE, TM and TS once per frame.**
+  A mid-frame force blank drew nothing black, brightness was applied to
+  the whole finished frame, and a mid-frame BG-mode or layer switch waited
+  for the next frame. All four are now sampled per scanline. A frame that
+  *starts* force-blanked is still skipped whole, and a switch between Mode 7
+  and Modes 0-6 mid-frame is still not modelled; SMB3 needs neither.
+- **The IRQ runs once per *rendered* frame, not once per game frame.** The
+  app renders once per host frame, after 0-4 catch-up game frames. That is
+  fine for SMB3: its IRQ writes only PPU registers, a counter nothing reads
+  (`$021C`), and its own split index (`$037C`), which the last split of each
+  frame resets. But anything added later that makes an IRQ carry game
+  state across frames would need the IRQ run on every game frame.
+
 ---
 
 ## 4. RAM model
@@ -480,7 +497,8 @@ other three games were done: title, then map, then level.
   start while the other two sessions are busy. **Done 2026-09-24**, below.
 - **P0.1 libSoup** (section 3): the re-armable IRQ, the scanline-spanning
   handler, `$2180`, the multiplier/divider, and the counter latch. Each is
-  its own commit with A/B traces.
+  its own commit with A/B traces. **Done 2026-09-24**, below, together with
+  the per-scanline INIDISP/BGMODE/TM/TS that the status bar needs.
 - **P0.2 `Games::SMB3::Game` skeleton:** `CODE_208051`'s SMAS arm up to
   the title call; the three waits; `SMB3_PollJoypadInputs`; `GetRand`;
   `ResetSpriteOAMRt`; the full VBlank routine (seven paths); the full IRQ
@@ -532,6 +550,51 @@ reproduced by that command and by `revision.py`; details in
   RAM/SRAM addresses, 489 constants, 104 registers and 17 structs. It
   compiles cleanly under MSVC `/W4`. It isn't in any CMake target yet;
   P0.2 adds it.
+
+### P0.1 results (2026-09-24)
+
+All in `Source/Core`, checked by the new `Tools/RasterAndIoSmoke` (39
+checks, each against documented hardware behaviour):
+
+- **`Soup::IRQ`** fires when the scanline counter reaches `VTIME + 1` and
+  fires again if the handler re-arms VTIME to a later line; a passed line
+  waits for the next frame. A match while a handler is suspended is latched
+  and taken when it returns. **`SetHandlerMayWaitForHBlank(true)`** runs
+  handlers on one long-lived `Soup::Fiber`, and **`IRQ::WaitForHBlank()`**
+  inside them costs one scanline per call after the first (the first is
+  the HBlank the IRQ fired in). `FinishFrame` finishes a handler still
+  waiting at the bottom of the screen, so none carries into the next
+  frame. The smoke test's model of SMB3's status bar blanks exactly two
+  lines. With the mode off (the default, and every existing game),
+  handlers run as before and `WaitForHBlank()` does nothing.
+- **`PPU::RenderFrame`** samples INIDISP (force blank and brightness),
+  BGMODE, TM and TS per scanline (section 3).
+- **`Soup::Bus`** owns `$2180`-`$2183` (the WRAM port, including DMA into
+  it) and the multiply/divide unit (`$4202`-`$4206` in, `$4214`-`$4217`
+  out). `Bus` is now non-copyable, because its own registers capture
+  `this`. Nothing in the repo copied one.
+- **`PPU::SetHVCounterSource`** backs `$2137`/`$213C`/`$213D`/`$213F`,
+  including the read flip-flops. One finding for P0.2: a latch does *not*
+  reset the flip-flop, only `$213F` does, and SMB3 never reads `$213F`. So
+  on the console the Podoboo, which latches and reads `$213C` once per
+  flame, gets the low byte and bit 8 **on alternate flames**. The port
+  reproduces that, and the frame-counter stand-in (question 2) only
+  supplies the values.
+
+**A/B: byte-identical.** Clean `HEAD` (a separate worktree) against `HEAD`
+plus these changes, over 21 outputs: SMB1's M2f trace and its four `--set`
+traces, SMBLL's live-sprite trace and `--frames` checksums, the SMB2U shell
+run with four screenshots, and a new scratch harness that drives the real
+shell menus into SMB1, SMBLL and SMB2U and hashes **every rendered frame**
+(976, 1,103 and 279 distinct frames respectively) plus all of WRAM every
+30 frames. The baseline was checked reproducible first. Every target
+builds, the app included, and `FiberSmoke` and `OffsetPerTileSmoke` still
+pass.
+
+Found on the way, not SMB3's: the probes' shell screenshots (`--demo --at
+N --ppm`) are always black, because the probes never load the title-screen
+assets (`ShellAssets::hasTitleScreen` stays false) while the app does. The
+harness loads them the way `main.cpp` does.
 
 ### M1: the title screen (and the fourth attract demo)
 

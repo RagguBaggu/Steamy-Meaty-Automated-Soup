@@ -152,6 +152,13 @@ target_link_libraries(FiberSmoke PRIVATE smas_engine)
 add_executable(OffsetPerTileSmoke Tools/OffsetPerTileSmoke/main.cpp)
 target_link_libraries(OffsetPerTileSmoke PRIVATE smas_engine)
 
+# The hardware SMB3 needs (SMB3 plan P0.1): the re-armable raster IRQ and
+# its scanline-spanning (fiber) handlers, INIDISP/BGMODE/TM per scanline,
+# the WRAM port, the multiply/divide unit and the H/V counter latch --
+# each checked against the documented behaviour. Exits nonzero on failure.
+add_executable(RasterAndIoSmoke Tools/RasterAndIoSmoke/main.cpp)
+target_link_libraries(RasterAndIoSmoke PRIVATE smas_engine)
+
 # The SMB2U port's headless check (docs/SMB2U_PORT_PLAN.md): boots the cart,
 # drives the shell into SMB2 or debug-launches it, and reports the P0 gate.
 # Kept apart from Smb1PlayerProbe, which is SMB1/SMBLL's instrument.
