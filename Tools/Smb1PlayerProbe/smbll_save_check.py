@@ -42,16 +42,18 @@ def hexes(text):
 def check(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         lines = [line.rstrip('\r\n') for line in f]
+    # Each E pairs with the N after it. Not by number: the count restarts
+    # whenever the bridge script does, so one saves.txt can hold two "1"s.
     entries, results = {}, {}
     for line in lines:
         m = re.match(r'E (\d+) slot=(\w+) ram=(\S+) menu=(\w+) top=(\S+) old=(\S+) '
                      r'oldtop=(\S+) ctx=(\S+)', line)
         if m:
-            entries[int(m.group(1))] = m
+            entries[len(entries) + 1] = m
             continue
         m = re.match(r'N (\d+) new=(\S+) newtop=(\S+)', line)
-        if m:
-            results[int(m.group(1))] = (hexes(m.group(2)), hexes(m.group(3)))
+        if m and entries:
+            results[len(entries)] = (hexes(m.group(2)), hexes(m.group(3)))
     if not entries:
         sys.exit(f'{path}: no saves logged')
     bad = 0
