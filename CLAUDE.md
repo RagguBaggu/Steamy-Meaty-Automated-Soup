@@ -692,7 +692,10 @@ here.
   `smbll_sweep.py` (new) passes 52/52 levels -- every list pointer
   matches the ROM tables and the parser never lands between entries --
   and the sprite-aware Mesen trace (`smbll_player_probe.lua`, now live by
-  default, against `--smbll --trace --live-sprites`) is the user's to run.
+  default, against `--smbll --trace --live-sprites`) **came back IDENTICAL
+  on hardware the same day** -- 300 frames x 65 columns, including Mario
+  jumping into 1-1's Parakoopa and dying at t=148 on both sides. **M3 is
+  complete**; only its castle-and-Bowser play session is outstanding.
   SMB2U/SMB3: nothing yet (launching them bounces back to the title).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui

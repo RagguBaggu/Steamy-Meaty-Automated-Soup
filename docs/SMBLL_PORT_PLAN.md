@@ -1108,8 +1108,10 @@ skeleton, byte-check every table, and verify by staging.
    sprite-aware Mesen trace and the 13-world population sweep.
    **Code done 2026-09-23** (the coin-heaven platform was already in from
    Units 1 and 5). The sweep (`Tools/Smb1PlayerProbe/smbll_sweep.py`)
-   passes 52/52 levels. The sprite-aware Mesen trace and the
-   castle-and-Bowser play session are the user's.
+   passes 52/52 levels, and the sprite-aware Mesen trace came back
+   IDENTICAL on hardware (300 frames x 65 columns; Mario jumps into 1-1's
+   Parakoopa and dies at t=148 on both sides). **M3 is complete.** The
+   castle-and-Bowser play session is the user's.
 
 ### M4 -- worlds 9 and A-D, the ending, pause and save
 

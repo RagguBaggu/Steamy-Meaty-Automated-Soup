@@ -1048,8 +1048,8 @@ build\windows-debug\Debug\Smb1PlayerProbe.exe --smbll --trace --live-sprites > p
 py -3.13 Tools\Smb1PlayerProbe\compare.py "D:\SMAS Disassembly\tools\mesen\log.txt" port_live.txt
 ```
 
-On the port the player dies to 1-1's enemies around t=170; the console
-should agree frame for frame. Set `SUPPRESS_SPRITES = true` again to rerun
+The player jumps into 1-1's Parakoopa and dies at t=148. **Result,
+2026-09-23: IDENTICAL on hardware**, all 300 frames x 65 columns. Set `SUPPRESS_SPRITES = true` again to rerun
 the M2 gate.
 
 ### `smbll_sweep.py`: the sprite-list population sweep
