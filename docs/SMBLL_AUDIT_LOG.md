@@ -181,6 +181,28 @@ VBlank leaves there. The survey's 44 routines that read a scratch byte
 before writing it all read values their callers stage, so the merge
 changed none of them.
 
+## WRAM migration Phase 3: $0100-$07FF (2026-09-24)
+
+`wram_convert.py` converted 161 members. `$07C7` (`unknownRAM07C7_`) was
+converted by hand, because the old registry never had it (hazard 3).
+
+**One finding, in the debug view only.** 66 of the 94 gate runs differ,
+and only in the hash of WRAM page `$07xx`. No printed column, VRAM,
+CGRAM, OAM or other page moved. A byte dump of low WRAM from the
+baseline probe and the new one at frame 40 of 1-1 differs in exactly one
+byte: `$07C7` is `$00` in the baseline and `$02` now.
+
+The member was never registered, so `DebugPeekRam($07C7)` read a bus
+byte the port never writes, while the RNG kept the real value in the
+member. Now both are the same byte.
+
+It is not a behaviour change. `$07C7` has two references in SMBLL's
+listing, both in the RNG just above CODE_0D807E: `LDA $07B7 / AND #$02 /
+STA $07C7 / LDA $07B8 / AND #$02 / EOR $07C7`. It is written before it is
+read on every call, and the port's `AdvanceRNG` does the same. Only dumps
+and `--replay`'s restore saw the stale byte, and the replay restore's
+poke is overwritten before it is read.
+
 ## Still to do
 
 2. The level decoder checked against the cartridge itself, running the

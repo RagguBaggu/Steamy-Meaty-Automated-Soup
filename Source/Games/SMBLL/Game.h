@@ -863,36 +863,36 @@ private:
     // WRAM mirrors, named after RAM_Map_SMB1.asm where SMBLL's own map is
     // silent (which is nearly everywhere -- see Constants.h).
     uint8_t& frameCounter_ = wram_[0x0009];     // $0009
-    uint8_t gameMode_ = 0;                      // $0770
-    uint8_t currentState_ = 0;                  // $0772
-    uint8_t currentWorld_ = 0;                  // $075F
-    uint8_t currentLevel_ = 0;                  // $0760
-    uint8_t currentCharacter_ = 0;              // $0753
-    uint8_t stripeImageToUpload_ = 0;           // $0773
+    uint8_t& gameMode_ = wram_[0x0770];         // $0770
+    uint8_t& currentState_ = wram_[0x0772];     // $0772
+    uint8_t& currentWorld_ = wram_[0x075F];     // $075F
+    uint8_t& currentLevel_ = wram_[0x0760];     // $0760
+    uint8_t& currentCharacter_ = wram_[0x0753]; // $0753
+    uint8_t& stripeImageToUpload_ = wram_[0x0773]; // $0773
     uint8_t fadeDirection_ = 0;                 // $0E7F
-    uint8_t displayPauseMenuFlag_ = 0;          // $0776
+    uint8_t& displayPauseMenuFlag_ = wram_[0x0776]; // $0776
     uint8_t& currentLevelType_ = wram_[0x005C]; // $005C
-    uint8_t layer1XPosLo_ = 0;                  // $073F
-    uint8_t layer1XPosHi_ = 0;                  // $071A
-    uint8_t layer1YPosLo_ = 0;                  // $0740
+    uint8_t& layer1XPosLo_ = wram_[0x073F];     // $073F
+    uint8_t& layer1XPosHi_ = wram_[0x071A];     // $071A
+    uint8_t& layer1YPosLo_ = wram_[0x0740];     // $0740
 
     // Title screen and the game-mode bookkeeping under it.
-    std::array<uint8_t, 6> topScoreDigits_{};   // $07C8-$07CD
-    std::array<uint8_t, 12> unknownRAM07DA_{};  // $07DA-$07E5
-    uint8_t menuSelectionIndex077A_ = 0;        // $077A, the 1P/2P cursor
-    uint8_t hardModeActiveFlag_ = 0;            // $07FB
-    uint8_t useHardModeEnemyBehaviorFlag_ = 0;  // $076A
-    uint8_t canFindHidden1upFlag_ = 0;          // $075D
-    uint8_t playerCurrentCoinCount_ = 0;        // $075E
-    uint8_t playerCurrentSize_ = 0;             // $0754
+    WramArray<6> topScoreDigits_{wram_ + 0x07C8}; // $07C8-$07CD
+    WramArray<12> unknownRAM07DA_{wram_ + 0x07DA}; // $07DA-$07E5
+    uint8_t& menuSelectionIndex077A_ = wram_[0x077A]; // $077A, the 1P/2P cursor
+    uint8_t& hardModeActiveFlag_ = wram_[0x07FB]; // $07FB
+    uint8_t& useHardModeEnemyBehaviorFlag_ = wram_[0x076A]; // $076A
+    uint8_t& canFindHidden1upFlag_ = wram_[0x075D]; // $075D
+    uint8_t& playerCurrentCoinCount_ = wram_[0x075E]; // $075E
+    uint8_t& playerCurrentSize_ = wram_[0x0754]; // $0754
     uint8_t freeMovementDebugFlag_ = 0;         // $0E73
     uint8_t& playerCurrentState_ = wram_[0x000F]; // $000F
     uint8_t& scratch00E4_ = wram_[0x00E4];      // $00E4
     uint8_t& scratch00E5_ = wram_[0x00E5];      // $00E5
     uint8_t& scratch00E6_ = wram_[0x00E6];      // $00E6
     uint8_t& scratchF9_ = wram_[0x00F9];        // ScratchRAMF9 -- $00F9
-    uint8_t playerCurrentLifeCount_ = 0;               // $075A
-    uint8_t otherPlayersLifeCount_ = 0;
+    uint8_t& playerCurrentLifeCount_ = wram_[0x075A]; // $075A
+    uint8_t& otherPlayersLifeCount_ = wram_[0x0761]; // $0761
     uint8_t& unknownRAM009B_ = wram_[0x009B];   // $009B
     uint8_t& unknownRAM009C_ = wram_[0x009C];   // $009C
     uint8_t& unknownRAM009D_ = wram_[0x009D];   // $009D
@@ -900,15 +900,15 @@ private:
     uint8_t unknownRAM0EFC_ = 0;
     uint8_t unknownRAM0EF3_ = 0;
     uint8_t unknownRAM0E65_ = 0;
-    uint8_t unknownRAM02F8_ = 0;
+    uint8_t& unknownRAM02F8_ = wram_[0x02F8];   // $02F8
     uint8_t unknownRAM0F26_ = 0;
     uint8_t enableLayer3BGFlag_ = 0;            // $0EDC -- $0ED1 is the split, this is the enable
     uint16_t unknownRAM0EEC_ = 0;               // 16-bit: CODE_0E834E reads it with REP #$30
     uint16_t unknownRAM0ED9_ = 0;
-    uint8_t unknownRAM0757_ = 0;
-    uint8_t unknownRAM0764_ = 0;
-    uint8_t unknownRAM0774_ = 0;
-    uint8_t unknownRAM07FF_ = 0;
+    uint8_t& unknownRAM0757_ = wram_[0x0757];   // $0757
+    uint8_t& unknownRAM0764_ = wram_[0x0764];   // $0764
+    uint8_t& unknownRAM0774_ = wram_[0x0774];   // $0774
+    uint8_t& unknownRAM07FF_ = wram_[0x07FF];   // $07FF
     uint8_t unknownRAM0BA5_ = 0;
     uint8_t unknownRAM0E1A_ = 0;
     uint8_t unknownRAM0EC2_ = 0;
@@ -922,30 +922,30 @@ private:
     Le16 scratch0042_{wram_ + 0x0042};          // $0042/$0043
     uint8_t& unknownRAM000E_ = wram_[0x000E];   // $000E
     uint8_t& unknownRAM00DB_ = wram_[0x00DB];   // $00DB -- area number
-    uint8_t unknownRAM03A0_ = 0;
-    uint8_t unknownRAM06A0_ = 0;
-    uint8_t unknownRAM06C9_ = 0;
-    uint8_t useLateStageSpriteBehaviorFlag_ = 0; // $06CC
-    uint8_t levelEntrancePositionIndex_ = 0;    // $0710
-    uint8_t unknownRAM071B_ = 0;
-    uint8_t unknownRAM071C_ = 0;
-    uint8_t unknownRAM071D_ = 0;
-    uint8_t unknownRAM071E_ = 0;                // columns left to pre-buffer
-    uint8_t unknownRAM0720_ = 0;                // VRAM tilemap page select
-    uint8_t unknownRAM0721_ = 0;
-    uint8_t unknownRAM0725_ = 0;                // screen being decoded
-    uint8_t unknownRAM0728_ = 0;
-    uint8_t unknownRAM073C_ = 0;                // level-loader sub-state
-    uint8_t sublevelStartingScreen_ = 0;        // $0751
-    uint8_t triggeredScreenExitFlag_ = 0;       // $0752
-    uint8_t unknownRAM0759_ = 0;
-    uint8_t currentStartingScreen_ = 0;         // $075B
-    uint8_t currentLevelNumberDisplay_ = 0;     // $075C
+    uint8_t& unknownRAM03A0_ = wram_[0x03A0];   // $03A0
+    uint8_t& unknownRAM06A0_ = wram_[0x06A0];   // $06A0
+    uint8_t& unknownRAM06C9_ = wram_[0x06C9];   // $06C9
+    uint8_t& useLateStageSpriteBehaviorFlag_ = wram_[0x06CC]; // $06CC
+    uint8_t& levelEntrancePositionIndex_ = wram_[0x0710]; // $0710
+    uint8_t& unknownRAM071B_ = wram_[0x071B];   // $071B
+    uint8_t& unknownRAM071C_ = wram_[0x071C];   // $071C
+    uint8_t& unknownRAM071D_ = wram_[0x071D];   // $071D
+    uint8_t& unknownRAM071E_ = wram_[0x071E];   // $071E -- columns left to pre-buffer
+    uint8_t& unknownRAM0720_ = wram_[0x0720];   // $0720 -- VRAM tilemap page select
+    uint8_t& unknownRAM0721_ = wram_[0x0721];   // $0721
+    uint8_t& unknownRAM0725_ = wram_[0x0725];   // $0725 -- screen being decoded
+    uint8_t& unknownRAM0728_ = wram_[0x0728];   // $0728
+    uint8_t& unknownRAM073C_ = wram_[0x073C];   // $073C -- level-loader sub-state
+    uint8_t& sublevelStartingScreen_ = wram_[0x0751]; // $0751
+    uint8_t& triggeredScreenExitFlag_ = wram_[0x0752]; // $0752
+    uint8_t& unknownRAM0759_ = wram_[0x0759];   // $0759
+    uint8_t& currentStartingScreen_ = wram_[0x075B]; // $075B
+    uint8_t& currentLevelNumberDisplay_ = wram_[0x075C]; // $075C
     // The "other player" halves CODE_0FD051 writes alongside them.
-    uint8_t otherPlayersWorld_ = 0;             // $0766
-    uint8_t otherPlayersLevelNumberDisplay_ = 0;// $0763
-    uint8_t otherPlayersLevel_ = 0;             // $0767
-    uint8_t unknownRAM0769_ = 0;
+    uint8_t& otherPlayersWorld_ = wram_[0x0766]; // $0766
+    uint8_t& otherPlayersLevelNumberDisplay_ = wram_[0x0763]; // $0763
+    uint8_t& otherPlayersLevel_ = wram_[0x0767]; // $0767
+    uint8_t& unknownRAM0769_ = wram_[0x0769];   // $0769
     uint8_t unknownRAM0B75_ = 0;
     uint8_t unknownRAM0E66_ = 0;
     uint8_t enableMosaicFadesFlag_ = 0;         // $0E4F
@@ -954,11 +954,11 @@ private:
     uint8_t unknownRAM0F05_ = 0;
     uint8_t unknownRAM0F07_ = 0;
     uint8_t noWorld9Flag_ = 0;                  // $0F2B
-    uint8_t unknownRAM0744_ = 0;
-    uint8_t playerCurrentPowerUp_ = 0;          // $0756
-    uint8_t unknownRAM0743_ = 0;
+    uint8_t& unknownRAM0744_ = wram_[0x0744];   // $0744
+    uint8_t& playerCurrentPowerUp_ = wram_[0x0756]; // $0756
+    uint8_t& unknownRAM0743_ = wram_[0x0743];   // $0743
     uint8_t unknownRAM0E22_ = 0;
-    uint8_t disableAutoPaletteUpdate_ = 0;      // $0254
+    uint8_t& disableAutoPaletteUpdate_ = wram_[0x0254]; // $0254
     std::array<uint8_t, 5> unknownRAM1300_{};   // object-decoder slot countdowns
 
     // -- the Layer 2 interpreter (Layer2.cpp) -----------------------------
@@ -1004,10 +1004,10 @@ private:
     Le24 levelDataPointer_{wram_ + 0x00FA};     // Level_LevelDataPtr -- $00FA-$00FC
     Le24 spriteListDataPointer_{wram_ + 0x00FD}; // Level_SpriteListDataPtr -- $00FD-$00FF
     Le16 unknownRAM009E_{wram_ + 0x009E};       // $009E/$009F: the object slot being decoded (16-bit X)
-    uint8_t growVineAtLevelEntranceFlag_ = 0;   // $0236
-    uint8_t unknownRAM0715_ = 0;                // $0715: timer setting from the level header
-    uint8_t levelLoadScratch074F_ = 0;          // $074F: the sublevel index within its level type
-    uint8_t sublevelIDAndTileset_ = 0;          // $0750
+    uint8_t& growVineAtLevelEntranceFlag_ = wram_[0x0236]; // Level_GrowVineAtLevelEntranceFlag -- $0236
+    uint8_t& unknownRAM0715_ = wram_[0x0715];   // $0715: timer setting from the level header
+    uint8_t& levelLoadScratch074F_ = wram_[0x074F]; // $074F: the sublevel index within its level type
+    uint8_t& sublevelIDAndTileset_ = wram_[0x0750]; // Level_SublevelIDAndTileset -- $0750
     // CODE_0DCA79's two Piranha Plant bytes, which SMB1 does not have.
     // $0F24 is its OAM property -- $2C, or $2A (a different palette) in
     // worlds 1-3 outside hard mode -- which the draw engine uses as the
@@ -1015,43 +1015,43 @@ private:
     // the other every second one. $0F25 is its pause between rises.
     uint8_t unknownRAM0F24_ = 0;                // $0F24
     uint8_t unknownRAM0F25_ = 0;                // $0F25
-    uint8_t unknownRAM0109_ = 0;                // $0109: a gap was seen in this column's ground mask
-    uint8_t threeByteObjectFlag_ = 0;           // $010B
-    uint8_t goalFlagScoreYPosLo_ = 0;           // $010D
-    uint8_t unknownRAM026A_ = 0;                // $026A: next bullet-shooter / whirlpool table entry
-    std::array<uint8_t, 6> bulletShooterXPosHi_{};  // $026B (= WhirlpoolXPosHi)
-    std::array<uint8_t, 6> bulletShooterXPosLo_{};  // $0271
-    std::array<uint8_t, 6> bulletShooterYPosLo_{};  // $0277
-    std::array<uint8_t, 0x1A0> levelDataMap16_{};   // $0500: two screens x 13 rows x 16 columns of metatiles
-    std::array<uint8_t, 13> nextColumnOfLevelData_{}; // $06A1
-    uint8_t tenCoinBlockHasBeenHitFlag_ = 0;    // $06BC
-    uint8_t spriteToSpawnFromGeneratorObject_ = 0; // $06CD
-    uint8_t spriteToRandomlyGenerate_ = 0;      // $06CB
-    uint8_t unknownRAM0284_ = 0;                // $0284: the stomp chain's score step
-    uint8_t unknownRAM06DB_ = 0;                // $06DB: the Y speed a springboard will launch the player with
+    uint8_t& unknownRAM0109_ = wram_[0x0109];   // $0109: a gap was seen in this column's ground mask
+    uint8_t& threeByteObjectFlag_ = wram_[0x010B]; // Level_3ByteObjectFlag -- $010B
+    uint8_t& goalFlagScoreYPosLo_ = wram_[0x010D]; // Level_GoalFlagScoreYPosLo -- $010D
+    uint8_t& unknownRAM026A_ = wram_[0x026A];   // $026A: next bullet-shooter / whirlpool table entry
+    WramArray<6> bulletShooterXPosHi_{wram_ + 0x026B}; // Level_BulletShooterXPosHi -- $026B (= WhirlpoolXPosHi)
+    WramArray<6> bulletShooterXPosLo_{wram_ + 0x0271}; // Level_BulletShooterXPosLo -- $0271
+    WramArray<6> bulletShooterYPosLo_{wram_ + 0x0277}; // Level_BulletShooterYPosLo -- $0277
+    WramArray<0x1A0> levelDataMap16_{wram_ + 0x0500}; // Level_LevelDataMap16 -- $0500: two screens x 13 rows x 16 columns of metatiles
+    WramArray<13> nextColumnOfLevelData_{wram_ + 0x06A1}; // Level_NextColumnOfLevelDataTable -- $06A1
+    uint8_t& tenCoinBlockHasBeenHitFlag_ = wram_[0x06BC]; // Level_10CoinBlockHasBeenHitFlag -- $06BC
+    uint8_t& spriteToSpawnFromGeneratorObject_ = wram_[0x06CD]; // Level_SpriteToSpawnFromGeneratorObject -- $06CD
+    uint8_t& spriteToRandomlyGenerate_ = wram_[0x06CB]; // Level_SpriteToRandomlyGenerate -- $06CB
+    uint8_t& unknownRAM0284_ = wram_[0x0284];   // $0284: the stomp chain's score step
+    uint8_t& unknownRAM06DB_ = wram_[0x06DB];   // $06DB: the Y speed a springboard will launch the player with
     std::array<uint8_t, 3> sceneryPaletteSelect_{}; // $0F30-$0F32: CODE_0DEE91's per-world scenery palette
-    uint8_t unknownRAM06D3_ = 0;                // $06D3: how many sprites a $37-$3E list entry still owes
-    uint8_t unknownRAM06D9_ = 0;                // $06D9: maze rooms walked the right way
-    uint8_t unknownRAM06DA_ = 0;                // $06DA: maze rooms walked so far
-    uint8_t spriteListDataIndex_ = 0;           // $0739
-    uint8_t initialXPosHiOfSpriteListSprite_ = 0; // $073A
-    uint8_t unknownRAM073B_ = 0;                // $073B: this sprite-list entry already bumped the screen
+    uint8_t& unknownRAM06D3_ = wram_[0x06D3];   // $06D3: how many sprites a $37-$3E list entry still owes
+    uint8_t& unknownRAM06D9_ = wram_[0x06D9];   // $06D9: maze rooms walked the right way
+    uint8_t& unknownRAM06DA_ = wram_[0x06DA];   // $06DA: maze rooms walked so far
+    uint8_t& spriteListDataIndex_ = wram_[0x0739]; // Level_SpriteListDataIndex -- $0739
+    uint8_t& initialXPosHiOfSpriteListSprite_ = wram_[0x073A]; // Level_InitialXposHiOfSpriteListSprite -- $073A
+    uint8_t& unknownRAM073B_ = wram_[0x073B];   // $073B: this sprite-list entry already bumped the screen
     uint8_t unknownRAM0F4C_ = 0;                // $0F4C: Bowser's hit flash / "defeated" counter
-    uint8_t warpZoneActiveFlag_ = 0;            // $06D6
-    uint8_t unknownRAM071F_ = 0;                // $071F: column-pipeline step (8..0)
-    uint8_t disableScrollingFlag_ = 0;          // $0723
-    uint8_t unknownRAM0726_ = 0;                // $0726: column within the screen being decoded
-    uint8_t unknownRAM0727_ = 0;                // $0727: ground/ceiling shape index (header)
-    uint8_t unknownRAM0729_ = 0;                // $0729: an object was skipped for a later screen this pass
-    uint8_t unknownRAM072A_ = 0;                // $072A: screen number the object stream has reached
-    uint8_t unknownRAM072B_ = 0;                // $072B: a screen-skip command was consumed
-    uint16_t levelDataIndex_ = 0;               // $072C/$072D (16-bit)
-    uint8_t unknownRAM0733_ = 0;                // $0733: platform variant (header)
-    uint8_t unknownRAM0734_ = 0;                // $0734: staircase step counter (alternate object $18)
-    uint8_t unknownRAM0735_ = 0;                // $0735: CODE_0DAA15's remaining-rows counter
-    uint8_t unknownRAM0741_ = 0;                // $0741: decoration index (header)
-    uint8_t unknownRAM0742_ = 0;                // $0742: scenery type (header)
-    uint8_t unknownRAM0745_ = 0;                // $0745: set by a type-$0D object with value $4B
+    uint8_t& warpZoneActiveFlag_ = wram_[0x06D6]; // Level_WarpZoneActiveFlag -- $06D6
+    uint8_t& unknownRAM071F_ = wram_[0x071F];   // $071F: column-pipeline step (8..0)
+    uint8_t& disableScrollingFlag_ = wram_[0x0723]; // Level_DisableScrollingFlag -- $0723
+    uint8_t& unknownRAM0726_ = wram_[0x0726];   // $0726: column within the screen being decoded
+    uint8_t& unknownRAM0727_ = wram_[0x0727];   // $0727: ground/ceiling shape index (header)
+    uint8_t& unknownRAM0729_ = wram_[0x0729];   // $0729: an object was skipped for a later screen this pass
+    uint8_t& unknownRAM072A_ = wram_[0x072A];   // $072A: screen number the object stream has reached
+    uint8_t& unknownRAM072B_ = wram_[0x072B];   // $072B: a screen-skip command was consumed
+    Le16 levelDataIndex_{wram_ + 0x072C};       // Level_LevelDataIndex -- $072C/$072D (16-bit)
+    uint8_t& unknownRAM0733_ = wram_[0x0733];   // $0733: platform variant (header)
+    uint8_t& unknownRAM0734_ = wram_[0x0734];   // $0734: staircase step counter (alternate object $18)
+    uint8_t& unknownRAM0735_ = wram_[0x0735];   // $0735: CODE_0DAA15's remaining-rows counter
+    uint8_t& unknownRAM0741_ = wram_[0x0741];   // $0741: decoration index (header)
+    uint8_t& unknownRAM0742_ = wram_[0x0742];   // $0742: scenery type (header)
+    uint8_t& unknownRAM0745_ = wram_[0x0745];   // $0745: set by a type-$0D object with value $4B
     uint8_t unknownRAM0ECA_ = 0;                // $0ECA: platform object's slot
     uint8_t unknownRAM0ECB_ = 0;                // $0ECB: platform object's remaining width
     uint16_t unknownRAM0ECC_ = 0;               // $0ECC/$0ECD: VRAM column address of the column being converted
@@ -1064,8 +1064,8 @@ private:
     uint8_t unknownRAM0EF0_ = 0;                // $0EF0: water-level decoration alternation
     uint8_t unknownRAM0EF4_ = 0;                // $0EF4: VRAM column after the goal object
     uint8_t unknownRAM0EF5_ = 0;                // $0EF5: its tilemap page
-    uint8_t cutsceneToadLineToDisplay_ = 0;     // $0719
-    uint8_t cutsceneToadTextTimer_ = 0;         // $0749
+    uint8_t& cutsceneToadLineToDisplay_ = wram_[0x0719]; // $0719
+    uint8_t& cutsceneToadTextTimer_ = wram_[0x0749]; // $0749
     uint8_t cutsceneToadInitializedFlag_ = 0;   // $0B9C
     uint8_t cutsceneRustlingBagFrame_ = 0;      // $0F7D: Toad's bag, before he breaks out
     uint8_t cutsceneToadPoppedOutFlag_ = 0;     // $0F7E
@@ -1098,100 +1098,100 @@ private:
     // Tilemap-queue and upload bookkeeping.
     uint8_t layer1QueuePendingFlag_ = 0;        // $0EF9
     uint8_t layer2QueuePendingFlag_ = 0;        // $0ED4
-    uint8_t unknownRAM028C_ = 0;
-    uint8_t unknownRAM028D_ = 0;
-    uint8_t unknownRAM028E_ = 0;
+    uint8_t& unknownRAM028C_ = wram_[0x028C];   // $028C
+    uint8_t& unknownRAM028D_ = wram_[0x028D];   // $028D
+    uint8_t& unknownRAM028E_ = wram_[0x028E];   // $028E
     uint8_t unknownRAM0B76_ = 0;
     uint8_t unknownRAM0E67_ = 0;
     uint8_t unknownRAM0E24_ = 0;
     uint8_t unknownRAM0F03_ = 0;                // $0F03: CODE_0FD051 takes CODE_0FD096 when set
     uint8_t levelPreviewImageToUse_ = 0;        // $0E21
-    uint8_t playerCurrentPose_ = 0;             // $06D5
+    uint8_t& playerCurrentPose_ = wram_[0x06D5]; // Player_CurrentPose -- $06D5
     // --- the player and the level engine (M2), declared as SMB1's Game.h
     // declares them: same WRAM, same names (Constants.h's rule).
-    uint8_t absoluteXSpeed_ = 0;                // $0700: |XSpeed|, what the acceleration tables are keyed on
-    std::array<uint8_t, 6> addToScoreBuffer_{}; // RAM_SMB1_Level_ScoreSpr_AddToScoreBuffer $0145-$014A
+    uint8_t& absoluteXSpeed_ = wram_[0x0700];   // $0700: |XSpeed|, what the acceleration tables are keyed on
+    WramArray<6> addToScoreBuffer_{wram_ + 0x0145}; // RAM_SMB1_Level_ScoreSpr_AddToScoreBuffer $0145-$014A
     uint8_t& controllerABXYHeld_ = wram_[0x000A]; // RAM_SMB1_Global_ControllerABXYHeld $000A
     uint8_t& controllerLeftRightHeld_ = wram_[0x000C]; // RAM_SMB1_Global_ControllerLeftRightHeld $000C
     uint8_t& controllerUpDownHeld_ = wram_[0x000B]; // RAM_SMB1_Global_ControllerUpDownHeld $000B
     uint8_t& copyOfControllerABXYHeld_ = wram_[0x000D]; // RAM_SMB1_Global_CopyOfControllerABXYHeld $000D
-    uint8_t currentGravity_ = 0;                // $0709: this frame's downward acceleration
-    uint8_t enabledJoypadMask_ = 0;             // $0480: ANDed into every d-pad read ($FF once the level runs)
-    uint8_t fallingGravity_ = 0;                // $070A: the gravity used once the jump is released
-    uint8_t maximumXSpeed_ = 0;                 // $0463: the most positive X speed allowed (signed)
-    uint8_t minimumXSpeed_ = 0;                 // $045D: the most negative X speed allowed (signed)
+    uint8_t& currentGravity_ = wram_[0x0709];   // $0709: this frame's downward acceleration
+    uint8_t& enabledJoypadMask_ = wram_[0x0480]; // $0480: ANDed into every d-pad read ($FF once the level runs)
+    uint8_t& fallingGravity_ = wram_[0x070A];   // $070A: the gravity used once the jump is released
+    uint8_t& maximumXSpeed_ = wram_[0x0463];    // $0463: the most positive X speed allowed (signed)
+    uint8_t& minimumXSpeed_ = wram_[0x045D];    // $045D: the most negative X speed allowed (signed)
     uint8_t& movementDirection_ = wram_[0x0046]; // $0046: the direction the player is actually moving
-    uint8_t otherPlayersCoinCount_ = 0;         // $0765
-    uint8_t otherPlayersStartingScreen_ = 0;    // $0762
+    uint8_t& otherPlayersCoinCount_ = wram_[0x0765]; // Player_OtherPlayersCoinCount -- $0765
+    uint8_t& otherPlayersStartingScreen_ = wram_[0x0762]; // Player_OtherPlayersStartingScreen -- $0762
     uint8_t& playerCurrentPhysicsType_ = wram_[0x0028]; // RAM_SMB1_Level_Player_CurrentPhysicsType $0028 (0 ground, 1 jumping, 2 falling, 3 vine)
-    uint8_t playerDisableObjectInteractionFlag_ = 0; // RAM_SMB1_Level_Player_DisableObjectInteractionFlag $0716
-    uint8_t playerFacingDirection_ = 0;         // RAM_SMB1_Level_Player_FacingDirection $0202 (1 right, 2 left)
-    uint8_t playerHitboxSizeIndex_ = 0;         // RAM_SMB1_Player_HitboxSizeIndex $048F
-    uint8_t playerIsDuckingFlag_ = 0;           // RAM_SMB1_Level_Player_IsDuckingFlag $0714
-    uint8_t playerSizeChangeAnimationFlag_ = 0; // RAM_SMB1_Level_Player_SizeChangeAnimationFlag $070B
-    uint8_t playerSubXSpeed_ = 0;               // $0705: the fractional half of XSpeed
-    uint8_t playerSubYPos_ = 0;                 // RAM_SMB1_Player_SubYPos $041C
-    uint8_t playerSubYSpeed_ = 0;               // RAM_SMB1_Player_SubYSpeed $043C
-    uint8_t playerWaitBeforeWarpingInPipe_ = 0; // RAM_SMB1_Player_WaitBeforeWarpingInPipe $06DE
+    uint8_t& playerDisableObjectInteractionFlag_ = wram_[0x0716]; // RAM_SMB1_Level_Player_DisableObjectInteractionFlag $0716
+    uint8_t& playerFacingDirection_ = wram_[0x0202]; // RAM_SMB1_Level_Player_FacingDirection $0202 (1 right, 2 left)
+    uint8_t& playerHitboxSizeIndex_ = wram_[0x048F]; // RAM_SMB1_Player_HitboxSizeIndex $048F
+    uint8_t& playerIsDuckingFlag_ = wram_[0x0714]; // RAM_SMB1_Level_Player_IsDuckingFlag $0714
+    uint8_t& playerSizeChangeAnimationFlag_ = wram_[0x070B]; // RAM_SMB1_Level_Player_SizeChangeAnimationFlag $070B
+    uint8_t& playerSubXSpeed_ = wram_[0x0705];  // $0705: the fractional half of XSpeed
+    uint8_t& playerSubYPos_ = wram_[0x041C];    // RAM_SMB1_Player_SubYPos $041C
+    uint8_t& playerSubYSpeed_ = wram_[0x043C];  // RAM_SMB1_Player_SubYSpeed $043C
+    uint8_t& playerWaitBeforeWarpingInPipe_ = wram_[0x06DE]; // RAM_SMB1_Player_WaitBeforeWarpingInPipe $06DE
     uint8_t& playerXPosHi_ = wram_[0x0078];     // RAM_SMB1_Player_XPosHi $0078
     uint8_t& playerXSpeed_ = wram_[0x005D];     // RAM_SMB1_Player_XSpeed $005D (signed)
     uint8_t& playerYPosHi_ = wram_[0x00BB];     // RAM_SMB1_Player_YPosHi $00BB
     uint8_t& playerYSpeed_ = wram_[0x00A0];     // RAM_SMB1_Player_YSpeed $00A0 (signed)
-    std::array<uint8_t, 3> timerDigits_{};      // RAM_SMB1_Level_TimerHundreds/Tens/Ones $07E9-$07EB
-    uint8_t underwaterLevelFlag_ = 0;           // RAM_SMB1_Level_UnderwaterLevelFlag $0704
-    uint8_t unknownRAM0256_ = 0;                // $0256: the player's OAM property/priority byte
-    uint8_t unknownRAM06FF_ = 0;                // $06FF: this frame's scroll amount, from the physics
-    uint8_t unknownRAM0703_ = 0;                // $0703: the player is skidding
-    uint8_t unknownRAM0706_ = 0;                // $0706: the jump's minimum height before B can be released
-    uint8_t unknownRAM0707_ = 0;                // $0707: the Y page the jump started on
-    uint8_t unknownRAM0708_ = 0;                // $0708: the Y position the jump started at
-    uint8_t unknownRAM070C_ = 0;                // $070C: the animation-speed index (also the fireball's pose)
-    uint8_t unknownRAM070D_ = 0;                // $070D
-    uint8_t unknownRAM070E_ = 0;                // $070E: a springboard is compressing under the player
-    uint8_t unknownRAM0712_ = 0;                // $0712: the death jingle has already been requested
-    uint8_t unknownRAM0713_ = 0;                // $0713: the flagpole has been grabbed
-    uint8_t unknownRAM0746_ = 0;                // $0746: the level-end walk's sub-state
-    uint8_t unknownRAM0748_ = 0;                // $0748: blocks/coins that changed state this level
-    uint8_t unknownRAM0755_ = 0;                // $0755: the player's X within the screen, for the scroll trigger
-    uint8_t unknownRAM0775_ = 0;                // $0775: how far the screen scrolled this frame
-    uint8_t unknownRAM0778_ = 0;                // $0778
-    uint8_t unknownRAM077F_ = 0;                // $077F: other player's size
-    uint8_t unknownRAM0780_ = 0;                // $0780: other player's power-up
-    uint8_t unknownRAM0781_ = 0;                // $0781: other player's hard-mode flag
+    WramArray<3> timerDigits_{wram_ + 0x07E9};  // Level_Timer digits -- RAM_SMB1_Level_TimerHundreds/Tens/Ones $07E9-$07EB
+    uint8_t& underwaterLevelFlag_ = wram_[0x0704]; // RAM_SMB1_Level_UnderwaterLevelFlag $0704
+    uint8_t& unknownRAM0256_ = wram_[0x0256];   // $0256: the player's OAM property/priority byte
+    uint8_t& unknownRAM06FF_ = wram_[0x06FF];   // $06FF: this frame's scroll amount, from the physics
+    uint8_t& unknownRAM0703_ = wram_[0x0703];   // $0703: the player is skidding
+    uint8_t& unknownRAM0706_ = wram_[0x0706];   // $0706: the jump's minimum height before B can be released
+    uint8_t& unknownRAM0707_ = wram_[0x0707];   // $0707: the Y page the jump started on
+    uint8_t& unknownRAM0708_ = wram_[0x0708];   // $0708: the Y position the jump started at
+    uint8_t& unknownRAM070C_ = wram_[0x070C];   // $070C: the animation-speed index (also the fireball's pose)
+    uint8_t& unknownRAM070D_ = wram_[0x070D];   // $070D
+    uint8_t& unknownRAM070E_ = wram_[0x070E];   // $070E: a springboard is compressing under the player
+    uint8_t& unknownRAM0712_ = wram_[0x0712];   // $0712: the death jingle has already been requested
+    uint8_t& unknownRAM0713_ = wram_[0x0713];   // $0713: the flagpole has been grabbed
+    uint8_t& unknownRAM0746_ = wram_[0x0746];   // $0746: the level-end walk's sub-state
+    uint8_t& unknownRAM0748_ = wram_[0x0748];   // $0748: blocks/coins that changed state this level
+    uint8_t& unknownRAM0755_ = wram_[0x0755];   // $0755: the player's X within the screen, for the scroll trigger
+    uint8_t& unknownRAM0775_ = wram_[0x0775];   // $0775: how far the screen scrolled this frame
+    uint8_t& unknownRAM0778_ = wram_[0x0778];   // $0778
+    uint8_t& unknownRAM077F_ = wram_[0x077F];   // $077F: other player's size
+    uint8_t& unknownRAM0780_ = wram_[0x0780];   // $0780: other player's power-up
+    uint8_t& unknownRAM0781_ = wram_[0x0781];   // $0781: other player's hard-mode flag
     uint8_t unknownRAM0B7A_ = 0;                // $0B7A: the level engine is driving the controller, not the player
     uint8_t unknownRAM0E4E_ = 0;                // $0E4E: the player is inside a pipe
     uint8_t unknownRAM0EB6_ = 0;                // $0EB6: the integer part of this frame's X movement
     uint8_t unknownRAM0EC3_ = 0;                // $0EC3: which pad the frame-advance debug reads
-    uint8_t vineScreenExitFlag_ = 0;            // RAM_SMB1_Player_VineScreenExitFlag $0758
-    uint8_t xAccelerationHi_ = 0;               // $0701: the integer half of this frame's X acceleration
-    uint8_t xAccelerationLo_ = 0;               // $0702: its fractional half
-    uint8_t playerXPosLo_ = 0;                  // $0219, one before the sprite slots
-    uint8_t playerYPosLo_ = 0;                  // $0237
-    uint8_t unknownRAM03AD_ = 0;                // $03AD: the X to re-enter at
-    uint8_t unknownRAM03B8_ = 0;                // $03B8: the Y to re-enter at
+    uint8_t& vineScreenExitFlag_ = wram_[0x0758]; // RAM_SMB1_Player_VineScreenExitFlag $0758
+    uint8_t& xAccelerationHi_ = wram_[0x0701];  // $0701: the integer half of this frame's X acceleration
+    uint8_t& xAccelerationLo_ = wram_[0x0702];  // $0702: its fractional half
+    uint8_t& playerXPosLo_ = wram_[0x0219];     // Player_XPosLo -- $0219, one before the sprite slots
+    uint8_t& playerYPosLo_ = wram_[0x0237];     // Player_YPosLo -- $0237
+    uint8_t& unknownRAM03AD_ = wram_[0x03AD];   // $03AD: the X to re-enter at
+    uint8_t& unknownRAM03B8_ = wram_[0x03B8];   // $03B8: the Y to re-enter at
     uint8_t unknownRAM0E40_ = 0;                // $0E40
     uint8_t unknownRAM0E41_ = 0;                // $0E41
     std::array<uint8_t, 4> skidDustFrame_{};    // $0E42-$0E45: CODE_0FE5A4's four puff counters
     std::array<uint8_t, 4> skidDustXPos_{};     // $0E46-$0E49
     std::array<uint8_t, 4> skidDustYPos_{};     // $0E4A-$0E4D
-    uint8_t unknownRAM0711_ = 0;                // $0711: the frames the fireball-throw pose lasts
+    uint8_t& unknownRAM0711_ = wram_[0x0711];   // $0711: the frames the fireball-throw pose lasts
     WramArray<2> fireballState_{wram_ + 0x0033}; // $0033 (fireball slots) -- $0033/$0034: 0 free, 2 thrown, 1 flying, $80+ exploding
-    uint8_t unknownRAM02F7_ = 0;                // $02F7: hides the breath bubbles
-    uint8_t unknownRAM06CE_ = 0;                // $06CE: which fireball slot is thrown next
-    uint8_t blockSlotIndex_ = 0;                // $03F0: which of the two bounce slots is next
-    uint8_t blocksThatChangedStateCounter_ = 0; // $03F2
+    uint8_t& unknownRAM02F7_ = wram_[0x02F7];   // $02F7: hides the breath bubbles
+    uint8_t& unknownRAM06CE_ = wram_[0x06CE];   // $06CE: which fireball slot is thrown next
+    uint8_t& blockSlotIndex_ = wram_[0x03F0];   // Level_BlockSlotIndex -- $03F0: which of the two bounce slots is next
+    uint8_t& blocksThatChangedStateCounter_ = wram_[0x03F2]; // $03F2
     uint8_t unknownRAM0EC4_ = 0;                // $0EC4: set in worlds 8 and D
     uint8_t gameOverBlinkingCursorPos_ = 0;     // $0F06
     uint8_t blinkingCursorFrameCounter_ = 0;    // $0B78
-    uint8_t attractDemoScriptIndex_ = 0;        // $0717
-    uint8_t attractDemoHoldCounter_ = 0;        // $0718
+    uint8_t& attractDemoScriptIndex_ = wram_[0x0717]; // $0717
+    uint8_t& attractDemoHoldCounter_ = wram_[0x0718]; // $0718
     uint8_t unknownRAM0EDB_ = 0;                // $0EDB
     uint8_t unknownRAM0B9A_ = 0;                // $0B9A
     uint8_t unknownRAM0ED6_ = 0;
     uint8_t unknownRAM0F0B_ = 0;
     uint8_t& unknownRAM00BA_ = wram_[0x00BA];   // $00BA
     uint8_t unknownRAM0EC9_ = 0;
-    uint8_t copyOfDisableSpriteOAMResetFlag_ = 0;
+    uint8_t& copyOfDisableSpriteOAMResetFlag_ = wram_[0x0722]; // $0722
     uint8_t& disableSpriteOAMResetFlag_ = wram_[0x001B]; // $001B (DP $0000, not $0700)
     uint8_t unknownRAM15E5_ = 0;
     uint8_t unknownRAM1680_ = 0;
@@ -1203,12 +1203,12 @@ private:
     // comment in SMB1's port rather than from SMBLL's own instructions,
     // and $0E1B is an indexed counter in SMBLL, so the old registration
     // also squatted on somebody else's byte.
-    uint16_t playerVRAMAddress_ = 0;            // $0295-$0296
-    uint32_t playerGraphicsPointer_ = 0;        // $028F-$0291
-    uint16_t playerGraphicsUploadSize_ = 0;     // $0293-$0294
-    uint32_t graphicsUploadPointer_ = 0;        // $0285-$0287 (lo, hi, bank)
-    uint16_t graphicsUploadSize_ = 0;           // $0288-$0289
-    uint16_t graphicsUploadVRAMAddress_ = 0;    // $028A-$028B
+    Le16 playerVRAMAddress_{wram_ + 0x0295};    // Player_VRAMAddress -- $0295-$0296
+    Le24 playerGraphicsPointer_{wram_ + 0x028F}; // Player_GraphicsPointer -- $028F-$0291
+    Le16 playerGraphicsUploadSize_{wram_ + 0x0293}; // Player_GraphicsUploadSize -- $0293-$0294
+    Le24 graphicsUploadPointer_{wram_ + 0x0285}; // GraphicsUploadPointer -- $0285-$0287 (lo, hi, bank)
+    Le16 graphicsUploadSize_{wram_ + 0x0288};   // GraphicsUploadSize -- $0288-$0289
+    Le16 graphicsUploadVRAMAddress_{wram_ + 0x028A}; // GraphicsUploadVRAMAddress -- $028A-$028B
 
     // Layer 2 / Layer 3 scroll, flushed by the VBlank and the IRQ.
     uint8_t unknownRAM0ED1_ = 0;
@@ -1246,11 +1246,11 @@ private:
     uint8_t p1CtrlDisableHi_ = 0;                // $0FFD
 
     // The RNG chain at CODE_0D807E ($07B7-$07BD) and the timer block.
-    std::array<uint8_t, 7> randomBytes_{};       // $07B7-$07BD
-    uint8_t unknownRAM07C7_ = 0;
-    uint8_t freezeSpritesTimer_ = 0;               // $0747
-    uint8_t genericTimer_ = 0;               // $0787
-    std::array<uint8_t, 0x2C> timers0788_{};     // $0788-$07B3
+    WramArray<7> randomBytes_{wram_ + 0x07B7};  // $07B7-$07BD
+    uint8_t& unknownRAM07C7_ = wram_[0x07C7];   // RNGRoutineScratchRAM07C7 -- CODE_0D807E's feedback bit
+    uint8_t& freezeSpritesTimer_ = wram_[0x0747]; // $0747
+    uint8_t& genericTimer_ = wram_[0x0787];     // $0787
+    WramArray<0x2C> timers0788_{wram_ + 0x0788}; // $0788-$07B3
 
     // Sound request mirrors ($1600-$1603), the echo shadows ($1604-$1607)
     // and the retry state CODE_048163 keeps beside them ($1608-$160F).
