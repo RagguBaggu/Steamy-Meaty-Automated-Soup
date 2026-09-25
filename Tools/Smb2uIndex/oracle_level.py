@@ -184,6 +184,7 @@ IMPLEMENTED = {
     0x12AE26, 0x12AF56, 0x12B2F3,  # Trouter, Birdo, bullet/egg
     0x12ABAA, 0x12ABCA, 0x12AE10, 0x12AF2D,  # key, crystal, Trouter, Birdo inits
     0x12AC8D, 0x12AC78,  # the Hawkmouth, its init
+    0x12B9E9,  # the Koopa shell
 }
 
 

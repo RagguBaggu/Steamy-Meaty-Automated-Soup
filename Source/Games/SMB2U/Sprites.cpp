@@ -71,6 +71,7 @@ constexpr uint32_t kDATA_11980C = 0x11980C, kDATA_11980E = 0x11980E, kDATA_11981
                    kDATA_119814 = 0x119814; // Birdo: properties, mouth, spit rate, fire chance
 constexpr uint32_t kDATA_12BBA2 = 0x12BB9C, kDATA_12BC1C = 0x12BC16, kCODE_12BC1F = 0x12BC19,
                    kDATA_12BC25 = 0x12BC1F; // Birdo's frames and bow (bank $12 shifted -6)
+constexpr uint32_t kDATA_12B9EB = 0x12B9E5, kDATA_11986C = 0x11986C; // the shell's spin tiles, slide speed
 constexpr uint32_t kDATA_11982F = 0x11982F; // a Snifit bullet's X speed by facing
 constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
 constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
@@ -927,6 +928,7 @@ private:
         case 0x12AE26: Trouter_Status01(); return;        // $13
         case 0x12AF56: Birdo_Status01(); return;          // $1C
         case 0x12B2F3: Bullet_Status01(); return;         // $1B, $1E
+        case 0x12B9E9: KoopaShell_Status01(); return;     // $35
         case 0x12AC8D: Hawkmouth_Status01(); return;      // $42, $43
         default: Untranslated(routine);
         }
@@ -5443,6 +5445,45 @@ private:
         a = props; // PLA
         W8(Ram::NorSpr_PropertyBits0065 + x, a);
         x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12AE13
+    }
+
+    // SMB2U_NorSpr35_KoopaShell_Status01 ($12B9E9): kicked (thrown), it
+    // slides along the ground at DATA_11986C's speed, spinning (DATA_12B9EB
+    // by the frame), and breaks into a puff against a wall.
+    void KoopaShell_Status01() {
+        HandleNormalSpriteLevelCollision();
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        a = 0x01;
+        W8(Ram::NorSpr_Table7E0D00 + x, a);
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x03);
+        if (a != 0) {
+            CODE_12BA00(); // JMP
+            return;
+        }
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x04); // CODE_12BA08
+        if (a != 0) CODE_12B65F();
+        // CODE_12BA11: drawn facing right, flipped every fourth step.
+        const uint8_t facing = R8(Ram::NorSpr_FacingDirection + x); // PHA
+        const uint8_t slot = x;                                      // PHX
+        a = 0x02;
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        a = static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x0C) >> 2);
+        x = a;
+        if (Cmp(x, 0x03) == 0) {
+            x = R8(Ram::NorSpr_CurrentSlotID);
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_FacingDirection + x) ^ 0x03);
+            W8(Ram::NorSpr_FacingDirection + x, a);
+            x = 0x03; // PLX
+        }
+        a = R8(kDATA_12B9EB + x); // CODE_12BA2E
+        x = slot; // PLX
+        GenericSpriteGraphicsRt_Entry2();
+        a = facing; // PLA
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        y = a;
+        a = R8(kDATA_11986C + y);
+        W8(Ram::NorSpr_XSpeed + x, a);
+        CODE_12A0B1(); // JMP
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the

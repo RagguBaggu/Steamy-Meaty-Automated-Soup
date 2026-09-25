@@ -40,6 +40,7 @@
 //                released at once (decode_sweep.py --entry). --decode-poke
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
+// --save-dir DIR  load SRAM from DIR instead of the app's Save/.
 // --subspace-check N  with --frame-check D: after level frame N, the
 //                subspace flag set, then the port's CODE_1185F8 load and
 //                CODE_1186E8 return with instant VBlanks; D/sub_before.bin,
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     };
     std::vector<LevelPoke> levelPokes;
     int subspaceAt = -1;
+    std::string saveDir = "Save";
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
@@ -202,6 +204,7 @@ int main(int argc, char** argv) {
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
         else if (a == "--subspace-check" && i + 1 < argc) subspaceAt = std::atoi(argv[++i]);
+        else if (a == "--save-dir" && i + 1 < argc) saveDir = argv[++i];
         else if (a == "--level-poke" && i + 1 < argc) {
             // N:ADDR:VAL (hex ADDR/VAL): write WRAM before level frame N's
             // "before" dump (--frame-check only), to stage a contact.
@@ -262,7 +265,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     assets.MapOntoBus(bus);
-    Games::SMAS::SaveData("Save").LoadInto(bus);
+    Games::SMAS::SaveData(saveDir).LoadInto(bus);
+    // --shell's taps assume game select opens on SMB1, but game select
+    // remembers the last game played (SRAM_SMAS_Global_LastPlayedGame), which
+    // playing the app changes: pin it.
+    if (viaShell) bus.Write8(0x70000F, 0x00);
 
     // The real sound engine, so GameMode07's music-bank upload runs through
     // the byte-acknowledged handshake exactly as in the app.
