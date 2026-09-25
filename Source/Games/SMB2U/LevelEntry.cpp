@@ -497,7 +497,8 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
         }
         // CODE_118321
         if (R8(Ram::Player_TeleportFlag) != 0) {
-            BlockingStub("CODE_118321's teleport ($14E30F, StoreNewCheckpointInformation)", "M3");
+            Teleport_CODE_118321(false);
+            return true;
         }
     }
 }
@@ -524,9 +525,58 @@ bool Game::MainLoopVertical_CODE_1183F9() {
         }
         // CODE_118445
         if (R8(Ram::Player_TeleportFlag) != 0) {
-            BlockingStub("CODE_118445's teleport ($14E30F, StoreNewCheckpointInformation)", "M3");
+            Teleport_CODE_118321(true);
+            return true;
         }
     }
+}
+
+void Game::Teleport_CODE_118321(bool vertical) {
+    // CODE_118321 / CODE_118445 ($118321/$118433): a door or a warp --
+    // fade out, the destination (CODE_14E30F), the checkpoint, force blank;
+    // back to CODE_1181B5. The vertical loop's copy also ends a vase warp
+    // (the window's colour math off, the player climbing out), clears the
+    // warp, and on a teleport of type 2 keeps the sprites ($02B8).
+    FadeOut_CODE_118B2E();
+    if (vertical) {
+        if (R8(Ram::Player_VaseWarpType) == 0x02) {
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x20);
+            W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+            W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+            W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0x00);
+            W8(Ram::Player_CurrentState, Def::PlayerState05_ExitVase);
+            W8(Ram::Player_BasePose, 0x04);
+        }
+        W8(Ram::Player_VaseWarpType, 0x00); // CODE_11846A
+        W8(0x078C, 0x00);
+    }
+    // CODE_14E30F ($14E30F): the destination from the entrance table at
+    // $051F by entrance $0537 -- the level, the sublevel (high nibble) and
+    // the page ($0535).
+    const uint8_t entry = static_cast<uint8_t>(R8(0x0537) << 1);
+    W8(Ram::Level_CurrentLevel, R8(0x051F + entry));
+    const uint8_t target = R8(0x051F + static_cast<uint8_t>(entry + 1));
+    W8(Ram::Level_CurrentSublevelOfLevel, static_cast<uint8_t>(target >> 4));
+    W8(0x0535, static_cast<uint8_t>(target & 0x0F));
+    StoreNewCheckpointInformation();
+    if (vertical && R8(Ram::Player_TeleportFlag) == 0x02) Inc8(0x02B8);
+    W8(Ram::Player_TeleportFlag, 0x00); // CODE_118482
+    if (vertical) W8(Ram::Level_UseVaseInteriorWindowHDMAFlag, 0x00);
+    WaitForVBlank_Global(FBlank::TurnOn);
+}
+
+void Game::StoreNewCheckpointInformation() {
+    // SMB2U_StoreNewCheckpointInformation ($14E02E): unless the teleport is
+    // of type 2, the level/sublevel/page/entrance and the player's position,
+    // screen position, Y speed and state.
+    if (R8(Ram::Player_TeleportFlag) == 0x02) return;
+    for (int y = 3; y >= 0; --y) W8(Ram::Player_CheckpointLevel + y, R8(Ram::Level_CurrentLevel + y));
+    W8(Ram::Player_CheckpointPlayerXPosLo, R8(Ram::Player_XPosLo));
+    W8(Ram::Player_CheckpointPlayerYPosLo, R8(Ram::Player_YPosLo));
+    W8(Ram::Player_CheckpointPlayerOnScreenPosX, R8(Ram::Player_OnScreenPosXLo));
+    W8(Ram::Player_CheckpointPlayerOnScreenPosYLo, R8(Ram::Player_OnScreenPosYLo));
+    W8(Ram::Player_CheckpointPlayerYSpeed, R8(Ram::Player_YSpeed));
+    W8(Ram::Player_CheckpointPlayerState, R8(Ram::Player_CurrentState));
 }
 
 void Game::UpdateVaseInteriorWindowHDMA_CODE_14D8A2() {

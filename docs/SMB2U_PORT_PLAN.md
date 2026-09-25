@@ -1070,6 +1070,34 @@ engine ~6,200 with every sprite (M4's included).
   Trouters, Birdo and her egg, the vegetables and other pluckables, the
   potion and its door, the mushroom, the crystal ball, the Hawkmouth),
   taken from the level's sprite list, not guessed.
+  **Done 2026-09-24** (five commits, `Sprites.cpp`): the sprite-vs-tile
+  collision (`SMB2U_HandleNormalSpriteLevelCollision`), the walkers
+  (`$12B4D1`: Shy Guys, Tweeter, Porcupo, Snifits and their bullets), both
+  Ninjis, the Hoopster, the falling log, the Trouter, Birdo with her draw
+  and her egg/the bullet, the Beezos, every item (vegetables, coin, 1-up,
+  crystal, mushroom, stopwatch, key, bomb, potion, heart, star, mushroom
+  block, POW) and the door, and the Hawkmouth with its draw. The tile probe
+  (`CODE_13F900` and its helpers) moved into `SpriteSlots.h`; the door's
+  and the block's tile writes reach `PlayerEngine` through `Game` wrappers
+  on the shared registers. 1-1's sprite lists hold IDs `$01-$03`, `$0E`,
+  `$14` and `$3B`; everything else was staged. Gate: each routine staged
+  beside the player with `--level-poke` (property bytes from the ROM tables
+  where a staged ID needs them), 933/933 identical per run. **Not yet
+  exercised**: the Hawkmouth's swallow (it ends the level, which blocks in
+  the port until Unit 6), Birdo's fire (types 1/2) and the fireball
+  (`$12AACE`, still hooked), carrying a Pidgit's carpet (`$12C4F6`).
+- **Unit 6 -- the level's transitions** (added 2026-09-24; without these
+  1-1 cannot be finished): the teleport through doors
+  (`CODE_118321`/`CODE_118445` with `CODE_14E30F` and
+  `SMB2U_StoreNewCheckpointInformation`; **done**, `Game::Teleport_CODE_118321`),
+  a death (`CODE_118B8D` with `ExitLevelAction` 1: the character-select
+  screen again with the life count, `CODE_14DA0A`/`CODE_1187ED`, then the
+  preview and the level from its checkpoint through the full
+  `SMB2U_LoadCheckpointInformation`), the level cleared (action 3,
+  `CODE_118D14`; its bonus chance is M4's, so a stub there), game over
+  (action 2, M4), and the vase/subspace loop (`CODE_1185F8`: subspace from
+  a potion's door, vase interiors, their own streamers and frame routine
+  `CODE_14DEBC`).
   **Gate for M3:** 1-1 played start to finish in the app, and the frame
   check clean over scripted runs of it.
 

@@ -255,6 +255,8 @@ private:
     bool FrameAdvanceSkipsFrame();               // the SMAS debug mode's frame advance
     bool MainLoopHorizontal_CODE_1182CE();       // $1182CE; true = teleport
     bool MainLoopVertical_CODE_1183F9();         // $1183E7; true = teleport
+    void Teleport_CODE_118321(bool vertical);    // $118321 / $118433 (the vertical one ends a vase warp)
+    void StoreNewCheckpointInformation();        // SMB2U_StoreNewCheckpointInformation_Main ($14E02E)
 
     // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
     void LevelFrameHorizontal_CODE_14DF1F();      // $14DF1F
