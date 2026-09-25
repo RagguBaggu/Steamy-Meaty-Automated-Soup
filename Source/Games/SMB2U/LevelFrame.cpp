@@ -347,34 +347,6 @@ void Game::PaletteCycleTimer_CODE_14E44F() {
 // Tools/Smb2uIndex/frame_check.py's STUBS in step with these.
 // ===========================================================================
 
-void Game::DrawPlayerSprite() {
-    Stub("SMB2U_DrawPlayerSprite ($14E14A)", "M3 Unit 3");
-}
-
-void Game::DrawHealthCounter() {
-    Stub("SMB2U_DrawHealthCounter ($13FB12)", "M3 Unit 3");
-}
-
-void Game::BufferCandleFlamePaletteAnimationData() {
-    Stub("SMB2U_BufferCandleFlamePaletteAnimationData", "M3 Unit 3");
-}
-
-void Game::BufferGiantPhantoBGPaletteAnimationData() {
-    Stub("SMB2U_BufferGiantPhantoBGPaletteAnimationData", "M3 Unit 3");
-}
-
-void Game::BufferIceCrystalBGPaletteAnimationData() {
-    Stub("SMB2U_BufferIceCrystalBGPaletteAnimationData", "M3 Unit 3");
-}
-
-void Game::BufferLayer3StarBGPaletteAnimationData() {
-    Stub("SMB2U_BufferLayer3StarBGPaletteAnimationData", "M3 Unit 3");
-}
-
-void Game::DrawStationaryBobOmbDoor() {
-    Stub("SMB2U_DrawStationaryBobOmbDoor ($15D11D)", "M3 Unit 3");
-}
-
 void Game::Sprites_CODE_129B00() {
     Stub("CODE_129B00 ($129B00, the sprites)", "M3 Unit 4");
 }

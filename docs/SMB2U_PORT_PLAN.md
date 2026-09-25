@@ -1011,6 +1011,17 @@ engine ~6,200 with every sprite (M4's included).
 - **Unit 3 -- the player's draw and the HUD.** `SMB2U_DrawPlayerSprite`,
   `SMB2U_DrawHealthCounter` (with the layer shake it calls), the four
   palette animations, `CODE_14E44F`, the Bob-omb door.
+  **Done 2026-09-24** -- `Source/Games/SMB2U/PlayerGraphics.cpp`: the
+  player's two OAM entries (with the vertical level's wrap copy and the
+  hurt flicker) and `CODE_14E57C`, which picks the four 32-byte tile rows
+  the VBlank's `CODE_138B2A` uploads; the star/hurt flash and the
+  power-jump flash palettes; the candle, Giant Phanto, ice-crystal and
+  Layer 3 star palette animations; the health counter with the POW's
+  layer shake (`CODE_12BAB4`'s A = 0 half); 6-3's Bob-omb door. Two new
+  manifest entries (`SMB2U_Bank13PaletteAnimData`,
+  `SMB2U_PlayerTilePointerTables`). Frame check: the same 933-frame
+  scripted run of 1-1, **0 differing** with all of it live; the player
+  and the hearts now show.
 - **Unit 4 -- the sprite engine's spine.** `CODE_129B00`/`CODE_129C6B`,
   `SMB2U_BufferSpriteListData`, slot management, the status dispatch, and
   the shared services (sprite vs tiles, vs player, carrying and throwing,

@@ -525,6 +525,10 @@ constexpr std::array kManifest = {
     // 1): $93 bytes, mapped as $100 because a tile past the table reads on
     // into the code after it.
     Entry{Game::SMB2U, "SMB2U_FlaggedTileTable", 0x14CCBD, 0x0100, R},
+    // M3 Unit 3: the player's and the levels' palette animations' data
+    // ($13DF02-$13E4FF), and the player's tile pointers ($14E4E4-$14E57B).
+    Entry{Game::SMB2U, "SMB2U_Bank13PaletteAnimData", 0x13DF00, 0x0600, R},
+    Entry{Game::SMB2U, "SMB2U_PlayerTilePointerTables", 0x14E4E4, 0x0098, R},
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its
