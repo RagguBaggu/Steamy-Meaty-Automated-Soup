@@ -365,6 +365,13 @@ constexpr std::array kManifest = {
     // starts ($0F0000 - 2872 = $0EF4C8), which the ROM confirms: the last
     // stream byte at $0EF4C7 is $FD and $FF follows.
     Entry{Game::SMBLL, "SMBLL_LevelData", 0x0EC499, 0x302F, R},
+    // DATA_0EC300..DATA_0EC320 (line 26642): four streams placed before
+    // CODE_0EC34C, outside the block above -- the empty sprite list at
+    // $0EC300, and the object streams of area $29 (the enter-pipe
+    // cutscene every pipe intro uses), $34 (the 1-2/5-2 vine bonus / warp
+    // zone) and $3B (the exit sublevel). Unmapped, they read as $FF, and
+    // $29's header of $FF $FF filled the sky with cloud blocks.
+    Entry{Game::SMBLL, "SMBLL_LevelDataLow", 0x0EC300, 0x4C, R},
     // DATA_0F8256..DATA_0F9190 (line 28590), unshifted: the ~30 small
     // tables that sit between CODE_0F8000's object handlers. Mapped as
     // one region and read at their label addresses (Games/SMBLL/

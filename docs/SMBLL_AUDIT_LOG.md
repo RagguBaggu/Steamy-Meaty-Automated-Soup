@@ -241,6 +241,44 @@ restore now reaches these bytes as well. The replay outputs are
 identical, so the console's values and the port's agree at every restore
 point the three logs use.
 
+## Play-found: every pipe intro loaded garbage (2026-09-24)
+
+The user reported 1-2's intro "completely broken" and saved a capture:
+the sky was solid cloud blocks. That area is the enter-pipe cutscene,
+area `$29`, which every pipe intro uses (1-2, and the intros in worlds
+2-6, A and B).
+
+**Cause:** its object stream `DATA_0EC316` sits in a small block at
+`$0EC300-$0EC34B`, between free space and CODE_0EC34C. That's outside the
+`SMBLL_LevelData` blob, which starts at `$0EC499`. The port's sparse ROM
+reads unmapped addresses as `$FF`. So the header parse got `$FF $FF`:
+terrain `$F`, scenery 3, and the cloud bonus-room style (`$0743 = 3`),
+which filled the sky.
+
+The same block also holds two more streams read as `$FF`: area `$34`
+(the 1-2/5-2 vine bonus and warp zone) and area `$3B` (the exit
+sublevel). The empty sprite list at `$0EC300` read correctly only because
+it *is* `$FF`.
+
+**Fix:** a manifest entry, `SMBLL_LevelDataLow` (`$0EC300`, `$4C`
+bytes). The ROM has to be re-imported once.
+
+**Verified:** with area `$29` loaded in the probe, the header now parses
+as `$38 $11` (terrain 1, scenery 1, no bonus style). The cutscene renders
+the castle, the hill and the sideways pipe, and hands over to area `$40`,
+1-2's underground. The SMBLL gate is 94/94 identical.
+
+**Not the WRAM migration:** a probe built from b42f7ef, before any
+conversion, shows the same wrong bytes. No sweep or gate run ever loads
+area `$29`: `--world 1 --level 2` enters at area 2, past the intro.
+
+**Why the checks missed it:** `addrcheck.py` checks ROM addresses
+*written in the source*, and these pointers are ROM data. It now has a
+fourth check: every stream the level pointer tables name, in both games,
+must lie inside a manifest blob up to its terminator. All 210 streams
+pass with the fix. Without the new entry, it reports all six streams in
+the block (three object streams and three sprite lists).
+
 ## Still to do
 
 2. The level decoder checked against the cartridge itself, running the

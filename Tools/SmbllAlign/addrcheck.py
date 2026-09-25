@@ -23,6 +23,9 @@ mistake without reading any code:
    transcription error, or a table assembled from several (check by hand).
 3. **SRAM.** Every $70xxxx literal must be a named define in
    SRAM_Map_SMAS.asm.
+4. **Level-data pointers** (both games). Every stream the level pointer
+   tables name must lie inside a manifest blob up to its terminator, or the
+   port's sparse ROM reads it as $FF.
 """
 
 import argparse
@@ -405,6 +408,51 @@ def check_arrays(truth, files):
     return out
 
 
+def check_level_pointers(truth):
+    """4. Level-data pointers. Every object and sprite stream the level
+    pointer tables name must sit inside a manifest blob, from its first byte
+    to its terminator ($FD objects, $FF sprites) -- otherwise the port's
+    sparse ROM reads it as $FF. These pointers are ROM data, not source
+    literals, so checks 1-3 cannot see them: SMBLL's area $29 (the enter-pipe
+    cutscene) sat at $0EC316, before SMBLL_LevelData, and loaded a header
+    of $FF $FF until 2026-09-24. Both games' tables are checked."""
+    items = []
+
+    def rd(addr):
+        return truth.rom[shiftmap.lorom_offset(addr)]
+
+    for game in ("SMB1", "SMBLL"):
+        text = open(os.path.join(REPO, "Source", "Games", game, "Constants.h"), encoding="utf-8").read()
+
+        def const(name):
+            return int(re.search(name + r"\s*=\s*(0x[0-9A-Fa-f]+)", text).group(1), 16)
+
+        for kind, end in (("Object", 0xFD), ("Sprite", 0xFF)):
+            lo = const("kROM_LevelData_%sDataPtrs_Lo" % kind)
+            hi = const("kROM_LevelData_%sDataPtrs_Hi" % kind)
+            bank = hi & 0xFF0000
+            for y in range(hi - lo):
+                start = bank | rd(lo + y) | (rd(hi + y) << 8)
+                where = "%s %s stream #%02X" % (game, kind.lower(), y)
+                # Walk to the first terminator byte. An object stream's $FD can
+                # also occur as a second byte, which ends the walk early: an
+                # under-estimate of the span, never a false report.
+                addr, gap = start, None
+                for _ in range(0x800):
+                    if truth.manifest_entry(addr) is None:
+                        gap = addr
+                        break
+                    if rd(addr) == end:
+                        break
+                    addr += 1
+                if gap is not None:
+                    items.append(("PROBLEM", "level", where, gap,
+                                  "stream at $%06X is not in any manifest blob from $%06X" % (start, gap)))
+                else:
+                    items.append(("ok", "level", where, start, truth.manifest_entry(start)))
+    return items
+
+
 def sram_defines(disasm):
     defs = asmlib.load_defines(disasm)
     names = {}
@@ -429,12 +477,13 @@ def main():
     truth = Truth(rom, disasm)
     files = source_files()
 
-    items = check_addresses(truth, files, sram_defines(disasm)) + check_arrays(truth, files)
+    items = (check_addresses(truth, files, sram_defines(disasm)) + check_arrays(truth, files) +
+             check_level_pointers(truth))
     counts = {}
     for status, kind, *_ in items:
         counts[(kind, status)] = counts.get((kind, status), 0) + 1
     print("SMBLL address check: %d located tables in the listing" % len(truth.located))
-    for kind in ("rom", "sram", "array"):
+    for kind in ("rom", "sram", "array", "level"):
         row = ", ".join("%s %d" % (s, counts[(kind, s)])
                         for s in ("ok", "PROBLEM", "CHECK", "unverified", "skip")
                         if (kind, s) in counts)
@@ -445,7 +494,7 @@ def main():
         print("%-10s %-5s %-44s %-8s %s" % (status, kind, where,
                                             "$%06X" % addr if addr is not None else "", note))
     return 1 if counts.get(("rom", "PROBLEM"), 0) + counts.get(("sram", "PROBLEM"), 0) + \
-        counts.get(("array", "PROBLEM"), 0) else 0
+        counts.get(("array", "PROBLEM"), 0) + counts.get(("level", "PROBLEM"), 0) else 0
 
 
 if __name__ == "__main__":
