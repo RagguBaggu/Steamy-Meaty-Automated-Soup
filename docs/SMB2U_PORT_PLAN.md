@@ -1113,8 +1113,12 @@ engine ~6,200 with every sprite (M4's included).
   inside subspace; staged runs, all identical: a forced teleport (915
   frames), a death and the restart (1702), a door entered into subspace and
   the kick-out (1544, 376 inside), and the Hawkmouth swallowing the player
-  up to the level exit (790). **Next: the M3 gate -- 1-1 played in the
-  app.**
+  up to the level exit (790).
+  **M3's gate passed 2026-09-25**: the user played 1-1 start to finish in
+  the Release build ("played well and looked fine"). The one defect found,
+  a shell pulled from the grass never appearing, was the untranslated
+  `SMB2U_NorSpr35_KoopaShell_Status01`; translated (9bdee81) and confirmed
+  in play, wall puff included.
   **Gate for M3:** 1-1 played start to finish in the app, and the frame
   check clean over scripted runs of it.
 
