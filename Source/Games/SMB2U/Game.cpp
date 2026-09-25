@@ -258,6 +258,7 @@ void Game::SpinUntilVBlankReleases() {
     if (debugInstantVBlank_) {
         // DebugEnterLevel: the NMI's `DEC flag`, and no VBlank routine.
         W8(Ram::Global_WaitForVBlankFlag, static_cast<uint8_t>(R8(Ram::Global_WaitForVBlankFlag) - 1));
+        ++debugInstantVBlanks_;
         return;
     }
     spinWithoutRelease_ = 0;
@@ -356,12 +357,20 @@ void Game::PollJoypadInputs() {
     // controller, through the port SMAS's controller check picked.
     W8(Reg::JoypadSerialPort1, 0x00);
     const uint8_t port = R8(Smas::SRAM_SMAS_Global_Controller1PluggedInFlag);
-    const uint8_t low = bus_.Read8(Reg::Joypad1Lo + port); // A X L R
+    uint8_t low = bus_.Read8(Reg::Joypad1Lo + port); // A X L R
+    uint8_t highPad = bus_.Read8(Reg::Joypad1Hi + port);
+    if (debugInstantVBlank_ && debugInstantPad_) {
+        // A debug gate's scripted pad (DebugLeaveLevel), as the oracle
+        // feeds $4218/$4219 at the same wait.
+        const uint16_t pad = debugInstantPad_(debugInstantVBlanks_);
+        low = static_cast<uint8_t>(pad);
+        highPad = static_cast<uint8_t>(pad >> 8);
+    }
     W8(Ram::Global_ControllerHold2, low);
     W8(Ram::Global_ControllerPress2,
        static_cast<uint8_t>((low ^ R8(Ram::Global_P1CtrlDisableHi)) & low));
     W8(Ram::Global_P1CtrlDisableHi, low);
-    const uint8_t high = bus_.Read8(Reg::Joypad1Hi + port); // B Y Sel St U D L R
+    const uint8_t high = highPad; // B Y Sel St U D L R
     W8(Ram::Global_ControllerHold1, high);
     W8(Ram::Global_ControllerPress1,
        static_cast<uint8_t>((high ^ R8(Ram::Global_P1CtrlDisableLo)) & high));

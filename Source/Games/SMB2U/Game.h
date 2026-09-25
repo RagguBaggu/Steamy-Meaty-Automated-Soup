@@ -156,6 +156,10 @@ public:
     // CODE_1186E8's return (up to JMP CODE_1182CE), each with every VBlank
     // wait released at once, as oracle_level.run_subspace runs them.
     void DebugSubspaceEnter();
+    // Debug: M4 Unit 1's gate -- CODE_118B8D (the level left) up to the jump
+    // back into the level start, VBlank waits released at once, `pad(n)` the
+    // controller at the n-th wait (oracle_level.run_level_exit feeds the same).
+    void DebugLeaveLevel(std::function<uint16_t(unsigned)> pad);
     void DebugSubspaceLeave();
     // Debug: one VBlank routine as the NMI would run it (its wait armed:
     // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
@@ -275,6 +279,29 @@ private:
     void SubspaceStreamersEnter();               // CODE_14F0F7 / CODE_13F143 / CODE_158141
     void SubspaceStreamersLeave();               // CODE_14F139 / CODE_13F184 / CODE_158182
     void SubspaceStreamStep(bool allLayers);     // CODE_14F19A (+ CODE_13F1BF / CODE_1581BD)
+    // --- LevelEntry.cpp (M4 Unit 1): the level cleared and the bonus chance ---
+    enum class AfterLevel { CharacterSelect_CODE_118192, FirstLevelOfWorld_CODE_118172 };
+    AfterLevel LevelCleared_CODE_118DF9();       // $118D9D
+    void HandleNoSlotMachineBonus();             // SMB2U_HandleNoSlotMachineBonus_Main ($119015)
+    void WaitFrames_CODE_1190AB(uint8_t frames); // $1190AB (CODE_1190A5/CODE_1190A9's loop)
+    void SlotMachineSpin_CODE_118F1A();          // $118EBE: one coin's spin and payout
+    void UploadBonusChanceGraphics_CODE_138A68(); // $138A68
+    void BufferSlotMachineAndWarpZonePaletteData(); // $13DE8C
+    void CoinAndLifeText_CODE_119149();          // $1190ED
+    void InitializeSlotMachineReelRAMAndPayoutText(); // $14CD7D
+    void InitializeSlotMachineReelRAMForNewSpin(); // $14CD50
+    void HandleSlotMachineButtonPresses();       // $14CDA7
+    void HandleSlowedDownSlotMachineReels();     // $14CE08
+    void MoveSlotMachineReels();                 // $14CDD4
+    void UpdateSlotMachineReelYPosition(uint8_t x); // $1390D7
+    void DrawSlotMachineReels();                 // $14CF46
+    void SlotMachinePalette_CODE_14D012();       // $14D012
+    void SlotMachinePalette_CODE_14D021();       // $14D021
+    void SlotMachinePaletteTail_CODE_14D0BB();   // $14D0BB
+    void SlotMachineFlash_CODE_14D0C7();         // $14D0C7
+    void HandleSlotMachine3CoinService();        // $15A2E6
+    void ServiceTextColours_CODE_15A3D4(uint8_t x); // $15A3D4
+    void Destination_CODE_14E30F();              // $14E30F: the level/sublevel/page of entrance $0537
     void StoreNewCheckpointInformation();        // SMB2U_StoreNewCheckpointInformation_Main ($14E02E)
 
     // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
@@ -403,6 +430,9 @@ private:
     bool debugInstantVBlank_ = false;
     bool debugStopAtMainLoop_ = false;
     bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
+    bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
+    std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
+    unsigned debugInstantVBlanks_ = 0;
     std::function<void(bool after)> debugFrameHook_;
     // The register file M3's register-level units share through the level
     // frame (RegisterMachine.h): what one leaves in A, X, Y and the carry,

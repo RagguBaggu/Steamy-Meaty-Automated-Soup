@@ -155,6 +155,42 @@ def run_subspace(rom, snapshot, leave=False):
     return m
 
 
+def exit_pad(n):
+    """The controller at the n-th VBlank wait of a --exit-check run (the
+    probe's lambda): A (the low byte's bit 7) on every 24th wait."""
+    return 0x0080 if n % 24 == 1 else 0x0000
+
+
+def run_level_exit(rom, snapshot):
+    """M4 Unit 1: CODE_118B8D ($118B31) with ExitLevelAction set, up to the
+    jump back into the level start (CODE_118192 or CODE_118172). Every
+    WaitForVBlank -- the global one and the title/warp-zone/game-over one
+    ($14F924) -- is released at once, with exit_pad(n) on the joypad
+    registers at the n-th."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    flag = defs()["Global_WaitForVBlankFlag"]
+    count = [0]
+
+    def release(pc):
+        def hook(mm):
+            mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
+            count[0] += 1
+            pad = exit_pad(count[0])
+            for base in (0x4218, 0x421A):
+                mm.regs[base] = pad & 0xFF
+                mm.regs[base + 1] = pad >> 8
+            mm.pc = pc
+        return hook
+
+    hooks = {0x11802D: release(0x8032), 0x14F924: release(0xF929)}
+    hooks.update(sprite_hooks(rom))
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    m.pb, m.pc = 0x11, 0x8B31
+    m._run_until(lambda: ((m.pb << 16) | m.pc) in (0x118192, 0x118172), 200_000_000, hooks)
+    return m
+
+
 # The sprite engine's dispatch (M3 Unit 4): every routine its four tables
 # point at -- the status routines, the generators, the init routines and
 # the per-sprite status-1 routines -- plus the routines it calls directly,

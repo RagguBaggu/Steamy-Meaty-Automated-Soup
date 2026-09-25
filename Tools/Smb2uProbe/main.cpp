@@ -41,6 +41,12 @@
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
 // --save-dir DIR  load SRAM from DIR instead of the app's Save/.
+// --exit-check N:ACTION:COINS  with --frame-check D: after level frame N,
+//                ExitLevelAction and the coin count set, then the port's
+//                CODE_118B8D up to the jump back into the level start, with
+//                instant VBlanks and the pad script exit_pad.py describes
+//                (A pressed on every 24th wait); D/exit_before.bin and
+//                exit_after.bin (Tools/Smb2uIndex/exit_check.py D).
 // --subspace-check N  with --frame-check D: after level frame N, the
 //                subspace flag set, then the port's CODE_1185F8 load and
 //                CODE_1186E8 return with instant VBlanks; D/sub_before.bin,
@@ -152,6 +158,7 @@ int main(int argc, char** argv) {
     };
     std::vector<LevelPoke> levelPokes;
     int subspaceAt = -1;
+    int exitAt = -1, exitAction = 3, exitCoins = 0;
     std::string saveDir = "Save";
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
@@ -204,6 +211,11 @@ int main(int argc, char** argv) {
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
         else if (a == "--subspace-check" && i + 1 < argc) subspaceAt = std::atoi(argv[++i]);
+        else if (a == "--exit-check" && i + 1 < argc) {
+            // N:ACTION:COINS (decimal)
+            const std::string v = argv[++i];
+            std::sscanf(v.c_str(), "%d:%d:%d", &exitAt, &exitAction, &exitCoins);
+        }
         else if (a == "--save-dir" && i + 1 < argc) saveDir = argv[++i];
         else if (a == "--level-poke" && i + 1 < argc) {
             // N:ADDR:VAL (hex ADDR/VAL): write WRAM before level frame N's
@@ -439,6 +451,16 @@ int main(int argc, char** argv) {
         }
         input.DebugSetState(0, pad);
         step();
+        if (exitAt >= 0 && frameCheckCount > exitAt) {
+            // M4 Unit 1's gate: the level left with ExitLevelAction set.
+            bus.Write8(0x7E04ED, static_cast<uint8_t>(exitAction)); // Level_ExitLevelAction
+            bus.Write8(0x7E062B, static_cast<uint8_t>(exitCoins));  // Player_CurrentCoinCount
+            if (!dumpWram(frameCheckDir + "/exit_before.bin")) return 1;
+            cart.Smb2u().DebugLeaveLevel([](unsigned n) -> uint16_t { return (n % 24) == 1 ? 0x0080 : 0x0000; });
+            if (!dumpWram(frameCheckDir + "/exit_after.bin")) return 1;
+            std::printf("exit check dumped after level frame %d\n", exitAt);
+            return 0;
+        }
         if (subspaceAt >= 0 && frameCheckCount > subspaceAt) {
             // Unit 6's gate: into subspace and straight back out.
             bus.Write8(0x7E0628, 0x02); // Player_InsideGenericVaseOrSubspaceFlag
