@@ -1098,6 +1098,23 @@ engine ~6,200 with every sprite (M4's included).
   (action 2, M4), and the vase/subspace loop (`CODE_1185F8`: subspace from
   a potion's door, vase interiors, their own streamers and frame routine
   `CODE_14DEBC`).
+  **Done 2026-09-24 except the vase path**: the teleport; a death
+  (`LeaveLevel_CODE_118B8D`: the "EXTRA LIFE" character select rebuilt by
+  `CODE_14DA0A`, `CODE_1189EC` split out of the character select, the
+  preview, the checkpoint); subspace (`VaseOrSubspace_CODE_1185F8`:
+  `SMB2U_GenerateSubspaceLevelData` in `LevelDecoder`, the six layer
+  save/restore routines in `LayerStreamer`, `CODE_14DEBC` in
+  `LevelFrameEngine`, the return through `CODE_1186E8`). Game over and the
+  level cleared block as M4 stubs; a vase blocks as an M3 stub (1-1 has
+  none). Gate: `Smb2uProbe --subspace-check N` + `subspace_check.py` run the
+  cartridge's `CODE_1185F8` and `CODE_1186E8` from the port's state
+  (`oracle_level.run_subspace`, VBlanks released as in `run_entry`) --
+  WRAM and VRAM identical both ways; `frame_check.py` runs `CODE_14DEBC`
+  inside subspace; staged runs, all identical: a forced teleport (915
+  frames), a death and the restart (1702), a door entered into subspace and
+  the kick-out (1544, 376 inside), and the Hawkmouth swallowing the player
+  up to the level exit (790). **Next: the M3 gate -- 1-1 played in the
+  app.**
   **Gate for M3:** 1-1 played start to finish in the app, and the frame
   check clean over scripted runs of it.
 
