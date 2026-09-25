@@ -1046,6 +1046,26 @@ engine ~6,200 with every sprite (M4's included).
   with the same ones. Gate: the 1-1 entry (now including the sprites'
   first frame) and its VBlank identical; the 933-frame run identical, with
   1-1's two blue Shy Guys spawning (their status routine is 4b's).
+  **4b done 2026-09-24** -- the rest of the spine, all in `Sprites.cpp`:
+  `NorSprStatus01_Normal` and its per-frame chain, the generic draw
+  (`SMB2U_GenericSpriteGraphicsRt` with Entry2, `CODE_12C041`/`CODE_12C105`,
+  the vertical level's wrap copy, `CODE_14E483`'s free-OAM search, the boss
+  flash and the spinning coin), sprite-to-sprite collision with all five
+  collision types and `SMB2U_DamagePlayer`, carrying
+  (`SMB2U_ProcessCarriedSprite`, the bomb fuse), statuses 02-09 (the
+  explosion's flash and bombable rocks, the boss puff that opens the light
+  door, the mini Fryguy that beats Fryguy), `SMB2U_FindFreeNormalSpriteSlot`
+  and `SMB2U_SpawnMagicCarpet`. The twenty sprites with their own drawing
+  are logged and hooked at their `JMP` targets (`SPRITE_OWN_DRAW`).
+  `SpriteEngine` holds a `Game&` (a friend) for the door, the return point,
+  the death and the HP refill. `Smb2uProbe --level-poke N:ADDR:VAL` stages
+  WRAM before level frame N (the frame check's frame numbering). Gate: the
+  933-frame run identical, plus staged runs, each identical: a thrown Shy
+  Guy into another, a side hit, standing on one and picking it up, a fatal
+  hit, a mushroom block stood on, every status 02-09 in turn, a boss puff,
+  and a Pidgit's carpet. **Not yet exercised**: carrying (it runs from each
+  sprite's own status-1 routine, so it waits for Unit 5's walker), the
+  explosion actually breaking a rock, and collision types 01 and 04.
 - **Unit 5 -- 1-1's sprites.** Whatever 1-1 spawns (Shy Guys, Tweeters,
   Trouters, Birdo and her egg, the vegetables and other pluckables, the
   potion and its door, the mushroom, the crystal ball, the Hawkmouth),

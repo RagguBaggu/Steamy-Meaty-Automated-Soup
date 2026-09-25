@@ -2596,8 +2596,71 @@ private:
         x = R8(Ram::NorSpr_CurrentSlotID);
     }
 
-    // Routines this part hooks until they are translated (M3 Unit 4b).
-    void SpawnMagicCarpet() { Untranslated(0x12C5D8); }
+    // SMB2U_FindFreeNormalSpriteSlot ($12B331 high priority: from slot 8;
+    // $12B335 low: from slot 5): a free slot becomes a red Shy Guy at slot
+    // X's position + 5 with the default init and no list entry; $00 = the
+    // slot. False (N set) if there is none, or from LDX's N.
+    bool FindFreeNormalSpriteSlot(uint8_t first) {
+        for (y = first; !Neg(y); --y) { // CODE_12B33D
+            if (R8(Ram::NorSpr_CurrentStatus + y) != 0) continue;
+            a = static_cast<uint8_t>(Def::NorSprStatus01_Normal); // CODE_12B346
+            W8(Ram::NorSpr_CurrentStatus + y, a);
+            Lsr();
+            W8(Ram::NorSpr_IsABossFlag + y, a);
+            a = static_cast<uint8_t>(Def::SpriteID_NorSpr01_RedShyGuy);
+            W8(Ram::NorSpr_SpriteID + y, a);
+            a = R8(Ram::NorSpr_XPosLo + x);
+            Adc(0x05);
+            W8(Ram::NorSpr_XPosLo + y, a);
+            a = R8(Ram::NorSpr_XPosHi + x);
+            Adc(0x00);
+            W8(Ram::NorSpr_XPosHi + y, a);
+            W8(Ram::NorSpr_YPosLo + y, R8(Ram::NorSpr_YPosLo + x));
+            a = R8(Ram::NorSpr_YPosHi + x);
+            W8(Ram::NorSpr_YPosHi + y, a);
+            W8(0x00, y);
+            a = y;
+            x = a;
+            CODE_129F9D();
+            a = 0xFF; // CODE_12A0A3
+            W8(Ram::NorSpr_SpriteListIndex + x, a);
+            x = R8(Ram::NorSpr_CurrentSlotID);
+            return !Neg(x);
+        }
+        return false;
+    }
+
+    // SMB2U_SpawnMagicCarpet ($12C5D8): the carpet a Pidgit was riding,
+    // under where it was, for $A0 frames.
+    void SpawnMagicCarpet() {
+        if (FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot))) {
+            x = R8(0x00);
+            y = R8(Ram::NorSpr_CurrentSlotID);
+            a = 0x00;
+            W8(Ram::NorSpr_XSpeed + x, a);
+            W8(Ram::NorSpr_YSpeed + x, a);
+            a = static_cast<uint8_t>(Def::SpriteID_NorSpr41_MagicCarpet);
+            W8(Ram::NorSpr_SpriteID + x, a);
+            a = R8(Ram::NorSpr_XPosLo + y);
+            c = true;
+            Sbc(0x08);
+            W8(Ram::NorSpr_XPosLo + x, a);
+            a = R8(Ram::NorSpr_XPosHi + y);
+            Sbc(0x00);
+            W8(Ram::NorSpr_XPosHi + x, a);
+            a = R8(Ram::NorSpr_YPosLo + y);
+            c = false;
+            Adc(0x0E);
+            W8(Ram::NorSpr_YPosLo + x, a);
+            a = R8(Ram::NorSpr_YPosHi + y);
+            Adc(0x00);
+            W8(Ram::NorSpr_YPosHi + x, a);
+            CODE_1299A4(); // CODE_129F81: the same instructions
+            a = 0xA0;
+            W8(Ram::NorSpr41_MagicCarpet_DespawnTimer + x, a);
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12C610
+    }
 
     // =====================================================================
     // Statuses 02-09 (lines 10921-11960)

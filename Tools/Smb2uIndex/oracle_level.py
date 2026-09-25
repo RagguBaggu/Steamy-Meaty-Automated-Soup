@@ -138,7 +138,7 @@ def run_entry(rom, snapshot, late_pokes=()):
 # returns at once here unless the port translates it. IMPLEMENTED must name
 # exactly the dispatch targets Source/Games/SMB2U/Sprites.cpp handles.
 SPRITE_TABLES = ((0x129D56, 10), (0x129D13, 4), (0x129EEC, 0x47), (0x12A93D, 0x47))
-SPRITE_DIRECT = ("SMB2U_SpawnMagicCarpet_Main",)
+SPRITE_DIRECT = ()
 # The sprites SMB2U_GenericSpriteGraphicsRt_Main hands to their own drawing
 # (its JMP operands, read off the cartridge).
 SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1, 0x12B147,
