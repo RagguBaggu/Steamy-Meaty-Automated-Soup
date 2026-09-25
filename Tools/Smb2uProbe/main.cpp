@@ -40,6 +40,11 @@
 //                released at once (decode_sweep.py --entry). --decode-poke
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
+// --subspace-check N  with --frame-check D: after level frame N, the
+//                subspace flag set, then the port's CODE_1185F8 load and
+//                CODE_1186E8 return with instant VBlanks; D/sub_before.bin,
+//                sub_after.bin, leave_before.bin, leave_after.bin
+//                (Tools/Smb2uIndex/subspace_check.py D).
 // --level-poke N:ADDR:VAL  with --frame-check: write WRAM (hex) just before
 //                level frame N's "before" dump, to stage sprite contacts.
 // --frame-check D  M3: dump the state just before and after every level
@@ -145,6 +150,7 @@ int main(int argc, char** argv) {
         uint8_t value;
     };
     std::vector<LevelPoke> levelPokes;
+    int subspaceAt = -1;
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
@@ -195,6 +201,7 @@ int main(int argc, char** argv) {
         else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
+        else if (a == "--subspace-check" && i + 1 < argc) subspaceAt = std::atoi(argv[++i]);
         else if (a == "--level-poke" && i + 1 < argc) {
             // N:ADDR:VAL (hex ADDR/VAL): write WRAM before level frame N's
             // "before" dump (--frame-check only), to stage a contact.
@@ -425,6 +432,19 @@ int main(int argc, char** argv) {
         }
         input.DebugSetState(0, pad);
         step();
+        if (subspaceAt >= 0 && frameCheckCount > subspaceAt) {
+            // Unit 6's gate: into subspace and straight back out.
+            bus.Write8(0x7E0628, 0x02); // Player_InsideGenericVaseOrSubspaceFlag
+            if (!dumpWram(frameCheckDir + "/sub_before.bin")) return 1;
+            cart.Smb2u().DebugSubspaceEnter();
+            if (!dumpWram(frameCheckDir + "/sub_after.bin")) return 1;
+            bus.Write8(0x7E0628, 0x00);
+            if (!dumpWram(frameCheckDir + "/leave_before.bin")) return 1;
+            cart.Smb2u().DebugSubspaceLeave();
+            if (!dumpWram(frameCheckDir + "/leave_after.bin")) return 1;
+            std::printf("subspace check dumped after level frame %d\n", subspaceAt);
+            return 0;
+        }
         for (int s : shots) {
             if (s == f) writePpm(f);
         }

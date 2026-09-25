@@ -132,6 +132,29 @@ def run_entry(rom, snapshot, late_pokes=()):
     return m
 
 
+def run_subspace(rom, snapshot, leave=False):
+    """M3 Unit 6: CODE_1185F8 ($1185A0) from the main loop into subspace, up
+    to its frame loop CODE_1186D4 ($11867C) -- or, with leave, CODE_1186E8
+    ($118690) back out, up to JMP CODE_1182CE. Every WaitForVBlank is
+    released at once, as in run_entry, and the untranslated sprite
+    routines return at once."""
+    m = machine(rom, snapshot)
+    m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
+    flag = defs()["Global_WaitForVBlankFlag"]
+
+    def release(mm):
+        mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
+        mm.pc = 0x8032
+
+    hooks = {0x11802D: release}
+    hooks.update(sprite_hooks(rom))
+    m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+    m.pb, m.pc = 0x11, (0x8690 if leave else 0x85A0)
+    stop = 0x1182CE if leave else 0x11867C
+    m._run_until(lambda: ((m.pb << 16) | m.pc) == stop, 50_000_000, hooks)
+    return m
+
+
 # The sprite engine's dispatch (M3 Unit 4): every routine its four tables
 # point at -- the status routines, the generators, the init routines and
 # the per-sprite status-1 routines -- plus the routines it calls directly,

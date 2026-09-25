@@ -51,6 +51,7 @@ public:
     void Horizontal() { CODE_14DF1F(); }
     void Vertical() { CODE_14DFCB(); }
     void KillPlayer() { CODE_14E39F(); }
+    void Subspace() { CODE_14DEBC(); }
 
 private:
     Game& g_;
@@ -95,6 +96,56 @@ private:
             }
         }
         CODE_14DF6F();
+    }
+
+    // CODE_14DEBC ($14DEBC): the frame inside a vase or subspace --
+    // CODE_14DF1F without the scroll: the music timers ($079B, the
+    // mushroom's fanfare, first), the doors, the player and the sprites.
+    void CODE_14DEBC() {
+        CODE_14DEB1();
+        if (R8(Ram::Player_HideAndFreezePlayerFlag) != 0) {
+            CODE_14DF7D(); // CODE_14DF1A
+            return;
+        }
+        bool restore = false;
+        a = R8(0x079B);
+        if (a != 0) {
+            restore = Dec(0x079B) == 0;
+        } else {
+            a = R8(Ram::Level_WaitBeforeRestoringPreviousMusicTimer); // CODE_14DED0
+            if (a != 0) restore = Dec(Ram::Level_WaitBeforeRestoringPreviousMusicTimer) == 0;
+        }
+        if (restore) {
+            a = R8(0x0547); // CODE_14DEDA
+            W8(Ram::Global_MusicCh1, a);
+        }
+        // CODE_14DEE0
+        bool draw = false;
+        a = R8(Ram::Player_DoorTypeBeingEntered);
+        if (!Neg(a) && (Cmp(a, 0x05), c)) {
+            g_.EnterDoor_CODE_128932();
+            a = static_cast<uint8_t>(R8(Ram::Player_DoorTypeBeingEntered) + 1);
+            if (a != 0) draw = true;
+        }
+        if (!draw) {
+            // CODE_14DEF3
+            a = R8(Ram::Player_PlayerLocked);
+            if (a == 0) {
+                a = static_cast<uint8_t>(R8(Ram::Player_DoorTypeBeingEntered) + 1);
+                if (a == 0) {
+                    g_.PlayerNoInput_CODE_128000();
+                    Inc(Ram::Player_PlayerLocked);
+                    g_.Sprites_CODE_129B00();
+                    W8(Ram::Player_PlayerLocked, 0x00);
+                    CODE_14DF9F(); // JMP
+                    return;
+                }
+                g_.Player_CODE_128008(); // CODE_14DF0F
+            }
+        }
+        CODE_14E0A8(); // CODE_14DF13
+        g_.DrawPlayerSprite();
+        CODE_14DF7D(); // CODE_14DF1A
     }
 
     // CODE_14DF6F: the scroll, the on-screen position, the draw -- then on
@@ -431,6 +482,10 @@ void Game::LevelFrameHorizontal_CODE_14DF1F() {
 
 void Game::LevelFrameVertical_CODE_14DFCB() {
     LevelFrameEngine(*this, bus_, &cpu_).Vertical();
+}
+
+void Game::SubspaceFrame_CODE_14DEBC() {
+    LevelFrameEngine(*this, bus_, &cpu_).Subspace();
 }
 
 void Game::KillPlayer_CODE_14E39F() {

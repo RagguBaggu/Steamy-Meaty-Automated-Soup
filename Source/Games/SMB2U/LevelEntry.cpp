@@ -607,7 +607,8 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
             if (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) {
                 Stub("CODE_11848F ($11846B, the pause menu)", "M4");
             } else if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0) {
-                BlockingStub("CODE_1185F8 ($1185A0, the vase/subspace loop)", "M3");
+                if (!VaseOrSubspace_CODE_1185F8()) return false;
+                continue; // JMP CODE_1182CE
             } else {
                 // CODE_118311
                 HideOam_CODE_14F9F0();
@@ -649,6 +650,139 @@ bool Game::MainLoopVertical_CODE_1183F9() {
             return true;
         }
     }
+}
+
+bool Game::VaseOrSubspace_CODE_1185F8() {
+    // CODE_1185F8 ($1185A0; line 737): into a vase (flag 1) or subspace
+    // (flag 2) from the horizontal main loop -- the room built and
+    // streamed, played through CODE_14DEBC until the flag clears, then the
+    // level restored around the return point. False if the level was left
+    // from inside (ExitLevelAction). The vase's own loading is not yet
+    // translated (M3; 1-1 has no vases).
+    SubspaceEnter_CODE_1185F8();
+    if (debugStopInSubspace_) return true;
+    for (;;) {
+        // CODE_1186D4
+        WaitForVBlank_Global(FBlank::Keep);
+        HideOam_CODE_14F9F0();
+        if (debugFrameHook_) debugFrameHook_(false);
+        SubspaceFrame_CODE_14DEBC();
+        if (debugFrameHook_) debugFrameHook_(true);
+        if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
+        if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0) break; // CODE_1186E8
+    }
+    SubspaceLeave_CODE_1186E8();
+    return true; // JMP CODE_1182CE
+}
+
+void Game::SubspaceEnter_CODE_1185F8() {
+    FadeOut_CODE_118B2E();
+    // The USA build has no extra WaitForVBlank here (the E arm's).
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    WriteNmiTimen(0x00);
+    W8(0x025F, 0x00);
+    W8(0x0773, 0x00);
+    ClearVram_CODE_14F953();
+    W8(0x0622, 0x00);
+    if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x02) {
+        BlockingStub("CODE_1185F8's vase path (CODE_1187C9, CODE_14E425, LoadGenericVaseLevelData)", "M3");
+    }
+    // CODE_118634: entering subspace through a potion's door.
+    GenerateSubspaceLevelData();
+    if (R8(0x079C) != 0) {
+        W8(Ram::NorSpr_StopWatchTimer, R8(0x079D));
+        W8(0x079C, 0x00);
+    }
+    W8(0x0546, static_cast<uint8_t>(Def::LevelMusic_Subspace)); // CODE_118646
+    SetLevelMusic_CODE_14E341();
+    ClearSpriteSlots_CODE_14E35A();
+    W8(Ram::Global_SubScreenLayersMirror, 0x00);
+    W8(0x0776, 0x02);
+    W8(0x079B, 0x00);
+    // CODE_11865E: the three layers restarted at screen $0A, then streamed.
+    SubspaceStreamersEnter();
+    EnableNmi_CODE_11913B();
+    do { // CODE_11866D
+        WaitForVBlank_Global(FBlank::Keep);
+        SubspaceStreamStep(false);
+    } while (R8(0x0539) == 0);
+    WriteNmiTimen(0x00);
+    // (Flag 1, a vase, would load its graphics and window here.)
+    // CODE_11869E
+    W8(0x02B0, 0x00);
+    W8(0x0736, 0x00);
+    W8(Ram::Player_XSpeed, 0x00);
+    W8(Ram::Player_SubXPos, 0x00);
+    W8(0x0D09, 0x00);
+    // CODE_1186C6
+    Inc8(0x0D13);
+    WriteNmiTimen(0x81);
+    FadeIn_CODE_118B5A();
+    W8(0x0D13, 0x00);
+}
+
+void Game::SubspaceLeave_CODE_1186E8() {
+    // CODE_1186E8 ($118690): back out -- a coin collected in there counted,
+    // the sublevel restored, and the level rebuilt around the return point.
+    if (R8(0x0622) != 0) Inc8(Ram::Level_HasCollectedCoinDuringSubspaceTripCounter);
+    W8(Ram::Level_CurrentSublevelOfLevel, R8(0x051B)); // CODE_1186F5
+    FadeOut_CODE_118B2E();
+    if (R8(Ram::Player_VaseWarpType) != 0) {
+        ClearSpriteSlots_CODE_14E35A(); // (the USA build does not rebuffer the sprite list)
+    } else {
+        // CODE_14D965 ($14D965): a carried sprite comes back out with the
+        // player (not a mushroom block).
+        for (int x = Def::MaxNormalSpriteSlot; x >= 0; --x) {
+            if (R8(Ram::NorSpr_CurrentStatus + x) == 0) continue;
+            if (R8(Ram::NorSpr_IsBeingCarriedFlag + x) == 0) continue;
+            const uint8_t id = R8(Ram::NorSpr_SpriteID + x);
+            if (id == Def::SpriteID_NorSpr39_MushroomBlock) continue;
+            W8(Ram::NorSpr_SpriteToCarryThroughScreenTransition, id);
+        }
+    }
+    W8(Ram::Level_UseVaseInteriorWindowHDMAFlag, 0x00); // CODE_118711
+    WaitForVBlank_Global(FBlank::TurnOn);
+    UploadLevelGraphics_CODE_1385DA();
+    BufferLevelPalette();
+    SetFixedColorAndColorMath_CODE_14D0F2();
+    HideOam_CODE_14F9F0();
+    W8(0x04AE, 0x00);
+    if (R8(0x0D09) != 0) {
+        // Climbing out of a vase.
+        W8(0x0D09, 0x00);
+        W8(Ram::Player_CurrentState, Def::PlayerState05_ExitVase);
+        W8(Ram::Player_BasePose, 0x04);
+        W8(Ram::Player_VaseWarpType, 0x00);
+        W8(0x078C, 0x00);
+        W8(0x04BC, 0x00);
+        W8(0x04BD, 0x00);
+    }
+    W8(0x0547, R8(0x0546)); // CODE_118747
+    SetLevelMusic();
+    W8(Ram::Player_XSpeed, 0x00);
+    W8(Ram::Player_SubXPos, 0x00);
+    W8(Ram::Global_Layer3YPosHi, 0x00);
+    if (R8(0x0776) != 0x02) LoadCurrentSublevel_CODE_12FAD5();
+    LoadLayer2BGHeader(); // CODE_118764
+    HandleLevelDataHacks();
+    SubspaceStreamersLeave();
+    W8(0x0776, 0x00);
+    do { // CODE_11877B
+        WaitForVBlank_Global(FBlank::Keep);
+        SubspaceStreamStep(true);
+    } while (R8(0x0539) == 0);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, R8(Ram::Level_IsAnInteriorAreaFlag) != 0 ? 0x64 : 0x20);
+    if (R8(Ram::Global_VCountTimerLo) != 0) { // CODE_11879B
+        W8(Ram::Global_StripeImageToUpload, 0x18);
+        if (R8(Ram::Level_CurrentLevel) == Def::LevelID_5_2) Inc8(Ram::Global_StripeImageToUpload);
+    }
+    CheckIfLevelUsesAnHDMAGradient(); // CODE_1187B0
+    Inc8(0x0D13);
+    W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0x00);
+    FadeIn_CODE_118B5A();
+    W8(0x0D13, 0x00);
 }
 
 void Game::Teleport_CODE_118321(bool vertical) {
@@ -722,6 +856,18 @@ void Game::DebugEnterLevel() {
     LoadLevel_CODE_1181A8();
     debugInstantVBlank_ = false;
     debugStopAtMainLoop_ = false;
+}
+
+void Game::DebugSubspaceEnter() {
+    debugInstantVBlank_ = true;
+    SubspaceEnter_CODE_1185F8();
+    debugInstantVBlank_ = false;
+}
+
+void Game::DebugSubspaceLeave() {
+    debugInstantVBlank_ = true;
+    SubspaceLeave_CODE_1186E8();
+    debugInstantVBlank_ = false;
 }
 
 void Game::DebugVBlank() {

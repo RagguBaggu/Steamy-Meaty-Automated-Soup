@@ -6,7 +6,8 @@
 DIR is a `Smb2uProbe --frame-check DIR` run: the state just before and
 just after every call of the level's frame routine (frame_NNNNN_before.bin
 / _after.bin). From each "before" this runs the cartridge's frame routine
--- CODE_14DF1F on a horizontal level, CODE_14DFCB on a vertical one -- and
+-- CODE_14DF1F on a horizontal level, CODE_14DFCB on a vertical one,
+CODE_14DEBC inside a vase or subspace -- and
 compares WRAM, VRAM and CGRAM with the "after" (the stack page, and VRAM a
 DMA copied out of it, excepted).
 
@@ -42,6 +43,7 @@ def main():
         count = int(args[args.index("--count") + 1])
     rom = cpu65816.load_rom(glob.glob(os.path.join(HERE, "..", "..", "rom", "*.sfc"))[0])
     horizontal = oracle_level.defs()["Level_IsHorizontalLevelFlag"]
+    inside = oracle_level.defs()["Player_InsideGenericVaseOrSubspaceFlag"]
     hooks = {oracle_level.addr(name): (lambda mm: mm.return_rtl()) for name in STUBS}
     hooks.update(oracle_level.sprite_hooks(rom))
     frames = sorted(glob.glob(os.path.join(d, "frame_*_before.bin")))[first:]
@@ -55,7 +57,12 @@ def main():
         m = oracle_level.machine(rom, before)
         m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
         m.p = (m.p & cpu65816.FLAG_C) | cpu65816.FLAG_M | cpu65816.FLAG_X  # the dumped carry stays
-        entry = "CODE_14DF1F" if before[horizontal] else "CODE_14DFCB"
+        # Inside a vase or subspace the horizontal loop runs CODE_1185F8's
+        # frame loop instead, whose routine is CODE_14DEBC (M3 Unit 6).
+        if before[horizontal] and before[inside]:
+            entry = "CODE_14DEBC"
+        else:
+            entry = "CODE_14DF1F" if before[horizontal] else "CODE_14DFCB"
         try:
             m.run(oracle_level.addr(entry), hooks=hooks)
         except cpu65816.Stop as e:

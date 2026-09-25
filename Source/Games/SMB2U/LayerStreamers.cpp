@@ -76,6 +76,20 @@ public:
     void Layer2Vertical() { CODE_13F500(); }
     void Layer3Vertical() { CODE_158500(); }
     void SetLevelMusic() { SMB2U_SetLevelMusic(); }
+    void SetLevelMusicTail() { CODE_14E341(); }
+    void SubspaceEnter() {
+        CODE_14F0F7();
+        CODE_13F143();
+        CODE_158141();
+    }
+    void SubspaceLeave() {
+        CODE_14F139();
+        CODE_13F184();
+        CODE_158182();
+    }
+    void Layer1Step() { CODE_14F19A(); }
+    void Layer2Step() { CODE_13F1BF(); }
+    void Layer3Step() { CODE_1581BD(); }
     void ScrollVertical() { CODE_14E754(); }
     void ScrollHorizontal() { CODE_14EE7A(); }
 
@@ -2527,6 +2541,161 @@ private:
         }
     }
 
+    // =====================================================================
+    // Subspace and vases (M3 Unit 6): the three layers' positions saved on
+    // the way in and restored on the way out (lines 27816-27880,
+    // 33768-33810, 35094-35160)
+    // =====================================================================
+
+    // CODE_14F0F7 ($14F0F7): Layer 1 saved, the room at screen $0A
+    // (DATA_119B3E), the player placed, the streamer restarted there.
+    void CODE_14F0F7() {
+        W8(0x050B, R8(Ram::Global_Layer1XPosLo));
+        W8(0x050D, R8(Ram::Global_Layer1XPosHi));
+        W8(0x0516, R8(Ram::Global_CameraXPosHi));
+        Inc(0x053F);
+        a = R8(0x119B3E);
+        W8(0x0535, a);
+        CODE_14F0D7();
+        W8(Ram::Global_Layer1XPosLo, 0x00);
+        W8(Ram::Global_CameraXPosLo, 0x00);
+        a = R8(0x119B3E);
+        W8(Ram::Global_CameraXPosHi, a);
+        CODE_128DB6();
+        a = R8(0x119B3E);
+        W8(0xCE, a);
+        a = 0xE0;
+        W8(0x0507, a);
+        a = R8(0x119B3E);
+        c = false;
+        Adc(0xF0);
+        W8(0x0506, a);
+    }
+
+    // CODE_14F139 ($14F139): Layer 1 back; the first time, the player back
+    // at the return point and the streamer restarted around it.
+    void CODE_14F139() {
+        a = R8(0x050B);
+        W8(Ram::Global_Layer1XPosLo, a);
+        W8(Ram::Global_CameraXPosLo, a);
+        W8(Ram::Global_Layer1XPosHi, R8(0x050D));
+        a = R8(0x0516);
+        W8(Ram::Global_CameraXPosHi, a);
+        a = R8(0x053F);
+        if (a != 0) return;
+        Inc(0x0540);
+        Inc(0x053F);
+        Inc(0xD5);
+        SMB2U_GoToReturnPointUponLeavingVaseOrSubspace();
+        W8(0xCE, R8(0xCF));
+        W8(0x01, 0x10);
+        a = 0xF0;
+        W8(0x0507, a);
+        W8(0x0508, a);
+        a = R8(0xD0);
+        W8(0x0506, a);
+    }
+
+    // CODE_13F143 ($13F143): Layer 2 saved and restarted at screen $0A.
+    void CODE_13F143() {
+        W8(0x02AD, R8(Ram::Global_Layer2XPosLo));
+        W8(0x02AE, R8(Ram::Global_Layer2XPosHi));
+        W8(0x02AF, R8(0x04C0));
+        Inc(0x02B0);
+        a = R8(0x119B3E);
+        W8(0x0535, a);
+        CODE_13F109();
+        a = 0x00;
+        W8(Ram::Global_Layer2XPosLo, a);
+        W8(0x04C2, a);
+        a = R8(0x119B3E);
+        W8(0x04C0, a);
+        W8(0x0257, a);
+        a = 0xE0;
+        W8(0x0261, a);
+        a = R8(0x119B3E);
+        c = false;
+        Adc(0xF0);
+        W8(0x0263, a);
+    }
+
+    // CODE_13F184 ($13F184): Layer 2 back; the first time, restarted.
+    void CODE_13F184() {
+        a = R8(0x02AD);
+        W8(Ram::Global_Layer2XPosLo, a);
+        W8(0x04C2, a);
+        W8(Ram::Global_Layer2XPosHi, R8(0x02AE));
+        W8(0x04C0, R8(0x02AF));
+        a = R8(0x02B0);
+        if (a != 0) return;
+        Inc(0x02B1);
+        Inc(0x02B0);
+        Inc(0xD5);
+        W8(0x0257, R8(0x0258));
+        W8(0x01, 0x10);
+        a = 0xF0;
+        W8(0x0261, a);
+        W8(0x0262, a);
+        a = R8(0x0259);
+        W8(0x0263, a);
+    }
+
+    // CODE_158141 ($158141): Layer 3 saved and restarted at screen $0A.
+    void CODE_158141() {
+        W8(0x0732, R8(Ram::Global_Layer3XPosLo));
+        W8(0x0733, R8(Ram::Global_Layer3XPosHi));
+        W8(0x0735, R8(0x0734));
+        Inc(0x0736);
+        a = R8(0x119B3E);
+        W8(0x0535, a);
+        CODE_158107();
+        a = 0x00;
+        W8(Ram::Global_Layer3XPosLo, a);
+        W8(0x0737, a);
+        a = R8(0x119B3E);
+        W8(0x0734, a);
+        W8(0x0725, a);
+        a = 0xE0;
+        W8(0x0730, a);
+        a = R8(0x119B3E);
+        c = false;
+        Adc(0xF0);
+        W8(0x072A, a);
+    }
+
+    // CODE_158182 ($158182): Layer 3 back; the first time, restarted.
+    void CODE_158182() {
+        a = R8(0x0732);
+        W8(Ram::Global_Layer3XPosLo, a);
+        W8(0x0737, a);
+        W8(Ram::Global_Layer3XPosHi, R8(0x0733));
+        W8(0x0734, R8(0x0735));
+        a = R8(0x0736);
+        if (a != 0) return;
+        Inc(0x0738);
+        Inc(0x0736);
+        Inc(0xD5);
+        W8(0x0725, R8(0x0726));
+        W8(0x01, 0x10);
+        a = 0xF0;
+        W8(0x0730, a);
+        W8(0x072B, a);
+        a = R8(0x0727);
+        W8(0x072A, a);
+    }
+
+    // CODE_14E341: SMB2U_SetLevelMusic from its second half ($0546 set).
+    void CODE_14E341() {
+        a = R8(0x0546);
+        if (Cmp(a, R8(0x0547)) == 0) return;
+        a = R8(Ram::Player_StarPowerTimer);
+        Cmp(a, 0x08);
+        if (c) return;
+        a = R8(0x0546);
+        W8(Ram::Global_MusicCh1, a);
+        W8(0x0547, a);
+    }
+
     // SMB2U_SetLevelMusic_Main ($14E32E): the sublevel's music, unless it
     // is already playing or star power is.
     void SMB2U_SetLevelMusic() {
@@ -2731,6 +2900,34 @@ void Game::DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& bef
         StreamLevel_CODE_118257();
     } else {
         StreamLevelVertical_CODE_11833B();
+    }
+}
+
+void Game::SetLevelMusic() {
+    LayerStreamer(bus_).SetLevelMusic();
+}
+
+void Game::SetLevelMusic_CODE_14E341() {
+    LayerStreamer(bus_).SetLevelMusicTail();
+}
+
+void Game::SubspaceStreamersEnter() {
+    // CODE_14F0F7 / CODE_13F143 / CODE_158141, one JSL each.
+    LayerStreamer(bus_).SubspaceEnter();
+}
+
+void Game::SubspaceStreamersLeave() {
+    // CODE_14F139 / CODE_13F184 / CODE_158182.
+    LayerStreamer(bus_).SubspaceLeave();
+}
+
+void Game::SubspaceStreamStep(bool allLayers) {
+    // CODE_11866D's step (Layer 1 only) or CODE_11877B's (all three).
+    LayerStreamer streamer(bus_);
+    streamer.Layer1Step();
+    if (allLayers) {
+        streamer.Layer2Step();
+        streamer.Layer3Step();
     }
 }
 

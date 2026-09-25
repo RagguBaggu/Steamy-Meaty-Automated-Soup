@@ -126,6 +126,7 @@ public:
     void DecodeAllSublevels() { CODE_12F4F1(); }
     void LoadCurrentSublevel() { CODE_12FAD5(); }
     void ApplyLevelDataHacks() { HandleLevelDataHacks(); }
+    void GenerateSubspace() { GenerateSubspaceLevelData(); }
 
 private:
 
@@ -4843,6 +4844,164 @@ private:
         y = static_cast<uint8_t>(y16); // SEP #$10
     }
 
+    // =====================================================================
+    // Subspace (M3 Unit 6; lines 19076-19170)
+    // =====================================================================
+
+    // SMB2U_GenerateSubspaceLevelData ($12F394): the screen on view,
+    // mirrored left-right, into the subspace buffer (DATA_11AAF0 entry $0A,
+    // $7E9960 cleared first); its $70-page flags come along as a 1, and the
+    // subspace mushrooms ($41/$42) not yet collected become sprites.
+    void GenerateSubspaceLevelData() {
+        CODE_12FFB0();
+        W8(0x051B, R8(Ram::Level_CurrentSublevelOfLevel));
+        W8(0x0F, 0x30);
+        BufferSubspacePaletteData();
+        W8(0xE9, R8(Ram::Global_CameraXPosHi));
+        a = R8(Ram::Global_CameraXPosLo);
+        c = false;
+        Adc(0x08);
+        if (c) Inc(0xE9);
+        a &= 0xF0; // CODE_12F3B4
+        const uint8_t column = a; // PHA
+        c = true;
+        Sbc(R8(Ram::Global_CameraXPosLo));
+        W8(Ram::Level_ScreenScrollXSpeed, a);
+        a = static_cast<uint8_t>(column >> 4); // PLA / LSR x4
+        W8(0xE5, a);
+        W8(0xE6, 0x00);
+        W8(0x0D, R8(0xE9));
+        CODE_12FF86();
+        CODE_12F8A7();
+        y = R8(0xE7);
+        x = 0x0F;
+        for (;;) {
+            do { // CODE_12F3D6
+                a = R8(Long(0x01) + y);
+                CODE_12F427();
+                W8(0x0713, y);
+                y = x;
+                W8(Long(0xC4) + y, a);
+                W8(0x0714, R8(0x02));
+                a = R8(0x02);
+                c = false;
+                Adc(0x70);
+                W8(0x02, a);
+                y = R8(0x0713);
+                a = R8(Long(0x01) + y);
+                if (a != 0) {
+                    W8(0x0715, R8(0xC5));
+                    a = R8(0xC5);
+                    c = false;
+                    Adc(0x70);
+                    W8(0xC5, a);
+                    y = x;
+                    a = 0x01;
+                    W8(Long(0xC4) + y, a);
+                    a = R8(0x0715);
+                    W8(0xC5, a);
+                }
+                W8(0x02, R8(0x0714)); // CODE_12F406
+                y = R8(0x0713);
+                a = y;
+                c = false;
+                Adc(0x10);
+                y = a;
+                a = x;
+                c = false;
+                Adc(0x10);
+                x = a;
+                a &= 0xF0;
+            } while (a != 0);
+            y &= 0x0F;
+            CODE_12F8DA();
+            if (Neg(--x)) return;
+        }
+    }
+
+    // CODE_12F427: a subspace mushroom tile ($41/$42): if that mushroom has
+    // not been collected, its sprite at this cell; either way tile $41.
+    // X and Y come back unchanged.
+    void CODE_12F427() {
+        W8(0x08, y);
+        W8(0x07, x);
+        if (Cmp(a, 0x41) == 0 || Cmp(a, 0x42) == 0) {
+            c = true; // CODE_12F435
+            Sbc(0x41);
+            y = a;
+            a = R8(Ram::NorSpr3F_Mushroom_CollectedMushroom1 + y);
+            if (a == 0) {
+                x = R8(0x07);
+                SpawnSubspaceMushroom();
+            }
+            a = 0x41; // CODE_12F443
+        }
+        x = R8(0x07); // CODE_12F44A
+        y = R8(0x08);
+    }
+
+    // SMB2U_SpawnSubspaceMushroom ($12F95F): slot 0 becomes mushroom Y at
+    // cell X of screen $0A.
+    void SpawnSubspaceMushroom() {
+        const uint8_t cell = x; // TXA / PHA
+        W8(Ram::NorSpr_YPosLo, static_cast<uint8_t>(cell & 0xF0));
+        W8(Ram::NorSpr_XPosLo, static_cast<uint8_t>(cell << 4));
+        W8(Ram::NorSpr_XPosHi, 0x0A);
+        x = 0x00;
+        W8(Ram::NorSpr_CurrentSlotID, x);
+        W8(Ram::NorSpr_YPosHi, x);
+        W8(Ram::NorSpr_SpriteID, static_cast<uint8_t>(Def::SpriteID_NorSpr3F_Mushroom));
+        W8(Ram::NorSpr_CurrentStatus, static_cast<uint8_t>(Def::NorSprStatus01_Normal));
+        W8(0x79, y);
+        a = 0x00;
+        for (uint32_t base : {uint32_t{0x86}, uint32_t{0xB1}, Ram::NorSpr_IsBeingCarriedFlag, uint32_t{0x9F},
+                              Ram::NorSpr_DisableHorizontalMovement, uint32_t{0x5B}, uint32_t{0x0438},
+                              uint32_t{0x0453}, Ram::NorSpr_FlashingTimer, Ram::NorSpr_YSpeed,
+                              Ram::NorSpr_XSpeed}) {
+            W8(base + x, a);
+        }
+        y = R8(Ram::NorSpr_SpriteID + x);
+        W8(Ram::NorSpr_PropertyBits0065 + x, static_cast<uint8_t>(R8(Db(0x11CC45) + y) & 0x7F));
+        W8(Ram::NorSpr_PropertyBits046E + x, R8(Db(0x11CC8C) + y));
+        W8(Ram::NorSpr_PropertyBits0489 + x, R8(Db(0x11CD1A) + y));
+        W8(Ram::NorSpr_PropertyBits0492 + x, R8(Db(0x11CCD3) + y));
+        a = 0xFF;
+        W8(Ram::NorSpr_SpriteListIndex + x, a);
+        a = cell; // PLA / TAX
+        x = a;
+    }
+
+    // SMB2U_BufferSubspacePaletteData ($13DEE2): subspace's colour math
+    // (the dark tint) and backdrop.
+    void BufferSubspacePaletteData() {
+        W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x81);
+        W8(Ram::Global_FixedColorData1Mirror, 0x38);
+        W8(Ram::Global_FixedColorData2Mirror, 0x52);
+        W8(Ram::Global_FixedColorData3Mirror, 0x80);
+        W16(PaletteMirror::LowByte(0), 0x3D25);
+        a = 0x01; // CODE_13DEDC
+        W8(Ram::Global_UpdateEntirePaletteFlag, a);
+    }
+
+    // CODE_12FFB0 ($12FFAC): $7E9960-$7E9A5F cleared.
+    void CODE_12FFB0() {
+        x = 0xFE;
+        do {
+            W16(0x7E9960 + x, 0x0000);
+            x = static_cast<uint8_t>(x - 2);
+        } while (x != 0xFE);
+    }
+
+    // CODE_12FF86 ($12FF82): [$C4] = buffer screen $0A (DATA_11AAF0 entry
+    // $0A, no sublevel offset).
+    void CODE_12FF86() {
+        x = 0x0A;
+        W8(0xC4, R8(Db(0x11AAF0) + x));
+        W8(0xC5, R8(Db(0x11AAFB) + x));
+        a = R8(Db(0x11AB06) + x);
+        W8(0xC6, a);
+    }
+
     // ROUTINES
 };
 
@@ -4858,6 +5017,10 @@ void Game::DecodeAllSublevels_CODE_12F4F1() {
 
 void Game::LoadCurrentSublevel_CODE_12FAD5() {
     LevelDecoder(bus_).LoadCurrentSublevel();
+}
+
+void Game::GenerateSubspaceLevelData() {
+    LevelDecoder(bus_).GenerateSubspace();
 }
 
 void Game::HandleLevelDataHacks() {

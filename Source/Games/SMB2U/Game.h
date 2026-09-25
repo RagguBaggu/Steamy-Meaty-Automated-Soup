@@ -152,6 +152,11 @@ public:
     // as oracle_level.py's run_entry runs them. Called from the host at the
     // point SOUP_SMB2U_HOLD_BEFORE_LEVEL=1 holds the fiber (before CODE_118921).
     void DebugEnterLevel();
+    // Debug: Unit 6's gate -- CODE_1185F8's load (up to its frame loop) and
+    // CODE_1186E8's return (up to JMP CODE_1182CE), each with every VBlank
+    // wait released at once, as oracle_level.run_subspace runs them.
+    void DebugSubspaceEnter();
+    void DebugSubspaceLeave();
     // Debug: one VBlank routine as the NMI would run it (its wait armed:
     // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
     void DebugVBlank();
@@ -260,6 +265,16 @@ private:
     void LoadCheckpointInformation();            // SMB2U_LoadCheckpointInformation_Main ($14E061)
     void CharacterSelectScreen_CODE_14DA0A();    // $14DA0A: the character select screen after a death
     void CharacterSelect_CODE_1189EC();          // $118990: the character select from the preview graphics on
+    bool VaseOrSubspace_CODE_1185F8();           // $1185A0: false if the level was left from inside
+    void SubspaceEnter_CODE_1185F8();            // $1185A0 up to the frame loop CODE_1186D4
+    void SubspaceLeave_CODE_1186E8();            // $118690 up to JMP CODE_1182CE
+    void SubspaceFrame_CODE_14DEBC();            // $14DEBC (LevelFrame.cpp)
+    void GenerateSubspaceLevelData();            // SMB2U_GenerateSubspaceLevelData_Main ($12F394) (LevelLoad.cpp)
+    void SetLevelMusic();                        // SMB2U_SetLevelMusic_Main ($14E32E) (LayerStreamers.cpp)
+    void SetLevelMusic_CODE_14E341();            // its second half, $0546 already set
+    void SubspaceStreamersEnter();               // CODE_14F0F7 / CODE_13F143 / CODE_158141
+    void SubspaceStreamersLeave();               // CODE_14F139 / CODE_13F184 / CODE_158182
+    void SubspaceStreamStep(bool allLayers);     // CODE_14F19A (+ CODE_13F1BF / CODE_1581BD)
     void StoreNewCheckpointInformation();        // SMB2U_StoreNewCheckpointInformation_Main ($14E02E)
 
     // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
@@ -387,6 +402,7 @@ private:
     // flag, no VBlank routine), and the loader stops before the main loop.
     bool debugInstantVBlank_ = false;
     bool debugStopAtMainLoop_ = false;
+    bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
     std::function<void(bool after)> debugFrameHook_;
     // The register file M3's register-level units share through the level
     // frame (RegisterMachine.h): what one leaves in A, X, Y and the carry,
