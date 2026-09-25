@@ -1026,6 +1026,26 @@ engine ~6,200 with every sprite (M4's included).
   `SMB2U_BufferSpriteListData`, slot management, the status dispatch, and
   the shared services (sprite vs tiles, vs player, carrying and throwing,
   the draw).
+  **4a done 2026-09-24** -- `Source/Games/SMB2U/Sprites.cpp`: the first
+  frame (`CODE_129B00`: the sublevel's sprite state, a sprite carried
+  through the transition, the sprite-list sweep around the camera), the
+  per-frame engine (`CODE_129C6B`: sprite-list spawning at the edge moved
+  toward, the stopwatch, each slot's OAM index, timers, random numbers and
+  screen position, the status dispatch, the generator), the default init
+  (`CODE_129F9D`, used by 34 IDs) and `SMB2U_BufferSpriteListData`. The
+  dispatch reads the cartridge's own tables and switches on the target;
+  `oracle_level.sprite_hooks` hooks the complement (its `IMPLEMENTED` must
+  match). SMB2U's code banks $11-$15 are now mapped whole (bank $12's
+  shifted regions make sizing tables one by one error-prone): **re-import**.
+  **The level frame now shares one register file** (`RegisterMachine`'s
+  `Regs`, `Game::cpu_`): the sprites' first frame reads the carry the
+  health counter left, the sprite list's ExecutePtr saves the Y the draw
+  left, the death routine saves the X the scroll left. `LevelFrame.cpp`
+  moved to register level, HideOam leaves A = X = $80 with the carry, and
+  the frame-check dumps carry the registers so both sides enter each frame
+  with the same ones. Gate: the 1-1 entry (now including the sprites'
+  first frame) and its VBlank identical; the 933-frame run identical, with
+  1-1's two blue Shy Guys spawning (their status routine is 4b's).
 - **Unit 5 -- 1-1's sprites.** Whatever 1-1 spawns (Shy Guys, Tweeters,
   Trouters, Birdo and her egg, the vegetables and other pluckables, the
   potion and its door, the mushroom, the crystal ball, the Hawkmouth),

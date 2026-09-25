@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "Games/SMB2U/RegisterMachine.h"
+
 namespace Soup {
 class Bus;
 class PPU;
@@ -77,7 +79,11 @@ namespace Games::SMB2U {
 // the real NMI enable. The rest of the title screen (M1) and everything
 // from CODE_11817F on (M2+) are stubs that log once; the title stub blocks,
 // waiting for VBlank forever, so the fiber and the VBlank path keep running.
+class LevelFrameEngine;
+
 class Game {
+    friend class LevelFrameEngine; // LevelFrame.cpp: the frame calls the units' wrappers
+
 public:
     // Where the fiber starts. PowerOn is the cartridge's own path.
     // AfterTitleScreen runs the same init and then skips
@@ -150,6 +156,8 @@ public:
     // Debug: called with false just before and true just after every level
     // frame routine (CODE_14DF1F/CODE_14DFCB) -- M3's frame check.
     void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
+    // Debug: the level frame's shared registers (the frame check dumps them).
+    const Regs& DebugRegs() const { return cpu_; }
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -249,19 +257,7 @@ private:
     // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
     void LevelFrameHorizontal_CODE_14DF1F();      // $14DF1F
     void LevelFrameVertical_CODE_14DFCB();        // $14DFCB
-    void HorizontalPlayerTail_CODE_14DF6F();      // $14DF6F
-    void RestoreMusicTimer();                     // CODE_14DF30 / CODE_14DFDF
-    void FrameTail_CODE_14DF7D();                 // $14DF7D
-    void Timers_CODE_14DF9F();                    // $14DF9F
-    void RotateSpriteSlots_CODE_14DEB1();         // $14DEB1
-    void ScrollSpeed_CODE_14E137();               // $14E137
-    void OnScreenPosition_CODE_14E0A8();          // $14E0A8
-    void ClimbingScreenExit_CODE_14E10D();        // $14E10D
     void KillPlayer_CODE_14E39F();                // $14E39F
-    void ScrollLock_CODE_14E2C9();                // $14E2C9
-    void PlayerScreen_CODE_14E2B1();              // $14E2B1
-    uint8_t ScreenOfY_CODE_14E2F8(uint8_t lo, uint8_t hi); // $14E2F8; returns Y
-    void PaletteCycleTimer_CODE_14E44F();         // $14E44F
     // The unit-sized pieces (stubs until their M3 unit lands).
     void PlayerNoInput_CODE_128000();             // $128000 (Unit 1)
     void Player_CODE_128008();                    // $128008 (Unit 1)
@@ -381,6 +377,10 @@ private:
     bool debugInstantVBlank_ = false;
     bool debugStopAtMainLoop_ = false;
     std::function<void(bool after)> debugFrameHook_;
+    // The register file M3's register-level units share through the level
+    // frame (RegisterMachine.h): what one leaves in A, X, Y and the carry,
+    // the next reads.
+    Regs cpu_;
 };
 
 } // namespace Games::SMB2U

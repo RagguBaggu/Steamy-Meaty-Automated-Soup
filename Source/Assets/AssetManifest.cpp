@@ -529,6 +529,16 @@ constexpr std::array kManifest = {
     // ($13DF02-$13E4FF), and the player's tile pointers ($14E4E4-$14E57B).
     Entry{Game::SMB2U, "SMB2U_Bank13PaletteAnimData", 0x13DF00, 0x0600, R},
     Entry{Game::SMB2U, "SMB2U_PlayerTilePointerTables", 0x14E4E4, 0x0098, R},
+    // SMB2U's code banks whole (M3 Unit 4): the sprite engine and every
+    // sprite read tables all over banks $11-$15, and bank $12 has shifted
+    // regions that make sizing them one by one error-prone. The entries
+    // above that fall inside these stay (the mapping is a flat copy, so an
+    // overlap maps the same bytes twice).
+    Entry{Game::SMB2U, "SMB2U_Bank11", 0x118000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_Bank12", 0x128000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_Bank13", 0x138000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_Bank14", 0x148000, 0x8000, R},
+    Entry{Game::SMB2U, "SMB2U_Bank15", 0x158000, 0x8000, R},
     // SMB2U_UploadMusicBank_MusicBank ($1FC000): the upload stream the
     // shell's SMAS_UploadSMB2UMusicBank ($008B27) hands to HandleSPCUploads
     // before launching SMB2U. One $2CCE-byte block for SPC $C000 plus its

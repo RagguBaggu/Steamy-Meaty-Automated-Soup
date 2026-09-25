@@ -49,7 +49,7 @@ constexpr uint32_t kDATA_13E4E0 = 0x13E4E0; // the Layer 3 stars, four colours b
 
 class GraphicsEngine : RegisterMachine {
 public:
-    explicit GraphicsEngine(Soup::Bus& bus) : RegisterMachine(bus, "PlayerGraphics") {}
+    GraphicsEngine(Soup::Bus& bus, Regs* shared) : RegisterMachine(bus, "PlayerGraphics", shared) {}
 
     void DrawPlayerSprite() { SMB2U_DrawPlayerSprite(); }
     void DrawHealthCounter() { SMB2U_DrawHealthCounter(); }
@@ -537,12 +537,12 @@ private:
 
 } // namespace
 
-void Game::DrawPlayerSprite() { GraphicsEngine(bus_).DrawPlayerSprite(); }
-void Game::DrawHealthCounter() { GraphicsEngine(bus_).DrawHealthCounter(); }
-void Game::BufferCandleFlamePaletteAnimationData() { GraphicsEngine(bus_).CandleFlame(); }
-void Game::BufferGiantPhantoBGPaletteAnimationData() { GraphicsEngine(bus_).GiantPhanto(); }
-void Game::BufferIceCrystalBGPaletteAnimationData() { GraphicsEngine(bus_).IceCrystal(); }
-void Game::BufferLayer3StarBGPaletteAnimationData() { GraphicsEngine(bus_).Layer3Star(); }
-void Game::DrawStationaryBobOmbDoor() { GraphicsEngine(bus_).BobOmbDoor(); }
+void Game::DrawPlayerSprite() { GraphicsEngine(bus_, &cpu_).DrawPlayerSprite(); }
+void Game::DrawHealthCounter() { GraphicsEngine(bus_, &cpu_).DrawHealthCounter(); }
+void Game::BufferCandleFlamePaletteAnimationData() { GraphicsEngine(bus_, &cpu_).CandleFlame(); }
+void Game::BufferGiantPhantoBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).GiantPhanto(); }
+void Game::BufferIceCrystalBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).IceCrystal(); }
+void Game::BufferLayer3StarBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).Layer3Star(); }
+void Game::DrawStationaryBobOmbDoor() { GraphicsEngine(bus_, &cpu_).BobOmbDoor(); }
 
 } // namespace Games::SMB2U

@@ -23,16 +23,38 @@
 
 namespace Games::SMB2U {
 
+// The 65816's registers as the register-level units keep them: the 8-bit
+// accumulator (and its high byte B), 8-bit X and Y, and the carry.
+struct Regs {
+    uint8_t a = 0, b = 0, x = 0, y = 0;
+    bool c = false;
+};
+
 class RegisterMachine {
 protected:
-    RegisterMachine(Soup::Bus& bus, const char* unit) : bus_(bus), unit_(unit) {}
+    // A unit with registers of its own (the M2 decoders: nothing they read
+    // comes in from their caller)...
+    RegisterMachine(Soup::Bus& bus, const char* unit) : RegisterMachine(bus, unit, nullptr) {}
+    // ...or on a register file shared with other units (M3's level frame:
+    // the player, the scroll, the draws and the sprites run one after
+    // another, and each reads what the last left in A, X, Y and the carry).
+    RegisterMachine(Soup::Bus& bus, const char* unit, Regs* shared)
+        : bus_(bus), unit_(unit), regs_(shared ? shared : &own_), a(regs_->a), b(regs_->b), x(regs_->x),
+          y(regs_->y), c(regs_->c) {}
+    RegisterMachine(const RegisterMachine&) = delete;
+    RegisterMachine& operator=(const RegisterMachine&) = delete;
 
     Soup::Bus& bus_;
     const char* unit_;
 
+private:
+    Regs own_;
+    Regs* regs_;
+
+protected:
     // The 65816's registers (8-bit accumulator and index registers).
-    uint8_t a = 0, b = 0, x = 0, y = 0;
-    bool c = false;
+    uint8_t &a, &b, &x, &y;
+    bool& c;
 
     uint16_t A16() const { return static_cast<uint16_t>(a | (b << 8)); }
     void SetA16(uint16_t v) {

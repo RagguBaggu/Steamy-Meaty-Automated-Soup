@@ -42,7 +42,7 @@ constexpr uint32_t kDATA_14CCBD = 0x14CCBD;
 
 class PlayerEngine : SpriteSlots {
 public:
-    explicit PlayerEngine(Soup::Bus& bus) : SpriteSlots(bus, "Player") {}
+    PlayerEngine(Soup::Bus& bus, Regs* shared) : SpriteSlots(bus, "Player", shared) {}
 
     void Player() { CODE_128008(); }
     void PlayerNoInput() { CODE_128000(); }
@@ -2051,19 +2051,19 @@ private:
 } // namespace
 
 void Game::Player_CODE_128008() {
-    PlayerEngine engine(bus_);
+    PlayerEngine engine(bus_, &cpu_);
     engine.Player();
     for (const char* name : engine.stubs) Stub(name, "M4");
 }
 
 void Game::PlayerNoInput_CODE_128000() {
-    PlayerEngine engine(bus_);
+    PlayerEngine engine(bus_, &cpu_);
     engine.PlayerNoInput();
     for (const char* name : engine.stubs) Stub(name, "M4");
 }
 
 void Game::EnterDoor_CODE_128932() {
-    PlayerEngine engine(bus_);
+    PlayerEngine engine(bus_, &cpu_);
     engine.EnterDoor();
     for (const char* name : engine.stubs) Stub(name, "M4");
 }

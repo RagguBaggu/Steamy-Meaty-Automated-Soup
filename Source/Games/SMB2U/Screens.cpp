@@ -79,6 +79,12 @@ void Game::HideOam_CODE_14F9F0() {
             W8(OAMTileSizeBuffer::Slot(static_cast<uint32_t>(k)) + static_cast<uint32_t>(x), 0x00);
         }
     }
+    // What it leaves in the registers the level frame's units share: A = X
+    // = $80 (TXA after the last ADC #$10), the carry of CPX #$80. Y passes
+    // through.
+    cpu_.a = 0x80;
+    cpu_.x = 0x80;
+    cpu_.c = true;
 }
 
 void Game::UploadVram_CODE_138AC4(uint16_t vramAddress) {

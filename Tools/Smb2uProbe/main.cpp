@@ -373,6 +373,12 @@ int main(int argc, char** argv) {
         // Then what the four APU ports read back ($2140-$2143): the
         // level frame branches on $2142.
         for (uint32_t addr = 0x2140; addr <= 0x2143; ++addr) std::fputc(bus.Read8(addr), out);
+        // Then the level frame's shared registers: A, X, Y, the carry, B.
+        {
+            const Games::SMB2U::Regs& r = cart.Smb2u().DebugRegs();
+            const unsigned char regs[5] = {r.a, r.x, r.y, static_cast<unsigned char>(r.c ? 1 : 0), r.b};
+            std::fwrite(regs, 1, 5, out);
+        }
         std::fclose(out);
         return true;
     };

@@ -67,7 +67,7 @@ constexpr uint32_t kStripe = StripeImageUploadTable::Base; // $0302
 
 class LayerStreamer : SpriteSlots {
 public:
-    explicit LayerStreamer(Soup::Bus& bus) : SpriteSlots(bus, "LayerStreamers") {}
+    explicit LayerStreamer(Soup::Bus& bus, Regs* shared = nullptr) : SpriteSlots(bus, "LayerStreamers", shared) {}
 
     void Layer1() { CODE_14ED60(); }
     void Layer2() { CODE_13F000(); }
@@ -2713,12 +2713,12 @@ void Game::StreamLevelPasses(bool vertical) {
 
 void Game::ScrollVertical_CODE_14E754() {
     // M3 Unit 2: the vertical level's camera (LayerStreamer::CODE_14E754).
-    LayerStreamer(bus_).ScrollVertical();
+    LayerStreamer(bus_, &cpu_).ScrollVertical();
 }
 
 void Game::ScrollHorizontal_CODE_14EE7A() {
     // M3 Unit 2: the horizontal level's camera (LayerStreamer::CODE_14EE7A).
-    LayerStreamer(bus_).ScrollHorizontal();
+    LayerStreamer(bus_, &cpu_).ScrollHorizontal();
 }
 
 void Game::DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeLoad) {

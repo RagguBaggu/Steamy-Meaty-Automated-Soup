@@ -27,8 +27,6 @@ import oracle_level  # noqa: E402
 # Stubbed in the port (all JSL targets, so each returns with RTL).
 STUBS = [
     "SMB2U_ProcessBobOmbDoor_Main",                         # M4: 6-3's Bob-omb door (Player.cpp)
-    "CODE_129B00",                                          # Unit 4: the sprites
-    "SMB2U_BufferSpriteListData_Main",                      # Unit 4
 ]
 
 STACK = range(0x0100, 0x0200)
@@ -45,6 +43,7 @@ def main():
     rom = cpu65816.load_rom(glob.glob(os.path.join(HERE, "..", "..", "rom", "*.sfc"))[0])
     horizontal = oracle_level.defs()["Level_IsHorizontalLevelFlag"]
     hooks = {oracle_level.addr(name): (lambda mm: mm.return_rtl()) for name in STUBS}
+    hooks.update(oracle_level.sprite_hooks(rom))
     frames = sorted(glob.glob(os.path.join(d, "frame_*_before.bin")))[first:]
     if count is not None:
         frames = frames[:count]
@@ -55,7 +54,7 @@ def main():
         after = open(path.replace("_before", "_after"), "rb").read()
         m = oracle_level.machine(rom, before)
         m.db, m.d, m.s = 0x11, 0x0000, 0x01FF
-        m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
+        m.p = (m.p & cpu65816.FLAG_C) | cpu65816.FLAG_M | cpu65816.FLAG_X  # the dumped carry stays
         entry = "CODE_14DF1F" if before[horizontal] else "CODE_14DFCB"
         try:
             m.run(oracle_level.addr(entry), hooks=hooks)

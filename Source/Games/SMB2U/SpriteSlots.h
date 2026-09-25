@@ -16,7 +16,7 @@ namespace Games::SMB2U {
 
 class SpriteSlots : protected RegisterMachine {
 protected:
-    SpriteSlots(Soup::Bus& bus, const char* unit) : RegisterMachine(bus, unit) {}
+    SpriteSlots(Soup::Bus& bus, const char* unit, Regs* shared = nullptr) : RegisterMachine(bus, unit, shared) {}
 
     // CODE_1299DB / CODE_1299E8: $E7 = $E6 + $E5, [$01] = screen $E9 of
     // the level buffer (no sublevel offset inside a vase).

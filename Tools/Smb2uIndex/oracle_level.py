@@ -64,6 +64,10 @@ def machine(rom, snapshot):
     if len(snapshot) >= 0x32284:  # what the APU ports read back, $2140-$2143
         for i in range(4):
             m.regs[0x2140 + i] = snapshot[0x32280 + i]
+    if len(snapshot) >= 0x32289:  # the level frame's registers: A, X, Y, C, B
+        a, x, y, c, b = snapshot[0x32284:0x32289]
+        m.a, m.x, m.y = (b << 8) | a, x, y
+        m.p = (m.p | cpu65816.FLAG_C) if c else (m.p & ~cpu65816.FLAG_C)
     return m
 
 
@@ -117,9 +121,7 @@ def run_entry(rom, snapshot, late_pokes=()):
         mm.pc = 0x8032  # past `LDA flag / BPL -`
 
     hooks = {0x11802D: release}
-    for name in ("SMB2U_BufferSpriteListData_Main", "SMB2U_DrawHealthCounter", "CODE_129B00",
-                 "SMB2U_DrawStationaryBobOmbDoor"):
-        hooks[addr(name)] = lambda mm: mm.return_rtl()
+    hooks.update(sprite_hooks(rom))
     for a, v in late_pokes:
         m.wram[a] = v
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
@@ -128,6 +130,29 @@ def run_entry(rom, snapshot, late_pokes=()):
     m.pb, m.pc = 0x11, 0x81A8
     m._run_until(lambda: ((m.pb << 16) | m.pc) in (0x1182CE, 0x1183E7), 50_000_000, hooks)
     return m
+
+
+# The sprite engine's dispatch (M3 Unit 4): every routine its four tables
+# point at -- the status routines, the generators, the init routines and
+# the per-sprite status-1 routines -- plus the routines it calls directly,
+# returns at once here unless the port translates it. IMPLEMENTED must name
+# exactly the dispatch targets Source/Games/SMB2U/Sprites.cpp handles.
+SPRITE_TABLES = ((0x129D56, 10), (0x129D13, 4), (0x129EEC, 0x47), (0x12A93D, 0x47))
+SPRITE_DIRECT = ("SMB2U_ProcessCarriedSprite_Main",)
+IMPLEMENTED = {
+    0x129D20,  # SMB2U_NorSprStatus00_EmptySlot
+    0x129D1B,  # SMB2U_GenSpr49_TurnOffGenerators
+    0x129F96,  # CODE_129F9D, the default init
+}
+
+
+def sprite_hooks(rom):
+    reader = cpu65816.Machine(rom)
+    targets = set(addr(name) for name in SPRITE_DIRECT)
+    for table, count in SPRITE_TABLES:
+        for i in range(count):
+            targets.add(0x120000 | reader.read(table + 2 * i) | (reader.read(table + 2 * i + 1) << 8))
+    return {t: (lambda mm: mm.return_rts()) for t in targets - IMPLEMENTED}
 
 
 def _loader(m, hooks, late_pokes):
