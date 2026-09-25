@@ -18,7 +18,9 @@ against the cartridge's code on every level. **M4, the player, is
 code-complete** (section 9, "M4 results"): every routine the player's
 frame reaches, checked frame by frame against the cartridge's own player
 on over 310,000 frames -- and its gate, the Mesen physics trace, passed on
-the cartridge on 2026-09-25 (300 frames IDENTICAL). M5, the sprites, is next.
+the cartridge on 2026-09-25 (300 frames IDENTICAL). **M5, world 1's sprites,
+is code-complete** ("M5 results") and its gate, the same trace with the
+sprites live, passed on the cartridge the same day. M6, the map, is next.
 Written while the
 SMBLL port (M4) and the SMB2U port (M2) are in flight in the same working
 tree. Section 10 covers how to start without getting in their way.
@@ -900,6 +902,59 @@ zeroed, and the map music goes out.
 
 Still to do for M2's gate, on the cartridge: world 1's map VRAM (BG1/BG3
 tilemaps) and CGRAM against Mesen, once the title's compare is run.
+
+### M5 results (2026-09-25)
+
+World 1's enemies live. In 1-1 the Goombas walk and are stomped, the
+?-blocks give their coins and power-ups, the Paratroopas bounce, the Venus
+Fire Traps rise and spit; the fortress's Dry Bones, Boom Boom, Podoboos and
+Roto-Discs, the airship's cannons, propellers, anchor and Larry, the Hammer
+and Boomerang Bros, the platforms, the end-of-level card, the mini chest
+and the Toad house are the cartridge's code, translated.
+
+- **The sprite engine joins `LevelEngine`**: 617 routines and 130 crossings
+  in `LevelEngineSprites22/27a/27b/27c/28a/28b/28c/29.cpp`, translated by
+  eight parallel agents, for the loop's six sprite calls and, through the
+  four per-ID dispatch tables (`Status01` init, `Status02` main,
+  `SteppedOnRt`, and `DATA_279D95` by kind), world 1's ~40 sprite IDs and
+  the items. An ID outside the unit stops with `Untranslated`, naming the
+  table and the ID -- world 2-8's sprites are M7's.
+- `routines.py` cannot follow a computed `JMP [$0000]`, so the per-ID
+  tables' entries were given to it as roots.
+- Six more routines discard their caller's return (`CODE_2797FA`,
+  `CODE_279887`, `CODE_27DC88`, `CODE_29A0D2` and their tail-call entries);
+  a whole-class audit (every non-tail call site of a routine that can reach
+  `DiscardCallerReturn()`) finds every site checking `Unwound()`.
+- **A caller bug the audit of the loop found**: `Game` called
+  `RunLevelEngine(0x27DCA1)` from the label's *name*; the routine is at
+  `$27DC9E`, so the fourth sprite pass silently never ran.
+  `RunLevelEngine` now stops on an address it has no routine for.
+- The port's I/O-write trace (`Game::W8`, `RegisterMachine`) now logs the
+  whole I/O area as the oracle decodes it (`$2000-$7FFF` of banks
+  `$00-$3F`/`$80-$BF`), not just the PPU and CPU registers.
+
+**Verified against the cartridge's own code.** `player_trajectory.py
+--sprites 1` runs the whole loop body on the oracle (the player, the four
+sprite passes, the scroll sprites, the drawing), with world 1's sprites
+spawning from their lists, and writes each sampled frame once per call:
+**32,079 of 32,346** states identical on world 1's 19 levels and
+sublevels, 0 differing; the 267 skips are all sprite ID `$64` (a
+tileset-4 level's Cheep-Cheep, not in the unit). Each agent also staged
+the paths world 1's runs never reach -- Boom Boom's every state, the
+Roto-Discs, fireballs and hammers, every extended sprite and shooter ID,
+every card and mini-chest state, the generators, the plants, the
+throne room -- about 13,000 states, all identical.
+
+**The gate passed on the cartridge (2026-09-25)**: `Smb3Probe --trace
+--sprite-cols --seed-from <log>` against `smb3_player_probe.lua` with the
+sprites live, **300 frames x 94 columns IDENTICAL** -- the player and all
+eight sprite slots, through 1-1's Goomba being stomped, a ?-block's bounce
+sprite and the Venus Fire Trap. The sprites draw on the RNG, so the Lua
+now logs a SEED line (the frame counter and the ten RNG bytes at t = 0)
+and the port starts one step ahead (the counter plus one, one GetRand), as
+its VBlank runs after its main code. M4's enemy-free gate re-run on the M5
+tree (`--suppress-sprites --fc C0` against the saved log) is still
+IDENTICAL.
 
 ### M4 results (2026-09-25)
 

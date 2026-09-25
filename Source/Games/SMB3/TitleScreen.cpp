@@ -187,6 +187,7 @@ bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
         // M4: the level's result on the way back to the map (the oracle's
         // side returns at CODE_2080E5 through a hook).
         case 0x2090FA: ReturnToMap_CODE_2090BF(); return true;
+        case 0x22E103: GetRand(); return true;  // SMB3_GetRand_Main
         // M4: the level engine, register level (LevelEngine.h): any of its
         // routines, entered as the oracle enters them.
         default: {

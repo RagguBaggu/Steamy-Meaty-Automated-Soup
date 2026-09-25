@@ -96,6 +96,11 @@
 //                --shot N renders t = N to <shot-dir>/smb3_trace_N.ppm.
 //                --fc HH sets the frame counter at t = 0: the Mesen log's
 //                t = 0 value plus one (its phase feeds the physics).
+//                --sprite-cols adds the eight sprite slots' columns;
+//                --suppress-sprites clears every slot after each frame
+//                (M4's enemy-free gate). --seed-from LOG takes the frame
+//                counter and the RNG from the Mesen log's SEED line instead
+//                of --fc (the RNG feeds the sprites).
 // --oracle-replay D  states another tool wrote (pre_* and kind.txt, e.g.
 //                player_trajectory.py's frames along the cartridge's own
 //                run): each is loaded into the rig (WRAM on the bus, VRAM,
@@ -494,10 +499,12 @@ void CheckMap() {
     bus.Write8(Ram::Overworld_Mario_XPosLo, 0x40);
     bus.Write8(Ram::Global_CurrentlyProcessedMap16TileLo, 0x00);
     bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
+    // The loop has started once the level engine has placed the player ($B9).
+    bus.Write8(0xB9, 0x00);
     int levelAt = -1;
     for (int f = 0; f < 300; ++f) {
         r->Frame(0, f >= 298);
-        if (levelAt < 0 && g.StubsHit().count("CODE_278000 (the sprites' drawing) (M5)") != 0) levelAt = f;
+        if (levelAt < 0 && bus.Read8(0xB9) != 0) levelAt = f;
     }
     std::printf("the level loop started %d frames after the map's exit\n", levelAt);
     Check(bus.Read8(Ram::Global_TilesetFromHeader) == 0x01 && bus.Read8(Ram::Level_PreviousLevelDataLo) == 0x2E &&
@@ -506,6 +513,7 @@ void CheckMap() {
     bool onlyLater = levelAt >= 0;
     for (const std::string& s : g.StubsHit()) {
         onlyLater = onlyLater && (s.find("(M4)") != std::string::npos || s.find("(M5)") != std::string::npos ||
+                                  s.find("(M4/M5)") != std::string::npos ||
                                   s.find("(M6)") != std::string::npos);
     }
     Check(onlyLater, "the iris, the load and the level loop run with only M4/M5/M6 stubs reached");
@@ -1752,8 +1760,24 @@ const char* kDefaultTraceCols =
     "0015,0017,0018,0043,005E,074E,0055,0070,0760,0079,0082,008B,009D,00A6,00BA,00BB,00BC,00BD,00BF,"
     "0210,0211,0216,0413,0545,054F,0556,056E,056F,0574,0575";
 
+// --sprite-cols: the eight normal sprite slots, each as status ($0661),
+// ID ($0671), X high/low ($44/$5F), Y high/low ($56/$71) and X/Y speed
+// ($8C/$9E) -- the order smb3_player_probe.lua prints them in.
+std::string SpriteTraceCols() {
+    std::string cols;
+    const uint32_t bases[] = {0x0661, 0x0671, 0x0044, 0x005F, 0x0056, 0x0071, 0x008C, 0x009E};
+    for (int slot = 0; slot < 8; ++slot) {
+        for (uint32_t base : bases) {
+            char c[8];
+            std::snprintf(c, sizeof c, ",%04X", base + static_cast<uint32_t>(slot));
+            cols += c;
+        }
+    }
+    return cols;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
-             const std::string& shotDir, int fcAtStart) {
+             const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
     if (scriptPath.empty()) {
         script = DefaultTraceScript();
@@ -1800,8 +1824,18 @@ int RunTrace(const std::string& scriptPath, int frames, const std::string& cols,
     bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
     // t = 0 is the frame whose engine run placed the player ($B9 goes nonzero).
     bus.Write8(0xB9, 0x00);
+    // --suppress-sprites: every normal sprite slot's status cleared after
+    // each frame in a level, as smb3_player_probe.lua's SUPPRESS_SPRITES does
+    // (M4's gate, before the port had sprites, ran this way).
+    auto clearSprites = [&]() {
+        if (!suppressSprites || bus.Read8(Ram::Global_TilesetFromHeader) == 0) return;
+        for (uint32_t slot = 0; slot < 8; ++slot) bus.Write8(Ram::Level_NorSpr_CurrentStatus + slot, 0x00);
+    };
     int waited = 0;
-    for (; waited < 400 && bus.Read8(0xB9) == 0; ++waited) r->Frame(0, false);
+    for (; waited < 400 && bus.Read8(0xB9) == 0; ++waited) {
+        r->Frame(0, false);
+        clearSprites();
+    }
     if (bus.Read8(0xB9) == 0) {
         std::fprintf(stderr, "the level engine never placed the player\n");
         return 1;
@@ -1812,6 +1846,31 @@ int RunTrace(const std::string& scriptPath, int frames, const std::string& cols,
     // one, because the port's main code sees the previous frame's count
     // (its VBlank increments after the main code; the console's NMI before).
     if (fcAtStart >= 0) bus.Write8(Ram::Global_FrameCounter, static_cast<uint8_t>(fcAtStart));
+    // --seed-from LOG: the SEED line smb3_player_probe.lua logs at t = 0 --
+    // the console's frame counter and its ten RNG bytes ($0782-$078B). Both
+    // advance in the VBlank, which the port runs after its main code, so the
+    // port starts one step ahead: the counter plus one, and one GetRand.
+    if (!seedFrom.empty()) {
+        std::ifstream in(seedFrom);
+        bool seeded = false;
+        for (std::string line; std::getline(in, line);) {
+            const size_t at = line.find("SEED ");
+            if (at == std::string::npos) continue;
+            unsigned v[11] = {};
+            if (std::sscanf(line.c_str() + at + 5, "%x %x %x %x %x %x %x %x %x %x %x", &v[0], &v[1], &v[2], &v[3],
+                            &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10]) == 11) {
+                bus.Write8(Ram::Global_FrameCounter, static_cast<uint8_t>(v[0] + 1));
+                for (uint32_t i = 0; i < 10; ++i) bus.Write8(Ram::Global_RandomByte01 + i, static_cast<uint8_t>(v[1 + i]));
+                g.DebugCallRoutine(0x22E103);  // SMB3_GetRand_Main
+                seeded = true;
+            }
+            break;
+        }
+        if (!seeded) {
+            std::fprintf(stderr, "no SEED line in %s\n", seedFrom.c_str());
+            return 2;
+        }
+    }
     std::printf("HDR t");
     for (uint32_t c : columns) std::printf(" %04X", c);
     std::printf("\n");
@@ -1832,16 +1891,19 @@ int RunTrace(const std::string& scriptPath, int frames, const std::string& cols,
         }
         const bool shot = std::find(shots.begin(), shots.end(), t) != shots.end();
         r->Frame(pad, shot);
+        clearSprites();
         row(t);
         if (shot) {
             char path[512];
+            // The state behind the shot too: <shot-dir>/smb3_trace_N/*.bin.
+            char stateDir[512];
+            std::snprintf(stateDir, sizeof stateDir, "%s/smb3_trace_%d", shotDir.c_str(), t);
+            std::string mk = std::string("mkdir \"") + stateDir + "\" 2>nul";
+            for (char& ch : mk) if (ch == '/') ch = '\\';
+            std::system(mk.c_str());
+            DumpState(*r, stateDir, "");
             std::snprintf(path, sizeof path, "%s/smb3_trace_%d.ppm", shotDir.c_str(), t);
-            std::ofstream o(path, std::ios::binary);
-            o << "P6\n256 224\n255\n";
-            for (uint32_t px : r->fb) {
-                const char rgb[3] = {static_cast<char>(px >> 16), static_cast<char>(px >> 8), static_cast<char>(px)};
-                o.write(rgb, 3);
-            }
+            r->WritePpm(path);  // the framebuffer is 0x00BBGGRR
         }
     }
     std::printf("TRACE COMPLETE\n");
@@ -1977,6 +2039,8 @@ int main(int argc, char** argv) {
     std::string oracleDir, romPath = "rom/Super Mario All-Stars (USA).sfc";
     std::string traceScript, traceCols = kDefaultTraceCols;
     int traceFc = -1;
+    bool suppressSprites = false;
+    std::string traceSeed;
     bool framesGiven = false;
     enum class Mode { Run, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
@@ -2047,6 +2111,9 @@ int main(int argc, char** argv) {
             if (more && argv[i + 1][0] != '-') traceScript = argv[++i];
         } else if (a == "--cols" && more) traceCols = argv[++i];
         else if (a == "--fc" && more) traceFc = static_cast<int>(std::strtoul(argv[++i], nullptr, 16));
+        else if (a == "--suppress-sprites") suppressSprites = true;
+        else if (a == "--seed-from" && more) traceSeed = argv[++i];
+        else if (a == "--sprite-cols") traceCols += SpriteTraceCols();
         else if (a == "--from-levels" && more) fromLevels = argv[++i];
         else if (a == "--from-bg" && more) fromBg = argv[++i];
         else if (a == "--from" && more) bgFrom = argv[++i];
@@ -2076,7 +2143,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::OracleSetup) return RunOracleSetup(oracleDir, romPath, fromLevels, fromBg);
     if (mode == Mode::OracleLoop) return RunOracleLoop(oracleDir, romPath, bgFrom);
     if (mode == Mode::OracleReplay) return RunOracleReplay(oracleDir, romPath);
-    if (mode == Mode::Trace) return RunTrace(traceScript, framesGiven ? frames : 300, traceCols, shots, shotDir, traceFc);
+    if (mode == Mode::Trace) return RunTrace(traceScript, framesGiven ? frames : 300, traceCols, shots, shotDir, traceFc, suppressSprites, traceSeed);
 
     auto r = std::make_unique<Rig>();
     if (!r->Boot()) return 1;

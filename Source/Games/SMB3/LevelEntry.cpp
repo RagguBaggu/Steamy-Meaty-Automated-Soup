@@ -1,5 +1,6 @@
 #include "Games/SMB3/Game.h"
 
+#include <cstdio>
 #include <vector>
 
 #include "Core/APU.h"
@@ -105,12 +106,19 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelEngine engine(bus_);
     engine.SetIoHook(&Game::TraceIo, this);
     try {
-        engine.Run(address, a, x, y);
+        if (!engine.Run(address, a, x, y)) {
+            // An address LevelEngine has no routine at -- a caller using a
+            // label's *name* where the routine sits elsewhere (CODE_27DCA1
+            // is at $27DC9E). Never silently skipped.
+            char what[64];
+            std::snprintf(what, sizeof what, "LevelEngine has no routine at $%06X", address);
+            BlockingStub(what, "a caller's bug");
+        }
     } catch (const LevelEngine::NotTranslated& e) {
         // Not blocking while M4 is being translated: the frame is cut short
         // where the engine stopped and the loop carries on.
         std::string what = std::string("the level engine: ") + e.routine;
-        Stub(what.c_str(), "M4");
+        Stub(what.c_str(), "M4/M5");
     }
 }
 
@@ -779,9 +787,12 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         W8(0x0780, 0x00);
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
         if (R8(Ram::Level_Player_DeathState) != 0x03) {
-            Stub("CODE_278FC1, CODE_27BE7E, CODE_27B299 and CODE_27DCA1 (the sprites)", "M5");
+            RunLevelEngine(0x278FC1, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27BE7E, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27B299, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27DC9E, 0x00, 0x00, 0x00);  // CODE_27DCA1
             if (R8(Ram::Level_RunScrollSpritesFlag) != 0) {
-                Stub("CODE_278500 (the scroll sprites)", "M5");
+                RunLevelEngine(0x278500, 0x00, 0x00, 0x00);
             }
         }
         // CODE_208F17.
@@ -790,7 +801,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
             W8(0x07BE, 0x00);
         }
         // CODE_208F26.
-        Stub("CODE_278000 (the sprites' drawing)", "M5");
+        RunLevelEngine(0x278000, 0x00, 0x00, 0x00);
         if (R8(0x0380) == 0xFF && R8(0x03EE) == 0 && R8(0x037B) == 0 && R8(0x28) == 0) {
             bool inventory = R8(Ram::Global_ReserveBoxState) != 0;
             if (!inventory) {
@@ -861,7 +872,10 @@ Game::Next Game::PipeExit_CODE_208E81() {
             // CODE_208EBA.
             ResetSpriteOAM();
             RunLevelEngine(0x20E237, 0x00, 0x00, 0x00);
-            Stub("CODE_278FC1, CODE_27BE7E, CODE_27B299 and CODE_27DCA1 (the sprites)", "M5");
+            RunLevelEngine(0x278FC1, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27BE7E, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27B299, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x27DC9E, 0x00, 0x00, 0x00);  // CODE_27DCA1
         } while (R8(0x034E) < 0x20);
         W8(0x9C, 0x00);
     }

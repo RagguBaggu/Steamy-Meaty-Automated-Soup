@@ -38,7 +38,84 @@ void CODE_20EEF2(); // $20EEF2, line 10197
 void CODE_20EF15(); // $20EF15, line 10216
 void CODE_20EF39(); // $20EF39, line 10235
 void CODE_20EF4E(); // $20EF4E, line 10247
+void CODE_20F5A7(); // $20F5A6, line 10363
+void CODE_20F60D(); // $20F60C, line 10411
+void SMB3_AddNewItemToReserveInventory_Main(); // $20F634, line 10438
+void SMB3_NorSpr081_HammerBro_Status01_Main(); // $22B1DB, line 22307
+void SMB3_NorSpr082_BoomerangBro_Status01_Main(); // $22B1F3, line 22323
+void CODE_22B1F8(); // $22B1F8, line 22327 (entered by a branch from another routine)
+void CODE_22B1F9(); // $22B1F9, line 22332 (entered by a branch from another routine)
+void SMB3_NorSpr082_BoomerangBro_Status02_Main(); // $22B200, line 22340
+void CODE_22B232(); // $22B232, line 22363
+void CODE_22B242(); // $22B242, line 22374
+void CODE_22B251(); // $22B251, line 22384
+void CODE_22B255(); // $22B255, line 22388
+void CODE_22B257(); // $22B257, line 22390 (entered by a branch from another routine)
+void SMB3_NorSpr081_HammerBro_Status02_Main(); // $22B28B, line 22421
+void CODE_22B32C(); // $22B32C, line 22499
+void CODE_22B366(); // $22B366, line 22532
+void CODE_22B3A3(); // $22B3A3, line 22568
+void CODE_22B3E2(); // $22B3E2, line 22602
+void SMB3_NorSpr073_HoppingRedGoomba_Status02_Main(); // $22BDDB, line 23686
+void CODE_22BE6B(); // $22BE6B, line 23759
+void CODE_22BE70(); // $22BE70, line 23765
+void SMB3_NorSpr074_Paragoomba_Status02_Main(); // $22BF1E, line 23854
+void CODE_22BF48(); // $22BF48, line 23879
+void CODE_22BF54(); // $22BF54, line 23888
+void CODE_22BFA5(); // $22BFA5, line 23932
+void CODE_22BFD2(); // $22BFD2, line 23956
+void CODE_22BFFB(); // $22BFFB, line 23978 (entered by a branch from another routine)
+void CODE_22C02D(); // $22C02D, line 24003
+void CODE_22C1F8(); // $22C1F8, line 24069 (entered by a branch from another routine)
+void SMB3_NorSpr06C_GreenKoopa_Status01_Main(); // $22C1F8, line 24052
+void SMB3_NorSpr06D_RedKoopa_Status01_Main(); // $22C1F8, line 24054
+void SMB3_NorSpr06E_BouncingGreenParakoopa_Status01(); // $22C1F8, line 24055 (entered by a branch from another routine)
+void SMB3_NorSpr06E_BouncingGreenParakoopa_Status01_Main(); // $22C1F8, line 24056
+void SMB3_NorSpr06F_VerticalRedParaKoopa_Status01(); // $22C1F8, line 24057 (entered by a branch from another routine)
+void SMB3_NorSpr06F_VerticalRedParaKoopa_Status01_Main(); // $22C1F8, line 24058
+void SMB3_NorSpr070_BuzzyBeetle_Status01(); // $22C1F8, line 24059 (entered by a branch from another routine)
+void SMB3_NorSpr070_BuzzyBeetle_Status01_Main(); // $22C1F8, line 24060
+void SMB3_NorSpr071_Spiny_Status01(); // $22C1F8, line 24061 (entered by a branch from another routine)
+void SMB3_NorSpr072_Goomba_Status01_Main(); // $22C1F8, line 24064
+void SMB3_NorSpr073_HoppingRedGoomba_Status01(); // $22C1F8, line 24065 (entered by a branch from another routine)
+void SMB3_NorSpr074_Paragoomba_Status01_Main(); // $22C1F8, line 24068
+void SMB3_NorSpr06D_RedKoopa_Status02_Main(); // $22C221, line 24109
+void SMB3_NorSpr06F_VerticalRedParaKoopa_Status02_Main(); // $22C2E1, line 24216
+void SMB3_NorSpr06C_GreenKoopa_Status02_Main(); // $22C329, line 24255
+void SMB3_NorSpr06E_BouncingGreenParakoopa_Status02_Main(); // $22C329, line 24257
+void SMB3_NorSpr070_BuzzyBeetle_Status02(); // $22C329, line 24258 (entered by a branch from another routine)
+void SMB3_NorSpr070_BuzzyBeetle_Status02_Main(); // $22C329, line 24259
+void SMB3_NorSpr071_Spiny_Status02(); // $22C329, line 24260 (entered by a branch from another routine)
+void SMB3_NorSpr072_Goomba_Status02_Main(); // $22C329, line 24263
+void SMB3_NorSpr07A_GiantGreenKoopa_Status02(); // $22C329, line 24264 (entered by a branch from another routine)
+void CODE_22C3F9(); // $22C3F9, line 24387
+void CODE_22C48B(); // $22C48B, line 24467
+void CODE_22C4BF(); // $22C4BF, line 24497
+void CODE_22C718(); // $22C718, line 24798
+void CODE_22C71D(); // $22C71D, line 24803
+void CODE_22C741(); // $22C741, line 24824
+void CODE_22C902(); // $22C902, line 25057
+void CODE_22C93E(); // $22C93E, line 25088
+void CODE_22C964(); // $22C964, line 25108
+void CODE_22CB9D(); // $22CB9D, line 25455 (entered by a branch from another routine)
+void CODE_22CBA0(); // $22CBA0, line 25463
+void CODE_22CBA6(); // $22CBA6, line 25468
+void CODE_22CBA8(); // $22CBA8, line 25470
+void CODE_22CBAA(); // $22CBAA, line 25472 (entered by a branch from another routine)
 void CODE_22E000(); // $22E000, line 25803
+void CODE_22F000(); // $22F000, line 26741
+void CODE_22F004(); // $22F004, line 26745
+void CODE_22F089(); // $22F089, line 26820
+void CODE_22F095(); // $22F095, line 26829
+void CODE_22F113(); // $22F113, line 26905
+void CODE_22F196(); // $22F196, line 27023
+void CODE_22F197(); // $22F197, line 27026
+void CODE_22F1A3(); // $22F1A3, line 27032 (entered by a branch from another routine)
+void CODE_22F1C2(); // $22F1C2, line 27052
+void CODE_22F371(); // $22F371, line 27295
+void CODE_22F3D1(); // $22F3D1, line 27352
+void CODE_22F420(); // $22F420, line 27389
+void CODE_22F421(); // $22F421, line 27392
 void CODE_23BF00(); // $23BF00, line 36827
 void CODE_23BF75(); // $23BF75, line 36891 (entered by a branch from another routine)
 void CODE_23BF7A(); // $23BF7A, line 36894
@@ -103,6 +180,7 @@ void CODE_23D5E7(); // $23D5E7, line 40281
 void CODE_23D619(); // $23D619, line 40303
 void CODE_23D61C(); // $23D61C, line 40308
 void CODE_23D810(); // $23D810, line 40623
+void CODE_23D83B(); // $23D83B, line 40647
 void CODE_23D896(); // $23D896, line 40696
 void CODE_23D926(); // $23D926, line 40778
 void CODE_23D934(); // $23D934, line 40787 (entered by a branch from another routine)
@@ -123,24 +201,691 @@ void CODE_23DE6A(); // $23DE6A, line 41580
 void CODE_23DEA3(); // $23DEA3, line 41620
 void CODE_23DEB6(); // $23DEB6, line 41644
 void CODE_23DF67(); // $23DF67, line 41739
+void CODE_278000(); // $278000, line 61725
+void CODE_27807D(); // $27807D, line 61791
+void CODE_2780B3(); // $2780B3, line 61825
+void CODE_278144(); // $278144, line 61903
+void CODE_278145(); // $278145, line 61908
+void CODE_2781B5(); // $2781B5, line 61971
+void CODE_278216(); // $278216, line 62027
+void CODE_27825C(); // $27825C, line 62070
+void CODE_278500(); // $278500, line 62223
+void CODE_278526(); // $278526, line 62245
+void CODE_278539(); // $278539, line 62259
+void CODE_27855A(); // $27855A, line 62279
+void CODE_278614(); // $278614, line 62373
+void CODE_278697(); // $278697, line 62442
+void CODE_278722(); // $278722, line 62519 (entered by a branch from another routine)
+void CODE_278723(); // $278723, line 62524
+void CODE_27876F(); // $27876F, line 62565
+void CODE_2787B8(); // $2787B8, line 62598
+void CODE_2787C0(); // $2787C0, line 62602
+void CODE_2787C7(); // $2787C7, line 62606
+void CODE_27882D(); // $27882D, line 62665
+void CODE_27886A(); // $27886A, line 62694
+void CODE_27888F(); // $27888F, line 62719
+void CODE_278920(); // $278920, line 62795
+void CODE_278922(); // $278922, line 62797
+void CODE_278A17(); // $278A17, line 62853
+void SMB3_FindFreeExtendedSpriteSlot_FixedPriority(); // $278A72, line 62908
+void SMB3_FindFreeExtendedSpriteSlot_VariablePriority(); // $278A74, line 62911
+void CODE_278A7C(); // $278A7C, line 62917 (entered by a branch from another routine)
+void CODE_278A7E(); // $278A7E, line 62921 (entered by a branch from another routine)
+void CODE_278A86(); // $278A86, line 62929
+void CODE_278A8A(); // $278A8A, line 62934
+void CODE_278A94(); // $278A94, line 62941
+void CODE_278ADB(); // $278ADB, line 62981
 void CODE_278AE8(); // $278AE8, line 62996
+void CODE_278B28(); // $278B28, line 63032
+void CODE_278B47(); // $278B47, line 63048 (entered by a branch from another routine)
+void CODE_278B48(); // $278B48, line 63053
+void CODE_278B67(); // $278B67, line 63073
+void CODE_278B93(); // $278B93, line 63105
+void CODE_278B9B(); // $278B9B, line 63113
+void CODE_278B9D(); // $278B9D, line 63115 (entered by a branch from another routine)
+void CODE_278C9D(); // $278C9D, line 63260
+void CODE_278CB1(); // $278CB1, line 63274
+void CODE_278CD4(); // $278CD4, line 63295
+void CODE_278CF3(); // $278CF3, line 63315
+void CODE_278E13(); // $278E13, line 63481
+void CODE_278EA9(); // $278EA9, line 63559
+void CODE_278ECD(); // $278ECD, line 63582 (entered by a branch from another routine)
 void SMB3_ModifyMap16IDForPSwitchAffectedBlocks_Main(); // $278ED2, line 63591
+void CODE_278EEA(); // $278EEA, line 63607 (entered by a branch from another routine)
+void CODE_278EEB(); // $278EEB, line 63612
+void CODE_278F34(); // $278F34, line 63652
+void CODE_278FC1(); // $278FC1, line 63723
+void CODE_278FD3(); // $278FD3, line 63732
+void CODE_2790EB(); // $2790EB, line 63872 (entered by a branch from another routine)
+void SMB3_ProcessNormalSprites_Main(); // $2790EC, line 63876
+void CODE_279132(); // $279132, line 63916
+void CODE_2791E7(); // $2791E7, line 64002
+void CODE_2791E8(); // $2791E8, line 64007
+void CODE_279251(); // $279251, line 64063
+void CODE_279254(); // $279254, line 64065
+void CODE_279262(); // $279262, line 64071
+void CODE_27926F(); // $27926F, line 64080 (entered by a branch from another routine)
+void CODE_279394(); // $279394, line 64227
+void CODE_2793E1(); // $2793E1, line 64270
+void CODE_27945B(); // $27945B, line 64331
+void CODE_2794B7(); // $2794B6, line 64383
+void CODE_279527(); // $279526, line 64444
 void CODE_279545(); // $279544, line 64461
+void CODE_279583(); // $279582, line 64488
+void SMB3_NorSprStatus04_Carried_Main(); // $2795A1, line 64506
+void CODE_2795B0(); // $2795AF, line 64516 (entered by a branch from another routine)
+void CODE_2795B3(); // $2795B2, line 64519
+void CODE_279648(); // $279647, line 64594
+void CODE_279671(); // $279670, line 64617
+void CODE_27971F(); // $27971E, line 64708
+void CODE_27974B(); // $27974A, line 64735
+void CODE_27977B(); // $27977A, line 64764
+void CODE_279782(); // $279781, line 64770
+void CODE_279789(); // $279788, line 64776
+void CODE_27978E(); // $27978D, line 64782
+void CODE_279795(); // $279794, line 64788
+void CODE_2797A0(); // $27979F, line 64797
+void CODE_2797A6(); // $2797A5, line 64803
+void CODE_2797AD(); // $2797AC, line 64809
+void CODE_2797B3(); // $2797B2, line 64815
+void CODE_2797B9(); // $2797B8, line 64821
+void CODE_2797BC(); // $2797BB, line 64823
+void CODE_2797F1(); // $2797F0, line 64852
+void CODE_2797F9(); // $2797F8, line 64856 (entered by a branch from another routine)
+void CODE_2797FA(); // $2797F9, line 64861
+void CODE_27980D(); // $27980C, line 64873
+void CODE_279810(); // $27980F, line 64878
+void SMB3_HandleNormalSpriteGravity_Main(); // $27983B, line 104162
+void CODE_279887(); // $279886, line 64908
+void CODE_279906(); // $279905, line 64986
+void CODE_27990E(); // $27990D, line 64990
+void CODE_279917(); // $279916, line 65000
+void CODE_27997B(); // $27997A, line 65048
+void CODE_279985(); // $279984, line 65053 (entered by a branch from another routine)
+void CODE_2799D0(); // $2799CF, line 65096 (entered by a branch from another routine)
+void CODE_2799D9(); // $2799D8, line 65103
+void CODE_279A56(); // $279A55, line 65164
+void CODE_279A58(); // $279A57, line 65166 (entered by a branch from another routine)
+void CODE_279A5C(); // $279A5B, line 65170 (entered by a branch from another routine)
+void CODE_279A63(); // $279A62, line 65174
+void CODE_279A75(); // $279A74, line 65181 (entered by a branch from another routine)
+void CODE_279A76(); // $279A75, line 65184
+void CODE_279AE7(); // $279AE6, line 65243
+void CODE_279AEC(); // $279AEB, line 65248 (entered by a branch from another routine)
+void CODE_279AEF(); // $279AEE, line 65250
+void CODE_279AFA(); // $279AF9, line 65257
+void CODE_279B1E(); // $279B1D, line 65278
+void CODE_279B6B(); // $279B6A, line 65316 (entered by a branch from another routine)
+void CODE_279B6C(); // $279B6B, line 65321
+void CODE_279B70(); // $279B6F, line 65327
+void CODE_279B7C(); // $279B7B, line 65345
+void CODE_279B7D(); // $279B7C, line 65350
+void SMB3_NorSprStatus01_Init_Main(); // $279B7D, line 104210
+void SMB3_NorSprStatus01_Init_Sub(); // $279B82, line 104214
+void CODE_279BB8(); // $279BB7, line 65361
+void CODE_279BC4(); // $279BC3, line 65370
+void CODE_279BC8(); // $279BC7, line 65376
+void CODE_279BDC(); // $279BDB, line 65406
+void CODE_279BE0(); // $279BDF, line 65410
+void CODE_279BEF(); // $279BEE, line 65418 (entered by a branch from another routine)
+void CODE_279C34(); // $279C33, line 65455
+void CODE_279C60(); // $279C5F, line 65477
+void CODE_279C65(); // $279C64, line 65480 (entered by a branch from another routine)
+void CODE_279C66(); // $279C65, line 65483 (entered by a branch from another routine)
 void CODE_279C97(); // $279C96, line 65513
+void SMB3_NorSprStatus02_Normal_Main(); // $279D14, line 104435
+void SMB3_NorSprStatus02_Normal_CODE_279D45(); // $279D44, line 104462
+void CODE_279D6F(); // $279D6E, line 65573
+void CODE_279DC2(); // $279DC1, line 65611
+void SMB3_GetNormalSpriteOnScreenPosition_Main(); // $279DC2, line 65617
+void CODE_279DF9(); // $279DF8, line 65657
+void CODE_279EA1(); // $279EA0, line 65750
+void CODE_279EBC(); // $279EBB, line 65763
+void CODE_279EC0(); // $279EBF, line 65769
+void CODE_279EDE(); // $279EDD, line 65783
+void CODE_279EE2(); // $279EE1, line 65789
+void CODE_279F12(); // $279F11, line 65814
+void CODE_279F52(); // $279F51, line 65851
+void CODE_279F56(); // $279F55, line 65857
+void CODE_279F6C(); // $279F6B, line 65869
+void CODE_279F91(); // $279F90, line 65904
+void CODE_27A077(); // $27A076, line 66021
+void CODE_27A07A(); // $27A079, line 66027
+void CODE_27A19E(); // $27A19D, line 66173
+void CODE_27A1A1(); // $27A1A0, line 66176 (entered by a branch from another routine)
+void CODE_27A1B9(); // $27A1B8, line 66189
+void CODE_27A1D2(); // $27A1D1, line 66204 (entered by a branch from another routine)
+void CODE_27A203(); // $27A202, line 66234
+void SMB3_CheckIfSpriteIsHorizontallyOffScreen_Main(); // $27A27C, line 66315
+void SMB3_CheckIfSpriteIsHorizontallyOffScreen_Entry2(); // $27A289, line 66325
+void SMB3_CheckIfSpriteIsVerticallyOffScreen_Main(); // $27A2C8, line 66363
+void SMB3_CheckIfSpriteIsVerticallyOffScreen_Entry2(); // $27A2D3, line 66371
+void CODE_27A313(); // $27A312, line 66412
+void CODE_27A317(); // $27A316, line 66416
+void CODE_27A31B(); // $27A31A, line 66420 (entered by a branch from another routine)
+void CODE_27A31C(); // $27A31B, line 66423
+void CODE_27A320(); // $27A31F, line 66427
+void CODE_27A322(); // $27A321, line 66429 (entered by a branch from another routine)
+void CODE_27A414(); // $27A413, line 66556
+void CODE_27A43A(); // $27A439, line 66581
+void CODE_27A460(); // $27A45F, line 66604
+void CODE_27A49D(); // $27A49C, line 66644
 void CODE_27A4C7(); // $27A4C6, line 66666
 void CODE_27A544(); // $27A543, line 66731
 void CODE_27A545(); // $27A544, line 66734 (entered by a branch from another routine)
 void CODE_27A547(); // $27A546, line 66736
 void CODE_27A579(); // $27A578, line 66757 (entered by a branch from another routine)
 void CODE_27A580(); // $27A57F, line 66765
+void CODE_27A5BC(); // $27A5BB, line 66800
+void CODE_27A5E0(); // $27A5DF, line 66816 (entered by a branch from another routine)
+void CODE_27A5E1(); // $27A5E0, line 66819
+void CODE_27A615(); // $27A614, line 66848
+void CODE_27A67A(); // $27A679, line 66895
+void CODE_27A6F0(); // $27A6EF, line 66958
 void CODE_27A75E(); // $27A75D, line 67022
+void CODE_27A7AE(); // $27A7AD, line 67073
+void CODE_27A7C5(); // $27A7C4, line 67089
+void CODE_27A7D9(); // $27A7D8, line 67105
+void CODE_27A7E5(); // $27A7E4, line 67112
+void CODE_27A7F0(); // $27A7EF, line 67125
+void SMB3_UpdateNormalSpritePosition_X(); // $27A806, line 102755
+void SMB3_UpdateNormalSpritePosition_Y(); // $27A806, line 102756
+void SMB3_CheckPlayerPositionRelativeToSprite_X(); // $27A837, line 102868
+void SMB3_CheckPlayerPositionRelativeToSprite_Y(); // $27A848, line 102881
 void SMB3_UnnecessaryInvertARt_Main(); // $27A859, line 102907
+void SMB3_CheckIfNormalSpriteOffScreen_Main(); // $27A85F, line 67149
 void CODE_27A8B2(); // $27A8B1, line 67210
 void CODE_27A8D9(); // $27A8D8, line 67235
 void CODE_27A93D(); // $27A93C, line 67293
+void CODE_27A995(); // $27A994, line 67342
 void CODE_27A9B3(); // $27A9B2, line 67362
+void CODE_27A9C0(); // $27A9BF, line 67379
+void CODE_27AA5A(); // $27AA59, line 67453
+void CODE_27AA75(); // $27AA74, line 67486
 void CODE_27AA8E(); // $27AA8D, line 67506
+void CODE_27B000(); // $27B000, line 67533
+void CODE_27B07F(); // $27B07F, line 67607 (entered by a branch from another routine)
+void CODE_27B096(); // $27B096, line 67624
+void CODE_27B0ED(); // $27B0ED, line 67665 (entered by a branch from another routine)
+void CODE_27B0EE(); // $27B0EE, line 67668
+void CODE_27B169(); // $27B169, line 67740 (entered by a branch from another routine)
+void CODE_27B17F(); // $27B17F, line 67751
+void CODE_27B181(); // $27B181, line 67753 (entered by a branch from another routine)
+void CODE_27B1BE(); // $27B1BE, line 67792
+void CODE_27B1C8(); // $27B1C8, line 67800
+void CODE_27B299(); // $27B299, line 67935
+void CODE_27B39A(); // $27B39A, line 68053
+void CODE_27B3A3(); // $27B3A3, line 68064
+void CODE_27B42B(); // $27B42B, line 68142 (entered by a branch from another routine)
+void SMB3_ProcessPlayerFireballs_Main(); // $27B42C, line 68146
+void CODE_27B436(); // $27B436, line 68153
+void CODE_27B505(); // $27B505, line 68258
+void CODE_27B526(); // $27B526, line 68276
+void CODE_27B52E(); // $27B52E, line 68282 (entered by a branch from another routine)
+void CODE_27B64B(); // $27B64B, line 68429
+void CODE_27B693(); // $27B693, line 68464
+void CODE_27B6A8(); // $27B6A8, line 68476
+void CODE_27B6AD(); // $27B6AD, line 68479 (entered by a branch from another routine)
+void CODE_27B6AE(); // $27B6AE, line 68482
+void CODE_27B759(); // $27B759, line 68579
+void CODE_27B7A0(); // $27B7A0, line 68621
+void CODE_27B7A6(); // $27B7A6, line 68626 (entered by a branch from another routine)
+void CODE_27B7AC(); // $27B7AC, line 68630 (entered by a branch from another routine)
+void CODE_27B7AF(); // $27B7AF, line 68632 (entered by a branch from another routine)
+void CODE_27B7DD(); // $27B7DD, line 68656
+void CODE_27B7DF(); // $27B7DF, line 68658
+void CODE_27B7E8(); // $27B7E8, line 68664 (entered by a branch from another routine)
+void CODE_27B7F6(); // $27B7F6, line 68673
+void CODE_27B827(); // $27B827, line 68693 (entered by a branch from another routine)
+void CODE_27B884(); // $27B884, line 68747
+void CODE_27B88C(); // $27B88C, line 68752 (entered by a branch from another routine)
+void CODE_27B88F(); // $27B88F, line 68755 (entered by a branch from another routine)
+void CODE_27B890(); // $27B890, line 68758
+void CODE_27B8B6(); // $27B8B6, line 68777 (entered by a branch from another routine)
+void CODE_27B8B9(); // $27B8B9, line 68781
+void CODE_27B95E(); // $27B95E, line 68873
+void CODE_27BA21(); // $27BA21, line 68964 (entered by a branch from another routine)
+void CODE_27BA22(); // $27BA22, line 68969
+void CODE_27BAE7(); // $27BAE7, line 69070
+void SMB3_ProcessBreathSprites_Main(); // $27BB5E, line 69146
+void CODE_27BB6E(); // $27BB6E, line 69159
+void CODE_27BB90(); // $27BB90, line 69176
+void SMB3_ProcessSplashSprites_Main(); // $27BCD7, line 69359
+void CODE_27BD02(); // $27BD02, line 69386
+void CODE_27BD09(); // $27BD09, line 69390 (entered by a branch from another routine)
+void CODE_27BD0A(); // $27BD0A, line 69393
+void CODE_27BE00(); // $27BE00, line 69511
+void CODE_27BE5E(); // $27BE5E, line 69554
+void CODE_27BE7E(); // $27BE7E, line 69576
+void CODE_27BEAE(); // $27BEAE, line 69604
+void CODE_27BEC2(); // $27BEC2, line 69614
+void CODE_27BEC8(); // $27BEC8, line 69619 (entered by a branch from another routine)
+void CODE_27BF13(); // $27BF13, line 69655 (entered by a branch from another routine)
+void SMB3_ProcessMinorExtendedSprites_Main(); // $27BFDB, line 69761
+void CODE_27BFE5(); // $27BFE5, line 69769 (entered by a branch from another routine)
+void CODE_27BFE6(); // $27BFE6, line 69772
+void CODE_27C1C5(); // $27C1C5, line 70017 (entered by a branch from another routine)
+void CODE_27C1C6(); // $27C1C6, line 70020
+void CODE_27C1CC(); // $27C1CC, line 70025
+void SMB3_ProcessSpinningCoinSprites_Main(); // $27C294, line 70127
+void CODE_27C2A4(); // $27C2A4, line 70140
+void CODE_27C39B(); // $27C39B, line 70257
+void CODE_27C412(); // $27C412, line 70314
+void CODE_27C43C(); // $27C43C, line 70333
+void CODE_27C442(); // $27C442, line 70340
+void CODE_27C527(); // $27C527, line 70478
+void SMB3_ProcessExtendedSprites_Main(); // $27C536, line 70487
+void CODE_27C545(); // $27C545, line 70499 (entered by a branch from another routine)
+void SMB3_ExtSpr00_NoSprite_Main(); // $27C545, line 70498
+void CODE_27C546(); // $27C546, line 70502
+void SMB3_ExtSpr15_Laser_Main(); // $27C60F, line 124165
+void SMB3_ExtSpr15_Laser_CODE_27C67F(); // $27C67F, line 124222
+void SMB3_ExtSpr14_MiniBlooper_Main(); // $27C6D6, line 124050
+void SMB3_ExtSpr14_MiniBlooper_CODE_27C7A1(); // $27C7A1, line 124149 (entered by a branch from another routine)
+void SMB3_ExtSpr11_SpinningCoin_Main(); // $27C7A7, line 70613
+void SMB3_ExtSpr13_BrickPiece(); // $27C7A7, line 70614 (entered by a branch from another routine)
+void SMB3_ExtSpr13_BrickPiece_Main(); // $27C7A7, line 70615
+void CODE_27C7C1(); // $27C7C1, line 70628 (entered by a branch from another routine)
+void CODE_27C7CC(); // $27C7CC, line 70641 (entered by a branch from another routine)
+void CODE_27C8A1(); // $27C8A1, line 70750
+void SMB3_ExtSpr0D_SmallStar_Main(); // $27C91B, line 123624
+void SMB3_ExtSpr10_MagicWand_Main(); // $27C995, line 123908
+void SMB3_ExtSpr10_MagicWand_CODE_27C9F6(); // $27C9F6, line 123952
+void SMB3_ExtSpr0F_LavaLotusFire_Main(); // $27CAAE, line 123796
+void SMB3_ExtSpr0F_LavaLotusFire_CODE_27CB05(); // $27CB05, line 123838
+void SMB3_ExtSpr0E_Bubble_Main(); // $27CB74, line 123700
+void SMB3_ExtSpr0E_Bubble_CODE_27CBB7(); // $27CBB7, line 123737
+void CODE_27CC1B(); // $27CC1B, line 70819
+void CODE_27CC21(); // $27CC21, line 70822
+void CODE_27CC30(); // $27CC30, line 70830 (entered by a branch from another routine)
+void SMB3_ExtSpr0B_Cannonball_Main(); // $27CC31, line 123460
+void SMB3_ExtSpr0B_Cannonball_CODE_27CD26(); // $27CD26, line 123587
+void SMB3_ExtSpr0B_Cannonball_CODE_27CD2B(); // $27CD2B, line 123590
+void CODE_27CD5F(); // $27CD5F, line 70839
+void SMB3_ExtSpr0A_ThrownWrench_Main(); // $27CD7B, line 123375
+void CODE_27CE16(); // $27CE16, line 70862
+void SMB3_ExtSpr08_WandBlast_Main(); // $27CE2B, line 123209
+void SMB3_ExtSpr09_PowerDownSuit_Main(); // $27CEC9, line 123302
+void CODE_27CF49(); // $27CF49, line 70880
+void SMB3_ExtSpr07_SpikeBall_Main(); // $27CF6B, line 123115
+void SMB3_ExtSpr07_SpikeBall_CODE_27CF7D(); // $27CF7D, line 123125
+void SMB3_ExtSpr06_MicroGoomba_Main(); // $27D013, line 122912
+void SMB3_ExtSpr06_MicroGoomba_CODE_27D0AE(); // $27D0AE, line 122998
+void SMB3_ExtSpr06_MicroGoomba_CODE_27D0DC(); // $27D0DC, line 123019
+void SMB3_ExtSpr06_MicroGoomba_CODE_27D170(); // $27D16D, line 123098
+void SMB3_ExtSpr06_MicroGoomba_CODE_27D173(); // $27D170, line 123102 (entered by a branch from another routine)
+void SMB3_ExtSpr01_Hammer_Main(); // $27D175, line 122473
+void SMB3_ExtSpr01_Hammer_CODE_27D189(); // $27D186, line 122484
+void CODE_27D22E(); // $27D22B, line 70904
+void CODE_27D234(); // $27D231, line 70913
+void CODE_27D2F3(); // $27D2F0, line 71011
+void CODE_27D305(); // $27D302, line 71020
+void CODE_27D339(); // $27D336, line 71050
+void CODE_27D35A(); // $27D357, line 71064 (entered by a branch from another routine)
+void CODE_27D382(); // $27D37F, line 71091
+void CODE_27D387(); // $27D384, line 71094 (entered by a branch from another routine)
+void CODE_27D388(); // $27D385, line 71097 (entered by a branch from another routine)
+void CODE_27D38D(); // $27D38A, line 71100
+void CODE_27D398(); // $27D395, line 71107
+void SMB3_ExtSpr02_Boomerang_Main(); // $27D442, line 122580
+void SMB3_ExtSpr02_Boomerang_CODE_27D4BB(); // $27D4B8, line 122643
+void SMB3_ExtSpr03_UnusedProjectile_Main(); // $27D508, line 122697
+void SMB3_ExtSprXX_EnemyFireball_Main(); // $27D576, line 122763
+void SMB3_ExtSprXX_EnemyFireball_CODE_27D5B4(); // $27D5B1, line 122793
+void SMB3_ExtSprXX_EnemyFireball_CODE_27D674(); // $27D671, line 122896
+void SMB3_ExtSpr16_SmokePuff_Main(); // $27D672, line 124277
+void CODE_27D72B(); // $27D728, line 71208
+void CODE_27D78B(); // $27D788, line 71267
+void CODE_27D7D0(); // $27D7CD, line 71313
+void SMB3_UpdateExtendedSpritePosition_X(); // $27D7E3, line 102800
+void SMB3_UpdateExtendedSpritePosition_Y(); // $27D80F, line 102829
+void SMB3_ProcessShooterSprites_Main(); // $27D83D, line 103470
+void SMB3_ProcessShooterSprites_CODE_27D852(); // $27D84F, line 103482 (entered by a branch from another routine)
+void SMB3_ShooterSpr00_NoShooter_Main(); // $27D84F, line 103481
+void SMB3_ProcessShooterSprites_Sub(); // $27D850, line 103485
+void SMB3_ShooterSpr15_LaserBowserStatue_Main(); // $27D897, line 125014
+void SMB3_ShooterSprXX_Cannons_Main(); // $27D8ED, line 124858
+void SMB3_ShooterSprXX_Cannons_CODE_27D930(); // $27D92D, line 124895
+void SMB3_ShooterSprXX_Cannons_CODE_27D98D(); // $27D98A, line 124941
+void SMB3_ShooterSprXX_Cannons_CODE_27D9E7(); // $27D9E4, line 124986
+void SMB3_ShooterSprXX_PipeSpawningGoombas_Main(); // $27D9E9, line 124791
+void SMB3_ShooterSpr04_RotatingCannonballShooter_Main(); // $27DA57, line 124731
+void CODE_27DAC8(); // $27DAC5, line 71345 (entered by a branch from another routine)
+void CODE_27DADE(); // $27DADB, line 71356
+void CODE_27DAE3(); // $27DAE0, line 71360
+void CODE_27DAED(); // $27DAEA, line 71367 (entered by a branch from another routine)
+void CODE_27DB51(); // $27DB4E, line 71419
+void SMB3_ShooterSpr03_RockyWrenchSpawner_Main(); // $27DB84, line 124679
+void SMB3_ShooterSpr03_RockyWrenchSpawner_CODE_27DBE6(); // $27DBE3, line 124719 (entered by a branch from another routine)
+void SMB3_ShooterSprXX_BulletShooter_Main(); // $27DBE4, line 124593
+void CODE_27DC88(); // $27DC85, line 71450
+void CODE_27DCA1(); // $27DC9E, line 71470
+void CODE_27DD67(); // $27DD64, line 71576
+void CODE_27DDBC(); // $27DDB3, line 71620 (entered by a branch from another routine)
+void CODE_27DDD1(); // $27DDC8, line 71632
+void CODE_27DE58(); // $27DE4F, line 71697
+void CODE_27DEF3(); // $27DEEA, line 71776
+void CODE_27DEFA(); // $27DEF1, line 71786
+void SMB3_ExtSpr17_PodobooFire_Main(); // $27DFF2, line 124384
+void SMB3_ExtSpr18_LavaSplash_Main(); // $27E05B, line 124447
+void SMB3_NorSpr017_SpinyCheepCheep_Status02_CODE_2886D3(); // $2886D3, line 111714
+void SMB3_NorSpr006_VerticalBounceSprite_Status01_Main(); // $288902, line 110642
+void SMB3_NorSpr006_VerticalBounceSprite_Status02_Main(); // $288945, line 110682
+void SMB3_NorSpr006_VerticalBounceSprite_Status02_CODE_288A41(); // $288A41, line 110812
+void CODE_288A45(); // $288A45, line 72297
+void SMB3_NorSpr009_AirshipAnchor_Status01_Main(); // $288AFC, line 110950
+void SMB3_NorSpr009_AirshipAnchor_Status02_Main(); // $288B03, line 110964
+void SMB3_NorSpr00B_1upMushroom_Status02_Main(); // $288CA2, line 72466
+void CODE_288CD4(); // $288CD4, line 72494
+void SMB3_NorSpr00C_BouncingPowerUps_Status01_Main(); // $288CE0, line 72504
+void SMB3_NorSpr00C_BouncingPowerUps_Status02_Main(); // $288D0D, line 72530
+void CODE_288D47(); // $288D47, line 72563
+void CODE_288D72(); // $288D72, line 72586
+void CODE_288D7E(); // $288D7E, line 72593 (entered by a branch from another routine)
+void CODE_288D81(); // $288D81, line 72595 (entered by a branch from another routine)
+void SMB3_NorSpr00B_1upMushroom_Status01_Main(); // $288D86, line 72602
+void SMB3_NorSpr00D_Mushroom_Status01_Main(); // $288D86, line 72604
+void CODE_288D9E(); // $288D9E, line 72616 (entered by a branch from another routine)
+void CODE_288DA5(); // $288DA5, line 72620 (entered by a branch from another routine)
+void CODE_288DAB(); // $288DAB, line 72625
+void CODE_288DB0(); // $288DB0, line 72630
+void SMB3_NorSpr00D_Mushroom_Status02_Main(); // $288DBD, line 72643
+void CODE_288DF0(); // $288DF0, line 72667
+void CODE_288DFA(); // $288DFA, line 72676
+void CODE_288E8F(); // $288E8F, line 72746
+void CODE_288E94(); // $288E94, line 72753
+void CODE_288E98(); // $288E98, line 72756
+void CODE_288EB3(); // $288EB3, line 72770
+void CODE_288EBF(); // $288EBF, line 72779
+void CODE_288EC5(); // $288EC5, line 72786
+void CODE_288F88(); // $288F88, line 72880
+void CODE_288F89(); // $288F89, line 72883
+void CODE_288F92(); // $288F92, line 72892
+void CODE_288FA3(); // $288FA3, line 72906
+void CODE_288FAF(); // $288FAF, line 72917
+void SMB3_NorSpr019_FireFlower_Status01_Main(); // $289005, line 72973
+void CODE_28901C(); // $28901C, line 72986
+void CODE_289022(); // $289022, line 72991 (entered by a branch from another routine)
+void SMB3_NorSpr019_FireFlower_Status02_Main(); // $289027, line 72999
+void CODE_289058(); // $289058, line 73027
+void SMB3_NorSpr01B_HorizontalBounceSprite_Status01_Main(); // $2890A7, line 73067
+void SMB3_NorSpr01B_HorizontalBounceSprite_Status02_Main(); // $2890D4, line 73092
+void CODE_289160(); // $289160, line 73163
+void CODE_28917E(); // $28917E, line 73179
+void SMB3_NorSpr01E_RaccoonLeaf_Status01_Main(); // $2891F9, line 73210
+void SMB3_NorSpr01E_RaccoonLeaf_Status02_Main(); // $28922F, line 73243
+void CODE_289277(); // $289277, line 73281
+void CODE_289284(); // $289284, line 73289 (entered by a branch from another routine)
+void CODE_289295(); // $289295, line 73298
+void SMB3_NorSpr01F_VineHead_Status01_Main(); // $2892C3, line 111858
+void SMB3_NorSpr01F_VineHead_Status02_Main(); // $2892C9, line 111871
+void SMB3_NorSpr01F_VineHead_Status02_CODE_289312(); // $289312, line 111911
+void SMB3_NorSpr01F_VineHead_Status02_CODE_2893C8(); // $2893C8, line 112005
+void SMB3_NorSpr007_SecretToadHouseWarp_Status01_Main(); // $2893D2, line 110825
+void SMB3_NorSpr007_SecretToadHouseWarp_Status02_Main(); // $2893DE, line 110842
+void CODE_2894B5(); // $2894B5, line 73377
+void SMB3_NorSpr00E_KoopaKid_Status01_Main(); // $2894C0, line 111162
+void SMB3_NorSpr00E_KoopaKid_Status02_Main(); // $2894F5, line 111195
+void SMB3_NorSpr00E_KoopaKid_Status02_Sub(); // $2894F9, line 111200
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289510(); // $289510, line 111214
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289556(); // $289556, line 111252
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_28964D(); // $28964D, line 111382 (entered by a branch from another routine)
+void CODE_28964E(); // $28964E, line 73392
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_28965C(); // $28965C, line 111391
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_2896C5(); // $2896C5, line 111442
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_28975A(); // $28975A, line 111530
+void CODE_28978D(); // $28978D, line 73406
+void CODE_2897D0(); // $2897D0, line 73448
+void CODE_28981C(); // $28981C, line 73490 (entered by a branch from another routine)
+void CODE_28981D(); // $28981D, line 73493
+void CODE_289934(); // $289934, line 73630 (entered by a branch from another routine)
+void CODE_289937(); // $289937, line 73634
+void CODE_2899DE(); // $2899DE, line 73718
+void CODE_289AB3(); // $289AB3, line 73822
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289AB6(); // $289AB6, line 111563
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289ABB(); // $289ABB, line 111566
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289ABE(); // $289ABE, line 111568
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289ABF(); // $289ABF, line 111571
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289ACC(); // $289ACC, line 111577
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289AFE(); // $289AFE, line 111605
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289B10(); // $289B10, line 111614
+void SMB3_NorSpr00E_KoopaKid_Status02_CODE_289B18(); // $289B18, line 111619
+void CODE_289B38(); // $289B38, line 73832
+void CODE_289B58(); // $289B58, line 73854
+void CODE_289BB8(); // $289BB8, line 73910
+void CODE_289C50(); // $289C50, line 73995
+void CODE_289CAD(); // $289CAD, line 74043
+void CODE_289CC4(); // $289CC4, line 74057
+void CODE_289D49(); // $289D49, line 74123
+void CODE_289E2A(); // $289E2A, line 74235
+void CODE_289E79(); // $289E79, line 74279
+void CODE_289EA7(); // $289EA7, line 74305
+void CODE_28B257(); // $28B257, line 74343
+void SMB3_NorSpr040_BusterBeetle_Status02_CODE_28B3A6(); // $28B3A6, line 114080
+void SMB3_NorSpr040_BusterBeetle_Status02_CODE_28B45C(); // $28B45C, line 114173
+void SMB3_NorSpr034_ToadHouseToad_SteppedOnRt_Main(); // $28B470, line 74384
+void SMB3_NorSpr035_ToadHouseChestItem_Status01_Main(); // $28B470, line 74385
+void SMB3_NorSpr035_ToadHouseChestItem_SteppedOnRt_Main(); // $28B470, line 74386
+void SMB3_NorSpr036_LeftFlyingWoodPlatformThatFalls_SteppedOnRt_Main(); // $28B470, line 74387
+void SMB3_NorSpr037_FizedHorizontalMovementWoodPlatform_SteppedOnRt_Main(); // $28B470, line 74388
+void SMB3_NorSpr03C_LineGuidedWoodPlatform_SteppedOnRt_Main(); // $28B470, line 74391
+void SMB3_NorSpr041_EndOfLevelCard_Status01_Main(); // $28B470, line 74395
+void SMB3_NorSpr044_FallingWoodPlatform_SteppedOnRt_Main(); // $28B470, line 74396
+void SMB3_NorSpr04B_BoomBoom_SteppedOnRt_Main(); // $28B470, line 74405
+void SMB3_NorSpr052_MiniChest_SteppedOnRt_Main(); // $28B470, line 74417
+void SMB3_NorSpr05A_SingleClockwiseRotoDisc_SteppedOnRt_Main(); // $28B470, line 74426
+void SMB3_NorSpr05B_SingleCounterclockwiseRotoDisc_SteppedOnRt_Main(); // $28B470, line 74427
+void SMB3_NorSpr09E_Podoboo_SteppedOnRt_Main(); // $28B470, line 74465
+void SMB3_NorSpr0A0_GreenClassicPiranhaPlant_SteppedOnRt_Main(); // $28B470, line 74467
+void SMB3_NorSpr0A3_UpsideDownRedClassicPiranhaPlant_SteppedOnRt_Main(); // $28B470, line 74470
+void SMB3_NorSpr0A4_GreenVenusFireTrap_SteppedOnRt_Main(); // $28B470, line 74471
+void SMB3_NorSpr0A6_RedVenusFireTrap_SteppedOnRt_Main(); // $28B470, line 74473
+void SMB3_NorSpr0AA_AirshipPropeller_SteppedOnRt_Main(); // $28B470, line 74479
+void SMB3_NorSpr0XX_HotFoot_Status02_CODE_28B625(); // $28B625, line 112945
+void CODE_28B88F(); // $28B88F, line 74693 (entered by a branch from another routine)
+void CODE_28B891(); // $28B891, line 74701 (entered by a branch from another routine)
+void CODE_28B899(); // $28B899, line 74707 (entered by a branch from another routine)
+void SMB3_NorSpr036_LeftFlyingWoodPlatformThatFalls_Status01_Main(); // $28B89E, line 74716
+void SMB3_NorSpr037_FizedHorizontalMovementWoodPlatform_Status01_Main(); // $28B8A2, line 74721
+void SMB3_NorSpr038_FizedVerticalMovementWoodPlatform_Status01(); // $28B8A2, line 74722 (entered by a branch from another routine)
+void CODE_28B8C0(); // $28B8C0, line 74749
+void CODE_28B905(); // $28B905, line 74800
+void SMB3_NorSpr037_FizedHorizontalMovementWoodPlatform_Status02_Main(); // $28B92A, line 74826
+void CODE_28B93A(); // $28B93A, line 74837
+void CODE_28B960(); // $28B960, line 74855
+void SMB3_NorSpr036_LeftFlyingWoodPlatformThatFalls_Status02_Main(); // $28B9F1, line 74888
+void SMB3_NorSpr03C_LineGuidedWoodPlatform_Status01_Main(); // $28BA0F, line 74908
+void SMB3_NorSpr044_FallingWoodPlatform_Status01_Main(); // $28BA11, line 74914
+void CODE_28BA1D(); // $28BA1D, line 74921 (entered by a branch from another routine)
+void SMB3_NorSpr03C_LineGuidedWoodPlatform_Status02_Main(); // $28BA1E, line 74929
+void SMB3_NorSpr044_FallingWoodPlatform_Status02_Main(); // $28BA1E, line 74931
+void CODE_28BA2F(); // $28BA2F, line 74941 (entered by a branch from another routine)
+void CODE_28BA32(); // $28BA32, line 74944 (entered by a branch from another routine)
+void CODE_28BAB2(); // $28BAB2, line 75015
+void SMB3_NorSpr03F_DryBones_Status01_Main(); // $28BAC6, line 75031
+void SMB3_NorSpr029_Spike_Status02_CODE_28BB64(); // $28BB64, line 112164
+void CODE_28BD52(); // $28BD52, line 75200
+void CODE_28BEC6(); // $28BEC6, line 75381
+void CODE_28BFD9(); // $28BFD9, line 75423
+void CODE_28C058(); // $28C058, line 75485
+void SMB3_NorSpr034_ToadHouseToad_Status01_Main(); // $28C0DB, line 113153
+void SMB3_NorSpr034_ToadHouseToad_Status02_Main(); // $28C110, line 113191
+void SMB3_NorSpr034_ToadHouseToad_Status02_CODE_28C122(); // $28C122, line 113199
+void SMB3_NorSpr034_ToadHouseToad_Status02_State00_DrawTextBox(); // $28C12E, line 113208
+void SMB3_NorSpr034_ToadHouseToad_Status02_State01_WriteMessage(); // $28C1A0, line 113268
+void SMB3_NorSpr034_ToadHouseToad_Status02_State02_DoNothing(); // $28C217, line 113358
+void SMB3_NorSpr035_ToadHouseChestItem_Status02_Main(); // $28C218, line 113370
+void CODE_28C308(); // $28C308, line 75580
+void SMB3_NorSpr03F_DryBones_Status02_Main(); // $28C3F3, line 113765
+void SMB3_NorSpr03F_DryBones_Status02_CODE_28C45D(); // $28C45D, line 113817
+void CODE_28C4FD(); // $28C4FD, line 75641
+void CODE_28C527(); // $28C527, line 75673
+void CODE_28C8C5(); // $28C8C5, line 75795
+void SMB3_NorSpr041_EndOfLevelCard_Status02_Main(); // $28C930, line 114185
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28C934(); // $28C934, line 114189
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28C94A(); // $28C94A, line 114203
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28C96F(); // $28C96F, line 114219
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28C974(); // $28C974, line 114223
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28C9E5(); // $28C9E5, line 114277
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA09(); // $28CA09, line 114296
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA5E(); // $28CA5E, line 114335 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA5F(); // $28CA5F, line 114338
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA8A(); // $28CA8A, line 114356
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA92(); // $28CA92, line 114361 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CA95(); // $28CA95, line 114363 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CAA1(); // $28CAA1, line 114369
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CAB9(); // $28CAB9, line 114384
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CAF0(); // $28CAF0, line 114414
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CB42(); // $28CB42, line 114451
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CB60(); // $28CB60, line 114466 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CB63(); // $28CB63, line 114468 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CB6C(); // $28CB6C, line 114475
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CB98(); // $28CB98, line 114499
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CBA1(); // $28CBA1, line 114504 (entered by a branch from another routine)
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CBA2(); // $28CBA2, line 114507
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CBCE(); // $28CBCE, line 114528
+void SMB3_NorSpr041_EndOfLevelCard_Status02_CODE_28CCAB(); // $28CCAB, line 114643
+void CODE_28CCEF(); // $28CCEF, line 75875
+void CODE_28CCF7(); // $28CCF7, line 75884
+void CODE_28CD15(); // $28CD15, line 75902
+void CODE_28CD3B(); // $28CD3B, line 75922
+void CODE_28CD3E(); // $28CD3E, line 75926
+void CODE_28CD4F(); // $28CD4F, line 75941
+void CODE_28CD6E(); // $28CD6E, line 75964
+void CODE_28CE71(); // $28CE71, line 76090
+void CODE_28CEA8(); // $28CEA8, line 76118
+void CODE_28CED1(); // $28CED1, line 76133
+void SMB3_NorSpr052_MiniChest_Status01_Main(); // $28D011, line 116143
+void SMB3_NorSpr052_MiniChest_Status02_Main(); // $28D01D, line 116158
+void SMB3_NorSpr052_MiniChest_Status02_CODE_28D0B3(); // $28D0B3, line 116235
+void CODE_28D145(); // $28D145, line 76177
+void CODE_28D485(); // $28D485, line 76384
+void CODE_28D53B(); // $28D53B, line 76493
+void CODE_28D551(); // $28D551, line 76503
+void SMB3_NorSpr04A_GoalSphere_Status02_CODE_28D72F(); // $28D72F, line 115285
+void SMB3_NorSprXXX_BoomBoom_Status01_Main(); // $28D805, line 115320
+void SMB3_NorSprXXX_BoomBoom_Status01_CODE_28D81A(); // $28D81A, line 115330 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_Main(); // $28D81B, line 115343
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D89A(); // $28D89A, line 115416
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D8E1(); // $28D8E1, line 115456
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D8E7(); // $28D8E7, line 115459
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D8F9(); // $28D8F9, line 115471
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D927(); // $28D927, line 115491
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D92C(); // $28D92C, line 115494 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D92D(); // $28D92D, line 115497
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D930(); // $28D930, line 115501
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D987(); // $28D987, line 115545
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D99D(); // $28D99D, line 115555
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D9DB(); // $28D9DB, line 115584
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D9ED(); // $28D9ED, line 115596 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28D9F2(); // $28D9F2, line 115601
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DA63(); // $28DA63, line 115662
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DA77(); // $28DA77, line 115676
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DA80(); // $28DA80, line 115680 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DA87(); // $28DA87, line 115692
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DAAC(); // $28DAAC, line 115714
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DAED(); // $28DAED, line 115748
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DB19(); // $28DB19, line 115770 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DB2D(); // $28DB2D, line 115782
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DB6A(); // $28DB6A, line 115816
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DB78(); // $28DB78, line 115825 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DB79(); // $28DB79, line 115828
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DC4D(); // $28DC4D, line 115931
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DC96(); // $28DC96, line 115974
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DCA3(); // $28DCA3, line 115980
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DCF4(); // $28DCF4, line 116018 (entered by a branch from another routine)
+void SMB3_NorSprXXX_BoomBoom_Status02_CODE_28DCF8(); // $28DCF8, line 116022
+void CODE_28EB1F(); // $28EB1F, line 77288
+void CODE_28EBD0(); // $28EBD0, line 77386
+void CODE_28EC8C(); // $28EC8C, line 77499
+void SMB3_NorSpr05A_SingleClockwiseRotoDisc_Status01_Main(); // $28EDAD, line 77606
+void SMB3_NorSpr051_DoubleCounterclockwiseRotoDisc_Status01(); // $28EDB4, line 77620 (entered by a branch from another routine)
+void SMB3_NorSpr05B_SingleCounterclockwiseRotoDisc_Status01_Main(); // $28EDB4, line 77619
+void CODE_28EDB9(); // $28EDB9, line 77625 (entered by a branch from another routine)
+void CODE_28EE84(); // $28EE84, line 77737 (entered by a branch from another routine)
+void SMB3_NorSpr05A_SingleClockwiseRotoDisc_Status02_Main(); // $28EE84, line 77734
+void SMB3_NorSpr05B_SingleCounterclockwiseRotoDisc_Status02_Main(); // $28EE84, line 77736
+void SMB3_NorSpr09E_Podoboo_Status01_Main(); // $298000, line 120513
+void SMB3_NorSpr09E_Podoboo_Status02_Main(); // $298010, line 120532
+void SMB3_NorSpr09E_Podoboo_Status02_CODE_298077(); // $298077, line 120578
+void SMB3_NorSpr09E_Podoboo_Status02_CODE_2980B5(); // $2980B5, line 120607 (entered by a branch from another routine)
+void SMB3_NorSpr09E_Podoboo_Status02_CODE_2980B6(); // $2980B6, line 120610 (entered by a branch from another routine)
+void SMB3_NorSpr09E_Podoboo_Status02_CODE_298143(); // $298143, line 120685
+void SMB3_NorSpr0A3_UpsideDownRedClassicPiranhaPlant_Status01_Main(); // $2984F5, line 78116
+void SMB3_NorSpr0A6_RedVenusFireTrap_Status01_Main(); // $29850B, line 78142
+void SMB3_NorSpr0A0_GreenClassicPiranhaPlant_Status01(); // $29850F, line 78146 (entered by a branch from another routine)
+void SMB3_NorSpr0A0_GreenClassicPiranhaPlant_Status01_Main(); // $29850F, line 78147
+void SMB3_NorSpr0A4_GreenVenusFireTrap_Status01(); // $29850F, line 78148 (entered by a branch from another routine)
+void SMB3_NorSpr0A4_GreenVenusFireTrap_Status01_Main(); // $29850F, line 78149
+void CODE_298511(); // $298511, line 78151 (entered by a branch from another routine)
+void SMB3_NorSpr0A0_GreenClassicPiranhaPlant_Status02_Main(); // $29852C, line 78170
+void SMB3_NorSpr0A3_UpsideDownRedClassicPiranhaPlant_Status02_Main(); // $29852C, line 78176
+void SMB3_NorSpr0A4_GreenVenusFireTrap_Status02(); // $29852C, line 78177 (entered by a branch from another routine)
+void SMB3_NorSpr0A4_GreenVenusFireTrap_Status02_Main(); // $29852C, line 78178
+void SMB3_NorSpr0A5_UpsideDownRedVenusFireTrap_Status02(); // $29852C, line 78179 (entered by a branch from another routine)
+void SMB3_NorSpr0A6_RedVenusFireTrap_Status02_Main(); // $29852C, line 78182
+void SMB3_NorSpr0A7_UpsideDownRedVenusFireTrap_Status02(); // $29852C, line 78183 (entered by a branch from another routine)
+void CODE_29866B(); // $29866B, line 78331
+void CODE_29867B(); // $29867B, line 78338 (entered by a branch from another routine)
+void CODE_298747(); // $298747, line 78440
+void CODE_298751(); // $298751, line 78450
+void CODE_298768(); // $298768, line 78465
+void CODE_298783(); // $298783, line 78483
+void CODE_29879B(); // $29879B, line 78497 (entered by a branch from another routine)
+void CODE_2987A2(); // $2987A2, line 78504
+void CODE_2987E6(); // $2987E6, line 78538 (entered by a branch from another routine)
+void CODE_2987F6(); // $2987F6, line 78552
+void CODE_29883A(); // $29883A, line 78586 (entered by a branch from another routine)
+void CODE_29883B(); // $29883B, line 78591
+void SMB3_NorSpr0AA_AirshipPropeller_Status01_Main(); // $2988B4, line 121163
+void SMB3_NorSpr0AA_AirshipPropeller_Status01_CODE_2988BB(); // $2988BB, line 121168 (entered by a branch from another routine)
+void SMB3_NorSpr0AA_AirshipPropeller_Status02_Main(); // $2988BC, line 121179
+void CODE_299A9A(); // $299A9A, line 79154
+void CODE_299A9E(); // $299A9E, line 79158
+void CODE_299AD4(); // $299AD4, line 79186
+void CODE_299ADF(); // $299ADF, line 79194
+void CODE_299AE0(); // $299AE0, line 79197
+void CODE_299B0E(); // $299B0E, line 79224
+void CODE_299B1D(); // $299B1D, line 79236 (entered by a branch from another routine)
+void CODE_299B6B(); // $299B6B, line 79281
+void CODE_299B78(); // $299B78, line 79288 (entered by a branch from another routine)
+void CODE_299C42(); // $299C42, line 79392
+void CODE_299C43(); // $299C43, line 79395
+void CODE_299C8B(); // $299C8B, line 79443
+void CODE_299CBE(); // $299CBE, line 79473 (entered by a branch from another routine)
+void CODE_299D24(); // $299D24, line 79523
+void CODE_299D2D(); // $299D2D, line 79534
+void CODE_299DCD(); // $299DCD, line 79613
+void CODE_299E7A(); // $299E7A, line 79717
+void SMB3_GenSpr00_NoGenerator_Main(); // $299E7A, line 79716
+void SMB3_ProcessGeneratorSprite_Main(); // $299E7B, line 103441
+void SMB3_ProcessGeneratorSprite_Sub(); // $299E7F, line 103445
+void SMB3_GenSprXX_DisableGenerators_Main(); // $299E9A, line 125178
+void SMB3_GenSprXX_DisableGenerators_Entry2(); // $299E9F, line 125181
+void SMB3_GenSprXX_DisableGenerators_CODE_299EA4(); // $299EA4, line 125184 (entered by a branch from another routine)
+void SMB3_GenSpr06_LeftMovingFallingPlatformGenerator_Main(); // $299EA5, line 125301
+void SMB3_GenSpr06_LeftMovingFallingPlatformGenerator_CODE_299EC0(); // $299EC0, line 125313
+void SMB3_GenSpr06_LeftMovingFallingPlatformGenerator_CODE_299F23(); // $299F23, line 125365 (entered by a branch from another routine)
+void SMB3_GenSpr05_BGCloudGenerator_Main(); // $299F24, line 125248
+void SMB3_GenSpr07_SpawnMiniChestGenerator_Main(); // $299F7E, line 125377
+void SMB3_GenSpr01_FlyingRedCheepCheepGenerator_Main(); // $299FD1, line 125069
+void SMB3_GenSpr02_SpinyCheepCheepGenerator_Main(); // $29A02A, line 125126
+void SMB3_GenSpr04_UnusedGreenParabuzzyGenerator_Main(); // $29A084, line 125198
+void CODE_29A0D0(); // $29A0D0, line 79733
+void CODE_29A0D2(); // $29A0D2, line 79735
+void CODE_29A0DD(); // $29A0DD, line 79746
+void CODE_29A0F6(); // $29A0F6, line 79765 (entered by a branch from another routine)
+void CODE_29A100(); // $29A100, line 79775
+void CODE_29A188(); // $29A188, line 79838
+void CODE_29A3C2(); // $29A3C2, line 80117
+void CODE_29A412(); // $29A412, line 80159
+void CODE_29A452(); // $29A452, line 80191 (entered by a branch from another routine)
+void CODE_29A4E2(); // $29A4E2, line 80262
+void CODE_29A52D(); // $29A52D, line 80304
 void CODE_29CD83(); // $29CD83, line 85613
+void CODE_29D356(); // $29D356, line 86268
+void CODE_29D3C1(); // $29D3C1, line 86326
+void CODE_29D713(); // $29D713, line 86486
 void CODE_29E01B(); // $29E01B, line 87721
 void CODE_29E02E(); // $29E02E, line 87737
 void CODE_29E065(); // $29E065, line 87764
@@ -150,3 +895,4 @@ void CODE_29E11A(); // $29E11A, line 87859
 void CODE_29E1CD(); // $29E1CD, line 87950
 void CODE_29E1D9(); // $29E1D9, line 87961
 void CODE_29E228(); // $29E228, line 88002
+void CODE_2AFDFA(); // $2AFDFA, line 100576

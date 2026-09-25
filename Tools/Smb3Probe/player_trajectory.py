@@ -3,7 +3,8 @@
 
     py -3.13 Tools/Smb3Probe/player_trajectory.py OUT --from LOADSWEEP
         [--frames N] [--every K] [--script NAME[,NAME...]] [--level SUBSTR]
-        [--powers P[,P...]] [--scatter N [--hold BUTTONS]] [--limit N] [--per-tileset N] [--jobs J]
+        [--powers P[,P...]] [--scatter N [--hold BUTTONS]] [--limit N]
+        [--sprites 1 [--sample CALL[,CALL...]]] [--per-tileset N] [--jobs J]
     build/.../Smb3Probe.exe --oracle-replay OUT
     py -3.13 Tools/Smb3Probe/oracle_check.py OUT
 
@@ -51,6 +52,14 @@ episode instead and the player drops from just above the ground (Y page
 1, $00-$6F), so he lands within a few frames and
 stays on whatever is under him with them held: D takes pipes, U vines and
 doors, RY/LY pull throw blocks.
+
+--sprites 1 runs the rest of the level loop's body after the player, as
+CODE_208EE6 does: CODE_278FC1, CODE_27BE7E, CODE_27B299 and CODE_27DCA1
+(unless the player is in death state 3), CODE_278500 with
+$RunScrollSpritesFlag ($0580), and the sprites' drawing CODE_278000 -- so
+the level's sprites spawn from its list and live. --sample picks which
+calls' states are written (player, s1, s2, s3, s4, scroll, draw, or all);
+with --sprites they are named rt_frame_<level>_<script>_<frame>_<call>.
 
 --powers: the power-up each trajectory starts with, staged in $0747/$0748
 (what CODE_23C0CD copies into $BB on the first frame): 0 small, 1 big,
@@ -184,14 +193,43 @@ def frame_before_player(m, buttons):
     m.wram[0x0780] = 0
 
 
+SPRITES = False       # --sprites: run the loop body's sprite calls after the player
+SAMPLE = {"player"}   # --sample: which calls' states are written
+
+
+def frame_calls(m):
+    """The level loop's JSLs after the joypad, in order (CODE_208EE6 on):
+    the player, then -- unless he is dead in state 3 -- the four sprite
+    passes and, with $RunScrollSpritesFlag, the scroll sprites; the sprites'
+    drawing always. A generator: each call's condition reads RAM as the
+    previous call left it."""
+    yield "player", 0x23BFA7
+    if not SPRITES:
+        return
+    if m.wram[0xBF] != 0x03:
+        yield "s1", 0x278FC1
+        yield "s2", 0x27BE7E
+        yield "s3", 0x27B299
+        yield "s4", 0x27DC9E    # CODE_27DCA1 (three bytes below its name)
+        if m.wram[0x0580]:  # Level_RunScrollSpritesFlag
+            yield "scroll", 0x278500
+    # CODE_208F17: a finished level saves the power-up (the port's loop does
+    # this in Game; mirrored here so the state stays the cartridge's).
+    if m.wram[0x14]:
+        m.wram[0x0747 + m.wram[0x0726]] = m.wram[0xBB]
+        m.wram[0x07BE] = 0
+    yield "draw", 0x278000
+
+
 def write(path, data):
     with open(path, "wb") as f:
         f.write(bytes(data))
 
 
 def trajectory(job):
-    global HOLD, SHOE
-    src, out, script, power, frames, every, hold, shoe = job
+    global HOLD, SHOE, SPRITES, SAMPLE
+    src, out, script, power, frames, every, hold, shoe, sprites, sample = job
+    SPRITES, SAMPLE = sprites, set(sample.split(","))
     SHOE = shoe
     if hold:
         HOLD = sum({"B": B, "Y": Y, "U": UP, "D": DOWN, "L": LEFT, "R": RIGHT}[c] for c in hold)
@@ -215,29 +253,33 @@ def trajectory(job):
             frame_before_player(m, buttons)
         except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
             return "%s %s: frame %d stopped before the player: %s" % (level, script_name, f, e), written
-        m.cpu_writes = []
-        if f % every == 0:
-            d = os.path.join(out, "rt_player_%s_%s_%03d" % (level, script_name, f))
-            os.makedirs(d, exist_ok=True)
-            write(os.path.join(d, "pre_wram.bin"), m.wram)
-            write(os.path.join(d, "pre_vram.bin"), m.vram)
-            write(os.path.join(d, "pre_cgram.bin"), m.cgram)
-            write(os.path.join(d, "pre_oam.bin"), m.oam)
-            write(os.path.join(d, "io.bin"), io)
-            with open(os.path.join(d, "kind.txt"), "w") as k:
-                k.write("routine 23BFA7 rtl exact\n")
-            cart, stop = oc.run_cartridge(d)
-            written += 1
-            if stop is not None:
-                return "%s %s: frame %d: the cartridge stopped: %s" % (level, script_name, f, stop), written
-            wram, vram, cgram, oam = cart[:4]
-            m = machine(wram, vram, cgram, oam, io)
-            continue
-        try:
-            enter(m, 0x21)
-            m.run(0x23BFA7, max_steps=100_000_000)
-        except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
-            return "%s %s: frame %d: the cartridge stopped: %s" % (level, script_name, f, e), written
+        for name, address in frame_calls(m):
+            m.cpu_writes = []
+            if f % every == 0 and (name in SAMPLE or "all" in SAMPLE):
+                if SPRITES:
+                    d = os.path.join(out, "rt_frame_%s_%s_%03d_%s" % (level, script_name, f, name))
+                else:
+                    d = os.path.join(out, "rt_player_%s_%s_%03d" % (level, script_name, f))
+                os.makedirs(d, exist_ok=True)
+                write(os.path.join(d, "pre_wram.bin"), m.wram)
+                write(os.path.join(d, "pre_vram.bin"), m.vram)
+                write(os.path.join(d, "pre_cgram.bin"), m.cgram)
+                write(os.path.join(d, "pre_oam.bin"), m.oam)
+                write(os.path.join(d, "io.bin"), io)
+                with open(os.path.join(d, "kind.txt"), "w") as k:
+                    k.write("routine %06X rtl exact\n" % address)
+                cart, stop = oc.run_cartridge(d)
+                written += 1
+                if stop is not None:
+                    return "%s %s: frame %d %s: the cartridge stopped: %s" % (level, script_name, f, name, stop), written
+                wram, vram, cgram, oam = cart[:4]
+                m = machine(wram, vram, cgram, oam, io)
+                continue
+            try:
+                enter(m, 0x21)
+                m.run(address, max_steps=100_000_000)
+            except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
+                return "%s %s: frame %d %s: the cartridge stopped: %s" % (level, script_name, f, name, e), written
     return None, written
 
 
@@ -247,7 +289,8 @@ def main():
         sys.exit(__doc__)
     out = args[0]
     opts = {"--from": None, "--frames": "240", "--every": "4", "--script": "run,walk,back,still,random",
-            "--level": "", "--limit": "0", "--per-tileset": "0", "--powers": "0", "--scatter": "0", "--hold": "", "--shoe": "0", "--jobs": "0"}
+            "--level": "", "--limit": "0", "--per-tileset": "0", "--powers": "0", "--scatter": "0", "--hold": "", "--shoe": "0", "--sprites": "0",
+            "--sample": "player", "--jobs": "0"}
     i = 1
     while i < len(args):
         if args[i] not in opts or i + 1 >= len(args):
@@ -281,7 +324,8 @@ def main():
             sys.exit("no script %s (have %s)" % (s, ", ".join(SCRIPTS)))
     os.makedirs(out, exist_ok=True)
     powers = [int(p) for p in opts["--powers"].split(",")]
-    jobs = [(src, out, s, p, int(opts["--frames"]), int(opts["--every"]), opts["--hold"], opts["--shoe"] == "1")
+    jobs = [(src, out, s, p, int(opts["--frames"]), int(opts["--every"]), opts["--hold"], opts["--shoe"] == "1",
+             opts["--sprites"] == "1", opts["--sample"])
             for src in levels for s in scripts for p in powers]
     n = int(opts["--jobs"]) or None
     total = 0

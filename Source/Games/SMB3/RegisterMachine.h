@@ -92,8 +92,8 @@ protected:
     void Sec() { c = true; }
 
 public:
-    // A sink for every write this unit makes to an I/O register ($2100-$21FF,
-    // $4000-$43FF, banks $00-$3F), in order: Game::DebugTraceRegisterWrites
+    // A sink for every write this unit makes to the I/O area ($2000-$7FFF of
+    // banks $00-$3F/$80-$BF), in order: Game::DebugTraceRegisterWrites
     // installs one so the oracle compares a register-level unit's register
     // writes as it does Game's own.
     using IoHook = void (*)(void* context, uint16_t address, uint8_t value);
@@ -110,9 +110,11 @@ protected:
     uint8_t R8(uint32_t address) const { return bus_.Read8(address & 0xFFFFFF); }
     void W8(uint32_t address, uint8_t value) {
         address &= 0xFFFFFF;
-        if (ioHook_ != nullptr && (address >> 16) < 0x40) {
+        // The I/O area as the oracle decodes it ($2000-$7FFF of banks
+        // $00-$3F and $80-$BF), so a stray store is logged on both sides.
+        if (ioHook_ != nullptr && ((address >> 16) & 0x7F) < 0x40) {
             const uint16_t offset = static_cast<uint16_t>(address);
-            if ((offset >= 0x2100 && offset <= 0x21FF) || (offset >= 0x4000 && offset <= 0x43FF)) {
+            if (offset >= 0x2000 && offset <= 0x7FFF) {
                 ioHook_(ioContext_, offset, value);
             }
         }

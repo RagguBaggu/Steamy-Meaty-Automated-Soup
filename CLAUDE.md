@@ -854,6 +854,19 @@ here.
   `--fc` to the Mesen log's t = 0 frame counter plus one: its phase feeds
   the acceleration, and the port's main code sees the previous frame's
   count because its VBlank increments after the main code.
+  **M5 (world 1's sprites) is code-complete 2026-09-25**: the sprite engine
+  joins `LevelEngine` (`LevelEngineSprites*.cpp`, 617 routines by eight
+  agents: the loop's six sprite calls, the four per-ID dispatch tables, and
+  world 1's ~40 sprite IDs plus the items; any other ID stops with
+  `Untranslated` naming it). 32,079 of 32,346 cartridge frames identical
+  with the sprites live (`player_trajectory.py --sprites 1`; the rest are
+  one out-of-unit ID) plus ~13,000 staged states. **Its gate passed on the
+  cartridge the same day**: `Smb3Probe --trace --sprite-cols --seed-from
+  <log>` vs `smb3_player_probe.lua` with sprites live, 300 frames x 94
+  columns IDENTICAL -- the Lua's SEED line carries the frame counter and
+  RNG, which the sprites read. `RunLevelEngine` stops on an unknown
+  address (`CODE_27DCA1` is at `$27DC9E`; calling the name silently skipped
+  a whole sprite pass).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

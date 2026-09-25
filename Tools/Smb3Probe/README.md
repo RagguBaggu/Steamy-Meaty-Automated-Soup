@@ -142,6 +142,19 @@ The port feeds each pad a frame early (the console polls before the main
 code, the port after), so `$0017`/`$0018` are one frame apart by design and
 left out of the diff. Passed 2026-09-25: 300 frames IDENTICAL (`--fc C0`).
 
+M5's gate is the same trace with the sprites live: `--sprite-cols` adds the
+eight sprite slots (status, ID, X, Y, speeds), and `--seed-from LOG` takes
+the frame counter and the ten RNG bytes from the Lua's `SEED` line (the
+sprites read the RNG) in place of `--fc`. `--suppress-sprites` reproduces
+M4's enemy-free run. `--shot N` also dumps the frame's WRAM, VRAM, CGRAM
+and OAM to `<shot-dir>/smb3_trace_N/`. Passed 2026-09-25: 300 frames x 94
+columns IDENTICAL, M4's run still IDENTICAL on the M5 tree.
+
+`player_trajectory.py --sprites 1 --sample all` runs the whole loop body
+(the player, the four sprite passes, the scroll sprites, the drawing) and
+writes each sampled frame once per call, as
+`rt_frame_<level>_<script>_p<power>_<frame>_<call>`.
+
 Last run (2026-09-25):
 - 9 of 9 decompressions identical;
 - 40 of 40 VBlank/IRQ states identical;

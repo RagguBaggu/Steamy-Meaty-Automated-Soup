@@ -44,9 +44,11 @@ uint8_t Game::R8(uint32_t address) const {
 }
 
 void Game::W8(uint32_t address, uint8_t value) {
-    if (registerTrace_ != nullptr && (address >> 16) < 0x40) {
+    // The I/O area as the oracle decodes it: $2000-$7FFF of banks $00-$3F
+    // and $80-$BF (a stray store there is logged on both sides).
+    if (registerTrace_ != nullptr && ((address >> 16) & 0x7F) < 0x40) {
         const uint16_t offset = static_cast<uint16_t>(address);
-        if ((offset >= 0x2100 && offset <= 0x21FF) || (offset >= 0x4000 && offset <= 0x43FF)) {
+        if (offset >= 0x2000 && offset <= 0x7FFF) {
             registerTrace_->push_back({offset, value});
         }
     }
