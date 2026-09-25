@@ -31,6 +31,13 @@ void IRQ::InitFrame() {
     pending_ = false;
 }
 
+void IRQ::RunVBlankLines(Bus& bus) {
+    if (VCountIRQEnabled() && vtime_ >= 225 && vtime_ <= 261) {
+        Fire(bus);
+        FinishFrame(bus); // a scanline-spanning handler ends in the blank
+    }
+}
+
 void IRQ::RunScanline(Bus& bus) {
     ++scanline_;
     const bool match = VCountIRQEnabled() && scanline_ == vtime_ + 1;

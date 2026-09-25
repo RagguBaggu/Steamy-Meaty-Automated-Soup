@@ -204,6 +204,15 @@ void Game::Reset_CODE_11803C() {
     InitializeMode2ScreenScrolling(0x00); // A is still $00 from `LDA.b #$00`
 
     // Lines 190-209, the SMAS arm: unpack the shell's $7FFB00 save buffer.
+    // SOUP_SMB2U_START_LEVEL=W-L (debug) starts the file at world W, level L
+    // instead of the save's, as if the save said so.
+    if (const char* start = std::getenv("SOUP_SMB2U_START_LEVEL")) {
+        int w = 0, l = 0;
+        if (std::sscanf(start, "%d-%d", &w, &l) == 2 && w >= 1 && w <= 7 && l >= 1 && l <= 3) {
+            W8(0x7FFB00, static_cast<uint8_t>(w - 1));
+            W8(0x7FFB01, static_cast<uint8_t>(l - 1));
+        }
+    }
     const uint8_t world = R8(0x7FFB00);
     W8(Ram::Level_CurrentWorld, world);
     uint8_t level = static_cast<uint8_t>((world << 1) + world + R8(0x7FFB01)); // ASL / CLC ADC / CLC ADC

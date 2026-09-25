@@ -161,7 +161,9 @@ public:
     // Debug: M4 Unit 1's gate -- CODE_118B8D (the level left) up to the jump
     // back into the level start, VBlank waits released at once, `pad(n)` the
     // controller at the n-th wait (oracle_level.run_level_exit feeds the same).
-    void DebugLeaveLevel(std::function<uint16_t(unsigned)> pad);
+    // thenLoad: carry on into CODE_1181A8 (the next level's load and its
+    // main loop) instead of stopping at the jump back into the level start.
+    void DebugLeaveLevel(std::function<uint16_t(unsigned)> pad, bool thenLoad = false);
     // Debug: M4 Unit 3's gate -- the pause menu, as DebugLeaveLevel
     // (oracle_level.run_pause).
     void DebugPause(std::function<uint16_t(unsigned)> pad);

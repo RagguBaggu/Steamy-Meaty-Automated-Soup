@@ -858,6 +858,7 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
         return; // HDMA/IRQ don't run here -- see the class comment in PPU.h
     }
 
+    irq.RunVBlankLines(bus); // the vertical blank before this frame
     hdma.InitFrame(bus); // does scanline 0's transfer too
     irq.InitFrame();
 

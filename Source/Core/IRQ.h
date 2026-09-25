@@ -76,6 +76,17 @@ public:
     // InitFrame convention): resets the per-frame scanline counter.
     void InitFrame();
 
+    // Call once per frame before InitFrame: the vertical blank that
+    // preceded this frame. A VTIME in 225-261 is a line of the vertical
+    // blank, after the NMI at 225, so on hardware its IRQ runs after the
+    // NMI handler and before the next frame's first line -- which is where
+    // the port has it, since a game module's NMI runs before the render.
+    // SMB2U arms VTIME $FF as a one-shot to switch its sky split off (the
+    // handler restores BG2's scroll and clears the split); without this it
+    // never fired and BG2 kept the sky's scroll for the whole next level.
+    // Lines 223-224 (before the NMI on hardware) are not modelled.
+    void RunVBlankLines(Bus& bus);
+
     // Call before rendering each scanline (same call sites as
     // HDMA::RunScanline -- see PPU::RenderFrame). Real hardware's IRQ fires
     // at VTIME's own H-Blank, so the register change becomes visible

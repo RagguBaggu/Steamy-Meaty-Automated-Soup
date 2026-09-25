@@ -8,6 +8,9 @@
 // one frame and checks every line against what the hardware does:
 //
 //   * a V-count IRQ fires at VTIME and its writes show from VTIME + 1;
+//   * one at a vertical-blank line (225-261) fires once before the next
+//     frame's first line -- after the NMI, as on hardware (SMB2U's one-shot
+//     VTIME $FF that switches its sky split off);
 //   * a handler that re-arms VTIME to a later line fires again there, and
 //     one re-armed to a passed line does not;
 //   * with SetHandlerMayWaitForHBlank(true), each WaitForHBlank() after the
@@ -162,6 +165,18 @@ int main() {
         r.Arm(0);
         r.Render();
         Check(r.At(0) == ref[0] && All(1, 223, [&](int y) { return r.Black(y); }), "line 0 drawn, 1+ blank");
+    }
+
+    std::printf("VTIME in the vertical blank fires before the frame\n");
+    {
+        auto rig = std::make_unique<Rig>(); // a Rig holds a whole Bus + PPU: heap, not stack
+        Rig& r = *rig;
+        int fires = 0;
+        r.irq.SetHandler([&](Soup::Bus& b) { ++fires; b.Write8(0x2100, 0x80); });
+        r.Arm(0xFF);
+        r.Render();
+        Check(fires == 1, "line 255 fires once");
+        Check(All(0, 223, [&](int y) { return r.Black(y); }), "its write shows from line 0");
     }
 
     std::printf("Re-arming VTIME inside the handler\n");

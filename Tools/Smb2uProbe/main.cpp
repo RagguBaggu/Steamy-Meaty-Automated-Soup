@@ -55,6 +55,10 @@
 //                (Tools/Smb2uIndex/ending_check.py D W1,W2,...).
 // --ending-pad S  the pad script --ending-check runs (default 0; 6 and 7
 //                reach the ending's pause menu).
+// --exit-into    with --ending-check: keep the level (no 7-2 poke) and run on
+//                past the level exit into the next level's load and play, so
+//                the waits cover a whole level change (ending_check.py
+//                compares them the same way).
 // --pause-check N:PAD  with --frame-check D: after level frame N, the
 //                port's pause menu (CODE_11848F) up to its jump back into a
 //                main loop, instant VBlanks and pad script PAD
@@ -67,8 +71,9 @@
 //                CODE_1186E8 return with instant VBlanks; D/sub_before.bin,
 //                sub_after.bin, leave_before.bin, leave_after.bin
 //                (Tools/Smb2uIndex/subspace_check.py D).
-// --level-poke N:ADDR:VAL  with --frame-check: write WRAM (hex) just before
-//                level frame N's "before" dump, to stage sprite contacts.
+// --level-poke N:ADDR:VAL  write WRAM (hex) just before level frame N (with
+//                --frame-check, before its "before" dump), to stage sprite
+//                contacts or a level exit.
 // --frame-check D  M3: dump the state just before and after every level
 //                frame routine (CODE_14DF1F/CODE_14DFCB) as
 //                D/frame_NNNNN_before.bin / _after.bin, with no sound engine
@@ -201,6 +206,7 @@ int main(int argc, char** argv) {
     int endingAt = -1;
     std::vector<unsigned> endingWaits;
     int endingPad = 0;
+    bool exitInto = false;
     std::string saveDir = "Save";
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
@@ -269,6 +275,7 @@ int main(int argc, char** argv) {
             }
         }
         else if (a == "--ending-pad" && i + 1 < argc) endingPad = std::atoi(argv[++i]);
+        else if (a == "--exit-into") exitInto = true;
         else if (a == "--pause-check" && i + 1 < argc) {
             std::sscanf(argv[++i], "%d:%d", &pauseAt, &pausePad); // N:PAD (decimal)
         }
@@ -461,6 +468,21 @@ int main(int argc, char** argv) {
         }
         std::fclose(out);
         std::printf("shot: %s\n", path.c_str());
+        // Beside it: VRAM, CGRAM, OAM and the BG/colour-math registers the
+        // compositor used, to name the layer and tile behind a bad pixel.
+        if (FILE* v = std::fopen((shotDir + "/smb2u_" + std::to_string(f) + ".ppu").c_str(), "wb")) {
+            std::fwrite(ppu.DebugVRAM(), 1, 0x10000, v);
+            std::fwrite(ppu.DebugCGRAM(), 1, 512, v);
+            std::fwrite(ppu.DebugOAM(), 1, 544, v);
+            const Soup::PPU::DebugBGConfig c = ppu.DebugBG();
+            std::fwrite(&c, 1, sizeof c, v);
+            std::fclose(v);
+            std::printf("  mode %02X TM %02X TS %02X SC %02X %02X %02X %02X NBA %02X %02X HOFS %03X %03X %03X"
+                        " VOFS %03X %03X %03X CGWSEL %02X CGADSUB %02X W %02X %02X %02X\n",
+                        c.bgMode, c.mainScreen, c.subScreen, c.sc[0], c.sc[1], c.sc[2], c.sc[3], c.nba[0], c.nba[1],
+                        c.hofs[0], c.hofs[1], c.hofs[2], c.vofs[0], c.vofs[1], c.vofs[2], c.cgwsel, c.cgadsub,
+                        c.w2123, c.w2124, c.w2125);
+        }
     };
     auto dumpWram = [&](const std::string& path) {
         FILE* out = std::fopen(path.c_str(), "wb");
@@ -487,11 +509,12 @@ int main(int argc, char** argv) {
         std::fclose(out);
         return true;
     };
-    if (!frameCheckDir.empty()) {
+    if (!frameCheckDir.empty() || !levelPokes.empty()) {
         // M3's frame check: the state around every level frame routine
         // call. The APU ports then echo the CPU's last write (no engine),
-        // as the oracle's register model does.
-        apu.SetSongProvider(std::make_unique<Soup::Audio::SilentSongProvider>());
+        // as the oracle's register model does. Without --frame-check the
+        // hook only counts level frames for --level-poke.
+        if (!frameCheckDir.empty()) apu.SetSongProvider(std::make_unique<Soup::Audio::SilentSongProvider>());
         cart.Smb2u().SetDebugFrameHook([&](bool after) {
             char name[64];
             std::snprintf(name, sizeof name, "/frame_%05d_%s.bin", frameCheckCount, after ? "after" : "before");
@@ -499,7 +522,7 @@ int main(int argc, char** argv) {
                 if (!after && p.frame == frameCheckCount) bus.Write8(0x7E0000 | p.addr, p.value);
             }
             if (after) ++frameCheckCount;
-            dumpWram(frameCheckDir + name);
+            if (!frameCheckDir.empty()) dumpWram(frameCheckDir + name);
         });
     }
     for (int f = 0; f < frames; ++f) {
@@ -514,7 +537,7 @@ int main(int argc, char** argv) {
         step();
         if (endingAt >= 0 && frameCheckCount > endingAt) {
             // M5's gate: 7-2 cleared, into the ending.
-            bus.Write8(0x7E0533, 0x13); // Level_CurrentLevel: LevelID_7_2
+            if (!exitInto) bus.Write8(0x7E0533, 0x13); // Level_CurrentLevel: LevelID_7_2
             bus.Write8(0x7E04ED, 0x03); // Level_ExitLevelAction: cleared
             if (!dumpWram(frameCheckDir + "/ending_before.bin")) return 1;
             struct EndingStop {};
@@ -527,7 +550,7 @@ int main(int argc, char** argv) {
                 if (n == last) throw EndingStop{};
             });
             try {
-                cart.Smb2u().DebugLeaveLevel([endingPad](unsigned n) -> uint16_t { return ExitPad(n, endingPad); });
+                cart.Smb2u().DebugLeaveLevel([endingPad](unsigned n) -> uint16_t { return ExitPad(n, endingPad); }, exitInto);
                 std::printf("ending check: the ending returned before wait %u\n", last);
             } catch (const EndingStop&) {
                 std::printf("ending check dumped %zu waits after level frame %d\n", endingWaits.size(), endingAt);

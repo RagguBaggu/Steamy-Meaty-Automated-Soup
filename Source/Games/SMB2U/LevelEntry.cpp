@@ -2190,15 +2190,17 @@ void Game::DebugEnterLevel() {
     debugStopAtMainLoop_ = false;
 }
 
-void Game::DebugLeaveLevel(std::function<uint16_t(unsigned)> pad) {
+void Game::DebugLeaveLevel(std::function<uint16_t(unsigned)> pad, bool thenLoad) {
     // M4 Unit 1's gate: CODE_118B8D up to the jump back into the level
     // start (CODE_118192/CODE_118172), with every VBlank wait released at
-    // once and `pad(n)` the controller at the n-th wait.
+    // once and `pad(n)` the controller at the n-th wait. With thenLoad, on
+    // through the next level's load and play (the probe's wait hook ends it).
     debugInstantVBlank_ = true;
-    debugStopAfterLevelExit_ = true;
+    debugStopAfterLevelExit_ = !thenLoad;
     debugInstantPad_ = std::move(pad);
     debugInstantVBlanks_ = 0;
     LeaveLevel_CODE_118B8D();
+    if (thenLoad) LoadLevel_CODE_1181A8(); // JMP CODE_1181A8
     debugInstantPad_ = nullptr;
     debugStopAfterLevelExit_ = false;
     debugInstantVBlank_ = false;
