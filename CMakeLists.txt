@@ -148,6 +148,14 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelEngineSprites28b.cpp
     Source/Games/SMB3/LevelEngineSprites28c.cpp
     Source/Games/SMB3/LevelEngineSprites29.cpp
+    Source/Games/SMB3/LevelEngineMap20.cpp
+    Source/Games/SMB3/LevelEngineMap23.cpp
+    Source/Games/SMB3/LevelEngineMap29a.cpp
+    Source/Games/SMB3/LevelEngineMap29b.cpp
+    Source/Games/SMB3/LevelEngineMinigames.cpp
+    Source/Games/SMB3/LevelEngineSpadeIntro.cpp
+    Source/Games/SMB3/LevelEngineGameOver.cpp
+    Source/Games/SMB3/LevelEngineThrone.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

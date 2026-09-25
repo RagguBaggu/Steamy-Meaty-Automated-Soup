@@ -121,6 +121,8 @@ def level_job(job):
             pt.write(os.path.join(d, "pre_cgram.bin"), m.cgram)
             pt.write(os.path.join(d, "pre_oam.bin"), m.oam)
             pt.write(os.path.join(d, "io.bin"), io)
+            with open(os.path.join(d, "vmain.txt"), "w") as v:
+                v.write("%02X\n" % m.vmain)  # VMAIN is write-only: carried apart
             with open(os.path.join(d, "kind.txt"), "w") as k:
                 k.write("routine 23BFA7 rtl exact\n")
             cart, stop = oc.run_cartridge(d)
@@ -128,6 +130,9 @@ def level_job(job):
             if stop is not None:
                 break
             m = pt.machine(*cart[:4], io)
+            vm = os.path.join(d, "cart_vmain.txt")
+            if os.path.exists(vm):
+                m.vmain = int(open(vm).read().split()[0], 16)
     counts = ", ".join("%s %d" % (k, len(v)) for k, v in found.items() if v)
     return level, written, counts
 

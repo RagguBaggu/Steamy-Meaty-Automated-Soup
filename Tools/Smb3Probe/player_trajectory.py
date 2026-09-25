@@ -4,7 +4,7 @@
     py -3.13 Tools/Smb3Probe/player_trajectory.py OUT --from LOADSWEEP
         [--frames N] [--every K] [--script NAME[,NAME...]] [--level SUBSTR]
         [--powers P[,P...]] [--scatter N [--hold BUTTONS]] [--limit N]
-        [--sprites 1 [--sample CALL[,CALL...]]] [--per-tileset N] [--jobs J]
+        [--sprites 1 [--sample CALL[,CALL...]]] [--map 1 --from MAPSWEEP] [--per-tileset N] [--jobs J]
     build/.../Smb3Probe.exe --oracle-replay OUT
     py -3.13 Tools/Smb3Probe/oracle_check.py OUT
 
@@ -60,6 +60,15 @@ $RunScrollSpritesFlag ($0580), and the sprites' drawing CODE_278000 -- so
 the level's sprites spawn from its list and live. --sample picks which
 calls' states are written (player, s1, s2, s3, s4, scroll, draw, or all);
 with --sprites they are named rt_frame_<level>_<script>_<frame>_<call>.
+
+--map 1 runs the map loop's frame instead (CODE_20843B: the darkness
+window's head, the VBlank, the OAM reset, the tile animations, then the
+item inventory's calls or the map engine CODE_2380AB and the status bar),
+from each world's whole map load in an --oracle-map sweep
+(rt_load_2080E5_*), under a random d-pad/B/Y script, until the map hands
+off to a level, a pipe or the whistle. States are
+rt_map_<world>_<script>_p<power>_<frame>_<call>, call = dark, oam, tiles,
+inv, cloud, inv2, map or bar; --sample map is the usual choice.
 
 --powers: the power-up each trajectory starts with, staged in $0747/$0748
 (what CODE_23C0CD copies into $BB on the first frame): 0 small, 1 big,
@@ -193,6 +202,54 @@ def frame_before_player(m, buttons):
     m.wram[0x0780] = 0
 
 
+def vblank(m, buttons):
+    """The VBlank's part of a map frame: the joypad, the RNG, the counter."""
+    m.joy = bytes([0x00, buttons, 0x00, buttons, 0, 0, 0, 0])
+    enter(m, 0x00)
+    m.run_jsr(0x20FB5E)                         # SMB3_PollJoypadInputs_Main (RTS)
+    enter(m, 0x00)
+    m.run(0x22E103)                             # SMB3_GetRand_Main
+    m.wram[0x15] = (m.wram[0x15] + 1) & 0xFF    # the VBlank tail's frame counter
+
+
+MAP = False           # --map: the map loop's frame instead of the level's
+
+
+def map_calls(m):
+    """The map loop's frame (CODE_20843B, listing line 496): its head --
+    the brightness and, in world 8's darkness away from the start, the
+    darkness window -- then the wait (the VBlank), the OAM reset, the tile
+    animations, and either the item inventory's three calls or the map
+    engine and (from process 2) the status bar. "vblank" marks the wait."""
+    m.wram[0x16] = 0x0F                                   # ScreenDisplayRegisterMirror
+    if m.wram[0x0598] and m.wram[0x0729] and not m.wram[0x028C]:
+        yield "dark", 0x2AFCAA                            # SMB3_UpdateDarknessCircleWindowPos_Main
+    yield "vblank", None
+    yield "oam", 0x22E0A9                                 # SMB3_ResetSpriteOAMRt_Main
+    yield "tiles", 0x29BD35                               # SMB3_OverworldTileAnimations_Main
+    if m.wram[0x041C] or m.wram[0x05F2]:                  # ReserveBoxState / OpenReserveBoxFlag
+        yield "inv", 0x29D8E0
+        yield "cloud", 0x2382A3                           # SMB3_DrawWorld5CloudSprite_Main
+        yield "inv2", 0x238C1B
+        return
+    yield "map", 0x2380AB
+    if m.wram[0x0729] >= 0x02:
+        yield "bar", 0x29EAA5
+
+
+def map_left(m):
+    """The loop's exits (CODE_208484): a level, a pipe, the whistle."""
+    process = m.wram[0x0729]
+    return process == 0x04 or process >= 0x0F or (process == 0x0D and m.wram[0x59] == 0x03)
+
+
+def map_script(f, rng):
+    if f == 0 or rng.state_until <= f:
+        rng.state_until = f + rng.randint(4, 24)
+        rng.state = rng.choice([0, UP, DOWN, LEFT, RIGHT, UP, DOWN, LEFT, RIGHT, B, Y])
+    return rng.state
+
+
 SPRITES = False       # --sprites: run the loop body's sprite calls after the player
 SAMPLE = {"player"}   # --sample: which calls' states are written
 
@@ -227,16 +284,32 @@ def write(path, data):
 
 
 def trajectory(job):
-    global HOLD, SHOE, SPRITES, SAMPLE
-    src, out, script, power, frames, every, hold, shoe, sprites, sample = job
-    SPRITES, SAMPLE = sprites, set(sample.split(","))
+    global HOLD, SHOE, SPRITES, SAMPLE, MAP
+    src, out, script, power, frames, every, hold, shoe, sprites, sample, mapmode = job
+    SPRITES, SAMPLE, MAP = sprites, set(sample.split(",")), mapmode
     SHOE = shoe
     if hold:
         HOLD = sum({"B": B, "Y": Y, "U": UP, "D": DOWN, "L": LEFT, "R": RIGHT}[c] for c in hold)
-    level = os.path.basename(src)[len("rt_level_"):]
+    level = os.path.basename(src)[len("rt_level_"):] if not mapmode else os.path.basename(src)[len("rt_load_"):]
     io = bytearray(oc.load(src, "io.bin"))
     m = machine(oc.load(src, "cart_wram.bin"), oc.load(src, "cart_vram.bin"), oc.load(src, "cart_cgram.bin"),
                 oc.load(src, "cart_oam.bin"), io)
+    if mapmode:
+        # The sweep staged each world on world 1's map state, so its start
+        # position and map sprites are world 1's. Start instead as the game
+        # enters a world: from the state before the load, the cartridge's
+        # InitOverworld (CODE_29A700) for this world, then the map load
+        # (CODE_2080E5) up to the loop's entry.
+        m = machine(oc.load(src, "pre_wram.bin"), oc.load(src, "pre_vram.bin"), oc.load(src, "pre_cgram.bin"),
+                    oc.load(src, "pre_oam.bin"), io)
+        try:
+            enter(m, 0x21)
+            m.run(0x29A700, max_steps=100_000_000)
+            enter(m, 0x21)
+            hooks = {0x20843B: lambda mm: mm.return_rts(), 0x208452: lambda mm: mm.return_rts()}
+            m.run_jsr(0x2080E5, max_steps=100_000_000, hooks=hooks)
+        except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
+            return "%s: the map load stopped: %s" % (level, e), 0
     m.wram[0x0747] = m.wram[0x0748] = 3 if power == 8 else power
     if power == 8:
         m.wram[0x0429] = 0x08
@@ -246,18 +319,24 @@ def trajectory(job):
     written = 0
     scattered = script.startswith("scatter")
     for f in range(frames):
-        buttons = (script_scatter if scattered else SCRIPTS[script])(f, rng)
-        if scattered and f == 1:
+        buttons = map_script(f, rng) if MAP else (script_scatter if scattered else SCRIPTS[script])(f, rng)
+        if scattered and f == 1 and not MAP:  # a map run only takes its seed from the name
             scatter(m, rng)
-        try:
-            frame_before_player(m, buttons)
-        except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
-            return "%s %s: frame %d stopped before the player: %s" % (level, script_name, f, e), written
-        for name, address in frame_calls(m):
+        if not MAP:
+            try:
+                frame_before_player(m, buttons)
+            except (oc.cpu65816.Stop, ValueError, KeyError, IndexError) as e:
+                return "%s %s: frame %d stopped before the player: %s" % (level, script_name, f, e), written
+        elif map_left(m):
+            return None, written
+        for name, address in (map_calls(m) if MAP else frame_calls(m)):
+            if address is None:  # the map frame's VBlank
+                vblank(m, buttons)
+                continue
             m.cpu_writes = []
             if f % every == 0 and (name in SAMPLE or "all" in SAMPLE):
-                if SPRITES:
-                    d = os.path.join(out, "rt_frame_%s_%s_%03d_%s" % (level, script_name, f, name))
+                if SPRITES or MAP:
+                    d = os.path.join(out, "rt_%s_%s_%s_%03d_%s" % ("map" if MAP else "frame", level, script_name, f, name))
                 else:
                     d = os.path.join(out, "rt_player_%s_%s_%03d" % (level, script_name, f))
                 os.makedirs(d, exist_ok=True)
@@ -266,6 +345,8 @@ def trajectory(job):
                 write(os.path.join(d, "pre_cgram.bin"), m.cgram)
                 write(os.path.join(d, "pre_oam.bin"), m.oam)
                 write(os.path.join(d, "io.bin"), io)
+                with open(os.path.join(d, "vmain.txt"), "w") as v:
+                    v.write("%02X\n" % m.vmain)  # VMAIN is write-only: carried apart
                 with open(os.path.join(d, "kind.txt"), "w") as k:
                     k.write("routine %06X rtl exact\n" % address)
                 cart, stop = oc.run_cartridge(d)
@@ -274,6 +355,9 @@ def trajectory(job):
                     return "%s %s: frame %d %s: the cartridge stopped: %s" % (level, script_name, f, name, stop), written
                 wram, vram, cgram, oam = cart[:4]
                 m = machine(wram, vram, cgram, oam, io)
+                vm = os.path.join(d, "cart_vmain.txt")
+                if os.path.exists(vm):
+                    m.vmain = int(open(vm).read().split()[0], 16)
                 continue
             try:
                 enter(m, 0x21)
@@ -290,7 +374,7 @@ def main():
     out = args[0]
     opts = {"--from": None, "--frames": "240", "--every": "4", "--script": "run,walk,back,still,random",
             "--level": "", "--limit": "0", "--per-tileset": "0", "--powers": "0", "--scatter": "0", "--hold": "", "--shoe": "0", "--sprites": "0",
-            "--sample": "player", "--jobs": "0"}
+            "--sample": "player", "--map": "0", "--jobs": "0"}
     i = 1
     while i < len(args):
         if args[i] not in opts or i + 1 >= len(args):
@@ -299,7 +383,8 @@ def main():
         i += 2
     if not opts["--from"]:
         sys.exit(__doc__)
-    levels = sorted(d for d in glob.glob(os.path.join(opts["--from"], "rt_level_*"))
+    pattern = "rt_load_2080E5_*" if opts["--map"] == "1" else "rt_level_*"
+    levels = sorted(d for d in glob.glob(os.path.join(opts["--from"], pattern))
                     if opts["--level"] in os.path.basename(d) and os.path.exists(os.path.join(d, "cart_wram.bin")))
     if int(opts["--per-tileset"]):
         # The first N levels of each tileset (the sweep names end _tNN).
@@ -325,7 +410,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     powers = [int(p) for p in opts["--powers"].split(",")]
     jobs = [(src, out, s, p, int(opts["--frames"]), int(opts["--every"]), opts["--hold"], opts["--shoe"] == "1",
-             opts["--sprites"] == "1", opts["--sample"])
+             opts["--sprites"] == "1", opts["--sample"], opts["--map"] == "1")
             for src in levels for s in scripts for p in powers]
     n = int(opts["--jobs"]) or None
     total = 0

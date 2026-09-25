@@ -102,9 +102,41 @@ public:
         ioContext_ = context;
     }
 
+    // A wait for the VBlank (`JSR CODE_20801F`, `JSL CODE_20804D`) inside a
+    // register-level routine: the unit runs on Game's fiber, so the hook
+    // yields it (Game::WaitForVBlank_CODE_20801F) and the routine carries on
+    // with its registers intact. Under Game::DebugCallRoutine there is no
+    // fiber, and the hook stops the call instead.
+    using WaitHook = void (*)(void* context);
+    void SetWaitHook(WaitHook hook, void* context) {
+        waitHook_ = hook;
+        waitContext_ = context;
+    }
+
+    // A call from register-level code into a routine Game owns -- one outside
+    // banks $20-$2A, e.g. SMB3_SaveGame_Main ($00922D) or the JML to
+    // SMAS_ResetToSMASTitleScreen_Main ($0080DE, which never returns).
+    using HostHook = void (*)(void* context, uint32_t address);
+    void SetHostHook(HostHook hook, void* context) {
+        hostHook_ = hook;
+        hostContext_ = context;
+    }
+
 protected:
     IoHook ioHook_ = nullptr;
     void* ioContext_ = nullptr;
+    WaitHook waitHook_ = nullptr;
+    void* waitContext_ = nullptr;
+    HostHook hostHook_ = nullptr;
+    void* hostContext_ = nullptr;
+    void HostCall(uint32_t address) {
+        if (hostHook_ == nullptr) Untranslated("a call into Game (no host)");
+        hostHook_(hostContext_, address);
+    }
+    void WaitForVBlank() {
+        if (waitHook_ == nullptr) Untranslated("a wait for the VBlank (no fiber to yield)");
+        waitHook_(waitContext_);
+    }
 
     // --- memory -------------------------------------------------------------
     uint8_t R8(uint32_t address) const { return bus_.Read8(address & 0xFFFFFF); }

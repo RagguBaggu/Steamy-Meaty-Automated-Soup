@@ -161,8 +161,14 @@ public:
     };
     void DebugTraceRegisterWrites(std::vector<RegisterWrite>* sink) { registerTrace_ = sink; }
     // The register-level units' I/O-write sink (RegisterMachine::SetIoHook):
-    // appends to the trace DebugTraceRegisterWrites installed, if any.
+    // appends to the trace DebugTraceRegisterWrites installed, if any, and
+    // keeps nmiEnabled_ in step with a unit's own $4200 writes.
     static void TraceIo(void* context, uint16_t address, uint8_t value);
+    // A register-level unit's wait for the VBlank (RegisterMachine::SetWaitHook)
+    // and its calls into Game's own routines (SetHostHook).
+    static void EngineWait(void* context);
+    static void EngineHostCall(void* context, uint32_t address);
+    void SaveGame_CODE_00922D();                // SMB3_SaveGame_Main ($00922D)
     // Debug: the level loader skips the Layer 2 background buffer (for the
     // oracle's --hook-bg level states).
     void DebugSkipBgBuffer(bool skip) { debugSkipBg_ = skip; }
@@ -355,15 +361,29 @@ private:
     Next EnterLevel_CODE_208516();              // $208516: the iris out of the map, the music
     Next LevelFromMap_CODE_208691();            // $208691: CODE_29BF84 and the RAM the level starts from
     Next LoadLevel_CODE_208753();               // $208753: the loader, graphics, setup, iris in, loop
-    bool LoadLevelScreen_CODE_208753();         // its part up to the iris (no waits); true: the iris opens
+    // What CODE_208753's part up to the iris leads to: a level (with the iris
+    // or without, $0713), or one of the tileset-$10-$12 rooms, whose own
+    // flows wait.
+    enum class LevelScreen { Iris, NoIris, SlidingPicture, CardGame, BattleStage, ThroneRoom };
+    LevelScreen LoadLevelScreen_CODE_208753();  // its part up to the iris (no waits)
+    Next SlidingPictureGame_CODE_20878C();      // $20878C: the sliding picture spade game
+    Next CardGame_CODE_2087F7();                // $2087F7: the N-spade card game
+    Next SpadeIntro_CODE_208BED();              // $208BED: the spade panel's intro room
+    Next ThroneRoom_CODE_208FC2();              // $208FFD (listing CODE_208FC2): the king after a boss, the next world
+    Next LevelScreenOff_CODE_208F6A();          // $208F6A: blank, fade the music, then CODE_208F76
     Next EnterLevelScreen(bool iris);           // CODE_208A75 (the iris) or CODE_208BD5, then the loop
     Next LevelLoop_CODE_208CE5();               // $208D20 (listing CODE_208CE5): the level's frame loop
     Next LevelDone_CODE_208F76();               // $208F76 (listing): after a level
     Next PipeExit_CODE_208E81();                // CODE_208E81: the loop's $0414 exit, to the reload
     Next ReturnToMap_CODE_2090BF();             // $2090FA (listing CODE_2090BF): the level's result, the map
+    Next NextPlayersTurn_CODE_2084F8(uint8_t x);  // CODE_2084F8: the next player with lives, the map
+    Next GameOver_CODE_20916F();                // $2091AA (listing CODE_20916F): a player out of lives
+    Next GameOverScreen_CODE_209186();          // $2091C1 (listing CODE_209186): the map with the box
+    void ClearMapBros_CODE_209594();            // $2095CF (listing CODE_209594)
     void RunLevelLoader(uint8_t a, uint8_t x, uint8_t y);            // JSL SMB3_LoadLevelRoutine_Main
     void RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y); // a LevelSetup leaf
     void RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y); // a LevelEngine routine (M4)
+    uint16_t lastEngineX_ = 0;                  // the X RunLevelEngine's routine left
     void ClearIrisTable_CODE_20966F();          // $2096AA (listing CODE_20966F)
     void UploadMusicBankLevel();                // SMB3_UploadMusicBank_Level ($008B47)
     void UploadGraphicsFiles();                 // SMB3_UploadGraphicsFiles_Main ($20AC81)

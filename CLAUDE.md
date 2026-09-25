@@ -867,6 +867,24 @@ here.
   RNG, which the sprites read. `RunLevelEngine` stops on an unknown
   address (`CODE_27DCA1` is at `$27DC9E`; calling the name silently skipped
   a whole sprite pass).
+  **M6 (the map as a game) is code-complete 2026-09-25**: 368 more
+  `LevelEngine` routines (`LevelEngineMap20/23/29a/29b.cpp`, the map engine
+  `CODE_2380AB` with its sprites, whistle, canoe, airship, darkness and the
+  item inventory; `LevelEngineMinigames.cpp`, `LevelEngineSpadeIntro.cpp`,
+  `LevelEngineGameOver.cpp`, and `LevelEngineThrone.cpp`, the king and
+  Peach's letter), Game's blocking flows around them (the minigames, the
+  game over, `CODE_208FC2`'s throne room into the next world, the in-level
+  pause) and `SMB3_SaveGame_Main`. A register-level routine now waits
+  (`RegisterMachine::WaitForVBlank`, yielding the fiber) and calls into
+  Game (`HostCall`: the save, and the reset to the shell). Checked on
+  52,000 random-controller map states over all eight worlds and 64,454
+  staged ones, all identical; the harness now compares SRAM and carries the
+  write-only VMAIN (`vmain.txt`). **A unit's own `$4200` write must reach
+  `Game::nmiEnabled_`** (`Game::TraceIo` does it): `CODE_29E29D` turns the
+  NMI on itself, and the throne room's wait spun forever without it. The
+  map's 2-player duel is Battle Mode code, moved to M9. M5's cartridge trace
+  is still IDENTICAL; its staging and `--check` walk world 1's map for real
+  now, since a poked map exit meets the live map engine.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

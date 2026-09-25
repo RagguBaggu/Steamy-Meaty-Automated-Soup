@@ -454,10 +454,19 @@ void CheckMap() {
     Games::SMB3::Game& g = r->cart->Smb3();
     auto& bus = r->bus;
     int mapAt = -1;
+    // The wipe is checked the frame the map finishes loading: after that the
+    // map engine (M6) builds its own tables in there (the WORLD box's window
+    // at $7F9200, ...).
+    bool wiped = false;
     for (int f = 0; f < 900; ++f) {
         const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
         r->Frame(start ? Soup::Input::kStart : 0, f >= 880);
-        if (mapAt < 0 && bus.Read8(0x0103) != 0) mapAt = f;
+        if (mapAt < 0 && bus.Read8(0x0103) != 0) {
+            mapAt = f;
+            // $7F2000 is the exception: CODE_209D7A's "no row queued" $FF, after.
+            wiped = bus.Read8(0x7F2000) == 0xFF;
+            for (uint32_t a = 0x7F0000; a < 0x7FC000; ++a) wiped = wiped && (a == 0x7F2000 || bus.Read8(a) == 0);
+        }
     }
     std::printf("the map loaded at SMB3 frame %d\n", mapAt);
     Check(mapAt >= 0 && bus.Read8(Ram::Global_CurrentVBlankRoutinePath) == 0xC0 &&
@@ -468,15 +477,11 @@ void CheckMap() {
     for (const auto& u : r->spy->uploads) {
         uploaded = uploaded || (u.size() >= bank.size() && std::equal(bank.begin(), bank.end(), u.begin()));
     }
-    // $7F2000 is the exception: CODE_209D7A's "no row queued" $FF, after.
-    bool wiped = bus.Read8(0x7F2000) == 0xFF;
-    for (uint32_t a = 0x7F0000; a < 0x7FC000; ++a) wiped = wiped && (a == 0x7F2000 || bus.Read8(a) == 0);
     Check(uploaded && bus.Read8(Ram::Global_LoadOverworldMusicBank) == 0,
           "SMB3_UploadMusicBank_Overworld: the $07C000 bank went to the SPC through the handshake");
     Check(wiped, "... and $7F0000-$7FBFFF was zeroed through $2134 (bar CODE_209D7A's $FF at $7F2000)");
     Check(bus.Read8(0x1206) == bus.Read8(0x21CA0B), "world 1's map music (SMB3_InitialWorldMapMusic) went out on port 2");
-    Check(g.StubsHit().size() == 1 && g.StubsHit().begin()->rfind("CODE_2380AB", 0) == 0,
-          "the only stub reached is the map engine, CODE_2380AB (M6)");
+    Check(g.StubsHit().empty(), "the map runs with no stub reached (the map engine is M6's, and in)");
     const uint8_t* vram = r->ppu.DebugVRAM();
     bool sprites = true;
     for (uint32_t i = 0; i < 0x1000; ++i) sprites = sprites && vram[0xB000 + i] == bus.Read8(0x388000 + i);
@@ -492,28 +497,37 @@ void CheckMap() {
     Check(vram[0x0F26 * 2] == 0x91 && vram[0x0F26 * 2 + 1] == 0x22, "the status bar's world number: tile $2291 at VRAM $0F26");
     Check(g.VBlankCount() == g.FrameCount(), "a VBlank every frame on the map");
 
-    // M3: the map's exit into 1-1, staged as the map engine (M6) would leave
-    // it: the player on 1-1's panel (row 2, X $04) and process $0F.
-    bus.Write8(Ram::Overworld_Mario_YPosLo, 0x20);
-    bus.Write8(Ram::Overworld_Mario_XPosHi, 0x00);
-    bus.Write8(Ram::Overworld_Mario_XPosLo, 0x40);
-    bus.Write8(Ram::Global_CurrentlyProcessedMap16TileLo, 0x00);
-    bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
+    // M6: into 1-1 the way a player gets there -- the map engine runs the
+    // "WORLD 1" box (process 0) until it hands Mario control (process $0D),
+    // then Right, Right, Up, Up walk him onto 1-1's panel (row 2, X $40) and
+    // A enters it.
+    int control = -1;
+    for (int f = 0; f < 400 && control < 0; ++f) {
+        r->Frame(0, false);
+        if (bus.Read8(Ram::Overworld_CurrentProcess) == 0x0D) control = f;
+    }
+    const uint16_t walk[] = {Soup::Input::kRight, Soup::Input::kRight, Soup::Input::kUp, Soup::Input::kUp};
+    for (uint16_t pad : walk) {
+        for (int f = 0; f < 20; ++f) r->Frame(f < 4 ? pad : 0, false);
+    }
+    Check(control >= 0 && bus.Read8(Ram::Overworld_Mario_YPosLo) == 0x20 && bus.Read8(Ram::Overworld_Mario_XPosHi) == 0x00 &&
+              bus.Read8(Ram::Overworld_Mario_XPosLo) == 0x40,
+          "the map engine: the WORLD 1 box, then Mario walks Right, Right, Up, Up onto 1-1's panel");
     // The loop has started once the level engine has placed the player ($B9).
     bus.Write8(0xB9, 0x00);
     int levelAt = -1;
     for (int f = 0; f < 300; ++f) {
-        r->Frame(0, f >= 298);
+        r->Frame(f < 4 ? Soup::Input::kA : 0, f >= 298);
         if (levelAt < 0 && bus.Read8(0xB9) != 0) levelAt = f;
     }
-    std::printf("the level loop started %d frames after the map's exit\n", levelAt);
+    std::printf("the level loop started %d frames after A on the panel\n", levelAt);
     Check(bus.Read8(Ram::Global_TilesetFromHeader) == 0x01 && bus.Read8(Ram::Level_PreviousLevelDataLo) == 0x2E &&
               bus.Read8(Ram::Level_PreviousLevelDataHi) == 0x9F && bus.Read8(Ram::Level_PreviousLevelDataBank) == 0x24,
           "CODE_29BF84 picks 1-1 ($249F2E, tileset 1) from its panel");
     bool onlyLater = levelAt >= 0;
     for (const std::string& s : g.StubsHit()) {
         onlyLater = onlyLater && (s.find("(M4)") != std::string::npos || s.find("(M5)") != std::string::npos ||
-                                  s.find("(M4/M5)") != std::string::npos ||
+                                  s.find("(M4/M5)") != std::string::npos || s.find("(M4-M6)") != std::string::npos ||
                                   s.find("(M6)") != std::string::npos);
     }
     Check(onlyLater, "the iris, the load and the level loop run with only M4/M5/M6 stubs reached");
@@ -699,6 +713,7 @@ void DumpState(Rig& r, const std::string& dir, const char* prefix) {
     WriteFile(dir + "/" + prefix + "vram.bin", r.ppu.DebugVRAM(), 0x10000);
     WriteFile(dir + "/" + prefix + "cgram.bin", r.ppu.DebugCGRAM(), 0x200);
     WriteFile(dir + "/" + prefix + "oam.bin", r.ppu.DebugOAM(), 0x220);
+    WriteFile(dir + "/" + prefix + "sram.bin", r.bus.SRAMData(), r.bus.SRAMSize());
 }
 
 int RunOracleDump(const std::string& dir, const std::string& romPath) {
@@ -1815,13 +1830,17 @@ int RunTrace(const std::string& scriptPath, int frames, const std::string& cols,
         const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
         r->Frame(start ? Soup::Input::kStart : 0, false);
     }
-    for (int i = 0; i < 30; ++i) r->Frame(0, false);
-    // 1-1 as the map engine (M6) leaves it: the player on its panel, process $0F.
-    bus.Write8(Ram::Overworld_Mario_YPosLo, 0x20);
-    bus.Write8(Ram::Overworld_Mario_XPosHi, 0x00);
-    bus.Write8(Ram::Overworld_Mario_XPosLo, 0x40);
-    bus.Write8(Ram::Global_CurrentlyProcessedMap16TileLo, 0x00);
-    bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
+    // Into 1-1 the way a player gets there, as --check does: the map engine
+    // (M6) hands Mario control (process $0D), Right, Right, Up, Up walk him
+    // onto 1-1's panel, and A (below) enters it. (Until M6 the map engine
+    // was a stub, and the map's exit was poked in: process $0F on the
+    // panel. With the engine live, a poked $0F reaches its process table
+    // before the loop's exit check sees it.)
+    for (int i = 0; i < 400 && bus.Read8(Ram::Overworld_CurrentProcess) != 0x0D; ++i) r->Frame(0, false);
+    const uint16_t walk[] = {Soup::Input::kRight, Soup::Input::kRight, Soup::Input::kUp, Soup::Input::kUp};
+    for (uint16_t pad : walk) {
+        for (int i = 0; i < 20; ++i) r->Frame(i < 4 ? pad : 0, false);
+    }
     // t = 0 is the frame whose engine run placed the player ($B9 goes nonzero).
     bus.Write8(0xB9, 0x00);
     // --suppress-sprites: every normal sprite slot's status cleared after
@@ -1833,7 +1852,7 @@ int RunTrace(const std::string& scriptPath, int frames, const std::string& cols,
     };
     int waited = 0;
     for (; waited < 400 && bus.Read8(0xB9) == 0; ++waited) {
-        r->Frame(0, false);
+        r->Frame(waited < 4 ? Soup::Input::kA : 0, false);
         clearSprites();
     }
     if (bus.Read8(0xB9) == 0) {
@@ -1940,6 +1959,11 @@ void LoadState(Rig& r, const std::string& dir, const char* prefix) {
     r.bus.Write8(0x2102, 0x00);
     r.bus.Write8(0x2103, 0x00);
     for (uint8_t v : oam) r.bus.Write8(0x2104, v);
+    // VMAIN ($2115) is write-only: a state that carries it (vmain.txt, hex)
+    // gets it back; the VRAM load above left it at $80.
+    std::ifstream vmainFile(dir + "/vmain.txt");
+    unsigned vmain = 0;
+    if (vmainFile >> std::hex >> vmain) r.bus.Write8(0x2115, static_cast<uint8_t>(vmain));
 }
 
 int RunOracleReplay(const std::string& dir, const std::string& romPath) {

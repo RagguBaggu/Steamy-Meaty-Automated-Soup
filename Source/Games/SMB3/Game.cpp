@@ -76,6 +76,84 @@ void Game::TraceIo(void* context, uint16_t address, uint8_t value) {
     if (game->registerTrace_ != nullptr) {
         game->registerTrace_->push_back({address, value});
     }
+    // A unit's own $4200 write (CODE_29E29D's `LDA #$80 / STA $4200`) turns
+    // the NMI on or off as WriteNmiTimen does: the waits consult nmiEnabled_.
+    if (address == Reg::IRQNMIAndJoypadEnableFlags) {
+        game->nmiEnabled_ = (value & 0x80) != 0;
+    }
+}
+
+void Game::EngineWait(void* context) {
+    Game* game = static_cast<Game*>(context);
+    if (game->debugHostCall_) {
+        // Under DebugCallRoutine there is no fiber to yield, and the
+        // cartridge side would spin in CODE_20801F: the state stops here.
+        game->debugStopName_ = "a wait for the VBlank inside a LevelEngine routine";
+        throw DebugHostStop{};
+    }
+    game->WaitForVBlank_CODE_20801F();
+}
+
+void Game::EngineHostCall(void* context, uint32_t address) {
+    Game* game = static_cast<Game*>(context);
+    switch (address) {
+        case 0x00922D: game->SaveGame_CODE_00922D(); return;
+        case 0x0080DE:  // JML SMAS_ResetToSMASTitleScreen_Main
+            if (game->debugHostCall_) {
+                // No fiber under DebugCallRoutine: the state stops here.
+                game->debugStopName_ = "the JML back to the SMAS title (a LevelEngine call into Game)";
+                throw DebugHostStop{};
+            }
+            game->ExitToShell();
+        default: {
+            char what[64];
+            std::snprintf(what, sizeof what, "a LevelEngine call into Game at $%06X", address);
+            game->BlockingStub(what, "a caller's bug");
+        }
+    }
+}
+
+void Game::SaveGame_CODE_00922D() {
+    // SMB3_SaveGame_Main ($00922D; listing line 101785): this file's SMB3
+    // save in SRAM -- the world (only ever forward), the cleared levels and
+    // the map sprites' starting places (with it), the two players' data and
+    // lives (a negative count saved as 4), $7E3971, and the two's-complement
+    // checksum that makes the $104 bytes sum to zero. The caller's $00/$01
+    // are saved with a 16-bit push and restored with two 8-bit pulls, so
+    // they come back swapped (kept).
+    const uint8_t saved00 = R8(Ram::Global_ScratchRAM00);
+    const uint8_t saved01 = R8(Ram::Global_ScratchRAM01);
+    W16(Ram::Global_ScratchRAM00, 0x0000);
+    const uint32_t file = Smas::SRAM_SMAS_Global_SaveFileBaseOffset + R16(Smas::SRAM_SMAS_Global_SaveFileIndexLo);
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    uint8_t a = R8(file);
+    bool full = true;
+    if (a & 0x80) {
+        W8(file, static_cast<uint8_t>(a + 1));
+    } else if (a > world) {
+        full = false;  // CODE_00920B: a file already past this world keeps its map
+    }
+    if (full) {
+        // CODE_009215.
+        W8(file, world);
+        for (uint32_t y = 0; y < 0x80; ++y) W8(file + 0x3C + y, R8(Ram::Overworld_LevelsClearedBits + y));
+        for (uint32_t y = 0; y < 0x38; ++y) W8(file + 0x04 + y, R8(Ram::Overworld_OWSpr_InitialYPosLo + y));
+        W8(file + 0x0103, R8(Ram::Global_TwoPlayerGameFlag));
+    }
+    // CODE_009249.
+    for (uint32_t y = 0; y < 2 * 0x23; ++y) W8(file + 0xBC + y, R8(IndividualPlayerData::ReserveSlots(0) + y));
+    a = R8(Ram::Level_Player_MariosLives);
+    W8(file + 0x02, (a & 0x80) ? 0x04 : a);
+    a = R8(Ram::Level_Player_LuigisLives);
+    W8(file + 0x03, (a & 0x80) ? 0x04 : a);
+    W8(file + 0x0102, R8(0x7E3971));
+    uint16_t sum = 0;
+    for (uint32_t i = 0; i < 0x104; ++i) sum = static_cast<uint16_t>(sum + R8(file + i));
+    W16(Ram::Global_ScratchRAM00, sum);
+    W16(file + 0x104, static_cast<uint16_t>(0x0000 - sum));
+    W8(0x7FFF03, 0x00);
+    W8(Ram::Global_ScratchRAM01, saved00);
+    W8(Ram::Global_ScratchRAM00, saved01);
 }
 
 void Game::WriteNmiTimen(uint8_t value) {

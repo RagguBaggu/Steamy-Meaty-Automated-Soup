@@ -36,6 +36,8 @@ public:
     // address; CODE_23BFA7 is the level loop's); returns false for an
     // address it does not know.
     bool Run(uint32_t address, uint8_t entryA, uint8_t entryX, uint8_t entryY);
+    // The X Run() left: the spade intro's glitched JSR reads it.
+    uint16_t RegX() const { return x; }
 
 private:
 #include "Games/SMB3/LevelEngineRoutines.inc"

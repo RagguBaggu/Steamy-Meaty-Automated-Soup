@@ -30,6 +30,13 @@ namespace Games::SMB3 {
 
 namespace {
 
+// The spade panels' LevelEngine entries (M6).
+constexpr uint32_t kLoadSpadeGameGfx = 0x20AF85;                     // SMB3_LoadSpadeGameGFX_Main
+constexpr uint32_t kDrawSpadeGameSideBorders = 0x239871;             // SMB3_DrawSpadeGameSideBorders_Main
+constexpr uint32_t kProcessInitializationOfCardFlipGame = 0x239DE8;  // SMB3_ProcessInitializationOfCardFlipGame_Main
+constexpr uint32_t kProcessCardFlipSpadeGame = 0x239E62;             // SMB3_ProcessCardFlipSpadeGame_Main
+constexpr uint32_t kProcessSpadeGameIntro = 0x239486;                // SMB3_ProcessSpadeGameIntro_Main
+
 constexpr uint32_t kDATA_218200 = 0x218200;  // the layout rows' addresses per screen
 constexpr uint32_t kDATA_21823C = 0x21823C;  // a vertical level's, low bytes
 constexpr uint32_t kDATA_21824C = 0x21824C;  // and high bytes
@@ -54,6 +61,15 @@ constexpr uint32_t kDATA_21E925 = 0x21E925;  // the source step per animated-til
 constexpr uint32_t kDATA_21E935 = 0x21E935;  // the VRAM step per upload
 constexpr uint32_t kDATA_2AF860 = 0x2AF860;  // the BG2 scroll HDMA's indirect table
 constexpr uint32_t kToadHouseSprites = 0x27E5E3;  // SMB3_LevelData_ToadHouse_Sprite_Main
+
+// The throne room after a boss (CODE_208FC2): its graphics, and its two
+// LevelEngine routines.
+constexpr uint32_t kPeachLetterFont = 0x33B000;     // SMB3_Bank43Graphics_FG_PeachLetterFont
+constexpr uint32_t kThroneRoomSprites = 0x398000;   // SMB3_Bank39Graphics_Sprite_ThroneRoom
+constexpr uint32_t kThroneRoomSpritesEnd = 0x39C000;
+constexpr uint32_t kBowserTiles = 0x328800;         // SMB3_Bank42Graphics_FG_Bowser
+constexpr uint32_t kDrawPeachLetter = 0x29C6FA;     // CODE_29C6FA
+constexpr uint32_t kProcessThroneRoom = 0x29C280;   // CODE_29C280
 
 // SMB3_UploadMusicBank_Level ($008B47) sends LevelMusicBank ($0C8000)
 // straight from ROM; SMB3_MusicBank_Level is its stream.
@@ -105,8 +121,12 @@ void Game::RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
 void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelEngine engine(bus_);
     engine.SetIoHook(&Game::TraceIo, this);
+    engine.SetWaitHook(&Game::EngineWait, this);
+    engine.SetHostHook(&Game::EngineHostCall, this);
     try {
-        if (!engine.Run(address, a, x, y)) {
+        const bool known = engine.Run(address, a, x, y);
+        lastEngineX_ = engine.RegX();
+        if (!known) {
             // An address LevelEngine has no routine at -- a caller using a
             // label's *name* where the routine sits elsewhere (CODE_27DCA1
             // is at $27DC9E). Never silently skipped.
@@ -118,7 +138,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         // Not blocking while M4 is being translated: the frame is cut short
         // where the engine stopped and the loop carries on.
         std::string what = std::string("the level engine: ") + e.routine;
-        Stub(what.c_str(), "M4/M5");
+        Stub(what.c_str(), "M4-M6");
     }
 }
 
@@ -148,8 +168,13 @@ Game::Next Game::LeaveMap_CODE_2084A1() {
     W8(0x7E3979 + x, R8(Ram::Overworld_Mario_XPosLo + x));
     W8(0x7E397B + x, R8(Ram::Overworld_Mario_UnusedRAM2 + x));
     W8(0x073F + x, 0x00);
+    return NextPlayersTurn_CODE_2084F8(x);
+}
+
+Game::Next Game::NextPlayersTurn_CODE_2084F8(uint8_t x) {
+    // CODE_2084F8 (line 568): on to the next player with lives left (the
+    // game over's CODE_209460 comes in here too), then the map.
     do {
-        // CODE_2084F8: on to the next player with lives left.
         ++x;
         W8(Ram::Level_Player_CurrentCharacter, x);
         if (x == R8(Ram::Global_TwoPlayerGameFlag)) {
@@ -351,11 +376,18 @@ Game::Next Game::LevelFromMap_CODE_208691() {
 }
 
 Game::Next Game::LoadLevel_CODE_208753() {
-    const bool iris = LoadLevelScreen_CODE_208753();
-    return EnterLevelScreen(iris);
+    switch (LoadLevelScreen_CODE_208753()) {
+        case LevelScreen::SlidingPicture: return SlidingPictureGame_CODE_20878C();
+        case LevelScreen::CardGame: return CardGame_CODE_2087F7();
+        case LevelScreen::ThroneRoom: return ThroneRoom_CODE_208FC2();
+        case LevelScreen::BattleStage: BlockingStub("CODE_209473 (a Battle Mode stage)", "M9");
+        case LevelScreen::Iris: return EnterLevelScreen(true);
+        case LevelScreen::NoIris: break;
+    }
+    return EnterLevelScreen(false);
 }
 
-bool Game::LoadLevelScreen_CODE_208753() {
+Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
     // CODE_208753 ($208753; line 870): the loader, the graphics, and for a
     // level (not a minigame or Battle Mode) CODE_20887D's setup, up to the
     // iris (CODE_208A75) or, with $0713 set, CODE_208BD5. It never waits,
@@ -378,9 +410,9 @@ bool Game::LoadLevelScreen_CODE_208753() {
     ResetSpriteOAM();
     UploadGraphicsFiles();
     switch (R8(Ram::Global_TilesetFromHeader)) {
-        case 0x10: BlockingStub("the sliding picture spade game (CODE_20878C)", "M6");
-        case 0x11: BlockingStub("the N-spade card game (CODE_2087F7)", "M6");
-        case 0x12: BlockingStub("CODE_209473 (a Battle Mode stage)", "M9");
+        case 0x10: return LevelScreen::SlidingPicture;
+        case 0x11: return LevelScreen::CardGame;
+        case 0x12: return LevelScreen::BattleStage;
         default: break;
     }
 
@@ -501,7 +533,7 @@ bool Game::LoadLevelScreen_CODE_208753() {
     }
     // CODE_208A48.
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0) {
-        BlockingStub("CODE_208FC2 (the throne room after a boss)", "M8");
+        return LevelScreen::ThroneRoom; // JMP CODE_208FC2
     }
     // CODE_208A53.
     W8(Ram::Global_CurrentRasterEffect, 0x00);
@@ -512,9 +544,9 @@ bool Game::LoadLevelScreen_CODE_208753() {
         if (R8(Ram::Level_IsVerticalLevelFlag) == 0) {
             W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
         }
-        return false;
+        return LevelScreen::NoIris;
     }
-    return true;
+    return LevelScreen::Iris;
 }
 
 Game::Next Game::EnterLevelScreen(bool iris) {
@@ -615,7 +647,7 @@ Game::Next Game::EnterLevelScreen(bool iris) {
     W8(0x20, 0x00);
     W8(Ram::Global_CurrentVBlankRoutinePath, R8(Ram::Level_IsVerticalLevelFlag) != 0 ? 0x80 : 0xC0);
     if (R8(Ram::Global_TilesetFromHeader) == 0x0F) {
-        BlockingStub("the spade game's intro (CODE_208BED)", "M6");
+        return SpadeIntro_CODE_208BED();
     }
     // CODE_208CC0.
     W8(0x0349, 0x10);
@@ -742,7 +774,8 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
                 y = R8(0x7FC520);
             }
             W8(Ram::Level_Player_CurrentPose, y);
-            Stub("CODE_22E000 (the paused pose's graphics) and CODE_29EBB7 (the pause menu)", "M8");
+            RunLevelEngine(0x22E000, 0x00, 0x00, 0x00);  // the paused pose's graphics
+            RunLevelEngine(0x29EBB7, 0x00, 0x00, 0x00);  // the pause menu opens or closes
         }
         // CODE_208E19.
         if (R8(Ram::Level_PauseMenuStatus) == 0x03) {
@@ -750,7 +783,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         }
         if (R8(0x037A) != 0) {
             ResetSpriteOAM();
-            Stub("CODE_29EBF7 (the pause menu's frame)", "M8");
+            RunLevelEngine(0x29EBF7, 0x00, 0x00, 0x00);  // the pause menu's frame
             continue;
         }
         // CODE_208E35: the scroll position into the column loader's.
@@ -809,7 +842,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
                 inventory = R8(Ram::Global_OpenReserveBoxFlag) != 0;
             }
             if (inventory) {
-                Stub("CODE_29D8E0 (the item inventory)", "M6");
+                RunLevelEngine(0x29D8E0, 0x00, 0x00, 0x00);  // CODE_208F4D: the item inventory
                 W8(0x7E3954, 0x00);
             }
         } else {
@@ -912,6 +945,80 @@ Game::Next Game::PipeExit_CODE_208E81() {
     return Next::Level_208753;
 }
 
+Game::Next Game::ThroneRoom_CODE_208FC2() {
+    // CODE_208FC2 ($208FFD; line 1911): the level just loaded is the
+    // throne room a boss's wand leads to ($073D,x). Its graphics, Peach's
+    // letter, then CODE_29C280 every frame until it sets $14; the fade
+    // out, and the next world's map.
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    W8(Ram::Global_CurrentRasterEffect, 0x00);
+    W8(0x0728, 0x00);
+    W8(0x14, 0x00);
+    RunLevelEngine(kDrawPeachLetter, 0x00, 0x00, 0x00);
+    W8(0x7E3955, 0x00);
+    LoadPalettes_CODE_29C82B(); // JSL CODE_29C794
+    W8(Reg::ScreenDisplayRegister, 0x80);
+    WriteNmiTimen(0x00);
+    W8(Reg::VRAMAddressIncrementValue, 0x80);
+    W16(Reg::VRAMAddressLo, 0x2800);
+    W16(Dma::Parameters(0), 0x1801);
+    W16(Dma::Parameters(1), 0x1801);
+    W16(Dma::Parameters(2), 0x1801);
+    W16(Dma::SourceLo(0), static_cast<uint16_t>(kPeachLetterFont));
+    W16(Dma::SourceLo(1), static_cast<uint16_t>(kThroneRoomSprites));
+    W16(Dma::SourceLo(2), static_cast<uint16_t>(kBowserTiles));
+    W8(Dma::SourceBank(0), static_cast<uint8_t>(kPeachLetterFont >> 16));
+    W8(Dma::SourceBank(1), static_cast<uint8_t>(kThroneRoomSprites >> 16));
+    W8(Dma::SourceBank(2), static_cast<uint8_t>(kBowserTiles >> 16));
+    W16(Dma::SizeLo(0), 0x1000);
+    W16(Dma::SizeLo(1), static_cast<uint16_t>(kThroneRoomSpritesEnd - kThroneRoomSprites));
+    W16(Dma::SizeLo(2), 0x0800);
+    W8(Reg::DMAEnable, 0x01);
+    W16(Reg::VRAMAddressLo, 0x6000);
+    W8(Reg::DMAEnable, 0x02);
+    W16(Reg::VRAMAddressLo, 0x3400);
+    W8(Reg::DMAEnable, 0x04);
+    RunLevelEngine(0x29E29D, 0x00, 0x00, 0x00);  // the fade in (it waits)
+    do {
+        // CODE_209053.
+        WaitForVBlank_CODE_20801F();
+        RunLevelEngine(kProcessThroneRoom, 0x00, 0x00, 0x00);
+    } while (R8(0x14) == 0);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    W8(Ram::Global_MosaicSizeAndBGEnableMirror, 0x03);
+    do {
+        // CODE_209068: the fade out, with a growing mosaic in world 7.
+        WaitForVBlank_CODE_20801F();
+        if (R8(Ram::Global_CurrentWorld) == 0x06) {
+            W8(Ram::Global_MosaicSizeAndBGEnableMirror,
+               static_cast<uint8_t>(R8(Ram::Global_MosaicSizeAndBGEnableMirror) + 0x10));
+        }
+        W8(Ram::Global_ScreenDisplayRegisterMirror, static_cast<uint8_t>(R8(Ram::Global_ScreenDisplayRegisterMirror) - 1));
+    } while (!(R8(Ram::Global_ScreenDisplayRegisterMirror) & 0x80));
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    W8(Ram::Global_MosaicSizeAndBGEnableMirror, 0x00);
+    ClearPages_CODE_2097F2(0x06);
+    uint8_t x = static_cast<uint8_t>(R8(Ram::Global_TwoPlayerGameFlag) - 1);
+    do {
+        // CODE_20908F.
+        W8(0x073D + x, 0x00);
+        W8(0x0713, 0x00);
+        W8(0x0722 + x, 0x00);
+        W8(0x0724 + x, 0x00);
+        --x;
+    } while (!(x & 0x80));
+    // IndividualPlayerData[p].Score - [0].ReserveSlots: $1F, + $23 for Luigi.
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    uint8_t y = static_cast<uint8_t>(player == 0 ? 0x1F : 0x1F + 0x23);
+    for (uint8_t i = 0; i < 3; ++i) {
+        // CODE_2090AD.
+        W8(IndividualPlayerData::ReserveSlots(0) + y, R8(Ram::Level_Player_CurrentScoreHi + i));
+        ++y;
+    }
+    W8(Ram::Global_CurrentWorld, static_cast<uint8_t>(R8(Ram::Global_CurrentWorld) + 1));
+    return Next::Map_2080B9;
+}
+
 Game::Next Game::ReturnToMap_CODE_2090BF() {
     // CODE_2090BF ($2090FA; line 2022): back to the map with the level's
     // result -- the score into the player's save slot, a music box's turn
@@ -958,7 +1065,7 @@ Game::Next Game::ReturnToMap_CODE_2090BF() {
             const uint8_t lives = static_cast<uint8_t>(R8(Ram::Level_Player_MariosLives + player) - 1);
             W8(Ram::Level_Player_MariosLives + player, lives);
             if (lives & 0x80) {
-                BlockingStub("CODE_20916F (the game over)", "M6");
+                return GameOver_CODE_20916F();
             }
         }
     }
@@ -966,6 +1073,166 @@ Game::Next Game::ReturnToMap_CODE_2090BF() {
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     W8(Ram::Overworld_CurrentProcess, process);
     return Next::Map_2080E5;
+}
+
+
+// --- the spade panels' rooms (tilesets $0F-$11) ------------------------------------
+
+Game::Next Game::LevelScreenOff_CODE_208F6A() {
+    // CODE_208F6A (line 1864): the screen off, the music fading, one frame,
+    // then CODE_208F76.
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    WaitForVBlank_CODE_20801F();
+    return Next::Level_208F76;
+}
+
+Game::Next Game::SlidingPictureGame_CODE_20878C() {
+    // CODE_20878C (line 894): the sliding picture spade game. Its setup, the
+    // fade in, then $0427 = 2 turns the NMI into the game (VBlank path $40,
+    // SMB3_ProcessSlidingPictureSpadeGame_Main), which never releases the
+    // wait below: the main code sits in it until the game's exit clears
+    // $0427 and the default path lets it go.
+    W8(Ram::Global_ScratchRAM00, 0xAE);
+    W8(Ram::Global_ScratchRAM01, 0x02);
+    FillVram_CODE_20FA1B();
+    RunLevelEngine(kLoadSpadeGameGfx, 0x00, 0x00, 0x00);
+    RunLevelEngine(0x239D00, 0x00, 0x00, 0x00);
+    RunLevelEngine(kDrawSpadeGameSideBorders, 0x00, 0x00, 0x00);
+    UploadStripeImageIndex_CODE_2095D5(0x07);
+    UploadStripeImageIndex_CODE_2095D5(0x02);
+    StatusBarCards_CODE_20F58D();
+    StatusBar_CODE_29EAA5();
+    DrawPlayerLetterOnStatusBar();
+    DrawWorldNumberOnStatusBar();
+    UploadStripeImageIndex_CODE_2095D5(0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    ResetLayerPositions_CODE_20F9EC();
+    W8(0x021B, 0x01);
+    W8(0x7E3955, 0x00);
+    W8(Ram::SlidingPictureGame_CurrentState, 0x00);
+    LoadPalettes_CODE_29C82B();  // CODE_29C794
+    RunLevelEngine(0x29E29D, 0x00, 0x00, 0x00);  // the fade in (it waits)
+    W8(0x0427, 0x02);
+    WaitForVBlank_CODE_20801F();
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    return LevelScreenOff_CODE_208F6A();
+}
+
+Game::Next Game::CardGame_CODE_2087F7() {
+    // CODE_2087F7 (line 935): the N-spade card game -- its graphics, the
+    // deal (one init step and one stripe upload at a time until state 3),
+    // the status bar, the fade in, then a frame at a time until $14.
+    RunLevelEngine(0x20AF6F, 0x00, 0x00, 0x00);
+    W8(Ram::CardFlipGame_CursorPosIndex, 0x0E);
+    W8(Ram::CardFlipGame_CurrentInitializationState, 0x00);
+    W8(Ram::Global_ScratchRAM00, 0xFF);
+    W8(Ram::Global_ScratchRAM01, 0x00);
+    FillVram_CODE_20FA1B();
+    UploadStripeImageIndex_CODE_2095D5(0x0D);
+    do {
+        // CODE_208811.
+        RunLevelEngine(kProcessInitializationOfCardFlipGame, 0x00, 0x00, 0x00);
+        UploadStripeImageIndex_CODE_2095D5(R8(0x28));
+    } while (R8(Ram::CardFlipGame_CurrentInitializationState) != 0x03);
+    UploadStripeImageIndex_CODE_2095D5(0x02);
+    StatusBarCards_CODE_20F58D();
+    StatusBar_CODE_29EAA5();
+    DrawPlayerLetterOnStatusBar();
+    DrawWorldNumberOnStatusBar();
+    UploadStripeImageIndex_CODE_2095D5(0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    ResetLayerPositions_CODE_20F9EC();
+    W8(0x021B, 0x01);
+    W8(0x7E3955, 0x00);
+    LoadPalettes_CODE_29C82B();  // CODE_29C794
+    WriteNmiTimen(0x80);
+    RunLevelEngine(0x29E29D, 0x00, 0x00, 0x00);  // the fade in (it waits)
+    do {
+        // CODE_20885B.
+        WaitForVBlank_CODE_20801F();
+        RunLevelEngine(kProcessCardFlipSpadeGame, 0x00, 0x00, 0x00);
+        StatusBar_CODE_29EAA5();
+    } while (R8(0x14) == 0);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    FadeOutOfLevel_CODE_29E2B6();
+    return LevelScreenOff_CODE_208F6A();
+}
+
+Game::Next Game::SpadeIntro_CODE_208BED() {
+    // CODE_208BED (line 1398): the spade panel's intro room -- Toad picks
+    // the game (SMB3_ProcessSpadeGameIntro_Main and CODE_29E7AA a frame at
+    // a time until $14), then either a reload into that game's room
+    // (tileset $10 or $11) or back to the map.
+    W8(0x0211, 0x00);
+    W8(Ram::Global_MainScreenLayersMirror, 0x15);
+    W8(0x070E, 0x04);
+    W8(0x070F, 0x04);
+    W8(0x05E7, 0x50);
+    W8(0x05E8, 0xC4);  // the USA arm ($A9 is Japan's)
+    W8(0x070B, 0x0B);
+    W8(0x070C, 0x35);
+    W8(0x97, 0xA0);
+    W8(0x95, 0x78);
+    W8(0x96, 0x78);
+    W8(Ram::SpadeGame_CurrentState, 0x00);
+    W8(Ram::CardFlipGame_CursorPosIndex, 0x00);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::OverworldMusic_Minigame));
+    WriteNmiTimen(0x80);  // `(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB3_E) == $00`: USA has it
+    do {
+        // CODE_208C2B.
+        WaitForVBlank_CODE_20801F();
+        RunLevelEngine(kProcessSpadeGameIntro, 0x00, 0x00, 0x00);
+        RunLevelEngine(0x29E7AA, 0x00, 0x00, 0x00);
+    } while (R8(0x14) == 0);
+    const uint8_t type = R8(Ram::SpadeGame_GameType);
+    if (type == 0x04) {
+        W8(0x072D, 0x01);
+    } else if (type == 0x07) {
+        // CODE_208C49: `JSR CODE_2395C1` -- a JSL in intent (the listing's
+        // own note), so from bank $20 it runs $2095C1, the middle of
+        // CODE_20957E: ROL $07 (the carry is CMP #$07's, set), LDA $45,x
+        // with the X CODE_29E7AA left, and at 1 the world-8 stripe ($31).
+        const uint8_t v = R8(0x07);
+        W8(0x07, static_cast<uint8_t>((v << 1) | 0x01));
+        if (R8(static_cast<uint8_t>(0x45 + static_cast<uint8_t>(lastEngineX_))) == 0x01) {
+            UploadStripeImageIndex_CODE_2095D5(0x31);
+        }
+    }
+    // CODE_208C50.
+    W8(0x02D4, 0x00);
+    W8(0x070F, 0x00);
+    FadeOutOfLevel_CODE_29E2B6();
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    WaitForVBlank_CODE_20801F();
+    WriteNmiTimen(0x00);
+    if (R8(0x069A) != 0) {
+        uint8_t y = 0x00;
+        if (type == 0x01) {
+            W8(0x073B, 0x01);
+            y = 0x10;
+        } else if (type == 0x02) {
+            W8(0x073B, 0x02);
+            y = 0x11;
+        }
+        // CODE_208C86.
+        W8(Ram::Global_TilesetFromHeader, y);
+        W8(Ram::Level_GraphicsAndPaletteSettingFromHeader, y);
+        if (y != 0x00) {
+            W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
+            // CODE_208C9D: $00-$68 and $75-$FD cleared (the loop skips
+            // $69-$74), then $0400-$04CF, and the room loads.
+            for (int a = 0xFD; a >= 0; --a) {
+                if (a >= 0x69 && a <= 0x74) continue;
+                W8(static_cast<uint32_t>(a), 0x00);
+            }
+            for (int a = 0xCF; a >= 0; --a) W8(0x0400 + static_cast<uint32_t>(a), 0x00);
+            return Next::Level_208753;
+        }
+    }
+    // CODE_208CBA.
+    W8(0x069A, 0x00);
+    return Next::Level_208F76;
 }
 
 // --- the plain leaves ----------------------------------------------------------------

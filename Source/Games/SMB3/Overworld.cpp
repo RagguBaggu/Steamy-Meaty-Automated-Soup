@@ -75,6 +75,8 @@ constexpr uint32_t kStaticOverworldTiles = 0x31B000;     // SMB3_Bank41Graphics_
 constexpr uint32_t kAnimatedOverworldTiles1 = 0x31A000;  // SMB3_Bank41Graphics_FG_AnimatedOverworldTiles1
 constexpr uint32_t kLayer3Letters = 0x388000;            // SMB3_Bank38Graphics_Layer3_Letters, $1000
 constexpr uint32_t kSpriteOverworld = 0x38C000;          // SMB3_Bank38Graphics_Sprite_Overworld, $4000
+constexpr uint32_t kDATA_218000_ClearMasks = 0x218000;   // the game over's cleared-level masks, 64 per world
+constexpr uint32_t kDATA_21CDDB_MapBros = 0x21CDDB;      // the three map enemies a game over removes
 
 // SMB3_IndividualPlayerData's field offsets from ReserveSlots, and the
 // stride between the two players.
@@ -430,7 +432,10 @@ bool Game::MapLoad_CODE_208251() {
     if (R8(Ram::Overworld_EnableDarknessFlag) != 0) {
         W8(0x0291, 0x03);
         if (R8(Ram::Overworld_CurrentProcess) != 0) {
-            Stub("CODE_2AF9A9 and SMB3_UpdateDarknessCircleWindowPos (world 8's darkness)", "M6");
+            // The darkness window's setup (CODE_2AF9A9 sets its own X and Y)
+            // and its first position, then into CODE_20843B.
+            RunLevelSetup(0x2AF9A9, R8(Ram::Overworld_CurrentProcess), 0x30, 0x00);
+            RunLevelEngine(0x2AFCAA, 0x00, 0x00, 0x00);  // SMB3_UpdateDarknessCircleWindowPos_Main
             return true;
         }
     }
@@ -445,7 +450,7 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
             W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
             if (R8(Ram::Overworld_EnableDarknessFlag) != 0 && R8(Ram::Overworld_CurrentProcess) != 0 &&
                 R8(Ram::Level_PauseMenuStatus) == 0) {
-                Stub("SMB3_UpdateDarknessCircleWindowPos_Main (world 8's darkness)", "M6");
+                RunLevelEngine(0x2AFCAA, 0x00, 0x00, 0x00);  // SMB3_UpdateDarknessCircleWindowPos_Main
             }
         }
         // CODE_208452.
@@ -453,10 +458,13 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
         ResetSpriteOAM();
         OverworldTileAnimations();
         if (R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
-            Stub("CODE_29D8E0, SMB3_DrawWorld5CloudSprite and CODE_238C1B (the item inventory)", "M6");
+            // CODE_208467: the item inventory, then back to CODE_20843B.
+            RunLevelEngine(0x29D8E0, 0x00, 0x00, 0x00);
+            RunLevelEngine(0x2382A3, 0x00, 0x00, 0x00);  // SMB3_DrawWorld5CloudSprite_Main
+            RunLevelEngine(0x238C1B, 0x00, 0x00, 0x00);
             continue;
         }
-        Stub("CODE_2380AB (the map engine: the player, the map sprites and the processes)", "M6");
+        RunLevelEngine(0x2380AB, 0x00, 0x00, 0x00);  // the map engine
         const uint8_t process = R8(Ram::Overworld_CurrentProcess);
         if (process >= 0x02) {
             StatusBar_CODE_29EAA5();
@@ -1014,6 +1022,256 @@ void Game::OverworldTileAnimations() {
     W16(0x0240, static_cast<uint16_t>(R16(0x0240) + R16(kDATA_21E925 + y)));
     W16(0x023E, static_cast<uint16_t>(0x2000 + R16(kDATA_21E935 + y)));
     W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(frame + 1));
+}
+
+
+// --- the game over (M6) --------------------------------------------------------------
+
+Game::Next Game::GameOver_CODE_20916F() {
+    // CODE_20916F ($2091AA; line 2096): the player (X, from CODE_20914A's
+    // life count) is out of lives -- the map rebuilt with the GAME OVER box.
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    W8(0x005A + player, 0x01);
+    W8(Ram::Global_TilesetFromHeader, 0x00);
+    W8(0x20, 0x00);
+    W8(Ram::Overworld_CurrentWarpWhistleState, 0x00);
+    W8(0x0711, 0x00);
+    W8(0x1DCB, 0x58);
+    W8(0x034D, 0x00);
+    return GameOverScreen_CODE_209186();
+}
+
+Game::Next Game::GameOverScreen_CODE_209186() {
+    for (;;) {
+        // CODE_209186 ($2091C1; line 2106).
+        WriteNmiTimen(0x00);
+        ResetSpriteOAM();
+        ResetLayerPositions_CODE_20F9EC();
+        W8(Ram::Global_ScratchRAM00, 0xFF);
+        W8(Ram::Global_ScratchRAM01, 0x00);
+        ClearStripesAndVram_CODE_20FA0B();
+        W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+        W8(Reg::ScreenDisplayRegister, 0x80);
+        if (R8(0x0728) == 0) {
+            W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_GameOver));
+            W8(0x02D8, 0xA0);
+        }
+        // CODE_2091AF: the map's graphics, with smaller uploads than the
+        // map load's ($1000 and $2000).
+        W16(Reg::VRAMAddressLo, 0x2000);
+        W8(Reg::VRAMAddressIncrementValue, 0x80);
+        W16(Dma::Parameters(0), 0x1801);
+        W16(Dma::Parameters(1), 0x1801);
+        W16(Dma::Parameters(2), 0x1801);
+        if (R8(Ram::Global_CurrentWorld) == 0x04) {
+            W16(Dma::SourceLo(0), static_cast<uint16_t>(kAnimatedOverworldTiles5));
+            W8(Dma::SourceBank(0), static_cast<uint8_t>(kAnimatedOverworldTiles5 >> 16));
+            W16(Dma::SizeLo(0), 0x1000);
+            W8(Reg::DMAEnable, 0x01);
+            W16(Reg::VRAMAddressLo, 0x2800);
+            W16(Dma::SourceLo(0), static_cast<uint16_t>(kStaticOverworldTiles));
+            W8(Dma::SourceBank(0), static_cast<uint8_t>(kStaticOverworldTiles >> 16));
+            W16(Dma::SizeLo(0), 0x1000);
+            W8(Reg::DMAEnable, 0x01);
+        } else {
+            // CODE_209201.
+            W16(Dma::SourceLo(0), static_cast<uint16_t>(kAnimatedOverworldTiles1));
+            W8(Dma::SourceBank(0), static_cast<uint8_t>(kAnimatedOverworldTiles1 >> 16));
+            W16(Dma::SizeLo(0), 0x2000);
+            W8(Reg::DMAEnable, 0x01);
+        }
+        // CODE_209215.
+        W16(Dma::SourceLo(1), static_cast<uint16_t>(kSpriteOverworld));
+        W16(Dma::SourceLo(2), static_cast<uint16_t>(kLayer3Letters));
+        W8(Dma::SourceBank(1), static_cast<uint8_t>(kLayer3Letters >> 16));
+        W8(Dma::SourceBank(2), static_cast<uint8_t>(kLayer3Letters >> 16));
+        W16(Dma::SizeLo(1), 0x4000);
+        W16(Dma::SizeLo(2), 0x1000);
+        W16(Reg::VRAMAddressLo, 0x6000);
+        W8(Reg::DMAEnable, 0x02);
+        W16(Reg::VRAMAddressLo, 0x5800);
+        W8(Reg::DMAEnable, 0x04);
+        // MVN from $1CBE00 (the listing's glitch: bank $3C was meant) into
+        // the palette mirror; the palette load below overwrites it before
+        // anything shows.
+        for (uint32_t i = 0; i < 0x200; ++i) {
+            W8(PaletteMirror::Base + i, R8(0x1CBE00 + i));
+        }
+        uint8_t x = static_cast<uint8_t>(R8(Ram::Global_TwoPlayerGameFlag) - 1);
+        do {
+            // CODE_209261.
+            W8(Ram::Overworld_Mario_YPosLo + x, R8(0x7E3975 + x));
+            W8(Ram::Overworld_Mario_XPosHi + x, R8(0x7E3977 + x));
+            W8(Ram::Overworld_Mario_XPosLo + x, R8(0x7E3979 + x));
+            W8(Ram::Overworld_Mario_UnusedRAM2 + x, R8(0x7E397B + x));
+            W8(Ram::Overworld_Mario_MovementDirection + x, R8(0x7E3992 + x));
+            --x;
+        } while (!(x & 0x80));
+        LoadOverworldLayout_CODE_29BE21();
+        x = R8(Ram::Level_Player_CurrentCharacter);
+        W8(Ram::Overworld_Mario_MovementDirection + x, R8(0x7E3992 + x));
+        uint8_t darkness = 0;
+        if (R8(Ram::Global_CurrentWorld) == 0x07 && R8(Ram::Overworld_Mario_XPosHi + x) == 0x02) {
+            darkness = 1;
+        }
+        // CODE_2092A2.
+        W8(Ram::Overworld_EnableDarknessFlag, darkness);
+        uint8_t y = R8(Ram::Level_Player_CurrentCharacter);
+        W8(0xB7, R8(0x0722 + y));
+        ColumnFromPosition_CODE_2097BA(R8(0x0724 + y));
+        W8(0x23, R8(0x24));
+        W8(Ram::Level_GraphicsAndPaletteSettingFromHeader, 0x00);
+        W8(0x0612, 0x20);
+        UploadStripeImageIndex_CODE_2095D5(0x02);
+        StatusBarCards_CODE_20F58D();
+        StatusBar_CODE_29EAA5();
+        DrawPlayerLetterOnStatusBar();
+        DrawWorldNumberOnStatusBar();
+        UploadStripeImageIndex_CODE_2095D5(0x00);
+        if (darkness == 0) {
+            LoadColumns_CODE_209C85();
+        }
+        // CODE_2092E2.
+        World8Stripe_CODE_20957E();
+        DrawMapBorders_CODE_2A8B4B();
+        y = R8(Ram::Level_Player_CurrentCharacter);
+        W8(0x0210, R8(0x0722 + y));
+        W8(0xB7, R8(0x0722 + y));
+        W8(0x12, R8(0x0724 + y));
+        W8(0x0211, R8(0x0724 + y));
+        ColumnFromPosition_CODE_2097BA(R8(0x0724 + y));
+        if (R8(0x0728) == 0) {
+            // CODE_238000 is a lone RTL. The box: CONTINUE / END, or with
+            // the other player still alive, the two-player version.
+            RunLevelEngine(0x2AF800, 0x00, 0x00, 0x00);
+            W8(0x0287, 0x44);
+            uint8_t stripe = 0x14;
+            W8(0x0281, 0x2C);
+            W8(0x034D, 0x01);
+            if (R8(Ram::Global_TwoPlayerGameFlag) == 0x02 &&
+                !(R8(Ram::Level_Player_MariosLives + (R8(Ram::Level_Player_CurrentCharacter) ^ 0x01)) & 0x80)) {
+                stripe = 0x15;
+                W8(0x034D, 0x00);
+                W8(0x0281, 0x24);
+                W8(0x1DCB, 0x60);
+            }
+            // CODE_20933F.
+            UploadStripeImageIndex_CODE_2095D5(stripe);
+            RunLevelEngine(0x2AF867, 0x00, 0x00, 0x00);
+        }
+        // CODE_209347.
+        W8(0x0216, 0xEF);
+        W8(0x021B, 0x00);
+        W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+        LoadPalettes_CODE_29C82B();  // CODE_29C794
+        W8(Ram::Global_SpecialLayerBGModeAndTileSizeSettingMirror, 0x01);
+        W8(0x020F, 0x11);
+        W8(Ram::Global_BGModeAndTileSizeSettingMirror, 0x09);
+        W8(Reg::BGModeAndTileSizeSetting, 0x09);
+        W8(Ram::Global_MainScreenLayersMirror, 0x17);
+        W8(Ram::Global_OAMSizeAndDataAreaDesignationMirror, 0x03);
+        WriteNmiTimen(0x80);
+        ResetSpriteOAM();
+        RunLevelEngine(0x23840D, 0x00, 0x00, 0x00);
+        // The player's seven card slots cleared ($23 on for Luigi)...
+        const uint8_t cur = R8(Ram::Level_Player_CurrentCharacter);
+        y = cur == 0 ? 0x06 : static_cast<uint8_t>(0x23 + 0x06);
+        for (int i = 6; i >= 0; --i) {
+            W8(IndividualPlayerData::CardSlots(0) + y, 0x00);
+            --y;
+        }
+        // ...and this world's progress: CODE_2093BE ANDs the player's 64
+        // cleared-level bytes with the world's DATA_218000 masks.
+        uint16_t yy = cur == 0 ? 0x3F : 0x7F;
+        uint16_t xx = static_cast<uint16_t>(((R8(Ram::Global_CurrentWorld) + 1) << 6) - 1);
+        for (int i = 0x3F; i >= 0; --i) {
+            W8(Ram::Overworld_LevelsClearedBits + yy, static_cast<uint8_t>(R8(Ram::Overworld_LevelsClearedBits + yy) &
+                                                                           R8(kDATA_218000_ClearMasks + xx)));
+            --xx;
+            --yy;
+        }
+        W8(Ram::Global_ScratchRAM00, 0xFF);  // $00 ends at -1
+        ClearMapBros_CODE_209594();
+        RunLevelEngine(0x29E29D, 0x00, 0x00, 0x00);  // the fade in (it waits)
+        W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
+        W8(Reg::ScreenDisplayRegister, 0x0F);
+        uint8_t box;
+        for (;;) {
+            // CODE_2093DD: the box, a frame at a time, until state 6 (END)
+            // or 9 (CONTINUE, or in two players the other one's turn).
+            WaitForVBlank_CODE_20801F();
+            ResetSpriteOAM();
+            RunLevelEngine(0x23840D, 0x00, 0x00, 0x00);
+            box = R8(0x0728);
+            if (box != 0x00 && box != 0x01) {
+                RunLevelEngine(0x2382A3, 0x00, 0x00, 0x00);  // SMB3_DrawWorld5CloudSprite_Main
+            }
+            // CODE_2093F4.
+            box = R8(0x0728);
+            if (box == 0x06) break;
+            if (box == 0x09) {
+                if (R8(Ram::Global_TwoPlayerGameFlag) == 0x01) goto CODE_209419;
+                break;
+            }
+        }
+        // CODE_209406.
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+        FadeOutOfLevel_CODE_29E2B6();
+        if (R8(0x0728) == 0x09) goto CODE_209419;
+        continue;  // JMP CODE_209186: the screen rebuilt
+    CODE_209419:
+        W8(0x0728, 0x00);
+        if (R8(0x1DCB) < 0x70) {
+            // CODE_209426: a continue -- the map position kept, four lives.
+            W8(0x0728, 0x00);
+            W8(0x1DCB, 0x00);
+            W8(Ram::NorSprXXX_GiantQuestionMarkBlock_BlockHitFlags, 0x00);
+            x = R8(Ram::Level_Player_CurrentCharacter);
+            W8(0x0722 + x, R8(0x0210));
+            W8(0x0724 + x, R8(0x12));
+            W8(0x7E3975 + x, R8(Ram::Overworld_Mario_YPosLo + x));
+            W8(0x7E3977 + x, R8(Ram::Overworld_Mario_XPosHi + x));
+            W8(0x7E3979 + x, R8(Ram::Overworld_Mario_XPosLo + x));
+            W8(0x7E397B + x, R8(Ram::Overworld_Mario_UnusedRAM2 + x));
+            W8(0x073F + x, 0x00);
+            W8(Ram::Level_Player_MariosLives + x, 0x04);  // the non-Japan arm, after the saves
+        }
+        // CODE_209460.
+        ClearMapBros_CODE_209594();
+        W8(Reg::ScreenDisplayRegister, 0x80);
+        W8(Ram::Overworld_CurrentProcess, 0x00);
+        return NextPlayersTurn_CODE_2084F8(R8(Ram::Level_Player_CurrentCharacter));
+    }
+}
+
+void Game::ClearMapBros_CODE_209594() {
+    // CODE_209594 ($2095CF; line 2560): in a two-player game with either
+    // player still alive, nothing; otherwise the three kinds of map enemy
+    // in DATA_21CDDB are taken off the map, and the anchor and the map
+    // timers reset.
+    uint8_t y = R8(Ram::Global_TwoPlayerGameFlag);
+    if (y != 0x01) {
+        --y;
+        do {
+            // CODE_20959C.
+            if (!(R8(Ram::Level_Player_MariosLives + y) & 0x80)) return;  // CODE_2095D3
+            --y;
+        } while (!(y & 0x80));
+    }
+    // CODE_2095A4.
+    for (int x = 2; x >= 0; --x) {
+        for (int yy = 0x0D; yy >= 0; --yy) {
+            const uint8_t id = R8(Ram::Overworld_OWSpr_SpriteID + static_cast<uint32_t>(yy));
+            if (id != 0 && id == R8(kDATA_21CDDB_MapBros + static_cast<uint32_t>(x))) {
+                W8(Ram::Overworld_OWSpr_SpriteID + static_cast<uint32_t>(yy),
+                   static_cast<uint8_t>(Def::SpriteID_OWSpr00_NoSprite));
+            }
+        }
+    }
+    W8(0x7E3967, 0x00);
+    W8(Ram::Overworld_UsedReserveAnchorFlag, 0x00);
+    W8(0x7E3968, 0x1F);
+    W8(0x7E3969, 0x40);
 }
 
 } // namespace Games::SMB3

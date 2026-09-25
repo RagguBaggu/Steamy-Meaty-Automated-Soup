@@ -201,6 +201,8 @@ def run_cartridge(d):
     key = hashlib.sha1()
     for name in ("kind.txt", "io.bin", "pre_wram.bin", "pre_vram.bin", "pre_cgram.bin", "pre_oam.bin"):
         key.update(load(d, name))
+    if os.path.exists(os.path.join(d, "vmain.txt")):
+        key.update(load(d, "vmain.txt"))
     key.update(ROM_KEY)
     key = key.hexdigest()
     cache = os.path.join(d, "cart_key.txt")
@@ -209,13 +211,18 @@ def run_cartridge(d):
             return None, open(os.path.join(d, "cart_stop.txt")).read()
         writes = [tuple(int(v, 16) for v in line.split()) for line in load(d, "cart_writes.txt").decode().splitlines()]
         return (load(d, "cart_wram.bin"), load(d, "cart_vram.bin"), load(d, "cart_cgram.bin"),
-                load(d, "cart_oam.bin"), writes, load(d, "cart_unknown.txt").decode().split()), None
+                load(d, "cart_oam.bin"), writes, load(d, "cart_unknown.txt").decode().split(),
+                load(d, "cart_sram.bin") if os.path.exists(os.path.join(d, "cart_sram.bin")) else None), None
     kind_line = load(d, "kind.txt").decode().split()
     kind = kind_line[0]
     io = load(d, "io.bin")
     m = Oracle(io, ROM, wram=load(d, "pre_wram.bin"), sram=io[12 + 128:12 + 128 + 0x2000])
     m.load_ppu(load(d, "pre_vram.bin"), load(d, "pre_cgram.bin"))
     m.oam = bytearray(load(d, "pre_oam.bin"))
+    # VMAIN ($2115) is write-only, so a state carries it apart: vmain.txt
+    # (hex), which the generators write and the probe's replay restores.
+    if os.path.exists(os.path.join(d, "vmain.txt")):
+        m.vmain = int(load(d, "vmain.txt").decode().split()[0], 16)
     for ch in range(8):
         m.dma[ch][:] = io[12 + ch * 16:12 + ch * 16 + 16]
     m.p |= cpu65816.FLAG_M | cpu65816.FLAG_X
@@ -269,12 +276,16 @@ def run_cartridge(d):
         return None, stop
     unknown = ["$%04X" % r for r in sorted(m.unknown_reads) if not 0x4300 <= r <= 0x437F]
     for name, data in (("cart_wram.bin", m.wram), ("cart_vram.bin", m.vram), ("cart_cgram.bin", m.cgram),
-                       ("cart_oam.bin", m.oam)):
+                       ("cart_oam.bin", m.oam), ("cart_sram.bin", m.sram)):
         open(os.path.join(d, name), "wb").write(bytes(data))
     open(os.path.join(d, "cart_writes.txt"), "w").write("".join("%04X %02X\n" % w for w in m.cpu_writes))
     open(os.path.join(d, "cart_unknown.txt"), "w").write(" ".join(unknown))
+    # The VMAIN the routine left, so a generator can carry it into the next
+    # state (the register is write-only, so the dumps cannot).
+    open(os.path.join(d, "cart_vmain.txt"), "w").write("%02X\n" % m.vmain)
     open(cache, "w").write(key)
-    return (bytes(m.wram), bytes(m.vram), bytes(m.cgram), bytes(m.oam), list(m.cpu_writes), unknown), None
+    return (bytes(m.wram), bytes(m.vram), bytes(m.cgram), bytes(m.oam), list(m.cpu_writes), unknown,
+            bytes(m.sram)), None
 
 
 def check_one(d):
@@ -293,7 +304,7 @@ def check_one(d):
     cart, stop = run_cartridge(d)
     if stop is not None:
         return name, "STOP", ["%-34s STOP %s" % (name, stop)]
-    wram, vram, cgram, oam, writes, unknown = cart
+    wram, vram, cgram, oam, writes, unknown, sram = cart
     # $03 in routine states: SMB3_ExecutePtr saves the caller's Y there, and
     # Game's own routines do not carry register values between routines (see
     # Game::ExecutePtrAbsoluteScratch), so $03 is excused -- except in
@@ -307,7 +318,12 @@ def check_one(d):
     for label, c, p, skip in (("WRAM", wram, load(d, "post_wram.bin"), masked),
                               ("VRAM", vram, load(d, "post_vram.bin"), lambda i: False),
                               ("CGRAM", cgram, load(d, "post_cgram.bin"), lambda i: False),
-                              ("OAM", oam, load(d, "post_oam.bin"), lambda i: False)):
+                              ("OAM", oam, load(d, "post_oam.bin"), lambda i: False),
+                              # SRAM, where both sides have it (caches and
+                              # port dumps from before 2026-09-25 do not).
+                              ("SRAM", sram or b"", load(d, "post_sram.bin")
+                               if sram is not None and os.path.exists(os.path.join(d, "post_sram.bin")) else b"",
+                               lambda i: False)):
         bad = [i for i in range(min(len(c), len(p))) if c[i] != p[i] and not skip(i)]
         if bad:
             good = False

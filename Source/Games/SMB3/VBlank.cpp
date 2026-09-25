@@ -276,11 +276,11 @@ void Game::VBlankPath_CODE_20F25A() {
         carry = (v & 0x01) != 0;
     }
     PollJoypadInputs();
-    Stub("SMB3_ProcessSlidingPictureSpadeGame_Main ($239953)", "M6");
+    RunLevelEngine(0x239953, 0x00, 0x00, 0x00);  // SMB3_ProcessSlidingPictureSpadeGame_Main
     W8(Ram::Global_FrameCounter, static_cast<uint8_t>(R8(Ram::Global_FrameCounter) + 1));
     W8(Reg::ScreenDisplayRegister, R8(Ram::Global_ScreenDisplayRegisterMirror));
     W8(Reg::HDMAEnable, R8(Ram::Global_HDMAEnableMirror));
-    Stub("CODE_29EAA5 ($29EAA5, the minigames' status bar)", "M6");
+    StatusBar_CODE_29EAA5();
     VBlankTail_CODE_20F0C7();
 }
 

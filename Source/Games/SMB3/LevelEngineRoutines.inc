@@ -3,12 +3,28 @@
 // listing label, with its SMAS (USA) address and listing line. Included
 // inside class LevelEngine (LevelEngine.h).
 
+void CODE_20801F(); // $20801F, line 29
+void CODE_20804D(); // $20804D, line 57
+void CODE_209701(); // $20973C, line 2770
+void SMB3_GiveDiceRollReward_Main(); // $20975B, line 2794
 void CODE_2097BA(); // $2097F5, line 2888
 void CODE_209B7C(); // $209BB7, line 3091
+void CODE_209D1F(); // $209D5A, line 3290
+void CODE_209D63(); // $209D9E, line 3331
+void CODE_209D7A(); // $209DB5, line 3344
+void CODE_209E42(); // $209E7D, line 3459
+void CODE_209E43(); // $209E7E, line 3462
+void CODE_209E73(); // $209EAE, line 3489
+void CODE_209EFC(); // $209F37, line 3577
 void CODE_209F2E(); // $209F69, line 3610
 void CODE_209F86(); // $209FC1, line 3664
 void CODE_209F99(); // $209FD4, line 3681
 void CODE_209FA5(); // $209FE0, line 3693
+void CODE_20AF6F(); // $20AF6F, line 4095
+void SMB3_LoadSpadeGameGFX_Main(); // $20AF85, line 4110
+void SMB3_CopyOfDMADataToVRAM_Main(); // $20AFF0, line 103884
+void SMB3_DMADataToVRAM_Entry2(); // $20B013, line 103856
+void SMB3_DMADataToVRAM_Main(); // $20B016, line 103858
 void CODE_20E237(); // $20E237, line 8519
 void CODE_20E4C3(); // $20E4C3, line 8816
 void CODE_20E559(); // $20E559, line 8892
@@ -103,6 +119,8 @@ void CODE_22CBA6(); // $22CBA6, line 25468
 void CODE_22CBA8(); // $22CBA8, line 25470
 void CODE_22CBAA(); // $22CBAA, line 25472 (entered by a branch from another routine)
 void CODE_22E000(); // $22E000, line 25803
+void SMB3_ResetSpriteOAMRt_Main(); // $22E0A9, line 102696
+void SMB3_GetRand_Main(); // $22E103, line 101624
 void CODE_22F000(); // $22F000, line 26741
 void CODE_22F004(); // $22F004, line 26745
 void CODE_22F089(); // $22F089, line 26820
@@ -116,6 +134,166 @@ void CODE_22F371(); // $22F371, line 27295
 void CODE_22F3D1(); // $22F3D1, line 27352
 void CODE_22F420(); // $22F420, line 27389
 void CODE_22F421(); // $22F421, line 27392
+void CODE_238000(); // $238000, line 27466
+void CODE_2380AB(); // $2380AB, line 27559
+void CODE_23818F(); // $23818F, line 27671
+void CODE_2381ED(); // $2381ED, line 27712
+void CODE_238226(); // $238226, line 27735
+void CODE_23822B(); // $23822B, line 27738 (entered by a branch from another routine)
+void SMB3_DrawWorld5CloudSprite_Main(); // $2382A3, line 105610
+void CODE_2382C5(); // $2382C5, line 27799
+void CODE_2382D2(); // $2382D2, line 27808
+void CODE_2382F3(); // $2382F3, line 27830
+void CODE_2382FD(); // $2382FD, line 27839
+void CODE_238306(); // $238306, line 27848
+void CODE_238338(); // $238338, line 27878
+void CODE_2383D1(); // $2383D1, line 27967
+void CODE_2383F2(); // $2383F2, line 27984
+void CODE_23840D(); // $23840D, line 28002
+void CODE_23842F(); // $23842F, line 28019
+void CODE_238441(); // $238441, line 28030
+void CODE_238573(); // $238573, line 28186
+void CODE_238577(); // $238577, line 28189
+void CODE_238593(); // $238593, line 28206
+void CODE_2385AD(); // $2385AD, line 28217 (entered by a branch from another routine)
+void CODE_2385B0(); // $2385B0, line 28219
+void CODE_2385D8(); // $2385D8, line 28241 (entered by a branch from another routine)
+void CODE_238606(); // $238606, line 28259
+void CODE_23860B(); // $23860B, line 28265
+void CODE_238631(); // $238631, line 28287
+void CODE_23863B(); // $23863B, line 28295
+void CODE_238652(); // $238652, line 28310
+void CODE_238758(); // $238758, line 28439
+void CODE_238780(); // $238780, line 28459 (entered by a branch from another routine)
+void CODE_238785(); // $238785, line 28462
+void CODE_23878D(); // $23878D, line 28467
+void CODE_2387E4(); // $2387E4, line 28510
+void CODE_23882E(); // $23882E, line 28551
+void CODE_238891(); // $238891, line 28604
+void CODE_2388A6(); // $2388A6, line 28619
+void CODE_238922(); // $238922, line 28695
+void CODE_23894C(); // $23894C, line 28718
+void CODE_238951(); // $238951, line 28724
+void CODE_238956(); // $238956, line 28727
+void CODE_2389FE(); // $2389FE, line 28825
+void CODE_238A4E(); // $238A4E, line 28872
+void CODE_238B1A(); // $238B1A, line 28980
+void CODE_238B1D(); // $238B1D, line 28982
+void CODE_238B27(); // $238B27, line 28988
+void CODE_238B89(); // $238B89, line 29038 (entered by a branch from another routine)
+void CODE_238B8E(); // $238B8E, line 29041
+void CODE_238B9D(); // $238B9D, line 29047
+void CODE_238BA2(); // $238BA2, line 29051 (entered by a branch from another routine)
+void CODE_238BA7(); // $238BA7, line 29054 (entered by a branch from another routine)
+void CODE_238BD0(); // $238BD0, line 29079
+void CODE_238BD5(); // $238BD5, line 29083
+void CODE_238C1B(); // $238C1B, line 29120
+void CODE_238C27(); // $238C27, line 29127
+void DrawWorldNumbersAbovePipes(); // $238DB4, line 29319
+void CODE_238DD7(); // $238DD7, line 29339
+void SMB3_GetOverworldTilePlayerIsOn_Main(); // $238DD8, line 29345
+void CODE_238E15(); // $238E15, line 29391
+void CODE_238EFC(); // $238EFC, line 29527
+void CODE_23934F(); // $23934F, line 30216
+void CODE_23935E(); // $23935E, line 30228
+void CODE_239362(); // $239362, line 30234
+void CODE_23936B(); // $23936B, line 30242
+void CODE_23936F(); // $23936F, line 30248
+void CODE_239373(); // $239373, line 30256
+void CODE_2393BC(); // $2393BC, line 30298
+void CODE_2393E6(); // $2393E6, line 30324
+void CODE_239410(); // $239410, line 30350
+void SMB3_ProcessSpadeGameIntro_Main(); // $239486, line 30413
+void CODE_2394A2(); // $2394A2, line 30429
+void SMB3_SpadeGameIntroState00_DrawTextBox_Main(); // $2394BD, line 30448
+void SMB3_SpadeGameIntroState08_DelayFadeOut_Main(); // $2394FC, line 30484
+void SMB3_SpadeGameIntroState01_DisplayText_Main(); // $239513, line 30502
+void SMB3_SpadeGameIntroState07_DisplayText_Main(); // $239513, line 30504
+void CODE_239519(); // $239519, line 30510 (entered by a branch from another routine)
+void SMB3_SpadeGameIntroState06_DoNothing_Main(); // $2395B0, line 30645
+void CODE_2395B1(); // $2395B1, line 30651
+void CODE_2395C1(); // $2395C1, line 30668
+void SMB3_SpadeGameIntroState02_RollDice_Main(); // $2395F5, line 30694
+void CODE_239657(); // $239657, line 30742
+void CODE_2396EB(); // $2396EB, line 30820
+void CODE_239752(); // $239752, line 30883
+void CODE_23977D(); // $23977D, line 30910
+void CODE_2397B1(); // $2397B1, line 30941
+void CODE_2397DE(); // $2397DE, line 30966
+void CODE_2397EC(); // $2397EC, line 30978
+void CODE_2397FA(); // $2397FA, line 30985
+void CODE_239827(); // $239827, line 31013
+void CODE_239853(); // $239853, line 31040
+void SMB3_DrawSpadeGameSideBorders_Main(); // $239871, line 31062
+void CODE_23987A(); // $23987A, line 31068
+void SMB3_ProcessSlidingPictureSpadeGame_Main(); // $239953, line 31166
+void CODE_239957(); // $239957, line 31171
+void DATA_23995F(); // $23995F, line 31177
+void CODE_239963(); // $239963, line 31183
+void CODE_23996E(); // $23996E, line 31193
+void CODE_239972(); // $239972, line 31199
+void CODE_23997B(); // $23997B, line 31207
+void DATA_239987(); // $239987, line 31214
+void SMB3_SlidingPictureGameState00_InitializeRowRAM_Main(); // $239993, line 31225
+void SMB3_SlidingPictureGameState01_PlayGame_Main(); // $2399D5, line 31255
+void CODE_239A24(); // $239A24, line 31292
+void CODE_239A29(); // $239A29, line 31295 (entered by a branch from another routine)
+void CODE_239A3C(); // $239A3C, line 31308
+void CODE_239A4F(); // $239A4F, line 31324
+void SMB3_SlidingPictureRowState00_Sliding_Main(); // $239A4F, line 31323
+void SMB3_SlidingPictureRowState01_DelaySlidingIntoPlace_Main(); // $239A6F, line 31343
+void SMB3_SlidingPictureRowState02_SlowDown_Main(); // $239A7A, line 31353
+void SMB3_SlidingPictureRowState03_LockInPlace_Main(); // $239ABB, line 31391
+void SMB3_SlidingPictureRowState04_JiggleAndCheckIfPictureIsLinedUp_Main(); // $239AE5, line 31415
+void SMB3_SlidingPictureRowState05_CheckIfAnotherRoundShouldBegin_Main(); // $239B6D, line 31488
+void CODE_239B8D(); // $239B8D, line 31512
+void SMB3_SlidingPictureGameState02_FadeOut_Main(); // $239B98, line 31522
+void SMB3_SlidingPictureGameState03_ExitToOverworld_Main(); // $239BB5, line 31544
+void SMB3_SlidingPictureGameState04_DelayXUpText_Main(); // $239BCD, line 31561
+void SMB3_SlidingPictureGameState05_RewardLivesAndDisplayXUpText_Main(); // $239BE1, line 31579
+void CODE_239C32(); // $239C32, line 31617
+void CODE_239CC5(); // $239CC5, line 31686
+void CODE_239D00(); // $239D00, line 31725
+void CODE_239D21(); // $239D21, line 31738
+void CODE_239D40(); // $239D40, line 31753
+void CODE_239D47(); // $239D47, line 31757
+void SMB3_ProcessInitializationOfCardFlipGame_Main(); // $239DE8, line 31852
+void CODE_239DEC(); // $239DEC, line 31857
+void SMB3_CardFlipGameInitState00_ShuffleDeck_Main(); // $239DF9, line 31869
+void SMB3_CardFlipGameInitState01_BufferCardStripeImages_Main(); // $239E18, line 31890
+void CODE_239E2D(); // $239E2D, line 31902
+void SMB3_CardFlipGameInitState02_InitializeRAM_Main(); // $239E36, line 31912
+void SMB3_ProcessCardFlipSpadeGame_Main(); // $239E62, line 31940
+void CODE_239E76(); // $239E76, line 31952
+void SMB3_CardFlipGameState00_Normal_Main(); // $239E8F, line 31970
+void SMB3_CardFlipGameState01_InitializeCardFlip_Main(); // $239E99, line 31980
+void SMB3_CardFlipGameState02_CardFlipAnimation_Main(); // $239EC4, line 32005
+void SMB3_CardFlipGameState03_CheckForMatch_Main(); // $239EF0, line 32032
+void SMB3_CardFlipGameState04_GivePrizeAndDoWinAnimation_Main(); // $239EF7, line 32041
+void SMB3_CardFlipGameState05_InitializeFailedMatch_Main(); // $239F46, line 32082
+void SMB3_CardFlipGameState06_ExitToOverworld_Main(); // $239F7E, line 32111
+void SMB3_CardFlipGameState07_WaitAfterFailedMatch_Main(); // $239F86, line 32122
+void SMB3_CardFlipGameState08_FlipCardOverAgain_Main(); // $239FA6, line 32140
+void CODE_239FAF(); // $239FAF, line 32146 (entered by a branch from another routine)
+void CODE_239FE6(); // $239FE6, line 32178
+void SMB3_BufferCardFlipGameFaceUpCardStripeImage_Main(); // $23A02A, line 32218
+void SMB3_BufferCardFlipGameFaceDownCardStripeImage_Main(); // $23A0DA, line 32309
+void CODE_23A1C0(); // $23A1C0, line 32429
+void CODE_23A20B(); // $23A20B, line 32471
+void CODE_23A239(); // $23A239, line 32492
+void CODE_23A23F(); // $23A23F, line 32496 (entered by a branch from another routine)
+void CODE_23A24B(); // $23A24B, line 32503 (entered by a branch from another routine)
+void CODE_23A265(); // $23A265, line 32515
+void SMB3_HandleCardFlipCursorMovement_Main(); // $23A269, line 32522
+void CODE_23A2EA(); // $23A2EA, line 32593
+void SMB3_DrawCardFlipCursor_Main(); // $23A309, line 32610
+void SMB3_DrawFlippingCardFlipGameCard_Main(); // $23A383, line 32667
+void CODE_23A39F(); // $23A39F, line 32681
+void CODE_23A439(); // $23A439, line 32756
+void SMB3_DetermineCardFlipPrizeForCorrectMatch_Main(); // $23A454, line 32779
+void SMB3_CyclePaletteOfCardFlipGameBorder_Main(); // $23A49F, line 32824
+void CODE_23A4B0(); // $23A4B0, line 32837
+void SMB3_CheckIfAXYBArePressed_Main(); // $23A4DC, line 32858
 void CODE_23BF00(); // $23BF00, line 36827
 void CODE_23BF75(); // $23BF75, line 36891 (entered by a branch from another routine)
 void CODE_23BF7A(); // $23BF7A, line 36894
@@ -882,10 +1060,164 @@ void CODE_29A412(); // $29A412, line 80159
 void CODE_29A452(); // $29A452, line 80191 (entered by a branch from another routine)
 void CODE_29A4E2(); // $29A4E2, line 80262
 void CODE_29A52D(); // $29A52D, line 80304
+void CODE_29A821(); // $29A821, line 80572
+void CODE_29A833(); // $29A833, line 80584
+void CODE_29A837(); // $29A837, line 80590
+void SMB3_WarpWhistleState00_Unknown_Main(); // $29A88D, line 80637
+void CODE_29A8D7(); // $29A8D7, line 80673
+void SMB3_WarpWhistleState02_MovingWind_Main(); // $29A8E5, line 80685
+void CODE_29A927(); // $29A927, line 80720
+void SMB3_WarpWhistleState03_InitializeWarp_Main(); // $29A936, line 80731
+void SMB3_WarpWhistleState04_MovePlayerToNewPosition_Main(); // $29A96E, line 80761
+void CODE_29A9AB(); // $29A9AB, line 80790
+void CODE_29A9AE(); // $29A9AE, line 80795
+void CODE_29A9BB(); // $29A9BB, line 80804
+void CODE_29A9D9(); // $29A9D9, line 80819
+void CODE_29A9EF(); // $29A9EF, line 80831
+void CODE_29AA47(); // $29AA47, line 80873
+void CODE_29AA70(); // $29AA70, line 80900
+void CODE_29AAAB(); // $29AAAB, line 80927
+void CODE_29AAFE(); // $29AAFE, line 80968
+void CODE_29AB92(); // $29AB92, line 81051
+void CODE_29ABB5(); // $29ABB5, line 81072
+void CODE_29ABB9(); // $29ABB9, line 81075
+void CODE_29ABE2(); // $29ABE2, line 81090 (entered by a branch from another routine)
+void CODE_29ABE7(); // $29ABE7, line 81096
+void CODE_29AC0E(); // $29AC0E, line 81114
+void CODE_29AC1B(); // $29AC1B, line 81123
+void CODE_29AC4C(); // $29AC4C, line 81149
+void CODE_29AC61(); // $29AC61, line 81161
+void CODE_29AC7A(); // $29AC7A, line 81178
+void CODE_29AC86(); // $29AC86, line 81186 (entered by a branch from another routine)
+void CODE_29AC8B(); // $29AC8B, line 81189
+void CODE_29AC91(); // $29AC91, line 81194 (entered by a branch from another routine)
+void CODE_29ACC1(); // $29ACC1, line 81218
+void CODE_29AD07(); // $29AD07, line 81253
+void CODE_29AD61(); // $29AD61, line 81309
+void CODE_29AD99(); // $29AD99, line 81340
+void CODE_29ADBC(); // $29ADBC, line 81361
+void CODE_29ADBE(); // $29ADBE, line 81363 (entered by a branch from another routine)
+void CODE_29ADFC(); // $29ADFC, line 81388
+void CODE_29AE45(); // $29AE45, line 81425
+void CODE_29AE52(); // $29AE52, line 81434
+void CODE_29AE9F(); // $29AE9F, line 81469
+void CODE_29AEAA(); // $29AEAA, line 81477
+void CODE_29AEFE(); // $29AEFE, line 81517
+void CODE_29AF05(); // $29AF05, line 81525
+void CODE_29AF1F(); // $29AF1F, line 81539
+void CODE_29AF45(); // $29AF45, line 81562
+void CODE_29AF48(); // $29AF48, line 81565 (entered by a branch from another routine)
+void CODE_29AF4B(); // $29AF4B, line 81568 (entered by a branch from another routine)
+void CODE_29AF74(); // $29AF74, line 81589 (entered by a branch from another routine)
+void CODE_29B071(); // $29B071, line 81716
+void CODE_29B0A1(); // $29B0A1, line 81738 (entered by a branch from another routine)
+void CODE_29B0A4(); // $29B0A4, line 81741 (entered by a branch from another routine)
+void CODE_29B0AB(); // $29B0AB, line 81745
+void CODE_29B0F6(); // $29B0F6, line 81786
+void CODE_29B107(); // $29B107, line 81795
+void CODE_29B11A(); // $29B11A, line 81803
+void CODE_29B11F(); // $29B11F, line 81807
+void CODE_29B17F(); // $29B17F, line 81853
+void CODE_29B1A1(); // $29B1A1, line 81873
+void CODE_29B1AF(); // $29B1AF, line 81885
+void CODE_29B1DE(); // $29B1DE, line 81907
+void CODE_29B22B(); // $29B22B, line 81933 (entered by a branch from another routine)
+void CODE_29B22C(); // $29B22C, line 81938
+void CODE_29B279(); // $29B279, line 81969
+void CODE_29B2AF(); // $29B2AF, line 82000
+void CODE_29B2ED(); // $29B2ED, line 82029
+void CODE_29B2EF(); // $29B2EF, line 82031
+void CODE_29B2F9(); // $29B2F9, line 82042
+void CODE_29B331(); // $29B331, line 82071
+void CODE_29B332(); // $29B332, line 82074
+void CODE_29B36E(); // $29B36E, line 82108
+void CODE_29B438(); // $29B438, line 82212
+void CODE_29B485(); // $29B485, line 82251 (entered by a branch from another routine)
+void CODE_29B486(); // $29B486, line 82256
+void CODE_29B490(); // $29B490, line 82266
+void CODE_29B51E(); // $29B51E, line 82340
+void CODE_29B58F(); // $29B58F, line 82401
+void CODE_29B597(); // $29B597, line 82407
+void CODE_29B626(); // $29B626, line 82483
+void CODE_29B688(); // $29B688, line 82533
+void CODE_29B6AF(); // $29B6AF, line 82554
+void CODE_29B6CD(); // $29B6CD, line 82566
+void CODE_29B6DA(); // $29B6DA, line 82575
+void CODE_29B6E0(); // $29B6E0, line 82579
+void CODE_29B778(); // $29B778, line 82672
+void SMB3_ProcessOverworldSprites_Main(); // $29B7AE, line 82704
+void CODE_29B7EB(); // $29B7EB, line 82738
+void CODE_29B7FC(); // $29B7FC, line 82749
+void CODE_29B82E(); // $29B82E, line 82779
+void CODE_29B879(); // $29B879, line 82816
+void CODE_29B9C4(); // $29B9C4, line 83014
+void CODE_29B9D1(); // $29B9D1, line 83023
+void CODE_29B9D5(); // $29B9D5, line 83027
+void CODE_29BA2B(); // $29BA2B, line 83071
+void CODE_29BA45(); // $29BA45, line 83082 (entered by a branch from another routine)
+void CODE_29BA66(); // $29BA66, line 83106
+void CODE_29BA9A(); // $29BA9A, line 83143
+void CODE_29BAB8(); // $29BAB8, line 83161
+void CODE_29BABA(); // $29BABA, line 83163 (entered by a branch from another routine)
+void CODE_29BAF7(); // $29BAF7, line 83203
+void CODE_29BB3C(); // $29BB3C, line 83245
+void CODE_29BB68(); // $29BB68, line 83269
+void CODE_29BBB9(); // $29BBB9, line 83312
+void CODE_29BBC9(); // $29BBC9, line 83322 (entered by a branch from another routine)
+void CODE_29BBD4(); // $29BBD4, line 83330
+void CODE_29BBF3(); // $29BBF3, line 83351
+void CODE_29BC17(); // $29BC17, line 83374
+void CODE_29BC37(); // $29BC37, line 83400
+void CODE_29BC69(); // $29BC69, line 83435
+void CODE_29BCBE(); // $29BCBE, line 83492
+void CODE_29BCEA(); // $29BCEA, line 83523
+void CODE_29BD33(); // $29BD33, line 83556
+void CODE_29C280(); // $29C280, line 84187
+void CODE_29C2AC(); // $29C2AC, line 84209
+void CODE_29C2BD(); // $29C2BD, line 84222
+void CODE_29C312(); // $29C312, line 84273
+void CODE_29C350(); // $29C350, line 84306
+void CODE_29C3FA(); // $29C3FA, line 84404
+void CODE_29C3FF(); // $29C3FF, line 84407 (entered by a branch from another routine)
+void CODE_29C400(); // $29C400, line 84410
+void CODE_29C418(); // $29C418, line 84424
+void CODE_29C43A(); // $29C43A, line 84450
+void CODE_29C4BA(); // $29C4BA, line 84524
+void CODE_29C53C(); // $29C53C, line 84636
+void CODE_29C69A(); // $29C69A, line 84840
+void CODE_29C6AF(); // $29C6AF, line 84852
+void CODE_29C6D3(); // $29C6D3, line 84880
+void CODE_29C6FA(); // $29C6FA, line 84909
+void CODE_29CCF8(); // $29CCF8, line 85579
 void CODE_29CD83(); // $29CD83, line 85613
+void CODE_29CDB2(); // $29CDB2, line 85637
+void CODE_29D295(); // $29D295, line 86170
+void CODE_29D2CE(); // $29D2CE, line 86206
 void CODE_29D356(); // $29D356, line 86268
 void CODE_29D3C1(); // $29D3C1, line 86326
 void CODE_29D713(); // $29D713, line 86486
+void CODE_29D8E0(); // $29D8E0, line 86685
+void CODE_29D8F6(); // $29D8F6, line 86698
+void CODE_29D907(); // $29D907, line 86711
+void CODE_29D93D(); // $29D93D, line 86741
+void CODE_29D988(); // $29D988, line 86782
+void CODE_29D98C(); // $29D98C, line 86790
+void CODE_29D9FD(); // $29D9FD, line 86851
+void CODE_29DA2A(); // $29DA2A, line 86877
+void CODE_29DA80(); // $29DA80, line 86930
+void CODE_29DA81(); // $29DA81, line 86933
+void CODE_29DA9A(); // $29DA9A, line 86948
+void CODE_29DABD(); // $29DABD, line 86968
+void CODE_29DAF5(); // $29DAF5, line 86999
+void CODE_29DB11(); // $29DB11, line 87014
+void CODE_29DB21(); // $29DB21, line 87022 (entered by a branch from another routine)
+void CODE_29DBBA(); // $29DBBA, line 87105
+void CODE_29DBBB(); // $29DBBB, line 87108 (entered by a branch from another routine)
+void CODE_29DC21(); // $29DC21, line 87160
+void CODE_29DC49(); // $29DC49, line 87184
+void ProcessUsedReservePowerup_Main(); // $29DC65, line 87207
+void CODE_29DE9E(); // $29DE9E, line 87525
+void CODE_29DF1D(); // $29DF1D, line 87583
 void CODE_29E01B(); // $29E01B, line 87721
 void CODE_29E02E(); // $29E02E, line 87737
 void CODE_29E065(); // $29E065, line 87764
@@ -895,4 +1227,40 @@ void CODE_29E11A(); // $29E11A, line 87859
 void CODE_29E1CD(); // $29E1CD, line 87950
 void CODE_29E1D9(); // $29E1D9, line 87961
 void CODE_29E228(); // $29E228, line 88002
+void CODE_29E24A(); // $29E24A, line 88021
+void CODE_29E256(); // $29E256, line 88030
+void CODE_29E26B(); // $29E26B, line 88045
+void CODE_29E29D(); // $29E29D, line 88079
+void CODE_29E6AA(); // $29E6AA, line 88566
+void CODE_29E6E0(); // $29E6E0, line 88607
+void SMB3_DrawWorldNumberOnStatusBar_Main(); // $29E730, line 105575
+void SMB3_DrawPlayerLetterOnStatusBar_Main(); // $29E766, line 105532
+void CODE_29E7AA(); // $29E7AA, line 88661
+void CODE_29EB63(); // $29EB63, line 89048
+void CODE_29EBB7(); // $29EBB7, line 89095
+void CODE_29EBF7(); // $29EBF7, line 89129
+void CODE_29EC16(); // $29EC16, line 89152
+void CODE_29F0E1(); // $29F0E1, line 89771
+void CODE_29F153(); // $29F153, line 89825
+void SMB3_HandleSlidingPictureBGWinningAnimations_Main(); // $2A8000, line 90940
+void DATA_2A8019(); // $2A8019, line 90960
+void CODE_2A801D(); // $2A801D, line 90966
+void CODE_2A8083(); // $2A8083, line 91018
+void CODE_2A810D(); // $2A810D, line 91069
+void CODE_2A817E(); // $2A817E, line 91130
+void CODE_2A81A5(); // $2A81A5, line 91153
+void CODE_2A8287(); // $2A8287, line 91258
+void CODE_2AF800(); // $2AF800, line 99803
+void CODE_2AF867(); // $2AF867, line 99857
+void CODE_2AF892(); // $2AF892, line 99878
+void CODE_2AF9A9(); // $2AF9A9, line 100021
+void CODE_2AFA19(); // $2AFA19, line 100071
+void CODE_2AFA1F(); // $2AFA1F, line 100074
+void CODE_2AFA63(); // $2AFA63, line 100108
+void CODE_2AFAD1(); // $2AFAD1, line 100161
+void CODE_2AFC28(); // $2AFC28, line 100354
+void CODE_2AFC71(); // $2AFC71, line 100400 (entered by a branch from another routine)
+void SMB3_UpdateDarknessCircleWindowPos_Main(); // $2AFCAA, line 100419
+void CODE_2AFCE7(); // $2AFCE7, line 100449
+void CODE_2AFD75(); // $2AFD75, line 100517
 void CODE_2AFDFA(); // $2AFDFA, line 100576

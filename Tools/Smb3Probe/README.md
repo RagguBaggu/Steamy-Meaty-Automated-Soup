@@ -6,7 +6,7 @@ Run everything from the repo root, since `Assets/` and `rom/` resolve
 relative to it. Nothing reads `Save/`, so every run starts from fresh SRAM.
 
 ```
-Smb3Probe --check                      # the P0-M3 gate; exit code 1 on a failure
+Smb3Probe --check                      # the P0-M6 gate (walks the map into 1-1); exit 1 on a failure
 Smb3Probe --demo3                      # the attract cycle's SMB3 demo, both ways out
 Smb3Probe --oracle-dump D              # VBlank/IRQ/decompressor states for oracle_check.py
 Smb3Probe --oracle-title D             # title-screen routine states (M1)
@@ -155,6 +155,40 @@ columns IDENTICAL, M4's run still IDENTICAL on the M5 tree.
 writes each sampled frame once per call, as
 `rt_frame_<level>_<script>_p<power>_<frame>_<call>`.
 
+Since M6 the trace's staging walks world 1's map into 1-1 as `--check`
+does (process `$0D`, then Right, Right, Up, Up, A), because the map engine
+is live: the old poke of the map's exit (process `$0F`) reached the
+engine's process table before the loop's exit check. `--seed-from`
+overwrites the frame counter and RNG at t = 0, so the walk's timing does
+not show in the trace.
+
+### The map (M6)
+
+`player_trajectory.py --map 1` runs the map loop on the oracle for each
+world, starting from the cartridge's own `InitOverworld` (`$29A700`) and
+map load (`$2080E5`), with a random controller. Each frame writes one state
+per call (the map engine, the inventory, world 5's cloud, the second
+inventory call, the tile animations, the status bar).
+
+Two things a state now carries:
+- **SRAM.** `io.bin` holds it, and `oracle_check.py` compares the
+  cartridge's `cart_sram.bin` with the port's `post_sram.bin` (the save
+  writes it). A cache made before this has no `cart_sram.bin` and skips the
+  SRAM compare instead of failing.
+- **VMAIN** (`$2115`), which is write-only, so no dump can recover it. A
+  state carries it in `vmain.txt` (hex). `oracle_check.py` seeds the oracle
+  from it (and hashes it into the cache key), and `--oracle-replay`
+  restores it after loading VRAM, which leaves it at `$80`. The cartridge
+  run writes the VMAIN it ends with to `cart_vmain.txt`, and the generators
+  carry that into the next frame. Without it, routines that write VRAM
+  without setting VMAIN (the sliding picture's win animation) differed on
+  415 states.
+
+A register-level routine that waits for the VBlank (`JSR CODE_20801F`) or
+calls into Game (the save, the reset to the shell) cannot finish under
+`DebugCallRoutine`, which has no fiber. The state stops there and is
+reported as SKIP naming the wait or the call.
+
 Last run (2026-09-25):
 - 9 of 9 decompressions identical;
 - 40 of 40 VBlank/IRQ states identical;
@@ -167,6 +201,12 @@ Last run (2026-09-25):
   drops 60,768, held inputs 162,048, the Kuribo's shoe 30,384, the pipe
   and throw-block targets 47,104, the exit's swaps 780 and the return to
   the map 416.
+- the sprites (M5): 32,079 of 32,346 loop frames identical (the rest are
+  sprite ID `$64`, out of the unit), plus about 13,000 staged states.
+- the map (M6): 52,000 random-controller map states over all eight worlds
+  identical, and 64,454 staged states (the map processes and sprites, every
+  item, the pause menu, both minigames, the spade intro, the game over, the
+  throne room), all identical bar 14 expected stops.
 
 A planted one-bit VRAM difference and a changed register value were both
 caught.

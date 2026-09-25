@@ -188,11 +188,14 @@ bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
         // side returns at CODE_2080E5 through a hook).
         case 0x2090FA: ReturnToMap_CODE_2090BF(); return true;
         case 0x22E103: GetRand(); return true;  // SMB3_GetRand_Main
+        case 0x00922D: SaveGame_CODE_00922D(); return true;  // SMB3_SaveGame_Main
         // M4: the level engine, register level (LevelEngine.h): any of its
         // routines, entered as the oracle enters them.
         default: {
             LevelEngine engine(bus_);
             engine.SetIoHook(&Game::TraceIo, this);
+            engine.SetWaitHook(&Game::EngineWait, this);
+            engine.SetHostHook(&Game::EngineHostCall, this);
             try {
                 const uint8_t ex = debugEntryX_ < 0 ? 0x00 : static_cast<uint8_t>(debugEntryX_);
                 const uint8_t ey = debugEntryY_ < 0 ? R8(0x03) : static_cast<uint8_t>(debugEntryY_);

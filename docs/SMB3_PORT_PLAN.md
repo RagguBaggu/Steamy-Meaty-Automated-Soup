@@ -903,6 +903,87 @@ zeroed, and the map music goes out.
 Still to do for M2's gate, on the cartridge: world 1's map VRAM (BG1/BG3
 tilemaps) and CGRAM against Mesen, once the title's compare is run.
 
+### M6 results (2026-09-25)
+
+World 1's map is a game. Mario and the Hammer Bros walk the map, the Toad
+houses and the spade panels open, the item box works
+(every item, the hammer breaking rocks, the whistle, the anchor, the music
+box), the airship flies off and lands when a level is lost, the game over
+screen runs, and a boss's wand leads to the king's throne room, Peach's
+letter and world 2's map.
+
+- **Eight more `LevelEngine` files, 368 routines**, by seven parallel
+  agents: `LevelEngineMap20/23/29a/29b.cpp` (the map engine `CODE_2380AB`
+  and its processes, the map sprites, the warp whistle, the canoe, the
+  airship, world 8's darkness window, the item inventory `CODE_29D8E0`,
+  world 5's cloud, the map's tile animations, and the pause menu
+  `CODE_29EBB7`/`CODE_29EBF7`), `LevelEngineMinigames.cpp` (the sliding
+  picture and N-spade card games), `LevelEngineSpadeIntro.cpp` (the spade
+  panel's intro room), `LevelEngineGameOver.cpp` (the game over's map
+  routines) and `LevelEngineThrone.cpp` (the throne room `CODE_29C280` and
+  Peach's letter `CODE_29C6FA`).
+- **Game's side**: the flows those rooms block in -- the two minigames,
+  the spade intro, the game over (`CODE_20916F`/`CODE_209186`), the next
+  player's turn, and the throne room `CODE_208FC2`, which returns to
+  `CODE_2080B9` with the world one higher -- plus `SMB3_SaveGame_Main`
+  ($00922D, with its retail quirk: the caller's `$00`/`$01` come back
+  swapped, from a 16-bit push and two 8-bit pulls). The level loop's pause
+  (`CODE_208DFE`/`CODE_208E19`) now runs the menu.
+- **`RegisterMachine` grew two hooks**: `WaitForVBlank()` (a register-level
+  routine's own wait, `JSR CODE_20801F`, yields Game's fiber through
+  `Game::EngineWait`) and `HostCall()` (a call into a routine Game owns:
+  the save, and the `JML` to `SMAS_ResetToSMASTitleScreen`, which is
+  `ExitToShell`). Under `DebugCallRoutine` both stop the state
+  (`DebugHostStop`) instead, since there is no fiber there.
+- **A real bug the throne room exposed**: Game tracked NMI enable in
+  `nmiEnabled_`, which only `WriteNmiTimen` set, so a register-level
+  unit's own `$4200` write never reached it. `CODE_29E29D` (the fade in)
+  turns the NMI on itself, and after the throne room's `STZ $4200` the
+  first wait spun forever. The other three callers of `CODE_29E29D` had the
+  NMI on already, which hid it. `Game::TraceIo`, which sees every unit's
+  I/O writes, now keeps `nmiEnabled_` in step.
+- More routines discard their caller's return: `CODE_29B6E0` (and
+  `CODE_29B6DA`, which falls into it), `CODE_29B879` (a `PLA / PLA / JMP`),
+  and the card game's row states. Every call site checks `Unwound()`.
+  `CODE_2AFCE7` and `CODE_2AFD75` tail-call each other about 450 deep;
+  that is left as plain C++ recursion.
+- Entry 0 of the pause menu's `DATA_29EC0E` is `$0000`, a jump into low
+  RAM; it stops with `Untranslated`, and an index past 3 with
+  `DispatchOverrun`.
+- **Not in M6**: the 2-player map's duel (`CODE_2086C5`) and a Battle Mode
+  stage (`CODE_209473`) are Battle Mode code, so they moved to M9.
+
+**Verified against the cartridge's own code.** `player_trajectory.py
+--map 1` runs the map loop on the oracle for all eight worlds with a random
+controller, starting from the cartridge's own `InitOverworld` and map load:
+**52,000 states, all identical** (the map engine, the inventory, world 5's
+cloud, its second inventory call, the tile animations and the status bar).
+Each agent also staged the paths a random controller never reaches, as
+multi-frame runs on the cartridge: every map process, the whistle's five
+states, the airship, the Hammer Bros, the canoe, every item for both
+characters, every pause-menu state, both minigames through a win, the spade
+intro, the game over, and the throne room in every world. That is
+**64,454 staged states, all identical** (14 more are expected stops:
+12 staged pause states past `DATA_29EC0E`'s end and two waits a
+single-frame state cannot cross). After integration all ten sets were
+replayed on one build, M5's `sprite_dev` among them (32,079 identical,
+the same 267 sprite-`$64` skips). `--check` now walks world 1's map for
+real (the WORLD 1 box, Right, Right, Up, Up, A) into 1-1. M5's cartridge
+trace is still IDENTICAL, 300 frames x 94 columns: its staging now walks
+onto 1-1 too, since a poked process `$0F` reached the live map engine's
+table before the loop's exit check. A headless run through the throne
+room (1-1 entered with `$073D` set) shows the king's text, Peach's letter
+and world 2's map.
+
+**The harness** now compares SRAM (`cart_sram.bin`), and carries VMAIN
+(`$2115`, write-only) through a state as `vmain.txt` and through the
+generators' frame-to-frame runs as `cart_vmain.txt`. Before that, 415 of
+the minigames' states differed only because the oracle started VMAIN at
+0 and the port at `$80`.
+
+**The gate** (world 1 end to end, airship included) is the user's to run
+on the cartridge.
+
 ### M5 results (2026-09-25)
 
 World 1's enemies live. In 1-1 the Goombas walk and are stomped, the
