@@ -138,17 +138,24 @@ def run_entry(rom, snapshot, late_pokes=()):
 # returns at once here unless the port translates it. IMPLEMENTED must name
 # exactly the dispatch targets Source/Games/SMB2U/Sprites.cpp handles.
 SPRITE_TABLES = ((0x129D56, 10), (0x129D13, 4), (0x129EEC, 0x47), (0x12A93D, 0x47))
-SPRITE_DIRECT = ("SMB2U_ProcessCarriedSprite_Main",)
+SPRITE_DIRECT = ("SMB2U_ProcessCarriedSprite_Main",
+                 "SMB2U_CheckForSpriteToSpriteCollision_Main", "SMB2U_SpawnMagicCarpet_Main")
+# The sprites SMB2U_GenericSpriteGraphicsRt_Main hands to their own drawing
+# (its JMP operands, read off the cartridge).
+SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1, 0x12B147,
+                   0x12D50D, 0x12D209, 0x12AD30, 0x12DC2A, 0x12D5D6, 0x12CED0, 0x12AEDD,
+                   0x12C8FD, 0x12CAB7, 0x12BBA0, 0x12BCE9, 0x12C6E5, 0x12D1A8)
 IMPLEMENTED = {
     0x129D20,  # SMB2U_NorSprStatus00_EmptySlot
     0x129D1B,  # SMB2U_GenSpr49_TurnOffGenerators
     0x129F96,  # CODE_129F9D, the default init
+    0x12A84C,  # SMB2U_NorSprStatus01_Normal
 }
 
 
 def sprite_hooks(rom):
     reader = cpu65816.Machine(rom)
-    targets = set(addr(name) for name in SPRITE_DIRECT)
+    targets = set(addr(name) for name in SPRITE_DIRECT) | set(SPRITE_OWN_DRAW)
     for table, count in SPRITE_TABLES:
         for i in range(count):
             targets.add(0x120000 | reader.read(table + 2 * i) | (reader.read(table + 2 * i + 1) << 8))
