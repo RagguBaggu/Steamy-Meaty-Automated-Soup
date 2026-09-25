@@ -95,8 +95,13 @@ void Game::CharacterSelect_CODE_118983() {
     W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo, 0x00);
     W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo + 1, 0x00); // ...VRAMAddressHi
 
-    // CODE_1189EC: stream the preview graphics (16 chunks, one a VBlank),
-    // the preview palette, the colour/layer settings.
+    CharacterSelect_CODE_1189EC();
+}
+
+void Game::CharacterSelect_CODE_1189EC() {
+    // CODE_1189EC ($118990): stream the preview graphics (16 chunks, one a
+    // VBlank), the preview palette, the colour/layer settings -- where a
+    // death's return to the character select (CODE_118B8D) comes in.
     W8(Ram::Global_UploadLevelPreviewGraphicsIndex, 0x10);
     W8(0x0217, static_cast<uint8_t>(R8(0x0217) + 1));
     BufferLevelPreviewPaletteData();

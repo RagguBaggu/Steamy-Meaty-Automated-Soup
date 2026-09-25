@@ -266,20 +266,144 @@ void Game::ClearSpriteSlots_CODE_14E35A() {
 // ===========================================================================
 
 void Game::LoadLevel_CODE_1181A8() {
-    // CODE_1181A8 ($1181A8; line 253): from the preview, the screen is
-    // already force-blanked; from elsewhere, fade out first.
-    if (!(R8(Ram::Global_ScreenDisplayRegisteMirror) & 0x80)) {
-        FadeOut_CODE_118B2E();
-        WaitForVBlank_Global(FBlank::TurnOn);
-    }
     for (;;) {
-        // CODE_1181B5: the sublevel, then play until a teleport.
-        const bool horizontal = LoadSublevel_CODE_1181B5();
-        if (debugStopAtMainLoop_) return;
-        if (!(horizontal ? MainLoopHorizontal_CODE_1182CE() : MainLoopVertical_CODE_1183F9())) return;
-        // A teleport: CODE_118321/CODE_118445 have faded out and turned
-        // force blank on; back to CODE_1181B5.
+        // CODE_1181A8 ($1181A8; line 253): from the preview, the screen is
+        // already force-blanked; from elsewhere, fade out first.
+        if (!(R8(Ram::Global_ScreenDisplayRegisteMirror) & 0x80)) {
+            FadeOut_CODE_118B2E();
+            WaitForVBlank_Global(FBlank::TurnOn);
+        }
+        for (;;) {
+            // CODE_1181B5: the sublevel, then play until a teleport.
+            const bool horizontal = LoadSublevel_CODE_1181B5();
+            if (debugStopAtMainLoop_) return;
+            if (!(horizontal ? MainLoopHorizontal_CODE_1182CE() : MainLoopVertical_CODE_1183F9())) break;
+            // A teleport: CODE_118321/CODE_118445 have faded out and turned
+            // force blank on; back to CODE_1181B5.
+        }
+        // The level left (ExitLevelAction): CODE_118B8D, which ends with
+        // JMP CODE_1181A8.
+        LeaveLevel_CODE_118B8D();
     }
+}
+
+void Game::LeaveLevel_CODE_118B8D() {
+    // CODE_118B8D ($118B31; line 1366): the exit action, and the level's
+    // power-ups cleared. 1 is a death with lives left: the character
+    // select again (CODE_14DA0A's screen, then CODE_1189EC), the preview,
+    // and the level from its checkpoint.
+    const uint8_t action = R8(Ram::Level_ExitLevelAction);
+    W8(Ram::Level_ExitLevelAction, 0x00);
+    W8(Ram::Player_StarPowerTimer, 0x00);
+    W8(Ram::Player_BigVeggiePluckedCounter, 0x00);
+    W8(Ram::Player_CurrentCherryCount, 0x00);
+    W8(Ram::NorSpr_StopWatchTimer, 0x00);
+    if (action == 0x01) {
+        W8(0x06C2, 0x00); // STY: the DEY left 0
+        LoadCheckpointInformation();
+        W8(0x0547, 0xFF);
+        W8(Ram::CharacterSelect_LifeCounterStripeImage, 0x69);
+        W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x01, 0x48);
+        W8(Ram::CharacterSelect_BufferGlitchedStripeImageIndex, 0x15);
+        FadeOut_CODE_118B2E();
+        W8(Ram::Global_ScreenDisplayRegisteMirror, 0x80);
+        W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x00);
+        // CODE_1187ED ($118791)
+        EnableNmi_CODE_11913B();
+        WaitForVBlank_Global(FBlank::TurnOn);
+        WaitForVBlank_Global(FBlank::Keep);
+        // X is what PollJoypadInputs left: the controller-1 port flag.
+        ClearMode2TableAreaAndHideOam_CODE_14F9A0(R8(Smas::SRAM_SMAS_Global_Controller1PluggedInFlag));
+        WaitForVBlank_Global(FBlank::Keep);
+        ClearVram_CODE_14F953();
+        CharacterSelectScreen_CODE_14DA0A();
+        FadeIn_CODE_118B5A();
+        W8(Ram::Global_ScreenDisplayRegisteMirror, 0x0F);
+        W8(0x0217, 0x00);
+        CharacterSelect_CODE_1189EC();
+        LevelPreviewHoldAndExit_CODE_118921();
+        return; // JMP CODE_1181A8
+    }
+    // CODE_118BED: the level's collectibles reset.
+    W8(Ram::Player_CurrentHP, 0x1F);
+    for (uint32_t addr : {Ram::Player_NumberOfHealthUpgrades, Ram::Player_HasUnlockedDoor, Ram::Player_HasCollected1UpMushroom,
+                          Ram::NorSpr3F_Mushroom_CollectedMushroom1, Ram::NorSpr3F_Mushroom_CollectedMushroom2,
+                          Ram::Level_HasCollectedCoinDuringSubspaceTripCounter, Ram::NorSpr_EnemiesKilledCounter}) {
+        W8(addr, 0x00);
+    }
+    if (action == 0x02) {
+        BlockingStub("CODE_118C0F ($118BB3, the game over screen)", "M4");
+    }
+    BlockingStub("CODE_118D14 ($118CB8, the level cleared: the bonus chance)", "M4");
+}
+
+void Game::LoadCheckpointInformation() {
+    // SMB2U_LoadCheckpointInformation_Main ($14E061): back to the
+    // checkpoint -- level/sublevel/page/entrance, the player's position,
+    // screen position, Y speed and state; out of any vase; then the HP.
+    for (int y = 3; y >= 0; --y) W8(Ram::Level_CurrentLevel + y, R8(Ram::Player_CheckpointLevel + y));
+    W8(Ram::Player_XPosLo, R8(Ram::Player_CheckpointPlayerXPosLo));
+    W8(Ram::Player_YPosLo, R8(Ram::Player_CheckpointPlayerYPosLo));
+    W8(Ram::Player_OnScreenPosXLo, R8(Ram::Player_CheckpointPlayerOnScreenPosX));
+    W8(Ram::Player_OnScreenPosYLo, R8(Ram::Player_CheckpointPlayerOnScreenPosYLo));
+    W8(Ram::Player_YSpeed, R8(Ram::Player_CheckpointPlayerYSpeed));
+    W8(Ram::Player_CurrentState, R8(Ram::Player_CheckpointPlayerState));
+    for (uint32_t addr : {Ram::Player_InsideGenericVaseOrSubspaceFlag, Ram::Player_VaseWarpType, Ram::Player_InAirFlag,
+                          Ram::Player_HurtTimer}) {
+        W8(addr, 0x00);
+    }
+    LoadCheckpointHP_CODE_14E098();
+}
+
+void Game::CharacterSelectScreen_CODE_14DA0A() {
+    // CODE_14DA0A ($14DA0A): the character select screen rebuilt after a
+    // death -- its graphics and palette, the border and title stripes, the
+    // preview tilemap, the world/life stripes (CODE_138CF2 sets the life
+    // row's properties to $04 for a frame, CODE_138D25 back to $00), the
+    // wave table, the closed curtain, the character's stats, the life
+    // count, the highlight and the arrow.
+    UploadCharacterSelectScreenGraphics();
+    BufferTitleScreenPaletteData();
+    W8(Ram::Global_StripeImageToUpload, 0x03);
+    WaitForVBlank_Global(FBlank::Keep);
+    W8(Ram::Global_StripeImageToUpload, 0x04);
+    WaitForVBlank_Global(FBlank::Keep);
+    UploadLevelPreviewLevelTilemap();
+    WaitForVBlank_Global(FBlank::Keep);
+    WorldAndLifeStripes_CODE_118812(R8(Ram::Level_CurrentWorld), R8(Ram::Level_CurrentLevel));
+    WaitForVBlank_Global(FBlank::Keep);
+    for (uint32_t k = 0x05; k <= 0x23; k += 2) W8(Ram::CharacterSelect_LifeCounterStripeImage + k, 0x04); // CODE_138CF2
+    WaitForVBlank_Global(FBlank::Keep);
+    for (uint32_t k = 0x05; k <= 0x23; k += 2) W8(Ram::CharacterSelect_LifeCounterStripeImage + k, 0x00); // CODE_138D25
+    W8(Ram::Global_StripeImageToUpload, R8(Ram::CharacterSelect_BufferGlitchedStripeImageIndex));
+    WaitForVBlank_Global(FBlank::Keep);
+    // SMB2U_InitializeHDMAWaveEffectTable ($14D4C4): $7FF400-$7FF5BF to $00FF.
+    for (uint32_t k = 0; k < 0x01C0; k += 2) W16(Ram::WarpZone_WaveEffectHDMATable + k, 0x00FF);
+    InitializeMode2ScreenScrolling(0x02);
+    ResetBGLayerPositions();
+    LoadCharacterData_CODE_12FA39();
+    WorldAndLifeStripes_CODE_118812(R8(Ram::Level_CurrentWorld), R8(Ram::Level_CurrentLevel));
+    BufferCharacterSelectLifeCounterText();
+    // The life count's digits (CODE_14DAA4 is CODE_1191B1's twin).
+    uint8_t y = R8(Ram::Player_CurrentLifeCount);
+    const uint8_t ones = Digits_CODE_1191B1(y, y);
+    W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x22, ones);
+    W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x23, 0x15);
+    uint8_t x = 0xBD;
+    uint8_t a;
+    if (y == 0xBF) { // CODE_14DA87
+        a = 0x09;
+    } else {
+        x = y;
+        a = 0x15;
+    }
+    W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x20, x); // CODE_14DA89
+    W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x21, a);
+    WaitForVBlank_Global(FBlank::Keep);
+    HighlightCurrentlySelectedPlayer();
+    WaitForVBlank_Global(FBlank::Keep);
+    Arrow_CODE_14D1D3();
+    HideOam_CODE_14F9F0();
 }
 
 bool Game::LoadSublevel_CODE_1181B5() {
@@ -490,9 +614,7 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
                 if (debugFrameHook_) debugFrameHook_(false);
                 LevelFrameHorizontal_CODE_14DF1F();
                 if (debugFrameHook_) debugFrameHook_(true);
-                if (R8(Ram::Level_ExitLevelAction) != 0) {
-                    BlockingStub("CODE_118B8D ($118B31, leaving the level)", "M3");
-                }
+                if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
             }
         }
         // CODE_118321
@@ -518,9 +640,7 @@ bool Game::MainLoopVertical_CODE_1183F9() {
                 LevelFrameVertical_CODE_14DFCB();
                 if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
-                if (R8(Ram::Level_ExitLevelAction) != 0) {
-                    BlockingStub("CODE_118B8D ($118B31, leaving the level)", "M3");
-                }
+                if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
             }
         }
         // CODE_118445
