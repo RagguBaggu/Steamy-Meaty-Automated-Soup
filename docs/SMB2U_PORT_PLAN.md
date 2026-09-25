@@ -1202,6 +1202,44 @@ and the slot-machine bonus game.
 `SMB2U_SaveGame` (**note: placed at `$009152`, in bank `$00`**), level tile
 animations and the remaining palette animations.
 
+#### M5 progress (2026-09-25)
+
+`Ending.cpp` (new; `class EndingEngine`, register level on the shared
+register file) has the whole ending: `SMB2U_ProcessTheEnding` and its
+graphics uploads; part 1 (the player freeing the Subcons: states 00-04, the
+cork, the flying Subcons and their shared position helpers, the fades --
+`UpdateEndingSpritePosition_X/_Y`'s `LSR $01` that drops the carry is kept);
+part 2 (the heroes waving, Wart carried off and pummelled, the
+contributions and the top contributor's name); part 3 (Mario asleep under
+the thought bubble, his stirring, the cast list's eleven states with its
+three rising rows, Tryclyde last, Wart's rise, snicker and fade, THE END);
+and the ending's pause menu (`SMB2U_HandleEndingPauseMenu`, PUSH START,
+the two-row menu over the level menu's window tables, its row 0 fading
+into `ExitToShell` and row 1 jumping into the shared save-and-quit path).
+Game-side: `SaveAndQuit_CODE_14DB29` split out of the menu options,
+`DrawEndingMenuCursor_CODE_14DC1B`, `SetSleepingMariosAnimationFrame` and
+the VBlank's `CODE_138C7D` (the sleeping Mario's $800-byte frame).
+`DATA_138C09` is now read off the mapped bank `$13`, so no stubs are left
+in SMB2U.
+
+Two register leaks the gate found: `PollJoypadInputs` leaves X = the port,
+Y = the held high byte and A = the new presses, and `CODE_14DC1B` leaves Y
+= the cursor's blink phase; the cast list's `SMB2U_ExecutePtr` saves that
+Y into `$0D`, so both now write the shared registers.
+
+Gate: `Smb2uProbe --frame-check D --ending-check N:W1,... [--ending-pad S]`
+(7-2 cleared, then the ending with instant VBlanks, dumps at waits W1...)
+against `Tools/Smb2uIndex/ending_check.py D W1,... [S]`, which runs the
+cartridge's own code (`oracle_level.run_level_exit` with checkpoints).
+WRAM, SRAM and VRAM identical at every checkpoint: part 1 (waits 5-850),
+part 2 (860-2700, with three sets of contribution counts: one
+leader, a three-way tie at the `$63` cap, and a two-digit lead with a tie
+below it), part 3 (2700-10675: the dream, the whole cast list,
+Wart, THE END, PUSH START), and the menu with pads 6 (Down, SAVE & QUIT:
+the save's SRAM included) and 7 (Select twice, row 0, the fade). THE END is
+drawn by wait ~10500; ExitToShell is past the last checkpoint because it
+never returns.
+
 ---
 
 ## 10. Working alongside the other sessions

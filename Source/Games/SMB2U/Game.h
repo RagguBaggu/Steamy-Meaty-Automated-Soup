@@ -81,10 +81,12 @@ namespace Games::SMB2U {
 // waiting for VBlank forever, so the fiber and the VBlank path keep running.
 class LevelFrameEngine;
 class SpriteEngine;
+class EndingEngine;
 
 class Game {
     friend class LevelFrameEngine; // LevelFrame.cpp: the frame calls the units' wrappers
     friend class SpriteEngine;     // Sprites.cpp: collisions reach the player's door and death
+    friend class EndingEngine;     // Ending.cpp: the ending borrows the waits, uploads and player
 
 public:
     // Where the fiber starts. PowerOn is the cartridge's own path.
@@ -163,6 +165,10 @@ public:
     // Debug: M4 Unit 3's gate -- the pause menu, as DebugLeaveLevel
     // (oracle_level.run_pause).
     void DebugPause(std::function<uint16_t(unsigned)> pad);
+    // Debug: called at each instant VBlank wait (DebugLeaveLevel/DebugPause)
+    // with its count, before the release; M5's gate dumps the state there
+    // and throws to stop.
+    void DebugSetWaitHook(std::function<void(unsigned)> hook) { debugWaitHook_ = std::move(hook); }
     void DebugSubspaceLeave();
     // Debug: one VBlank routine as the NMI would run it (its wait armed:
     // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
@@ -328,6 +334,9 @@ private:
     void MovePauseAndGameOverMenuCursor();       // SMB2U_MovePauseAndGameOverMenuCursor_Main ($14DAB8)
     void ProcessPauseAndGameOverMenuOptions();   // SMB2U_ProcessPauseAndGameOverMenuOptions_Main ($14DAF4)
     void DrawMenuCursor_CODE_14D2FA();           // $14D2FA
+    void DrawEndingMenuCursor_CODE_14DC1B();     // $14DC1B
+    [[noreturn]] void SaveAndQuit_CODE_14DB29(); // $14DB29
+    void SetSleepingMariosAnimationFrame();      // SMB2U_SetSleepingMariosAnimationFrame_Main ($138CCE)
     void SaveGame();                             // SMB2U_SaveGame_Main ($009152)
     void InitializeWavyScreenEffectRAM(uint8_t x); // SMB2U_InitializeWavyScreenEfffectRAM_Main ($14D345)
     void InitializeHDMAWaveEffectTable();        // SMB2U_InitializeHDMAWaveEffectTable_Main ($14D4C4)
@@ -343,6 +352,13 @@ private:
     void Player_CODE_128008();                    // $128008 (Unit 1)
     void EnterDoor_CODE_128932();                 // $128932 (Unit 1)
     void DoorEntered_CODE_128B20();               // $128B20: a door sprite's collision (Unit 4b)
+    // The player routines the ending's part 1 borrows (Player.cpp).
+    void Player_CODE_1283D1();
+    void Player_CODE_1280D2();
+    void Player_CODE_12830B();
+    void Player_UpdatePlayerSpritePosition_Y();
+    // --- Ending.cpp (M5): SMB2U_ProcessTheEnding ($11905A) ---
+    void ProcessTheEnding();
     void SetReturnPoint_CODE_13FA42();            // SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace_Main
     void WriteTileAtSprite_CODE_13FA0D();         // $13FA0D: tile A under slot X (a mushroom block landing)
     void ScrollHorizontal_CODE_14EE7A();          // $14EE7A (Unit 2)
@@ -462,6 +478,7 @@ private:
     bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
     std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
+    std::function<void(unsigned)> debugWaitHook_;       // DebugSetWaitHook
     unsigned debugInstantVBlanks_ = 0;
     std::function<void(bool after)> debugFrameHook_;
     // The register file M3's register-level units share through the level

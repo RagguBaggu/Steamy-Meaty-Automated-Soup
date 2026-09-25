@@ -25,6 +25,7 @@
 
 #include "Games/SMB2U/Game.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <utility>
@@ -663,26 +664,51 @@ void Game::ProcessPauseAndGameOverMenuOptions() {
             WaitForVBlank_Global(FBlank::Keep);
         } while (Dec8(0x0794) != 0);
         return;
-    case 0x02: // CODE_14DB29
-        SaveGame();
-        W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_SaveGame));
-        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_CopyOfMusicFade));
-        W8(0x0794, 0x25);
-        do { // CODE_14DB3C
-            if (R8(Ram::Ending_SleepingMarioAnimationIndex) == 0) {
-                DrawMenuCursor_CODE_14D2FA();
-            } else {
-                BlockingStub("CODE_14DC1B ($14DC1B, the ending's pause menu cursor)", "M5");
-            }
-            WaitForVBlank_Global(FBlank::Keep); // CODE_14DB4A
-            if (R8(0x0794) < 0x0A) FadeOutStep_CODE_14D1B2();
-        } while (Dec8(0x0794) != 0); // CODE_14DB59
-        ExitToShell(); // JML SMAS_ResetToSMASTitleScreen_Main
+    case 0x02:
+        SaveAndQuit_CODE_14DB29();
     default:
         // JMP (DATA_14DAFC,x) past its three entries: no row reaches it.
         std::fprintf(stderr, "SMB2U: menu cursor row %02X past DATA_14DAFC\n", R8(Ram::Global_BlinkingCursorPos));
         std::_Exit(3);
     }
+}
+
+void Game::SaveAndQuit_CODE_14DB29() {
+    // CODE_14DB29 ($14DB29): save, the music fading, $25 frames (the last
+    // ten fading the screen) with the menu's cursor still blinking -- the
+    // ending's own menu (CODE_14DC1B) while Mario sleeps -- then the SMAS
+    // title screen. The ending's pause menu jumps here for SAVE & QUIT.
+    SaveGame();
+    W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_SaveGame));
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_CopyOfMusicFade));
+    W8(0x0794, 0x25);
+    do { // CODE_14DB3C
+        if (R8(Ram::Ending_SleepingMarioAnimationIndex) == 0) {
+            DrawMenuCursor_CODE_14D2FA();
+        } else {
+            DrawEndingMenuCursor_CODE_14DC1B();
+        }
+        WaitForVBlank_Global(FBlank::Keep); // CODE_14DB4A
+        if (R8(0x0794) < 0x0A) FadeOutStep_CODE_14D1B2();
+    } while (Dec8(0x0794) != 0); // CODE_14DB59
+    ExitToShell(); // JML SMAS_ResetToSMASTitleScreen_Main
+}
+
+void Game::DrawEndingMenuCursor_CODE_14DC1B() {
+    // CODE_14DC1B ($14DC1B): the ending menu's two cursor tiles in OAM
+    // $0F-$10, the same way CODE_14D2FA draws the level menu's three.
+    static constexpr uint8_t kDATA_14D2F8[] = {0x26, 0x11};
+    const uint8_t pos = R8(Ram::Global_BlinkingCursorPos);
+    for (uint8_t y = 0; y <= 1; ++y) {
+        W8(OAMBuffer::Tile(0x0F + y), y == pos ? 0x26 : 0x11);
+    }
+    const uint8_t y = static_cast<uint8_t>((Inc8(Ram::Global_BlinkingCursorFrameCounter) & 0x10) >> 4); // CODE_14DC37
+    W8(OAMBuffer::Tile(0x0F) + static_cast<uint8_t>(pos << 2), kDATA_14D2F8[y]);
+    // The registers it leaves: the ending's cast list saves this Y through
+    // SMB2U_ExecutePtr into $0D on the next frame.
+    cpu_.a = kDATA_14D2F8[y];
+    cpu_.x = static_cast<uint8_t>(pos << 2);
+    cpu_.y = y;
 }
 
 void Game::DrawMenuCursor_CODE_14D2FA() {
@@ -1477,7 +1503,9 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     const uint8_t who = R8(Ram::Player_CharacterGFXSet);
     if (R8(Ram::Player_MariosContributionCount + who) != 0x63) Inc8(Ram::Player_MariosContributionCount + who);
     if (R8(Ram::Level_CurrentLevel) == Def::LevelID_7_2) { // CODE_118E0A
-        BlockingStub("SMB2U_ProcessTheEnding ($1190B6, the ending)", "M5");
+        ProcessTheEnding(); // JMP: its menu resets the game, it never comes back
+        std::fprintf(stderr, "SMB2U: SMB2U_ProcessTheEnding returned\n");
+        std::_Exit(3);
     }
     // CODE_118E14
     W8(0x06C2, 0x00); // STY: 0 after CODE_118B8D's DEYs

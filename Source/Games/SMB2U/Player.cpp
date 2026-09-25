@@ -50,6 +50,11 @@ public:
     void DoorEntered() { CODE_128B20(); }
     void SetReturnPoint() { SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace(); }
     void WriteTile() { CODE_13FA0D(); }
+    // The routines the ending's part 1 borrows (Ending.cpp).
+    void Ending_CODE_1283D1() { CODE_1283D1(); }
+    void Ending_CODE_1280D2() { CODE_1280D2(); }
+    void Ending_CODE_12830B() { CODE_12830B(); }
+    void Ending_UpdatePlayerSpritePosition_Y() { UpdatePlayerSpritePosition_Y(); }
 
     // Routines this unit reaches but does not translate (logged by Game).
     std::vector<const char*> stubs;
@@ -1936,6 +1941,30 @@ void Game::EnterDoor_CODE_128932() {
     PlayerEngine engine(bus_, &cpu_);
     engine.EnterDoor();
     for (const char* name : engine.stubs) Stub(name, "M4");
+}
+
+void Game::Player_CODE_1283D1() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Ending_CODE_1283D1();
+    for (const char* name : engine.stubs) Stub(name, "M5");
+}
+
+void Game::Player_CODE_1280D2() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Ending_CODE_1280D2();
+    for (const char* name : engine.stubs) Stub(name, "M5");
+}
+
+void Game::Player_CODE_12830B() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Ending_CODE_12830B();
+    for (const char* name : engine.stubs) Stub(name, "M5");
+}
+
+void Game::Player_UpdatePlayerSpritePosition_Y() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Ending_UpdatePlayerSpritePosition_Y();
+    for (const char* name : engine.stubs) Stub(name, "M5");
 }
 
 void Game::DoorEntered_CODE_128B20() {

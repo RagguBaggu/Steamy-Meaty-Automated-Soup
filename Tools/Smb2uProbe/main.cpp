@@ -47,6 +47,14 @@
 //                instant VBlanks and pad script PAD (oracle_level.exit_pad;
 //                0, A on every 24th wait, by default); D/exit_before.bin and
 //                exit_after.bin (Tools/Smb2uIndex/exit_check.py D).
+// --ending-check N:W1,W2,...  with --frame-check D: after level frame N, 7-2
+//                cleared (ExitLevelAction 3), then the port's CODE_118B8D --
+//                the ending -- with instant VBlanks and pad script 0; the
+//                state at VBlank waits W1, W2, ... as D/ending_wNNNN.bin (the
+//                last one stops it), D/ending_before.bin first
+//                (Tools/Smb2uIndex/ending_check.py D W1,W2,...).
+// --ending-pad S  the pad script --ending-check runs (default 0; 6 and 7
+//                reach the ending's pause menu).
 // --pause-check N:PAD  with --frame-check D: after level frame N, the
 //                port's pause menu (CODE_11848F) up to its jump back into a
 //                main loop, instant VBlanks and pad script PAD
@@ -80,6 +88,7 @@
 // run, the fiber's yields and stack high-water mark, NMI state, the stubs
 // reached, and whether VRAM $4800 matches the table the game built.
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -148,6 +157,12 @@ uint16_t ExitPad(unsigned n, int script) {
     case 3: return n == 30 ? 0x1000 : 0x0000;
     case 4: return n == 20 ? 0x0400 : n == 30 ? 0x1000 : 0x0000;
     case 5: return n == 30 ? 0x2030 : 0x0030;
+    // The ending's pause menu, after THE END (part 3 PUSH START at ~10500):
+    // 6 opens it, Down, Start (save and quit); 7 opens it, Start (row 0,
+    // reset). Before that, script 0's A.
+    case 6: return n == 10600 ? 0x1000 : n == 10620 ? 0x0400 : n == 10640 ? 0x1000 : (n % 24) == 1 ? 0x0080 : 0x0000;
+    case 7: return n == 10600 ? 0x1000 : n == 10620 ? 0x2000 : n == 10625 ? 0x2000 : n == 10640 ? 0x1000
+                 : (n % 24) == 1 ? 0x0080 : 0x0000;
     default: return (n % 24) == 1 ? 0x0080 : 0x0000;
     }
 }
@@ -183,6 +198,9 @@ int main(int argc, char** argv) {
     int subspaceAt = -1, subspaceFlag = 2, subspaceLevel = -1;
     int exitAt = -1, exitAction = 3, exitCoins = 0, exitPad = 0;
     int pauseAt = -1, pausePad = 3;
+    int endingAt = -1;
+    std::vector<unsigned> endingWaits;
+    int endingPad = 0;
     std::string saveDir = "Save";
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
@@ -238,6 +256,19 @@ int main(int argc, char** argv) {
             // N[:FLAG[:LEVEL]] (decimal)
             std::sscanf(argv[++i], "%d:%d:%d", &subspaceAt, &subspaceFlag, &subspaceLevel);
         }
+        else if (a == "--ending-check" && i + 1 < argc) {
+            // N:W1,W2,... (decimal): the ending's state at those VBlank waits
+            const std::string v = argv[++i];
+            const size_t colon = v.find(':');
+            endingAt = std::atoi(v.substr(0, colon).c_str());
+            for (size_t p = colon + 1; p < v.size();) {
+                const size_t comma = v.find(',', p);
+                endingWaits.push_back(static_cast<unsigned>(std::atoi(v.substr(p, comma - p).c_str())));
+                if (comma == std::string::npos) break;
+                p = comma + 1;
+            }
+        }
+        else if (a == "--ending-pad" && i + 1 < argc) endingPad = std::atoi(argv[++i]);
         else if (a == "--pause-check" && i + 1 < argc) {
             std::sscanf(argv[++i], "%d:%d", &pauseAt, &pausePad); // N:PAD (decimal)
         }
@@ -481,6 +512,29 @@ int main(int argc, char** argv) {
         }
         input.DebugSetState(0, pad);
         step();
+        if (endingAt >= 0 && frameCheckCount > endingAt) {
+            // M5's gate: 7-2 cleared, into the ending.
+            bus.Write8(0x7E0533, 0x13); // Level_CurrentLevel: LevelID_7_2
+            bus.Write8(0x7E04ED, 0x03); // Level_ExitLevelAction: cleared
+            if (!dumpWram(frameCheckDir + "/ending_before.bin")) return 1;
+            struct EndingStop {};
+            const unsigned last = endingWaits.empty() ? 0 : *std::max_element(endingWaits.begin(), endingWaits.end());
+            cart.Smb2u().DebugSetWaitHook([&](unsigned n) {
+                if (std::find(endingWaits.begin(), endingWaits.end(), n) == endingWaits.end()) return;
+                char name[64];
+                std::snprintf(name, sizeof name, "/ending_w%04u.bin", n);
+                dumpWram(frameCheckDir + name);
+                if (n == last) throw EndingStop{};
+            });
+            try {
+                cart.Smb2u().DebugLeaveLevel([endingPad](unsigned n) -> uint16_t { return ExitPad(n, endingPad); });
+                std::printf("ending check: the ending returned before wait %u\n", last);
+            } catch (const EndingStop&) {
+                std::printf("ending check dumped %zu waits after level frame %d\n", endingWaits.size(), endingAt);
+            }
+            cart.Smb2u().DebugSetWaitHook(nullptr);
+            return 0;
+        }
         if (pauseAt >= 0 && frameCheckCount > pauseAt) {
             // M4 Unit 3's gate: Start pressed in the level.
             if (!dumpWram(frameCheckDir + "/pause_before.bin")) return 1;

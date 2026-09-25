@@ -256,9 +256,12 @@ void Game::SpinUntilVBlankReleases() {
     // `-: LDA flag / BPL -`. The VBlank routine sets bit 7 only when it
     // finds the flag armed, so this is a loop, not a single yield.
     if (debugInstantVBlank_) {
-        // DebugEnterLevel: the NMI's `DEC flag`, and no VBlank routine.
-        W8(Ram::Global_WaitForVBlankFlag, static_cast<uint8_t>(R8(Ram::Global_WaitForVBlankFlag) - 1));
+        // DebugEnterLevel: the NMI's `DEC flag`, and no VBlank routine. The
+        // wait hook sees the state at the wait itself (flag still 0), as
+        // oracle_level's checkpoints do.
         ++debugInstantVBlanks_;
+        if (debugWaitHook_) debugWaitHook_(debugInstantVBlanks_);
+        W8(Ram::Global_WaitForVBlankFlag, static_cast<uint8_t>(R8(Ram::Global_WaitForVBlankFlag) - 1));
         return;
     }
     spinWithoutRelease_ = 0;
@@ -375,6 +378,12 @@ void Game::PollJoypadInputs() {
     W8(Ram::Global_ControllerPress1,
        static_cast<uint8_t>((high ^ R8(Ram::Global_P1CtrlDisableLo)) & high));
     W8(Ram::Global_P1CtrlDisableLo, high);
+    // The registers it leaves, for the register-level engines that read on
+    // after a wait (the ending's cast list saves this Y through
+    // SMB2U_ExecutePtr into $0D).
+    cpu_.x = port;
+    cpu_.y = high;
+    cpu_.a = R8(Ram::Global_ControllerPress1);
 }
 
 void Game::CheckWhichControllersArePluggedIn() {

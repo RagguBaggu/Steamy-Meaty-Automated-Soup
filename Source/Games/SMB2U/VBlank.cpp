@@ -476,6 +476,7 @@ namespace {
 // Tools/Smb2uIndex/check_tables.py).
 constexpr uint8_t kGFX_PlayerBank = 0x2F;         // SMB2U_UncompressedGFX_Player>>16
 constexpr uint8_t kGFX_DynamicSpritesBank = 0x16; // SMB2U_UncompressedGFX_Sprite_DynamicSprites>>16
+constexpr uint8_t kGFX_AnimatedSleepingMarioBank = 0x1A; // SMB2U_UncompressedGFX_AnimatedSleepingMario>>16
 // DATA_138B0A / DATA_138B1A: the dynamic sprites' top and bottom rows by
 // animation frame (words, little-endian).
 constexpr uint8_t kDATA_138B0A[] = {0x00, 0xE0, 0xC0, 0xE0, 0x80, 0xE1, 0x40, 0xE2, 0x00, 0xE3, 0xC0, 0xE3, 0x80, 0xE4, 0x40, 0xE5}; // $138B0A
@@ -485,9 +486,8 @@ constexpr uint8_t kDATA_138B1A[] = {0x00, 0xE6, 0xC0, 0xE6, 0x80, 0xE7, 0x40, 0x
 constexpr uint8_t kDATA_138BED[] = {0x00, 0xD0, 0x00, 0xD6, 0x00, 0xDC, 0x00, 0xE2, 0x00, 0xE8, 0x00, 0xEE, 0x00, 0xF4, 0x00, 0xFA}; // $138BED
 constexpr uint8_t kDATA_138BFD[] = {0x00, 0x00, 0x00, 0x02, 0x00, 0x04}; // $138BFD
 constexpr uint8_t kDATA_138C03[] = {0x00, 0x20, 0x00, 0x21, 0x00, 0x22}; // $138C03
-// DATA_138C09: AnimatedTilesBank18 / Bank1D, then the bytes after it (the
-// start of SMB2U_LevelTileAnimations), which an index past 1 would read.
-constexpr uint8_t kDATA_138C09[] = {0x18, 0x1D, 0xAD, 0x5E, 0x02, 0xF0, 0x03, 0x4C, 0xCE, 0x8C, 0xEE, 0x67, 0x07, 0xAD, 0x67, 0x07}; // $138C09
+// DATA_138C09: AnimatedTilesBank18 / Bank1D.
+constexpr uint32_t kDATA_138C09 = 0x138C09;
 
 uint16_t Word(const uint8_t* table, unsigned index) {
     return static_cast<uint16_t>(table[index * 2] | (table[index * 2 + 1] << 8));
@@ -504,7 +504,15 @@ void Game::DynamicGraphicsDma_CODE_138B2A() {
     if (openBus != (Hw::ScreenDisplayRegister_SetForceBlank | Hw::ScreenDisplayRegister_MinBrightness00)) {
         if (R8(0x0217) == 0) {
             if (R8(Ram::Ending_SleepingMarioAnimationIndex) != 0) {
-                Stub("CODE_138C7D ($138C7D, the ending's sleeping Mario)", "M4");
+                // CODE_138C7D: the sleeping Mario's frame, $800 bytes from
+                // bank $1A to VRAM $2000.
+                W8(Reg::VRAMAddressIncrementValue, 0x80);
+                W16(Dma::Parameters(0), static_cast<uint16_t>(((Reg::WriteToVRAMPortLo & 0x0000FF) << 8) + 0x01));
+                W16(Dma::SizeLo(0), 0x0800);
+                W16(Reg::VRAMAddressLo, 0x2000);
+                W16(Dma::SourceLo(0), R16(Ram::Global_TileAnimationSourceAddressLo));
+                W8(Dma::SourceBank(0), kGFX_AnimatedSleepingMarioBank);
+                W8(Reg::DMAEnable, 0x01);
             }
             return; // CODE_138B44
         }
@@ -556,13 +564,23 @@ void Game::DynamicGraphicsDma_CODE_138B2A() {
     W8(Reg::DMAEnable, 0x01);
 }
 
+void Game::SetSleepingMariosAnimationFrame() {
+    // SMB2U_SetSleepingMariosAnimationFrame_Main ($138CCE): the source of
+    // the sleeping Mario's next frame for CODE_138C7D -- DATA_138CC0 (his
+    // stirring) when the animation index is 2 in its low bits, otherwise
+    // DATA_138CA4 (his breathing).
+    const uint32_t x = static_cast<uint32_t>(static_cast<uint8_t>(R8(Ram::Ending_SleepingMarioAnimationFrame) << 1));
+    const uint32_t table = (R16(Ram::Ending_SleepingMarioAnimationIndex) & 0x0003) == 0x0002 ? 0x138CC0 : 0x138CA4;
+    W16(Ram::Global_TileAnimationSourceAddressLo, R16(table + x));
+}
+
 void Game::LevelTileAnimations() {
     // SMB2U_LevelTileAnimations_Main ($138C0B; line 22031): next frame's
     // animated-tile upload for CODE_138BBA -- one of three $200-byte slices
     // a frame, the animation stepping every 8 frames -- and the conveyor
     // belt's $40 bytes, stepping every frame.
     if (R8(Ram::Ending_SleepingMarioAnimationIndex) != 0) {
-        Stub("SMB2U_SetSleepingMariosAnimationFrame_Main (the ending)", "M4");
+        SetSleepingMariosAnimationFrame(); // JMP
         return;
     }
     // CODE_138C13
@@ -582,12 +600,10 @@ void Game::LevelTileAnimations() {
     W16(Ram::Global_TileAnimationVRAMAddressLo, Word(kDATA_138C03, slice));
     // LDX.w AnimatedTileBankToUse (8-bit X) / LDA.l DATA_138C09,x (16-bit)
     // / AND #$00FF / TAY / STY (8-bit Y).
+    // Read off the cartridge (bank $13 is mapped whole), so an index past
+    // the table's two entries reads the code after it, as the ROM does.
     const uint8_t which = R8(Ram::Level_AnimatedTileBankToUse);
-    if (which >= sizeof kDATA_138C09) {
-        Stub("DATA_138C09 read past its transcribed bytes", "M2");
-        return;
-    }
-    W8(Ram::Global_TileAnimationSourceAddressBank, kDATA_138C09[which]);
+    W8(Ram::Global_TileAnimationSourceAddressBank, R8(kDATA_138C09 + which));
     const unsigned beltFrame = R8(Ram::Global_FrameCounter) & 0x07;
     W16(Ram::Global_ConveyorBeltTileAnimationSourceAddressLo, static_cast<uint16_t>(Word(kDATA_138BED, beltFrame) + 0x05C0));
 }

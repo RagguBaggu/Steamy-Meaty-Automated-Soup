@@ -171,6 +171,14 @@ def exit_pad(n, script=0):
         return 0x0400 if n == 20 else 0x1000 if n == 30 else 0x0000
     if script == 5:  # the pause menu: L+R held, Select (the suicide code)
         return 0x2030 if n == 30 else 0x0030
+    if script == 6:  # the ending's pause menu: Down, save and quit
+        pads = {10600: 0x1000, 10620: 0x0400, 10640: 0x1000}
+        if n in pads:
+            return pads[n]
+    if script == 7:  # the ending's pause menu: Select twice, row 0 (reset)
+        pads = {10600: 0x1000, 10620: 0x2000, 10625: 0x2000, 10640: 0x1000}
+        if n in pads:
+            return pads[n]
     return 0x0080 if n % 24 == 1 else 0x0000
 
 
@@ -183,7 +191,8 @@ def run_pause(rom, snapshot, script):
                           stops=(0x1182CE, 0x1183E7, 0x11867C, 0x1182F7, 0x11840D))
 
 
-def run_level_exit(rom, snapshot, script=0, start=0x118B31, stops=(0x118192, 0x118172, 0x11816B)):
+def run_level_exit(rom, snapshot, script=0, start=0x118B31, stops=(0x118192, 0x118172, 0x11816B),
+                   checkpoints=None):
     """M4 Unit 1: CODE_118B8D ($118B31) with ExitLevelAction set, up to the
     jump back into the level start (CODE_118192 or CODE_118172). Every
     WaitForVBlank -- the global one and the title/warp-zone/game-over one
@@ -196,8 +205,13 @@ def run_level_exit(rom, snapshot, script=0, start=0x118B31, stops=(0x118192, 0x1
 
     def release(pc):
         def hook(mm):
-            mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
             count[0] += 1
+            if checkpoints is not None and count[0] in checkpoints:
+                # M5: the state at the wait itself (flag still 0).
+                checkpoints[count[0]] = (bytes(mm.wram), bytes(mm.vram), bytes(mm.sram))
+                if count[0] == max(checkpoints):
+                    raise cpu65816.Stop("checkpoint %d" % count[0])
+            mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
             pad = exit_pad(count[0], script)
             for base in (0x4218, 0x421A):
                 mm.regs[base] = pad & 0xFF
@@ -205,7 +219,10 @@ def run_level_exit(rom, snapshot, script=0, start=0x118B31, stops=(0x118192, 0x1
             mm.pc = pc
         return hook
 
-    hooks = {0x11802D: release(0x8032), 0x14F924: release(0xF929)}
+    # The global wait, the title/warp-zone/game-over one, and the ending's
+    # two (parts 1-2 at $129201, part 3 at $13E71D).
+    hooks = {0x11802D: release(0x8032), 0x14F924: release(0xF929),
+             0x129201: release(0x9206), 0x13E71D: release(0xE722)}
     hooks.update(sprite_hooks(rom))
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
     m.pb, m.pc = start >> 16, start & 0xFFFF
