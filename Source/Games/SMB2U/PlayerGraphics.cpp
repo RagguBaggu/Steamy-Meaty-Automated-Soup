@@ -53,6 +53,7 @@ public:
 
     void DrawPlayerSprite() { SMB2U_DrawPlayerSprite(); }
     void DrawHealthCounter() { SMB2U_DrawHealthCounter(); }
+    void DrawHearts() { CODE_13FB47(); }
     void CandleFlame() { BufferCandleFlamePaletteAnimationData(); }
     void GiantPhanto() { BufferGiantPhantoBGPaletteAnimationData(); }
     void IceCrystal() { BufferIceCrystalBGPaletteAnimationData(); }
@@ -442,7 +443,12 @@ private:
             a16 = R16(Ram::Player_CurrentCharactersPalette + 0x03 + y);
             W16(PaletteMirror::LowByte(0x83), a16);
         }
-        // CODE_13FB47
+        CODE_13FB47();
+    }
+
+    // CODE_13FB47 ($13FB47): the hearts themselves, and the POW's shake
+    // (the pause menu redraws them through here).
+    void CODE_13FB47() {
         W8(0x00, 0x28);
         a = R8(Ram::Player_CurrentHP);
         if (a != 0) {
@@ -539,6 +545,7 @@ private:
 
 void Game::DrawPlayerSprite() { GraphicsEngine(bus_, &cpu_).DrawPlayerSprite(); }
 void Game::DrawHealthCounter() { GraphicsEngine(bus_, &cpu_).DrawHealthCounter(); }
+void Game::DrawHearts_CODE_13FB47() { GraphicsEngine(bus_, &cpu_).DrawHearts(); }
 void Game::BufferCandleFlamePaletteAnimationData() { GraphicsEngine(bus_, &cpu_).CandleFlame(); }
 void Game::BufferGiantPhantoBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).GiantPhanto(); }
 void Game::BufferIceCrystalBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).IceCrystal(); }

@@ -76,6 +76,30 @@ constexpr uint32_t kDATA_11BB1C = 0x11BB1C; // the bonus chance's sprite palette
 constexpr uint32_t kDATA_118F16 = 0x118EBA; // the reel sound's pace
 constexpr uint32_t kDATA_14CF00 = 0x14CF00; // the icons' columns
 constexpr uint32_t kDATA_14CF06 = 0x14CF06; // the reels' icons; then their tiles and properties
+constexpr uint32_t kDATA_11CDB4 = 0x11CDB4; // a warp zone's destination world, per world
+constexpr uint32_t kDATA_11CDBB = 0x11CDBB; // ...its number's three stripe words
+constexpr uint32_t kDATA_11CDC3 = 0x11CDC3;
+constexpr uint32_t kDATA_11CDCB = 0x11CDCB;
+constexpr uint32_t kDATA_14D58D = 0x14D58D; // the wave's sine table
+constexpr uint32_t kDATA_14D39D = 0x14D39D; // the wave's indirect HDMA table
+constexpr uint32_t kGFX_WarpZoneTiles = 0x1D8800; // SMB2U_UncompressedGFX_WarpZoneTiles (CODE_138A92)
+constexpr uint32_t kDATA_118BE9 = 0x118B8D; // DATA_118BE9: the game over cursor's two tiles
+constexpr uint32_t kGFX_BonusChanceText = 0x198800; // SMB2U_UncompressedGFX_BonusChanceText (CODE_13882D)
+constexpr uint32_t kDATA_138EDD = 0x138EDD; // the pause menu's window 1 indirect HDMA table
+constexpr uint32_t kDATA_138EE4 = 0x138EE4; // ...window 2's
+constexpr uint32_t kDATA_138FB7 = 0x138FB7; // the window's top row per open/close step
+constexpr uint32_t kDATA_138FBF = 0x138FBF; // ...the first row written
+constexpr uint32_t kDATA_138FC1 = 0x138FC1; // ...its bottom row
+constexpr uint32_t kDATA_138FC9 = 0x138FC9; // ...one past the last row written
+constexpr uint32_t kDATA_138FCB = 0x138FCB; // ...its left/right edges
+constexpr uint32_t kDATA_14C200 = 0x14C200; // the pause menu's letters (5-byte OAM entries)
+constexpr uint32_t kDATA_14D25F = 0x14D25F; // the digit tiles
+constexpr uint32_t kDATA_14D86A = 0x14D86A; // the vase window's page per warp type
+constexpr uint32_t kDATA_14D86E = 0x14D86E; // ...its shape per vase interior
+constexpr uint32_t kVaseInteriorWindowHDMAData_Ptrs = 0x15F675; // SMB2U_VaseInteriorWindowHDMAData_Ptrs
+// DATA_14D863 ($14D863), the USA's arm: two 112-line indirect entries
+// (CODE_14D8A2 fills their pointers) and the end.
+constexpr uint8_t kDATA_14D863[] = {0xF0, 0x00, 0x00, 0xF0, 0x00, 0x00, 0x00};
 
 } // namespace
 
@@ -345,13 +369,24 @@ void Game::LeaveLevel_CODE_118B8D() {
         W8(addr, 0x00);
     }
     if (action == 0x02) {
-        BlockingStub("CODE_118C0F ($118BB3, the game over screen)", "M4");
+        GameOver_CODE_118C0F();
+        if (debugStopAfterLevelExit_) return;
+        // CODE_11816B: five lives, then CODE_11817F.
+        W8(Ram::Player_CurrentLifeCount, 0x05);
+        W8(0x0217, 0x00);
+        CharacterSelect_CODE_118983();
+        ResetSublevelState_CODE_118896();
+        LevelPreviewHoldAndExit_CODE_118921();
+        W8(0x0547, 0xFF);
+        return; // BRA CODE_1181A8
     }
     // CODE_118D14 ($118CB8): 3 is the level cleared, 4 and up a warp zone.
+    AfterLevel next = AfterLevel::CharacterSelect_CODE_118192;
     if (action != 0x03) {
-        BlockingStub("CODE_118D1A ($118CBE, the warp zone)", "M4");
+        WarpZone_CODE_118D1A(); // JMP CODE_118192
+    } else {
+        next = LevelCleared_CODE_118DF9();
     }
-    const AfterLevel next = LevelCleared_CODE_118DF9();
     if (debugStopAfterLevelExit_) return;
     if (next == AfterLevel::FirstLevelOfWorld_CODE_118172) {
         // CODE_118172: the new world's first level, then CODE_11817F.
@@ -369,6 +404,562 @@ void Game::LeaveLevel_CODE_118B8D() {
     W8(0x0217, 0x00);
     CharacterSelect_CODE_118983();
     LevelPreviewHoldAndExit_CODE_118921();
+}
+
+// ===========================================================================
+// The warp zone (M4 Unit 1, CODE_118D1A)
+// ===========================================================================
+
+void Game::WarpZone_CODE_118D1A() {
+    // CODE_118D1A ($118CBE; line 1532): the level waves away, the "WARP"
+    // screen with the new world's number waves in, holds, and the new
+    // world's first level follows (the caller's CODE_118192).
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_WarpZone));
+    HideOam_CODE_14F9F0();
+    InitializeWavyScreenEffectRAM(0x00);
+    do { // CODE_118D29
+        WaitForVBlank_Global(FBlank::Keep);
+        WavyScreen_CODE_14D3A4();
+    } while (R8(0x022B) < 0x80);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    W8(Ram::Global_ScreenDisplayRegisteMirror, 0x00);
+    InitializeHDMAWaveEffectTable();
+    uint8_t y = R8(Ram::Level_CurrentWorld);
+    W8(0x0405, y);
+    y = R8(kDATA_11CDB4 + y);
+    W8(Ram::Level_CurrentWorld, y);
+    const uint8_t level = R8(kDATA_11C9B4 + y);
+    W8(Ram::Level_CurrentLevel, level);
+    W8(Ram::Player_CheckpointLevel, level);
+    y = static_cast<uint8_t>((y - 0x03) << 1);
+    W16(Ram::WarpZone_WorldNumberStripeImage + 0x04, R16(kDATA_11CDBB + y));
+    W16(Ram::WarpZone_WorldNumberStripeImage + 0x06, R16(kDATA_11CDC3 + y));
+    W16(Ram::WarpZone_WorldNumberStripeImage + 0x08, R16(kDATA_11CDCB + y));
+    WaitForVBlank_Global(FBlank::TurnOn);
+    ResetColorSettings_CODE_14D194();
+    UploadBonusChanceGraphics_CODE_138A68();
+    UploadCharacterSelectScreenGraphics();
+    UploadVram(kGFX_WarpZoneTiles, 0x0800, 0x2C00); // CODE_138A92
+    W8(0x0217, 0x00);
+    ResetBGLayerPositions();
+    W8(Ram::Global_Layer1XPosHi, 0x01);
+    W8(Ram::Global_Layer1YPosHi, 0x01);
+    ClearVram_CODE_14F953();
+    BufferSlotMachineAndWarpZonePaletteData();
+    W8(Ram::Global_MainScreenLayersMirror, 0x01);
+    EnableNmi_CODE_11913B();
+    UploadTitleStripesAndPreview_CODE_14D84E();
+    W8(Ram::Global_StripeImageToUpload, 0x01);
+    WaitForVBlank_TitleWarpZoneAndGameOverScreen(FBlank::Keep);
+    W8(Ram::Global_StripeImageToUpload, 0x04);
+    WaitForVBlank_TitleWarpZoneAndGameOverScreen(FBlank::Keep);
+    W8(Ram::Global_StripeImageToUpload, 0x12);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_Fanfare2));
+    InitializeWavyScreenEffectRAM(0x01);
+    do { // CODE_118DCB
+        WaitForVBlank_Global(FBlank::Keep);
+        WavyScreen_CODE_14D3A4();
+    } while (R8(0x022B) < 0xF0);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    InitializeHDMAWaveEffectTable();
+    InitializeMode2ScreenScrolling(0x00);
+    ResetBGLayerPositions();
+    WaitFrames_CODE_1190AB(0xA0); // CODE_1190A9, the USA's arm
+    ResetSublevelState_CODE_118896();
+    W8(Ram::Global_MainScreenLayersMirror, 0x13);
+}
+
+void Game::InitializeWavyScreenEffectRAM(uint8_t x) {
+    // SMB2U_InitializeWavyScreenEfffectRAM_Main ($14D345): the wave's
+    // start -- 0 waves the screen out (brightness down, amplitude up), 1
+    // waves it in -- and HDMA channel 7 on BG1's horizontal offset through
+    // the $7FF400 table (DATA_14D39D's two indirect entries).
+    static constexpr uint8_t kBrightness[] = {0x0F, 0x00};   // DATA_14D335
+    static constexpr uint8_t kPhaseStep[] = {0x10, 0x10};    // DATA_14D337
+    static constexpr uint8_t kPhase[] = {0x00, 0xC0};        // DATA_14D339
+    static constexpr uint8_t kAmplitude[] = {0x00, 0x60};    // DATA_14D33B
+    static constexpr uint8_t kWiggleSpeed[] = {0x08, 0xF8};  // DATA_14D33D
+    static constexpr uint8_t kFadeDirection[] = {0x01, 0xFF}; // DATA_14D33F
+    static constexpr uint8_t kFadeLo[] = {0x00, 0x18};       // DATA_14D341
+    static constexpr uint8_t kFadeHi[] = {0x00, 0x01};       // DATA_14D343
+    W8(Ram::Global_ScreenDisplayRegisteMirror, kBrightness[x]);
+    W8(0x0754, kPhaseStep[x]);
+    W8(0x0755, 0x00);
+    W8(0x0240, kPhase[x]);
+    W8(0x022B, kAmplitude[x]);
+    W8(Ram::WarpZone_ScanlineWiggleSpeed, kWiggleSpeed[x]);
+    W8(Ram::WarpZone_FadeDirection, kFadeDirection[x]);
+    W8(0x0752, kFadeLo[x]);
+    W8(0x0753, kFadeHi[x]);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    // (!REGISTER_BG1HorizScrollOffset&$FF)<<8 + $42: indirect, two writes.
+    W16(Hdma::Parameters(7), static_cast<uint16_t>(((Reg::BG1HorizScrollOffset & 0xFF) << 8) + 0x42));
+    W16(Hdma::SourceLo(7), static_cast<uint16_t>(kDATA_14D39D & 0xFFFF));
+    W8(Hdma::SourceBank(7), static_cast<uint8_t>(kDATA_14D39D >> 16));
+    W8(Hdma::IndirectSourceBank(7), static_cast<uint8_t>(Ram::WarpZone_WaveEffectHDMATable >> 16));
+}
+
+void Game::InitializeHDMAWaveEffectTable() {
+    // SMB2U_InitializeHDMAWaveEffectTable_Main ($14D4C4): $7FF400-$7FF5BF
+    // to $00FF words.
+    for (uint32_t x = 0; x < 0x01C0; x += 2) W16(Ram::WarpZone_WaveEffectHDMATable + x, 0x00FF);
+}
+
+void Game::WavyScreen_CODE_14D3A4() {
+    // CODE_14D3A4 ($14D3A4): one frame of the wave. Each of the 224 lines'
+    // BG1 offset is Layer 1's X plus a sine sample (DATA_14D58D, a 16-bit
+    // entry per step of $0754 from the phase $0240) scaled by the amplitude
+    // $022B through the multiplier -- the high byte of the first byte's
+    // product plus the low byte of the second's, sign-extended from 8 bits.
+    // Then the phase rolls, $0752 steps by the fade direction, the
+    // amplitude follows it (every 8th/4th/2nd/every frame as $0752 climbs),
+    // and past $F8 the brightness steps each odd frame.
+    auto signExtend = [](uint8_t v) { return static_cast<uint16_t>(v < 0x80 ? v : (v | 0xFF00)); };
+    W16(0x0229, R16(0x0240));
+    for (uint16_t x = 0; x != 0x01C0; x = static_cast<uint16_t>(x + 2)) { // CODE_14D3AF (the USA's $1C0)
+        W16(0x0714, x);
+        const uint16_t phase = R16(0x0229);
+        const uint8_t amplitude = R8(0x022B);
+        W8(0x0712, static_cast<uint8_t>((R8(kDATA_14D58D + phase) * amplitude) >> 8));
+        W8(0x0713, 0x00);
+        W8(0x0716, static_cast<uint8_t>(R8(kDATA_14D58D + 1 + phase) * amplitude));
+        W8(0x0717, 0x00);
+        const uint16_t sample = signExtend(static_cast<uint8_t>(R16(0x0712) + R16(0x0716)));
+        W16(Ram::WarpZone_WaveEffectHDMATable + x, static_cast<uint16_t>(sample + R16(Ram::Global_Layer1XPosLo)));
+        W16(0x0229, static_cast<uint16_t>((phase + R16(0x0754)) & 0x01FF));
+    }
+    W16(0x0240, static_cast<uint16_t>((signExtend(R8(Ram::WarpZone_ScanlineWiggleSpeed)) + R16(0x0240)) & 0x01FF));
+    const uint16_t direction = signExtend(R8(Ram::WarpZone_FadeDirection));
+    const uint16_t fade = static_cast<uint16_t>(direction + R16(0x0752));
+    W16(0x0752, fade);
+    W16(0x0712, R16(0x022B));
+    uint16_t y = 0x0000;
+    uint16_t mask = 0x0007;
+    if (fade >= 0x0080) {
+        mask = 0x0003;
+        if (fade >= 0x00A0) {
+            mask = 0x0001;
+            if (fade >= 0x00C0) {
+                mask = 0x0000;
+                if (fade >= 0x00F8) y = 0x0001;
+            }
+        }
+    }
+    W16(0x0714, mask); // CODE_14D47A
+    W16(0x0716, fade);
+    if ((fade & mask) == 0) W16(0x0712, static_cast<uint16_t>(direction + R16(0x0712)));
+    W8(0x022B, R8(0x0712)); // CODE_14D49A
+    if (y == 0x0001 && (R8(0x0716) & 0x01) != 0) {
+        const uint8_t brightness = static_cast<uint8_t>(-R8(Ram::WarpZone_FadeDirection) + R8(Ram::Global_ScreenDisplayRegisteMirror));
+        if (!(brightness & 0x80) && brightness != 0x10) W8(Ram::Global_ScreenDisplayRegisteMirror, brightness);
+    }
+    W8(Ram::Global_HDMAEnableMirror, 0x80); // CODE_14D4BE
+}
+
+// ===========================================================================
+// Game over (M4 Unit 2, CODE_118C0F) and the menu it shares with the pause
+// menu
+// ===========================================================================
+
+void Game::GameOver_CODE_118C0F() {
+    // CODE_118C0F ($118BB3; line 1419): the GAME OVER screen with its
+    // CONTINUE / SAVE & CONTINUE / SAVE & QUIT menu (the last never returns:
+    // the SMAS title screen). Returns into CODE_11816B: the world's first
+    // level with five lives.
+    W8(0x06C2, 0x00); // STY: the DEY left 0
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_GameOver));
+    FadeOut_CODE_118B2E();
+    WaitForVBlank_Global(FBlank::TurnOn);
+    W8(0x0217, 0x00);
+    ResetColorSettings_CODE_14D194();
+    ClearVram_CODE_14F953();
+    ResetBGLayerPositions();
+    UploadTitleScreenGraphics();
+    UploadCharacterSelectScreenGraphics();
+    BufferTitleScreenPaletteData();
+    UploadVram(kGFX_BonusChanceText, 0x0800, 0x2400); // CODE_13882D
+    for (uint8_t stripe : {0x01, 0x02, 0x03}) {
+        W8(Ram::Global_StripeImageToUpload, stripe);
+        WaitForVBlank_TitleWarpZoneAndGameOverScreen(FBlank::Keep);
+    }
+    UploadTitleStripesAndPreview_CODE_14D84E();
+    W8(Ram::Global_StripeImageToUpload, 0x05);
+    WaitForVBlank_Global(FBlank::Keep);
+    // (+$04 is written twice; the second, the cursor tile, stands.)
+    W16(Ram::GameOverScreen_MenuCursorStripeImage + 0x04, 0x09BD);
+    W16(Ram::GameOverScreen_MenuCursorStripeImage + 0x0A, 0x09BD);
+    W16(Ram::GameOverScreen_MenuCursorStripeImage + 0x04, 0x1CEE);
+    W8(Ram::Global_StripeImageToUpload, 0x13);
+    W8(Ram::Global_Layer1YPosHi, 0x01);
+    W8(Ram::Global_MainScreenLayersMirror, 0x01);
+    W8(0x0211, 0x00);
+    W8(Ram::Global_BlinkingCursorPos, 0x00);
+    EnableNmi_CODE_11913B();
+    W8(0x0D13, 0x00);
+    Inc8(0x078F);
+    FadeIn_CODE_118B5A();
+    for (;;) { // CODE_118C94
+        WaitForVBlank_Global(FBlank::Keep);
+        if (R8(Ram::Global_ControllerPress1) & ((Joy::DPadU | Joy::DPadD | Joy::Select) >> 8)) {
+            MovePauseAndGameOverMenuCursor();
+        }
+        // CODE_118CA2: the cursor blinks on its row (6 bytes a row).
+        const uint8_t y = static_cast<uint8_t>(R8(Ram::Global_BlinkingCursorPos) * 6);
+        for (uint32_t off : {0x04u, 0x0Au, 0x10u}) W16(Ram::GameOverScreen_MenuCursorStripeImage + off, 0x09BD);
+        const uint8_t x = static_cast<uint8_t>((Inc8(Ram::Global_BlinkingCursorFrameCounter) & 0x10) >> 3);
+        W16(Ram::GameOverScreen_MenuCursorStripeImage + 0x04 + y, R16(kDATA_118BE9 + x));
+        W8(Ram::Global_StripeImageToUpload, 0x13);
+        if (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) break;
+    }
+    ProcessPauseAndGameOverMenuOptions();
+    if (R8(Ram::Global_BlinkingCursorPos) == 0) {
+        W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Correct));
+    }
+    InitializeMode2ScreenScrolling(0x04); // CODE_118CEF
+    W8(Ram::Global_Layer1YPosHi, 0x00);
+    W8(Ram::Player_CurrentCoinCount, 0x00);
+    W8(Ram::Global_MainScreenLayersMirror, 0x13);
+    W8(0x078F, 0x00);
+    const uint8_t level = static_cast<uint8_t>(R8(Ram::Level_CurrentWorld) * 3);
+    W8(Ram::Level_CurrentLevel, level);
+    W8(Ram::Player_CheckpointLevel, level);
+}
+
+void Game::MovePauseAndGameOverMenuCursor() {
+    // SMB2U_MovePauseAndGameOverMenuCursor_Main ($14DAB8): Select cycles
+    // the three rows, Up/Down move without wrapping; a move clicks and
+    // restarts the blink.
+    const uint8_t press = R8(Ram::Global_ControllerPress1);
+    if (!(press & ((Joy::DPadU | Joy::DPadD | Joy::Select) >> 8))) return;
+    const uint8_t pos = R8(Ram::Global_BlinkingCursorPos);
+    if (press & (Joy::Select >> 8)) {
+        W8(Ram::Global_BlinkingCursorPos, pos + 1 >= 0x03 ? 0x00 : static_cast<uint8_t>(pos + 1));
+    } else if (press & (Joy::DPadU >> 8)) { // CODE_14DAD1
+        if (pos == 0) return;
+        W8(Ram::Global_BlinkingCursorPos, static_cast<uint8_t>(pos - 1));
+    } else {
+        if (pos == 0x02) return; // CODE_14DAE1
+        W8(Ram::Global_BlinkingCursorPos, static_cast<uint8_t>(pos + 1));
+    }
+    W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Coin)); // CODE_14DAEB
+    W8(Ram::Global_BlinkingCursorFrameCounter, 0x00);
+}
+
+void Game::ProcessPauseAndGameOverMenuOptions() {
+    // SMB2U_ProcessPauseAndGameOverMenuOptions_Main ($14DAF4): row 0
+    // continues (the pause menu's click; in the USA build no wait), row 1
+    // saves and waits $25 frames, row 2 saves, fades and quits to the SMAS
+    // title screen.
+    switch (R8(Ram::Global_BlinkingCursorPos)) {
+    case 0x00: // CODE_14DB02
+        if (R8(0x078F) == 0) W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_Pause1));
+        return;
+    case 0x01: // CODE_14DB0D
+        SaveGame();
+        W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_SaveGame));
+        W8(0x0794, 0x25); // CODE_14DB16
+        do { // CODE_14DB1B
+            DrawMenuCursor_CODE_14D2FA();
+            WaitForVBlank_Global(FBlank::Keep);
+        } while (Dec8(0x0794) != 0);
+        return;
+    case 0x02: // CODE_14DB29
+        SaveGame();
+        W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_SaveGame));
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_CopyOfMusicFade));
+        W8(0x0794, 0x25);
+        do { // CODE_14DB3C
+            if (R8(Ram::Ending_SleepingMarioAnimationIndex) == 0) {
+                DrawMenuCursor_CODE_14D2FA();
+            } else {
+                BlockingStub("CODE_14DC1B ($14DC1B, the ending's pause menu cursor)", "M5");
+            }
+            WaitForVBlank_Global(FBlank::Keep); // CODE_14DB4A
+            if (R8(0x0794) < 0x0A) FadeOutStep_CODE_14D1B2();
+        } while (Dec8(0x0794) != 0); // CODE_14DB59
+        ExitToShell(); // JML SMAS_ResetToSMASTitleScreen_Main
+    default:
+        // JMP (DATA_14DAFC,x) past its three entries: no row reaches it.
+        std::fprintf(stderr, "SMB2U: menu cursor row %02X past DATA_14DAFC\n", R8(Ram::Global_BlinkingCursorPos));
+        std::_Exit(3);
+    }
+}
+
+void Game::DrawMenuCursor_CODE_14D2FA() {
+    // CODE_14D2FA ($14D2FA): the menu's three cursor tiles in OAM $0C-$0E
+    // -- $26 on the chosen row, $11 elsewhere -- then the chosen one
+    // blinking between the two every 16 frames (DATA_14D2F8).
+    static constexpr uint8_t kDATA_14D2F8[] = {0x26, 0x11};
+    const uint8_t pos = R8(Ram::Global_BlinkingCursorPos);
+    for (uint8_t y = 0; y <= 2; ++y) {
+        W8(OAMBuffer::Tile(0x0C + y), y == pos ? 0x26 : 0x11);
+    }
+    const uint8_t y = static_cast<uint8_t>((Inc8(Ram::Global_BlinkingCursorFrameCounter) & 0x10) >> 4); // CODE_14D31A
+    W8(OAMBuffer::Tile(0x0C) + static_cast<uint8_t>(pos << 2), kDATA_14D2F8[y]);
+}
+
+void Game::SaveGame() {
+    // SMB2U_SaveGame_Main ($009152): the file's world and level, unless it
+    // is already further on (from 7-2 always, saved as 7-1), the lives (5
+    // for none) and the four contribution counts, then the 16-bit
+    // two's-complement checksum -- all at SRAM $700010 + the file's index.
+    W8(Ram::Global_ScratchRAM0F, 0x00);
+    if (R8(Ram::Player_CheckpointLevel) == Def::LevelID_7_2) {
+        Dec8(Ram::Player_CheckpointLevel);
+        Inc8(Ram::Global_ScratchRAM0F);
+    }
+    W8(Ram::Global_ScratchRAM02, 0x00); // CODE_009123
+    W8(Ram::Global_ScratchRAM03, 0x00);
+    W8(Ram::Global_ScratchRAM00, 0x00);
+    W8(Ram::Global_ScratchRAM01, 0x00);
+    uint8_t a = R8(Ram::Player_CheckpointLevel);
+    while (a >= Def::LevelID_2_1) { // CODE_00912E
+        a = static_cast<uint8_t>(a - 0x03);
+        Inc8(Ram::Global_ScratchRAM02);
+    }
+    W8(Ram::Global_ScratchRAM03, a); // CODE_009139
+    uint16_t x = static_cast<uint16_t>((R8(Smas::SRAM_SMAS_Global_SaveFileIndexHi) << 8) |
+                                       R8(Smas::SRAM_SMAS_Global_SaveFileIndexLo));
+    auto store = [&](uint8_t v) { // SMB2U_StoreDataToSaveFileAndUpdateTempChecksum_Main
+        W8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x, v);
+        ++x;
+        W16(Ram::Global_ScratchRAM00, static_cast<uint16_t>(R16(Ram::Global_ScratchRAM00) + v));
+    };
+    bool keep = false; // CODE_009162: the file is already further on
+    const uint8_t savedWorld = R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x);
+    if (R8(Ram::Global_ScratchRAM0F) == 0 && !(savedWorld & 0x80)) {
+        if (savedWorld == R8(Ram::Global_ScratchRAM02)) {
+            keep = R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x + 1) >= R8(Ram::Global_ScratchRAM03); // CODE_00915A
+        } else {
+            keep = savedWorld > R8(Ram::Global_ScratchRAM02);
+        }
+    }
+    if (keep) {
+        store(R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x));
+        store(R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x));
+    } else {
+        store(R8(Ram::Global_ScratchRAM02)); // CODE_009172
+        store(R8(Ram::Global_ScratchRAM03));
+    }
+    const uint8_t lives = R8(Ram::Player_CurrentLifeCount); // CODE_00917C
+    store(lives != 0 ? lives : 0x05);
+    store(R8(Ram::Player_MariosContributionCount));
+    store(R8(Ram::Player_PeachsContributionCount));
+    store(R8(Ram::Player_ToadsContributionCount));
+    store(R8(Ram::Player_LuigisContributionCount));
+    const uint16_t checksum = static_cast<uint16_t>(0x0000 - R16(Ram::Global_ScratchRAM00)); // CODE_00919E
+    W16(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x, checksum);
+    if (R8(Ram::Global_ScratchRAM0F) != 0) Inc8(Ram::Player_CheckpointLevel);
+}
+
+// ===========================================================================
+// The pause menu (M4 Unit 3, CODE_11848F)
+// ===========================================================================
+
+Game::PauseResult Game::PauseMenu_CODE_11848F() {
+    // CODE_11848F ($11846B; line 565): Start in a level. Not while the world
+    // is cleared, $D8 bit 2 is set, in a vase warp, dead, hidden, in the
+    // Hawkmouth or locked. Otherwise the window irises open over the level
+    // (CONTINUE / SAVE & CONTINUE / SAVE & QUIT, the world, level and
+    // lives), the menu runs, and it irises shut -- or, with L+R held,
+    // Select kills the player.
+    if (R8(Reg::APUPort2) == Def::LevelMusic_WorldClear || (R8(0xD8) & 0x04) != 0 ||
+        R8(Ram::Player_VaseWarpType) != 0 || R8(Ram::Player_CurrentState) == Def::PlayerState07_Dead ||
+        R8(Ram::Player_HideAndFreezePlayerFlag) != 0 || R8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag) != 0 ||
+        R8(Ram::Player_PlayerLocked) != 0) {
+        return PauseResult::NotAllowed; // CODE_1184B6
+    }
+    // CODE_1184C0 (the USA build does not keep the pause timers)
+    W8(Ram::Level_UseVaseInteriorWindowHDMAFlag, 0x00);
+    W8(Ram::Global_BlinkingCursorPos, 0x00);
+    InitializePauseMenuWindowHDMATable();
+    HideOam_CODE_14F9F0();
+    DrawHearts_CODE_13FB47();
+    InitializePauseMenuWindowingAndColorMathParameters();
+    W8(0x0231, 0x00);
+    Inc8(Ram::Global_HandlePauseMenuGraphicsUploadFlag);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_LowerVolumeCommand));
+    W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_Pause1));
+    W8(0x0774, R8(Ram::Global_BGModeAndTileSizeSetting));
+    W8(Ram::Global_BGModeAndTileSizeSetting, 0x01);
+    do { // CODE_1184F7: open
+        WaitForVBlank_Global(FBlank::Keep);
+        DrawPauseMenuSprites_CODE_14D269();
+        HandleLevelPauseMenuWindowingAndColorMath();
+    } while (R8(0x0232) == 0);
+    W8(Ram::Level_UnknownPauseMenuTimer, 0x10);
+    W8(0x0211, 0x00);
+    W8(Ram::Level_PauseMenuOpenCloseFrameIndex, 0x04);
+    for (;;) { // CODE_118515
+        WaitForVBlank_Global(FBlank::Keep);
+        HandleLevelPauseMenuWindowingAndColorMath();
+        if (R8(Ram::Global_ControllerHold2) == (Joy::L | Joy::R) &&
+            (R8(Ram::Global_ControllerPress1) & (Joy::Select >> 8)) != 0) {
+            KillPlayer_CODE_14E39F();
+            break; // BRA CODE_11857E
+        }
+        MovePauseAndGameOverMenuCursor(); // CODE_11852F
+        DrawMenuCursor_CODE_14D2FA();
+        if (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) {
+            ProcessPauseAndGameOverMenuOptions(); // CODE_118575
+            W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_RestoreVolumeCommand));
+            break;
+        }
+        // The USA's arm: $0211 counts 16-frame periods.
+        if (Dec8(Ram::Level_UnknownPauseMenuTimer) & 0x80) {
+            W8(Ram::Level_UnknownPauseMenuTimer, 0x10);
+            Inc8(0x0211);
+        }
+    }
+    W8(0x0231, 0x01); // CODE_11857E: close
+    W8(0x0232, 0x00);
+    do { // CODE_118586
+        WaitForVBlank_Global(FBlank::Keep);
+        HandleLevelPauseMenuWindowingAndColorMath();
+    } while (R8(0x0232) == 0);
+    SetFixedColorAndColorMath_CODE_14D0F2();
+    if (R8(Ram::Player_VaseWarpType) != 0) {
+        VaseWindowColours_CODE_14D8EC();
+    } else {
+        // CODE_1185A2: the gradient's channels back on if the sublevel has one.
+        const uint8_t index = static_cast<uint8_t>(R8(kDATA_11D098 + R8(Ram::Level_CurrentLevel)) +
+                                                   R8(Ram::Level_CurrentSublevelOfLevel));
+        W8(Ram::Global_HDMAEnableMirror, R8(kLevelsWithHDMAGradients + index) != 0xFF ? 0x70 : 0x00);
+        W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+        W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+        W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0x00);
+    }
+    HideOam_CODE_14F9F0(); // CODE_1185C6
+    DrawHearts_CODE_13FB47();
+    WaitForVBlank_Global(FBlank::Keep);
+    InitializePauseMenuWindowHDMATable();
+    InitializeVaseInteriorWindowHDMA();
+    W8(Ram::Global_BGModeAndTileSizeSetting, R8(0x0774));
+    if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0) return PauseResult::IntoVaseOrSubspaceLoop; // BRL CODE_1186D4
+    return PauseResult::Done; // CODE_1185E8: the main loop's top
+}
+
+void Game::InitializePauseMenuWindowHDMATable() {
+    // SMB2U_InitializePauseMenuWindowHDMATable_Main ($138FD5): both window
+    // tables, $7FF000-$7FF1BF and $7FF200-$7FF3BF, to $00FF words (off).
+    for (uint32_t x = 0; x < 0x01C0; x += 2) {
+        W16(Ram::Level_PauseMenuWindow1HDMATable + x, 0x00FF);
+        W16(Ram::Level_PauseMenuWindow2HDMATable + x, 0x00FF);
+    }
+}
+
+void Game::InitializePauseMenuWindowingAndColorMathParameters() {
+    // SMB2U_InitializePauseMenuWindowingAndColorMathParameters_Main: the
+    // two windows (channel 7 on window 1, channel 3 on window 2, indirect
+    // through DATA_138EDD/DATA_138EE4 into the $7FF000/$7FF200 tables), the
+    // colour math darkening the level outside them, and the fade state.
+    W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0xCA);
+    W8(Reg::BGWindowLogicSettings, 0x15);
+    W8(Reg::ColorAndObjectWindowLogicSettings, 0x06);
+    W8(Hdma::Parameters(7), 0x41);
+    W8(Hdma::Destination(7), static_cast<uint8_t>(Reg::Window1LeftPositionDesignation & 0xFF));
+    W16(Hdma::SourceLo(7), static_cast<uint16_t>(kDATA_138EDD & 0xFFFF));
+    W8(Hdma::SourceBank(7), static_cast<uint8_t>(kDATA_138EDD >> 16));
+    W8(Hdma::IndirectSourceBank(7), static_cast<uint8_t>(Ram::Level_PauseMenuWindow1HDMATable >> 16));
+    W8(Hdma::Parameters(3), 0x41);
+    W8(Hdma::Destination(3), static_cast<uint8_t>(Reg::Window2LeftPositionDesignation & 0xFF));
+    W16(Hdma::SourceLo(3), static_cast<uint16_t>(kDATA_138EE4 & 0xFFFF));
+    W8(Hdma::SourceBank(3), static_cast<uint8_t>(kDATA_138EE4 >> 16));
+    W8(Hdma::IndirectSourceBank(3), static_cast<uint8_t>(Ram::Level_PauseMenuWindow2HDMATable >> 16));
+    W8(Ram::Global_ColorMathInitialSettingsMirror, 0x10);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, 0xB7);
+    W8(Ram::Global_FixedColorData1Mirror, 0x20);
+    W8(Ram::Global_FixedColorData2Mirror, 0x40);
+    W8(Ram::Global_FixedColorData3Mirror, 0x80);
+    W8(Ram::Global_SubScreenWindowMaskMirror, 0x00);
+    W8(Ram::Global_SubScreenLayersMirror, 0x00);
+    W8(Ram::Global_MainScreenLayersMirror, 0x13);
+    W8(Ram::Global_MainScreenWindowMaskMirror, 0x13);
+    W8(PaletteMirror::LowByte(0), R8(0x04BC));
+    W8(PaletteMirror::HighByte(0), R8(0x04BD));
+    W8(Ram::Global_UpdateEntirePaletteFlag, 0x01);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    W8(Ram::Level_PauseMenuOpenCloseFrameIndex, 0x00);
+    W8(0x0229, 0x00);
+    W8(0x0232, 0x00);
+    W8(0x0240, 0x00);
+    W8(0x0245, 0x00);
+}
+
+void Game::HandleLevelPauseMenuWindowingAndColorMath() {
+    // SMB2U_HandleLevelPauseMenuWindowingAndColorMath_Main ($138EEB): the
+    // window's rows for the open/close step (DATA_138FB7-DATA_138FCB; step
+    // 4 reads each table's next label, the fully-open window), the second
+    // window's fixed band, and -- until $0232 says the move is done -- one
+    // step of the iris and of the fade ($0231: 0 opens, 1 closes).
+    const uint16_t step = static_cast<uint16_t>((R16(Ram::Level_PauseMenuOpenCloseFrameIndex) & 0x00FF) << 1);
+    W16(0x0712, R16(kDATA_138FB7 + step));
+    W16(0x0714, R16(kDATA_138FC1 + step));
+    W16(0x0716, R16(kDATA_138FCB + step));
+    W16(0x0718, R16(kDATA_138FC9));
+    for (uint16_t x = R16(kDATA_138FBF); x != R16(0x0718); x = static_cast<uint16_t>(x + 2)) { // CODE_138F16
+        const bool inside = x < R16(0x0714) && x >= R16(0x0712);
+        W16(Ram::Level_PauseMenuWindow1HDMATable + x, inside ? R16(0x0716) : 0x00FF);
+    }
+    for (uint16_t x = 0x0066; x != 0x013A; x = static_cast<uint16_t>(x + 2)) { // CODE_138F35
+        W16(Ram::Level_PauseMenuWindow2HDMATable + x, 0xC43B);
+    }
+    if (R8(0x0232) == 0) {
+        W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0xCA);
+        const bool closing = R8(0x0231) != 0;
+        const uint8_t dx = closing ? 0xFF : 0x01;
+        const uint8_t dy = closing ? 0xFC : 0x04;
+        const uint8_t fade = static_cast<uint8_t>(dy + R8(0x0245)); // CODE_138F5C
+        W8(0x0245, fade);
+        W8(Ram::Global_FixedColorData1Mirror, static_cast<uint8_t>((R8(Ram::Global_FixedColorData1Mirror) & 0x20) | fade));
+        W8(Ram::Global_FixedColorData2Mirror, static_cast<uint8_t>((R8(Ram::Global_FixedColorData2Mirror) & 0x40) | fade));
+        W8(Ram::Global_FixedColorData3Mirror, static_cast<uint8_t>((R8(Ram::Global_FixedColorData3Mirror) & 0x80) | fade));
+        const uint8_t index = static_cast<uint8_t>(dx + R8(Ram::Level_PauseMenuOpenCloseFrameIndex));
+        W8(Ram::Level_PauseMenuOpenCloseFrameIndex, index);
+        if (index & 0x80) {
+            W8(Ram::Level_PauseMenuOpenCloseFrameIndex, 0x00); // CODE_138F95: shut
+            W8(Ram::Global_HandlePauseMenuGraphicsUploadFlag, 0x02);
+            W8(0x0232, 0x01);
+        } else if (index == 0x05) {
+            W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0xC0); // CODE_138F9F: open
+            W8(0x0232, 0x01);
+        }
+    }
+    W8(Ram::Global_HDMAEnableMirror, 0x88); // CODE_138FA9
+    W8(Ram::Global_MainScreenLayersMirror, 0x17);
+    W8(Ram::Global_MainScreenWindowMaskMirror, 0x17);
+}
+
+void Game::DrawPauseMenuSprites_CODE_14D269() {
+    // CODE_14D269 ($14D269): the menu's letters as sprites from OAM $08 --
+    // DATA_14C200's five-byte entries (X/Y, tile/properties, size), $022B
+    // bytes of them in the USA build -- then the world and level digits and
+    // the lives (DATA_14D25F; a blank $11 for no tens).
+    W16(Ram::Global_ScratchRAM00, static_cast<uint16_t>(kDATA_14C200 & 0xFFFF));
+    W16(Ram::Global_ScratchRAM02, static_cast<uint16_t>(kDATA_14C200 >> 16));
+    uint16_t x = 0x0000;
+    for (uint16_t y = 0x0000; y != 0x022B; y = static_cast<uint16_t>(y + 5)) { // CODE_14D27F
+        W16(OAMBuffer::XDisp(0x08) + x, R16(kDATA_14C200 + y));
+        W16(OAMBuffer::Tile(0x08) + x, R16(kDATA_14C200 + y + 2));
+        W8(OAMTileSizeBuffer::Slot(0x08) + (x >> 2), R8(kDATA_14C200 + y + 4));
+        x = static_cast<uint16_t>(x + 4);
+    }
+    W16(0x0712, 0x022B); // the loop's end ($0713 keeps its $02)
+    const uint8_t world = R8(Ram::Level_CurrentWorld);
+    W8(OAMBuffer::Tile(0x08), static_cast<uint8_t>(world + 0x04));
+    W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) - R8(kDATA_11C9B4 + world) + 0x04));
+    // CODE_14D2E6: the lives in tens ($0712) and ones.
+    W8(0x0712, 0x00);
+    uint8_t ones = R8(Ram::Player_CurrentLifeCount);
+    while (ones >= 0x0A) {
+        ones = static_cast<uint8_t>(ones - 0x0A);
+        Inc8(0x0712);
+    }
+    W8(OAMBuffer::Tile(0x0B), R8(kDATA_14D25F + ones));
+    const uint8_t tens = R8(0x0712);
+    W8(OAMBuffer::Tile(0x0A), tens != 0 ? R8(kDATA_14D25F + tens) : 0x11); // CODE_14D2E0
 }
 
 void Game::LoadCheckpointInformation() {
@@ -607,12 +1198,22 @@ void Game::BufferHDMAGradient(uint8_t gradient) {
 }
 
 void Game::InitializeVaseInteriorWindowHDMA() {
-    // SMB2U_InitializeVaseInteriorWindowHDMA_Main ($14D874): only after a
-    // vase warp -- the window HDMA that frames the vase's interior. A level
-    // entered from the preview never has one; a sublevel reached through a
-    // vase is M3.
+    // SMB2U_InitializeVaseInteriorWindowHDMA_Main ($14D874): after a vase
+    // warp, the window that frames the vase's interior -- channel 7 on
+    // window 1's edges ($2126/$2127), indirect through bank $15's
+    // SMB2U_VaseInteriorWindowHDMAData, the two-entry table at $0D0C
+    // re-aimed each frame by CODE_14D8A2.
     if (R8(Ram::Player_VaseWarpType) == 0) return; // CODE_14D862
-    Stub("SMB2U_InitializeVaseInteriorWindowHDMA ($14D874, a vase warp)", "M3");
+    for (int x = 6; x >= 0; --x) { // CODE_14D87B
+        W8(Ram::Level_VaseInteriorWindowHDMATable + x, kDATA_14D863[x]);
+    }
+    VaseWindowColours_CODE_14D8EC();
+    W8(Hdma::Parameters(7), 0x41);
+    W8(Hdma::Destination(7), static_cast<uint8_t>(Reg::Window1LeftPositionDesignation & 0xFF));
+    W8(Hdma::SourceBank(7), 0x00);
+    W8(Hdma::IndirectSourceBank(7), static_cast<uint8_t>(kVaseInteriorWindowHDMAData_Ptrs >> 16));
+    W8(Ram::Global_HDMAEnableMirror, 0x80);
+    UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
 }
 
 // ===========================================================================
@@ -638,9 +1239,14 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
         WaitForVBlank_Global(FBlank::Keep);
         if (!FrameAdvanceSkipsFrame()) {
             // CODE_118300
-            if (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) {
-                Stub("CODE_11848F ($11846B, the pause menu)", "M4");
-            } else if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0) {
+            const PauseResult pause = (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8))
+                                          ? PauseMenu_CODE_11848F() : PauseResult::NotAllowed;
+            if (pause == PauseResult::Done) {
+                continue; // JMP CODE_1182CE
+            } else if (pause == PauseResult::IntoVaseOrSubspaceLoop) {
+                if (!VaseOrSubspaceFrames_CODE_1186D4()) return false;
+                continue;
+            } else if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0) { // CODE_118309
                 if (!VaseOrSubspace_CODE_1185F8()) return false;
                 continue; // JMP CODE_1182CE
             } else {
@@ -666,8 +1272,13 @@ bool Game::MainLoopVertical_CODE_1183F9() {
         WaitForVBlank_Global(FBlank::Keep);
         if (!FrameAdvanceSkipsFrame()) {
             // CODE_11842B
-            if (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) {
-                Stub("CODE_11848F ($11846B, the pause menu)", "M4");
+            const PauseResult pause = (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8))
+                                          ? PauseMenu_CODE_11848F() : PauseResult::NotAllowed;
+            if (pause == PauseResult::Done) {
+                continue; // JMP CODE_1183F9
+            } else if (pause == PauseResult::IntoVaseOrSubspaceLoop) {
+                if (!VaseOrSubspaceFrames_CODE_1186D4()) return false;
+                continue;
             } else {
                 // CODE_118431
                 HideOam_CODE_14F9F0();
@@ -691,10 +1302,15 @@ bool Game::VaseOrSubspace_CODE_1185F8() {
     // (flag 2) from the horizontal main loop -- the room built and
     // streamed, played through CODE_14DEBC until the flag clears, then the
     // level restored around the return point. False if the level was left
-    // from inside (ExitLevelAction). The vase's own loading is not yet
-    // translated (M3; 1-1 has no vases).
+    // from inside (ExitLevelAction).
     SubspaceEnter_CODE_1185F8();
     if (debugStopInSubspace_) return true;
+    return VaseOrSubspaceFrames_CODE_1186D4();
+}
+
+bool Game::VaseOrSubspaceFrames_CODE_1186D4() {
+    // CODE_1186D4: the room's frames until the flag clears (the pause menu
+    // also lands here if the flag was set as it opened), then the way out.
     for (;;) {
         // CODE_1186D4
         WaitForVBlank_Global(FBlank::Keep);
@@ -718,21 +1334,33 @@ void Game::SubspaceEnter_CODE_1185F8() {
     W8(0x0773, 0x00);
     ClearVram_CODE_14F953();
     W8(0x0622, 0x00);
-    if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x02) {
-        BlockingStub("CODE_1185F8's vase path (CODE_1187C9, CODE_14E425, LoadGenericVaseLevelData)", "M3");
+    const bool vase = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x02;
+    if (vase) {
+        // Into a vase: its header and sprites, its interior built into
+        // buffer screen $0A, the underground music.
+        for (int x = Def::MaxNormalSpriteSlot; x >= 0; --x) { // CODE_1187C9
+            W8(Ram::NorSpr_HasBeenTossedTimer + x, 0x00);
+        }
+        CopyVaseLevelData_CODE_14E425();
+        BufferSpriteListData();
+        LoadGenericVaseLevelData();
+        W8(0x0546, static_cast<uint8_t>(Def::LevelMusic_Underground));
+        SetLevelMusic();
+        W8(0x0776, 0x01);
+    } else {
+        // CODE_118634: entering subspace through a potion's door.
+        GenerateSubspaceLevelData();
+        if (R8(0x079C) != 0) {
+            W8(Ram::NorSpr_StopWatchTimer, R8(0x079D));
+            W8(0x079C, 0x00);
+        }
+        W8(0x0546, static_cast<uint8_t>(Def::LevelMusic_Subspace)); // CODE_118646
+        SetLevelMusic_CODE_14E341();
+        ClearSpriteSlots_CODE_14E35A();
+        W8(Ram::Global_SubScreenLayersMirror, 0x00);
+        W8(0x0776, 0x02);
+        W8(0x079B, 0x00);
     }
-    // CODE_118634: entering subspace through a potion's door.
-    GenerateSubspaceLevelData();
-    if (R8(0x079C) != 0) {
-        W8(Ram::NorSpr_StopWatchTimer, R8(0x079D));
-        W8(0x079C, 0x00);
-    }
-    W8(0x0546, static_cast<uint8_t>(Def::LevelMusic_Subspace)); // CODE_118646
-    SetLevelMusic_CODE_14E341();
-    ClearSpriteSlots_CODE_14E35A();
-    W8(Ram::Global_SubScreenLayersMirror, 0x00);
-    W8(0x0776, 0x02);
-    W8(0x079B, 0x00);
     // CODE_11865E: the three layers restarted at screen $0A, then streamed.
     SubspaceStreamersEnter();
     EnableNmi_CODE_11913B();
@@ -741,13 +1369,31 @@ void Game::SubspaceEnter_CODE_1185F8() {
         SubspaceStreamStep(false);
     } while (R8(0x0539) == 0);
     WriteNmiTimen(0x00);
-    // (Flag 1, a vase, would load its graphics and window here.)
+    if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0x01) {
+        // A vase: its foreground, its Layer 2 and Layer 3 rows, its
+        // graphics and gradient.
+        UploadVaseGraphics_CODE_138AAB();
+        VaseLayer2_CODE_139D53();
+        UploadLevelGraphics_CODE_1385DA();
+        VaseLayer3_CODE_14F666();
+        CheckIfLevelUsesAnHDMAGradient();
+        W8(0x0770, 0x00);
+        W8(0x04AE, 0x00);
+    }
     // CODE_11869E
     W8(0x02B0, 0x00);
     W8(0x0736, 0x00);
     W8(Ram::Player_XSpeed, 0x00);
     W8(Ram::Player_SubXPos, 0x00);
     W8(0x0D09, 0x00);
+    if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x02) {
+        // A vase: its palette, colour math and window.
+        BufferLevelPalette();
+        SetFixedColorAndColorMath_CODE_14D0F2();
+        Inc8(0x0D09);
+        InitializeVaseInteriorWindowHDMA();
+        W8(Ram::Player_CurrentState, static_cast<uint8_t>(Def::PlayerState00_Normal));
+    }
     // CODE_1186C6
     Inc8(0x0D13);
     WriteNmiTimen(0x81);
@@ -1485,7 +2131,18 @@ void Game::UpdateVaseInteriorWindowHDMA_CODE_14D8A2() {
     // (and the flag cleared) outside a vase.
     W8(Ram::Level_UseVaseInteriorWindowHDMAFlag, 0x00);
     if (R8(Ram::Player_VaseWarpType) == 0) return; // CODE_14D8EB
-    Stub("CODE_14D8A2 ($14D8A2, the vase window's position)", "M3");
+    // REP #$20: $00 = (Layer 1's Y - the warp type's page) * 2.
+    const uint8_t x = static_cast<uint8_t>((R8(Ram::Player_VaseWarpType) - 1) << 1);
+    W16(Ram::Global_ScratchRAM00,
+        static_cast<uint16_t>((R16(Ram::Global_Layer1YPosLo) - R16(kDATA_14D86A + x)) << 1));
+    const uint8_t shape = R8(kDATA_14D86E + R8(Ram::Level_CurrentVaseInteriorSublevel));
+    W16(Ram::Global_ScratchRAM02, R16(kVaseInteriorWindowHDMAData_Ptrs + shape));
+    W16(Ram::Global_ScratchRAM04, R16(kVaseInteriorWindowHDMAData_Ptrs + shape + 2));
+    const uint16_t top = static_cast<uint16_t>(R16(Ram::Global_ScratchRAM02) + R16(Ram::Global_ScratchRAM00));
+    W16(Ram::Level_VaseInteriorWindowHDMATable + 1, top);
+    W16(Ram::Level_VaseInteriorWindowHDMATable + 4, static_cast<uint16_t>(top + 0x00E0)); // the USA's arm
+    // The pointer's bank byte doubles as the "use it" flag (non-zero: $15).
+    W8(Ram::Level_UseVaseInteriorWindowHDMAFlag, R8(Ram::Global_ScratchRAM04));
 }
 
 // ===========================================================================
@@ -1516,6 +2173,17 @@ void Game::DebugLeaveLevel(std::function<uint16_t(unsigned)> pad) {
     LeaveLevel_CODE_118B8D();
     debugInstantPad_ = nullptr;
     debugStopAfterLevelExit_ = false;
+    debugInstantVBlank_ = false;
+}
+
+void Game::DebugPause(std::function<uint16_t(unsigned)> pad) {
+    // M4 Unit 3's gate: CODE_11848F (Start pressed in a level) up to its
+    // jump back into a main loop, as DebugLeaveLevel.
+    debugInstantVBlank_ = true;
+    debugInstantPad_ = std::move(pad);
+    debugInstantVBlanks_ = 0;
+    PauseMenu_CODE_11848F();
+    debugInstantPad_ = nullptr;
     debugInstantVBlank_ = false;
 }
 

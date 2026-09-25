@@ -1129,6 +1129,47 @@ Bank `$12`'s 71 sprite IDs, generator sprites, the bosses and
 (`SMB2U_HandleLevelPauseMenuWindowingAndColorMath`), game over, warp zones,
 and the slot-machine bonus game.
 
+#### M4 progress (2026-09-25)
+
+- **M3's leftover, the vase path** (`CODE_1185F8` with the flag 1):
+  `CODE_14E425` (the vase header to `$1A00`), `SMB2U_LoadGenericVaseLevelData`
+  in `LevelDecoder` (buffer screen `$0A` filled with `$40`, the level's vase
+  built into it, the stream through `CODE_12F610`), the vase's foreground
+  (`CODE_138AAB`), Layer 2 (`CODE_139D53`/`CODE_1397F3`, 6-1's entrance vase
+  included) and Layer 3 (`CODE_14F666`/`CODE_14F6F8`, through
+  `CODE_14F538`'s `CODE_14F555` random-area entry), and the window:
+  `SMB2U_InitializeVaseInteriorWindowHDMA`, `CODE_14D8EC`'s colours and the
+  per-frame `CODE_14D8A2`. Gate: `--subspace-check N:1:LEVEL` (the flag and
+  the level set before the load) against `oracle_level.run_subspace` --
+  identical for the load in all six vase levels (1-2, 2-1, 2-2, 2-3, 5-2,
+  6-1) and for the way back out in the first five; 6-1's way out, staged
+  over 1-1's buffers, runs the cartridge itself into a `BRK`, so it is a
+  staging artefact, not a check. A live staged run (a vase entered from
+  1-1 with 1-2's number) is frame-check identical over 1182 frames, 440 of
+  them inside.
+- **Unit 1, leaving a level**: the level cleared and the bonus chance
+  (3271ce0), and the warp zone (`CODE_118D1A`: the wave out, the WARP
+  screen, the wave in; `SMB2U_InitializeWavyScreenEfffectRAM`,
+  `CODE_14D3A4` through the multiplier, `SMB2U_InitializeHDMAWaveEffectTable`).
+  Gate: `--exit-check N:4:0` from worlds 1, 3, 4 and 5 -- identical, the
+  world change and its stripe included.
+- **Unit 2, game over** (`CODE_118C0F`): the screen, its blinking cursor,
+  and the menu shared with the pause menu -- `SMB2U_MovePauseAndGameOverMenuCursor`,
+  `SMB2U_ProcessPauseAndGameOverMenuOptions`, `CODE_14D2FA` and
+  `SMB2U_SaveGame` (bank `$00`, `$009152`). SAVE & QUIT goes to the SMAS
+  title through `ExitToShell`. Gate: `--exit-check N:2:0:PAD` (pads 1 and
+  2: save and continue, continue) -- WRAM, VRAM and now **SRAM** identical;
+  `exit_check.py` compares SRAM too since this unit.
+- **Unit 3, the pause menu** (`CODE_11848F`): the allow checks, the iris
+  (`SMB2U_HandleLevelPauseMenuWindowingAndColorMath` over the `$7FF000`/
+  `$7FF200` window tables, `SMB2U_InitializePauseMenuWindowingAndColorMathParameters`),
+  the letters and digits (`CODE_14D269`), the menu, L+R with Select killing
+  the player, and the restore; `CODE_13FB47` (the hearts) split out of
+  `SMB2U_DrawHealthCounter`. A pause that finds the vase/subspace flag
+  already set lands in `CODE_1186D4`'s frame loop, as the ROM does. Gate:
+  `--pause-check N:PAD` + `exit_check.py D PAD --pause`
+  (`oracle_level.run_pause`), pads 3-5.
+
 ### M5 -- endings, save, polish
 
 `SMB2U_ProcessEndingPart1/2/3`, the cast list, `SMB2U_ProcessTheEnding`,

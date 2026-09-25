@@ -155,13 +155,35 @@ def run_subspace(rom, snapshot, leave=False):
     return m
 
 
-def exit_pad(n):
+def exit_pad(n, script=0):
     """The controller at the n-th VBlank wait of a --exit-check run (the
-    probe's lambda): A (the low byte's bit 7) on every 24th wait."""
+    probe's lambda): script 0 is A (the low byte's bit 7) on every 24th
+    wait; 1 is Down at wait 40 and Start at 60 (game over: save and
+    continue); 2 is Start at 60 (continue); 3-5 are the pause menu's
+    (Tools/Smb2uProbe's ExitPad)."""
+    if script == 1:
+        return 0x0400 if n == 40 else 0x1000 if n == 60 else 0x0000
+    if script == 2:
+        return 0x1000 if n == 60 else 0x0000
+    if script == 3:  # the pause menu: continue
+        return 0x1000 if n == 30 else 0x0000
+    if script == 4:  # the pause menu: save and continue
+        return 0x0400 if n == 20 else 0x1000 if n == 30 else 0x0000
+    if script == 5:  # the pause menu: L+R held, Select (the suicide code)
+        return 0x2030 if n == 30 else 0x0030
     return 0x0080 if n % 24 == 1 else 0x0000
 
 
-def run_level_exit(rom, snapshot):
+def run_pause(rom, snapshot, script):
+    """M4 Unit 3: the pause menu CODE_11848F ($11846B) up to its jump back
+    into a main loop (CODE_1182CE, CODE_1183F9 at $1183E7, CODE_1186D4 at
+    $11867C, or -- not allowed -- CODE_118309 at $1182F7 / CODE_118431 at
+    $11840D), VBlank waits released as in run_level_exit."""
+    return run_level_exit(rom, snapshot, script, start=0x11846B,
+                          stops=(0x1182CE, 0x1183E7, 0x11867C, 0x1182F7, 0x11840D))
+
+
+def run_level_exit(rom, snapshot, script=0, start=0x118B31, stops=(0x118192, 0x118172, 0x11816B)):
     """M4 Unit 1: CODE_118B8D ($118B31) with ExitLevelAction set, up to the
     jump back into the level start (CODE_118192 or CODE_118172). Every
     WaitForVBlank -- the global one and the title/warp-zone/game-over one
@@ -176,7 +198,7 @@ def run_level_exit(rom, snapshot):
         def hook(mm):
             mm.wram[flag] = (mm.wram[flag] - 1) & 0xFF
             count[0] += 1
-            pad = exit_pad(count[0])
+            pad = exit_pad(count[0], script)
             for base in (0x4218, 0x421A):
                 mm.regs[base] = pad & 0xFF
                 mm.regs[base + 1] = pad >> 8
@@ -186,8 +208,10 @@ def run_level_exit(rom, snapshot):
     hooks = {0x11802D: release(0x8032), 0x14F924: release(0xF929)}
     hooks.update(sprite_hooks(rom))
     m.p = cpu65816.FLAG_M | cpu65816.FLAG_X
-    m.pb, m.pc = 0x11, 0x8B31
-    m._run_until(lambda: ((m.pb << 16) | m.pc) in (0x118192, 0x118172), 200_000_000, hooks)
+    m.pb, m.pc = start >> 16, start & 0xFFFF
+    # By default CODE_118192 / CODE_118172 (the level cleared, the warp
+    # zone) or CODE_11816B (game over).
+    m._run_until(lambda: ((m.pb << 16) | m.pc) in stops, 200_000_000, hooks)
     return m
 
 

@@ -160,6 +160,9 @@ public:
     // back into the level start, VBlank waits released at once, `pad(n)` the
     // controller at the n-th wait (oracle_level.run_level_exit feeds the same).
     void DebugLeaveLevel(std::function<uint16_t(unsigned)> pad);
+    // Debug: M4 Unit 3's gate -- the pause menu, as DebugLeaveLevel
+    // (oracle_level.run_pause).
+    void DebugPause(std::function<uint16_t(unsigned)> pad);
     void DebugSubspaceLeave();
     // Debug: one VBlank routine as the NMI would run it (its wait armed:
     // WaitForVBlankFlag = 0 first), for Tools/Smb2uIndex/vblank_check.py.
@@ -261,6 +264,15 @@ private:
     void BufferHDMAGradient(uint8_t gradient);   // SMB2U_BufferHDMAGradient_Main ($14FAE8)
     void InitializeVaseInteriorWindowHDMA();     // SMB2U_InitializeVaseInteriorWindowHDMA_Main ($14D874)
     void UpdateVaseInteriorWindowHDMA_CODE_14D8A2(); // $14D8A2
+    // --- A vase's interior (CODE_1185F8's flag-1 path; LevelGraphics.cpp) ---
+    void CopyVaseLevelData_CODE_14E425();        // $14E425: the vase header to $1A00
+    void LoadGenericVaseLevelData();             // SMB2U_LoadGenericVaseLevelData_Main ($12F44F) (LevelLoad.cpp)
+    void UploadVaseGraphics_CODE_138AAB();       // $138AAB
+    void VaseLayer2_CODE_139D53();               // $139D53
+    void VaseLayer2Row_CODE_1397F3();            // $1397F3
+    void VaseLayer3_CODE_14F666();               // $14F666
+    void VaseLayer3Row_CODE_14F6F8();            // $14F6F8
+    void VaseWindowColours_CODE_14D8EC();        // $14D8EC
     bool FrameAdvanceSkipsFrame();               // the SMAS debug mode's frame advance
     bool MainLoopHorizontal_CODE_1182CE();       // $1182CE; true = teleport
     bool MainLoopVertical_CODE_1183F9();         // $1183E7; true = teleport
@@ -302,6 +314,24 @@ private:
     void HandleSlotMachine3CoinService();        // $15A2E6
     void ServiceTextColours_CODE_15A3D4(uint8_t x); // $15A3D4
     void Destination_CODE_14E30F();              // $14E30F: the level/sublevel/page of entrance $0537
+    void WarpZone_CODE_118D1A();                 // $118CBE
+    void GameOver_CODE_118C0F();                 // $118BB3
+    // --- LevelEntry.cpp (M4 Unit 3): the pause menu ---
+    enum class PauseResult { NotAllowed, Done, IntoVaseOrSubspaceLoop };
+    PauseResult PauseMenu_CODE_11848F();         // $11846B
+    void InitializePauseMenuWindowHDMATable();   // SMB2U_InitializePauseMenuWindowHDMATable_Main ($138FD5)
+    void InitializePauseMenuWindowingAndColorMathParameters();
+    void HandleLevelPauseMenuWindowingAndColorMath(); // ..._Main ($138EEB)
+    void DrawPauseMenuSprites_CODE_14D269();     // $14D269
+    void DrawHearts_CODE_13FB47();               // $13FB47 (PlayerGraphics.cpp)
+    bool VaseOrSubspaceFrames_CODE_1186D4();     // $11867C
+    void MovePauseAndGameOverMenuCursor();       // SMB2U_MovePauseAndGameOverMenuCursor_Main ($14DAB8)
+    void ProcessPauseAndGameOverMenuOptions();   // SMB2U_ProcessPauseAndGameOverMenuOptions_Main ($14DAF4)
+    void DrawMenuCursor_CODE_14D2FA();           // $14D2FA
+    void SaveGame();                             // SMB2U_SaveGame_Main ($009152)
+    void InitializeWavyScreenEffectRAM(uint8_t x); // SMB2U_InitializeWavyScreenEfffectRAM_Main ($14D345)
+    void InitializeHDMAWaveEffectTable();        // SMB2U_InitializeHDMAWaveEffectTable_Main ($14D4C4)
+    void WavyScreen_CODE_14D3A4();               // $14D3A4
     void StoreNewCheckpointInformation();        // SMB2U_StoreNewCheckpointInformation_Main ($14E02E)
 
     // --- LevelFrame.cpp (M3): the level's frame and its small leaves ---
@@ -340,7 +370,7 @@ private:
     // SMAS_InitializeSelectedRAM_Entry2: fill bank:dest, $00 bytes, with $02.
     void InitializeSelectedRAM_Entry2(uint16_t dest, uint8_t bank);
     void Layer3Background_CODE_14F500();             // $14F500
-    void Layer3Layout_CODE_14F538();                 // $14F538
+    void Layer3Layout_CODE_14F538(bool randomArea = false); // $14F538 (true: CODE_14F555)
     void Layer3Block_CODE_14F5CF(uint8_t x);         // $14F5CF; x = caller's X
     void Layer3Patches_CODE_14F777();                // $14F777
     void Layer3Patches_CODE_14F782();                // $14F782

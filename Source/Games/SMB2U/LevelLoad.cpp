@@ -127,6 +127,7 @@ public:
     void LoadCurrentSublevel() { CODE_12FAD5(); }
     void ApplyLevelDataHacks() { HandleLevelDataHacks(); }
     void GenerateSubspace() { GenerateSubspaceLevelData(); }
+    void LoadGenericVase() { LoadGenericVaseLevelData(); }
 
 private:
 
@@ -2017,13 +2018,25 @@ private:
     // The object stream (lines 19441-19662)
     // =====================================================================
 
+    // CODE_12F5E8 ($12F5E4): ($D9) = $1A00, where CODE_14E425 put a
+    // vase's header and objects.
+    void CODE_12F5E8() {
+        a = 0x1A;
+        W8(0xDA, a);
+        W8(0xD9, 0x00);
+    }
+
     // CODE_12F60E: a sublevel's object stream from ($D9) + $04 + 1 to its
     // $FF: $Fx bytes are commands (CODE_12F690), anything else a position
     // byte followed by an object byte (lines 19441-19498).
     void CODE_12F60E() {
         W8(0xE9, 0x00);
+        CODE_12F610();
+    }
+    // CODE_12F610 ($12F60C): the same with the screen $E9 already set (a
+    // vase interior's stream).
+    void CODE_12F610() {
         for (;;) {
-            // CODE_12F610
             y = R8(0x04);
             for (;;) { // CODE_12F612
                 ++y;
@@ -4848,6 +4861,52 @@ private:
     // Subspace (M3 Unit 6; lines 19076-19170)
     // =====================================================================
 
+    // SMB2U_LoadGenericVaseLevelData ($12F44F; line 19189): a vase's
+    // interior -- buffer screen $0A filled with $40, the level's vase
+    // (DATA_15A400 entry 4) built into it, the sublevel parked in $051B for
+    // GenericVase (4), and the vase header CODE_14E425 put at $1A00 read for
+    // its two tilesets and its objects.
+    void LoadGenericVaseLevelData() {
+        x = 0x00;
+        W8(Ram::Level_IsHorizontalLevelFlag, x);
+        CODE_12FFB0();
+        CODE_12FF86();
+        y = 0x00;
+        a = 0x40;
+        do { // CODE_12F45D
+            W8(Long(0xC4) + y, a);
+            ++y;
+        } while (y != 0);
+        x = R8(Ram::Level_CurrentLevel);
+        a = R8(0x11D098 + x);
+        c = false;
+        Adc(0x04);
+        x = a;
+        a = static_cast<uint8_t>(R8(0x15A400 + x) - 2); // DATA_15A400, DEC x2
+        W8(Ram::Level_CurrentVaseInteriorSublevel, a);
+        LoadVaseInteriorLevelData();
+        W8(0x051B, R8(Ram::Level_CurrentSublevelOfLevel));
+        a = Def::SublevelID_X_X_GenericVase;
+        W8(Ram::Level_CurrentSublevelOfLevel, a);
+        a = 0x0A;
+        CODE_12F5E8();
+        y = 0x02;
+        a = LdaInd(0xD9) & 0x03;
+        W8(0x0544, a);
+        a = LdaInd(0xD9);
+        Lsr(); Lsr();
+        a &= 0x03;
+        W8(0x0545, a);
+        CODE_12F5E8();
+        W8(0xE9, 0x0A);
+        a = 0x00;
+        W8(0xE6, a);
+        W8(0xE5, a);
+        W8(0x04, 0x03);
+        CODE_12F610();
+        W8(Ram::Level_IsHorizontalLevelFlag, 0x01);
+    }
+
     // SMB2U_GenerateSubspaceLevelData ($12F394): the screen on view,
     // mirrored left-right, into the subspace buffer (DATA_11AAF0 entry $0A,
     // $7E9960 cleared first); its $70-page flags come along as a 1, and the
@@ -5021,6 +5080,10 @@ void Game::LoadCurrentSublevel_CODE_12FAD5() {
 
 void Game::GenerateSubspaceLevelData() {
     LevelDecoder(bus_).GenerateSubspace();
+}
+
+void Game::LoadGenericVaseLevelData() {
+    LevelDecoder(bus_).LoadGenericVase();
 }
 
 void Game::HandleLevelDataHacks() {

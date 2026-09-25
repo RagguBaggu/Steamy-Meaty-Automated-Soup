@@ -41,14 +41,21 @@
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
 // --save-dir DIR  load SRAM from DIR instead of the app's Save/.
-// --exit-check N:ACTION:COINS  with --frame-check D: after level frame N,
+// --exit-check N:ACTION:COINS[:PAD]  with --frame-check D: after level frame N,
 //                ExitLevelAction and the coin count set, then the port's
 //                CODE_118B8D up to the jump back into the level start, with
-//                instant VBlanks and the pad script exit_pad.py describes
-//                (A pressed on every 24th wait); D/exit_before.bin and
+//                instant VBlanks and pad script PAD (oracle_level.exit_pad;
+//                0, A on every 24th wait, by default); D/exit_before.bin and
 //                exit_after.bin (Tools/Smb2uIndex/exit_check.py D).
-// --subspace-check N  with --frame-check D: after level frame N, the
-//                subspace flag set, then the port's CODE_1185F8 load and
+// --pause-check N:PAD  with --frame-check D: after level frame N, the
+//                port's pause menu (CODE_11848F) up to its jump back into a
+//                main loop, instant VBlanks and pad script PAD
+//                (oracle_level.exit_pad, 3-5); D/pause_before.bin and
+//                pause_after.bin (Tools/Smb2uIndex/exit_check.py D PAD --pause).
+// --subspace-check N[:FLAG[:LEVEL]]  with --frame-check D: after level
+//                frame N, the flag set (2, subspace, by default; 1 is a vase,
+//                with Player_VaseWarpType 1 and the level set to LEVEL, whose
+//                vase gets built), then the port's CODE_1185F8 load and
 //                CODE_1186E8 return with instant VBlanks; D/sub_before.bin,
 //                sub_after.bin, leave_before.bin, leave_after.bin
 //                (Tools/Smb2uIndex/subspace_check.py D).
@@ -129,6 +136,22 @@ uint16_t ParseButtons(const std::string& letters) {
     return b;
 }
 
+// The pad scripts of oracle_level.exit_pad, by VBlank wait n: 0 is A on
+// every 24th wait; 1 is Down at wait 40 and Start at 60 (game over: save and
+// continue); 2 is Start at 60 (continue); 3 is Start at 30 (the pause menu:
+// continue); 4 is Down at 20 and Start at 30 (save and continue); 5 is L+R
+// held with Select at 30 (the pause menu's suicide code).
+uint16_t ExitPad(unsigned n, int script) {
+    switch (script) {
+    case 1: return n == 40 ? 0x0400 : n == 60 ? 0x1000 : 0x0000;
+    case 2: return n == 60 ? 0x1000 : 0x0000;
+    case 3: return n == 30 ? 0x1000 : 0x0000;
+    case 4: return n == 20 ? 0x0400 : n == 30 ? 0x1000 : 0x0000;
+    case 5: return n == 30 ? 0x2030 : 0x0030;
+    default: return (n % 24) == 1 ? 0x0080 : 0x0000;
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -157,8 +180,9 @@ int main(int argc, char** argv) {
         uint8_t value;
     };
     std::vector<LevelPoke> levelPokes;
-    int subspaceAt = -1;
-    int exitAt = -1, exitAction = 3, exitCoins = 0;
+    int subspaceAt = -1, subspaceFlag = 2, subspaceLevel = -1;
+    int exitAt = -1, exitAction = 3, exitCoins = 0, exitPad = 0;
+    int pauseAt = -1, pausePad = 3;
     std::string saveDir = "Save";
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
@@ -210,11 +234,17 @@ int main(int argc, char** argv) {
         else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
-        else if (a == "--subspace-check" && i + 1 < argc) subspaceAt = std::atoi(argv[++i]);
+        else if (a == "--subspace-check" && i + 1 < argc) {
+            // N[:FLAG[:LEVEL]] (decimal)
+            std::sscanf(argv[++i], "%d:%d:%d", &subspaceAt, &subspaceFlag, &subspaceLevel);
+        }
+        else if (a == "--pause-check" && i + 1 < argc) {
+            std::sscanf(argv[++i], "%d:%d", &pauseAt, &pausePad); // N:PAD (decimal)
+        }
         else if (a == "--exit-check" && i + 1 < argc) {
-            // N:ACTION:COINS (decimal)
+            // N:ACTION:COINS[:PAD] (decimal)
             const std::string v = argv[++i];
-            std::sscanf(v.c_str(), "%d:%d:%d", &exitAt, &exitAction, &exitCoins);
+            std::sscanf(v.c_str(), "%d:%d:%d:%d", &exitAt, &exitAction, &exitCoins, &exitPad);
         }
         else if (a == "--save-dir" && i + 1 < argc) saveDir = argv[++i];
         else if (a == "--level-poke" && i + 1 < argc) {
@@ -451,19 +481,29 @@ int main(int argc, char** argv) {
         }
         input.DebugSetState(0, pad);
         step();
+        if (pauseAt >= 0 && frameCheckCount > pauseAt) {
+            // M4 Unit 3's gate: Start pressed in the level.
+            if (!dumpWram(frameCheckDir + "/pause_before.bin")) return 1;
+            cart.Smb2u().DebugPause([pausePad](unsigned n) -> uint16_t { return ExitPad(n, pausePad); });
+            if (!dumpWram(frameCheckDir + "/pause_after.bin")) return 1;
+            std::printf("pause check dumped after level frame %d\n", pauseAt);
+            return 0;
+        }
         if (exitAt >= 0 && frameCheckCount > exitAt) {
             // M4 Unit 1's gate: the level left with ExitLevelAction set.
             bus.Write8(0x7E04ED, static_cast<uint8_t>(exitAction)); // Level_ExitLevelAction
             bus.Write8(0x7E062B, static_cast<uint8_t>(exitCoins));  // Player_CurrentCoinCount
             if (!dumpWram(frameCheckDir + "/exit_before.bin")) return 1;
-            cart.Smb2u().DebugLeaveLevel([](unsigned n) -> uint16_t { return (n % 24) == 1 ? 0x0080 : 0x0000; });
+            cart.Smb2u().DebugLeaveLevel([exitPad](unsigned n) -> uint16_t { return ExitPad(n, exitPad); });
             if (!dumpWram(frameCheckDir + "/exit_after.bin")) return 1;
             std::printf("exit check dumped after level frame %d\n", exitAt);
             return 0;
         }
         if (subspaceAt >= 0 && frameCheckCount > subspaceAt) {
-            // Unit 6's gate: into subspace and straight back out.
-            bus.Write8(0x7E0628, 0x02); // Player_InsideGenericVaseOrSubspaceFlag
+            // Unit 6's gate: into subspace (or a vase) and straight back out.
+            bus.Write8(0x7E0628, static_cast<uint8_t>(subspaceFlag)); // Player_InsideGenericVaseOrSubspaceFlag
+            if (subspaceFlag == 1) bus.Write8(0x7E04EF, 0x01);           // Player_VaseWarpType
+            if (subspaceLevel >= 0) bus.Write8(0x7E0533, static_cast<uint8_t>(subspaceLevel)); // Level_CurrentLevel
             if (!dumpWram(frameCheckDir + "/sub_before.bin")) return 1;
             cart.Smb2u().DebugSubspaceEnter();
             if (!dumpWram(frameCheckDir + "/sub_after.bin")) return 1;

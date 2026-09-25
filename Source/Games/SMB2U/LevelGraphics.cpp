@@ -32,6 +32,7 @@ namespace {
 // Graphics sources, read from the cartridge's operands (see the file comment).
 constexpr uint32_t kGFX_FG_IceRockBank = 0x1D;             // SMB2U_UncompressedGFX_FG_IceRock>>16
 constexpr uint32_t kGFX_FG_BrickBuilding = 0x1D9000;
+constexpr uint32_t kGFX_FG_GiantTree = 0x1D9800;              // a vase's foreground (CODE_138AAB)
 constexpr uint32_t kGFX_FG_SkyFortressInterior = 0x1DB000;
 constexpr uint32_t kGFX_FG_RockyGround = 0x1BC000;
 constexpr uint32_t kGFX_FG_GlobalTiles2 = 0x18C800;
@@ -77,6 +78,9 @@ constexpr uint32_t kDATA_11AB25 = 0x11AB25;
 constexpr uint32_t kDATA_158900 = 0x158900; // Layer 3 layout per area
 constexpr uint32_t kDATA_158928 = 0x158928; // ...its block list pointers
 constexpr uint32_t kDATA_159371 = 0x159371; // ...its single-tile patches
+constexpr uint32_t kDATA_159233 = 0x159233; // the Layer 3 Map16 tiles' pointer (a vase's rows)
+constexpr uint32_t kDATA_13A61D = 0x13A61D; // each sublevel's Layer 2 background
+constexpr uint32_t kDATA_13A6E5 = 0x13A6E5; // ...its Map16 tile pointers
 
 // Inline tables (Tools/Smb2uIndex/check_tables.py).
 // DATA_12FCEF/DATA_12FCF5: the six areas with the Layer 3 star background.
@@ -314,13 +318,14 @@ void Game::Layer3Background_CODE_14F500() {
     }
 }
 
-void Game::Layer3Layout_CODE_14F538() {
+void Game::Layer3Layout_CODE_14F538(bool randomArea) {
     // CODE_14F538 ($14F538): lay out 6 (vertical) or 4 (horizontal)
     // screens of Layer 3 blocks, starting at area $20 ($21 for 7-1's
     // entrance), or at a random one of 8 areas in a vase or on a
-    // horizontal level.
+    // horizontal level. `randomArea` is the CODE_14F555 entry (a vase's
+    // interior, CODE_14F666).
     uint8_t area;
-    if (R8(Ram::Player_VaseWarpType) != 0 || R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
+    if (randomArea || R8(Ram::Player_VaseWarpType) != 0 || R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
         area = static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x07) << 2); // CODE_14F555
     } else if (R8(Ram::Level_CurrentLevel) == Def::LevelID_7_1 &&
                R8(Ram::Level_CurrentSublevelOfLevel) == 0x00) {
@@ -645,6 +650,197 @@ void Game::DebugLoadLevel(const std::vector<std::pair<uint32_t, uint8_t>>& befor
     HideOam_CODE_14F9F0();
     ClearMode2TableAreaAndHideOam_CODE_14F9A0(0x80);
     UploadLayer3Graphics();
+}
+
+// ===========================================================================
+// Vase interiors (M3 Unit 6's vase path)
+// ===========================================================================
+
+void Game::CopyVaseLevelData_CODE_14E425() {
+    // CODE_14E425 ($14E425): the level's vase header and objects (sublevel
+    // entry 4 of DATA_11D0AD/DATA_11D17F, bank $11) into $1A00, through the
+    // closing $FF.
+    uint8_t y = static_cast<uint8_t>(R8(kDATA_11D098 + R8(Ram::Level_CurrentLevel)) + 0x04);
+    W8(Ram::Global_ScratchRAM05, R8(kDATA_11D0AD + y));
+    W8(Ram::Global_ScratchRAM06, R8(kDATA_11D17F + y));
+    W8(Ram::Global_ScratchRAM02, 0x1A);
+    y = 0x00;
+    W8(Ram::Global_ScratchRAM01, y);
+    for (;; y = static_cast<uint8_t>(y + 1)) { // CODE_14E441
+        // (DB = $11: ($05),y reads bank $11, ($01),y writes $11:1A00, low WRAM.)
+        const uint8_t a = R8((0x110000 | R16(Ram::Global_ScratchRAM05)) + y);
+        W8(0x1A00 + y, a);
+        if (a == 0xFF) return; // CODE_14E44C
+    }
+}
+
+void Game::UploadVaseGraphics_CODE_138AAB() {
+    // CODE_138AAB ($138AAB): the vase's foreground tiles to VRAM $4000.
+    UploadVram(kGFX_FG_GiantTree, 0x0800, 0x4000);
+}
+
+void Game::VaseLayer2_CODE_139D53() {
+    // CODE_139D53 ($139D53): the vase's Layer 2 (or 6-1's entrance vase's)
+    // from its DATA_13A61D background, four rows of stripes over
+    // $1000-$13FF, each uploaded as it is built.
+    W8(0x0770, 0x00);
+    W8(0xC4, 0x00);
+    uint8_t page = 0x60;
+    if (R8(Ram::Level_CurrentLevel) == Def::LevelID_6_1 && R8(0x051B) == 0) {
+        Inc8(0x0770);
+        page = 0x80;
+    }
+    W8(0xC5, page); // CODE_139D6D
+    W8(0xC6, 0x7F);
+    uint8_t x;
+    if (R8(0x0770) == 0) {
+        x = static_cast<uint8_t>(R8(kDATA_11D098 + R8(Ram::Level_CurrentLevel)) + R8(Ram::Level_CurrentSublevelOfLevel));
+    } else {
+        x = static_cast<uint8_t>(R8(kDATA_11D098 + 0x0F) + 0x06); // CODE_139D85
+    }
+    x = static_cast<uint8_t>(R8(kDATA_13A61D + x) << 1); // CODE_139D8E
+    W8(Ram::Global_ScratchRAM00, R8(kDATA_13A6E5 + x));
+    W8(Ram::Global_ScratchRAM01, R8(kDATA_13A6E5 + static_cast<uint8_t>(x + 1)));
+    W8(Ram::Global_ScratchRAM02, 0x13); // DATA_13A701>>16
+    W8(0x02D7, 0x00);
+    W8(0x02D8, 0x00);
+    W8(0x02DA, 0x00);
+    W8(0x02D9, 0x10);
+    do { // CODE_139DB4
+        UpdateLayer2Tilemap(); // CODE_118B89
+        VaseLayer2Row_CODE_1397F3();
+    } while (R8(0x02D9) != 0x14);
+    W8(0x7F0000, 0x00);
+    W8(0x7F0001, 0x00);
+    W8(0x7F0002, 0xFF);
+    W8(Ram::Global_Layer2XPosLo, 0x00);
+    W8(Ram::Global_Layer2XPosHi, 0x00);
+    W8(Ram::Global_FixedColorData1Mirror, 0x20);
+    W8(Ram::Global_FixedColorData2Mirror, 0x40);
+    W8(Ram::Global_FixedColorData3Mirror, 0x80);
+}
+
+void Game::VaseLayer2Row_CODE_1397F3() {
+    // CODE_1397F3 ($1397F3): one row of 16 blocks from [$C4] into the Layer 2
+    // stripe at $7F0002 (VRAM $02D9/$02DA, 64 bytes, two tile rows): each
+    // block's four words from [$00] + block*8, a blank $00BF block for $FF.
+    W16(0x7F0002, R16(0x02D9));
+    W16(0x7F0004, 0x8000);
+    for (uint16_t x = 0; x != 0x0040; x = static_cast<uint16_t>(x + 4)) { // CODE_139806
+        const uint32_t cell = (static_cast<uint32_t>(R8(0xC6)) << 16) | R16(0xC4);
+        const uint8_t block = R8(cell);
+        if (block != 0xFF) {
+            const uint32_t words = (static_cast<uint32_t>(R8(Ram::Global_ScratchRAM02)) << 16) | R16(Ram::Global_ScratchRAM00);
+            const uint16_t y = static_cast<uint16_t>(block << 3);
+            W16(0x7F0006 + x, R16(words + y));
+            W16(0x7F0008 + x, R16(words + y + 2));
+            W16(0x7F0046 + x, R16(words + y + 4));
+            W16(0x7F0048 + x, R16(words + y + 6));
+        } else {
+            for (uint32_t off : {0x06u, 0x08u, 0x46u, 0x48u}) W16(0x7F0000 + off + x, 0x00BF); // CODE_139834
+        }
+        W16(0xC4, static_cast<uint16_t>(R16(0xC4) + 1)); // CODE_139847
+    }
+    W16(0x7F0086, 0xFFFF);
+    const uint16_t vram = static_cast<uint16_t>(((R8(0x02D9) << 8) | R8(0x02DA)) + 0x0040);
+    W8(0x02D9, static_cast<uint8_t>(vram >> 8));
+    W8(0x02DA, static_cast<uint8_t>(vram));
+}
+
+void Game::VaseLayer3_CODE_14F666() {
+    // CODE_14F666 ($14F666): the vase's Layer 3 -- a random area's blocks
+    // (2-1's vase: its patches only) -- four rows of stripes over
+    // $5000-$53FF. Not in 2-3's vases, nor 6-1's but its entrance's.
+    const uint8_t level = R8(Ram::Level_CurrentLevel);
+    if (level == Def::LevelID_2_3) return;
+    if (level == Def::LevelID_6_1 && R8(0x0770) == 0) return;
+    W8(0x0771, 0x01); // CODE_14F679
+    // CODE_14F759: screen 4's last rows of the Layer 3 Map16 table cleared
+    // ($7FC3C0-$7FC4AF), [$C4] left pointing there.
+    W8(0xC4, 0xC0);
+    W8(0xC5, 0xC3);
+    W8(0xC6, 0x7F);
+    for (int y = 0xEE; y >= 0; y -= 2) W16(0x7FC3C0 + y, 0x0000);
+    if (level == Def::LevelID_2_1) {
+        PointAtLayer3Map16_CODE_14F634(0x00);
+        W8(0x074E, static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x07) << 2));
+    } else {
+        Layer3Layout_CODE_14F538(true); // JSR CODE_14F555, its random-area entry
+    }
+    Layer3Patches_CODE_14F777(); // CODE_14F699
+    W8(0xC4, 0xC0);
+    W8(0xC5, 0xC3);
+    W8(0xC6, 0x7F);
+    W8(Ram::Global_ScratchRAM00, R8(kDATA_159233));
+    W8(Ram::Global_ScratchRAM01, R8(kDATA_159233 + 1));
+    W8(Ram::Global_ScratchRAM02, 0x15); // DATA_159237>>16
+    W8(0x02D7, 0x00);
+    W8(0x02D8, 0x00);
+    W8(0x02DA, 0x00);
+    W8(0x02D9, 0x50);
+    do { // CODE_14F6C9
+        UpdateLayer3Tilemap();
+        VaseLayer3Row_CODE_14F6F8();
+    } while (R8(0x02D9) != 0x54);
+    W8(Ram::Global_Layer3BGStripeImageUploadIndexLo, 0x00);
+    W8(Ram::Global_Layer3BGStripeImageUploadIndexHi, 0x00);
+    W8(Ram::Global_Layer3TilemapStripeImageUploadTable, 0xFF);
+    W8(Ram::Global_Layer3XPosLo, 0x00);
+    W8(Ram::Global_Layer3XPosHi, 0x00);
+    W8(Ram::Global_Layer3YPosLo, 0x00);
+    W8(Ram::Global_Layer3YPosHi, 0x01);
+    W8(0x0771, 0x00);
+}
+
+void Game::VaseLayer3Row_CODE_14F6F8() {
+    // CODE_14F6F8 ($14F6F8): CODE_1397F3's Layer 3 twin, into the Layer 3
+    // stripe at $7F0802 (no blank block).
+    const uint32_t table = Ram::Global_Layer3TilemapStripeImageUploadTable;
+    W16(table, R16(0x02D9));
+    W16(table + 0x02, 0x8000);
+    for (uint16_t x = 0; x != 0x0040; x = static_cast<uint16_t>(x + 4)) { // CODE_14F70B
+        const uint8_t block = R8((static_cast<uint32_t>(R8(0xC6)) << 16) | R16(0xC4));
+        const uint32_t words = (static_cast<uint32_t>(R8(Ram::Global_ScratchRAM02)) << 16) | R16(Ram::Global_ScratchRAM00);
+        const uint16_t y = static_cast<uint16_t>(block << 3);
+        W16(table + 0x04 + x, R16(words + y));
+        W16(table + 0x06 + x, R16(words + y + 2));
+        W16(table + 0x44 + x, R16(words + y + 4));
+        W16(table + 0x46 + x, R16(words + y + 6));
+        W16(0xC4, static_cast<uint16_t>(R16(0xC4) + 1));
+    }
+    W16(table + 0x84, 0xFFFF);
+    const uint16_t vram = static_cast<uint16_t>(((R8(0x02D9) << 8) | R8(0x02DA)) + 0x0040);
+    W8(0x02D9, static_cast<uint8_t>(vram >> 8));
+    W8(0x02DA, static_cast<uint8_t>(vram));
+}
+
+void Game::VaseWindowColours_CODE_14D8EC() {
+    // CODE_14D8EC ($14D8EC): the vase window's colour math -- the backdrop
+    // the old fixed colour, the new one dark ($0A, or $05 in 2-3's and
+    // 6-1's sand vases) -- and all four layers on.
+    W8(Ram::Global_ColorMathInitialSettingsMirror, 0x20);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, 0xA6);
+    W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0x30);
+    const uint16_t blue = static_cast<uint16_t>((R8(Ram::Global_FixedColorData3Mirror) & 0x1F) << 10);
+    const uint16_t green = static_cast<uint16_t>((R8(Ram::Global_FixedColorData2Mirror) & 0x1F) << 5);
+    W16(Ram::Global_ScratchRAM00, static_cast<uint16_t>(blue | green));
+    W16(PaletteMirror::LowByte(0), static_cast<uint16_t>((R8(Ram::Global_FixedColorData1Mirror) & 0x1F) | blue | green));
+    uint8_t x = 0x0A;
+    const uint8_t level = R8(Ram::Level_CurrentLevel);
+    bool dark = level == Def::LevelID_2_3;
+    if (!dark && level == Def::LevelID_6_1) {
+        const uint8_t sub = R8(Ram::Level_CurrentSublevelOfLevel);
+        dark = sub == Def::SublevelID_6_1_SandyVase || sub == Def::SublevelID_6_1_SandyVaseWithPhanto ||
+               (sub == Def::SublevelID_6_1_GenericVase && R8(0x051B) != 0);
+    }
+    if (dark) x = 0x05; // CODE_14D948
+    W8(Ram::Global_FixedColorData1Mirror, static_cast<uint8_t>(x | 0x20)); // CODE_14D94A
+    W8(Ram::Global_FixedColorData2Mirror, static_cast<uint8_t>(x | 0x40));
+    W8(Ram::Global_FixedColorData3Mirror, static_cast<uint8_t>(x | 0x80));
+    W8(Ram::Global_MainScreenLayersMirror, 0x17);
+    Inc8(Ram::Global_UpdateEntirePaletteFlag);
 }
 
 } // namespace Games::SMB2U
