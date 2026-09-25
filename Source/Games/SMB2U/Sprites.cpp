@@ -721,6 +721,7 @@ private:
         case 0x12ABCA: Crystal_InitRt(); return;    // $44-$46
         case 0x12AE10: Trouter_InitRt(); return;    // $13
         case 0x12AF2D: Birdo_InitRt(); return;      // $1C
+        case 0x12AC78: Hawkmouth_InitRt(); return;  // $42, $43
         default: Untranslated(routine);
         }
     }
@@ -926,6 +927,7 @@ private:
         case 0x12AE26: Trouter_Status01(); return;        // $13
         case 0x12AF56: Birdo_Status01(); return;          // $1C
         case 0x12B2F3: Bullet_Status01(); return;         // $1B, $1E
+        case 0x12AC8D: Hawkmouth_Status01(); return;      // $42, $43
         default: Untranslated(routine);
         }
     }
@@ -1259,6 +1261,8 @@ private:
                     CODE_12AEE3();
                 } else if (own.target == 0x12BBA0) {
                     Birdo_CODE_12BBA6();
+                } else if (own.target == 0x12AD30) {
+                    CODE_12AD36();
                 } else {
                     Untranslated(own.target);
                 }
@@ -5243,6 +5247,202 @@ private:
         }
         UpdateNormalSpritePosition_X(); // CODE_12B331
         GenericSpriteGraphicsRt(); // JMP
+    }
+
+    // SMB2U_NorSpr42/43_Hawkmouth_InitRt ($12AC78): two pixels up, its
+    // mouth's hitbox (entry $0B) shut.
+    void Hawkmouth_InitRt() {
+        Dec(Ram::NorSpr_YPosLo + x);
+        Dec(Ram::NorSpr_YPosLo + x);
+        y = 0x01;
+        W8(0x111F, y);
+        ++y;
+        W8(0x110B, y);
+        CODE_12AC8B();
+    }
+
+    // SMB2U_NorSprXX_Hawkmouth_Status01 ($12AC8D): with the crystal taken
+    // it opens (the mouth hitbox growing every fourth frame); the player
+    // standing in front of the open mouth, empty-handed, is swallowed; once
+    // shut again, the level ends (or the teleport, after world 6's...).
+    void Hawkmouth_Status01() {
+        a = R8(Ram::Level_XOffscreenSpriteFlags);
+        if (a != 0) {
+            CODE_12AD36();
+            return;
+        }
+        a = R8(Ram::NorSprXX_Hawkmouth_WaitBeforeOpeningMouthTimer); // CODE_12AC9A
+        if (a != 0) {
+            if (Dec(Ram::NorSprXX_Hawkmouth_WaitBeforeOpeningMouthTimer) != 0) {
+                CODE_12AD36();
+                return;
+            }
+            a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_HawkmouthOpen);
+            W8(Ram::Global_SoundCh1, a);
+        }
+        // CODE_12ACA9
+        a = R8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag);
+        if (a != 0) {
+            if (Dec(Ram::NorSprXX_Hawkmouth_OpenMouthSize) != 0) {
+                CODE_12AD36();
+                return;
+            }
+            a = 0x00;
+            W8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag, a);
+            a = 0x01;
+            W8(Ram::Player_EntranceTypeToUse, a);
+            a = 0x01;
+            CODE_12AD47();
+            a = 0xF0;
+            W8(OAMBuffer::YDisp(0x20), a);
+            W8(OAMBuffer::YDisp(0x21), a);
+            y = R8(0x0629);
+            a = R8(Ram::Level_CurrentWorld);
+            if (Cmp(a, 0x06) == 0) ++y;
+            if ((Cmp(y, 0x02), c)) { // CODE_12ACD5
+                Inc(Ram::Player_TeleportFlag);
+                return;
+            }
+            a = 0x03; // CODE_12ACDD
+            W8(Ram::Level_ExitLevelAction, a);
+            return;
+        }
+        // CODE_12ACE3
+        a = R8(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+        if (a == 0) {
+            CODE_12AD36();
+            return;
+        }
+        if (Cmp(a, 0x30) != 0) {
+            a = static_cast<uint8_t>(R8(Ram::Level_XOffscreenSpriteFlags) & 0x04);
+            if (a == 0) {
+                Inc(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+                a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x03);
+                if (a == 0) {
+                    Dec(0x111F);
+                    Inc(0x110B);
+                }
+            }
+            CODE_12AD36(); // CODE_12AD01
+            return;
+        }
+        // CODE_12AD04: wide open: swallow a player standing in it.
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x40);
+        if (a != 0) {
+            a = R8(Ram::NorSpr_YPosLo + x);
+            if ((Cmp(a, R8(Ram::Player_YPosLo)), !c)) {
+                a = static_cast<uint8_t>(R8(0x5A) & 0x04);
+                if (a != 0) {
+                    a = R8(Ram::Player_CarryingSomethingFlag);
+                    if (a == 0) {
+                        a = static_cast<uint8_t>(Def::PlayerState06_InHawkmouth);
+                        W8(Ram::Player_CurrentState, a);
+                        a = 0x30;
+                        W8(Ram::Player_InHawkmouthTimer, a);
+                        a = 0xFC; // the USA arm
+                        W8(Ram::Player_YSpeed, a);
+                        a = static_cast<uint8_t>(Def::LevelMusic_MusicFade);
+                        W8(Ram::Global_MusicCh1, a);
+                        W8(0x0547, a);
+                        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_HawkmouthClose);
+                        W8(Ram::Global_SoundCh1, a);
+                        Inc(Ram::NorSprXX_Hawkmouth_CloseMouthFlag);
+                    }
+                }
+            }
+        }
+        CODE_12AD36();
+    }
+
+    // CODE_12AD36 ($12AD30; also the left-facing one's draw): the head
+    // raised by half the mouth's opening.
+    void CODE_12AD36() {
+        a = R8(Ram::Level_YOffscreenSpriteFlag); // the USA arm
+        if (a != 0) {
+            x = R8(Ram::NorSpr_CurrentSlotID); // BRL CODE_12AE13
+            return;
+        }
+        a = R8(Ram::NorSpr_SpriteID + x);
+        c = true;
+        Sbc(static_cast<uint8_t>(Def::SpriteID_NorSpr42_RightFacingHawkmouth - 1));
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        a = R8(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+        CODE_12AD47();
+    }
+
+    // CODE_12AD47: draw with the mouth open A ($07): the head (tile set $8C
+    // shut, $90 open) at OAM $60 while open or closing, then the lower
+    // jaw's two rows (tile sets $98, or $94 at OAM $68 while open), and the
+    // left-facing one's back half at OAM $38.
+    void CODE_12AD47() {
+        W8(0x07, a);
+        a = static_cast<uint8_t>(a >> 2);
+        a ^= 0xFF;
+        c = true;
+        Adc(R8(Ram::Level_SpriteTileYDispLo));
+        W8(Ram::Level_SpriteTileYDispLo, a);
+        a = R8(0x07);
+        if (a != 0 || (a = R8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag)) != 0) {
+            y = 0x60; // CODE_12AD5D
+            W8(Ram::Level_OAMBufferIndexLo, y);
+            W8(0x02F8, y);
+            W8(Ram::Level_OAMBufferIndexHi, 0x00);
+            W8(0x02F9, 0x00);
+        }
+        a = 0x8C; // CODE_12AD6B
+        y = R8(0x07);
+        if (y != 0) a = 0x90;
+        GenericSpriteGraphicsRt_Entry2(); // CODE_12AD73
+        // The USA arm.
+        a = R8(0x07);
+        y = a;
+        Lsr();
+        c = false;
+        Adc(R8(Ram::Level_SpriteTileYDispLo));
+        Adc(0x08);
+        if (Cmp(y, 0x00) == 0) Adc(0x07); // CPY sets the carry
+        W8(0x00, a); // CODE_12AD86
+        CODE_14E483();
+        x = 0x98;
+        a = R8(0x07);
+        if (a != 0 || (a = R8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag)) != 0) {
+            y = 0x68; // CODE_12AD97
+            W8(0x02F8, y);
+            W8(0x02F9, 0x00);
+            x = 0x94;
+        }
+        CODE_12C041(); // CODE_12ADA1
+        CODE_12C041();
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr2D_HawkmouthBoss) == 0) return;
+        a = R8(Ram::NorSpr_FacingDirection + x);
+        if (Cmp(a, 0x01) == 0) return;
+        // The left-facing one's back half, 16 pixels right.
+        W8(0x0714, R8(Ram::NorSpr_YPosLo + x));
+        W8(0x0715, R8(Ram::NorSpr_YPosHi + x));
+        W8(0x0716, R8(Ram::Global_CameraYPosLo));
+        W8(0x0717, R8(Ram::Global_CameraYPosHi));
+        const uint16_t sx = static_cast<uint16_t>(((R8(Ram::Level_SpriteTileXDispHi) << 8) | R8(Ram::Level_SpriteTileXDispLo)) + 0x0010);
+        W16(0x0712, sx);
+        a = static_cast<uint8_t>(R16(0x0714) - R16(0x0716) + 0x000A);
+        W8(Ram::Level_SpriteTileYDispLo, a);
+        W8(Ram::Level_SpriteTileXDispLo, R8(0x0712));
+        a = R8(0x0713);
+        W8(Ram::Level_SpriteTileXDispHi, a);
+        a = static_cast<uint8_t>((a & 0x01) << 3);
+        W8(Ram::Level_XOffscreenSpriteFlags, a);
+        const uint8_t props = R8(Ram::NorSpr_PropertyBits0065 + x); // PHA
+        a = static_cast<uint8_t>(props | 0x20);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a = 0x38;
+        W8(Ram::Level_OAMBufferIndexLo, a);
+        W8(Ram::Level_OAMBufferIndexHi, 0x00);
+        a = 0x78;
+        GenericSpriteGraphicsRt_Entry2();
+        a = props; // PLA
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12AE13
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the
