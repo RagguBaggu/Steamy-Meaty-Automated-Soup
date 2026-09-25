@@ -984,6 +984,55 @@ the minigames' states differed only because the oracle started VMAIN at
 **The gate** (world 1 end to end, airship included) is the user's to run
 on the cartridge.
 
+### M6 play-testing fixes (2026-09-25)
+
+The user played world 1 in the Release build. Everything reported was
+fixed the same day, each checked against the cartridge's own code:
+
+- **"MARIO START!" flashed for one frame.** It is a loading screen
+  (`SMB3_Bank47Graphics_Sprite_LoadingLetters`, drawn by `CODE_2A82EA`)
+  that stays up while the level music bank goes to the SPC700 with the
+  NMI off. The port's upload took no game time. `ISongProvider` now
+  reports `LastUploadSeconds()` (the emulated handshake's time), and
+  `Game::IdleThroughApuUpload()` spends it in frames without a VBlank after
+  both music uploads: 27 frames for the level bank. (`SpcSongProvider`'s
+  step is 32 SPC clocks, not the 64 its comment said; the Mesen
+  calibration is 54 frames for the 31,900-byte main-sample bank.)
+- **The spade panel went black.** `LevelLoad.cpp` still had the tileset
+  `$0F`-`$11` arms of the loader's three tables as `Untranslated` from M3:
+  `SMB3_InitializeTilesetXXLevel_Minigame_Main` and the spade rooms'
+  resizable and static objects (13 routines, `LevelLoadBank23.cpp`). The
+  five intro rooms' loads are identical to the cartridge's
+  (`--oracle-levels --level 219649:15 ...`, with and without
+  `--load-phase`). The M6 audit had grepped for `Stub(` only.
+- **Boom Boom left no goal sphere.** ID `$4A`'s main
+  (`SMB3_NorSpr04A_GoalSphere_Status02_Main`) was missing; 6,468 staged
+  cartridge frames of the defeat through the level's end, identical.
+- **A background row showed above the status bar.** `Soup::IRQ`'s
+  fiber-backed handlers (SMB3 only) were resumed one row late: V-count
+  line 0 is not displayed, so a VTIME match starts row VTIME - 1 and a
+  handler's first HBlank wait releases at its end. A Mesen screenshot of
+  world 1's Toad house shows rows 192-193 blanked for VTIME `$C0`; the port
+  blanked 193-194. Now the split rows match the cartridge's screenshot
+  exactly, on the map too. Run-to-completion handlers (SMB1, SMBLL, SMB2U)
+  keep their pixel-checked boundary.
+- **The airship: Bullet Bills and cannonballs missing, a ?-block stuck
+  bumping, the boss room auto-scrolling.** One cause: the Bullet Bill's
+  main (IDs `$78`/`$79`) was untranslated, and `Game::RunLevelEngine`
+  turns an `Untranslated` into a silently shortened frame -- so from the
+  first shot every frame's `CODE_278FC1` stopped at the Bill's slot: the
+  Bills froze and filled the slots, the block-bump queue never ran, and
+  the pass's tail (`CODE_2790DF`, `$055F`) never ran, so `CODE_23C1E7`
+  never cleared the auto-scroll in the boss room. The Rocky Wrench (`$AD`)
+  and the big cannonball (`$B0`) were missing too. Checked on 40,000 of
+  world 1's airship frames, 39,522 on the other airships and tanks, 24,000
+  on a tank, 25,200 with the big cannons and ~3,500 staged, all identical.
+- **The Pile Driver Micro-Goomba (`$6B`)**, the same shape, followed.
+
+**The lesson is M5's scope**: it listed world 1's sprite IDs by hand, and
+the list missed every sprite that is spawned rather than placed ($4A, $78,
+$AD, $B0). M7 takes every entry of the three per-ID tables instead.
+
 ### M5 results (2026-09-25)
 
 World 1's enemies live. In 1-1 the Goombas walk and are stomped, the

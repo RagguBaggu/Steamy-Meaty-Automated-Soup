@@ -1,6 +1,6 @@
 // The level engine's routines, $298000-$29D713 (M5, the sprites; see LevelEngine.h):
 // the Podoboo, the Piranha Plants and Venus Fire Traps, the airship
-// propeller, the sprite-list spawner (CODE_299A9A) with its level-load
+// propeller, the big cannonball and the Rocky Wrench, the sprite-list spawner (CODE_299A9A) with its level-load
 // pass (CODE_29A100), the generators, the rotating/trailing sprites' draw
 // (CODE_29A3C2) and the three thunder/palette-cycle routines.
 //
@@ -31,6 +31,9 @@ constexpr uint32_t kDATA_21C5C7 = 0x21C5C7;  // the plant fire's Y speed (near/f
 constexpr uint32_t kDATA_21C5C9 = 0x21C5C9;  // and X speed
 constexpr uint32_t kDATA_21C5CB = 0x21C5CB;  // the propeller's first column Y offset
 constexpr uint32_t kDATA_21C5CD = 0x21C5CD;  // and second
+constexpr uint32_t kDATA_21C5CF = 0x21C5CF;  // the Rocky Wrench's facing toward the player
+constexpr uint32_t kDATA_21C5D1 = 0x21C5D1;  // its phase timer per state
+constexpr uint32_t kDATA_21C5D7 = 0x21C5D7;  // its wrench's Y speeds (random of 8)
 constexpr uint32_t kDATA_21C699 = 0x21C699;  // the spawn column's X offset from the camera, low
 constexpr uint32_t kDATA_21C69B = 0x21C69B;  // and high
 constexpr uint32_t kDATA_21C69D = 0x21C69D;  // a 3-spawn's facing
@@ -55,6 +58,7 @@ constexpr uint32_t kDATA_21CEFD = 0x21CEFD;  // and low
 // Bank $27.
 constexpr uint32_t kDATA_27AA5F = 0x27AA5E;  // the autoscroll direction per type
 // Bank $29.
+constexpr uint32_t kDATA_298AB0 = 0x298AB0;  // the Rocky Wrench's seven states (dw)
 constexpr uint32_t kDATA_298760 = 0x298760;  // CODE_298751's plant states (dw; the listing's DATA_298751)
 constexpr uint32_t kDATA_299E88 = 0x299E88;  // the generators (dw; the listing's DATA_299E9A)
 constexpr uint32_t kDATA_29D2FE = 0x29D2FE;  // the thunder flash's palette-row pointers (dw)
@@ -967,6 +971,456 @@ CODE_29896C:
     Sta(Sz(3) + y);
     Sep(0x10);
     Ldx(0x9B);
+}
+
+// SMB3_NorSpr0B0_BigCannonBall_Status01_Main ($2981CA; line 122463): the big
+// cannonball's init, the RTL that ends SMB3_NorSpr0B3_UnusedSprite_Status02.
+void LevelEngine::SMB3_NorSpr0B0_BigCannonBall_Status01_Main() {}
+
+// SMB3_NorSpr0B0_BigCannonBall_Status02_Main ($2981CB; line 122269): the big
+// cannonball the big cannons fire -- drawn, then (status 2, not frozen)
+// moved in a straight line.
+void LevelEngine::SMB3_NorSpr0B0_BigCannonBall_Status02_Main() {
+    CODE_279BC4();
+    CODE_2981E6();
+    Lda(Ram::Level_NorSpr_CurrentStatus + x);
+    Cmp(0x02);
+    if (!Z()) return;  // SMB3_NorSpr0B3_UnusedSprite_Status02_CODE_2981CA: RTL
+    Lda(0x9C);
+    if (!Z()) return;
+    CODE_27A7F0();
+    CODE_279B70();
+}
+
+// CODE_2981E6 ($2981E6; line 122281): its drawing -- a 16x16 body drawn 8
+// pixels right of its position, then the two 16x16 columns of its rim.
+void LevelEngine::CODE_2981E6() {
+    LdaImm(0x00);
+    Sta(0x0669 + x);
+    Sta(0x0679 + x);
+    Lda(Ram::Level_NorSpr_XOffscreenFlag + x);
+    Sta(0x1CEF);
+    Lda(Ram::Level_NorSpr_XPosLo + x);
+    Pha();
+    Clc();
+    Adc(0x08);
+    Sta(Ram::Level_NorSpr_XPosLo + x);
+    Lda(Ram::Level_NorSpr_XPosHi + x);
+    Pha();
+    Adc(0x00);
+    Sta(Ram::Level_NorSpr_XPosHi + x);
+    AslM(Ram::Level_NorSpr_XOffscreenFlag + x);
+    CODE_279F52();
+    Pla();
+    Sta(Ram::Level_NorSpr_XPosHi + x);
+    Pla();
+    Sta(Ram::Level_NorSpr_XPosLo + x);
+    SMB3_GetNormalSpriteOnScreenPosition_Main();
+    Lda(Ram::Level_NorSpr_YOffscreenFlag + x);
+    if (!Z()) return;  // BRL CODE_2982BE: RTS
+    // CODE_29821C
+    Rep(0x10);
+    Lda(Ram::Level_NorSpr_OnScreenYPos + x);
+    Sta(0x00);
+    Ldy(0xC6 + x);
+    Lda(0x1CEF);
+    if (N()) goto CODE_298237;
+    Lda(0x00);
+    Clc();
+    Adc(0x08);
+    Sta(Yd(4) + y);
+    Clc();
+    Adc(0x08);
+    Sta(Yd(6) + y);
+CODE_298237:
+    Lda(0x1CEF);
+    And(0x10);
+    if (!Z()) goto CODE_29824C;
+    Lda(0x00);
+    Clc();
+    Adc(0x08);
+    Sta(Yd(5) + y);
+    Clc();
+    Adc(0x08);
+    Sta(Yd(7) + y);
+CODE_29824C:
+    LdaImm(0x2A);
+    Sta(Pr(0) + y);
+    Sta(Pr(1) + y);
+    Sta(Pr(2) + y);
+    Sta(Pr(3) + y);
+    LdaImm(0xB8);
+    Sta(Tl(0) + y);
+    Ina();
+    Sta(Tl(2) + y);
+    Ina();
+    Sta(Tl(1) + y);
+    Ina();
+    Sta(Tl(3) + y);
+    LdaImm(0x92);
+    Sta(Tl(4) + y);
+    Ina();
+    Sta(Tl(6) + y);
+    LdaImm(0x9A);
+    Sta(Tl(5) + y);
+    Ina();
+    Sta(Tl(7) + y);
+    LdaImm(0x2A);
+    Sta(Pr(4) + y);
+    Sta(Pr(5) + y);
+    Sta(Pr(6) + y);
+    Sta(Pr(7) + y);
+    Rep(0x20);
+    Lda(0x9B);
+    And(0x00FF);
+    Tax();
+    Sep(0x20);
+    Lda(Ram::Level_NorSpr_OnScreenXPos + x);
+    Sta(Xd(4) + y);
+    Sta(Xd(6) + y);
+    Clc();
+    Adc(0x18);
+    Sta(Xd(5) + y);
+    Sta(Xd(7) + y);
+    Rep(0x20);
+    Tya();
+    Lsr();
+    Lsr();
+    Tay();
+    Sep(0x20);
+    LdaImm(0x00);
+    Sta(Sz(4) + y);
+    Sta(Sz(5) + y);
+    Sta(Sz(6) + y);
+    Sta(Sz(7) + y);
+    Sep(0x10);
+}
+
+// SMB3_NorSpr0AD_RockyWrench_Status01_Main ($2989F9; line 121301): the
+// Rocky Wrench's init ($4D = 1: it goes back into its hole after a throw
+// rather than vanishing), then face the player.
+void LevelEngine::SMB3_NorSpr0AD_RockyWrench_Status01_Main() {
+    IncM(0x4D + x);
+    SMB3_NorSpr0AD_RockyWrench_Status01_CODE_2989FB();
+}
+
+// SMB3_NorSpr0AD_RockyWrench_Status01_CODE_2989FB ($2989FB; line 121303).
+void LevelEngine::SMB3_NorSpr0AD_RockyWrench_Status01_CODE_2989FB() {
+    SMB3_CheckPlayerPositionRelativeToSprite_X();
+    Lda(kDATA_21C5CF + y);
+    Sta(Ram::Level_NorSpr_YXPPCCCT + x);
+}
+
+// SMB3_NorSpr0AD_RockyWrench_Status02_Main ($298A06; line 121317): the Rocky
+// Wrench -- drawn (with the wrench in its hand on frame 1) while within
+// $140 pixels of the camera, then stomp contact and its seven states.
+void LevelEngine::SMB3_NorSpr0AD_RockyWrench_Status02_Main() {
+    Lda(Ram::Level_NorSpr_CurrentStatus + x);
+    Cmp(0x02);
+    if (Z()) goto CODE_298A11;
+    CODE_298BF2();
+    return;
+CODE_298A11:
+    Lda(Ram::Level_NorSpr_YXPPCCCT + x);
+    And(0x40);
+    Ora(0x10);
+    Sta(Ram::Level_NorSpr_YXPPCCCT + x);
+    CODE_279BC4();
+    Lda(Ram::Level_NorSpr_XPosHi + x);
+    Xba();
+    Lda(Ram::Level_NorSpr_XPosLo + x);
+    Rep(0x20);
+    Sec();
+    SbcM(0x0210);
+    if (!N()) goto CODE_298A30;
+    Eor(0xFFFF);
+    Ina();
+CODE_298A30:
+    Cmp(0x0140);
+    if (C()) goto CODE_298A9D;
+    Lda(0xC6 + x);
+    Clc();
+    Adc(0x0010);
+    Sta(0xC6 + x);
+    Sep(0x20);
+    CODE_279EBC();
+    Lda(Ram::NorSpr0AD_RockyWrench_AnimationFrame + x);
+    Cmp(0x01);
+    if (!Z()) goto CODE_298A9D;
+    SMB3_CheckIfNormalSpriteOffScreen_Main();
+    if (!Z()) goto CODE_298A9D;
+    Rep(0x10);
+    Ldy(0xC6 + x);
+    Lda(Ram::Level_NorSpr_OnScreenYPos + x);
+    Sec();
+    Sbc(0x08);
+    Sta(Yd(0) - 0x10 + y);
+    Clc();
+    Adc(0x08);
+    Sta(Yd(1) - 0x10 + y);
+    Lda(Ram::Level_NorSpr_YXPPCCCT + x);
+    Asl();
+    Asl();
+    LdaImm(0x00);
+    if (C()) goto CODE_298A6D;
+    LdaImm(0x08);
+CODE_298A6D:
+    Clc();
+    AdcM(Ram::Level_NorSpr_OnScreenXPos + x);
+    Sta(Xd(0) - 0x10 + y);
+    Sta(Xd(1) - 0x10 + y);
+    LdaImm(0xF2);
+    Sta(Tl(0) - 0x10 + y);
+    Ina();
+    Sta(Tl(1) - 0x10 + y);
+    LdaImm(0x20);
+    Sta(Pr(0) - 0x10 + y);
+    Sta(Pr(1) - 0x10 + y);
+    Phy();
+    Rep(0x20);
+    Tya();
+    Sec();
+    Sbc(0x0010);
+    Lsr();
+    Lsr();
+    Tay();
+    Sep(0x20);
+    LdaImm(0x00);
+    Sta(Sz(0) + y);
+    Sta(Sz(1) + y);
+    Ply();
+CODE_298A9D:
+    Sep(0x30);
+    Lda(0x9C);
+    if (!Z()) return;
+    CODE_298B58();
+    CODE_298AAA();
+}
+
+// CODE_298AAA ($298AAA; line 121411): the Rocky Wrench's state ($68).
+void LevelEngine::CODE_298AAA() {
+    Lda(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    // JSL SMB3_ExecutePtr_Absolute: DATA_298AB0.
+    const uint8_t index = ExecutePtrAbsolute(kDATA_298AB0);
+    switch (index) {
+        case 0x00: CODE_298ABE(); return;
+        case 0x01: CODE_298AD7(); return;
+        case 0x02: CODE_298AE7(); return;
+        case 0x03: CODE_298AFC(); return;
+        case 0x04: CODE_298B04(); return;
+        case 0x05: CODE_298B22(); return;
+        case 0x06: CODE_298B47(); return;
+        default: DispatchOverrun("DATA_298AB0", index);
+    }
+}
+
+// CODE_298ABE ($298ABE; line 121423): state 0, in the hole: when the timer
+// runs out, face the player and snap to the tile ($06 above its bottom).
+void LevelEngine::CODE_298ABE() {
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    if (!Z()) return;
+    SMB3_NorSpr0AD_RockyWrench_Status01_CODE_2989FB();
+    Lda(Ram::Level_NorSpr_YPosLo + x);
+    Clc();
+    Adc(0x08);
+    And(0xF0);
+    Sec();
+    Sbc(0x06);
+    Sta(Ram::Level_NorSpr_YPosLo + x);
+    if (C()) { CODE_298AD7(); return; }
+    DecM(Ram::Level_NorSpr_YPosHi + x);
+    CODE_298AD7();
+}
+
+// CODE_298AD7 ($298AD7; line 121436): on to the next state when the timer
+// runs out, with that state's time (DATA_21C5D1).
+void LevelEngine::CODE_298AD7() {
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    if (!Z()) return;
+    IncM(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    Ldy(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    Lda(kDATA_21C5D1 + y);
+    Sta(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+}
+
+// CODE_298AE7 ($298AE7; line 121446): state 2, rising a pixel every other
+// frame (animation frame 0).
+void LevelEngine::CODE_298AE7() {
+    LdaImm(0x00);
+    CODE_298AFE();
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    Lsr();
+    if (C()) return;
+    DecM(Ram::Level_NorSpr_YPosLo + x);
+    Ldy(Ram::Level_NorSpr_YPosLo + x);
+    Iny();
+    if (!Z()) return;
+    DecM(Ram::Level_NorSpr_YPosHi + x);
+}
+
+// CODE_298AFC ($298AFC; line 121458): state 3, the wrench raised (frame 1).
+void LevelEngine::CODE_298AFC() {
+    LdaImm(0x01);
+    CODE_298AFE();
+}
+
+// CODE_298AFE ($298AFE; line 121460): set the animation frame, and on.
+void LevelEngine::CODE_298AFE() {
+    Sta(Ram::NorSpr0AD_RockyWrench_AnimationFrame + x);
+    CODE_298AD7();
+}
+
+// CODE_298B04 ($298B04; line 121464): state 4, the throw (frame 2): the
+// wrench leaves at timer $1F if the Rocky Wrench is on screen.
+void LevelEngine::CODE_298B04() {
+    LdaImm(0x02);
+    CODE_298AFE();
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    Cmp(0x1F);
+    if (!Z()) return;
+    Lda(Ram::Level_NorSpr_YOffscreenFlag + x);
+    if (!Z()) return;
+    Lda(Ram::Level_NorSpr_XOffscreenFlag + x);
+    And(0xC0);
+    Cmp(0xC0);
+    if (Z()) return;
+    CODE_298BA4();
+}
+
+// CODE_298B22 ($298B22; line 121478): state 5, sinking back a pixel a frame
+// (frame 0); at the end, gone ($4D = 0) or round again from state 0.
+void LevelEngine::CODE_298B22() {
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    if (!Z()) goto CODE_298B3B;
+    Lda(0x4D + x);
+    if (!Z()) goto CODE_298B31;
+    LdaImm(0x00);
+    Sta(Ram::Level_NorSpr_CurrentStatus + x);
+    return;
+CODE_298B31:
+    LdaImm(0x00);
+    Sta(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    LdaImm(0x40);
+    Sta(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    return;
+CODE_298B3B:
+    IncM(Ram::Level_NorSpr_YPosLo + x);
+    if (!Z()) goto CODE_298B41;
+    IncM(Ram::Level_NorSpr_YPosHi + x);
+CODE_298B41:
+    LdaImm(0x00);
+    Sta(Ram::NorSpr0AD_RockyWrench_AnimationFrame + x);
+}
+
+// CODE_298B47 ($298B47; line 121502): state 6, stomped: frame 3 until the
+// timer runs out, then status 6.
+void LevelEngine::CODE_298B47() {
+    Lda(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    if (!Z()) goto CODE_298B52;
+    LdaImm(0x06);
+    Sta(Ram::Level_NorSpr_CurrentStatus + x);
+    return;
+CODE_298B52:
+    LdaImm(0x03);
+    Sta(Ram::NorSpr0AD_RockyWrench_AnimationFrame + x);
+}
+
+// CODE_298B58 ($298B58; line 121512): contact with the player (not once
+// stomped): standing on it holds the player on top; landing on it from
+// above at Y speed $10+ stomps it (state 6).
+void LevelEngine::CODE_298B58() {
+    Lda(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    Cmp(0x06);
+    if (Z()) return;
+    IncM(Ram::Level_ConsecutiveEnemiesStompedCounter);
+    CODE_279B6C();
+    DecM(Ram::Level_ConsecutiveEnemiesStompedCounter);
+    Lda(0x0797 + x);
+    if (Z()) return;
+    Lda(0x9D);
+    if (N()) return;
+    Cmp(0x10);
+    if (C()) goto CODE_298B87;
+    LdaImm(0x00);
+    Sta(0xA6);
+    Lda(Ram::Level_NorSpr_YPosLo + x);
+    Sec();
+    Sbc(0x1F);
+    Sta(Ram::Level_Player_YPosLo);
+    Lda(Ram::Level_NorSpr_YPosHi + x);
+    Sbc(0x00);
+    Sta(Ram::Level_Player_YPosHi);
+    return;
+CODE_298B87:
+    LdaImm(0x06);
+    Sta(Ram::NorSpr0AD_RockyWrench_CurrentState + x);
+    LdaImm(0x0C);
+    Sta(Ram::NorSpr0AD_RockyWrench_PhaseTimer + x);
+    LdaImm(0xD0);  // the USA build's arm ($C0 is PAL's)
+    Sta(0x9D);
+    LdaImm(Def::Define_SMAS_Sound0060_KickShell);
+    Sta(Ram::Global_SoundCh1);
+    Lda(Ram::Level_ConsecutiveEnemiesStompedCounter);
+    IncM(Ram::Level_ConsecutiveEnemiesStompedCounter);
+    CODE_278A8A();
+}
+
+// CODE_298BA4 ($298BA4; line 121545): throw the wrench (extended sprite
+// $0A) toward its facing, faster over a fast autoscroll, at one of eight
+// random Y speeds. The free-slot search's carry is not checked.
+void LevelEngine::CODE_298BA4() {
+    SMB3_FindFreeExtendedSpriteSlot_FixedPriority();
+    Lda(Ram::Level_NorSpr_YPosLo + x);
+    Sec();
+    Sbc(0x08);
+    Sta(Ram::Level_ExtSpr_YPosLo + y);
+    Lda(Ram::Level_NorSpr_YPosHi + x);
+    Sbc(0x00);
+    Sta(Ram::Level_ExtSpr_YPosHi + y);
+    Lda(Ram::Level_NorSpr_XPosLo + x);
+    Sta(Ram::Level_ExtSpr_XPosLo + y);
+    Lda(Ram::Level_NorSpr_XPosHi + x);
+    Sta(Ram::Level_ExtSpr_XPosHi + y);
+    Lda(Ram::Level_AutoscrollLayerXSpeed);
+    Cmp(0x0E);
+    LdaImm(0x10);
+    if (!C()) goto CODE_298BCC;
+    LdaImm(0x18);
+CODE_298BCC:
+    Sta(0x02);
+    Lda(Ram::Level_NorSpr_YXPPCCCT + x);
+    Asl();
+    Asl();
+    Sty(0x00);
+    Lda(0x02);
+    if (C()) goto CODE_298BDB;
+    LdaImm(0xF0);
+CODE_298BDB:
+    Sta(Ram::Level_ExtSpr_XSpeed + y);
+    Lda(Ram::Global_RandomByte02 + x);
+    And(0x07);
+    Tay();
+    Lda(kDATA_21C5D7 + y);
+    Ldy(0x00);
+    Sta(Ram::Level_ExtSpr_YSpeed + y);
+    LdaImm(Def::SpriteID_ExtSpr0A_ThrownWrench);
+    Sta(Ram::Level_ExtSpr_SpriteID + y);
+}
+
+// CODE_298BF2 ($298BF2; line 121575): not in status 2 (killed): frame 2 or
+// 3 by $0565, upright, and the dying sprite's drawing.
+void LevelEngine::CODE_298BF2() {
+    LdyImm(0x02);
+    Lda(0x0565);
+    And(0x10);
+    if (Z()) goto CODE_298BFC;
+    Iny();
+CODE_298BFC:
+    Tya();
+    Sta(Ram::NorSpr0AD_RockyWrench_AnimationFrame + x);
+    LdaImm(0x10);
+    Sta(Ram::Level_NorSpr_YXPPCCCT + x);
+    CODE_279EE2();
 }
 
 // CODE_299A9A ($299A9A; line 79154): the sprite-list spawner, once a frame

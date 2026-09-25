@@ -3806,4 +3806,372 @@ void LevelLoader::CODE_23BED4() {
     Sta(Ram::Level_SubscreenExitEntranceXPosition + y);
 }
 
+// --- the spade games' tilesets ($0F-$11) ---------------------------------------------
+//
+// The spade panel's intro room is tileset $0F; the sliding picture ($10) and
+// the card game ($11) skip the loader (CODE_208753), but DATA_209BCC,
+// DATA_209C0C and DATA_209C4C point all three at these.
+
+namespace {
+
+constexpr uint32_t kDATA_239147 = 0x239147;  // the resizable objects: one type
+constexpr uint32_t kDATA_239155 = 0x239155;  // the static objects, by $0706
+constexpr uint32_t kDATA_2196B9 = 0x2196B9;  // CODE_23916A's rows: left, middle, right tile
+constexpr uint32_t kDATA_2196BF = 0x2196BF;  // CODE_2391AF's runs ($80 next row, $FF end)
+constexpr uint32_t kDATA_2196EA = 0x2196EA;  // ... and the tile each run repeats
+constexpr uint32_t kDATA_2196F2 = 0x2196F2;  // CODE_2391EF's 3x4 blocks
+constexpr uint32_t kDATA_219716 = 0x219716;  // the power-ups that pick one
+constexpr uint32_t kDATA_219719 = 0x219719;  // and each one's start in DATA_2196F2
+constexpr uint32_t kDATA_21971C = 0x21971C;  // CODE_23922C's 2x4 block
+constexpr uint32_t kDATA_219724 = 0x219724;  // CODE_23928C's 2x2 block
+constexpr uint32_t kDATA_219728 = 0x219728;  // CODE_2392AF's 2x2 block
+
+// CODE_23924F's frame and CODE_2392D2's fill (Map16 tiles).
+constexpr uint8_t kFrameTopLeft = 0xC1;
+constexpr uint8_t kFrameTop = 0xC4;
+constexpr uint8_t kFrameTopRight = 0xC6;
+constexpr uint8_t kFrameLeft = 0xC2;
+constexpr uint8_t kFrameRight = 0xC7;
+constexpr uint8_t kFrameBottomLeft = 0xC3;
+constexpr uint8_t kFrameBottom = 0xC5;
+constexpr uint8_t kFrameBottomRight = 0xC8;
+constexpr uint8_t kSpadeRoomFillTile = 0xC0;
+
+} // namespace
+
+// SMB3_InitializeTilesetXXLevel_Minigame_Main ($239110; line 105025): the
+// buffer's first $40 bytes of each column tile $09, the rest $40 on top of
+// $09, then the level data.
+void LevelLoader::SMB3_InitializeTilesetXXLevel_Minigame_Main() {
+    LdxImm(0x00);
+    do {
+        LdaImm(0x09);
+        CODE_20986D();
+        CODE_209809();
+        Cpx(0x40);
+    } while (!Z());
+    do {
+        LdaImm(0x40);
+        CODE_20986D();
+        LdaImm(0x09);
+        CODE_209809();
+        Cpx(0xF0);
+    } while (!Z());
+    SMB3_LoadLevelDataAndHeader_Main();
+}
+
+// SMB3_ProcessSpadeLevelIntroResizableObjects_Main ($239135; line 29838),
+// which is also the sliding-tile and card-flip games' entry: JSR CODE_239139.
+void LevelLoader::SMB3_ProcessSpadeLevelIntroResizableObjects_Main() {
+    CODE_239139();
+}
+
+// CODE_239139 ($239139; line 29848): the type, ($0706 >> 4) - 1, through
+// DATA_239147's one entry.
+void LevelLoader::CODE_239139() {
+    Lda(0x0706);
+    Lsr();
+    Lsr();
+    Lsr();
+    Lsr();
+    Tax();
+    Dex();
+    Txa();
+    switch (const uint8_t i = ExecutePtrLong(kDATA_239147); i) {
+        case 0x00: CODE_2392D2(); return;
+        default: DispatchOverrun("DATA_239147", i);
+    }
+}
+
+// CODE_23914A ($23914A; line 29866): the static objects, JSR CODE_23914E.
+void LevelLoader::CODE_23914A() {
+    CODE_23914E();
+}
+
+// CODE_23914E ($23914E; line 29870): $0706 through DATA_239155.
+void LevelLoader::CODE_23914E() {
+    Lda(0x0706);
+    switch (const uint8_t i = ExecutePtrLong(kDATA_239155); i) {
+        case 0x00: CODE_2391EF(); return;
+        case 0x01: CODE_23922C(); return;
+        case 0x02: CODE_23924F(); return;
+        case 0x03: CODE_23928C(); return;
+        case 0x04: CODE_23916A(); return;
+        case 0x05: CODE_2391AF(); return;
+        case 0x06: CODE_2392AF(); return;
+        default: DispatchOverrun("DATA_239155", i);
+    }
+}
+
+// CODE_23916A ($23916A; line 29885): two rows, each a left tile, four
+// middle ones and a right one, from DATA_2196B9.
+void LevelLoader::CODE_23916A() {
+    LdaImm(0x00);
+    Sta(0x00);
+CODE_23916E:
+    Ldx(0x00);
+    Lda(kDATA_2196B9 + x);
+    Sta(0x01);
+    Lda(kDATA_2196B9 + 1 + x);
+    Sta(0x02);
+    Lda(kDATA_2196B9 + 2 + x);
+    Sta(0x03);
+    Txa();
+    Clc();
+    Adc(0x03);
+    Sta(0x00);
+    LdxImm(0x00);
+    Ldy(0x0700);
+    Lda(0x01);
+    StaLongY(0x2E);
+    do {
+        // CODE_23918E.
+        Iny();
+        Inx();
+        Lda(0x02);
+        StaLongY(0x2E);
+        Txa();
+        And(0x07);
+        Cmp(0x05);
+    } while (!Z());
+    Lda(0x03);
+    StaLongY(0x2E);
+    Lda(0x0700);
+    Clc();
+    Adc(0x10);
+    Sta(0x0700);
+    Lda(0x00);
+    Cmp(0x06);
+    if (!Z()) goto CODE_23916E;
+}
+
+// CODE_2391AF ($2391AF; line 29926): runs from DATA_2196BF -- the high
+// nybble picks DATA_2196EA's tile, the low one the count less one; $80
+// starts the next row, $FF ends.
+void LevelLoader::CODE_2391AF() {
+    Ldy(0x0700);
+    LdxImm(0x00);
+    Stx(0x0B);
+CODE_2391B6:
+    Ldx(0x0B);
+    Lda(kDATA_2196BF + x);
+    Sta(0x00);
+    Cmp(0xFF);
+    if (!Z()) goto CODE_2391C2;
+    return;
+CODE_2391C2:
+    Cmp(0x80);
+    if (!Z()) goto CODE_2391D5;
+    Lda(0x0700);
+    Clc();
+    Adc(0x10);
+    Sta(0x0700);
+    Tay();
+    IncM(0x0B);
+    goto CODE_2391B6;
+CODE_2391D5:
+    Lsr();
+    Lsr();
+    Lsr();
+    Lsr();
+    Tax();
+    Lda(0x00);
+    And(0x0F);
+    Sta(0x0A);
+    do {
+        // CODE_2391E0.
+        Lda(kDATA_2196EA + x);
+        StaLongY(0x2E);
+        Iny();
+        DecM(0x0A);
+    } while (!N());
+    IncM(0x0B);
+    goto CODE_2391B6;
+}
+
+// CODE_2391EF ($2391EF; line 29969): a 3x4 block picked by the player's
+// power-up ($0747,y against DATA_219716; none matching falls to entry 0).
+void LevelLoader::CODE_2391EF() {
+    LdxImm(0x02);
+    Ldy(Ram::Level_Player_CurrentCharacter);
+    Lda(0x0747 + y);
+CODE_2391F7:
+    CmpM(kDATA_219716 + x);
+    if (Z()) goto CODE_2391FF;
+    Dex();
+    if (!Z()) goto CODE_2391F7;
+CODE_2391FF:
+    Lda(kDATA_219719 + x);
+    Tax();
+    LdaImm(0x00);
+    Sta(0x02);
+    Ldy(0x0700);
+CODE_23920A:
+    LdaImm(0x02);
+    Sta(0x00);
+    do {
+        // CODE_23920E.
+        Lda(kDATA_2196F2 + x);
+        StaLongY(0x2E);
+        Iny();
+        Inx();
+        IncM(0x02);
+        DecM(0x00);
+    } while (!N());
+    Lda(0x0700);
+    Clc();
+    Adc(0x10);
+    Sta(0x0700);
+    Tay();
+    Lda(0x02);
+    Cmp(0x0C);
+    if (!Z()) goto CODE_23920A;
+}
+
+// CODE_23922C ($23922C; line 30007): DATA_21971C, two tiles a row, four rows.
+void LevelLoader::CODE_23922C() {
+    LdxImm(0x00);
+    Ldy(0x0700);
+    do {
+        // CODE_239231.
+        LdaImm(0x01);
+        Sta(0x00);
+        do {
+            // CODE_239235.
+            Lda(kDATA_21971C + x);
+            StaLongY(0x2E);
+            Iny();
+            Inx();
+            DecM(0x00);
+        } while (!N());
+        Lda(0x0700);
+        Clc();
+        Adc(0x10);
+        Sta(0x0700);
+        Tay();
+        Cpx(0x08);
+    } while (!Z());
+}
+
+// CODE_23924F ($23924F; line 30031): the room's frame, from $0700 to the
+// end of row $A: corners, a top and bottom edge, and the two sides.
+void LevelLoader::CODE_23924F() {
+    Ldy(0x0700);
+    LdaImm(kFrameTopLeft);
+    StaLongY(0x2E);
+    do {
+        // CODE_239256.
+        Iny();
+        LdaImm(kFrameTop);
+        StaLongY(0x2E);
+        Cpy(0x0F);
+    } while (!Z());
+    LdaImm(kFrameTopRight);
+    StaLongY(0x2E);
+CODE_239263:
+    Iny();
+    Tya();
+    And(0x0F);
+    if (!Z()) goto CODE_23926D;
+    LdaImm(kFrameLeft);
+    goto CODE_239273;  // BNE, always taken
+CODE_23926D:
+    Cmp(0x0F);
+    if (!Z()) goto CODE_239263;
+    LdaImm(kFrameRight);
+CODE_239273:
+    StaLongY(0x2E);
+    Cpy(0x9F);
+    if (!Z()) goto CODE_239263;
+    Iny();
+    LdaImm(kFrameBottomLeft);
+    StaLongY(0x2E);
+    do {
+        // CODE_23927E.
+        Iny();
+        LdaImm(kFrameBottom);
+        StaLongY(0x2E);
+        Cpy(0xAF);
+    } while (!Z());
+    LdaImm(kFrameBottomRight);
+    StaLongY(0x2E);
+}
+
+// CODE_23928C ($23928C; line 30074): DATA_219724, two tiles a row, two rows.
+void LevelLoader::CODE_23928C() {
+    LdxImm(0x00);
+    Ldy(0x0700);
+    do {
+        // CODE_239291.
+        LdaImm(0x01);
+        Sta(0x00);
+        do {
+            // CODE_239295.
+            Lda(kDATA_219724 + x);
+            StaLongY(0x2E);
+            Iny();
+            Inx();
+            DecM(0x00);
+        } while (!N());
+        Lda(0x0700);
+        Clc();
+        Adc(0x10);
+        Sta(0x0700);
+        Tay();
+        Cpx(0x04);
+    } while (!Z());
+}
+
+// CODE_2392AF ($2392AF; line 30098): DATA_219728, two tiles a row, two rows.
+void LevelLoader::CODE_2392AF() {
+    LdxImm(0x00);
+    Ldy(0x0700);
+    do {
+        // CODE_2392B4.
+        LdaImm(0x01);
+        Sta(0x00);
+        do {
+            // CODE_2392B8.
+            Lda(kDATA_219728 + x);
+            StaLongY(0x2E);
+            Iny();
+            Inx();
+            DecM(0x00);
+        } while (!N());
+        Lda(0x0700);
+        Clc();
+        Adc(0x10);
+        Sta(0x0700);
+        Tay();
+        Cpx(0x04);
+    } while (!Z());
+}
+
+// CODE_2392D2 ($2392D2; line 30122): two rows of kSpadeRoomFillTile,
+// ($0706 & $0F) + 1 wide.
+void LevelLoader::CODE_2392D2() {
+    LdaImm(0x01);
+    Sta(0x00);
+    Ldy(0x0700);
+    do {
+        // CODE_2392D9.
+        Lda(0x0706);
+        And(0x0F);
+        Tax();
+        do {
+            // CODE_2392DF.
+            LdaImm(kSpadeRoomFillTile);
+            StaLongY(0x2E);
+            Iny();
+            Dex();
+        } while (!N());
+        Lda(0x0700);
+        Clc();
+        Adc(0x10);
+        Sta(0x0700);
+        Tay();
+        DecM(0x00);
+    } while (!N());
+}
+
 } // namespace Games::SMB3

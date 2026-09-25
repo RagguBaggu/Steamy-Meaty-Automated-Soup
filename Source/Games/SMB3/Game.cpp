@@ -1,7 +1,9 @@
 #include "Games/SMB3/Game.h"
 
+#include <cmath>
 #include <cstdio>
 
+#include "Core/APU.h"
 #include "Core/Bus.h"
 #include "Core/Fiber.h"
 #include "Core/PPU.h"
@@ -369,6 +371,22 @@ void Game::SpinUntilVBlankReleases() {
         }
     }
     W8(0x1C, 0x00);
+}
+
+void Game::IdleThroughApuUpload() {
+    // SMB3_HandleSPCUploads holds the CPU in the SPC700 handshake with the
+    // NMI off, for about as long as the emulated APU took to receive the
+    // bank (~1 s for a level's music). The screen keeps showing what it
+    // showed -- before a level, the "MARIO START!" loading letters, which
+    // is what they are there for. The port's upload finishes at once, so
+    // the frames are spent here, each one without a VBlank, as on the
+    // console. Under DebugCallRoutine there is no fiber to yield.
+    if (debugHostCall_) return;
+    constexpr double kNtscFrameHz = 60.0988;
+    const long frames = std::lround(apu_.SongProvider().LastUploadSeconds() * kNtscFrameHz);
+    for (long i = 0; i < frames; ++i) {
+        Soup::Fiber::YieldToHost();
+    }
 }
 
 void Game::WaitForVBlank_CODE_20801F() {

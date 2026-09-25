@@ -486,3 +486,17 @@ void CODE_2AB73A(); // $2AB73A, line 98330
 void CODE_2AB753(); // $2AB753, line 98350
 void CODE_2AB77C(); // $2AB77C, line 98375
 void CODE_2AB787(); // $2AB787, line 98385
+// Added for M6 (the spade games' tilesets, $0F-$11), outside gen_decls.py:
+void SMB3_InitializeTilesetXXLevel_Minigame_Main(); // $239110, line 105025
+void SMB3_ProcessSpadeLevelIntroResizableObjects_Main(); // $239135, line 29838
+void CODE_239139(); // $239139, line 29848
+void CODE_23914A(); // $23914A, line 29866
+void CODE_23914E(); // $23914E, line 29870
+void CODE_23916A(); // $23916A, line 29885
+void CODE_2391AF(); // $2391AF, line 29926
+void CODE_2391EF(); // $2391EF, line 29969
+void CODE_23922C(); // $23922C, line 30007
+void CODE_23924F(); // $23924F, line 30031
+void CODE_23928C(); // $23928C, line 30074
+void CODE_2392AF(); // $2392AF, line 30098
+void CODE_2392D2(); // $2392D2, line 30122

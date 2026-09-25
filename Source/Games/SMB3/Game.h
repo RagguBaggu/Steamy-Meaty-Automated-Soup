@@ -395,6 +395,7 @@ private:
     void BufferSpriteListData();                // SMB3_BufferSpriteListData_Main ($29EB42)
     void InitOverworld_CODE_29A700();           // $29A700
     void UploadMusicBankOverworld();            // SMB3_UploadMusicBank_Overworld ($008B63)
+    void IdleThroughApuUpload();                // the frames the console spends in the upload's handshake
     void UploadStripeImageIndex_CODE_2095D5(uint8_t index); // $209610 (listing CODE_2095D5)
     void World8Stripe_CODE_20957E();            // $2095B9 (listing CODE_20957E)
     void SetMap16TileAttributeDataTable();      // SMB3_SetMap16TileAttributeDataTable_Main ($209683)

@@ -40,7 +40,14 @@ void IRQ::RunVBlankLines(Bus& bus) {
 
 void IRQ::RunScanline(Bus& bus) {
     ++scanline_;
-    const bool match = VCountIRQEnabled() && scanline_ == vtime_ + 1;
+    // The boundary before displayed row `scanline_`. V-count line 0 is not
+    // displayed, so a VTIME match happens at the start of row VTIME - 1 and
+    // a handler's first `BIT $4212 / BVC` releases at that row's end: its
+    // writes reach row VTIME. A fiber-backed handler is resumed there (the
+    // cartridge blanks SMB3's status-bar rows 192-193 for VTIME $C0, per a
+    // Mesen screenshot, 2026-09-25). A run-to-completion handler keeps the
+    // boundary after it, which SMB1/SMBLL's splits are pixel-checked at.
+    const bool match = VCountIRQEnabled() && scanline_ == vtime_ + (mayWait_ ? 0 : 1);
     if (inHandler_) {
         // A handler is waiting for this boundary's HBlank. On hardware a
         // VTIME match while it runs latches the IRQ flag and the IRQ is

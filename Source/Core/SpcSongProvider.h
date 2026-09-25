@@ -69,15 +69,23 @@ public:
     // "more data" flag to port 1, a command byte to port 0) and each data
     // byte (data to port 1, running index to port 0), waiting for the
     // engine to echo every index back before sending the next, until the
-    // size-0 terminator block. The emulated SPC700 is stepped in 64-clock
+    // size-0 terminator block. The emulated SPC700 is stepped in 32-clock
     // slivers between polls, its audio discarded: on the console the CPU
     // sits in this loop with NMIs off for ~50 frames (state $0A of the
     // title screen, per the Mesen trace), so nothing else advances there
     // either -- this port simply doesn't emit those frames of silence,
     // keeping its video and audio timelines consistent with each other.
+    // A caller whose screen shows something meanwhile (SMB3's loading
+    // letters) spends LastUploadSeconds() in frames itself.
     // Bounded: gives up (leaving APU RAM partially written) if the engine
     // stops responding, rather than hanging the host.
     void UploadApuData(const uint8_t* stream, size_t size) override;
+    // The emulated time the last upload's handshake ran for: its skip()
+    // steps counted, in Snes_Spc's samples (left and right counted apart,
+    // 16 clocks each, so 2 * sample_rate a second).
+    double LastUploadSeconds() const override {
+        return static_cast<double>(lastUploadSamples_) / (2.0 * Snes_Spc::sample_rate);
+    }
 
 private:
     void ResetToBootImage();
@@ -97,6 +105,8 @@ private:
     // $2141/$2143) so up to 3 simultaneous requests don't overwrite each
     // other -- see .cpp.
     int nextSfxPortIndex_ = 0;
+
+    int lastUploadSamples_ = 0; // see LastUploadSeconds
 };
 
 } // namespace Soup::Audio

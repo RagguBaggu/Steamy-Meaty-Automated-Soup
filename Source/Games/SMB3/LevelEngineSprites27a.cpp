@@ -3884,6 +3884,8 @@ void LevelEngine::SMB3_NorSprStatus01_Init_Sub() {
             SMB3_NorSpr072_Goomba_Status01_Main(); return;
         case 0x74:
             SMB3_NorSpr074_Paragoomba_Status01_Main(); return;
+        case 0x78: case 0x79:
+            SMB3_NorSpr078_BulletBill_Status01_Main(); return;  // the same address
         case 0x81:
             SMB3_NorSpr081_HammerBro_Status01_Main(); return;
         case 0x82:
@@ -3900,6 +3902,10 @@ void LevelEngine::SMB3_NorSprStatus01_Init_Sub() {
             SMB3_NorSpr0A4_GreenVenusFireTrap_Status01_Main(); return;
         case 0xAA:
             SMB3_NorSpr0AA_AirshipPropeller_Status01_Main(); return;
+        case 0xAD:
+            SMB3_NorSpr0AD_RockyWrench_Status01_Main(); return;
+        case 0xB0:
+            SMB3_NorSpr0B0_BigCannonBall_Status01_Main(); return;
         default: Untranslated(IdMessage("NormalSpriteInitPointers", id));
     }
 }
@@ -4147,6 +4153,8 @@ void LevelEngine::SMB3_NorSprStatus02_Normal_CODE_279D45() {
             SMB3_NorSpr041_EndOfLevelCard_Status02_Main(); return;
         case 0x44:
             SMB3_NorSpr044_FallingWoodPlatform_Status02_Main(); return;
+        case 0x4A:
+            SMB3_NorSpr04A_GoalSphere_Status02_Main(); return;
         case 0x4B: case 0x4C:
             SMB3_NorSprXXX_BoomBoom_Status02_Main(); return;  // the same address
         case 0x4D: case 0x4E: case 0x9B: case 0x9C:
@@ -4157,6 +4165,8 @@ void LevelEngine::SMB3_NorSprStatus02_Normal_CODE_279D45() {
             SMB3_NorSpr05A_SingleClockwiseRotoDisc_Status02_Main(); return;
         case 0x5B:
             SMB3_NorSpr05B_SingleCounterclockwiseRotoDisc_Status02_Main(); return;
+        case 0x6B:
+            SMB3_NorSpr06B_JumpingFakeBrick_Status02_Main(); return;
         case 0x6C: case 0x71: case 0x7A: case 0x7C: case 0x7E:
             SMB3_NorSpr06C_GreenKoopa_Status02_Main(); return;  // some at the same address
         case 0x6D: case 0x7B:
@@ -4173,6 +4183,8 @@ void LevelEngine::SMB3_NorSprStatus02_Normal_CODE_279D45() {
             SMB3_NorSpr073_HoppingRedGoomba_Status02_Main(); return;
         case 0x74:
             SMB3_NorSpr074_Paragoomba_Status02_Main(); return;
+        case 0x78: case 0x79:
+            SMB3_NorSpr0XX_BulletBills_Status02_Main(); return;  // the same address
         case 0x81:
             SMB3_NorSpr081_HammerBro_Status02_Main(); return;
         case 0x82:
@@ -4189,6 +4201,10 @@ void LevelEngine::SMB3_NorSprStatus02_Normal_CODE_279D45() {
             SMB3_NorSpr0A6_RedVenusFireTrap_Status02_Main(); return;
         case 0xAA:
             SMB3_NorSpr0AA_AirshipPropeller_Status02_Main(); return;
+        case 0xAD:
+            SMB3_NorSpr0AD_RockyWrench_Status02_Main(); return;
+        case 0xB0:
+            SMB3_NorSpr0B0_BigCannonBall_Status02_Main(); return;
         default: Untranslated(IdMessage("NormalSpriteMainPointers", id));
     }
 }
@@ -4257,6 +4273,32 @@ void LevelEngine::SMB3_GetNormalSpriteOnScreenPosition_Main() {
     Sec();
     SbcM(0x0210);
     Sta(Ram::Level_NorSpr_OnScreenXPos + x);
+}
+
+// CODE_279DD4 ($279DD3; line 65631): unless the sprite is on the ground
+// ($A7 bit 2), carry its Y position along with an autoscroll ($05FC) by
+// the signed step in $0780 -- except when $0424 is 1.
+void LevelEngine::CODE_279DD4() {
+    Lda(0xA7 + x);
+    And(0x04);
+    if (!Z()) return;
+    // CODE_279DDA
+    Lda(0x05FC);
+    if (Z()) return;
+    Lda(0x0424);
+    Cmp(0x01);
+    if (Z()) return;
+    LdyImm(0x00);
+    Lda(0x0780);
+    if (!N()) goto CODE_279DEE;
+    Dey();
+CODE_279DEE:
+    Clc();
+    AdcM(0x71 + x);
+    Sta(0x71 + x);
+    Tya();
+    AdcM(0x56 + x);
+    Sta(0x56 + x);
 }
 
 // CODE_279DF9 ($279DF8; line 65657): the sprite's on-screen position and its

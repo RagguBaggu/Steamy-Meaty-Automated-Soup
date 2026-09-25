@@ -87,6 +87,13 @@ public:
     // 0/2/3 = 0) exactly as the original does before calling. Providers
     // that don't run the real engine ignore it.
     virtual void UploadApuData(const uint8_t* /*stream*/, size_t /*size*/) {}
+
+    // How long the last UploadApuData took on the emulated APU, in seconds
+    // -- the time the console's CPU sits in the handshake with NMIs off. A
+    // caller whose screen shows something during that wait (SMB3's "MARIO
+    // START!" loading screen) idles that many frames; 0 when the provider
+    // doesn't run the real engine.
+    virtual double LastUploadSeconds() const { return 0.0; }
 };
 
 } // namespace Soup::Audio

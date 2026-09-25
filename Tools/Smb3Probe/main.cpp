@@ -428,8 +428,10 @@ int RunCheck() {
         }
     }
     std::printf("status bar: %llu IRQs over 2 frames, %d black lines from %d\n", g.IrqCount() - irqs, black, first);
-    Check(g.IrqCount() - irqs == 2 && black == 2 && first == 193,
-          "the status bar split: one IRQ a frame, force blank on lines 193-194 only");
+    // Rows 192-193, as a Mesen screenshot of a Toad house shows the
+    // cartridge blanking them (2026-09-25).
+    Check(g.IrqCount() - irqs == 2 && black == 2 && first == 192,
+          "the status bar split: one IRQ a frame, force blank on lines 192-193 only");
     bus.Write8(Ram::Global_CurrentVBlankRoutinePath, 0x95);
     bus.Write8(Ram::Global_CurrentRasterEffect, 0x95);
     const unsigned long long irqs2 = g.IrqCount();
@@ -458,11 +460,16 @@ void CheckMap() {
     // map engine (M6) builds its own tables in there (the WORLD box's window
     // at $7F9200, ...).
     bool wiped = false;
+    // The VBlank count is compared from the map on: the music-bank uploads
+    // before it idle frames with the NMI off, as the console does.
+    unsigned long long mapVBlanks = 0, mapFrames = 0;
     for (int f = 0; f < 900; ++f) {
         const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
         r->Frame(start ? Soup::Input::kStart : 0, f >= 880);
         if (mapAt < 0 && bus.Read8(0x0103) != 0) {
             mapAt = f;
+            mapVBlanks = g.VBlankCount();
+            mapFrames = g.FrameCount();
             // $7F2000 is the exception: CODE_209D7A's "no row queued" $FF, after.
             wiped = bus.Read8(0x7F2000) == 0xFF;
             for (uint32_t a = 0x7F0000; a < 0x7FC000; ++a) wiped = wiped && (a == 0x7F2000 || bus.Read8(a) == 0);
@@ -495,7 +502,7 @@ void CheckMap() {
     // header is $0F $26 (the address's high byte first), so tile $91 lands
     // at VRAM $0F26.
     Check(vram[0x0F26 * 2] == 0x91 && vram[0x0F26 * 2 + 1] == 0x22, "the status bar's world number: tile $2291 at VRAM $0F26");
-    Check(g.VBlankCount() == g.FrameCount(), "a VBlank every frame on the map");
+    Check(g.VBlankCount() - mapVBlanks == g.FrameCount() - mapFrames, "a VBlank every frame on the map");
 
     // M6: into 1-1 the way a player gets there -- the map engine runs the
     // "WORLD 1" box (process 0) until it hands Mario control (process $0D),

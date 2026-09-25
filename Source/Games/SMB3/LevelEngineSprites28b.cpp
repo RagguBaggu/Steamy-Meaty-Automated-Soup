@@ -32,6 +32,12 @@ constexpr uint32_t kDATA_21BFD1 = 0x21BFD1;  // the card's stripe words (dw), bo
 constexpr uint32_t kDATA_21BFF1 = 0x21BFF1;  // $0689 per roulette frame
 constexpr uint32_t kDATA_21BFF4 = 0x21BFF4;  // the card got per roulette frame
 constexpr uint32_t kDATA_21C0AB = 0x21C0AB;  // the mini chest prize's draw kind (bit 7)
+constexpr uint32_t kDATA_21C0B9 = 0x21C0B9;  // the Pile Driver's hop X speed per side of the player
+constexpr uint32_t kDATA_21C0BB = 0x21C0BB;  // its brick's lift per crouch frame (6)
+constexpr uint32_t kDATA_21C0C1 = 0x21C0C1;  // its break's pieces: Y offset low, per piece (5)
+constexpr uint32_t kDATA_21C0C6 = 0x21C0C6;  // and Y offset high
+constexpr uint32_t kDATA_21C0D0 = 0x21C0D0;  // and Y speed
+constexpr uint32_t kDATA_21C0D5 = 0x21C0D5;  // and X speed (piece 4 is the Micro-Goomba)
 constexpr uint32_t kDATA_21C12A = 0x21C12A;  // Boom Boom's slide speed per side
 constexpr uint32_t kDATA_21C130 = 0x21C130;  // Boom Boom's crouch frames
 // Bank $22.
@@ -40,6 +46,11 @@ constexpr uint32_t kDATA_228B5C = 0x228B5C;  // 24-bit graphics pointers for COD
 constexpr uint32_t kDATA_28C9FD = 0x28C9FD;  // the card's graphics per frame and step
 constexpr uint32_t kDATA_28CEAD = 0x28CEAD;  // the three-of-a-kind flashing colours (dw)
 constexpr uint32_t kDATA_28CECD = 0x28CECD;  // their offset per $0245
+
+// The Pile Driver's fifth OAM entry, the Micro-Goomba under its brick.
+constexpr uint8_t kPileDriverGoombaTile = 0xFF;
+constexpr uint8_t kPileDriverGoombaProp = 0x22;   // priority 2, palette 1
+constexpr uint8_t kPileDriverGoombaXFlip = 0x40;  // on alternate $10-frame phases of $0565
 
 constexpr uint32_t Card(uint32_t i) { return IndividualPlayerData::CardSlots(0) + i; }
 // `.b dp,x` with a 16-bit X wraps in bank 0.
@@ -948,6 +959,264 @@ void LevelEngine::CODE_28D145() {
     Cmp(0x02);
 }
 
+// SMB3_NorSpr06B_JumpingFakeBrick_Status02_Main ($28D14B; line 117900): the
+// Pile Driver Micro-Goomba. Out of status 2 (hit from below, a shell, a
+// tail) its brick breaks into four pieces and the Micro-Goomba. Otherwise:
+// once the player is within $30 pixels it crouches for $28 frames, then hops
+// ($A0) toward him and waits $70 frames; the hop's gravity is its own.
+void LevelEngine::SMB3_NorSpr06B_JumpingFakeBrick_Status02_Main() {
+    CODE_28D145();
+    if (Z()) goto CODE_28D154;
+    CODE_28D2AA();
+    return;
+CODE_28D154:
+    CODE_279BC4();
+    Lda(0x9C);
+    if (Z()) goto CODE_28D15F;
+    SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB();  // BRL
+    return;
+CODE_28D15F:
+    Lda(Ram::NorSpr06B_JumpingFakeBrick_JumpingAnimationTimer + x);
+    if (Z()) goto CODE_28D17B;
+    DecM(Ram::NorSpr06B_JumpingFakeBrick_JumpingAnimationTimer + x);
+    if (!Z()) goto CODE_28D191;
+    LdaImm(0xA0);
+    Sta(Ram::Level_NorSpr_YSpeed + x);
+    LdaImm(0x70);
+    Sta(Ram::NorSpr06B_JumpingFakeBrick_WaitBeforeJumpingAgainTimer + x);
+    SMB3_CheckPlayerPositionRelativeToSprite_X();
+    Lda(kDATA_21C0B9 + y);
+    Sta(Ram::Level_NorSpr_XSpeed + x);
+    goto CODE_28D191;
+CODE_28D17B:
+    Lda(Ram::NorSpr06B_JumpingFakeBrick_WaitBeforeJumpingAgainTimer + x);
+    if (!Z()) goto CODE_28D191;
+    SMB3_CheckPlayerPositionRelativeToSprite_X();
+    Lda(0x0F);
+    Clc();
+    Adc(0x30);
+    Cmp(0x60);
+    if (C()) goto CODE_28D191;
+    LdaImm(0x28);
+    Sta(Ram::NorSpr06B_JumpingFakeBrick_JumpingAnimationTimer + x);
+CODE_28D191:
+    CODE_27A7F0();
+    CODE_27A7E5();
+    Lda(Ram::Level_NorSpr_YSpeed + x);
+    if (N()) goto CODE_28D1A3;
+    Cmp(0x70);
+    if (C()) goto CODE_28D1B6;
+    goto CODE_28D1A7;  // BCC: always taken
+CODE_28D1A3:
+    SMB3_UnnecessaryInvertARt_Main();
+CODE_28D1A7:
+    Lsr();
+    Lsr();
+    Ldy(Ram::Level_NorSpr_YSpeed + x);
+    if (!N()) goto CODE_28D1AF;
+    Lsr();
+    Lsr();
+CODE_28D1AF:
+    Clc();
+    Adc(0x01);
+    AdcM(Ram::Level_NorSpr_YSpeed + x);
+    Sta(Ram::Level_NorSpr_YSpeed + x);
+CODE_28D1B6:
+    CODE_278B93();
+    CODE_279B6C();
+    Lda(0xA7 + x);
+    And(0x08);
+    if (Z()) goto CODE_28D1C8;
+    LdaImm(0x01);
+    Sta(Ram::Level_NorSpr_YSpeed + x);
+CODE_28D1C8:
+    Lda(0xA7 + x);
+    And(0x04);
+    if (Z()) goto CODE_28D1E1;
+    Lda(Ram::Level_NorSpr_YSpeed + x);
+    Cmp(0x20);
+    if (!C()) goto CODE_28D1D9;
+    LdaImm(Def::Define_SMAS_Sound0063_BulletShoot);
+    Sta(Ram::Global_SoundCh3);
+CODE_28D1D9:
+    CODE_278B67();
+    LdaImm(0x00);
+    Sta(Ram::Level_NorSpr_XSpeed + x);
+CODE_28D1E1:
+    Lda(0xA7 + x);
+    And(0x03);
+    if (Z()) goto CODE_28D1EB;
+    CODE_279906();
+CODE_28D1EB:
+    SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB();
+}
+
+// SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB ($28D1EB; line
+// 117986): draw the brick a pixel higher and never flipped, lifted by
+// DATA_21C0BB while it crouches or rises, and the Micro-Goomba under it.
+void LevelEngine::SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB() {
+    Lda(Ram::Level_NorSpr_YXPPCCCT + x);
+    And(0xBF);
+    Sta(Ram::Level_NorSpr_YXPPCCCT + x);
+    SMB3_CheckIfSpriteIsHorizontallyOffScreen_Main();
+    CODE_279EDE();
+    Rep(0x10);
+    Ldy(Dp(0xC6 + x));
+    Sty(0xD8);
+    Lda(OAMBuffer::YDisp(0) + y);
+    Sec();
+    Sbc(0x01);
+    Sta(OAMBuffer::YDisp(0) + y);
+    Lda(OAMBuffer::YDisp(1) + y);
+    Sbc(0x01);
+    Sta(OAMBuffer::YDisp(1) + y);
+    Lda(OAMBuffer::YDisp(2) + y);
+    Sec();
+    Sbc(0x01);
+    Sta(OAMBuffer::YDisp(2) + y);
+    Lda(OAMBuffer::YDisp(3) + y);
+    Sbc(0x01);
+    Sta(OAMBuffer::YDisp(3) + y);
+    Lda(OAMBuffer::Prop(1) + y);
+    And(0x3F);
+    Sta(OAMBuffer::Prop(1) + y);
+    Sta(OAMBuffer::Prop(3) + y);
+    Sep(0x10);
+    SMB3_CheckIfNormalSpriteOffScreen_Main();
+    if (!Z()) return;  // CODE_28D2A9: RTL
+    Lda(Ram::Level_NorSpr_YSpeed + x);
+    Asl();
+    LdaImm(0x02);
+    if (C()) goto CODE_28D244;
+    Lda(Ram::NorSpr06B_JumpingFakeBrick_JumpingAnimationTimer + x);
+    if (Z()) return;  // CODE_28D2A9: RTL
+    Lsr();
+    Lsr();
+    Lsr();
+CODE_28D244:
+    Tax();
+    Rep(0x10);
+    Ldy(0xD8);
+    Lda(OAMBuffer::YDisp(0) + y);
+    Sec();
+    SbcM(kDATA_21C0BB + x);
+    Sta(OAMBuffer::YDisp(0) + y);
+    Clc();
+    Adc(0x08);
+    Sta(OAMBuffer::YDisp(2) + y);
+    Lda(OAMBuffer::YDisp(1) + y);
+    Sec();
+    SbcM(kDATA_21C0BB + x);
+    Sta(OAMBuffer::YDisp(1) + y);
+    Clc();
+    Adc(0x08);
+    Sta(OAMBuffer::YDisp(3) + y);
+    Rep(0x20);
+    Lda(0x9B);
+    And(0x00FF);
+    Tax();
+    Sep(0x20);
+    Lda(Dp(Ram::Level_NorSpr_OnScreenYPos + x));
+    Clc();
+    Adc(0x07);
+    Sta(OAMBuffer::YDisp(4) + y);
+    Lda(Dp(Ram::Level_NorSpr_OnScreenXPos + x));
+    Clc();
+    Adc(0x04);
+    Sta(OAMBuffer::XDisp(4) + y);
+    Lda(0x0565);
+    Lsr();
+    Lsr();
+    Lsr();
+    Lsr();
+    LdaImm(0x00);
+    if (!C()) goto CODE_28D290;
+    LdaImm(kPileDriverGoombaXFlip);
+CODE_28D290:
+    Ora(kPileDriverGoombaProp);
+    Sta(OAMBuffer::Prop(4) + y);
+    LdaImm(kPileDriverGoombaTile);
+    Sta(OAMBuffer::Tile(4) + y);
+    Rep(0x20);
+    Tya();
+    Lsr();
+    Lsr();
+    Tay();
+    Sep(0x20);
+    LdaImm(0x00);
+    Sta(OAMTileSizeBuffer::Slot(4) + y);
+    Sep(0x10);
+}
+
+// CODE_28D2AA ($28D2AA; line 76188): break the Pile Driver's brick -- four
+// brick pieces and the Micro-Goomba (CODE_28D2AC with $0F = 4).
+void LevelEngine::CODE_28D2AA() {
+    LdaImm(0x04);
+    CODE_28D2AC();
+}
+
+// CODE_28D2AC ($28D2AC; line 76190): the break with A = the last piece's
+// index; the sprite's slot is freed. Also entered from line 116674.
+void LevelEngine::CODE_28D2AC() {
+    Sta(0x0F);
+    LdaImm(Def::Define_SMAS_Sound0063_BreakBlock);
+    Sta(Ram::Global_SoundCh3);
+    LdaImm(0x00);
+    Sta(Ram::Level_NorSpr_CurrentStatus + x);
+CODE_28D2B8:
+    CODE_28D2C0();
+    DecM(0x0F);
+    if (!N()) goto CODE_28D2B8;
+}
+
+// CODE_28D2C0 ($28D2C0; line 76202): spawn piece $0F into an extended
+// sprite slot (9 down): a brick piece, or piece 4, the Micro-Goomba. $06D1
+// stays $FF only when a throw block breaks.
+void LevelEngine::CODE_28D2C0() {
+    LdyImm(0x09);
+    SMB3_FindFreeExtendedSpriteSlot_VariablePriority();
+    if (N()) return;  // CODE_28D322: RTS
+    Lda(Ram::Level_NorSpr_YPosLo + x);
+    Sta(0x00);
+    Lda(Ram::Level_NorSpr_YPosHi + x);
+    Sta(0x02);
+    Lda(Ram::Level_NorSpr_XPosLo + x);
+    Sta(0x01);
+    Lda(Ram::Level_NorSpr_XPosHi + x);
+    Sta(0xD8);
+    Ldx(0x0F);
+    Lda(0x00);
+    Clc();
+    AdcM(kDATA_21C0C1 + x);
+    Sta(Ram::Level_ExtSpr_YPosLo + y);
+    Lda(0x02);
+    AdcM(kDATA_21C0C6 + x);
+    Sta(Ram::Level_ExtSpr_YPosHi + y);
+    Lda(0x01);
+    Sta(Ram::Level_ExtSpr_XPosLo + y);
+    Lda(0xD8);
+    Sta(Ram::Level_ExtSpr_XPosHi + y);
+    Lda(kDATA_21C0D0 + x);
+    Sta(Ram::Level_ExtSpr_YSpeed + y);
+    Lda(kDATA_21C0D5 + x);
+    Sta(Ram::Level_ExtSpr_XSpeed + y);
+    LdaImm(Def::SpriteID_ExtSpr13_BrickPiece);
+    Cpx(0x04);
+    if (!Z()) goto CODE_28D309;
+    LdaImm(Def::SpriteID_ExtSpr06_MicroGoomba);
+CODE_28D309:
+    Sta(Ram::Level_ExtSpr_SpriteID + y);
+    LdaImm(0xFF);
+    Sta(0x06C7 + y);
+    Sta(0x06D1 + y);
+    Ldx(0x9B);
+    Lda(Ram::Level_NorSpr_SpriteID + x);
+    Cmp(Def::SpriteID_NorSpr05C_ThrowBlock);
+    if (Z()) return;  // CODE_28D322: RTS
+    LdaImm(0x00);
+    Sta(0x06D1 + y);
+}
+
 // CODE_28D485 ($28D485; line 76384): a Bob-omb explodes (from bank $27).
 void LevelEngine::CODE_28D485() {
     CODE_28D53B();
@@ -971,6 +1240,56 @@ void LevelEngine::CODE_28D53B() {
 void LevelEngine::CODE_28D551() {
     LdaImm(0x20);
     Sta(Ram::Level_ScreenFlashTimer);
+}
+
+// SMB3_NorSpr04A_GoalSphere_Status02_Main ($28D6D2; line 115235): the goal
+// sphere (what a defeated Boom Boom turns into). Touched while falling: the
+// flash, the passed-boss music and the timer-into-score countdown; once that
+// is done ($278A17 returns Z), $40 frames, then $0746 = its $4D (Boom Boom's
+// fortress lock) and INC $0014 ends the level. Controls stay off throughout.
+void LevelEngine::SMB3_NorSpr04A_GoalSphere_Status02_Main() {
+    Ldy(Ram::NorSpr04A_GoalSphere_WaitBeforeFadeout + x);
+    if (Z()) goto CODE_28D6E9;
+    Sty(Ram::Level_Player_DisableControlsTimer);
+    Dey();
+    if (!Z()) return;  // CODE_28D6E8: RTL
+    Sty(0x0713);
+    Lda(0x4D + x);
+    Sta(0x0746);
+    IncM(0x0014);
+    return;
+CODE_28D6E9:
+    Lda(Ram::NorSpr04A_GoalSphere_HasBeenCollectedFlag + x);
+    if (Z()) goto CODE_28D6FC;
+    Sta(Ram::Level_Player_DisableControlsTimer);
+    CODE_278A17();
+    if (!Z()) return;  // CODE_28D6FB: RTL
+    LdaImm(0x40);
+    Sta(Ram::NorSpr04A_GoalSphere_WaitBeforeFadeout + x);
+    return;
+CODE_28D6FC:
+    Lda(0x9C);
+    if (!Z()) goto CODE_28D723;
+    Lda(Ram::Level_NorSpr_YSpeed + x);
+    if (N()) goto CODE_28D723;
+    CODE_27A313();
+    if (!C()) goto CODE_28D723;
+    IncM(Ram::NorSpr04A_GoalSphere_HasBeenCollectedFlag + x);
+    LdaImm(0x1E);
+    Sta(Ram::Level_ScreenFlashTimer);
+    LdaImm(Def::LevelMusic_PassedBoss);
+    Sta(Ram::Global_MusicCh1);
+    LdaImm(0x50);  // the USA arm (the PAL builds' is $24)
+    Sta(0x02E3);
+    LdaImm(0x01);
+    Sta(0x02E4);
+    Sta(0x02D9);
+CODE_28D723:
+    Lda(Ram::Level_NorSpr_YXPPCCCT + x);
+    And(0x7F);
+    Sta(Ram::Level_NorSpr_YXPPCCCT + x);
+    CODE_279EBC();
+    SMB3_NorSpr04A_GoalSphere_Status02_CODE_28D72F();
 }
 
 // SMB3_NorSpr04A_GoalSphere_Status02_CODE_28D72F ($28D72F; line 115285):

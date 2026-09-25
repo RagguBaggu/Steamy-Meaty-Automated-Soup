@@ -1259,6 +1259,7 @@ void Game::UploadMusicBankLevel() {
         stream[i] = R8(kLevelMusicBank + i);
     }
     apu_.SongProvider().UploadApuData(stream.data(), stream.size());
+    IdleThroughApuUpload();
     W8(Reg::APUPort0, 0x00);
     W8(Reg::APUPort1, 0x00);
     W8(Reg::APUPort2, 0x00);

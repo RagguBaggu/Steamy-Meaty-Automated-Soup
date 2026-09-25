@@ -75,6 +75,7 @@ case 0x22BF54: CODE_22BF54(); return true;
 case 0x22BFA5: CODE_22BFA5(); return true;
 case 0x22BFD2: CODE_22BFD2(); return true;
 case 0x22C02D: CODE_22C02D(); return true;
+case 0x22C121: SMB3_NorSpr0XX_BulletBills_Status02_Main(); return true;
 case 0x22C1F8: SMB3_NorSpr06C_GreenKoopa_Status01_Main(); return true;
 case 0x22C221: SMB3_NorSpr06D_RedKoopa_Status02_Main(); return true;
 case 0x22C2E1: SMB3_NorSpr06F_VerticalRedParaKoopa_Status02_Main(); return true;
@@ -442,6 +443,7 @@ case 0x279D44: SMB3_NorSprStatus02_Normal_CODE_279D45(); return true;
 case 0x279D6E: CODE_279D6F(); return true;
 case 0x279DC1: CODE_279DC2(); return true;
 case 0x279DC2: SMB3_GetNormalSpriteOnScreenPosition_Main(); return true;
+case 0x279DD3: CODE_279DD4(); return true;
 case 0x279DF8: CODE_279DF9(); return true;
 case 0x279EA0: CODE_279EA1(); return true;
 case 0x279EBB: CODE_279EBC(); return true;
@@ -777,9 +779,15 @@ case 0x28D011: SMB3_NorSpr052_MiniChest_Status01_Main(); return true;
 case 0x28D01D: SMB3_NorSpr052_MiniChest_Status02_Main(); return true;
 case 0x28D0B3: SMB3_NorSpr052_MiniChest_Status02_CODE_28D0B3(); return true;
 case 0x28D145: CODE_28D145(); return true;
+case 0x28D14B: SMB3_NorSpr06B_JumpingFakeBrick_Status02_Main(); return true;  // added by hand: the Pile Driver
+case 0x28D1EB: SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB(); return true;  // added by hand
+case 0x28D2AA: CODE_28D2AA(); return true;  // added by hand
+case 0x28D2AC: CODE_28D2AC(); return true;  // added by hand
+case 0x28D2C0: CODE_28D2C0(); return true;  // added by hand
 case 0x28D485: CODE_28D485(); return true;
 case 0x28D53B: CODE_28D53B(); return true;
 case 0x28D551: CODE_28D551(); return true;
+case 0x28D6D2: SMB3_NorSpr04A_GoalSphere_Status02_Main(); return true;
 case 0x28D72F: SMB3_NorSpr04A_GoalSphere_Status02_CODE_28D72F(); return true;
 case 0x28D805: SMB3_NorSprXXX_BoomBoom_Status01_Main(); return true;
 case 0x28D81B: SMB3_NorSprXXX_BoomBoom_Status02_Main(); return true;
@@ -816,6 +824,7 @@ case 0x298000: SMB3_NorSpr09E_Podoboo_Status01_Main(); return true;
 case 0x298010: SMB3_NorSpr09E_Podoboo_Status02_Main(); return true;
 case 0x298077: SMB3_NorSpr09E_Podoboo_Status02_CODE_298077(); return true;
 case 0x298143: SMB3_NorSpr09E_Podoboo_Status02_CODE_298143(); return true;
+case 0x2981CB: SMB3_NorSpr0B0_BigCannonBall_Status02_Main(); return true;
 case 0x2984F5: SMB3_NorSpr0A3_UpsideDownRedClassicPiranhaPlant_Status01_Main(); return true;
 case 0x29850B: SMB3_NorSpr0A6_RedVenusFireTrap_Status01_Main(); return true;
 case 0x29850F: SMB3_NorSpr0A0_GreenClassicPiranhaPlant_Status01_Main(); return true;
@@ -830,6 +839,8 @@ case 0x2987F6: CODE_2987F6(); return true;
 case 0x29883B: CODE_29883B(); return true;
 case 0x2988B4: SMB3_NorSpr0AA_AirshipPropeller_Status01_Main(); return true;
 case 0x2988BC: SMB3_NorSpr0AA_AirshipPropeller_Status02_Main(); return true;
+case 0x2989F9: SMB3_NorSpr0AD_RockyWrench_Status01_Main(); return true;
+case 0x298A06: SMB3_NorSpr0AD_RockyWrench_Status02_Main(); return true;
 case 0x299A9A: CODE_299A9A(); return true;
 case 0x299A9E: CODE_299A9E(); return true;
 case 0x299AD4: CODE_299AD4(); return true;

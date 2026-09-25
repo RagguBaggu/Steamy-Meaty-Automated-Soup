@@ -82,6 +82,8 @@ void CODE_22BFA5(); // $22BFA5, line 23932
 void CODE_22BFD2(); // $22BFD2, line 23956
 void CODE_22BFFB(); // $22BFFB, line 23978 (entered by a branch from another routine)
 void CODE_22C02D(); // $22C02D, line 24003
+void SMB3_NorSpr0XX_BulletBills_Status02_Main(); // $22C121, line 118469 (added by hand: the Bullet Bills)
+void SMB3_NorSpr078_BulletBill_Status01_Main(); // $22C202, line 24076 (added by hand)
 void CODE_22C1F8(); // $22C1F8, line 24069 (entered by a branch from another routine)
 void SMB3_NorSpr06C_GreenKoopa_Status01_Main(); // $22C1F8, line 24052
 void SMB3_NorSpr06D_RedKoopa_Status01_Main(); // $22C1F8, line 24054
@@ -516,6 +518,7 @@ void SMB3_NorSprStatus02_Normal_CODE_279D45(); // $279D44, line 104462
 void CODE_279D6F(); // $279D6E, line 65573
 void CODE_279DC2(); // $279DC1, line 65611
 void SMB3_GetNormalSpriteOnScreenPosition_Main(); // $279DC2, line 65617
+void CODE_279DD4(); // $279DD3, line 65631 (added by hand: the Bullet Bills)
 void CODE_279DF9(); // $279DF8, line 65657
 void CODE_279EA1(); // $279EA0, line 65750
 void CODE_279EBC(); // $279EBB, line 65763
@@ -937,9 +940,15 @@ void SMB3_NorSpr052_MiniChest_Status01_Main(); // $28D011, line 116143
 void SMB3_NorSpr052_MiniChest_Status02_Main(); // $28D01D, line 116158
 void SMB3_NorSpr052_MiniChest_Status02_CODE_28D0B3(); // $28D0B3, line 116235
 void CODE_28D145(); // $28D145, line 76177
+void SMB3_NorSpr06B_JumpingFakeBrick_Status02_Main(); // $28D14B, line 117900 (added by hand: the Pile Driver Micro-Goomba)
+void SMB3_NorSpr06B_JumpingFakeBrick_Status02_CODE_28D1EB(); // $28D1EB, line 117986 (added by hand)
+void CODE_28D2AA(); // $28D2AA, line 76188 (added by hand)
+void CODE_28D2AC(); // $28D2AC, line 76190 (added by hand)
+void CODE_28D2C0(); // $28D2C0, line 76202 (added by hand)
 void CODE_28D485(); // $28D485, line 76384
 void CODE_28D53B(); // $28D53B, line 76493
 void CODE_28D551(); // $28D551, line 76503
+void SMB3_NorSpr04A_GoalSphere_Status02_Main(); // $28D6D2, line 115235
 void SMB3_NorSpr04A_GoalSphere_Status02_CODE_28D72F(); // $28D72F, line 115285
 void SMB3_NorSprXXX_BoomBoom_Status01_Main(); // $28D805, line 115320
 void SMB3_NorSprXXX_BoomBoom_Status01_CODE_28D81A(); // $28D81A, line 115330 (entered by a branch from another routine)
@@ -989,6 +998,9 @@ void SMB3_NorSpr09E_Podoboo_Status02_CODE_298077(); // $298077, line 120578
 void SMB3_NorSpr09E_Podoboo_Status02_CODE_2980B5(); // $2980B5, line 120607 (entered by a branch from another routine)
 void SMB3_NorSpr09E_Podoboo_Status02_CODE_2980B6(); // $2980B6, line 120610 (entered by a branch from another routine)
 void SMB3_NorSpr09E_Podoboo_Status02_CODE_298143(); // $298143, line 120685
+void SMB3_NorSpr0B0_BigCannonBall_Status01_Main(); // $2981CA, line 122463 (added by hand: the big cannonball)
+void SMB3_NorSpr0B0_BigCannonBall_Status02_Main(); // $2981CB, line 122269 (added by hand)
+void CODE_2981E6(); // $2981E6, line 122281 (added by hand)
 void SMB3_NorSpr0A3_UpsideDownRedClassicPiranhaPlant_Status01_Main(); // $2984F5, line 78116
 void SMB3_NorSpr0A6_RedVenusFireTrap_Status01_Main(); // $29850B, line 78142
 void SMB3_NorSpr0A0_GreenClassicPiranhaPlant_Status01(); // $29850F, line 78146 (entered by a branch from another routine)
@@ -1018,6 +1030,21 @@ void CODE_29883B(); // $29883B, line 78591
 void SMB3_NorSpr0AA_AirshipPropeller_Status01_Main(); // $2988B4, line 121163
 void SMB3_NorSpr0AA_AirshipPropeller_Status01_CODE_2988BB(); // $2988BB, line 121168 (entered by a branch from another routine)
 void SMB3_NorSpr0AA_AirshipPropeller_Status02_Main(); // $2988BC, line 121179
+void SMB3_NorSpr0AD_RockyWrench_Status01_Main(); // $2989F9, line 121301 (added by hand: the Rocky Wrench)
+void SMB3_NorSpr0AD_RockyWrench_Status01_CODE_2989FB(); // $2989FB, line 121303 (added by hand)
+void SMB3_NorSpr0AD_RockyWrench_Status02_Main(); // $298A06, line 121317 (added by hand)
+void CODE_298AAA(); // $298AAA, line 121411 (added by hand)
+void CODE_298ABE(); // $298ABE, line 121423 (added by hand)
+void CODE_298AD7(); // $298AD7, line 121436 (added by hand)
+void CODE_298AE7(); // $298AE7, line 121446 (added by hand)
+void CODE_298AFC(); // $298AFC, line 121458 (added by hand)
+void CODE_298AFE(); // $298AFE, line 121460 (added by hand)
+void CODE_298B04(); // $298B04, line 121464 (added by hand)
+void CODE_298B22(); // $298B22, line 121478 (added by hand)
+void CODE_298B47(); // $298B47, line 121502 (added by hand)
+void CODE_298B58(); // $298B58, line 121512 (added by hand)
+void CODE_298BA4(); // $298BA4, line 121545 (added by hand)
+void CODE_298BF2(); // $298BF2, line 121575 (added by hand)
 void CODE_299A9A(); // $299A9A, line 79154
 void CODE_299A9E(); // $299A9E, line 79158
 void CODE_299AD4(); // $299AD4, line 79186

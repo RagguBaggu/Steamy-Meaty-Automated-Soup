@@ -885,6 +885,17 @@ here.
   map's 2-player duel is Battle Mode code, moved to M9. M5's cartridge trace
   is still IDENTICAL; its staging and `--check` walk world 1's map for real
   now, since a poked map exit meets the live map engine.
+  **Play-testing world 1 the same day found six more, all fixed and checked
+  against the cartridge** (`docs/SMB3_PORT_PLAN.md`, "M6 play-testing
+  fixes"): the "MARIO START!" loading screen now lasts as long as the
+  level-music upload (`ISongProvider::LastUploadSeconds`); the spade rooms'
+  loader arms were still `Untranslated`; the goal sphere, the Bullet Bill,
+  the Rocky Wrench, the big cannonball and the Pile Driver had no per-frame
+  routine -- `RunLevelEngine` turns that into a silently shortened sprite
+  pass, which is what froze the airship's block bumps and kept its
+  auto-scroll on in the boss room; and `Soup::IRQ`'s fiber mode now resumes
+  a handler at the boundary before row VTIME (a Mesen screenshot: SMB3
+  blanks rows 192-193), fixing a background row above the status bar.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

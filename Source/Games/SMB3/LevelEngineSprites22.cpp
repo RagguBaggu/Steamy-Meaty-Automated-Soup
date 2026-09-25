@@ -35,6 +35,9 @@ constexpr uint32_t kDATA_21C420 = 0x21C420;
 constexpr uint32_t kDATA_21C43A = 0x21C43A;
 constexpr uint32_t kDATA_21C448 = 0x21C448;
 constexpr uint32_t kDATA_21C44A = 0x21C44A;
+constexpr uint32_t kDATA_21C450 = 0x21C450;  // the Homing Bill's turn: X speed step per direction
+constexpr uint32_t kDATA_21C452 = 0x21C452;  // and the X speed that ends the turn
+constexpr uint32_t kDATA_21C454 = 0x21C454;  // and its facing ($0679)
 constexpr uint32_t kDATA_21C456 = 0x21C456;
 constexpr uint32_t kDATA_21C45A = 0x21C45A;
 constexpr uint32_t kDATA_21C45C = 0x21C45C;
@@ -867,6 +870,114 @@ void LevelEngine::SMB3_NorSpr073_HoppingRedGoomba_Status01() { CODE_22C1F8(); }
 
 // SMB3_NorSpr074_Paragoomba_Status01_Main ($22C1F8; line 24068). Shares its address with CODE_22C1F8.
 void LevelEngine::SMB3_NorSpr074_Paragoomba_Status01_Main() { CODE_22C1F8(); }
+
+// SMB3_NorSpr078_BulletBill_Status01_Main ($22C202; line 24076): the Bullet
+// Bill's and the Homing Bill's init, the RTL CODE_22C1F8 falls into.
+void LevelEngine::SMB3_NorSpr078_BulletBill_Status01_Main() {}
+
+// SMB3_NorSpr0XX_BulletBills_Status02_Main ($22C121; line 118469): the Bullet
+// Bill ($78) and the Homing Bill ($79). The Homing Bill turns back toward
+// the player once $1FD2 runs out; both draw as two 16x16 halves, and a
+// launched one ($0518) also draws the launcher's smoke at $1CD7.
+void LevelEngine::SMB3_NorSpr0XX_BulletBills_Status02_Main() {
+    Lda(0x9C);
+    if (!Z()) goto CODE_22C189;
+    CODE_279BC4();
+    CODE_279B70();
+    CODE_27A7F0();
+    Lda(Ram::Level_NorSpr_SpriteID + x);
+    Cmp(Def::SpriteID_NorSpr079_HomingBill);
+    if (!Z()) goto CODE_22C189;
+    Lda(Ram::Global_FrameCounter);
+    Ora(0xF8);
+    Sta(0x0769 + x);
+    And(0x03);
+    Sta(0x1FE9 + x);
+    Lda(0x1FD2 + x);
+    if (Z()) goto CODE_22C15F;
+    SMB3_CheckPlayerPositionRelativeToSprite_X();
+    Sty(0x00);
+    LdyImm(0x00);
+    Lda(Ram::Level_NorSpr_XSpeed + x);
+    if (!N()) goto CODE_22C156;
+    Iny();
+CODE_22C156:
+    CpyM(0x00);
+    if (Z()) goto CODE_22C189;
+    DecM(0x1FD2 + x);
+    if (!Z()) goto CODE_22C189;
+CODE_22C15F:
+    Lda(Ram::Global_FrameCounter);
+    And(0x01);
+    if (!Z()) goto CODE_22C189;
+    Lda(0x4D + x);
+    if (N()) goto CODE_22C189;
+    And(0x01);
+    Tay();
+    Lda(kDATA_21C454 + y);
+    Sta(0x0679 + x);
+    Lda(Ram::Level_NorSpr_XSpeed + x);
+    Clc();
+    AdcM(kDATA_21C450 + y);
+    Sta(Ram::Level_NorSpr_XSpeed + x);
+    Cmp(0x00);
+    if (!Z()) goto CODE_22C180;
+    Stz(0x68 + x);
+CODE_22C180:
+    CmpM(kDATA_21C452 + y);
+    if (!Z()) goto CODE_22C189;
+    LdaImm(0xFF);
+    Sta(0x4D + x);
+CODE_22C189:
+    Lda(0x68 + x);
+    if (Z()) goto CODE_22C19A;
+    DecM(0x68 + x);
+    LdaImm(0x03);
+    Sta(0x0669 + x);
+    CODE_22CBA0();
+    goto CODE_22C1EA;  // BRL
+CODE_22C19A:
+    Stz(0x0669 + x);
+    SMB3_CheckIfSpriteIsHorizontallyOffScreen_Main();
+    Rep(0x20);
+    Lda(0xC6 + x);
+    Pha();
+    Clc();
+    Adc(0x0010);
+    Sta(0xC6 + x);
+    Sep(0x20);
+    CODE_22CBA6();
+    Rep(0x20);
+    Pla();
+    Sta(0xC6 + x);
+    Sep(0x20);
+    Lda(0x0518 + x);
+    if (Z()) goto CODE_22C1EA;
+    Lda(Ram::Level_NorSpr_YPosLo + x);
+    Pha();
+    Lda(Ram::Level_NorSpr_XPosLo + x);
+    Pha();
+    Lda(0x0679 + x);
+    Pha();
+    Lda(0x1CD7 + x);
+    Sta(Ram::Level_NorSpr_XPosLo + x);
+    IncM(Ram::Level_NorSpr_YPosLo + x);
+    LdaImm(0x10);
+    Sta(0x0679 + x);
+    LdaImm(0x04);
+    Sta(0x0669 + x);
+    SMB3_CheckIfSpriteIsHorizontallyOffScreen_Main();
+    CODE_22CBA6();
+    Pla();
+    Sta(0x0679 + x);
+    Pla();
+    Sta(Ram::Level_NorSpr_XPosLo + x);
+    Pla();
+    Sta(Ram::Level_NorSpr_YPosLo + x);
+    return;
+CODE_22C1EA:
+    CODE_279DD4();
+}
 
 // SMB3_NorSpr06D_RedKoopa_Status02_Main ($22C221; line 24109): the red Koopa's frame (turns at ledges).
 void LevelEngine::SMB3_NorSpr06D_RedKoopa_Status02_Main() {

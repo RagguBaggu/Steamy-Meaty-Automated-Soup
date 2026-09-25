@@ -13,9 +13,11 @@
 //     VTIME $FF that switches its sky split off);
 //   * a handler that re-arms VTIME to a later line fires again there, and
 //     one re-armed to a passed line does not;
-//   * with SetHandlerMayWaitForHBlank(true), each WaitForHBlank() after the
-//     first costs one scanline -- SMB3's status-bar split (blank, switch,
-//     restore) blanks exactly two lines;
+//   * with SetHandlerMayWaitForHBlank(true), the handler's first
+//     WaitForHBlank() releases before line VTIME (V-count line 0 is not
+//     displayed) and each later one costs one scanline -- SMB3's status-bar
+//     split (blank, switch, restore) at VTIME $C0 blanks exactly lines
+//     192-193, as a Mesen screenshot of the cartridge shows;
 //   * a VTIME match while such a handler is suspended fires after it ends;
 //   * a handler still waiting at the bottom of the screen is finished by
 //     FinishFrame, not carried into the next frame;
@@ -217,14 +219,14 @@ int main() {
         Rig& r = *rig;
         r.irq.SetHandlerMayWaitForHBlank(true);
         r.irq.SetHandler(statusBar);
-        r.Arm(191);
+        r.Arm(192); // SMB3's VTIME $C0
         r.Render();
         Check(All(0, 191, [&](int y) { return r.At(y) == ref[y]; }), "0-191 untouched");
         Check(r.Black(192) && r.Black(193), "exactly lines 192-193 blanked");
         const uint32_t bg3 = r.At(194);
         Check(!r.Black(194) && bg3 != ref[194], "194 shows the switched layers");
         Check(All(194, 223, [&](int y) { return r.At(y) == bg3; }), "194-223 all BG3 (TM changed mid-frame)");
-        r.Arm(191);
+        r.Arm(192);
         r.Render();
         Check(r.Black(192) && r.Black(193) && r.At(194) == bg3, "the same again on the next frame");
     }
@@ -249,7 +251,9 @@ int main() {
         r.irq.SetHandler([&](Soup::Bus& b) {
             ++fires;
             if (fires == 1) {
-                b.Write8(0x4209, 101); // matches (line 102) while we are still waiting
+                // Fired at the boundary before line 101 (VTIME 101 in fiber
+                // mode); VTIME 102 matches at the next one while we wait.
+                b.Write8(0x4209, 102);
                 Soup::IRQ::WaitForHBlank();
                 Soup::IRQ::WaitForHBlank();
                 Soup::IRQ::WaitForHBlank(); // done at the boundary before line 103
@@ -257,7 +261,7 @@ int main() {
                 b.Write8(0x2100, 0x80);
             }
         });
-        r.Arm(100);
+        r.Arm(101);
         r.Render();
         Check(fires == 2, "the latched IRQ is taken after the first returns");
         Check(All(0, 102, [&](int y) { return !r.Black(y); }) && All(103, 223, [&](int y) { return r.Black(y); }),

@@ -6,10 +6,12 @@ namespace Soup::Audio {
 
 namespace {
 
-// One handshake poll step: 2 stereo samples = 64 SPC700 clocks, roughly
-// one iteration of the engine's tight per-byte receive loop (Engine.asm
-// CODE_0FEA) and about what the real console spends per byte too (~54
-// frames for the ~14KB main-sample bank, per the Mesen trace).
+// One handshake poll step: skip(2) is one stereo sample, 32 SPC700
+// clocks (Snes_Spc counts left and right apart, 16 clocks each) --
+// roughly one iteration of the engine's tight per-byte receive loop
+// (Engine.asm CODE_0FEA) and about what the real console spends per byte
+// too: the Mesen trace has ~54 frames for the 31,900-byte main-sample
+// bank, ~29 clocks a byte.
 constexpr int kStepSamples = 2;
 // Longest we'll poll for any single ack before declaring the engine
 // unresponsive: 1 second of emulated time.
@@ -92,7 +94,11 @@ void SpcSongProvider::UploadApuData(const uint8_t* stream, size_t size) {
 
     auto readPort = [&](int port) { return static_cast<uint8_t>(spc_.read_port(0, port)); };
     auto writePort = [&](int port, uint8_t value) { spc_.write_port(0, port, value); };
-    auto step = [&]() { spc_.skip(kStepSamples); };
+    lastUploadSamples_ = 0;
+    auto step = [&]() {
+        spc_.skip(kStepSamples);
+        lastUploadSamples_ += kStepSamples;
+    };
     // ROUTINE_SMAS_HandleSPCUploads' `CMP $2140 / BNE` spin, bounded.
     auto waitForPort0 = [&](uint8_t value) {
         for (int i = 0; i < kMaxStepsPerWait; ++i) {
