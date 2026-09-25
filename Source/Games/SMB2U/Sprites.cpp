@@ -66,6 +66,11 @@ constexpr uint32_t kDATA_119819 = 0x119819, kDATA_11981D = 0x11981D; // an item'
 constexpr uint32_t kDATA_119BAE = 0x119BAE, kDATA_11983C = 0x11983C; // a potion's no-door tiles, the door's swing
 constexpr uint32_t kDATA_12B8E2 = 0x12B8DC, kDATA_12B8EA = 0x12B8E4, kDATA_12B8F2 = 0x12B8EC,
                    kDATA_12B8FA = 0x12B8F4, kDATA_12B902 = 0x12B8FC; // the door's tiles (bank $12 shifted -6)
+constexpr uint32_t kDATA_119806 = 0x119806, kDATA_1197FA = 0x1197FA; // the Trouter's waterline, jumps
+constexpr uint32_t kDATA_11980C = 0x11980C, kDATA_11980E = 0x11980E, kDATA_119811 = 0x119811,
+                   kDATA_119814 = 0x119814; // Birdo: properties, mouth, spit rate, fire chance
+constexpr uint32_t kDATA_12BBA2 = 0x12BB9C, kDATA_12BC1C = 0x12BC16, kCODE_12BC1F = 0x12BC19,
+                   kDATA_12BC25 = 0x12BC1F; // Birdo's frames and bow (bank $12 shifted -6)
 constexpr uint32_t kDATA_11982F = 0x11982F; // a Snifit bullet's X speed by facing
 constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
 constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
@@ -712,6 +717,10 @@ private:
         case kDefaultInit_CODE_129F9D: CODE_129F9D(); return;
         case 0x12AC85: CODE_12AC8B(); return;       // no walking speed
         case 0x12BA59: FallingLog_InitRt(); return; // ID $3B
+        case 0x12ABAA: Key_InitRt(); return;        // $3D
+        case 0x12ABCA: Crystal_InitRt(); return;    // $44-$46
+        case 0x12AE10: Trouter_InitRt(); return;    // $13
+        case 0x12AF2D: Birdo_InitRt(); return;      // $1C
         default: Untranslated(routine);
         }
     }
@@ -914,6 +923,9 @@ private:
         case 0x12B151: Potion_Status01(); return;         // $3E
         case 0x12B7BA: Door_Status01(); return;           // $3C
         case 0x12B717: MushroomBlock_Status01(); return;  // $39, $3A
+        case 0x12AE26: Trouter_Status01(); return;        // $13
+        case 0x12AF56: Birdo_Status01(); return;          // $1C
+        case 0x12B2F3: Bullet_Status01(); return;         // $1B, $1E
         default: Untranslated(routine);
         }
     }
@@ -1245,6 +1257,8 @@ private:
                     CODE_12B14D();
                 } else if (own.target == 0x12AEDD) {
                     CODE_12AEE3();
+                } else if (own.target == 0x12BBA0) {
+                    Birdo_CODE_12BBA6();
                 } else {
                     Untranslated(own.target);
                 }
@@ -3932,14 +3946,15 @@ private:
 
     // SMB2U_SpawnBulletProjectile ($12B670 high, $12B676 low): a Snifit's
     // bullet from slot X, flying its way (DATA_11982F).
-    void SpawnBulletProjectile_HighPriority() {
-        CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot)));
+    // True if it spawned (the N its callers' BMI tests is clear).
+    bool SpawnBulletProjectile_HighPriority() {
+        return CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot)));
     }
-    void SpawnBulletProjectile_LowPriority() {
-        CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03)));
+    bool SpawnBulletProjectile_LowPriority() {
+        return CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03)));
     }
-    void CODE_12B67F(bool found) {
-        if (!found) return;
+    bool CODE_12B67F(bool found) {
+        if (!found) return false;
         y = R8(Ram::NorSpr_FacingDirection + x);
         x = R8(0x00);
         a = R8(kDATA_11982F + y);
@@ -3950,6 +3965,7 @@ private:
         W8(Ram::NorSpr_SpriteID + x, a);
         CODE_1299A4(); // CODE_129F81: the same instructions
         x = R8(Ram::NorSpr_CurrentSlotID);
+        return !Neg(x);
     }
 
     // CODE_12AC8B ($12AC85): the default init with no walking speed (the
@@ -4823,6 +4839,410 @@ private:
         a = R8(Ram::NorSpr39_MushroomBlock_TileToTurnInto + x);
         game_.WriteTileAtSprite_CODE_13FA0D();
         SubOffScreen_EraseSprite(); // JMP
+    }
+
+    // SMB2U_NorSpr3D_Key_InitRt ($12ABAA): a second key, or one for a door
+    // already unlocked, is not spawned.
+    void Key_InitRt() {
+        for (y = static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03); !Neg(y); --y) { // CODE_12ABB2
+            a = R8(Ram::NorSpr_CurrentStatus + y);
+            if (a == 0 || Cmp(y, R8(Ram::NorSpr_CurrentSlotID)) == 0) continue;
+            a = R8(Ram::NorSpr_SpriteID + y);
+            if (Cmp(a, Def::SpriteID_NorSpr3D_Key) == 0) {
+                SubOffScreen_EraseSprite(); // CODE_12ABCD
+                return;
+            }
+        }
+        a = R8(Ram::Player_HasUnlockedDoor);
+        if (a != 0) {
+            SubOffScreen_EraseSprite();
+            return;
+        }
+        CODE_12AC8B(); // CODE_12ABCA
+    }
+
+    // SMB2U_NorSpr44_Crystal_InitRt / _Star / _Stopwatch ($12ABCA): not
+    // a second crystal, nor one once the Hawkmouth has opened.
+    void Crystal_InitRt() {
+        for (y = static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03); !Neg(y); --y) { // CODE_12ABD2
+            a = R8(Ram::NorSpr_CurrentStatus + y);
+            if (a == 0 || Cmp(y, R8(Ram::NorSpr_CurrentSlotID)) == 0) continue;
+            a = R8(Ram::NorSpr_SpriteID + y);
+            if (Cmp(a, Def::SpriteID_NorSpr44_Crystal) == 0) {
+                SubOffScreen_EraseSprite();
+                return;
+            }
+        }
+        a = R8(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+        if (a != 0) {
+            SubOffScreen_EraseSprite();
+            return;
+        }
+        CODE_12AC8B();
+    }
+
+    // SMB2U_NorSpr13_Trouter_InitRt ($12AE10): centred on its tile, its
+    // jump height from its row.
+    void Trouter_InitRt() {
+        CODE_12AC8B();
+        a = R8(Ram::NorSpr_XPosLo + x);
+        Adc(0x08);
+        W8(Ram::NorSpr_XPosLo + x, a);
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_YPosLo + x) >> 4);
+        W8(Ram::NorSpr13_Trouter_YSpeedIndex + x, a);
+        a = 0x80;
+        W8(Ram::NorSpr13_Trouter_WaitBeforeJumping + x, a);
+    }
+
+    // SMB2U_NorSpr13_Trouter_Status01 ($12AE26): leaps out of the water
+    // (DATA_1197FA by its row), upside down on the way down, and waits
+    // below the waterline (DATA_119806) before the next.
+    void Trouter_Status01() {
+        if (CODE_12BB1C()) return;
+        Inc(0x9F + x);
+        if (CODE_12BA55()) return;
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        a = 0x09;
+        y = R8(Ram::NorSpr_YSpeed + x);
+        if (!Neg(y)) a = 0x89;
+        W8(Ram::NorSpr_PropertyBits0065 + x, a); // CODE_12AE3F
+        y = R8(Ram::Level_IsHorizontalLevelFlag);
+        a = R8(Ram::NorSpr_YPosLo + x);
+        if ((Cmp(a, R8(kDATA_119806 + y)), c)) {
+            y = R8(Ram::NorSpr13_Trouter_WaitBeforeJumping + x);
+            if (y != 0) return; // CODE_12AE2B
+            W8(Ram::NorSpr_YPosLo + x, a);
+            y = R8(Ram::NorSpr13_Trouter_YSpeedIndex + x);
+            a = R8(kDATA_1197FA + y);
+            W8(Ram::NorSpr_YSpeed + x, a);
+            a = 0xC0;
+            W8(Ram::NorSpr13_Trouter_WaitBeforeJumping + x, a);
+        }
+        CODE_12B49D(); // CODE_12AE5B
+        Inc(Ram::NorSpr_YSpeed + x);
+        GenericSpriteGraphicsRt(); // JMP
+    }
+
+    // SMB2U_NorSpr1C_Birdo_InitRt ($12AF2D): her type by her X in the
+    // screen ($A0 eggs, $B0 eggs and fire, else fire), three hits.
+    void Birdo_InitRt() {
+        CODE_129F9D();
+        a = 0xFF;
+        W8(Ram::NorSpr1C_Birdo_FinalHitTimer + x, a);
+        y = 0x00;
+        a = R8(Ram::NorSpr_XPosLo + x);
+        if (Cmp(a, 0xA0) != 0) {
+            ++y;
+            if (Cmp(a, 0xB0) != 0) ++y;
+        }
+        a = y; // CODE_12AF49
+        W8(Ram::NorSpr1C_Birdo_BirdoType + x, a);
+        a = R8(kDATA_11980C + y);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a = 0x02;
+        W8(0x0465 + x, a);
+        a = R8(Ram::NorSpr_XPosHi + x); // CODE_12AF56
+        W8(Ram::NorSpr_Table7E04F0 + x, a);
+    }
+
+    // SMB2U_NorSpr1C_Birdo_Status01 ($12AF56): faces the player, hops now
+    // and then, paces, and spits (an egg or fire by her type); her last hit
+    // flashes her for $11 frames before she falls.
+    void Birdo_Status01() {
+        a = R8(Ram::NorSpr1C_Birdo_FinalHitTimer + x);
+        if (!Neg(a)) {
+            if (a == 0) {
+                // CODE_12AF75
+                a = static_cast<uint8_t>(R8(0x5B + x) & 0x10);
+                if (a != 0) {
+                    a = 0x11;
+                    W8(Ram::NorSpr_FlashingTimer + x, a);
+                    W8(Ram::NorSpr1C_Birdo_FinalHitTimer + x, a);
+                    CODE_12AF83();
+                    return;
+                }
+            } else {
+                a = Dec(Ram::NorSpr1C_Birdo_FinalHitTimer + x);
+                if (a != 0) {
+                    CODE_12AF83();
+                    return;
+                }
+                a = static_cast<uint8_t>(R8(0x5B + x) | 0x10);
+                W8(0x5B + x, a);
+                CODE_12BB1C();
+                return;
+            }
+        }
+        // CODE_12AF8C
+        if (CODE_12BB1C()) return;
+        HandleNormalSpriteLevelCollision();
+        a = 0x00;
+        W8(Ram::NorSpr_XSpeed + x, a);
+        CheckPlayerPositionRelativeToSprite();
+        ++y;
+        W8(Ram::NorSpr_FacingDirection + x, y);
+        GenericSpriteGraphicsRt();
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x04);
+        if (a == 0) {
+            CODE_12A0B9(); // CODE_12AFE1
+            return;
+        }
+        CODE_12B65F();
+        a = R8(Ram::Global_FrameCounter);
+        if (a == 0) {
+            a = 0xE0;
+            W8(Ram::NorSpr_YSpeed + x, a);
+            CODE_12A0B9();
+            return;
+        }
+        y = R8(Ram::NorSpr1C_Birdo_BirdoType + x); // CODE_12AFB2
+        a = static_cast<uint8_t>(R8(kDATA_119811 + y) & R8(Ram::Global_FrameCounter));
+        if (a == 0) {
+            a = static_cast<uint8_t>(R8(Ram::Level_XOffscreenSpriteFlags) & 0x0C);
+            if (a == 0) {
+                a = 0x1C;
+                W8(Ram::NorSpr1C_Birdo_SpitEggTimer + x, a);
+            }
+        }
+        y = R8(Ram::NorSpr1C_Birdo_SpitEggTimer + x); // CODE_12AFC5
+        if (y != 0) {
+            // CODE_12AFE4: spit on the timer's 8.
+            if (Cmp(y, 0x08) == 0) {
+                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_YoshiSpit);
+                W8(Ram::Global_SoundCh1, a);
+                if (SpawnBulletProjectile_HighPriority()) CODE_12AFF0(); // BMI CODE_12B02A
+            }
+            GenericSpriteGraphicsRt(); // CODE_12B02A: JMP
+            return;
+        }
+        Inc(Ram::NorSpr1C_Birdo_MovementTimer + x);
+        a = static_cast<uint8_t>(R8(Ram::NorSpr1C_Birdo_MovementTimer + x) & 0x40);
+        if (a == 0) {
+            GenericSpriteGraphicsRt();
+            return;
+        }
+        Inc(0x9F + x); // CODE_12AA49
+        Inc(0x9F + x);
+        a = 0x0A;
+        y = R8(Ram::NorSpr1C_Birdo_MovementTimer + x);
+        if (!Neg(y)) a = 0xF6;
+        W8(Ram::NorSpr_XSpeed + x, a); // CODE_12AFDC
+        UpdateNormalSpritePosition_X(); // JMP
+    }
+
+    // CODE_12AF83: turn about and draw.
+    void CODE_12AF83() {
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_FacingDirection + x) ^ 0x03);
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        GenericSpriteGraphicsRt(); // JMP CODE_12B02A
+    }
+
+    // CODE_12AFF0: what she spat (in slot $00) becomes fire (type 2; type
+    // 1 by chance, DATA_119814 by her HP) or an egg, at her mouth.
+    void CODE_12AFF0() {
+        y = R8(0x0465 + x);
+        a = R8(Ram::NorSpr1C_Birdo_BirdoType + x);
+        x = R8(0x00);
+        bool fire = false;
+        if (Cmp(a, 0x02) == 0) {
+            fire = true;
+        } else if (Cmp(a, 0x01) == 0) {
+            a = static_cast<uint8_t>(R8(0x0587) & 0x1F);
+            fire = (Cmp(a, R8(kDATA_119814 + y)), !c);
+        }
+        if (fire) {
+            Inc(Ram::NorSpr20_Fireball_DisableGravity + x); // CODE_12B00B
+            a = static_cast<uint8_t>(Def::SpriteID_NorSpr20_Fireball);
+        } else {
+            a = static_cast<uint8_t>(Def::SpriteID_NorSpr1E_BirdoEgg); // CODE_12B011
+        }
+        W8(Ram::NorSpr_SpriteID + x, a); // CODE_12B013
+        a = R8(Ram::NorSpr_YPosLo + x);
+        c = false;
+        Adc(0x03);
+        W8(Ram::NorSpr_YPosLo + x, a);
+        y = R8(Ram::NorSpr_FacingDirection + x);
+        a = R8(Ram::NorSpr_XPosLo + x);
+        Adc(R8(kDATA_11980E + y));
+        W8(Ram::NorSpr_XPosLo + x, a);
+        CODE_1299A4(); // CODE_129F81: the same instructions
+        x = R8(Ram::NorSpr_CurrentSlotID);
+    }
+
+    // CODE_12A0B9 ($12A0B2): CODE_12A0B1 without the X move.
+    void CODE_12A0B9() {
+        UpdateNormalSpritePosition_Y();
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if (!Neg(a) && (Cmp(a, 0x3E), c)) return;
+        Inc(Ram::NorSpr_YSpeed + x);
+        Inc(Ram::NorSpr_YSpeed + x);
+    }
+
+    // CODE_12BBA6 ($12BBA0): Birdo's draw -- her body (the spitting and
+    // flashing frames, or tumbling when beaten), then her bow, one 16x16
+    // tile at the first free OAM pair from $120 (CODE_13FC5B), placed by
+    // her frame and facing.
+    void Birdo_CODE_12BBA6() {
+        a = R8(Ram::NorSpr_CurrentStatus + x);
+        if (Cmp(a, Def::NorSprStatus01_Normal) == 0) {
+            a = R8(Ram::NorSpr_FlashingTimer + x);
+            if (a != 0) {
+                a = 0x68;
+                CODE_12BC0E();
+                return;
+            }
+            a = R8(Ram::NorSpr1C_Birdo_SpitEggTimer + x); // CODE_12BC08
+            if (a != 0) {
+                a = 0x60;
+                CODE_12BC0E();
+                return;
+            }
+            CODE_12BDCF(); // CODE_12BC15
+            a = 0x00;
+            CODE_12BC2B();
+            return;
+        }
+        // CODE_12BBB5: beaten.
+        y = 0x02;
+        a = R8(Ram::NorSpr_XSpeed + x);
+        if (Neg(a)) --y;
+        W8(Ram::NorSpr_FacingDirection + x, y); // CODE_12BBBC
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if (Neg(a) || (Cmp(a, 0x18), !c)) {
+            a = static_cast<uint8_t>((R8(Ram::NorSpr_PropertyBits0065 + x) & 0x3F) | 0x40); // CODE_12BBC2
+            W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        } else {
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_FacingDirection + x) ^ 0x03);
+            W8(Ram::NorSpr_FacingDirection + x, a);
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) | 0x80);
+            W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        }
+        y = 0x00; // CODE_12BBDC
+        a = R8(Ram::NorSpr1C_Birdo_FinalHitTimer + x);
+        if (!Neg(a)) {
+            a = R8(Ram::NorSpr_YSpeed + x);
+            if (Neg(a)) {
+                if ((Cmp(a, 0xF8), c)) ++y;
+            } else if ((Cmp(a, 0x18), !c)) { // CODE_12BBEE
+                ++y;
+                if ((Cmp(a, 0x08), c)) {
+                    ++y;
+                    if ((Cmp(a, 0x10), c)) ++y;
+                }
+            }
+        }
+        // CODE_12BBFD
+        a = R8(kDATA_12BBA2 + y);
+        W8(0x9F + x, 0x00);
+        CODE_12BC0E();
+    }
+    void CODE_12BC0E() {
+        const uint8_t set = a; // PHA
+        GenericSpriteGraphicsRt_Entry2();
+        a = set; // PLA
+        CODE_12BC2B();
+    }
+
+    // CODE_12BC2B: the bow for body frame A (0, $60 or other).
+    void CODE_12BC2B() {
+        y = 0x00;
+        if (Cmp(a, 0x00) != 0) {
+            ++y;
+            if (Cmp(a, 0x60) != 0) ++y;
+        }
+        const uint8_t frame = y; // CODE_12BC37: PHY
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_FacingDirection + x) & 0x01);
+        Lsr();
+        Ror();
+        Ror();
+        W8(0x0712, a);
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) & 0x80);
+        W8(0x0713, a);
+        CODE_13FC5B();
+        y = frame; // PLY
+        a = R8(Ram::Level_YOffscreenSpriteFlag); // the USA arm
+        if (a != 0) return;
+        // CODE_12BC53
+        x = y;
+        uint8_t k = x;
+        if (R8(0x0713) != 0) k = static_cast<uint8_t>(k + 3);
+        a = R8(kCODE_12BC1F + k); // CODE_12BC5F
+        c = false;
+        Adc(R8(Ram::Level_SpriteTileYDispLo));
+        W8(0x00, a);
+        k = x;
+        if (R8(0x0712) != 0) k = static_cast<uint8_t>(k + 3);
+        uint16_t dx = R8(kDATA_12BC25 + k); // CODE_12BC75
+        if (dx >= 0x0080) dx |= 0xFF00;
+        W16(0x0716, dx);
+        const uint16_t sx = static_cast<uint16_t>(((R8(Ram::Level_SpriteTileXDispHi) << 8) | R8(Ram::Level_SpriteTileXDispLo)) + dx);
+        if (sx >= 0x0180 && sx < 0xFF80) {
+            x = R8(Ram::NorSpr_CurrentSlotID); // PLX / CODE_12BCEA
+            return;
+        }
+        W8(0x01, static_cast<uint8_t>(sx)); // CODE_12BCA5
+        W8(0x02, static_cast<uint8_t>(sx >> 8));
+        W8(0x0714, R8(kDATA_12BC1C + x));
+        const uint16_t y16 = R16(0x02F8);
+        W8(OAMBuffer::XDisp(0) + y16, R8(0x01));
+        W8(OAMBuffer::YDisp(0) + y16, R8(0x00));
+        W8(OAMBuffer::Tile(0) + y16, R8(0x0714));
+        a = static_cast<uint8_t>(R8(0x0713) | R8(0x0712) | 0x2A);
+        W8(OAMBuffer::Prop(0) + y16, a);
+        a = static_cast<uint8_t>((R8(0x02) != 0 ? 0x01 : 0x00) | 0x02);
+        W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), a);
+        y = static_cast<uint8_t>(y16 >> 2);
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12BCEA
+    }
+
+    // CODE_13FC5B ($13FC5B): $02F8 = the first free OAM pair from $120 (or
+    // $1C0).
+    void CODE_13FC5B() {
+        uint16_t y16 = 0x0120;
+        while (y16 != 0x01C0) { // CODE_13FC60
+            if (R8(OAMBuffer::YDisp(0) + y16) == 0xF0 && R8(OAMBuffer::YDisp(1) + y16) == 0xF0) break;
+            y16 = static_cast<uint16_t>(y16 + 4);
+        }
+        W16(0x02F8, y16); // CODE_13FC81
+        y = static_cast<uint8_t>(y16);
+        x = R8(Ram::NorSpr_CurrentSlotID);
+    }
+
+    // SMB2U_NorSpr1B_Bullet_Status01 / _NorSpr1E_BirdoEgg ($12B2F3): flies
+    // straight; hitting a wall it bounces back (a bullet dies); once it
+    // has hit something or been thrown, it falls.
+    void Bullet_Status01() {
+        HandleNormalSpriteLevelCollision();
+        CODE_12B2FC();
+    }
+    void CODE_12B2FC() {
+        if (CODE_12BB1C()) return;
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        a = static_cast<uint8_t>(R8(Ram::NorSprXX_StraightEnemyProjectile_HasHitWall + x) |
+                                 R8(Ram::NorSpr_HasBeenTossedTimer + x));
+        if (a != 0) {
+            GenericSpriteGraphicsRt(); // CODE_12A0AE
+            CODE_12A0B1();
+            return;
+        }
+        a = R8(Ram::NorSpr_YSpeed + x); // CODE_12B30C
+        if (Neg(a)) W8(Ram::NorSprXX_StraightEnemyProjectile_HasHitWall + x, a);
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x03); // CODE_12B312
+        if (a != 0) {
+            W8(Ram::NorSprXX_StraightEnemyProjectile_HasHitWall + x, a);
+            a = R8(Ram::NorSpr_SpriteID + x);
+            if (Cmp(a, Def::SpriteID_NorSpr1B_Bullet) == 0) {
+                a = static_cast<uint8_t>(Def::NorSprStatus02_Dead);
+                W8(Ram::NorSpr_CurrentStatus + x, a);
+                Inc(Ram::NorSpr_YPosLo + x);
+                Inc(Ram::NorSpr_YPosLo + x);
+            }
+            CODE_12C24E(); // CODE_12B328
+            CODE_12B641();
+            CODE_12B641();
+        }
+        UpdateNormalSpritePosition_X(); // CODE_12B331
+        GenericSpriteGraphicsRt(); // JMP
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the

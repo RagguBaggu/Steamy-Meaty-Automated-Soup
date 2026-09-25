@@ -143,7 +143,7 @@ SPRITE_DIRECT = ()
 # (its JMP operands, read off the cartridge).
 SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1,
                    0x12D50D, 0x12D209, 0x12AD30, 0x12DC2A, 0x12D5D6, 0x12CED0,
-                   0x12C8FD, 0x12CAB7, 0x12BBA0, 0x12BCE9, 0x12C6E5, 0x12D1A8)
+                   0x12C8FD, 0x12CAB7, 0x12BCE9, 0x12C6E5, 0x12D1A8)
 IMPLEMENTED = {
     0x129D20,  # SMB2U_NorSprStatus00_EmptySlot
     0x129D1B,  # SMB2U_GenSpr49_TurnOffGenerators
@@ -158,6 +158,8 @@ IMPLEMENTED = {
     0x12B0D3, 0x12B0D6, 0x12B13D,  # key, bomb, vegetables
     0x12AC11, 0x12B46E, 0x12AEC3,  # star, Beezos, heart
     0x12B151, 0x12B7BA, 0x12B717,  # potion, door, mushroom block/POW
+    0x12AE26, 0x12AF56, 0x12B2F3,  # Trouter, Birdo, bullet/egg
+    0x12ABAA, 0x12ABCA, 0x12AE10, 0x12AF2D,  # key, crystal, Trouter, Birdo inits
 }
 
 
