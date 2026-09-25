@@ -245,6 +245,32 @@ IMPLEMENTED = {
     0x12ABAA, 0x12ABCA, 0x12AE10, 0x12AF2D,  # key, crystal, Trouter, Birdo inits
     0x12AC8D, 0x12AC78,  # the Hawkmouth, its init
     0x12B9E9,  # the Koopa shell
+    # M4 group A (SpritesM4A.inc): world 1's remaining enemies.
+    0x129FE3, 0x12A00F, 0x12B373,  # Yellow Beezo init, Phanto
+    0x12A9D3, 0x12A9E3,  # the Sparks
+    0x12CCBA, 0x12CCC5, 0x12CD44,  # the Cobrats
+    0x12AACE, 0x12A01C, 0x12B4A3,  # the fireball, the Bob-omb
+    0x12C613, 0x12C68E, 0x12C4F6, 0x12C6E5,  # Pidgit and the magic carpet
+    # M4 group B (SpritesM4B.inc): Mouser, Tryclyde, Pokey, the Pansers,
+    # the Albatoss and Yellow Beezo generators.
+    0x12C7F8, 0x12C808, 0x12C885,  # Mouser
+    0x12CA80, 0x12CA91, 0x12CAB7,  # Tryclyde
+    0x12CDE8, 0x12CDF0, 0x12CED0,  # Pokey
+    0x12AB21, 0x12AB19,  # the Pansers
+    0x12AA48, 0x12AA79,  # generators $47, $48
+    # M4 group C (SpritesM4C.inc): worlds 3-4's enemies.
+    0x12C97A, 0x12C8FD, 0x12C1A1,  # Ostro, its draw, Porcupo's draw
+    0x12B27D, 0x12B276, 0x12B29D, 0x12BCE9,  # the Albatosses
+    0x12D796, 0x12A9CB, 0x12AC25,  # Flurry, the spawning vases
+    0x12D440, 0x12D50D, 0x12B2E6,  # the Autobomb and its fireball
+    0x12D595, 0x12D59D, 0x12D5D6,  # the water spout
+    # M4 group D (SpritesM4D.inc): the late bosses, the rocket, the veggie
+    # generator.
+    0x12D2FD, 0x12D30A, 0x12D3C4, 0x12D209,  # Fryguy and the Mini Fryguys
+    0x12C270, 0x12C286, 0x12C331, 0x12C469, 0x12C4A2,  # Clawgrip and his rock
+    0x12D800, 0x12D809, 0x12D8FE,  # the Hawkmouth boss
+    0x12DB43, 0x12DB51, 0x12DC2A, 0x12DC1C,  # Wart and his bubbles
+    0x12CFC3, 0x12D1A8, 0x12DAF6,  # the rocket, the veggie generator
 }
 
 

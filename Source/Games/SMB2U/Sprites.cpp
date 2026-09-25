@@ -378,6 +378,10 @@ private:
             CODE_129D28();
             CODE_12BB66();
             CODE_129D57();
+            if (unwindSpriteFrame_) { // the Hawkmouth boss's PLA x4: to CODE_129B00's RTL
+                unwindSpriteFrame_ = false;
+                return;
+            }
             x = R8(Ram::NorSpr_CurrentSlotID);
             if (Neg(--x)) break;
         }
@@ -394,7 +398,12 @@ private:
             W8(Ram::GenSpr_SpriteID, a);
             return;
         }
-        Untranslated(routine);
+        switch (routine) {
+        case 0x12AA48: AlbatossGenerator(); return;    // $47
+        case 0x12AA79: YellowBeezoGenerator(); return; // $48
+        case 0x12DAF6: VeggieGenerator(); return;      // $4A
+        default: Untranslated(routine);
+        }
     }
 
     // CODE_129D28: the random number generator -- two bytes a slot at
@@ -723,6 +732,22 @@ private:
         case 0x12AE10: Trouter_InitRt(); return;    // $13
         case 0x12AF2D: Birdo_InitRt(); return;      // $1C
         case 0x12AC78: Hawkmouth_InitRt(); return;  // $42, $43
+        case 0x129FE3: YellowBeezo_InitRt(); return; // $0F
+        case 0x12A00F: Phanto_InitRt(); return;     // $17
+        case 0x12A9D3: Spark_InitRt(); return;      // $2E-$31
+        case 0x12CCBA: Cobrat_InitRt(); return;     // $18, $19
+        case 0x12A01C: BobOmb_InitRt(); return;     // $09
+        case 0x12C7F8: Mouser_InitRt(); return;     // $1D
+        case 0x12CA80: Tryclyde_InitRt(); return;   // $1F
+        case 0x12CDE8: Pokey_InitRt(); return;      // $1A
+        case 0x12B27D: RightFlyingAlbatoss_InitRt(); return; // $0B
+        case 0x12B276: LeftFlyingAlbatoss_InitRt(); return;  // $0C
+        case 0x12A9CB: EnemySpawningVase_InitRt(); return;   // $15, $16
+        case 0x12D595: WaterSpout_InitRt(); return;  // $28
+        case 0x12D2FD: FryGuy_InitRt(); return;      // $2A, $2B
+        case 0x12C270: Clawgrip_InitRt(); return;    // $21
+        case 0x12D800: HawkmouthBoss_InitRt(); return; // $2D
+        case 0x12DB43: Wart_InitRt(); return;        // $2C
         default: Untranslated(routine);
         }
     }
@@ -886,6 +911,7 @@ private:
         }
         // CODE_12A91A
         CODE_12A93D();
+        if (unwindSpriteFrame_) return; // the Hawkmouth boss's PLA x4
         if (R8(Ram::Level_IsHorizontalLevelFlag) == 0) {
             a = R8(Ram::NorSpr_SpriteID + x);
             if (Cmp(a, Def::SpriteID_NorSpr0F_YellowBeezo) == 0) {
@@ -930,6 +956,34 @@ private:
         case 0x12B2F3: Bullet_Status01(); return;         // $1B, $1E
         case 0x12B9E9: KoopaShell_Status01(); return;     // $35
         case 0x12AC8D: Hawkmouth_Status01(); return;      // $42, $43
+        case 0x12B373: Phanto_Status01(); return;         // $17
+        case 0x12A9E3: Spark_Status01(); return;          // $2E-$31
+        case 0x12CCC5: GroundCobrat_Status01(); return;   // $19
+        case 0x12CD44: VaseCobrat_Status01(); return;     // $18
+        case 0x12AACE: Fireball_Status01(); return;       // $20
+        case 0x12B4A3: BobOmb_Status01(); return;         // $09
+        case 0x12C613: Pidgit_Status01(); return;         // $12
+        case 0x12C4F6: MagicCarpet_Status01(); return;    // $41
+        case 0x12C808: Mouser_Status01(); return;         // $1D
+        case 0x12CA91: Tryclyde_Status01(); return;       // $1F
+        case 0x12CDF0: Pokey_Status01(); return;          // $1A
+        case 0x12AB21: Panser_Status01(); return;         // $23, $25
+        case 0x12AB19: BluePanser_Status01(); return;     // $24
+        case 0x12C97A: Ostro_Status01(); return;          // $08
+        case 0x12B29D: Albatoss_Status01(); return;       // $0A-$0C
+        case 0x12D796: Flurry_Status01(); return;         // $29
+        case 0x12AC25: EnemySpawningVase_Status01(); return; // $15, $16
+        case 0x12D440: Autobomb_Status01(); return;       // $26
+        case 0x12B2E6: AutobombFireball_Status01(); return; // $27
+        case 0x12D59D: WaterSpout_Status01(); return;     // $28
+        case 0x12D30A: FryGuy_Status01(); return;         // $2A
+        case 0x12D3C4: MiniFryguy_Status01(); return;     // $2B
+        case 0x12C286: Clawgrip_Status01(); return;       // $21
+        case 0x12C469: ClawgripRock_Status01(); return;   // $22
+        case 0x12D809: HawkmouthBoss_Status01(); return;  // $2D
+        case 0x12DB51: Wart_Status01(); return;           // $2C
+        case 0x12DC1C: WartBubble_Status01(); return;     // $11
+        case 0x12CFC3: RocketShip_Status01(); return;     // $38
         default: Untranslated(routine);
         }
     }
@@ -1265,6 +1319,32 @@ private:
                     Birdo_CODE_12BBA6();
                 } else if (own.target == 0x12AD30) {
                     CODE_12AD36();
+                } else if (own.target == 0x12C68E) {
+                    CODE_12C68E();
+                } else if (own.target == 0x12C885) {
+                    Mouser_GFXRt();
+                } else if (own.target == 0x12CAB7) {
+                    Tryclyde_CODE_12CAB7();
+                } else if (own.target == 0x12CED0) {
+                    Pokey_GFXRt();
+                } else if (own.target == 0x12C8FD) {
+                    CODE_12C8FD(); // Y = the sprite's ID
+                } else if (own.target == 0x12C1A1) {
+                    CODE_12C1A7();
+                } else if (own.target == 0x12D50D) {
+                    CODE_12D50D();
+                } else if (own.target == 0x12D5D6) {
+                    CODE_12D5D6();
+                } else if (own.target == 0x12D209) {
+                    CODE_12D209();
+                } else if (own.target == 0x12C331) {
+                    Clawgrip_GFXRt();
+                } else if (own.target == 0x12C4A2) {
+                    ClawgripRock_GFXRt();
+                } else if (own.target == 0x12D8FE) {
+                    HawkmouthBoss_GFXRt();
+                } else if (own.target == 0x12DC2A) {
+                    CODE_12DC2A();
                 } else {
                     Untranslated(own.target);
                 }
@@ -1274,14 +1354,14 @@ private:
         // CODE_12BDB0: the three Albatosses (CODE_12BCEF).
         if ((Cmp(y, Def::SpriteID_NorSpr0A_AlbatossCarryingBobomb), c) &&
             (Cmp(y, Def::SpriteID_NorSpr0D_FollowingNinji), !c)) {
-            Untranslated(0x12BCE9);
+            CODE_12BCEF();
             return;
         }
         // CODE_12BDBB: the magic carpet (CODE_12C6E5).
         if (Cmp(y, Def::SpriteID_NorSpr41_MagicCarpet) == 0) {
             W8(0x02F8, R8(Ram::Level_OAMBufferIndexLo));
             W8(0x02F9, R8(Ram::Level_OAMBufferIndexHi));
-            Untranslated(0x12C6E5);
+            CODE_12C6E5();
             return;
         }
         CODE_12BDCF();
@@ -1292,7 +1372,7 @@ private:
     void CODE_12BDCF() {
         y = R8(Ram::NorSpr_SpriteID + x);
         if (Cmp(y, Def::SpriteID_NorSpr38_RocketShip) == 0) {
-            Untranslated(0x12D1A8);
+            CODE_12D1A8();
             return;
         }
         a = R8(kDATA_11993B + y); // CODE_12BDD8
@@ -1410,24 +1490,38 @@ private:
                     AslM(Ram::Level_XOffscreenSpriteFlags);
                 }
             }
-            // CODE_12BED6
-            CODE_12C041();
-            a = static_cast<uint8_t>(R8(0x05) & 0x04);
-            if (a != 0) {
-                W8(0x00, R8(Ram::Level_SpriteTileYDispLo));
-                W8(0x01, R8(Ram::Level_SpriteTileXDispLo));
-                W8(Ram::Level_XOffscreenSpriteFlags, R8(0x08));
-                a = R8(0x02);
-                if (Cmp(a, 0x01) != 0) {
-                    a = R8(0x01);
-                    Adc(0x0F);
-                    W8(0x01, a);
-                    AslM(Ram::Level_XOffscreenSpriteFlags);
-                    AslM(Ram::Level_XOffscreenSpriteFlags);
-                }
+            CODE_12BED6();
+            return;
+        }
+        CODE_12BEFD();
+    }
+
+    // CODE_12BED6: a two-column sprite's first column (CODE_12C041), the
+    // second's X and off-screen bits, then CODE_12BEFD. The rocket enters
+    // here.
+    void CODE_12BED6() {
+        CODE_12C041();
+        a = static_cast<uint8_t>(R8(0x05) & 0x04);
+        if (a != 0) {
+            W8(0x00, R8(Ram::Level_SpriteTileYDispLo));
+            W8(0x01, R8(Ram::Level_SpriteTileXDispLo));
+            W8(Ram::Level_XOffscreenSpriteFlags, R8(0x08));
+            a = R8(0x02);
+            if (Cmp(a, 0x01) != 0) {
+                a = R8(0x01);
+                Adc(0x0F);
+                W8(0x01, a);
+                AslM(Ram::Level_XOffscreenSpriteFlags);
+                AslM(Ram::Level_XOffscreenSpriteFlags);
             }
         }
-        // CODE_12BEFD
+        CODE_12BEFD();
+    }
+
+    // CODE_12BEFD: the tail of GenericSpriteGraphicsRt_Entry2 -- the (last)
+    // row through CODE_12C041, the vertical-flip row swap, the flashing
+    // palette and a vertical level's wrap copy. The Albatosses enter here.
+    void CODE_12BEFD() {
         CODE_12C041();
         // USA arm: a two-row sprite flipped vertically swaps its rows' Y
         // (the $20 case swaps with its second column's pair instead, then
@@ -3681,7 +3775,12 @@ private:
     // at ledges; thrown, they bounce and slow down.
     void Walker_CODE_12B4D7() {
         HandleNormalSpriteLevelCollision();
-        if (CODE_12BB1C()) return; // CODE_12B4DA
+        CODE_12B4DA();
+    }
+    // CODE_12B4DA ($12B4D4): the walker after its level collision (Flurry
+    // off the ice enters here).
+    void CODE_12B4DA() {
+        if (CODE_12BB1C()) return;
         a = R8(Ram::NorSpr09_BobOmb_EmergeFromVaseTimer + x);
         if (a != 0) {
             a = static_cast<uint8_t>(R8(0x5B + x) & 0x08);
@@ -4339,16 +4438,7 @@ private:
                     W8(Ram::Player_CarryingSomethingFlag, a);
                     W8(Ram::NorSpr_IsBeingCarriedFlag + x, a);
                 }
-                // CODE_12B126: the USA arm (no on-screen check).
-                a = static_cast<uint8_t>(Def::NorSprStatus04_Explosion);
-                W8(Ram::NorSpr_CurrentStatus + x, a);
-                a = 0x20;
-                W8(Ram::NorSprStatus04_Explosion_DespawnTimer + x, a);
-                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_CannonShoot);
-                W8(Ram::Global_SoundCh3, a);
-                a = 0x01;
-                Lsr();
-                W8(Ram::NorSpr_HasBeenTossedTimer + x, a);
+                CODE_12B126();
                 return;
             }
             if ((Cmp(a, 0x40), !c)) { // CODE_12B13A
@@ -5016,7 +5106,10 @@ private:
             if (Cmp(y, 0x08) == 0) {
                 a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_YoshiSpit);
                 W8(Ram::Global_SoundCh1, a);
-                if (SpawnBulletProjectile_HighPriority()) CODE_12AFF0(); // BMI CODE_12B02A
+                if (SpawnBulletProjectile_HighPriority()) {
+                    CODE_12AFF0(); // ends in CODE_12B013's JMP CODE_12B02A (the draw)
+                    return;
+                }
             }
             GenericSpriteGraphicsRt(); // CODE_12B02A: JMP
             return;
@@ -5062,17 +5155,7 @@ private:
         } else {
             a = static_cast<uint8_t>(Def::SpriteID_NorSpr1E_BirdoEgg); // CODE_12B011
         }
-        W8(Ram::NorSpr_SpriteID + x, a); // CODE_12B013
-        a = R8(Ram::NorSpr_YPosLo + x);
-        c = false;
-        Adc(0x03);
-        W8(Ram::NorSpr_YPosLo + x, a);
-        y = R8(Ram::NorSpr_FacingDirection + x);
-        a = R8(Ram::NorSpr_XPosLo + x);
-        Adc(R8(kDATA_11980E + y));
-        W8(Ram::NorSpr_XPosLo + x, a);
-        CODE_1299A4(); // CODE_129F81: the same instructions
-        x = R8(Ram::NorSpr_CurrentSlotID);
+        CODE_12B013(); // (SpritesM4C.inc; the Autobomb spits through it too)
     }
 
     // CODE_12A0B9 ($12A0B2): CODE_12A0B1 without the X move.
@@ -5625,6 +5708,13 @@ private:
         a = static_cast<uint8_t>(v);
         b = static_cast<uint8_t>(v >> 8);
     }
+
+    // M4's sprites, one file per group (world 1's enemies, the world 1-2
+    // bosses and world 2, worlds 3-4, the late bosses).
+#include "Games/SMB2U/SpritesM4A.inc"
+#include "Games/SMB2U/SpritesM4B.inc"
+#include "Games/SMB2U/SpritesM4C.inc"
+#include "Games/SMB2U/SpritesM4D.inc"
 };
 
 void Game::Sprites_CODE_129B00() {

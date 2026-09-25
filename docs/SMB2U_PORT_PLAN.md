@@ -1169,6 +1169,32 @@ and the slot-machine bonus game.
   already set lands in `CODE_1186D4`'s frame loop, as the ROM does. Gate:
   `--pause-check N:PAD` + `exit_check.py D PAD --pause`
   (`oracle_level.run_pause`), pads 3-5.
+- **Unit 4, every remaining sprite** (2026-09-25): all 71 IDs' init,
+  status and draw routines and all four generators are now translated --
+  no dispatch target is left to `Untranslated`. Four files included inside
+  `SpriteEngine` (no CMake change): `SpritesM4A.inc` (world 1: the Yellow
+  Beezo's init, Phanto, the Sparks, both Cobrats, the fireball, the
+  Bob-omb, Pidgit and the magic carpet with bank $15's `CODE_15D21F`),
+  `SpritesM4B.inc` (Mouser, Tryclyde, Pokey, the Pansers, generators $47
+  and $48), `SpritesM4C.inc` (Ostro, Porcupo's draw, the Albatosses with
+  bank $13's `CODE_139110`, Flurry, the spawning vases, the Autobomb and
+  its fireball, the water spout) and `SpritesM4D.inc` (Fryguy and the Mini
+  Fryguys, Clawgrip and his rock, the Hawkmouth boss, Wart and his bubbles,
+  the rocket, the veggie generator). Three entry points into the middle of
+  existing routines were split out for them: `CODE_12BED6`/`CODE_12BEFD`
+  (the tail of `GenericSpriteGraphicsRt_Entry2`, entered by the rocket and
+  the Albatosses), `CODE_12B4DA` (the walker after its level collision,
+  Flurry) and `CODE_12B013` (Birdo's spit, shared with the Autobomb). The
+  Hawkmouth boss's swallow ends `PLA` x4 -- out of the whole sprite frame to
+  `CODE_129B00`'s `RTL` -- through `unwindSpriteFrame_`, checked after
+  `CODE_12A93D` and `CODE_129D57`.
+  **Staging through the sprite list:** `build/smb2u-scratch/stage_spawn.py`
+  inserts entries into the RAM copy of the level's sprite list at the
+  camera's spawn column, so the ROM's own parser spawns each sprite and runs
+  its init under the frame check (1-1 after the teleport poke, slots 0-4
+  cleared first; one spawn per frame). Every group was run that way, with
+  pokes to reach the rare paths (a Bob-omb's short fuse, the Phanto woken,
+  Fryguy at 1 HP, Wart at 0, the Hawkmouth boss's stage mouth opened).
 
 ### M5 -- endings, save, polish
 
