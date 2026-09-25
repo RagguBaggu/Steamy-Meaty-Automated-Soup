@@ -266,6 +266,7 @@ private:
     void EnterDoor_CODE_128932();                 // $128932 (Unit 1)
     void DoorEntered_CODE_128B20();               // $128B20: a door sprite's collision (Unit 4b)
     void SetReturnPoint_CODE_13FA42();            // SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace_Main
+    void WriteTileAtSprite_CODE_13FA0D();         // $13FA0D: tile A under slot X (a mushroom block landing)
     void ScrollHorizontal_CODE_14EE7A();          // $14EE7A (Unit 2)
     void ScrollVertical_CODE_14E754();            // $14E754 (Unit 2)
     void DrawPlayerSprite();                      // SMB2U_DrawPlayerSprite_Main ($14E14A) (Unit 3)

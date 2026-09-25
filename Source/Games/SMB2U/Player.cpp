@@ -49,6 +49,7 @@ public:
     void EnterDoor() { CODE_128932(); }
     void DoorEntered() { CODE_128B20(); }
     void SetReturnPoint() { SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace(); }
+    void WriteTile() { CODE_13FA0D(); }
 
     // Routines this unit reaches but does not translate (logged by Game).
     std::vector<const char*> stubs;
@@ -1946,6 +1947,12 @@ void Game::DoorEntered_CODE_128B20() {
 void Game::SetReturnPoint_CODE_13FA42() {
     PlayerEngine engine(bus_, &cpu_);
     engine.SetReturnPoint();
+    for (const char* name : engine.stubs) Stub(name, "M4");
+}
+
+void Game::WriteTileAtSprite_CODE_13FA0D() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.WriteTile();
     for (const char* name : engine.stubs) Stub(name, "M4");
 }
 

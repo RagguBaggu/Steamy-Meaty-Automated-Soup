@@ -142,7 +142,7 @@ SPRITE_DIRECT = ()
 # The sprites SMB2U_GenericSpriteGraphicsRt_Main hands to their own drawing
 # (its JMP operands, read off the cartridge).
 SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1,
-                   0x12D50D, 0x12D209, 0x12AD30, 0x12DC2A, 0x12D5D6, 0x12CED0, 0x12AEDD,
+                   0x12D50D, 0x12D209, 0x12AD30, 0x12DC2A, 0x12D5D6, 0x12CED0,
                    0x12C8FD, 0x12CAB7, 0x12BBA0, 0x12BCE9, 0x12C6E5, 0x12D1A8)
 IMPLEMENTED = {
     0x129D20,  # SMB2U_NorSprStatus00_EmptySlot
@@ -156,6 +156,8 @@ IMPLEMENTED = {
     0x12AE5D, 0x12BA59, 0x12BA64,  # the Hoopster, the falling log
     0x12B027, 0x12B038, 0x12B05E, 0x12B064,  # coin, 1-up, crystal, mushroom/stopwatch
     0x12B0D3, 0x12B0D6, 0x12B13D,  # key, bomb, vegetables
+    0x12AC11, 0x12B46E, 0x12AEC3,  # star, Beezos, heart
+    0x12B151, 0x12B7BA, 0x12B717,  # potion, door, mushroom block/POW
 }
 
 

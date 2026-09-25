@@ -63,6 +63,9 @@ constexpr uint32_t kDATA_11CAFD = 0x11CAFD, kDATA_11AB2F = 0x11AB2F, kDATA_11AB3
 constexpr uint32_t kDATA_11982C = 0x11982C, kDATA_119808 = 0x119808, kDATA_11980A = 0x11980A,
                    kDATA_119B50 = 0x119B50; // Ninji jumps, Hoopster speeds/properties, climbable tiles
 constexpr uint32_t kDATA_119819 = 0x119819, kDATA_11981D = 0x11981D; // an item's bounce, thrown off Birdo
+constexpr uint32_t kDATA_119BAE = 0x119BAE, kDATA_11983C = 0x11983C; // a potion's no-door tiles, the door's swing
+constexpr uint32_t kDATA_12B8E2 = 0x12B8DC, kDATA_12B8EA = 0x12B8E4, kDATA_12B8F2 = 0x12B8EC,
+                   kDATA_12B8FA = 0x12B8F4, kDATA_12B902 = 0x12B8FC; // the door's tiles (bank $12 shifted -6)
 constexpr uint32_t kDATA_11982F = 0x11982F; // a Snifit bullet's X speed by facing
 constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
 constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
@@ -905,6 +908,12 @@ private:
         case 0x12B0D3: Key_Status01(); return;            // $3D
         case 0x12B0D6: CODE_12B0DC(); return;             // $37
         case 0x12B13D: SmallVeggie_Status01(); return;    // $32-$34
+        case 0x12AC11: Star_Status01(); return;           // $45
+        case 0x12B46E: Beezo_Status01(); return;          // $0F, $10
+        case 0x12AEC3: RecoveryHeart_Status01(); return;  // $00
+        case 0x12B151: Potion_Status01(); return;         // $3E
+        case 0x12B7BA: Door_Status01(); return;           // $3C
+        case 0x12B717: MushroomBlock_Status01(); return;  // $39, $3A
         default: Untranslated(routine);
         }
     }
@@ -1234,6 +1243,8 @@ private:
             if (Cmp(y, own.id) == 0) {
                 if (own.target == 0x12B147) {
                     CODE_12B14D();
+                } else if (own.target == 0x12AEDD) {
+                    CODE_12AEE3();
                 } else {
                     Untranslated(own.target);
                 }
@@ -4393,6 +4404,425 @@ private:
         W8(Ram::NorSpr_DontClingToBirdoFlag + x, a);
         CODE_1299A4(); // CODE_129F81: JMP
         return false;
+    }
+
+    // SMB2U_NorSpr45_Star_Status01 ($12AC11): floats up, swaying, flashing.
+    void Star_Status01() {
+        a = 0xFC; // the USA arm
+        W8(Ram::NorSpr_YSpeed + x, a);
+        y = 0xF8;
+        a = R8(Ram::Global_FrameCounter);
+        W8(Ram::NorSpr_FlashingTimer + x, a);
+        if (Neg(a)) y = 0x08;
+        W8(Ram::NorSpr_XSpeed + x, y); // CODE_12AC26
+        GenericSpriteGraphicsRt();      // CODE_12A0AE
+        CODE_12A0B1();
+    }
+
+    // SMB2U_NorSprXX_Beezo_Status01 ($12B46E): flies straight, diving at
+    // first (its Y speed winds down every other frame).
+    void Beezo_Status01() {
+        a = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+        if (Cmp(a, 0x02) == 0) return;
+        if (CODE_12BB1C()) return; // CODE_12B47C
+        GenericSpriteGraphicsRt();
+        Inc(0x9F + x);
+        if (CODE_12BA55()) return;
+        Inc(0x9F + x); // CODE_12AA49
+        Inc(0x9F + x);
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if (a == 0) {
+            UpdateNormalSpritePosition_X(); // CODE_12B4A3
+            CODE_12B49D();
+            return;
+        }
+        if (Neg(a)) W8(Ram::NorSpr_HasBeenTossedTimer + x, a);
+        a = R8(Ram::Global_FrameCounter); // CODE_12B496
+        Lsr();
+        if (c) Dec(Ram::NorSpr_YSpeed + x);
+        CODE_12B49D();
+    }
+    void CODE_12B49D() {
+        UpdateNormalSpritePosition_X();
+        UpdateNormalSpritePosition_Y();
+    }
+
+    // SMB2U_NorSpr00_RecoveryHeart_Status01 ($12AEC3): floats up, swaying;
+    // gone once off the screen vertically (the USA arm).
+    void RecoveryHeart_Status01() {
+        a = R8(Ram::Level_YOffscreenSpriteFlag);
+        if (a != 0) {
+            SubOffScreen_EraseSprite();
+            return;
+        }
+        y = 0xFC; // CODE_12AED0
+        a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x20);
+        if (a != 0) y = 0x04;
+        W8(Ram::NorSpr_XSpeed + x, y); // CODE_12AEDA
+        a = 0xF8;
+        W8(Ram::NorSpr_YSpeed + x, a);
+        CODE_12B49D();
+        CODE_12AEE3();
+    }
+
+    // CODE_12AEE3 ($12AEDD): the heart's two 8x8 tiles, flickering between
+    // palettes every 32 frames.
+    void CODE_12AEE3() {
+        a = static_cast<uint8_t>((R8(Ram::Level_XOffscreenSpriteFlags) & 0x08) | R8(Ram::Level_YOffscreenSpriteFlag));
+        if (a != 0) return;
+        const uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+        a = R8(Ram::Level_SpriteTileXDispLo);
+        W8(OAMBuffer::XDisp(0) + y16, a);
+        W8(OAMBuffer::XDisp(1) + y16, a);
+        a = R8(Ram::Level_SpriteTileYDispLo);
+        W8(OAMBuffer::YDisp(0) + y16, a);
+        c = false;
+        Adc(0x08);
+        W8(OAMBuffer::YDisp(1) + y16, a);
+        W8(OAMBuffer::Tile(0) + y16, 0x8A);
+        a = 0x9A;
+        W8(OAMBuffer::Tile(1) + y16, a);
+        a = static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x20) ^ 0x20);
+        Asl();
+        a |= 0x22;
+        W8(OAMBuffer::Prop(0) + y16, a);
+        W8(OAMBuffer::Prop(1) + y16, a);
+        a = 0x00;
+        W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), a);
+        W8(OAMTileSizeBuffer::Slot(1) + (y16 >> 2), a);
+        y = static_cast<uint8_t>(y16);
+    }
+
+    // SMB2U_NorSpr3E_Potion_Status01 ($12B151): thrown, it bounces off
+    // walls; landing, any other door puffs away and it becomes a door on
+    // the tile above (a puff instead on a DATA_119BAE tile), with a puff
+    // beside it. Not on a vertical level (the door is erased) or off the
+    // screen's top on a horizontal one.
+    void Potion_Status01() {
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        HandleNormalSpriteLevelCollision();
+        a = R8(0x5B + x);
+        const uint8_t sides = a; // PHA
+        a &= 0x03;
+        if (a != 0) {
+            CODE_12C24E();
+            CODE_12B641();
+            CODE_12B641();
+        }
+        a = static_cast<uint8_t>(sides & 0x04); // CODE_12B16D: PLA
+        if (a == 0) {
+            SmallVeggie_Status01(); // CODE_12B143
+            return;
+        }
+        CODE_12B65F();
+        {
+            const uint8_t slot = x; // PHX
+            for (x = static_cast<uint8_t>(Def::MaxNormalSpriteSlot); !Neg(x); --x) { // CODE_12B178
+                a = R8(Ram::NorSpr_CurrentStatus + x);
+                if (Cmp(a, Def::NorSprStatus01_Normal) != 0) continue;
+                a = R8(Ram::NorSpr_SpriteID + x);
+                if (Cmp(a, Def::SpriteID_NorSpr3C_Door) != 0) continue;
+                CODE_12B1FF(); // leaves X = the current slot, and the loop goes on from there
+            }
+            x = slot; // PLX
+        }
+        a = R8(Ram::NorSpr_XPosLo + x);
+        Adc(0x07);
+        a &= 0xF0;
+        W8(Ram::NorSpr_XPosLo + x, a);
+        a = R8(Ram::NorSpr_XPosHi + x);
+        Adc(0x00);
+        W8(Ram::NorSpr_XPosHi + x, a);
+        HandleNormalSpriteLevelCollision(); // PHX / PLX
+        a = R8(Ram::NorSpr_YPosLo + x);
+        c = true;
+        Sbc(0x10);
+        W8(Ram::NorSpr_YPosLo + x, a);
+        if ((Cmp(a, 0xE0), c) && R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
+            SubOffScreen_EraseSprite();
+            return;
+        }
+        // CODE_12B1B1
+        a = 0x10;
+        W8(0x0453 + x, a);
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_MagicShoot);
+        W8(Ram::Global_SoundCh1, a);
+        Inc(0xB1 + x);
+        a = static_cast<uint8_t>(Def::SpriteID_NorSpr3C_Door);
+        W8(Ram::NorSpr_SpriteID + x, a);
+        {
+            const uint8_t slot = x; // PHX
+            bool puff = false;
+            for (x = 0x05; !Neg(x); --x) { // CODE_12B1C4
+                a = R8(kDATA_119BAE + x);
+                if (Cmp(a, R8(0x00)) == 0) {
+                    puff = true;
+                    break;
+                }
+            }
+            x = slot; // PLX
+            if (puff) {
+                a = static_cast<uint8_t>(Def::NorSprStatus05_SmokePuff); // CODE_12B1D2
+                W8(Ram::NorSpr_CurrentStatus + x, a);
+            }
+        }
+        CODE_1299A4(); // CODE_12B1D8 -> CODE_129F81: the same instructions
+        a = 0x10;
+        W8(Ram::NorSpr3C_Door_UnusedRAM7E0594, a);
+        a = R8(Ram::Level_IsHorizontalLevelFlag);
+        if (a == 0) SubOffScreen_EraseSprite();
+        // CODE_12B1E7: the puff beside it.
+        if (!FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03))) return;
+        y = R8(0x00);
+        W8(Ram::NorSpr_XPosLo + y, R8(Ram::NorSpr_XPosLo + x));
+        a = R8(Ram::NorSpr_XPosHi + x);
+        W8(Ram::NorSpr_XPosHi + y, a);
+        a = 0x41;
+        W8(Ram::NorSpr_PropertyBits0065 + y, a);
+        a = y;
+        x = a;
+        CODE_12B1FF();
+    }
+
+    // SMB2U_NorSpr3C_Door_Status01 ($12B7BA): a potion's door (or the
+    // subspace one back): the subspace timer throwing the player out,
+    // opening as the player enters (its right half swinging, drawn at OAM
+    // $1D8/$1E0 or $0040 once through), and when it shuts behind the
+    // player, into or out of subspace -- or the teleport.
+    void Door_Status01() {
+        a = 0x04;
+        W8(Ram::NorSpr_PropertyBits0489 + x, a);
+        a = 0x02;
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        y = R8(Ram::NorSpr3C_Door_WaitBeforeBeingKickedOutOfSubspaceTimer);
+        if (y != 0 && (a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x03)) == 0 &&
+            (y = R8(Ram::Player_CurrentState), Cmp(y, Def::PlayerState07_Dead) != 0) &&
+            (a = R8(Ram::Level_OrangeDoorAnimationFrameCounter)) == 0 &&
+            Dec(Ram::NorSpr3C_Door_WaitBeforeBeingKickedOutOfSubspaceTimer) == 0) {
+            W8(Ram::Player_InsideGenericVaseOrSubspaceFlag, a);
+            game_.ClearSpriteSlots_CODE_14E35A();
+            x = R8(Ram::NorSpr_CurrentSlotID); // JMP CODE_12B8DF
+            return;
+        }
+        // CODE_12B7EE
+        a = R8(0x0453 + x);
+        if (a != 0) return; // CODE_12B7BF
+        a = R8(Ram::NorSpr3C_Door_DespawnTimer);
+        if (a != 0 && Dec(Ram::NorSpr3C_Door_DespawnTimer) == 0) {
+            CODE_12B1FF(); // JMP
+            return;
+        }
+        // CODE_12B800
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) | 0x40);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        y = R8(Ram::Level_OrangeDoorAnimationFrameCounter);
+        a = R8(kDATA_11983C + y);
+        y = 0x00;
+        Asl();
+        if (c) {
+            ++y;
+            W8(Ram::NorSpr_FacingDirection + x, y);
+        }
+        // CODE_12B814: the swinging half.
+        a = R8(Ram::Level_OrangeDoorAnimationFrameCounter);
+        if (a != 0) {
+            y = 0xF8;
+            a = R8(Ram::Level_OrangeDoorAnimationFrameCounter);
+            if ((Cmp(a, 0x09), c)) y = 0xD8;
+            W8(Ram::Level_OAMBufferIndexLo, y); // CODE_12B824
+            y = 0x01;
+            W8(Ram::Level_OAMBufferIndexHi, y);
+            W8(0x02F8, R8(Ram::Level_OAMBufferIndexLo));
+            W8(0x02F9, R8(Ram::Level_OAMBufferIndexHi));
+            a = 0x78;
+            GenericSpriteGraphicsRt_Entry2();
+            const uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+            a = R8(OAMBuffer::XDisp(0) + y16);
+            W8(OAMBuffer::XDisp(1) + y16, a);
+            y = static_cast<uint8_t>(y16);
+        }
+        // CODE_12B84A
+        y = 0xE0;
+        a = R8(Ram::Level_OAMBufferIndexLo);
+        if (Cmp(a, 0xD8) != 0) y = 0xD8;
+        W8(Ram::Level_OAMBufferIndexLo, y); // CODE_12B855
+        y = 0x01;
+        W8(Ram::Level_OAMBufferIndexHi, y);
+        a = R8(Ram::Level_OrangeDoorAnimationFrameCounter);
+        if ((Cmp(a, 0x19), c)) {
+            if (Cmp(a, 0x30) == 0) {
+                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Door2);
+                W8(Ram::Global_SoundCh3, a);
+            }
+            y = 0x40; // CODE_12B86D
+            W8(Ram::Level_OAMBufferIndexLo, y);
+            W8(Ram::Level_OAMBufferIndexHi, 0x00);
+        }
+        // CODE_12B875
+        a = 0x74;
+        y = R8(Ram::NorSpr3C_Door_IsLockedFlag + x);
+        if (y != 0) a = 0x7C;
+        CODE_12B90A(); // CODE_12B87E
+        x = R8(Ram::Level_OrangeDoorAnimationFrameCounter);
+        if (x != 0) {
+            Inc(Ram::Level_OrangeDoorAnimationFrameCounter);
+            y = R8(Ram::Level_OAMBufferIndexLo);
+            a = R8(kDATA_11983C + x);
+            if (!Neg(a)) {
+                const uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+                c = false;
+                Adc(R8(OAMBuffer::XDisp(0) + y16));
+                for (unsigned k = 0; k < 4; ++k) W8(OAMBuffer::XDisp(k) + y16, a);
+                y = static_cast<uint8_t>(y16);
+                if (Cmp(x, 0x30) == 0) {
+                    // Shut: every door sprite goes, and the player is
+                    // through.
+                    W8(Ram::Level_OrangeDoorAnimationFrameCounter, 0x00);
+                    for (x = static_cast<uint8_t>(Def::MaxNormalSpriteSlot); !Neg(x); --x) { // CODE_12B8B1
+                        a = R8(Ram::NorSpr_SpriteID + x);
+                        if (Cmp(a, Def::SpriteID_NorSpr3C_Door) != 0) continue;
+                        W8(Ram::NorSpr_SpriteID + x, 0x00);
+                        W8(Ram::NorSpr_CurrentStatus + x, 0x00);
+                        y = R8(Ram::NorSpr_SpriteListIndex + x);
+                        if (Neg(y)) continue;
+                        a = static_cast<uint8_t>(List(y) & 0x7F);
+                        SetList(y, a);
+                    }
+                    x = R8(Ram::NorSpr_CurrentSlotID);
+                    a = R8(Ram::Player_EntranceTypeToUse);
+                    if (Cmp(a, 0x01) == 0) {
+                        Inc(Ram::Player_TeleportFlag);
+                    } else {
+                        a = static_cast<uint8_t>(R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) ^ 0x02); // CODE_12B8D7
+                        W8(Ram::Player_InsideGenericVaseOrSubspaceFlag, a);
+                    }
+                }
+            }
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12B8DF
+    }
+
+    // CODE_12B90A: the door's eight 8x8 tiles (DATA_12B8E2, or the locked
+    // door's DATA_12B8EA with its palettes), each tile's X bit 8 its own.
+    void CODE_12B90A() {
+        a &= 0x08;
+        W8(0x00, a);
+        uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+        W8(0x02, 0x07);
+        for (uint16_t k = 0;; ++k) { // CODE_12B91A
+            W8(0x04, R8(Ram::Level_SpriteTileXDispLo));
+            W8(0x05, R8(Ram::Level_SpriteTileXDispHi));
+            const uint16_t sx = static_cast<uint16_t>(R8(kDATA_12B8F2 + k) + R16(0x04));
+            W16(0x04, (sx & 0xFF00) ? 0x0100 : 0x0000);
+            a = R8(kDATA_12B8F2 + k);
+            c = false;
+            Adc(R8(Ram::Level_SpriteTileXDispLo));
+            W8(OAMBuffer::XDisp(0) + y16, a);
+            a = R8(kDATA_12B8FA + k);
+            c = false;
+            Adc(R8(Ram::Level_SpriteTileYDispLo));
+            W8(OAMBuffer::YDisp(0) + y16, a);
+            uint8_t tile;
+            if (R8(0x00) == 0) {
+                tile = R8(kDATA_12B8E2 + k);
+                a = 0x22;
+            } else {
+                tile = R8(kDATA_12B8EA + k); // CODE_12B961
+                a = R8(kDATA_12B902 + k);
+            }
+            W8(OAMBuffer::Prop(0) + y16, a); // CODE_12B96A
+            a = tile;
+            W8(OAMBuffer::Tile(0) + y16, a);
+            a = R8(0x05);
+            W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), a);
+            y16 = static_cast<uint16_t>(y16 + 4); // CODE_12B980
+            x = static_cast<uint8_t>(k + 1);
+            if (Neg(Dec(0x02))) break;
+        }
+        y = static_cast<uint8_t>(y16);
+    }
+
+    // SMB2U_NorSpr39_MushroomBlock_Status01 / _NorSpr3A_POWBlock ($12B717):
+    // carried, or lying still; thrown, it snaps to the tile column against
+    // a wall, bounces off the ground once, and lands: a POW shakes the
+    // screen, a mushroom block turns back into its tile.
+    void MushroomBlock_Status01() {
+        // CODE_12B721
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        GenericSpriteGraphicsRt(); // CODE_12B72A
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if ((Cmp(a, Def::SpriteID_NorSpr3A_POWBlock), c)) {
+            HandleNormalSpriteLevelCollision(); // CODE_12B738
+        } else {
+            HandleNormalSpriteLevelCollision_Entry2();
+        }
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x); // CODE_12B73B
+        if (a == 0) return;
+        CODE_12A0B1();
+        a = R8(0x5B + x); // PLA / PLA: out of the status routine after this
+        const uint8_t sides = a;
+        a &= 0x03;
+        if (a != 0) {
+            a = 0x00;
+            W8(Ram::NorSpr_XSpeed + x, a);
+            a = R8(Ram::NorSpr_XPosLo + x);
+            Adc(0x08);
+            a &= 0xF0;
+            W8(Ram::NorSpr_XPosLo + x, a);
+            a = R8(Ram::Level_IsHorizontalLevelFlag);
+            if (a != 0) {
+                a = R8(Ram::NorSpr_XPosHi + x);
+                Adc(0x00);
+                W8(Ram::NorSpr_XPosHi + x, a);
+            }
+        }
+        a = sides; // CODE_12B762: PLA
+        y = R8(Ram::NorSpr_YSpeed + x);
+        if (Neg(y)) return;
+        a &= 0x04;
+        if (a == 0) return;
+        a = R8(0x0E);
+        if (Cmp(a, 0x26) == 0) {
+            a = R8(Ram::NorSpr_XSpeed + x);
+            if (a != 0) {
+                a = 0x14;
+                CODE_12B661(); // JMP
+                return;
+            }
+        }
+        // CODE_12B77A
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr3A_POWBlock) == 0) {
+            a = 0x20;
+            W8(Ram::Level_ShakeLayer1Timer, a);
+            a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_BulletShoot);
+            W8(Ram::Global_SoundCh3, a);
+            a = static_cast<uint8_t>(Def::NorSprStatus08_DrawPOWBlockSmoke);
+            W8(Ram::NorSpr_CurrentStatus + x, a); // CODE_12BA45
+            a = 0x18;
+            W8(Ram::NorSprStatus03_DrawCrumblingRock_DespawnTimer + x, a);
+            return;
+        }
+        // CODE_12B78F
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if ((Cmp(a, 0x16), c)) {
+            CODE_12B65F(); // CODE_12B7AB
+            a = 0xF5;
+            CODE_12B63B(); // JMP
+            return;
+        }
+        a = R8(Ram::NorSpr_XSpeed + x);
+        if (Neg(a)) a = static_cast<uint8_t>((a ^ 0xFF) + 1);
+        if ((Cmp(a, 0x30), c)) { // CODE_12B79C
+            a = Neg(R8(Ram::NorSpr_XSpeed + x)) ? 0xD1 : 0x2F;
+            W8(Ram::NorSpr_XSpeed + x, a); // CODE_12B7A8
+            return;
+        }
+        CODE_12B65F(); // CODE_12B7B3
+        a = R8(Ram::NorSpr39_MushroomBlock_TileToTurnInto + x);
+        game_.WriteTileAtSprite_CODE_13FA0D();
+        SubOffScreen_EraseSprite(); // JMP
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the
