@@ -151,6 +151,9 @@ IMPLEMENTED = {
     0x12A84C,  # SMB2U_NorSprStatus01_Normal
     0x12A024, 0x12A164, 0x12A2BF, 0x12A483,  # statuses 02-05
     0x12A6AB, 0x12A276, 0x12A1AC, 0x12A0C2,  # statuses 06-09
+    0x12B4D1,  # the walkers, IDs $01-$07
+    0x12AC85, 0x12B41A, 0x12B43E,  # CODE_12AC8B init, the Ninjis
+    0x12AE5D, 0x12BA59, 0x12BA64,  # the Hoopster, the falling log
 }
 
 

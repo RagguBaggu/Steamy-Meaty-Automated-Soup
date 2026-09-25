@@ -58,6 +58,11 @@ constexpr uint32_t kDATA_1197E0 = 0x1197E0, kDATA_1197E4 = 0x1197E4; // CODE_12A
 constexpr uint32_t kDATA_11986F = 0x11986F, kDATA_11993B = 0x11993B, kDATA_119992 = 0x119992; // the tile sets
 constexpr uint32_t kDATA_15EBA5 = 0x15EBA5, kDATA_15EBEC = 0x15EBEC; // palette/size, Y offset by ID
 constexpr uint32_t kDATA_12DFB1 = 0x12DFB1; // the collision types, 5
+constexpr uint32_t kDATA_11CAFD = 0x11CAFD, kDATA_11AB2F = 0x11AB2F, kDATA_11AB31 = 0x11AB31,
+                   kDATA_11AB39 = 0x11AB39; // sprite-vs-tile probe points, conveyor speeds, classes, side bits
+constexpr uint32_t kDATA_11982C = 0x11982C, kDATA_119808 = 0x119808, kDATA_11980A = 0x11980A,
+                   kDATA_119B50 = 0x119B50; // Ninji jumps, Hoopster speeds/properties, climbable tiles
+constexpr uint32_t kDATA_11982F = 0x11982F; // a Snifit bullet's X speed by facing
 constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
 constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
 // Statuses 02-09 (SMAS (USA) addresses; bank $12's are shifted -7).
@@ -699,11 +704,12 @@ private:
         Inc(Ram::NorSpr_CurrentStatus + x);
         a = R8(Ram::NorSpr_SpriteID + x);
         const uint32_t routine = ExecutePtr(kDATA_129EF2, a);
-        if (routine == kDefaultInit_CODE_129F9D) {
-            CODE_129F9D();
-            return;
+        switch (routine) {
+        case kDefaultInit_CODE_129F9D: CODE_129F9D(); return;
+        case 0x12AC85: CODE_12AC8B(); return;       // no walking speed
+        case 0x12BA59: FallingLog_InitRt(); return; // ID $3B
+        default: Untranslated(routine);
         }
-        Untranslated(routine);
     }
 
     // =====================================================================
@@ -885,7 +891,14 @@ private:
     void CODE_12A93D() {
         a = R8(Ram::NorSpr_SpriteID + x);
         const uint32_t routine = ExecutePtr(kDATA_12A943, a);
-        Untranslated(routine);
+        switch (routine) {
+        case 0x12B4D1: Walker_CODE_12B4D7(); return; // IDs $01-$07
+        case 0x12B41A: JumpingNinji_Status01(); return;   // $0E
+        case 0x12B43E: FollowingNinji_Status01(); return; // $0D
+        case 0x12AE5D: Hoopster_Status01(); return;       // $14
+        case 0x12BA64: FallingLog_Status01(); return;     // $3B
+        default: Untranslated(routine);
+        }
     }
 
     // CODE_12A700: which of the sprite's edges (two, or four for the wide
@@ -3481,6 +3494,663 @@ private:
         a = static_cast<uint8_t>((R8(OAMBuffer::Prop(0) + y16) & 0xF0) | 0x02);
         W8(OAMBuffer::Prop(0) + y16, a);
         y = static_cast<uint8_t>(y16);
+    }
+
+    // =====================================================================
+    // M3 Unit 5: 1-1's sprites
+    // =====================================================================
+
+    // SMB2U_HandleNormalSpriteLevelCollision ($12DDAB; Entry2 $12DDA7 uses
+    // the second set of probe points): the sprite's $5A,x solid-side bits
+    // from the level (DATA_11CAFD's probe points, DATA_11AB31's solidity
+    // classes, DATA_11AB39's bits) -- above or below by its Y speed, then
+    // the side it is moving toward. Standing on quicksand ($92/$93) starts
+    // sinking; on a conveyor ($60/$61) a vegetable is carried along
+    // (DATA_11AB2F) and anything else walks in place. X is the slot, as a
+    // combined index (INX) inside.
+    void HandleNormalSpriteLevelCollision() { CODE_12DDAD(0x00); }
+    void HandleNormalSpriteLevelCollision_Entry2() { CODE_12DDAD(0x04); }
+    void CODE_12DDAD(uint8_t set) {
+        a = set;
+        W8(0x07, a);
+        W8(0x0B, 0x00);
+        W8(0x0E, 0x00);
+        // CODE_12DE5A
+        ++x;
+        a = R8(0x5A + x);
+        W8(0x0D, a);
+        a &= 0xF0;
+        W8(0x5A + x, a);
+        y = R8(Ram::NorSpr_PropertyBits0492 - 1 + x);
+        a = R8(kDATA_11CAFD + y);
+        W8(0x08, a);
+        a = R8(Ram::NorSpr_YSpeed - 1 + x);
+        if (Neg(a)) {
+            CODE_12DE38(); // above
+            Inc(0x07);
+            Inc(0x08); // BNE CODE_12DE27 (never 0)
+        } else {
+            // CODE_12DDC5: below.
+            Inc(0x07);
+            Inc(0x08);
+            CODE_12DE38();
+            a = R8(Ram::NorSpr_SpriteID - 1 + x);
+            if (Cmp(a, Def::SpriteID_NorSpr18_VaseDwellingCobrat) != 0 &&
+                Cmp(a, Def::SpriteID_NorSpr19_GroundDwellingCobrat) != 0) {
+                a = R8(0x00);
+                c = true;
+                Sbc(0x92);
+                if ((Cmp(a, 0x02), !c)) {
+                    // Quicksand: sink (faster in the deep tile).
+                    Asl();
+                    Adc(0x01);
+                    W8(Ram::NorSpr_YSpeed - 1 + x, a);
+                    a = static_cast<uint8_t>(Def::NorSprStatus07_SinkInQuicksand);
+                    W8(Ram::NorSpr_CurrentStatus - 1 + x, a);
+                    a = 0xFF;
+                    W8(Ram::NorSprStatus07_SinkInQuicksand_DespawnTimer - 1 + x, a);
+                }
+            }
+            // CODE_12DDEC
+            a = R8(0x00);
+            W8(0x0E, a);
+            c = true;
+            Sbc(0x60);
+            if ((Cmp(a, 0x02), !c)) {
+                y = R8(0x0438 - 1 + x);
+                if (y == 0) {
+                    bool walk = true;
+                    y = R8(Ram::NorSpr_SpriteID - 1 + x);
+                    if ((Cmp(y, Def::SpriteID_NorSpr32_SmallVeggie), c)) {
+                        y = a;
+                        a = R8(Ram::NorSpr_YSpeed - 1 + x);
+                        if ((Cmp(a, 0x03), c)) {
+                            walk = false;
+                        } else if ((a = static_cast<uint8_t>(R8(0x0D) & 0x03)) != 0) {
+                            walk = false;
+                        } else {
+                            a = R8(kDATA_11AB2F + y);
+                            W8(Ram::NorSpr_XSpeed - 1 + x, a);
+                            W8(0x0B, a);
+                            if (a != 0) walk = false; // BNE CODE_12DE27
+                        }
+                    }
+                    if (walk) {
+                        // CODE_12DE18: the animation counter runs with or
+                        // against the belt.
+                        y = R8(Ram::NorSpr_XSpeed - 1 + x);
+                        if (y != 0) {
+                            a ^= R8(0x6E + x);
+                            Lsr();
+                            if (!c) {
+                                Dec(0x9E + x);
+                                Dec(0x9E + x);
+                            }
+                        }
+                        Inc(0x9E + x); // CODE_12DE25
+                    }
+                }
+            }
+        }
+        // CODE_12DE27: the side it moves toward.
+        a = R8(Ram::NorSpr_XSpeed - 1 + x);
+        c = false;
+        Adc(R8(Ram::NorSpr_XSpeedOffset - 1 + x));
+        if (!Neg(a)) {
+            Inc(0x07);
+            Inc(0x08);
+        }
+        CODE_12DE38(); // CODE_12DE33
+        --x;
+    }
+
+    // CODE_12DE38: probe point $08; if the tile is solid for class
+    // DATA_11AB31[$07], $5A,x gets DATA_11AB39[$07]. Both step on.
+    void CODE_12DE38() {
+        y = R8(0x08);
+        CODE_13F900();
+        y = R8(0x07);
+        a = R8(kDATA_11AB31 + y);
+        y = a;
+        a = R8(0x00);
+        CODE_13F99C();
+        if (c) {
+            y = R8(0x07);
+            a = static_cast<uint8_t>(R8(kDATA_11AB39 + y) | R8(0x5A + x));
+            W8(0x5A + x, a);
+        }
+        Inc(0x07); // CODE_12DE55
+        Inc(0x08);
+    }
+
+    // SMB2U_EndSpriteProcessingIfBeingCarried ($12BA46): a carried sprite
+    // is handled by ProcessCarriedSprite instead (true: the caller's
+    // PLA/PLA return).
+    bool EndSpriteProcessingIfBeingCarried() {
+        a = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+        if (a == 0) return false;
+        ProcessCarriedSprite();
+        return true;
+    }
+
+    // The walkers ($12B4D1: Shy Guys, Tweeter, Porcupo, the Snifits): walk,
+    // turn at walls, the Tweeter hops, the Snifits shoot, the blue ones turn
+    // at ledges; thrown, they bounce and slow down.
+    void Walker_CODE_12B4D7() {
+        HandleNormalSpriteLevelCollision();
+        if (CODE_12BB1C()) return; // CODE_12B4DA
+        a = R8(Ram::NorSpr09_BobOmb_EmergeFromVaseTimer + x);
+        if (a != 0) {
+            a = static_cast<uint8_t>(R8(0x5B + x) & 0x08);
+            if (a != 0) {
+                SubOffScreen_EraseSprite();
+                return;
+            }
+            Dec(Ram::NorSpr09_BobOmb_EmergeFromVaseTimer + x); // CODE_12B4EB
+            Inc(Ram::NorSpr09_BobOmb_WaitBeforeExplosionTimer + x);
+            CODE_12B4F0();
+            return;
+        }
+        // CODE_12B4FE: a wall ahead: turn around (a thrown one slows).
+        a = static_cast<uint8_t>(R8(0x5B + x) & R8(Ram::NorSpr_FacingDirection + x));
+        if (a != 0) {
+            CODE_12C24E();
+            a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+            if (a != 0) {
+                CODE_12B641();
+                CODE_12B641();
+            }
+        }
+        Inc(0x9F + x); // CODE_12B512
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        GenericSpriteGraphicsRt();
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr06_GreySnifit) == 0) {
+            a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+            if (a == 0) W8(Ram::NorSpr_XSpeed + x, a);
+        }
+        CODE_12A0B1(); // CODE_12B527
+        a = R8(0x5B + x);
+        y = R8(Ram::NorSpr_YSpeed + x);
+        if (!Neg(y)) {
+            // CODE_12B594
+            a &= 0x04;
+            if (a != 0) {
+                CODE_12B59A();
+                return;
+            }
+        } else {
+            a &= 0x08;
+            if (a != 0) {
+                a = 0x00;
+                W8(Ram::NorSpr_YSpeed + x, a);
+                return;
+            }
+        }
+        CODE_12B539();
+    }
+
+    // CODE_12B539: in the air.
+    void CODE_12B539() {
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        bool dec = true;
+        if (a == 0) {
+            a = R8(Ram::NorSpr_SpriteID + x);
+            if (Cmp(a, Def::SpriteID_NorSpr02_Tweeter) == 0) {
+                dec = false;
+                Dec(0x9F + x);
+                a = R8(Ram::NorSpr_YSpeed + x);
+                if (!Neg(a)) {
+                    W8(0x9F + x, 0x00);
+                } else {
+                    // CODE_12B54E: flap every other (or every fourth) frame.
+                    y = 0x03;
+                    a = static_cast<uint8_t>(R8(Ram::NorSpr02_Tweeter_HopCounter + x) & 0x03);
+                    if (a == 0) y = 0x01;
+                    a = static_cast<uint8_t>(y & R8(Ram::Global_FrameCounter)); // CODE_12B558
+                    if (a == 0) {
+                        a = static_cast<uint8_t>(R8(0x9F + x) ^ 0x08);
+                        W8(0x9F + x, a);
+                    }
+                }
+            } else if (Cmp(a, Def::SpriteID_NorSpr06_GreySnifit) == 0) { // CODE_12B565
+                a = R8(Ram::NorSpr_YSpeed + x);
+                if (Cmp(a, 0xFE) == 0) {
+                    a = R8(0x0587);
+                    if (Neg(a)) SpawnBulletProjectile_LowPriority();
+                }
+            }
+        }
+        if (dec) Dec(0x9F + x); // CODE_12B577
+        // CODE_12B579: a blue one turns at a ledge (once per fall).
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr07_BlueSnifit) != 0 && Cmp(a, Def::SpriteID_NorSpr03_BlueShyGuy) != 0) return;
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        if (a != 0) return;
+        a = R8(Ram::NorSpr_Table7E0477 + x);
+        if (a != 0) return;
+        Inc(Ram::NorSpr_Table7E0477 + x);
+        CODE_12C24E(); // JMP
+    }
+
+    // CODE_12B59A: on the ground.
+    void CODE_12B59A() {
+        a = 0x00;
+        W8(Ram::NorSpr_Table7E0477 + x, a);
+        y = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(y, Def::SpriteID_NorSpr02_Tweeter) == 0) {
+            a = 0x3F;
+            CODE_12B62A();
+            Inc(Ram::NorSpr02_Tweeter_HopCounter + x);
+            y = 0xF0;
+            a = static_cast<uint8_t>(R8(Ram::NorSpr02_Tweeter_HopCounter + x) & 0x03);
+            if (a == 0) y = 0xE0;
+            W8(Ram::NorSpr_YSpeed + x, y); // CODE_12B5B4
+            UpdateNormalSpritePosition_Y(); // JMP
+            return;
+        }
+        // CODE_12B5B9
+        a = 0x1F;
+        if (Cmp(y, Def::SpriteID_NorSpr09_BobOmb) == 0 || Cmp(y, Def::SpriteID_NorSpr29_Flurry) == 0) {
+            CODE_12B62A();
+            return;
+        }
+        a = 0x3F;
+        if (Cmp(y, Def::SpriteID_NorSpr0D_FollowingNinji) == 0) {
+            CODE_12B62A();
+            return;
+        }
+        a = 0x7F;
+        if (Cmp(y, Def::SpriteID_NorSpr05_RedSnifit) == 0 || Cmp(y, Def::SpriteID_NorSpr07_BlueSnifit) == 0) {
+            CODE_12B5F3();
+            return;
+        }
+        if (Cmp(y, Def::SpriteID_NorSpr06_GreySnifit) != 0) {
+            CODE_12B62E();
+            return;
+        }
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        if (a != 0) {
+            CODE_12B62E();
+            return;
+        }
+        // The grey Snifit faces the player and hops.
+        CheckPlayerPositionRelativeToSprite();
+        ++y;
+        W8(Ram::NorSpr_FacingDirection + x, y);
+        a = static_cast<uint8_t>(R8(0x9F + x) & 0x3F);
+        if (a != 0) {
+            CODE_12B5F3();
+            return;
+        }
+        a = 0xE8;
+        W8(Ram::NorSpr_YSpeed + x, a);
+        UpdateNormalSpritePosition_Y(); // JMP
+    }
+
+    // CODE_12B5F3: a Snifit stops to shoot (DisableHorizontalMovement
+    // counts down the pause); otherwise now and then, or when level with
+    // the player.
+    void CODE_12B5F3() {
+        a = R8(Ram::NorSpr_DisableHorizontalMovement + x);
+        if (a != 0) {
+            Dec(0x9F + x);
+            if (Dec(Ram::NorSpr_DisableHorizontalMovement + x) == 0) {
+                SpawnBulletProjectile_LowPriority();
+                CODE_12B64C(); // JMP
+                return;
+            }
+        }
+        // CODE_12B605
+        a = x;
+        Asl();
+        Asl();
+        Asl();
+        Adc(R8(Ram::Global_FrameCounter));
+        Asl();
+        if (a == 0) {
+            a = R8(Ram::NorSpr_SpriteID + x);
+            if (Cmp(a, Def::SpriteID_NorSpr06_GreySnifit) == 0) {
+                SpawnBulletProjectile_LowPriority();
+                CODE_12B65B(); // JMP
+                return;
+            }
+            a = R8(Ram::NorSpr_YPosLo + x); // CODE_12B61A
+            c = true;
+            Sbc(0x10);
+            if (Cmp(a, R8(Ram::Player_YPosLo)) == 0) {
+                a = 0x30;
+                W8(Ram::NorSpr_DisableHorizontalMovement + x, a);
+            }
+        }
+        a = 0x7F; // CODE_12B628
+        CODE_12B62A();
+    }
+
+    // CODE_12B62A: every (A+1) frames of $9F, the walk speed is reset
+    // (CODE_129F9F: toward the player); then the landing.
+    void CODE_12B62A() {
+        a &= R8(0x9F + x);
+        if (a == 0) {
+            CODE_12B649();
+            return;
+        }
+        CODE_12B62E();
+    }
+
+    // CODE_12B62E: a thrown one bounces off the ground while falling fast
+    // enough, and slows.
+    void CODE_12B62E() {
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        if (a == 0) {
+            CODE_12B64C();
+            return;
+        }
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if ((Cmp(a, 0x1A), !c)) {
+            CODE_12B649();
+            return;
+        }
+        a = 0xF0;
+        CODE_12B63B();
+    }
+    void CODE_12B63B() {
+        CODE_12B661();
+        UpdateNormalSpritePosition_Y();
+        CODE_12B641();
+    }
+
+    // CODE_12B641: friction on a thrown sprite (its X speed halved).
+    void CODE_12B641() {
+        a = R8(Ram::NorSpr_XSpeed + x);
+        W8(0x00, a);
+        Asl();
+        RorM(Ram::NorSpr_XSpeed + x);
+    }
+
+    void CODE_12B649() {
+        CODE_129F9F();
+        CODE_12B64C();
+    }
+
+    // CODE_12B64C: a red Shy Guy landing from a fall resets its walk.
+    void CODE_12B64C() {
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr01_RedShyGuy) == 0) {
+            a = R8(Ram::NorSpr_YSpeed + x);
+            if ((Cmp(a, 0x04), c)) CODE_129F9F();
+        }
+        CODE_12B65B();
+    }
+
+    // CODE_12B65B/CODE_12B65F/CODE_12B661: landed: drawn in front again,
+    // Y speed A (0), snapped to the tile row (enemies rounded).
+    void CODE_12B65B() {
+        AslM(Ram::NorSpr_PropertyBits0065 + x);
+        LsrM(Ram::NorSpr_PropertyBits0065 + x);
+        CODE_12B65F();
+    }
+    void CODE_12B65F() {
+        a = 0x00;
+        CODE_12B661();
+    }
+    void CODE_12B661() {
+        W8(Ram::NorSpr_YSpeed + x, a);
+        a = R8(Ram::NorSpr_SpriteID + x);
+        Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie);
+        a = R8(Ram::NorSpr_YPosLo + x);
+        if (!c) {
+            Adc(0x08);
+            if (c) Inc(Ram::NorSpr_YPosHi + x);
+        }
+        a &= 0xF0; // CODE_12B671
+        W8(Ram::NorSpr_YPosLo + x, a);
+    }
+
+    // SMB2U_SpawnBulletProjectile ($12B670 high, $12B676 low): a Snifit's
+    // bullet from slot X, flying its way (DATA_11982F).
+    void SpawnBulletProjectile_HighPriority() {
+        CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot)));
+    }
+    void SpawnBulletProjectile_LowPriority() {
+        CODE_12B67F(FindFreeNormalSpriteSlot(static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03)));
+    }
+    void CODE_12B67F(bool found) {
+        if (!found) return;
+        y = R8(Ram::NorSpr_FacingDirection + x);
+        x = R8(0x00);
+        a = R8(kDATA_11982F + y);
+        W8(Ram::NorSpr_XSpeed + x, a);
+        a = 0x00;
+        W8(Ram::NorSpr_YSpeed + x, a);
+        a = static_cast<uint8_t>(Def::SpriteID_NorSpr1B_Bullet);
+        W8(Ram::NorSpr_SpriteID + x, a);
+        CODE_1299A4(); // CODE_129F81: the same instructions
+        x = R8(Ram::NorSpr_CurrentSlotID);
+    }
+
+    // CODE_12AC8B ($12AC85): the default init with no walking speed (the
+    // grey Snifit, the Ninjis, the Pansers, the mushrooms, the 1-up).
+    void CODE_12AC8B() {
+        CODE_129F9D();
+        a = 0x00;
+        W8(Ram::NorSpr_XSpeed + x, a);
+    }
+
+    // SMB2U_NorSpr0E_JumpingNinji_Status01 ($12B41A): stands still, and
+    // every 64 frames jumps (one of DATA_11982C's heights by $9F's top
+    // bits); then the walker.
+    void JumpingNinji_Status01() {
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x04);
+        if (a != 0) {
+            a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+            if (a == 0) W8(Ram::NorSpr_XSpeed + x, a);
+            // CODE_12B42D
+            a = x;
+            Asl();
+            Asl();
+            Asl();
+            Adc(R8(Ram::Global_FrameCounter));
+            a &= 0x3F;
+            if (a == 0) {
+                a = static_cast<uint8_t>(R8(0x9F + x) & 0xC0);
+                Asl();
+                Rol();
+                Rol();
+                y = a;
+                a = R8(kDATA_11982C + y);
+                CODE_12B466(); // BNE: the table has no 0
+            }
+        }
+        Walker_CODE_12B4D7(); // CODE_12B471
+    }
+
+    // SMB2U_NorSpr0D_FollowingNinji_Status01 ($12B43E): jumps when the
+    // player is level with it, in front and within $28 pixels.
+    void FollowingNinji_Status01() {
+        a = static_cast<uint8_t>(R8(0x5B + x) & 0x04);
+        if (a != 0) {
+            a = R8(Ram::Player_YPosLo);
+            c = false;
+            Adc(0x10);
+            if (Cmp(a, R8(Ram::NorSpr_YPosLo + x)) == 0) {
+                CheckPlayerPositionRelativeToSprite();
+                ++y;
+                a = y;
+                if (Cmp(a, R8(Ram::NorSpr_FacingDirection + x)) == 0) {
+                    a = R8(0x0F);
+                    Adc(0x28);
+                    if ((Cmp(a, 0x50), !c)) {
+                        a = 0xD8;
+                        CODE_12B466();
+                    }
+                }
+            }
+        }
+        Walker_CODE_12B4D7(); // CODE_12B471
+    }
+
+    // CODE_12B466: jump with Y speed A.
+    void CODE_12B466() {
+        W8(Ram::NorSpr_YSpeed + x, a);
+        a = static_cast<uint8_t>(R8(0x9F + x) & 0xF0);
+        W8(0x9F + x, a);
+        UpdateNormalSpritePosition_Y();
+    }
+
+    // CODE_12BA55 ($12BA4F): a thrown sprite just falls (true: its PLA/PLA
+    // return from the caller).
+    bool CODE_12BA55() {
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        if (a == 0) return false;
+        GenericSpriteGraphicsRt(); // CODE_12A0AE
+        CODE_12A0B1();
+        return true;
+    }
+
+    // CODE_12DD90: carry set if the sprite is on a climbable tile
+    // (DATA_119B50) or tile $82, probing above or below by its Y speed.
+    void CODE_12DD90() {
+        // CODE_12DE5A
+        ++x;
+        a = R8(0x5A + x);
+        W8(0x0D, a);
+        a &= 0xF0;
+        W8(0x5A + x, a);
+        y = R8(Ram::NorSpr_PropertyBits0492 - 1 + x);
+        a = R8(kDATA_11CAFD + y);
+        y = a;
+        a = R8(Ram::Player_YSpeed + x);
+        if (!Neg(a)) ++y;
+        CODE_12E445(); // CODE_12DD99
+        if (!c) {
+            a = R8(0x00);
+            if (Cmp(a, 0x82) != 0) c = false;
+        }
+        --x; // CODE_12DDA5
+    }
+
+    // CODE_12E445: carry set if the tile at probe Y is one of DATA_119B50's
+    // ten climbable tiles.
+    void CODE_12E445() {
+        CODE_13F900();
+        a = R8(0x00);
+        for (y = 0x09; !Neg(y); --y) { // CODE_12E44D
+            if (Cmp(a, R8(kDATA_119B50 + y)) == 0) return;
+        }
+        c = false;
+    }
+
+    // SMB2U_NorSpr14_Hoopster_Status01 ($12AE5D): climbs its vine up and
+    // down, turning at the vine's ends (or the screen's), twice as fast
+    // with the player within 16 pixels across. Inside subspace, drawn once.
+    void Hoopster_Status01() {
+        a = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+        if (Cmp(a, 0x02) == 0) {
+            a = R8(Ram::NorSpr_Table7E0702 + x);
+            if (a != 0) return;
+            Inc(Ram::NorSpr_Table7E0702 + x); // CODE_12AE70
+            GenericSpriteGraphicsRt();
+            return;
+        }
+        if (CODE_12BB1C()) return; // CODE_12AE76
+        Inc(0x9F + x);
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        GenericSpriteGraphicsRt();
+        if (CODE_12BA55()) return;
+        a = 0x00;
+        W8(Ram::NorSpr_XSpeed + x, a);
+        CODE_12DD90();
+        y = R8(Ram::NorSpr14_Hoopster_MovementDirection + x);
+        bool set = true;
+        if (c) {
+            a = R8(Ram::NorSpr14_Hoopster_PreventTurnAroundTimer + x);
+            if (a != 0) {
+                set = false;
+            } else {
+                // Off the screen vertically: head back toward it.
+                a = R8(Ram::NorSpr_YPosLo + x);
+                Cmp(a, R8(Ram::Global_CameraYPosLo));
+                a = R8(Ram::NorSpr_YPosHi + x);
+                Sbc(R8(Ram::Global_CameraYPosHi));
+                if (a == 0) {
+                    set = false;
+                } else {
+                    Asl();
+                    Rol();
+                    a &= 0x01;
+                }
+            }
+        } else {
+            // CODE_12AEA4: off the vine: turn.
+            a = 0x20;
+            W8(Ram::NorSpr14_Hoopster_PreventTurnAroundTimer + x, a);
+            a = static_cast<uint8_t>(y ^ 0x01);
+        }
+        if (set) {
+            W8(Ram::NorSpr14_Hoopster_MovementDirection + x, a); // CODE_12AEAB
+            y = a;
+        }
+        a = R8(kDATA_119808 + y); // CODE_12AEAF
+        W8(Ram::NorSpr_YSpeed + x, a);
+        a = R8(kDATA_11980A + y);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        CheckPlayerPositionRelativeToSprite();
+        a = R8(0x0F);
+        Adc(0x10);
+        if ((Cmp(a, 0x20), !c)) AslM(Ram::NorSpr_YSpeed + x);
+        UpdateNormalSpritePosition_Y(); // CODE_12AEC6: JMP
+    }
+
+    // SMB2U_NorSpr3B_FallingLog_InitRt ($12BA59).
+    void FallingLog_InitRt() {
+        CODE_12AC8B();
+        W8(0x0438 + x, a);
+        a = R8(Ram::NorSpr_YPosLo + x);
+        W8(Ram::NorSpr3B_FallingLog_InitialYPos + x, a);
+    }
+
+    // SMB2U_NorSpr3B_FallingLog_Status01 ($12BA64): rises 12 pixels out of
+    // the water behind the waterfall, then falls in front of it, faster
+    // every 8 frames, and starts again from the bottom of the screen;
+    // flipped every 16 frames.
+    void FallingLog_Status01() {
+        AslM(Ram::NorSpr_PropertyBits0065 + x);
+        a = R8(Ram::Global_FrameCounter);
+        Asl();
+        Asl();
+        Asl();
+        Asl();
+        RorM(Ram::NorSpr_PropertyBits0065 + x);
+        y = R8(Ram::NorSpr3B_FallingLog_IsInFrontOfWaterfall + x);
+        if (y == 0) {
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) | 0x20);
+            W8(Ram::NorSpr_PropertyBits0065 + x, a);
+            a = R8(Ram::NorSpr3B_FallingLog_InitialYPos + x);
+            c = true;
+            Sbc(0x0C);
+            Cmp(a, R8(Ram::NorSpr_YPosLo + x));
+            a = 0xFE;
+            if (c) {
+                a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) & 0xDF);
+                W8(Ram::NorSpr_PropertyBits0065 + x, a);
+                Inc(Ram::NorSpr3B_FallingLog_IsInFrontOfWaterfall + x);
+                a = 0x04;
+            }
+            W8(Ram::NorSpr_YSpeed + x, a); // CODE_12BA93
+        } else {
+            a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x07); // CODE_12BA98
+            if (a == 0) Inc(Ram::NorSpr_YSpeed + x);
+        }
+        UpdateNormalSpritePosition_Y(); // CODE_12BAA0
+        a = R8(Ram::NorSpr_YPosLo + x);
+        if ((Cmp(a, 0xF0), c)) {
+            a = 0x00;
+            W8(Ram::NorSpr3B_FallingLog_IsInFrontOfWaterfall + x, a);
+            a = R8(Ram::NorSpr3B_FallingLog_InitialYPos + x);
+            W8(Ram::NorSpr_YPosLo + x, a);
+        }
+        GenericSpriteGraphicsRt(); // CODE_12BAB1: JMP
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the
