@@ -58,6 +58,17 @@ constexpr uint32_t kDATA_1197E0 = 0x1197E0, kDATA_1197E4 = 0x1197E4; // CODE_12A
 constexpr uint32_t kDATA_11986F = 0x11986F, kDATA_11993B = 0x11993B, kDATA_119992 = 0x119992; // the tile sets
 constexpr uint32_t kDATA_15EBA5 = 0x15EBA5, kDATA_15EBEC = 0x15EBEC; // palette/size, Y offset by ID
 constexpr uint32_t kDATA_12DFB1 = 0x12DFB1; // the collision types, 5
+constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
+constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
+// Statuses 02-09 (SMAS (USA) addresses; bank $12's are shifted -7).
+constexpr uint32_t kDATA_12A0D9 = 0x12A0D2, kDATA_12A0DD = 0x12A0D6; // the mini Fryguy's burst
+constexpr uint32_t kDATA_12A1B0 = 0x12A1A9;                        // the POW cloud's tiles
+constexpr uint32_t kDATA_12A2BA = 0x12A2B3, kDATA_12A2BE = 0x12A2B7, kDATA_12A2C2 = 0x12A2BB; // the blast
+constexpr uint32_t kDATA_12A5CF = 0x12A5C8;                        // the smoke puff's tiles
+constexpr uint32_t kDATA_1197B6 = 0x1197B6, kDATA_1197BF = 0x1197BF, kDATA_1197C8 = 0x1197C8,
+                   kDATA_1197D1 = 0x1197D1, kDATA_1197DA = 0x1197DA, kDATA_1197DC = 0x1197DC;
+constexpr uint32_t kDATA_11AB11 = 0x11AB11, kDATA_11AB1B = 0x11AB1B, kDATA_11AB25 = 0x11AB25,
+                   kDATA_11AB83 = 0x11AB83, kDATA_11CE40 = 0x11CE40;
 constexpr uint32_t kDATA_119BBA = 0x119BBA, kDATA_11AB41 = 0x11AB41, kDATA_11AB43 = 0x11AB43,
                    kDATA_11AB45 = 0x11AB45, kDATA_11CBEE = 0x11CBEE;
 constexpr uint32_t kDATA_11CC45 = 0x11CC45, kDATA_11CC8C = 0x11CC8C, kDATA_11CCD3 = 0x11CCD3,
@@ -401,11 +412,18 @@ private:
         a = R8(Ram::NorSpr_CurrentStatus + x);
         const uint32_t routine = ExecutePtr(kDATA_129D5D, a);
         if (routine == kStatus00_EmptySlot) return;
-        if (routine == kStatus01_Normal) {
-            NorSprStatus01_Normal();
-            return;
+        switch (routine) {
+        case kStatus01_Normal: NorSprStatus01_Normal(); return;
+        case 0x12A024: NorSprStatus02_Dead(); return;
+        case 0x12A164: NorSprStatus03_DrawCrumblingRock(); return;
+        case 0x12A2BF: NorSprStatus04_Explosion(); return;
+        case 0x12A483: NorSprStatus05_SmokePuff(); return;
+        case 0x12A6AB: NorSprStatus06_DrawDugUpSand(); return;
+        case 0x12A276: NorSprStatus07_SinkInQuicksand(); return;
+        case 0x12A1AC: NorSprStatus08_DrawPOWBlockSmoke(); return;
+        case 0x12A0C2: NorSprStatus09_DrawDeadMiniFryguy(); return;
+        default: Untranslated(routine);
         }
-        Untranslated(routine);
     }
 
     // CODE_12BB66 ($12BB60): the slot's position on the screen ($042C Y,
@@ -697,7 +715,11 @@ private:
     // (DATA_1197B0; double speed with property $046E bit 6).
     void CODE_129F9D() {
         W8(Ram::NorSpr_DecrementingTable7E0086 + x, 0x00);
-        W8(Ram::NorSpr_Table7E0079 + x, 0x00); // CODE_129F9F
+        CODE_129F9F();
+    }
+    // CODE_129F9F: the same without $0086 (a spawned crumbling rock).
+    void CODE_129F9F() {
+        W8(Ram::NorSpr_Table7E0079 + x, 0x00);
         a = 0x00;
         for (uint32_t base : {Ram::NorSpr_Table7E00B1, Ram::NorSpr_HasBeenTossedTimer, Ram::NorSpr_IsBeingCarriedFlag,
                               Ram::NorSpr_Table7E009F, Ram::NorSpr_Table7E044A, uint32_t{0x5B},
@@ -2577,8 +2599,931 @@ private:
     // Routines this part hooks until they are translated (M3 Unit 4b).
     void SpawnMagicCarpet() { Untranslated(0x12C5D8); }
 
-    // SMB2U_ProcessCarriedSprite_Main ($12B692): M3 Unit 4b.
-    void ProcessCarriedSprite() { Untranslated(0x12B692); }
+    // =====================================================================
+    // Statuses 02-09 (lines 10921-11960)
+    // =====================================================================
+
+    // SMB2U_NorSprStatus02_Dead ($12A024): falling off the screen. Once it
+    // has gone (the offscreen check empties the slot), a boss opens the
+    // exit (CODE_12A043), and every eighth enemy killed comes back as a
+    // recovery heart.
+    void NorSprStatus02_Dead() {
+        CheckForSpriteToSpriteCollision();
+        SubOffScreen();
+        a = static_cast<uint8_t>(R8(0xD8) & 0x04);
+        if (a != 0) {
+            GenericSpriteGraphicsRt();
+            return;
+        }
+        // CODE_12A03A
+        a = R8(Ram::NorSpr_CurrentStatus + x);
+        if (a != 0) {
+            CODE_12A0A9();
+            return;
+        }
+        a = R8(Ram::NorSpr_IsABossFlag + x);
+        if (a != 0) {
+            CODE_12A043();
+            return;
+        }
+        // CODE_12A073
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr1B_Bullet) == 0) {
+            CODE_12A0A9();
+            return;
+        }
+        Inc(Ram::NorSpr_EnemiesKilledCounter);
+        y = R8(Ram::NorSpr_EnemiesKilledCounter);
+        if (Cmp(y, 0x08), !c) {
+            CODE_12A0A9();
+            return;
+        }
+        a = 0x00;
+        W8(Ram::NorSpr_EnemiesKilledCounter, a);
+        a = 0x01;
+        W8(Ram::NorSpr_CurrentStatus + x, a);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a = 0x07;
+        W8(Ram::NorSpr_PropertyBits046E + x, a);
+        a = static_cast<uint8_t>(Def::SpriteID_NorSpr00_RecoveryHeart);
+        W8(Ram::NorSpr_SpriteID + x, a);
+        a = R8(Ram::NorSpr_YPosLo + x);
+        Sbc(0x60); // the USA arm; the carry of CPY #$08
+        W8(Ram::NorSpr_YPosLo + x, a);
+        a = R8(Ram::NorSpr_YPosHi + x);
+        Sbc(0x00);
+        W8(Ram::NorSpr_YPosHi + x, a);
+        a = 0xFF; // CODE_12A0A3
+        W8(Ram::NorSpr_SpriteListIndex + x, a);
+    }
+
+    // CODE_12A043: a boss is beaten -- the sprite list stops, every enemy
+    // puffs away (CODE_12BABA with A nonzero), the generator stops, the
+    // world-clear music, and the slot becomes the puff at the exit.
+    void CODE_12A043() {
+        W8(Ram::Level_DisableReadFromSpriteListTableFlag, a);
+        CODE_12BABA();
+        a = 0x00; // SMB2U_GenSpr49_TurnOffGenerators
+        W8(Ram::GenSpr_SpriteID, a);
+        a = static_cast<uint8_t>(Def::LevelMusic_WorldClear);
+        W8(Ram::Global_MusicCh1, a);
+        a = R8(Ram::NorSpr_Table7E04F0 + x);
+        W8(Ram::NorSpr_XPosHi + x, a);
+        a = 0x80;
+        W8(Ram::NorSpr_XPosLo + x, a);
+        Asl();
+        W8(Ram::NorSpr_YPosHi + x, a);
+        a = 0xB0;
+        y = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(y, Def::SpriteID_NorSpr21_Clawgrip) == 0) a = 0x70;
+        W8(Ram::NorSpr_YPosLo + x, a); // CODE_12A067
+        a = 0x41;
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        W8(Ram::NorSpr_PropertyBits046E + x, a);
+        CODE_12B1FF(); // JMP
+    }
+
+    // CODE_12A0A9: drawn behind, then falls (CODE_12A0AE/CODE_12A0B1).
+    void CODE_12A0A9() {
+        AslM(Ram::NorSpr_PropertyBits0065 + x);
+        c = true;
+        RorM(Ram::NorSpr_PropertyBits0065 + x);
+        GenericSpriteGraphicsRt(); // CODE_12A0AE
+        CODE_12A0B1();
+    }
+
+    // CODE_12BABA: every normal sprite: with $00 = A nonzero, enemies (and
+    // mushroom blocks and bombs) puff away, those off the screen at once;
+    // with A = 0, those standing hop.
+    void CODE_12BABA() {
+        W8(0x00, a);
+        for (x = static_cast<uint8_t>(Def::MaxNormalSpriteSlot); !Neg(x); --x) { // CODE_12BABE
+            a = R8(Ram::NorSpr_CurrentStatus + x);
+            if (Cmp(a, Def::NorSprStatus01_Normal) != 0) continue;
+            a = R8(0x00);
+            if (a == 0) {
+                // CODE_12BB08
+                a = R8(0x5B + x);
+                if (a == 0) continue;
+                a = 0xD8;
+                W8(Ram::NorSpr_YSpeed + x, a);
+                a = static_cast<uint8_t>(R8(0x5B + x) | 0x10);
+                W8(0x5B + x, a);
+                continue;
+            }
+            a = R8(Ram::NorSpr_SpriteID + x);
+            if (Cmp(a, Def::SpriteID_NorSpr39_MushroomBlock) != 0 && Cmp(a, Def::SpriteID_NorSpr37_PurpleBomb) != 0 &&
+                (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), c)) {
+                continue;
+            }
+            // CODE_12BAD6
+            a = R8(Ram::Player_CarryingSomethingFlag);
+            if (a != 0 && Cmp(x, R8(Ram::Player_CarriedSpriteIndex)) == 0) {
+                a = 0x00;
+                W8(Ram::Player_CarryingSomethingFlag, a);
+            }
+            W8(0x0E, x); // CODE_12BAE3
+            CODE_12B1FF();
+            x = R8(0x0E);
+            a = R8(Ram::NorSpr_YPosLo + x);
+            c = true;
+            Sbc(R8(Ram::Global_CameraYPosLo));
+            W8(0x0797, a);
+            a = R8(Ram::NorSpr_YPosHi + x);
+            Sbc(R8(Ram::Global_CameraYPosHi));
+            W8(0x0798, a);
+            if (a != 0 || (a = R8(0x0797), Cmp(a, 0xF0), c)) W8(Ram::NorSpr_CurrentStatus + x, 0x00); // CODE_12BB02
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12BB16
+    }
+
+    // SMB2U_NorSprStatus09_DrawDeadMiniFryguy ($12A0C2): the burst a mini
+    // Fryguy leaves; when it ends, the last one brings Fryguy's defeat.
+    void NorSprStatus09_DrawDeadMiniFryguy() {
+        SubOffScreen();
+        a = R8(Ram::NorSprStatus09_DrawDeadMiniFryguy_DespawnTimer + x);
+        if (a == 0) {
+            CODE_12A5B9();
+            return;
+        }
+        CODE_12A0E1(); // CODE_12A0D3
+        CODE_12A4A8();
+    }
+
+    // CODE_12A0E1: the burst's tile for this quarter of the timer
+    // (DATA_12A0D9/DATA_12A0DD), copied for the vertical level's wrap. The
+    // copy's second size byte goes to Y+1, not X (as the cartridge does).
+    void CODE_12A0E1() {
+        a = static_cast<uint8_t>(R8(Ram::NorSprStatus09_DrawDeadMiniFryguy_DespawnTimer + x) & 0x18);
+        a = static_cast<uint8_t>(a >> 3);
+        x = a;
+        a = R8(kDATA_12A0D9 + x);
+        if (a != 0) {
+            W8(0x0712, a);
+            W8(0x0713, R8(kDATA_12A0DD + x));
+            uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+            W8(OAMBuffer::XDisp(0) + y16, R8(Ram::Level_SpriteTileXDispLo));
+            a = R8(Ram::Level_SpriteTileYDispLo);
+            c = false;
+            Adc(R8(0x0713));
+            W8(OAMBuffer::YDisp(0) + y16, a);
+            W8(OAMBuffer::Tile(0) + y16, R8(0x0712));
+            a = 0x2B;
+            W8(OAMBuffer::Prop(0) + y16, a);
+            y16 = static_cast<uint16_t>(y16 >> 2);
+            a = 0x02;
+            W8(OAMTileSizeBuffer::Slot(0) + y16, a);
+            y = static_cast<uint8_t>(y16);
+            a = R8(Ram::Level_SpriteTileXDispLo);
+            if (Cmp(a, 0xF0), c) {
+                CODE_14E483();
+                const uint16_t from = R16(Ram::Level_OAMBufferIndexLo);
+                const uint16_t to = R16(0x02F8);
+                W8(OAMBuffer::XDisp(0) + to, R8(OAMBuffer::XDisp(0) + from));
+                W8(OAMBuffer::YDisp(0) + to, R8(OAMBuffer::YDisp(0) + from));
+                W8(OAMBuffer::Tile(0) + to, R8(OAMBuffer::Tile(0) + from));
+                a = R8(OAMBuffer::Prop(0) + from);
+                W8(OAMBuffer::Prop(0) + to, a);
+                a = 0x03;
+                W8(OAMTileSizeBuffer::Slot(0) + (from >> 2), a);
+                --a;
+                W8(OAMTileSizeBuffer::Slot(1) + (from >> 2), a);
+                y = static_cast<uint8_t>(from >> 2);
+            }
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12A166
+    }
+
+    // CODE_12A5B9: a mini Fryguy's burst is over: when it was the last,
+    // Fryguy is beaten (the slot becomes a boss, ID $2C... +1); otherwise
+    // the slot empties.
+    void CODE_12A5B9() {
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr2B_MiniFryGuy) == 0 && Neg(Dec(Ram::NorSpr2A_Fryguy_RemainingMiniFryguys))) {
+            Inc(Ram::NorSpr_IsABossFlag + x);
+            Inc(Ram::NorSpr_SpriteID + x);
+            CODE_12A043(); // A still the ID
+            return;
+        }
+        SubOffScreen_EraseSprite(); // CODE_12A5CC
+    }
+
+    // SMB2U_NorSprStatus03_DrawCrumblingRock ($12A164): a rock breaking
+    // (two frames of the $3C/$3E tiles, flipping); when done, the flash
+    // off and the slot empties.
+    void NorSprStatus03_DrawCrumblingRock() {
+        SubOffScreen();
+        a = R8(Ram::NorSprStatus03_DrawCrumblingRock_DespawnTimer + x);
+        if (a == 0) {
+            CODE_12A1A7();
+            return;
+        }
+        y = a;
+        a = static_cast<uint8_t>((a >> 2) & 0x01);
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        a = 0x01;
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        W8(Ram::NorSpr_PropertyBits046E + x, a);
+        a = 0x3C;
+        if (Cmp(y, 0x0C), c) a = 0x3E;
+        CODE_12A188();
+    }
+
+    // CODE_12A188: draw with tile set A, then the first tile's palette: $22
+    // for the POW block's smoke, else palette 2.
+    void CODE_12A188() {
+        GenericSpriteGraphicsRt_Entry2();
+        const uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr3A_POWBlock) == 0) {
+            a = 0x22;
+        } else {
+            a = static_cast<uint8_t>((R8(OAMBuffer::Prop(0) + y16) & 0xF0) | 0x04); // CODE_12A19A
+        }
+        W8(OAMBuffer::Prop(0) + y16, a); // CODE_12A1A1
+        y = static_cast<uint8_t>(y16);
+    }
+
+    // CODE_12A1A7 / CODE_12A274: the flash off, the slot empty.
+    void CODE_12A1A7() {
+        a = 0x00;
+        CODE_13FBC2();
+        SubOffScreen_EraseSprite();
+    }
+
+    // SMB2U_NorSprStatus08_DrawPOWBlockSmoke ($12A1AC): the POW block's
+    // cloud (DATA_12A1B0 by the timer's eighths, the block itself drawn
+    // under it at first), a mirrored pair 12 pixels either side.
+    void NorSprStatus08_DrawPOWBlockSmoke() {
+        SubOffScreen();
+        a = R8(Ram::NorSprStatus08_DrawPOWBlockSmoke_DespawnTimer + x);
+        if (a == 0) {
+            CODE_12A1A7();
+            return;
+        }
+        const uint8_t slot = x; // PHX
+        x = static_cast<uint8_t>(a >> 3);
+        W8(0x0711, R8(kDATA_12A1B0 + x));
+        y = x; // TXY
+        x = slot; // PLX
+        a = 0x01;
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        W8(Ram::NorSpr_PropertyBits046E + x, a);
+        W8(Ram::NorSpr_FacingDirection + x, a);
+        W8(0x02F8, R8(Ram::Level_OAMBufferIndexLo));
+        a = R8(Ram::Level_OAMBufferIndexHi);
+        W8(0x02F9, a);
+        if (Cmp(y, 0x02) == 0) {
+            a = 0xCA;
+            CODE_12A188();
+            CODE_14E483();
+        }
+        // CODE_12A1EA
+        W8(0x0716, R8(Ram::NorSpr_YPosLo + x));
+        W8(0x0717, R8(Ram::NorSpr_YPosHi + x));
+        W8(0x070F, R8(Ram::Global_CameraYPosLo));
+        W8(0x0710, R8(Ram::Global_CameraYPosHi));
+        const uint16_t sx = static_cast<uint16_t>((R8(Ram::Level_SpriteTileXDispHi) << 8) | R8(Ram::Level_SpriteTileXDispLo));
+        W16(0x0712, static_cast<uint16_t>(sx + 0xFFF4));
+        W16(0x0714, static_cast<uint16_t>(R16(0x0712) + 0x0018));
+        W16(0x0716, static_cast<uint16_t>(R16(0x0716) - R16(0x070F) + 0xFFFC));
+        a = R8(0x0717); // the USA arm
+        if (a == 0) {
+            const uint16_t y16 = R16(0x02F8);
+            W8(OAMBuffer::XDisp(0) + y16, R8(0x0712));
+            W8(OAMBuffer::XDisp(1) + y16, R8(0x0714));
+            a = R8(0x0716);
+            W8(OAMBuffer::YDisp(0) + y16, a);
+            W8(OAMBuffer::YDisp(1) + y16, a);
+            a = R8(0x0711);
+            W8(OAMBuffer::Tile(0) + y16, a);
+            W8(OAMBuffer::Tile(1) + y16, a);
+            a = 0x66;
+            W8(OAMBuffer::Prop(0) + y16, a);
+            a &= 0xBF;
+            W8(OAMBuffer::Prop(1) + y16, a);
+            W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), static_cast<uint8_t>((R8(0x0713) & 0x01) | 0x02));
+            a = static_cast<uint8_t>((R8(0x0715) & 0x01) | 0x02);
+            W8(OAMTileSizeBuffer::Slot(1) + (y16 >> 2), a);
+            y = static_cast<uint8_t>(y16 >> 2);
+        }
+    }
+
+    // SMB2U_NorSprStatus07_SinkInQuicksand ($12A276): sinking (a lifted
+    // one is normal again); enemies struggle; when the timer ends, gone.
+    void NorSprStatus07_SinkInQuicksand() {
+        SubOffScreen();
+        if (CODE_12BB1C()) return;
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+        if (a != 0) W8(Ram::NorSpr_HasBeenTossedTimer + x, 0x00);
+        a = R8(Ram::NorSpr_IsBeingCarriedFlag + x); // CODE_12A28B
+        if (a != 0) {
+            a = static_cast<uint8_t>(Def::NorSprStatus01_Normal);
+            W8(Ram::NorSpr_CurrentStatus + x, a);
+            return;
+        }
+        a = R8(Ram::NorSprStatus07_SinkInQuicksand_DespawnTimer + x); // CODE_12A294
+        if (a == 0) {
+            CODE_12A1A7(); // CODE_12A274
+            return;
+        }
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), !c) {
+            Inc(0x9F + x); // CODE_12AA49
+            Inc(0x9F + x);
+            a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x03);
+            W8(Ram::NorSpr_DisableHorizontalMovement + x, a);
+            a = static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x10) >> 4);
+            c = false; // LSR's last bit out: bit 3, masked off
+            Adc(0x01);
+            W8(Ram::NorSpr_FacingDirection + x, a);
+        }
+        CODE_12B4F0(); // CODE_12A2B4
+        CheckForSpriteToSpriteCollision();
+    }
+
+    // CODE_12B4F0: drawn in front, falls, drawn.
+    void CODE_12B4F0() {
+        a = static_cast<uint8_t>((R8(Ram::NorSpr_PropertyBits0065 + x) & 0xEF) | 0x20);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        UpdateNormalSpritePosition_Y();
+        GenericSpriteGraphicsRt();
+    }
+
+    // SMB2U_NorSprStatus04_Explosion ($12A2BF): a bomb's blast -- the
+    // screen flash, eight frames of breaking any bombable rock around it,
+    // four tiles at OAM $20-$2F, then collisions (it hurts).
+    void NorSprStatus04_Explosion() {
+        SubOffScreen();
+        a = static_cast<uint8_t>(R8(Ram::Level_XOffscreenSpriteFlags) | R8(Ram::Level_YOffscreenSpriteFlag));
+        if (a != 0) {
+            CODE_12A1A7(); // CODE_12A274
+            return;
+        }
+        a = R8(Ram::NorSprStatus04_Explosion_DespawnTimer + x);
+        if (a == 0) {
+            CODE_12A1A7();
+            return;
+        }
+        if ((Cmp(a, 0x1A), !c)) {
+            Sbc(0x11);
+            if (!Neg(a)) {
+                y = a;
+                CODE_12A334();
+            }
+        }
+        a = 0x01; // CODE_12A2DF
+        CODE_13FBC2();
+        for (uint16_t i = 0; i < 4; ++i) { // CODE_12A2ED
+            const uint16_t y16 = static_cast<uint16_t>(0x0020 + i * 4);
+            a = R8(Ram::Level_SpriteTileXDispLo);
+            c = false;
+            Adc(R8(kDATA_12A2BE + i));
+            W8(OAMBuffer::XDisp(0) + y16, a);
+            a = R8(Ram::Level_SpriteTileYDispLo);
+            c = false;
+            Adc(R8(kDATA_12A2C2 + i));
+            W8(OAMBuffer::YDisp(0) + y16, a);
+            W8(OAMBuffer::Tile(0) + y16, R8(kDATA_12A2BA + i));
+            a = static_cast<uint8_t>((R8(Ram::Global_FrameCounter) & 0x06) | 0x20);
+            W8(OAMBuffer::Prop(0) + y16, a);
+            a = 0x02;
+            W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), a);
+            y = static_cast<uint8_t>(y16 + 4);
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        CheckForSpriteToSpriteCollision(); // JMP
+    }
+
+    // CODE_12A334: the level tile at the blast's direction Y
+    // (DATA_1197B6-DATA_1197D1); a bombable rock ($AB/$9D/$6D, with no
+    // Layer 3 cell over it) becomes empty ($40) -- its two stripe rows to
+    // VRAM -- and a crumbling-rock sprite takes its place.
+    void CODE_12A334() {
+        a = R8(Ram::NorSpr_XPosLo + x);
+        c = false;
+        Adc(R8(kDATA_1197B6 + y));
+        W8(0x0C, a);
+        a = R8(Ram::NorSpr_XPosHi + x);
+        Adc(R8(kDATA_1197BF + y));
+        W8(0x0D, a);
+        if (Cmp(a, 0x0B), c) return;
+        a = R8(Ram::NorSpr_YPosLo + x);
+        Adc(R8(kDATA_1197C8 + y));
+        a &= 0xF0;
+        W8(0x0E, a);
+        W8(0x0B, a);
+        a = R8(Ram::NorSpr_YPosHi + x);
+        Adc(R8(kDATA_1197D1 + y));
+        W8(0x0F, a);
+        if (Cmp(a, 0x0A), c) return;
+        y = R8(Ram::Level_IsHorizontalLevelFlag);
+        if (y == 0) {
+            // A vertical level: the 240-pixel screen and row.
+            for (int i = 0; i < 4; ++i) {
+                Lsr();
+                RorM(0x0E);
+            }
+            a = R8(0x0E);
+            y = 0xFF;
+            do { // CODE_12A371
+                c = true;
+                Sbc(0x0F);
+                ++y;
+            } while (c);
+            W8(0x0D, y);
+            Adc(0x0F);
+            a = static_cast<uint8_t>(a << 4);
+            W8(0x0E, a);
+        }
+        // CODE_12A381
+        a = static_cast<uint8_t>(R8(0x0C) >> 4);
+        W8(0x04, a);
+        a |= R8(0x0E);
+        W8(0x05, a);
+        a = 0x7E;
+        W8(0x09, a);
+        y = 0x00;
+        a = R8(Ram::Global_CameraXPosHi);
+        if (Cmp(a, 0x0A) == 0) {
+            W8(0x0D, y);
+            W8(0x09, 0x00);
+            ++y;
+        }
+        a = 0x10; // CODE_12A39F
+        W8(0x07, a);
+        W8(0x08, R8(kDATA_1197DA + y));
+        y = R8(Ram::Level_CurrentSublevelOfLevel);
+        a = R8(kDATA_11AB11 + y);
+        c = false;
+        Adc(R8(0x08));
+        W8(0x08, a);
+        y = R8(0x0D);
+        do { // CODE_12A3B5
+            a = R8(0x07);
+            c = false;
+            Adc(0xF0);
+            W8(0x07, a);
+            a = R8(0x08);
+            Adc(0x00);
+            W8(0x08, a);
+        } while (!Neg(--y));
+        W16(0x00, static_cast<uint16_t>(R16(0x07) + 0x7000));
+        a = R8(0x09);
+        W8(0x02, a);
+        y = R8(0x05);
+        a = R8(Long(0x00) + y);
+        if (a != 0) return;
+        a = R8(Long(0x07) + y);
+        if (Cmp(a, 0xAB) != 0 && Cmp(a, 0x9D) != 0 && Cmp(a, 0x6D) != 0) return;
+        // CODE_12A3EA
+        a = 0x40;
+        W8(Long(0x07) + y, a);
+        a = static_cast<uint8_t>(((R8(0x0D) & 0x01) ^ 0x01) << 2);
+        y = R8(Ram::Level_IsHorizontalLevelFlag);
+        if (y == 0) a = static_cast<uint8_t>(a << 1);
+        const uint8_t page = a; // PHA (CODE_12A3FB)
+        W8(0x02, R8(0x0E));
+        a = static_cast<uint8_t>(R8(0x0C) & 0xF0);
+        W8(0x03, a);
+        a = 0x08;
+        W8(0x00, a);
+        a = R8(0x02);
+        Asl();
+        RolM(0x00);
+        Asl();
+        RolM(0x00);
+        a &= 0xE0;
+        W8(0x01, a);
+        x = R8(Ram::Global_StripeImageUploadIndexLo);
+        a = static_cast<uint8_t>((R8(0x03) >> 3) | R8(0x01));
+        W8(StripeImageUploadTable::HighByte(0) + x, a);
+        c = false;
+        Adc(0x20);
+        W8(StripeImageUploadTable::HighByte(4) + x, a);
+        a = static_cast<uint8_t>((page | R8(0x00)) & 0x0F); // PLA
+        W8(StripeImageUploadTable::LowByte(0) + x, a);
+        Adc(0x00);
+        W8(StripeImageUploadTable::LowByte(4) + x, a);
+        W16(StripeImageUploadTable::LowByte(1) + x, 0x0300);
+        W16(StripeImageUploadTable::LowByte(5) + x, 0x0300);
+        for (unsigned i : {2u, 3u, 6u, 7u}) W16(StripeImageUploadTable::LowByte(i) + x, 0x00BF);
+        W16(Ram::Global_StripeImageUploadIndexLo, static_cast<uint16_t>(x + 0x0010));
+        a = 0xFF;
+        W8(StripeImageUploadTable::LowByte(8) + x, a);
+        // The crumbling rock, in the first free slot.
+        for (x = static_cast<uint8_t>(Def::MaxNormalSpriteSlot); !Neg(x); --x) { // CODE_12A461
+            if (R8(Ram::NorSpr_CurrentStatus + x) != 0) continue;
+            a = static_cast<uint8_t>(R8(0x0C) & 0xF0); // CODE_12A46A
+            W8(Ram::NorSpr_XPosLo + x, a);
+            a = R8(0x0D);
+            y = R8(Ram::Level_IsHorizontalLevelFlag);
+            if (y == 0) a = y;
+            W8(Ram::NorSpr_XPosHi + x, a); // CODE_12A477
+            W8(Ram::NorSpr_YPosLo + x, R8(0x0B));
+            a = R8(0x0F);
+            W8(Ram::NorSpr_YPosHi + x, a);
+            CODE_129F9F();
+            a = static_cast<uint8_t>(Def::NorSprStatus03_DrawCrumblingRock); // CODE_12BA43
+            W8(Ram::NorSpr_CurrentStatus + x, a);
+            a = 0x18;
+            W8(Ram::NorSprStatus03_DrawCrumblingRock_DespawnTimer + x, a);
+            break;
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12A487
+    }
+
+    // CODE_13FBC2 ($13FBC2): the explosion's screen flash (A = 1: the
+    // backdrop cycles DATA_11AB83 by the frame, the fixed colour follows
+    // it) or its end (A = 0: the backdrop and fixed colour back to the
+    // level's -- $04BC, or a vase's own dark tint). Not inside subspace.
+    void CODE_13FBC2() {
+        const uint8_t savedX = x; // PHX
+        x = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+        if (Cmp(x, 0x02) != 0) {
+            uint16_t colour;
+            bool fixed = true;
+            if (a != 0) {
+                x = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x03);
+                colour = R16(kDATA_11AB83 + x);
+                W16(PaletteMirror::LowByte(0), colour);
+            } else {
+                W16(PaletteMirror::LowByte(0), 0x0000); // CODE_13FBDF
+                if (R8(Ram::Player_VaseWarpType) != 0) {
+                    // CODE_13FC1C: a vase: the backdrop, and a dark tint.
+                    colour = R16(0x04BC);
+                    W16(PaletteMirror::LowByte(0), colour);
+                    b = static_cast<uint8_t>(colour >> 8);
+                    x = 0x0A;
+                    a = R8(Ram::Level_CurrentLevel);
+                    bool five = Cmp(a, Def::LevelID_2_3) == 0;
+                    if (!five && Cmp(a, Def::LevelID_6_1) == 0) {
+                        a = R8(Ram::Level_CurrentSublevelOfLevel);
+                        five = Cmp(a, Def::SublevelID_6_1_SandyVase) == 0 ||
+                               Cmp(a, Def::SublevelID_6_1_SandyVaseWithPhanto) == 0 ||
+                               (Cmp(a, Def::SublevelID_6_1_GenericVase) == 0 && (a = R8(0x051B)) != 0);
+                    }
+                    if (five) x = 0x05; // CODE_13FC45
+                    W8(Ram::Global_FixedColorData1Mirror, static_cast<uint8_t>(x | 0x20)); // CODE_13FC47
+                    W8(Ram::Global_FixedColorData2Mirror, static_cast<uint8_t>(x | 0x40));
+                    a = static_cast<uint8_t>(x | 0x80);
+                    W8(Ram::Global_FixedColorData3Mirror, a);
+                    fixed = false;
+                } else {
+                    colour = R16(0x04BC);
+                }
+            }
+            if (fixed) {
+                // CODE_13FBED: the fixed colour = the backdrop.
+                W16(0x0712, colour);
+                W8(Ram::Global_FixedColorData2Mirror, static_cast<uint8_t>(((colour >> 5) & 0x1F) | 0x40));
+                W8(Ram::Global_FixedColorData1Mirror, static_cast<uint8_t>((colour & 0x1F) | 0x20));
+                a = static_cast<uint8_t>(((R8(0x0713) >> 2) & 0x1F) | 0x80);
+                W8(Ram::Global_FixedColorData3Mirror, a);
+                b = 0x00;
+            }
+            a = 0x01; // CODE_13FC15
+            W8(Ram::Global_UpdateEntirePaletteFlag, a);
+        }
+        x = savedX; // CODE_13FC1A
+    }
+
+    // SMB2U_NorSprStatus05_SmokePuff ($12A483): a puff of smoke; a boss's
+    // puff, three frames from its end, opens the exit door.
+    void NorSprStatus05_SmokePuff() {
+        SubOffScreen();
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits0065 + x) | 0x10);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a &= 0x40;
+        W8(0x0E, a);
+        a = R8(Ram::NorSprStatus05_SmokePuff_DespawnTimer + x);
+        if (a == 0) {
+            CODE_12A5B9();
+            return;
+        }
+        y = static_cast<uint8_t>(a >> 3); // CODE_12A49E
+        a = R8(kDATA_1197DC + y);
+        DrawSmokePuff();
+        CODE_12A4A8();
+    }
+
+    // CODE_12A4A8: a boss's puff at timer 3 writes the light door: its
+    // stripe image (page bits, the world's door tiles, horizontal or
+    // vertical) and its cells in the level and Layer 3 buffers.
+    void CODE_12A4A8() {
+        a = R8(Ram::NorSpr_IsABossFlag + x);
+        if (a == 0) return;
+        a = R8(Ram::NorSprStatus05_SmokePuff_DespawnTimer + x);
+        if (Cmp(a, 0x03) != 0) return;
+        const uint32_t door = Ram::Level_SpawningLightDoorStripeImage;
+        auto doorTiles = [&](uint8_t first) {
+            a = first;
+            W8(door + 0x38, a);
+            W8(door + 0x42, a);
+            ++a;
+            W8(door + 0x4E, a);
+            W8(door + 0x5C, a);
+        };
+        y = 0x02;
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr21_Clawgrip) == 0) {
+            --y;
+            doorTiles(0x49);
+        }
+        W8(door, y); // CODE_12A4CB
+        W8(door + 0x0C, y);
+        ++y;
+        W8(door + 0x18, y);
+        W8(door + 0x28, y);
+        for (y = 0x03; !Neg(y); --y) { // CODE_12A4DA
+            a = static_cast<uint8_t>(((R8(Ram::NorSpr_Table7E04F0 + x) & 0x01) << 2) ^ 0x04);
+            x = R8(Ram::Level_IsHorizontalLevelFlag);
+            if (x == 0) a = static_cast<uint8_t>(a << 1);
+            x = R8(kDATA_11CE40 + y); // CODE_12A4E8
+            a |= R8(door + x);
+            W8(door + x, a);
+            x = R8(Ram::NorSpr_CurrentSlotID);
+        }
+        a = R8(Ram::Level_IsHorizontalLevelFlag);
+        if (a == 0) {
+            doorTiles(0x52);
+        } else if (a = R8(Ram::Level_CurrentWorld), Cmp(a, 0x06) == 0) { // CODE_12A50B
+            doorTiles(0x4E);
+        }
+        a = 0x14; // CODE_12A521
+        W8(Ram::Global_StripeImageToUpload, a);
+        y = R8(Ram::NorSpr_Table7E04F0 + x);
+        W8(0x02, 0x7E);
+        a = 0x1F;
+        W8(0x01, a);
+        {
+            const uint8_t screens = y; // PHY
+            y = R8(Ram::Level_CurrentSublevelOfLevel);
+            a = R8(kDATA_11AB11 + y);
+            c = false;
+            Adc(R8(0x01));
+            W8(0x01, a);
+            y = screens; // PLY
+        }
+        W8(0x00, 0x10);
+        do { // CODE_12A541
+            a = R8(0x00);
+            c = false;
+            Adc(0xF0);
+            W8(0x00, a);
+            a = R8(0x01);
+            Adc(0x00);
+            W8(0x01, a);
+        } while (!Neg(--y));
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr21_Clawgrip) == 0) {
+            a = R8(0x00);
+            c = true;
+            Sbc(0x40);
+            W8(0x00, a);
+            a = R8(0x01);
+            Sbc(0x00);
+            W8(0x01, a);
+        }
+        W8(0x05, static_cast<uint8_t>(Ram::Global_Layer3Map16Table >> 16)); // CODE_12A564
+        x = R8(Ram::NorSpr_Table7E04F0 + x);
+        W8(0x04, R8(kDATA_11AB25 + x));
+        a = R8(kDATA_11AB1B + x);
+        W8(0x03, a);
+        a = R8(Ram::Level_CurrentWorld);
+        if (Cmp(a, 0x04) == 0) {
+            a = R8(0x03);
+            c = true;
+            Sbc(0x40);
+            W8(0x03, a);
+        }
+        // CODE_12A586: the door's five cells.
+        static constexpr uint8_t kCell[] = {0xB8, 0xC8, 0xB9, 0xC9, 0xCA};
+        static constexpr uint8_t kTile[] = {0x56, 0x56, 0x40, 0x40, 0x40};
+        static constexpr uint8_t kLayer3[] = {0x00, 0x02, 0x01, 0x03, 0x01};
+        for (int i = 0; i < 5; ++i) {
+            y = kCell[i];
+            W8(Long(0x00) + y, kTile[i]);
+            a = kLayer3[i];
+            W8(Long(0x03) + y, a);
+        }
+    }
+
+    // SMB2U_DrawSmokePuff ($12A5CC): the puff's 16x16 frame Y (tiles
+    // DATA_12A5CF and +$10 below, mirrored pairs), twice as tall with
+    // $0E = $40. A (kept in $0F) is not used by the drawing.
+    void DrawSmokePuff() {
+        const uint8_t slot = x; // PHX
+        const uint8_t arg = a;  // PHA
+        W8(0x08, R8(Ram::NorSpr_XPosLo + x));
+        W8(0x09, R8(Ram::NorSpr_XPosHi + x));
+        W8(0x0A, R8(Ram::Global_CameraXPosLo));
+        W8(0x0B, R8(Ram::Global_CameraXPosHi));
+        W8(Ram::Level_XOffscreenSpriteFlags, 0x00);
+        const uint16_t sx = R16(0x08), cx = R16(0x0A);
+        if ((static_cast<uint16_t>(sx - cx) & 0xFF00) != 0) W8(Ram::Level_XOffscreenSpriteFlags, R8(Ram::Level_XOffscreenSpriteFlags) | 0x01);
+        if ((static_cast<uint16_t>(sx + 0x0008 - cx) & 0xFF00) != 0) {
+            W8(Ram::Level_XOffscreenSpriteFlags, R8(Ram::Level_XOffscreenSpriteFlags) | 0x02); // CODE_12A5FA
+        }
+        W8(0x0F, arg); // CODE_12A60D
+        const uint8_t frame = y; // TYX
+        uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+        for (;;) {
+            // CODE_12A61F: the USA arm (no vertical check).
+            W8(0x0713, R8(Ram::Level_SpriteTileYDispLo));
+            W8(0x0712, R8(kDATA_12A5CF + frame));
+            CODE_12A672(y16);
+            CODE_14E483(); // CODE_12A62F
+            y16 = R16(0x02F8);
+            a = R8(kDATA_12A5CF + frame);
+            c = false;
+            Adc(0x10);
+            W8(0x0712, a);
+            a = R8(Ram::Level_SpriteTileYDispLo);
+            c = false;
+            Adc(0x08);
+            W8(0x0713, a);
+            CODE_12A672(y16);
+            CODE_14E483(); // CODE_12A650
+            y16 = R16(0x02F8);
+            a = static_cast<uint8_t>(R8(0x0E) ^ 0x40);
+            W8(0x0E, a);
+            if (a != 0) break;
+            a = R8(Ram::Level_SpriteTileYDispLo);
+            c = false;
+            Adc(0x11);
+            W8(Ram::Level_SpriteTileYDispLo, a);
+        }
+        y = static_cast<uint8_t>(y16); // CODE_12A66E
+        x = slot;
+    }
+
+    // CODE_12A672: a mirrored pair of 8x8 tiles at OAM Y.
+    void CODE_12A672(uint16_t y16) {
+        a = R8(Ram::Level_SpriteTileXDispLo);
+        W8(OAMBuffer::XDisp(0) + y16, a);
+        c = false;
+        Adc(0x08);
+        W8(OAMBuffer::XDisp(1) + y16, a);
+        a = R8(0x0713);
+        W8(OAMBuffer::YDisp(0) + y16, a);
+        W8(OAMBuffer::YDisp(1) + y16, a);
+        a = R8(0x0712);
+        W8(OAMBuffer::Tile(0) + y16, a);
+        W8(OAMBuffer::Tile(1) + y16, a);
+        a = 0x26;
+        W8(OAMBuffer::Prop(0) + y16, a);
+        a |= 0x40;
+        W8(OAMBuffer::Prop(1) + y16, a);
+        W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), static_cast<uint8_t>(R8(Ram::Level_XOffscreenSpriteFlags) & 0x01));
+        a = static_cast<uint8_t>((R8(Ram::Level_XOffscreenSpriteFlags) >> 1) & 0x01);
+        W8(OAMTileSizeBuffer::Slot(1) + (y16 >> 2), a);
+    }
+
+    // SMB2U_NorSprStatus06_DrawDugUpSand ($12A6AB): sand flying up from a
+    // dig; its second half is the dug-up thing's own frame.
+    void NorSprStatus06_DrawDugUpSand() {
+        SubOffScreen();
+        a = 0x12;
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a = R8(Ram::NorSprStatus06_DrawDugUpSand_DespawnTimer + x);
+        if (a == 0) {
+            // CODE_12A6F4
+            if (Cmp(x, R8(Ram::Player_CarriedSpriteIndex)) == 0) {
+                a = 0x00;
+                W8(Ram::Player_CarryingSomethingFlag, a);
+            }
+            SubOffScreen_EraseSprite();
+            return;
+        }
+        a = 0xF8;
+        W8(Ram::NorSpr_YSpeed + x, a);
+        UpdateNormalSpritePosition_Y();
+        a = 0xB2;
+        y = R8(Ram::NorSprStatus06_DrawDugUpSand_DespawnTimer + x);
+        if (Cmp(y, 0x10), !c) {
+            a = 0x80;
+            W8(Ram::NorSpr_PropertyBits046E + x, a);
+            a = 0x01;
+            W8(Ram::NorSpr_PropertyBits0065 + x, a);
+            Asl();
+            W8(Ram::NorSpr_FacingDirection + x, a);
+            Inc(0x9F + x);
+            Inc(0x9F + x); // CODE_12AA49
+            Inc(0x9F + x);
+            a = 0xB4;
+        }
+        GenericSpriteGraphicsRt_Entry2(); // CODE_12A6DF
+        const uint16_t y16 = R16(Ram::Level_OAMBufferIndexLo);
+        a = static_cast<uint8_t>((R8(OAMBuffer::Prop(0) + y16) & 0xF0) | 0x02);
+        W8(OAMBuffer::Prop(0) + y16, a);
+        y = static_cast<uint8_t>(y16);
+    }
+
+    // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the
+    // player's way and sits on the player's head (DATA_119832 lifts it
+    // while ducking, the $1F00/$1F0E rows by the lift stage in
+    // $IsBeingCarriedFlag); a lifted enemy animates and is drawn behind
+    // ($0065 bit 7). Then the draw.
+    void ProcessCarriedSprite() {
+        a = static_cast<uint8_t>(R8(Ram::Player_FacingDirection) ^ 0x01);
+        y = static_cast<uint8_t>(a + 1);
+        W8(Ram::NorSpr_FacingDirection + x, y);
+        W8(Ram::NorSpr_XPosLo + x, R8(Ram::Player_XPosLo));
+        a = R8(Ram::Player_XPosHi);
+        W8(Ram::NorSpr_XPosHi + x, a);
+        a = R8(Ram::Player_YPosHi);
+        W8(0x07, a);
+        a = R8(Ram::Player_YPosLo);
+        y = R8(Ram::NorSpr_PropertyBits0489 + x);
+        if (Cmp(y, 0x03) != 0 && Cmp(y, 0x02) != 0) {
+            Sbc(0x0E); // the carry of CPY #$02
+            if (!c) Dec(0x07);
+        }
+        // CODE_12B6BF
+        y = R8(Ram::Player_BasePose);
+        Cmp(y, 0x04);
+        const bool ducking = y == 0x04;
+        c = false;
+        if (ducking) {
+            y = R8(0x06C2);
+            Cmp(y, 0x01);
+            y = R8(Ram::Player_CharacterGFXSet);
+            if (c) y = static_cast<uint8_t>(y + 4);
+            Adc(R8(kDATA_119832 + y)); // CODE_12B6D3
+        }
+        // CODE_12B6D6
+        const bool saved = c; // PHP
+        y = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+        c = false;
+        x = R8(0x06C2);
+        if (x != 0) y = static_cast<uint8_t>(y + 7);
+        Adc(R8(0x1F00 - 1 + y)); // CODE_12B6E6
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        W8(Ram::NorSpr_YPosLo + x, a);
+        a = R8(0x07);
+        Adc(R8(0x1F0E - 1 + y));
+        c = saved; // PLP
+        Adc(0x00);
+        W8(Ram::NorSpr_YPosHi + x, a);
+        y = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+        if ((Cmp(y, 0x05), !c)) {
+            a = R8(Ram::NorSpr_SpriteID + x);
+            if (Cmp(a, Def::SpriteID_NorSpr22_ClawgripRock) != 0 && (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), !c)) {
+                a = R8(0x0438 + x);
+                if (a == 0) Inc(0x9F + x);
+                AslM(Ram::NorSpr_PropertyBits0065 + x); // CODE_12B70E
+                c = true;
+                RorM(Ram::NorSpr_PropertyBits0065 + x);
+            }
+        }
+        CODE_12BB66(); // CODE_12B713
+        CODE_139210();
+        GenericSpriteGraphicsRt(); // JMP
+    }
+
+    // CODE_139210 ($139210): a purple bomb's fuse spark (three frames, a
+    // $0714 step every fourth frame), one 8x8 tile ahead of it -- skipped
+    // more than $80 off the screen or off it vertically.
+    void CODE_139210() {
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr37_PurpleBomb) != 0) return;
+        a = static_cast<uint8_t>(R8(Ram::Global_FrameCounter) & 0x03);
+        if (a == 0) Inc(0x9F + x);
+        a = R8(0x9F + x); // CODE_13921E
+        if (Cmp(a, 0x03), c) {
+            a = 0x00;
+            W8(0x9F + x, 0x00);
+        }
+        W8(0x0714, a); // CODE_139228
+        W8(0x0712, R8(Ram::Level_SpriteTileXDispLo));
+        a = R8(Ram::Level_SpriteTileXDispHi);
+        W8(0x0713, a);
+        const uint16_t sx = R16(0x0712);
+        if ((sx & 0x8000) ? sx < 0xFF80 : sx >= 0x0180) return; // CODE_139252
+        a = R8(Ram::Level_YOffscreenSpriteFlag); // CODE_13924C
+        if (a != 0) return;
+        // CODE_139255
+        x = static_cast<uint8_t>((R8(Ram::NorSpr_FacingDirection + x) - 1) << 1);
+        W16(0x0712, static_cast<uint16_t>(R16(kDATA_13920C + x) + R16(0x0712)));
+        x = R8(0x0714);
+        W8(0x0716, R8(kDATA_139209 + x));
+        const uint16_t y16 = static_cast<uint16_t>(R16(Ram::Level_OAMBufferIndexLo) + 0x0004);
+        W8(OAMBuffer::XDisp(0) + y16, R8(0x0712));
+        a = R8(Ram::Level_SpriteTileYDispLo);
+        c = false;
+        Adc(0xFB);
+        W8(OAMBuffer::YDisp(0) + y16, a);
+        W8(OAMBuffer::Tile(0) + y16, R8(0x0716));
+        a = 0x24;
+        W8(OAMBuffer::Prop(0) + y16, a);
+        y = static_cast<uint8_t>(y16 >> 2);
+        a = R8(0x0713);
+        if (Neg(a)) a = static_cast<uint8_t>((a ^ 0xFF) + 1);
+        a &= 0x01; // CODE_1392A9
+        W8(OAMTileSizeBuffer::Slot(0) + (y16 >> 2), a);
+        x = R8(Ram::NorSpr_CurrentSlotID);
+    }
 
     // =====================================================================
     // SMB2U_BufferSpriteListData ($14E3DE; line 43745)
