@@ -640,6 +640,12 @@ int main(int argc, char** argv) {
     // and Enter reach the emulated joypad), so F1 is read straight off
     // the SDL event rather than through ImGui.
     bool showOverlay = true;
+    // Escape, the window's close button and any other quit request ask
+    // first (a stray Escape used to end the session on the spot). While the
+    // prompt is up the game clock stops, so nothing happens behind it. Its
+    // keys are read off the SDL events like F1's: Y or Enter quits, N or
+    // Escape goes back to the game.
+    bool quitPromptOpen = false;
 
     bool running = true;
     while (running) {
@@ -647,14 +653,23 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
             if (event.type == SDL_EVENT_QUIT) {
-                running = false;
+                quitPromptOpen = true;
             }
             if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                 event.window.windowID == SDL_GetWindowID(window)) {
-                running = false;
+                quitPromptOpen = true;
             }
-            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
-                running = false;
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                const SDL_Keycode key = event.key.key;
+                if (quitPromptOpen) {
+                    if (key == SDLK_Y || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                        running = false;
+                    } else if (key == SDLK_N || key == SDLK_ESCAPE) {
+                        quitPromptOpen = false;
+                    }
+                } else if (key == SDLK_ESCAPE) {
+                    quitPromptOpen = true;
+                }
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F1) {
                 showOverlay = !showOverlay;
@@ -664,7 +679,9 @@ int main(int argc, char** argv) {
         Uint64 nowTick = SDL_GetPerformanceCounter();
         double hostDeltaSec = static_cast<double>(nowTick - lastHostTick) / static_cast<double>(perfFrequency);
         lastHostTick = nowTick;
-        gameClockAccumulatorSec += std::min(hostDeltaSec, 0.25);
+        if (!quitPromptOpen) {
+            gameClockAccumulatorSec += std::min(hostDeltaSec, 0.25);
+        }
         int gameFramesThisHostFrame = 0;
         while (gameClockAccumulatorSec >= gameFramePeriodSec && gameFramesThisHostFrame < kMaxGameFramesPerHostFrame) {
             input.Poll();
@@ -1208,6 +1225,27 @@ int main(int argc, char** argv) {
         ImGui::End();
 
         } // if (showOverlay)
+
+        // The quit prompt, outside the overlay so F1 does not hide it.
+        if (quitPromptOpen && !ImGui::IsPopupOpen("Quit?")) {
+            ImGui::OpenPopup("Quit?");
+        }
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("Quit?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+            ImGui::TextUnformatted("Quit the SMAS PC Port?");
+            ImGui::TextDisabled("Y / Enter: quit     N / Esc: keep playing");
+            if (ImGui::Button("Yes", ImVec2(96, 0))) {
+                running = false;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("No", ImVec2(96, 0))) {
+                quitPromptOpen = false;
+            }
+            if (!quitPromptOpen) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
 
         ImGui::Render();
         // Persist SRAM at most once a second, and only when it actually
