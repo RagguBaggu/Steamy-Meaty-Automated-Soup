@@ -9,6 +9,13 @@
 //   Smb3Probe --demo3
 //   Smb3Probe --oracle-dump D [--rom FILE]
 //   Smb3Probe --oracle-title D [--rom FILE]
+//   Smb3Probe --oracle-map D [--rom FILE]
+//   Smb3Probe --oracle-levels D [--tileset T] [--level ADDR:T ...] [--load-phase] [--hook-bg] [--rom FILE]
+//   Smb3Probe --oracle-bg D --from LEVELSWEEP [--rom FILE]
+//   Smb3Probe --oracle-setup D [--from-levels LEVELSWEEP] [--from-bg BGSWEEP] [--rom FILE]
+//   Smb3Probe --oracle-loop D --from LOADSWEEP [--rom FILE]
+//   Smb3Probe --oracle-replay D [--rom FILE]
+//   Smb3Probe --trace [SCRIPT] [--frames N] [--cols A,B,...] [--fc HH] [--shot N ...]
 //
 // Default run: start SMB3 -- through the shell's own menus with --shell (so
 // GameMode07/08 and the music-bank upload run), else with
@@ -24,6 +31,14 @@
 //   --ram A:LEN    after the run, print LEN bytes from 24-bit address A (hex;
 //                  $0000-$1FFF is low WRAM). Repeatable.
 //   --poke A:V@F   write byte V to address A (hex) just before SMB3 frame F.
+//   --dump F:DIR   WRAM, VRAM, CGRAM and OAM after SMB3 frame F into DIR.
+//   --hide M       mask layers out of rendered frames (hex: 1 BG1, 2 BG2,
+//                  4 BG3, 8 BG4, 10 OBJ), to attribute a pixel to a layer.
+//   --bgconfig F   print the PPU's BG configuration after SMB3 frame F.
+//   --force-level L:S:T  the next level entered from the map is level data L
+//                  (hex), sprites S (hex), tileset T -- Game::DebugForceLevel.
+//   --regs F       print every I/O register write SMB3 makes in frame F
+//                  (main code, VBlank and IRQ), in order.
 //   --press F:BTN  hold buttons from SMB3 frame F for 4 frames; BTN is any
 //                  of S(tart) E(select) A B X Y L R U D < > (d-pad left and
 //                  right) -- e.g. 120:S or 300:>B.
@@ -34,7 +49,10 @@
 //                fiber's health, the title's graphics and curtain in VRAM,
 //                the scene ending in the menu, GetRand against an LFSR
 //                model, the status bar's two blanked lines and the
-//                airship's five re-armed splits.
+//                airship's five re-armed splits; then (M2) Start, Start
+//                into world 1's map: the overworld music bank, the wipe,
+//                the map music, the graphics, the palette and the status
+//                bar's world number.
 // --demo3        the SMAS attract cycle reaching demo 3 (SMB3): SMB3's own
 //                title runs and leaves by itself; Start leaves at once.
 // --oracle-dump D  write the states oracle_check.py runs the cartridge's own
@@ -47,9 +65,47 @@
 //                title run, sampled at the states each routine sees (the
 //                curtain, the scene, the fade, menu presses), each sample
 //                dumped, run through Game::DebugCallRoutine and put back.
+// --oracle-map D   the same for the map load's routines (M2): the title is
+//                driven into world 1's map, and each routine is called from
+//                the map loop's state with a staged variation (another
+//                world, tileset, cleared level, card or score).
+// --oracle-levels D  the level loader (M3 Unit 1) on every level and
+//                sublevel of tilesets 1-14 (or only tileset T), staged from
+//                the map's state as the map's exit leaves it. A state whose
+//                port run reached an untranslated routine names it in
+//                untranslated.txt, and oracle_check.py skips it.
+// --oracle-bg D --from LEVELSWEEP  the Layer 2 background buffer (M3 Unit
+//                2), from each level's cached cartridge result in a level
+//                sweep whose header names a background.
+// --oracle-setup D  the level entry's register-level leaves (M3 Unit 3):
+//                the iris, the level lookup on every map panel, the loading
+//                letters, the spade host, and (from cached sweeps) each
+//                level's Layer 3 setup and its background's first screen.
+// --oracle-loop D --from LOADSWEEP  the level loop's leaves (M3 Unit 3):
+//                tile animations, the column queue and the sprite list,
+//                from each level's state after a --load-phase sweep.
+// --trace [SCRIPT]  M4's physics trace (the port half of the M2f-shaped
+//                compare): world 1's map, 1-1 entered as the map's exit
+//                leaves it, then from the level engine's first frame (t = 0,
+//                its first CODE_23BFA7) N frames (default 300) of scripted
+//                pad, one row of player RAM per frame (HDR / rows / TRACE
+//                COMPLETE, the shape smb3_player_probe.lua prints on the
+//                cartridge). SCRIPT is a file of `FROM TO BUTTONS` lines
+//                (t range, TO exclusive; buttons as --press); without one,
+//                the built-in script walks, runs, jumps, skids and ducks.
+//                --shot N renders t = N to <shot-dir>/smb3_trace_N.ppm.
+//                --fc HH sets the frame counter at t = 0: the Mesen log's
+//                t = 0 value plus one (its phase feeds the physics).
+// --oracle-replay D  states another tool wrote (pre_* and kind.txt, e.g.
+//                player_trajectory.py's frames along the cartridge's own
+//                run): each is loaded into the rig (WRAM on the bus, VRAM,
+//                CGRAM and OAM through their ports, SRAM from io.bin), the
+//                port's routine runs through Game::DebugCallRoutine, and
+//                post_*, trace.txt and untranslated.txt are written.
 //
 // Run from the repo root (Assets/ resolves relative to it).
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -188,10 +244,18 @@ struct Rig {
         return true;
     }
 
+    // Layers masked out of the main and sub screens just before rendering
+    // (--hide): bit 0-3 BG1-BG4, bit 4 OBJ.
+    uint8_t hide = 0;
+
     void Frame(uint16_t pad, bool render) {
         input.DebugSetState(0, pad);
         cart->RunFrame();
         if (render) {
+            if (hide != 0) {
+                bus.Write8(0x212C, static_cast<uint8_t>(ppu.DebugMainScreen() & ~hide));
+                bus.Write8(0x212D, static_cast<uint8_t>(ppu.DebugSubScreen() & ~hide));
+            }
             ppu.RenderFrame(fb.data(), bus, hdma, irq);
         }
     }
@@ -263,6 +327,8 @@ void PrintFacts(Rig& r) {
 }
 
 // --- --check -------------------------------------------------------------------------
+
+void CheckMap();
 
 int RunCheck() {
     auto r = std::make_unique<Rig>();
@@ -365,8 +431,96 @@ int RunCheck() {
     r->Frame(0, true);
     Check(g.IrqCount() - irqs2 == 5 && bus.Read8(0x037C) == 0,
           "the airship: four re-armed parallax splits and the status bar in one frame, $037C back to 0");
+    r.reset();
+    CheckMap();
     std::printf("%s (%d failures)\n", g_failures ? "CHECK: FAIL" : "CHECK: PASS", g_failures);
     return g_failures ? 1 : 0;
+}
+
+void CheckMap() {
+    // M2: Start past the curtain, Start on the menu, and world 1's map loads.
+    // The load itself is checked routine by routine, and whole, against the
+    // cartridge's own code (--oracle-map); this is the end-to-end run.
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot() || r->RunShellIntoSmb3(false) < 0) {
+        Check(false, "SMB3 launched for the map run");
+        return;
+    }
+    Games::SMB3::Game& g = r->cart->Smb3();
+    auto& bus = r->bus;
+    int mapAt = -1;
+    for (int f = 0; f < 900; ++f) {
+        const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
+        r->Frame(start ? Soup::Input::kStart : 0, f >= 880);
+        if (mapAt < 0 && bus.Read8(0x0103) != 0) mapAt = f;
+    }
+    std::printf("the map loaded at SMB3 frame %d\n", mapAt);
+    Check(mapAt >= 0 && bus.Read8(Ram::Global_CurrentVBlankRoutinePath) == 0xC0 &&
+              bus.Read8(Ram::Global_ScreenDisplayRegisterMirror) == 0x0F,
+          "Start, Start: world 1's map, VBlank path $C0, the screen on");
+    const std::vector<uint8_t>& bank = *r->assets.Find("SMB3_MusicBank_Overworld");
+    bool uploaded = false;
+    for (const auto& u : r->spy->uploads) {
+        uploaded = uploaded || (u.size() >= bank.size() && std::equal(bank.begin(), bank.end(), u.begin()));
+    }
+    // $7F2000 is the exception: CODE_209D7A's "no row queued" $FF, after.
+    bool wiped = bus.Read8(0x7F2000) == 0xFF;
+    for (uint32_t a = 0x7F0000; a < 0x7FC000; ++a) wiped = wiped && (a == 0x7F2000 || bus.Read8(a) == 0);
+    Check(uploaded && bus.Read8(Ram::Global_LoadOverworldMusicBank) == 0,
+          "SMB3_UploadMusicBank_Overworld: the $07C000 bank went to the SPC through the handshake");
+    Check(wiped, "... and $7F0000-$7FBFFF was zeroed through $2134 (bar CODE_209D7A's $FF at $7F2000)");
+    Check(bus.Read8(0x1206) == bus.Read8(0x21CA0B), "world 1's map music (SMB3_InitialWorldMapMusic) went out on port 2");
+    Check(g.StubsHit().size() == 1 && g.StubsHit().begin()->rfind("CODE_2380AB", 0) == 0,
+          "the only stub reached is the map engine, CODE_2380AB (M6)");
+    const uint8_t* vram = r->ppu.DebugVRAM();
+    bool sprites = true;
+    for (uint32_t i = 0; i < 0x1000; ++i) sprites = sprites && vram[0xB000 + i] == bus.Read8(0x388000 + i);
+    for (uint32_t i = 0; i < 0x4000; ++i) sprites = sprites && vram[0xC000 + i] == bus.Read8(0x38C000 + i);
+    Check(sprites, "the Layer 3 letters and the map sprites at VRAM $5800-$7FFF");
+    const uint8_t* cgram = r->ppu.DebugCGRAM();
+    bool palette = cgram[0] == 0 && cgram[1] == 0;
+    for (uint32_t i = 0; i < 0x80; ++i) palette = palette && cgram[0x80 + i] == bus.Read8(0x3C9E00 + i);
+    Check(palette, "CGRAM: colour 0 black, rows 4-7 world 1's map palette ($3C9E00)");
+    // The status bar's "WORLD 1": SMB3_DrawWorldNumberOnStatusBar's stripe
+    // header is $0F $26 (the address's high byte first), so tile $91 lands
+    // at VRAM $0F26.
+    Check(vram[0x0F26 * 2] == 0x91 && vram[0x0F26 * 2 + 1] == 0x22, "the status bar's world number: tile $2291 at VRAM $0F26");
+    Check(g.VBlankCount() == g.FrameCount(), "a VBlank every frame on the map");
+
+    // M3: the map's exit into 1-1, staged as the map engine (M6) would leave
+    // it: the player on 1-1's panel (row 2, X $04) and process $0F.
+    bus.Write8(Ram::Overworld_Mario_YPosLo, 0x20);
+    bus.Write8(Ram::Overworld_Mario_XPosHi, 0x00);
+    bus.Write8(Ram::Overworld_Mario_XPosLo, 0x40);
+    bus.Write8(Ram::Global_CurrentlyProcessedMap16TileLo, 0x00);
+    bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
+    int levelAt = -1;
+    for (int f = 0; f < 300; ++f) {
+        r->Frame(0, f >= 298);
+        if (levelAt < 0 && g.StubsHit().count("CODE_278000 (the sprites' drawing) (M5)") != 0) levelAt = f;
+    }
+    std::printf("the level loop started %d frames after the map's exit\n", levelAt);
+    Check(bus.Read8(Ram::Global_TilesetFromHeader) == 0x01 && bus.Read8(Ram::Level_PreviousLevelDataLo) == 0x2E &&
+              bus.Read8(Ram::Level_PreviousLevelDataHi) == 0x9F && bus.Read8(Ram::Level_PreviousLevelDataBank) == 0x24,
+          "CODE_29BF84 picks 1-1 ($249F2E, tileset 1) from its panel");
+    bool onlyLater = levelAt >= 0;
+    for (const std::string& s : g.StubsHit()) {
+        onlyLater = onlyLater && (s.find("(M4)") != std::string::npos || s.find("(M5)") != std::string::npos ||
+                                  s.find("(M6)") != std::string::npos);
+    }
+    Check(onlyLater, "the iris, the load and the level loop run with only M4/M5/M6 stubs reached");
+    Check(bus.Read8(Ram::Global_ScreenDisplayRegisterMirror) == 0x0F && bus.Read8(Ram::Global_CurrentVBlankRoutinePath) == 0xC0 &&
+              bus.Read8(Ram::Level_TimerHundreds) == 0x02,
+          "1-1 on screen: brightness $0F, VBlank path $C0, the timer counting down from 300");
+    // BG3 (Layer 3's clouds) is a 32x64 map: its second screen is $400
+    // words on (libSoup put it $800 on, and drew Layer 3's tiles as a map).
+    // Scanline 45 lies between the cloud band and the first blocks: plain
+    // sky, one colour across (the wrong screen filled it with tiles).
+    bool clean = true;
+    for (int x = 1; x < 256; ++x) {
+        clean = clean && (r->fb[45 * 256 + x] & 0x00FFFFFF) == (r->fb[45 * 256] & 0x00FFFFFF);
+    }
+    Check(clean, "Layer 3's cloud band draws from its 32x64 map's second screen (scanline 45 is plain sky)");
 }
 
 // --- --demo3 -------------------------------------------------------------------------
@@ -779,6 +933,1026 @@ int RunOracleTitle(const std::string& dir, const std::string& romPath) {
     return 0;
 }
 
+// --- --oracle-map -------------------------------------------------------------------
+
+// The map load (M2) runs inside one fiber resume, so its routines cannot be
+// sampled at frame boundaries the way the title's are. Instead the title is
+// driven into world 1's map, and each routine is called from the map loop's
+// state with a staged variation on top (another world, tileset, cleared
+// level, card or score): a routine's inputs are all in RAM, so any staged
+// state is one the cartridge's code can be run from too. One sample per
+// frame; WRAM is put back after each (VRAM and CGRAM keep the routine's
+// writes, which the next sample's "before" dump includes).
+struct MapSample {
+    std::string name;
+    uint32_t address;
+    bool rtl;
+    uint8_t a;
+    Pokes pokes;
+    std::vector<uint32_t> hooks;
+};
+
+std::vector<MapSample> MapSamples() {
+    std::vector<MapSample> s;
+    auto add = [&s](const char* name, int i, uint32_t address, bool rtl, uint8_t a, Pokes pokes) {
+        char n[64];
+        std::snprintf(n, sizeof n, "%s_%02d", name, i);
+        s.push_back({n, address, rtl, a, std::move(pokes), {}});
+    };
+    const uint32_t world = Ram::Global_CurrentWorld, tileset = Ram::Global_TilesetFromHeader;
+    const uint32_t player = Ram::Level_Player_CurrentCharacter, cleared = Ram::Overworld_LevelsClearedBits;
+    for (int w = 0; w < 8; ++w) {
+        add("init_overworld", w, 0x29A700, true, 0,
+            {{world, static_cast<uint8_t>(w)}, {Ram::Global_TwoPlayerGameFlag, static_cast<uint8_t>(1 + (w & 1))},
+             {Ram::Global_RandomByte02, static_cast<uint8_t>(w * 37)}});
+    }
+    for (int w = 0; w < 8; ++w) {
+        // Every other world with some levels cleared, in both players' halves.
+        Pokes p = {{world, static_cast<uint8_t>(w)}, {Ram::Global_TwoPlayerGameFlag, static_cast<uint8_t>(1 + (w & 1))}};
+        if (w & 1) {
+            for (uint32_t i = 0; i < 0x80; i += 3) p.push_back({cleared + i, static_cast<uint8_t>(0x91 * (i + 1))});
+        }
+        add("layout", w, 0x29BE21, true, 0, p);
+    }
+    for (int t = 0; t < 19; ++t) {
+        add("floor_attributes", t, 0x209683, false, 0, {{tileset, static_cast<uint8_t>(t)}});
+    }
+    const uint8_t positions[][3] = {{0x00, 0x00, 0}, {0x5A, 0x01, 0}, {0xF3, 0x02, 0}, {0x40, 0x00, 1}, {0x00, 0x00, 1}, {0x08, 0x00, 1}};
+    for (int i = 0; i < 6; ++i) {
+        add("column_position", i, 0x2097F5, true, positions[i][1],
+            {{0xB7, positions[i][0]}, {Ram::Level_IsVerticalLevelFlag, positions[i][2]}});
+    }
+    const uint8_t stripes[] = {0x02, 0x00, 0x0E, 0x0F, 0x2D, 0x31};
+    for (int i = 0; i < 6; ++i) add("stripe_image", i, 0x209610, false, stripes[i], {});
+    for (int i = 0; i < 6; ++i) {
+        // Horizontal columns from several starts; then the vertical rows.
+        const bool vertical = i >= 4;
+        add("columns", i, 0x209CC0, false, 0,
+            {{0x0210, static_cast<uint8_t>(i * 0x28)}, {0x23, static_cast<uint8_t>(0x10 + i * 0x13)}, {0x25, 0x00},
+             {0x0612, static_cast<uint8_t>(0x08 + i * 4)}, {Ram::Level_IsVerticalLevelFlag, static_cast<uint8_t>(vertical)},
+             {0x0376, static_cast<uint8_t>(i - 3)}});
+    }
+    add("world8_stripe", 0, 0x2095B9, false, 0, {{world, 0x07}, {Ram::Overworld_Mario_XPosHi, 0x01}});
+    add("world8_stripe", 1, 0x2095B9, false, 0, {{world, 0x07}, {Ram::Overworld_Mario_XPosHi, 0x02}});
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t cards = Games::SMB3::IndividualPlayerData::CardSlots(i & 1);
+        add("cards", i, 0x20F58C, true, 0,
+            {{player, static_cast<uint8_t>(i & 1)}, {cards, static_cast<uint8_t>(i)}, {cards + 1, static_cast<uint8_t>(3 - i)},
+             {cards + 2, static_cast<uint8_t>((i * 2) & 3)}, {Ram::Global_StripeImageUploadIndexLo, static_cast<uint8_t>(i * 6)}});
+    }
+    for (int i = 0; i < 12; ++i) {
+        const uint32_t coins = Games::SMB3::IndividualPlayerData::CoinCount(i & 1);
+        add("status_bar", i, 0x29EAA5, true, 0,
+            {{player, static_cast<uint8_t>(i & 1)},
+             {Ram::Level_Player_MariosLives + (i & 1), static_cast<uint8_t>(i == 3 ? 0xFF : i * 11)},
+             {coins, static_cast<uint8_t>(i * 9)}, {Ram::Global_CoinsToGive, static_cast<uint8_t>(i * 5)},
+             {Ram::Global_PointsToGiveLo, static_cast<uint8_t>(i * 77)}, {Ram::Global_PointsToGiveMid, static_cast<uint8_t>(i * 29)},
+             {Ram::Level_Player_CurrentScoreHi, static_cast<uint8_t>(i == 7 ? 0x0F : i)},
+             {Ram::Global_FilledInPMeterSegments, static_cast<uint8_t>(i < 6 ? (1 << i) - 1 : 0x7F)},
+             {Ram::Global_FullPMeterFrameCounter, static_cast<uint8_t>(i * 3)},
+             {tileset, static_cast<uint8_t>(i % 4 == 1 ? 0x03 : 0x00)}, {Ram::Level_WaitBeforeDecrementingTimer, static_cast<uint8_t>(i & 1 ? 0 : 5)},
+             {Ram::Level_TimerHundreds, static_cast<uint8_t>(i & 2 ? 1 : 3)}, {Ram::Level_TimerTens, 0}, {Ram::Level_TimerOnes, static_cast<uint8_t>(i & 1)},
+             {Ram::Global_StripeImageUploadIndexLo, static_cast<uint8_t>(i % 3 == 0 ? 0 : 0x10)}, {0x7E3954, static_cast<uint8_t>(i & 1)}});
+    }
+    // The level timer's tick: the hurry-up at 100, each borrow, the floor at
+    // 0, and the two flags that stop it.
+    const uint8_t timers[][5] = {{1, 0, 1, 0, 0}, {1, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {2, 5, 0, 0, 0},
+                                 {3, 0, 0, 0x81, 0}, {3, 0, 0, 0x80, 0}, {3, 0, 0, 0, 1}};
+    for (int i = 0; i < 7; ++i) {
+        add("timer", i, 0x29EAA5, true, 0,
+            {{tileset, static_cast<uint8_t>(3 + (i & 1) * 8)}, {Ram::Level_WaitBeforeDecrementingTimer, 0x00},
+             {Ram::Level_TimerHundreds, timers[i][0]}, {Ram::Level_TimerTens, timers[i][1]}, {Ram::Level_TimerOnes, timers[i][2]},
+             {Ram::Level_FreezeTimeLimitFlag, timers[i][3]}, {Ram::Level_TemporarilyDisableTimeLimitFlag, timers[i][4]},
+             {Ram::Global_SoundCh1, 0x00}});
+    }
+    for (int i = 0; i < 4; ++i) {
+        add("player_letter", i, 0x29E766, true, 0, {{player, static_cast<uint8_t>(i & 1)}, {Ram::Global_StripeImageUploadIndexLo, static_cast<uint8_t>(i * 8)}});
+        add("world_number", i, 0x29E730, true, 0, {{world, static_cast<uint8_t>(i * 2)}, {Ram::Global_StripeImageUploadIndexLo, static_cast<uint8_t>(i * 6)}});
+        add("intro_box", i, 0x238036, true, 0, {{world, static_cast<uint8_t>(i * 2)}, {0x1F4A, static_cast<uint8_t>(i == 0 ? 0xAD : 0x90 + i)}, {0x1F4B, static_cast<uint8_t>(0x93 + i)}});
+    }
+    add("borders", 0, 0x2A8B4B, true, 0, {});
+    for (int i = 0; i < 16; ++i) {
+        add("tile_animations", i, 0x29BD35, true, 0,
+            {{world, static_cast<uint8_t>(i & 7)}, {Ram::Overworld_TileAnimationTimer, static_cast<uint8_t>(i & 4 ? 0x00 : 0x05)},
+             {Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(i < 12 ? i % 9 : 0xFF)},
+             {Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(i == 15 ? 3 : 0)}, {0x0599, static_cast<uint8_t>(i & 3)}});
+    }
+    for (int t = 0; t < 19; ++t) {
+        // Every tileset's arm, with the header bytes each arm reads varied.
+        add("palettes", t, 0x29C82B, true, 0,
+            {{tileset, static_cast<uint8_t>(t)}, {world, static_cast<uint8_t>(t % 8)}, {player, static_cast<uint8_t>(t & 1)},
+             {0x0747 + (t & 1), static_cast<uint8_t>(t % 7)}, {0x02BE, static_cast<uint8_t>(t % 5)}, {0x073B, static_cast<uint8_t>(t)},
+             {Ram::Level_Layer2BGFromHeader, static_cast<uint8_t>(t == 5 ? 0x0B : t == 6 ? 0x03 : 0)},
+             {Ram::Level_Layer2BGPaletteFromHeader, static_cast<uint8_t>(t % 25)},
+             {Ram::Level_GraphicsAndPaletteSettingFromHeader, static_cast<uint8_t>(t == 2 ? 0x16 : t * 2)},
+             {Ram::Level_BackgroundColorSettingFromHeader, static_cast<uint8_t>(t)}, {0x073D + (t & 1), static_cast<uint8_t>(t % 3 == 0)},
+             {0x7E3977 + (t & 1), static_cast<uint8_t>(t == 4 ? 1 : t == 8 ? 3 : 0)}, {0x0047 + (t & 1), static_cast<uint8_t>(t * 15)}});
+    }
+    // Tileset 2 with graphics setting $16 in worlds 4 and 5, and the map in
+    // world 5 on both sides of the $E0 edge.
+    add("palettes_b", 0, 0x29C82B, true, 0, {{tileset, 2}, {Ram::Level_GraphicsAndPaletteSettingFromHeader, 0x16}, {world, 3}});
+    add("palettes_b", 1, 0x29C82B, true, 0, {{tileset, 2}, {Ram::Level_GraphicsAndPaletteSettingFromHeader, 0x16}, {world, 4}});
+    add("palettes_b", 2, 0x29C82B, true, 0, {{tileset, 0}, {world, 4}, {player, 0}, {0x7E3977, 0}, {0x0047, 0xDF}});
+    add("palettes_b", 3, 0x29C82B, true, 0, {{tileset, 0}, {world, 4}, {player, 0}, {0x7E3977, 0}, {0x0047, 0xE0}});
+    add("palettes_b", 4, 0x29C82B, true, 0, {{tileset, 0x0A}, {world, 2}});
+    add("palettes_b", 5, 0x29C82B, true, 0, {{tileset, 0x02}, {world, 7}, {player, 1}, {0x7E3978, 3}});
+    // The whole load, from CODE_2080E5 (with the $7FFB00 unpack when $0103
+    // is 0) and from CODE_208251, for every world, up to the frame loop: the
+    // cartridge side returns at CODE_20843B or CODE_208452, whichever the
+    // load reaches. $1503 = 0: the music upload is the SPC700's handshake.
+    const std::vector<uint32_t> loopHooks = {0x20843B, 0x208452};
+    for (int w = 0; w < 8; ++w) {
+        Pokes p = {{world, static_cast<uint8_t>(w)}, {Ram::Global_LoadOverworldMusicBank, 0x00},
+                   {0x0103, static_cast<uint8_t>(w & 1)}, {player, static_cast<uint8_t>(w >= 6)},
+                   {Ram::Global_TwoPlayerGameFlag, static_cast<uint8_t>(1 + (w >= 6))},
+                   {Ram::Global_InitialWorld, static_cast<uint8_t>(w & 2 ? w : 0)},
+                   {Ram::Global_FurthestReachedWorld, static_cast<uint8_t>(w & 2 ? w : 1)},
+                   {Ram::Overworld_Mario_XPosHi + (w >= 6), static_cast<uint8_t>(w == 7 ? 1 : 0)}};
+        for (uint32_t i = 0; i < 0x80; i += 5) p.push_back({0x7FFB3C + i, static_cast<uint8_t>(0x37 * (i + w))});
+        s.push_back({std::string("load_2080E5_") + static_cast<char>('0' + w), 0x2080E5, false, 0, p, loopHooks});
+    }
+    for (int w = 0; w < 8; ++w) {
+        s.push_back({std::string("load_208251_") + static_cast<char>('0' + w), 0x208251, false, 0,
+                     {{world, static_cast<uint8_t>(w)}, {Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(w == 7 ? 2 : w == 4)},
+                      {Ram::Overworld_CurrentProcess, 0x00}, {Ram::Overworld_ActiveMusicBoxFlag, static_cast<uint8_t>(w == 3)}},
+                     loopHooks});
+    }
+    return s;
+}
+
+int RunOracleMap(const std::string& dir, const std::string& romPath) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    std::string mk = "mkdir \"" + dir + "\" 2>nul";
+    for (char& c : mk) if (c == '/') c = '\\';
+    std::system(mk.c_str());
+    // Start past the curtain, Start on the menu (one player), then settle.
+    int f = 0;
+    for (; f < 700; ++f) {
+        const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
+        r->Frame(start ? Soup::Input::kStart : 0, false);
+    }
+    if (r->bus.Read8(Ram::Global_CurrentVBlankRoutinePath) != 0xC0 || r->bus.Read8(0x0103) == 0) {
+        std::fprintf(stderr, "the map was not reached (VBlank path $%02X, $0103 = %02X)\n",
+                     r->bus.Read8(Ram::Global_CurrentVBlankRoutinePath), r->bus.Read8(0x0103));
+        return 1;
+    }
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0;
+    for (const MapSample& s : MapSamples()) {
+        std::vector<uint8_t> wram(0x20000);
+        for (uint32_t a = 0; a < 0x20000; ++a) wram[a] = r->bus.Read8(0x7E0000 + a);
+        for (auto [a, v] : s.pokes) r->bus.Write8(a, v);
+        const std::string sub = dir + "/rt_" + s.name;
+        std::string mkSub = "mkdir \"" + sub + "\" 2>nul";
+        for (char& c : mkSub) if (c == '/') c = '\\';
+        std::system(mkSub.c_str());
+        DumpState(*r, sub, "pre_");
+        std::vector<uint8_t> io;
+        for (uint32_t a = 0x2140; a <= 0x2143; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4218; a <= 0x421F; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4300; a <= 0x437F; ++a) io.push_back(r->bus.Read8(a));
+        io.insert(io.end(), r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+        WriteFile(sub + "/io.bin", io.data(), io.size());
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        if (!g.DebugCallRoutine(s.address, s.a)) {
+            std::fprintf(stderr, "the port has no DebugCallRoutine entry for $%06X\n", s.address);
+            return 1;
+        }
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(sub + "/trace.txt");
+        for (const auto& w : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", w.address, w.value);
+            t << line;
+        }
+        char kind[64];
+        std::snprintf(kind, sizeof kind, "routine %06X %s A=%02X", s.address, s.rtl ? "rtl" : "rts", s.a);
+        std::ofstream k(sub + "/kind.txt");
+        k << kind;
+        for (uint32_t h : s.hooks) {
+            char hk[16];
+            std::snprintf(hk, sizeof hk, " %06X", h);
+            k << hk;
+        }
+        k << "\n";
+        for (uint32_t a = 0; a < 0x20000; ++a) r->bus.Write8(0x7E0000 + a, wram[a]);
+        ++written;
+        r->Frame(0, false);
+        ++f;
+    }
+    std::printf("wrote %d routine states to %s\n", written, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
+// --- --oracle-levels ------------------------------------------------------------------
+
+// Every level and sublevel (M3 Unit 1's sweep): the map panels in each
+// world's tables (CODE_29BF84's: [X-hi starts] [n Y/tileset bytes] [n X
+// bytes] [n sprite pointers] [n level pointers]), then each header's first
+// six bytes (the level a pipe or door leads to) with the tileset in its
+// ninth byte's low nibble. Tilesets 1-14; the map, the minigames and
+// Battle Mode are other milestones'.
+struct LevelEntry {
+    uint32_t level, sprites;
+    uint8_t tileset, world;
+};
+
+std::vector<LevelEntry> AllLevels(Soup::Bus& bus) {
+    auto r8 = [&bus](uint32_t a) { return bus.Read8(a); };
+    auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1) << 8)); };
+    auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(r8(a + 2)) << 16); };
+    auto valid = [](uint32_t p) { return p >= 0x208000 && p < 0x400000 && (p & 0x8000); };
+    const uint32_t kY = 0x21D87D, kX = 0x21D88F, kSpr = 0x21D8A1, kLvl = 0x21D8B3;
+    std::vector<LevelEntry> todo, out;
+    for (uint8_t w = 0; w < 8; ++w) {
+        const uint32_t y0 = 0x210000 | r16(kY + 2 * w), x0 = 0x210000 | r16(kX + 2 * w);
+        const uint32_t sp = 0x210000 | r16(kSpr + 2 * w), lv = 0x210000 | r16(kLvl + 2 * w);
+        for (uint32_t i = 0; i < x0 - y0; ++i) {
+            const uint8_t t = r8(y0 + i) & 0x0F;
+            const uint32_t level = r24(lv + 3 * i);
+            // World 3's panel #41 (row 7, X $18) pairs 3-1's data ($2497EE,
+            // a constructed-plain level) with tileset 3: the cartridge's own
+            // loader runs off the end of tileset 3's tables on it, so the
+            // game never loads it. A dead table entry, left out.
+            if (w == 2 && i == 41) continue;
+            if (t != 0 && t != 0x0F && valid(level)) todo.push_back({level, r24(sp + 3 * i), t, w});
+        }
+    }
+    std::vector<std::pair<uint32_t, uint8_t>> seen;
+    for (size_t k = 0; k < todo.size(); ++k) {
+        const LevelEntry e = todo[k];
+        if (std::find(seen.begin(), seen.end(), std::make_pair(e.level, e.tileset)) != seen.end()) continue;
+        seen.emplace_back(e.level, e.tileset);
+        out.push_back(e);
+        const uint32_t sub = r24(e.level);
+        const uint8_t subT = r8(e.level + 8) & 0x0F;
+        if (valid(sub) && subT != 0 && subT <= 0x0E) todo.push_back({sub, r24(e.level + 3), subT, e.world});
+    }
+    return out;
+}
+
+int RunOracleLevels(const std::string& dir, const std::string& romPath, int onlyTileset,
+                     const std::vector<LevelEntry>& explicitLevels, bool loadPhase, bool hookBg) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    for (int f = 0; f < 700; ++f) {
+        const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
+        r->Frame(start ? Soup::Input::kStart : 0, false);
+    }
+    std::string mk = "mkdir \"" + dir + "\" 2>nul";
+    for (char& c : mk) if (c == '/') c = '\\';
+    std::system(mk.c_str());
+    std::vector<uint8_t> base(0x20000);
+    for (uint32_t a = 0; a < 0x20000; ++a) base[a] = r->bus.Read8(0x7E0000 + a);
+    const std::vector<LevelEntry> levels = explicitLevels.empty() ? AllLevels(r->bus) : explicitLevels;
+    g.DebugSkipBgBuffer(hookBg);
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0, untranslated = 0;
+    for (const LevelEntry& e : levels) {
+        if (onlyTileset >= 0 && e.tileset != onlyTileset) continue;
+        for (uint32_t a = 0; a < 0x20000; ++a) r->bus.Write8(0x7E0000 + a, base[a]);
+        auto w = [&r](uint32_t a, uint8_t v) { r->bus.Write8(a, v); };
+        // CODE_208691 and CODE_20873C's clears, as the map's exit does them.
+        for (uint32_t a : {0x12u, 0x0210u, 0x0211u, 0x13u, 0x0216u, 0x0217u, 0x23u, 0x24u, 0x25u, 0x7E3966u, 0x7E3965u, 0x7E3964u})
+            w(a, 0);
+        for (uint32_t a = 0x0500; a <= 0x059D; ++a) w(a, 0);
+        for (uint32_t a = 0; a < 0x80; ++a) w(Ram::Level_ItemMemoryBits + a, 0);
+        for (uint32_t a = 1; a <= 0x80; ++a) w(Ram::Level_Player_XPosHi + a, 0);
+        w(Ram::Level_ShakeLayer1YOffset, 0);
+        w(Ram::Global_CurrentWorld, e.world);
+        w(Ram::Global_TilesetFromHeader, e.tileset);
+        w(Ram::Level_LevelDataPtrLo, static_cast<uint8_t>(e.level));
+        w(Ram::Level_LevelDataPtrHi, static_cast<uint8_t>(e.level >> 8));
+        w(Ram::Level_LevelDataPtrBank, static_cast<uint8_t>(e.level >> 16));
+        w(Ram::Level_SpriteDataPtrLo, static_cast<uint8_t>(e.sprites));
+        w(Ram::Level_SpriteDataPtrHi, static_cast<uint8_t>(e.sprites >> 8));
+        w(Ram::Level_SpriteDataPtrBank, static_cast<uint8_t>(e.sprites >> 16));
+        w(0x0414, 0);
+        w(0x073D, 0);
+        char sub[512];
+        std::snprintf(sub, sizeof sub, "%s/rt_level_%06X_t%02d", dir.c_str(), e.level, e.tileset);
+        std::string mkSub = std::string("mkdir \"") + sub + "\" 2>nul";
+        for (char& c : mkSub) if (c == '/') c = '\\';
+        std::system(mkSub.c_str());
+        DumpState(*r, sub, "pre_");
+        std::vector<uint8_t> io;
+        for (uint32_t a = 0x2140; a <= 0x2143; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4218; a <= 0x421F; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4300; a <= 0x437F; ++a) io.push_back(r->bus.Read8(a));
+        io.insert(io.end(), r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+        WriteFile(std::string(sub) + "/io.bin", io.data(), io.size());
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        // The loader alone ($209C00), or (--load-phase) the whole level load
+        // from CODE_208753 up to the iris, which the cartridge side ends at
+        // CODE_208A75 / CODE_208BD5 through hooks.
+        g.DebugCallRoutine(loadPhase ? 0x208753 : 0x209C00, e.tileset);
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(std::string(sub) + "/trace.txt");
+        for (const auto& rw : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", rw.address, rw.value);
+            t << line;
+        }
+        // --hook-bg: the Layer 2 background buffer as an immediate RTL on the
+        // cartridge side (the states --oracle-bg starts from; the port's
+        // buffer must then be skipped too, which --hook-bg also does).
+        std::string kind = loadPhase ? "routine 208753 rts 208A75 208BD5" : "routine 209C00 rtl";
+        char a[8];
+        std::snprintf(a, sizeof a, " A=%02X", e.tileset);
+        kind += a;
+        if (hookBg) kind += " L:2A8DB6";
+        kind += " exact\n";
+        std::ofstream(std::string(sub) + "/kind.txt") << kind;
+        std::ofstream u(std::string(sub) + "/untranslated.txt");
+        if (const char* n = g.DebugLastUntranslated()) {
+            u << n << "\n";
+            ++untranslated;
+        }
+        ++written;
+    }
+    std::printf("wrote %d level states (%d reach an untranslated routine) to %s\n", written, untranslated, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
+// --- --oracle-bg ----------------------------------------------------------------------
+
+// M3 Unit 2's states: for each level of a level sweep (--oracle-levels) whose
+// cartridge result is cached and whose header names a Layer 2 background,
+// that result -- the WRAM the cartridge's own loader leaves, with the
+// background buffer hooked out -- becomes the state SMB3_BufferBGTilemap_Main
+// ($2A8DB6) runs from, on both sides.
+int RunOracleBg(const std::string& dir, const std::string& romPath, const std::string& from) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    std::string mk = "mkdir \"" + dir + "\" 2>nul";
+    for (char& c : mk) if (c == '/') c = '\\';
+    std::system(mk.c_str());
+    // The level sweep's state names, from its directory listing.
+    std::vector<std::string> names;
+    {
+        const std::string list = dir + "/levels.txt";
+        std::string paths = "\"" + from + "\" > \"" + list + "\"";
+        for (char& c : paths) if (c == '/') c = '\\';
+        std::system(("dir /b " + paths).c_str());
+        std::ifstream in(list);
+        for (std::string n; std::getline(in, n);) {
+            if (!n.empty() && n.back() == '\r') n.pop_back();
+            if (n.rfind("rt_level_", 0) == 0) names.push_back(n);
+        }
+    }
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0, untranslated = 0;
+    for (const std::string& n : names) {
+        std::ifstream cw(from + "/" + n + "/cart_wram.bin", std::ios::binary);
+        std::vector<uint8_t> wram((std::istreambuf_iterator<char>(cw)), std::istreambuf_iterator<char>());
+        if (wram.size() != 0x20000 || wram[Ram::Level_Layer2BGFromHeader] == 0) continue;
+        for (uint32_t a = 0; a < 0x20000; ++a) r->bus.Write8(0x7E0000 + a, wram[a]);
+        const std::string sub = dir + "/rt_bg_" + n.substr(9);
+        std::string mkSub = "mkdir \"" + sub + "\" 2>nul";
+        for (char& c : mkSub) if (c == '/') c = '\\';
+        std::system(mkSub.c_str());
+        DumpState(*r, sub, "pre_");
+        std::vector<uint8_t> io;
+        for (uint32_t a = 0x2140; a <= 0x2143; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4218; a <= 0x421F; ++a) io.push_back(r->bus.Read8(a));
+        for (uint32_t a = 0x4300; a <= 0x437F; ++a) io.push_back(r->bus.Read8(a));
+        io.insert(io.end(), r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+        WriteFile(sub + "/io.bin", io.data(), io.size());
+        const uint8_t bg = wram[Ram::Level_Layer2BGFromHeader];
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        g.DebugCallRoutine(0x2A8DB6, bg);
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(sub + "/trace.txt");
+        for (const auto& rw : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", rw.address, rw.value);
+            t << line;
+        }
+        std::ofstream(sub + "/kind.txt") << "routine 2A8DB6 rtl A=" << std::hex << int(bg) << " exact\n";
+        std::ofstream u(sub + "/untranslated.txt");
+        if (const char* un = g.DebugLastUntranslated()) {
+            u << un << "\n";
+            ++untranslated;
+        }
+        ++written;
+    }
+    std::printf("wrote %d background states (%d reach an untranslated routine) to %s\n", written, untranslated, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
+// --- --oracle-setup -------------------------------------------------------------------
+
+// M3 Unit 3's register-level leaves (LevelSetup.h). Three sources of states:
+//  - the map's own state (the title driven into world 1's map), with pokes:
+//    the iris, CODE_29BF84 on every panel of every world, the loading
+//    letters and the spade host;
+//  - a level sweep's cached cartridge results (--from-levels): each level's
+//    WRAM after the loader, running the Layer 3 setup its header selects;
+//  - a BG sweep's (--from-bg): each level's WRAM after the background
+//    buffer, running CODE_2AB48E.
+int RunOracleSetup(const std::string& dir, const std::string& romPath, const std::string& fromLevels,
+                   const std::string& fromBg) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    for (int f = 0; f < 700; ++f) {
+        const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
+        r->Frame(start ? Soup::Input::kStart : 0, false);
+    }
+    std::string mk = "mkdir \"" + dir + "\" 2>nul";
+    for (char& c : mk) if (c == '/') c = '\\';
+    std::system(mk.c_str());
+    std::vector<uint8_t> base(0x20000);
+    for (uint32_t a = 0; a < 0x20000; ++a) base[a] = r->bus.Read8(0x7E0000 + a);
+    auto setWram = [&r](const std::vector<uint8_t>& w) {
+        for (uint32_t a = 0; a < 0x20000; ++a) r->bus.Write8(0x7E0000 + a, w[a]);
+    };
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0, untranslated = 0;
+    auto emit = [&](const std::string& name, uint32_t address, uint8_t a) {
+        const std::string sub = dir + "/rt_" + name;
+        std::string mkSub = "mkdir \"" + sub + "\" 2>nul";
+        for (char& c : mkSub) if (c == '/') c = '\\';
+        std::system(mkSub.c_str());
+        DumpState(*r, sub, "pre_");
+        std::vector<uint8_t> io;
+        for (uint32_t x = 0x2140; x <= 0x2143; ++x) io.push_back(r->bus.Read8(x));
+        for (uint32_t x = 0x4218; x <= 0x421F; ++x) io.push_back(r->bus.Read8(x));
+        for (uint32_t x = 0x4300; x <= 0x437F; ++x) io.push_back(r->bus.Read8(x));
+        io.insert(io.end(), r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+        WriteFile(sub + "/io.bin", io.data(), io.size());
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        g.DebugCallRoutine(address, a);
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(sub + "/trace.txt");
+        for (const auto& rw : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", rw.address, rw.value);
+            t << line;
+        }
+        char kind[64];
+        std::snprintf(kind, sizeof kind, "routine %06X rtl A=%02X exact\n", address, a);
+        std::ofstream(sub + "/kind.txt") << kind;
+        std::ofstream u(sub + "/untranslated.txt");
+        if (const char* un = g.DebugLastUntranslated()) {
+            u << un << "\n";
+            ++untranslated;
+        }
+        ++written;
+    };
+    auto w8 = [&r](uint32_t a, uint8_t v) { r->bus.Write8(a, v); };
+    char name[96];
+
+    // The iris: its setup for each mode ($0291) and player, then steps of
+    // its window table across radii, modes, centres and scrolls.
+    for (int mode = 1; mode <= 4; ++mode) {
+        for (int p = 0; p < 2; ++p) {
+            setWram(base);
+            w8(0x0291, static_cast<uint8_t>(mode));
+            w8(Ram::Level_Player_CurrentCharacter, static_cast<uint8_t>(p));
+            w8(Ram::Overworld_Mario_YPosLo + p, static_cast<uint8_t>(0x20 + 0x10 * mode));
+            w8(Ram::Overworld_Mario_XPosLo + p, static_cast<uint8_t>(0xF0 - 0x20 * mode));
+            w8(Ram::Overworld_Mario_XPosHi + p, static_cast<uint8_t>(mode & 1));
+            std::snprintf(name, sizeof name, "iris_init_m%d_p%d", mode, p);
+            emit(name, 0x2AF9A9, 0);
+        }
+    }
+    const uint8_t radii[] = {0x00, 0x08, 0x30, 0x80, 0xE8, 0xF0, 0xF8};
+    const uint8_t layer3[] = {0x00, 0x01, 0x03, 0x05, 0x09, 0x0F, 0x02};
+    int k = 0;
+    for (int mode = 1; mode <= 4; ++mode) {
+        for (uint8_t radius : radii) {
+            setWram(base);
+            w8(0x0291, static_cast<uint8_t>(mode));
+            w8(0x0281, radius);
+            w8(0x0282, 0);
+            w8(0x028B, static_cast<uint8_t>(k & 1));
+            w8(0x0294, static_cast<uint8_t>(0x40 + 0x13 * k));
+            w8(0x0295, static_cast<uint8_t>(0x80 + 0x29 * k));
+            w8(0x0296, static_cast<uint8_t>((k >> 1) & 1));
+            w8(0x0210, static_cast<uint8_t>((k % 3) * 0x40));
+            w8(0x0211, static_cast<uint8_t>(k & 1));
+            w8(Ram::Level_Layer3BGFromHeader, layer3[k % 7]);
+            std::snprintf(name, sizeof name, "iris_step_%02d", k++);
+            emit(name, 0x2AFA63, 0);
+        }
+    }
+
+    // CODE_29BF84 on every panel of every world (the player placed on it),
+    // then the $073D (a return to the level) and entered-sprite arms.
+    {
+        auto r8 = [&r](uint32_t a) { return r->bus.Read8(a); };
+        auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1) << 8)); };
+        const uint32_t kY = 0x21D87D, kX = 0x21D88F;
+        int n = 0;
+        for (uint8_t w = 0; w < 9; ++w) {
+            const uint32_t y0 = 0x210000 | r16(kY + 2 * w), x0 = 0x210000 | r16(kX + 2 * w);
+            for (uint32_t i = 0; i < x0 - y0; ++i) {
+                const uint8_t yt = r8(y0 + i), xl = r8(x0 + i);
+                for (int variant = 0; variant < ((i % 7 == 0) ? 3 : 1); ++variant) {
+                    setWram(base);
+                    w8(Ram::Global_CurrentWorld, w);
+                    w8(Ram::Level_Player_CurrentCharacter, 0);
+                    w8(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(yt & 0xF0));
+                    w8(Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(xl >> 4));
+                    w8(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>((xl & 0x0F) << 4));
+                    w8(0x073D, variant == 1 ? 1 : 0);
+                    w8(Ram::Overworld_OWSprIDBeingEntered, variant == 2 ? static_cast<uint8_t>(1 + (i % 8)) : 0);
+                    std::snprintf(name, sizeof name, "lookup_w%d_%03u_v%d", w + 1, i, variant);
+                    emit(name, 0x29BF84, 0);
+                    ++n;
+                }
+            }
+        }
+    }
+
+    // The loading letters, and the spade game's host.
+    for (int i = 0; i < 4; ++i) {
+        setWram(base);
+        w8(Ram::Level_Player_CurrentCharacter, static_cast<uint8_t>(i & 1));
+        w8(Ram::Overworld_Load2PlayerBattleFlag, static_cast<uint8_t>(i & 2));
+        w8(Ram::Global_CurrentlyProcessedMap16TileLo, i == 3 ? 0xBC : 0x00);
+        std::snprintf(name, sizeof name, "loading_letters_%d", i);
+        emit(name, 0x2A82EA, 0);
+    }
+    for (int i = 0; i < 5; ++i) {
+        setWram(base);
+        w8(Ram::Level_GraphicsAndPaletteSettingFromHeader, i < 4 ? 0x0F : 0x01);
+        w8(0x1034, static_cast<uint8_t>(i & 3));
+        std::snprintf(name, sizeof name, "spade_host_%d", i);
+        emit(name, 0x239344, 0);
+    }
+    setWram(base);
+    emit("2A841C", 0x2A841C, 0);
+
+    // A sweep directory's state names.
+    auto listDir = [&dir](const std::string& from) {
+        std::vector<std::string> names;
+        const std::string list = dir + "/list.txt";
+        std::string paths = "\"" + from + "\" > \"" + list + "\"";
+        for (char& c : paths) if (c == '/') c = '\\';
+        std::system(("dir /b " + paths).c_str());
+        std::ifstream in(list);
+        for (std::string n; std::getline(in, n);) {
+            if (!n.empty() && n.back() == '\r') n.pop_back();
+            if (n.rfind("rt_", 0) == 0) names.push_back(n);
+        }
+        return names;
+    };
+    auto readWram = [](const std::string& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+
+    // The Layer 3 setup each level's header selects (CODE_20887D's chain),
+    // with the level's own pointer as the previous level (CODE_22E134 picks
+    // a water line by it).
+    if (!fromLevels.empty()) {
+        for (const std::string& n : listDir(fromLevels)) {
+            std::vector<uint8_t> w = readWram(fromLevels + "/" + n + "/cart_wram.bin");
+            if (w.size() != 0x20000) continue;
+            const uint8_t l3 = w[Ram::Level_Layer3BGFromHeader];
+            uint32_t routine = 0;
+            switch (l3) {
+                case 0x01: case 0x07: routine = 0x22E134; break;
+                case 0x06: routine = 0x22E499; break;
+                case 0x05: routine = 0x22E483; break;
+                case 0x02: routine = 0x22E2E4; break;
+                case 0x0E: routine = 0x22E5AC; break;
+                case 0x09: routine = 0x22E4D1; break;
+                case 0x0F: routine = 0x22E64D; break;
+                case 0x0A: routine = 0x22E3E5; break;
+                case 0x0B: routine = 0x22E4F5; break;
+                case 0x0D: routine = 0x22E518; break;
+                case 0x08: routine = 0x22E4B1; break;
+                case 0x03: case 0x04: routine = 0x22E338; break;
+                default: break;
+            }
+            if (routine == 0) continue;
+            const uint32_t level = std::strtoul(n.substr(9, 6).c_str(), nullptr, 16);
+            w[Ram::Level_PreviousLevelDataLo] = static_cast<uint8_t>(level);
+            w[Ram::Level_PreviousLevelDataHi] = static_cast<uint8_t>(level >> 8);
+            w[Ram::Level_PreviousLevelDataBank] = static_cast<uint8_t>(level >> 16);
+            setWram(w);
+            std::snprintf(name, sizeof name, "layer3_%06X_%s", routine, n.substr(9).c_str());
+            emit(name, routine, l3);
+        }
+    }
+    // CODE_2AB48E after the background buffer, and on a few levels without one.
+    if (!fromBg.empty()) {
+        for (const std::string& n : listDir(fromBg)) {
+            std::vector<uint8_t> w = readWram(fromBg + "/" + n + "/cart_wram.bin");
+            if (w.size() != 0x20000) continue;
+            setWram(w);
+            std::snprintf(name, sizeof name, "bg_init_%s", n.substr(6).c_str());
+            emit(name, 0x2AB48E, 0);
+        }
+    }
+    std::printf("wrote %d setup states (%d reach an untranslated routine) to %s\n", written, untranslated, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
+// --- --oracle-loop ---------------------------------------------------------------------
+
+// M3 Unit 3's level-loop leaves, from each level's state after the load
+// (a --load-phase sweep's cached cartridge results): the tile animations
+// (both kinds) across their frames and sets, the column queue across
+// scroll positions, and the sprite list's buffer.
+int RunOracleLoop(const std::string& dir, const std::string& romPath, const std::string& from) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    std::string mk = "mkdir \"" + dir + "\" 2>nul";
+    for (char& c : mk) if (c == '/') c = '\\';
+    std::system(mk.c_str());
+    std::vector<std::string> names;
+    {
+        const std::string list = dir + "/list.txt";
+        std::string paths = "\"" + from + "\" > \"" + list + "\"";
+        for (char& c : paths) if (c == '/') c = '\\';
+        std::system(("dir /b " + paths).c_str());
+        std::ifstream in(list);
+        for (std::string n; std::getline(in, n);) {
+            if (!n.empty() && n.back() == '\r') n.pop_back();
+            if (n.rfind("rt_level_", 0) == 0) names.push_back(n);
+        }
+    }
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0, untranslated = 0;
+    auto emit = [&](const std::string& name, uint32_t address, bool rtl) {
+        const std::string sub = dir + "/rt_" + name;
+        std::string mkSub = "mkdir \"" + sub + "\" 2>nul";
+        for (char& c : mkSub) if (c == '/') c = '\\';
+        std::system(mkSub.c_str());
+        DumpState(*r, sub, "pre_");
+        std::vector<uint8_t> io;
+        for (uint32_t x = 0x2140; x <= 0x2143; ++x) io.push_back(r->bus.Read8(x));
+        for (uint32_t x = 0x4218; x <= 0x421F; ++x) io.push_back(r->bus.Read8(x));
+        for (uint32_t x = 0x4300; x <= 0x437F; ++x) io.push_back(r->bus.Read8(x));
+        io.insert(io.end(), r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+        WriteFile(sub + "/io.bin", io.data(), io.size());
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        g.DebugCallRoutine(address, 0);
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(sub + "/trace.txt");
+        for (const auto& rw : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", rw.address, rw.value);
+            t << line;
+        }
+        char kind[64];
+        std::snprintf(kind, sizeof kind, "routine %06X %s A=00\n", address, rtl ? "rtl" : "rts");
+        std::ofstream(sub + "/kind.txt") << kind;
+        std::ofstream u(sub + "/untranslated.txt");
+        if (const char* un = g.DebugLastUntranslated()) {
+            u << un << "\n";
+            ++untranslated;
+        }
+        ++written;
+    };
+    int k = 0;
+    char name[96];
+    for (const std::string& n : names) {
+        std::ifstream cw(from + "/" + n + "/cart_wram.bin", std::ios::binary);
+        std::vector<uint8_t> w((std::istreambuf_iterator<char>(cw)), std::istreambuf_iterator<char>());
+        if (w.size() != 0x20000) continue;
+        auto load = [&r, &w]() {
+            for (uint32_t a = 0; a < 0x20000; ++a) r->bus.Write8(0x7E0000 + a, w[a]);
+        };
+        const std::string id = n.substr(9);
+        // Tile animations: frames 0-8 and $FF, over the sets $0245/$0246 name.
+        load();
+        r->bus.Write8(Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(k % 10 == 9 ? 0xFF : k % 10));
+        r->bus.Write8(0x0245, static_cast<uint8_t>(k % 5));
+        std::snprintf(name, sizeof name, "anim_%s", id.c_str());
+        emit(name, 0x20A07B, false);
+        load();
+        r->bus.Write8(Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(k % 6));
+        r->bus.Write8(0x0246, static_cast<uint8_t>(k % 3));
+        std::snprintf(name, sizeof name, "tank_%s", id.c_str());
+        emit(name, 0x20A0C6, false);
+        // The column queue: a scroll 8-24 pixels on from the load's.
+        load();
+        const uint8_t s = static_cast<uint8_t>(r->bus.Read8(0x0210) + 8 + 8 * (k % 3));
+        r->bus.Write8(0x0210, s);
+        r->bus.Write8(0x0216, static_cast<uint8_t>(r->bus.Read8(0x0216) + 8 + 8 * (k % 3)));
+        r->bus.Write8(0x0612, static_cast<uint8_t>(k & 1));
+        std::snprintf(name, sizeof name, "columns_%s", id.c_str());
+        emit(name, 0x209D5A, true);
+        load();
+        std::snprintf(name, sizeof name, "sprites_%s", id.c_str());
+        emit(name, 0x29EB42, true);
+        ++k;
+    }
+    std::printf("wrote %d loop states (%d reach an untranslated routine) to %s\n", written, untranslated, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
+// --- --trace -----------------------------------------------------------------------
+
+struct ScriptLine {
+    int from, to;
+    uint16_t buttons;
+};
+
+// The built-in physics script: walk, run, a short and a full jump, a skid,
+// a duck, a running jump, and standing still (t is from the engine's first
+// frame).
+std::vector<ScriptLine> DefaultTraceScript() {
+    return {{10, 60, Soup::Input::kRight},
+            {60, 120, static_cast<uint16_t>(Soup::Input::kRight | Soup::Input::kY)},
+            {80, 86, Soup::Input::kB},
+            {100, 130, Soup::Input::kB},
+            {130, 150, Soup::Input::kLeft},
+            {150, 170, Soup::Input::kDown},
+            {170, 230, static_cast<uint16_t>(Soup::Input::kRight | Soup::Input::kY)},
+            {200, 222, Soup::Input::kB},
+            {240, 250, Soup::Input::kLeft}};
+}
+
+// The default columns: position (screen, pixel, subpixel -- the player is
+// slot 0 of the $074E/$0760 tables NorSpr_SubXPos/SubYPos index from 1),
+// on-screen position, speed, power-up, pose, facing, death, the camera,
+// the P-meter and the player flags the physics sets.
+const char* kDefaultTraceCols =
+    "0015,0017,0018,0043,005E,074E,0055,0070,0760,0079,0082,008B,009D,00A6,00BA,00BB,00BC,00BD,00BF,"
+    "0210,0211,0216,0413,0545,054F,0556,056E,056F,0574,0575";
+
+int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
+             const std::string& shotDir, int fcAtStart) {
+    std::vector<ScriptLine> script;
+    if (scriptPath.empty()) {
+        script = DefaultTraceScript();
+    } else {
+        std::ifstream in(scriptPath);
+        if (!in) {
+            std::fprintf(stderr, "cannot read %s\n", scriptPath.c_str());
+            return 2;
+        }
+        for (std::string line; std::getline(in, line);) {
+            if (line.empty() || line[0] == '#') continue;
+            int from = 0, to = 0;
+            char buttons[32] = {};
+            if (std::sscanf(line.c_str(), "%d %d %31s", &from, &to, buttons) == 3) {
+                script.push_back({from, to, ParseButtons(buttons)});
+            }
+        }
+    }
+    std::vector<uint32_t> columns;
+    for (size_t at = 0; at < cols.size();) {
+        const size_t comma = cols.find(',', at);
+        columns.push_back(std::strtoul(cols.substr(at, comma - at).c_str(), nullptr, 16));
+        at = comma == std::string::npos ? cols.size() : comma + 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot() || r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    Games::SMB3::Game& g = r->cart->Smb3();
+    auto& bus = r->bus;
+    // Start past the curtain, Start on the menu: world 1's map.
+    int f = 0;
+    for (; f < 900 && bus.Read8(0x0103) == 0; ++f) {
+        const bool start = (f >= 300 && f < 304) || (f >= 500 && f < 504);
+        r->Frame(start ? Soup::Input::kStart : 0, false);
+    }
+    for (int i = 0; i < 30; ++i) r->Frame(0, false);
+    // 1-1 as the map engine (M6) leaves it: the player on its panel, process $0F.
+    bus.Write8(Ram::Overworld_Mario_YPosLo, 0x20);
+    bus.Write8(Ram::Overworld_Mario_XPosHi, 0x00);
+    bus.Write8(Ram::Overworld_Mario_XPosLo, 0x40);
+    bus.Write8(Ram::Global_CurrentlyProcessedMap16TileLo, 0x00);
+    bus.Write8(Ram::Overworld_CurrentProcess, 0x0F);
+    // t = 0 is the frame whose engine run placed the player ($B9 goes nonzero).
+    bus.Write8(0xB9, 0x00);
+    int waited = 0;
+    for (; waited < 400 && bus.Read8(0xB9) == 0; ++waited) r->Frame(0, false);
+    if (bus.Read8(0xB9) == 0) {
+        std::fprintf(stderr, "the level engine never placed the player\n");
+        return 1;
+    }
+    // The frame counter's phase feeds the physics (acceleration steps on
+    // some frames only), and its absolute value depends on how long the
+    // title and map took, so --fc sets it: the cartridge's t = 0 value plus
+    // one, because the port's main code sees the previous frame's count
+    // (its VBlank increments after the main code; the console's NMI before).
+    if (fcAtStart >= 0) bus.Write8(Ram::Global_FrameCounter, static_cast<uint8_t>(fcAtStart));
+    std::printf("HDR t");
+    for (uint32_t c : columns) std::printf(" %04X", c);
+    std::printf("\n");
+    auto row = [&](int t) {
+        std::printf("%03d", t);
+        for (uint32_t c : columns) std::printf(" %02X", bus.Read8(c));
+        std::printf("\n");
+    };
+    row(0);
+    for (int t = 1; t < frames; ++t) {
+        // Frame t's main code reads the pad the previous frame's VBlank
+        // polled, so each pad goes in one frame early: row t's physics then
+        // ran on the script's t, as on the console, whose NMI polls before
+        // the main code. ($0017/$0018 in row t show the pad for t + 1.)
+        uint16_t pad = 0;
+        for (const ScriptLine& l : script) {
+            if (t + 1 >= l.from && t + 1 < l.to) pad |= l.buttons;
+        }
+        const bool shot = std::find(shots.begin(), shots.end(), t) != shots.end();
+        r->Frame(pad, shot);
+        row(t);
+        if (shot) {
+            char path[512];
+            std::snprintf(path, sizeof path, "%s/smb3_trace_%d.ppm", shotDir.c_str(), t);
+            std::ofstream o(path, std::ios::binary);
+            o << "P6\n256 224\n255\n";
+            for (uint32_t px : r->fb) {
+                const char rgb[3] = {static_cast<char>(px >> 16), static_cast<char>(px >> 8), static_cast<char>(px)};
+                o.write(rgb, 3);
+            }
+        }
+    }
+    std::printf("TRACE COMPLETE\n");
+    for (const std::string& stub : g.StubsHit()) std::fprintf(stderr, "stub: %s\n", stub.c_str());
+    return 0;
+}
+
+// --- --oracle-replay -------------------------------------------------------------------
+
+std::vector<uint8_t> ReadAll(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// Puts a dumped state into the rig: WRAM on the bus, and VRAM, CGRAM and
+// OAM through their own ports (libSoup has no debug setters, and these are
+// the hardware's way in), so the port's routine starts where the oracle's
+// does. The PPU's port registers are left as the loading leaves them.
+void LoadState(Rig& r, const std::string& dir, const char* prefix) {
+    const std::vector<uint8_t> wram = ReadAll(dir + "/" + prefix + "wram.bin");
+    for (uint32_t a = 0; a < wram.size() && a < 0x20000; ++a) r.bus.Write8(0x7E0000 + a, wram[a]);
+    const std::vector<uint8_t> vram = ReadAll(dir + "/" + prefix + "vram.bin");
+    r.bus.Write8(0x2115, 0x80);
+    r.bus.Write8(0x2116, 0x00);
+    r.bus.Write8(0x2117, 0x00);
+    for (size_t i = 0; i + 1 < vram.size(); i += 2) {
+        r.bus.Write8(0x2118, vram[i]);
+        r.bus.Write8(0x2119, vram[i + 1]);
+    }
+    const std::vector<uint8_t> cgram = ReadAll(dir + "/" + prefix + "cgram.bin");
+    r.bus.Write8(0x2121, 0x00);
+    for (uint8_t v : cgram) r.bus.Write8(0x2122, v);
+    const std::vector<uint8_t> oam = ReadAll(dir + "/" + prefix + "oam.bin");
+    r.bus.Write8(0x2102, 0x00);
+    r.bus.Write8(0x2103, 0x00);
+    for (uint8_t v : oam) r.bus.Write8(0x2104, v);
+}
+
+int RunOracleReplay(const std::string& dir, const std::string& romPath) {
+    std::ifstream romFile(romPath, std::ios::binary);
+    std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), std::istreambuf_iterator<char>());
+    if (rom.size() < 0x200000) {
+        std::fprintf(stderr, "cannot read the ROM at %s\n", romPath.c_str());
+        return 1;
+    }
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot()) return 1;
+    if (r->RunShellIntoSmb3(false) < 0) {
+        std::fprintf(stderr, "SMB3 never launched\n");
+        return 1;
+    }
+    r->bus.MapROMRegion(0x008000, rom.data(), rom.size());
+    Games::SMB3::Game& g = r->cart->Smb3();
+    std::vector<std::string> names;
+    {
+        const std::string list = dir + "/list.txt";
+        std::string paths = "\"" + dir + "\" > \"" + list + "\"";
+        for (char& c : paths) if (c == '/') c = '\\';
+        std::system(("dir /b /ad " + paths).c_str());
+        std::ifstream in(list);
+        for (std::string n; std::getline(in, n);) {
+            if (!n.empty() && n.back() == '\r') n.pop_back();
+            if (n.rfind("rt_", 0) == 0) names.push_back(n);
+        }
+    }
+    std::vector<Games::SMB3::Game::RegisterWrite> trace;
+    int written = 0, untranslated = 0;
+    for (const std::string& n : names) {
+        const std::string sub = dir + "/" + n;
+        std::ifstream kindFile(sub + "/kind.txt");
+        std::string kind, addressText, ret;
+        kindFile >> kind >> addressText >> ret;
+        if (kind != "routine") continue;
+        uint8_t a = 0;
+        int ex = -1, ey = -1;
+        for (std::string tok; kindFile >> tok;) {
+            if (tok.rfind("A=", 0) == 0) a = static_cast<uint8_t>(std::strtoul(tok.c_str() + 2, nullptr, 16));
+            if (tok.rfind("X=", 0) == 0) ex = static_cast<int>(std::strtoul(tok.c_str() + 2, nullptr, 16));
+            if (tok.rfind("Y=", 0) == 0) ey = static_cast<int>(std::strtoul(tok.c_str() + 2, nullptr, 16));
+        }
+        const std::vector<uint8_t> io = ReadAll(sub + "/io.bin");
+        if (io.size() >= 140 + r->bus.SRAMSize()) {
+            std::copy(io.begin() + 140, io.begin() + 140 + r->bus.SRAMSize(), r->bus.SRAMData());
+        }
+        LoadState(*r, sub, "pre_");
+        trace.clear();
+        g.DebugTraceRegisterWrites(&trace);
+        if (ex >= 0 || ey >= 0) {
+            g.DebugSetEntryXY(static_cast<uint8_t>(ex < 0 ? 0 : ex), static_cast<uint8_t>(ey < 0 ? r->bus.Read8(0x03) : ey));
+        }
+        g.DebugCallRoutine(static_cast<uint32_t>(std::strtoul(addressText.c_str(), nullptr, 16)), a);
+        g.DebugTraceRegisterWrites(nullptr);
+        DumpState(*r, sub, "post_");
+        std::ofstream t(sub + "/trace.txt");
+        for (const auto& rw : trace) {
+            char line[16];
+            std::snprintf(line, sizeof line, "%04X %02X\n", rw.address, rw.value);
+            t << line;
+        }
+        std::ofstream u(sub + "/untranslated.txt");
+        if (const char* un = g.DebugLastUntranslated()) {
+            u << un << "\n";
+            ++untranslated;
+        }
+        ++written;
+    }
+    std::printf("replayed %d states (%d reach an untranslated routine) in %s\n", written, untranslated, dir.c_str());
+    std::printf("now: py -3.13 Tools/Smb3Probe/oracle_check.py %s\n", dir.c_str());
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -793,9 +1967,23 @@ int main(int argc, char** argv) {
         int frame;
     };
     std::vector<Poke> pokes;
+    std::vector<std::pair<int, std::string>> stateDumps;
+    std::vector<int> bgConfigs;
+    std::vector<int> regFrames;
+    uint32_t forceLevel = 0, forceSprites = 0;
+    uint8_t forceTileset = 0;
+    uint8_t hide = 0;
     std::vector<Tap> presses;
     std::string oracleDir, romPath = "rom/Super Mario All-Stars (USA).sfc";
-    enum class Mode { Run, Check, Demo3, Oracle, OracleTitle } mode = Mode::Run;
+    std::string traceScript, traceCols = kDefaultTraceCols;
+    int traceFc = -1;
+    bool framesGiven = false;
+    enum class Mode { Run, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    std::string fromLevels, fromBg;
+    std::string bgFrom;
+    int onlyTileset = -1;
+    bool loadPhase = false, hookBg = false;
+    std::vector<LevelEntry> explicitLevels;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         const bool more = i + 1 < argc;
@@ -803,7 +1991,10 @@ int main(int argc, char** argv) {
         else if (a == "--skip-title") skipTitle = true;
         else if (a == "--render") render = true;
         else if (a == "-v") verbose = true;
-        else if (a == "--frames" && more) frames = std::atoi(argv[++i]);
+        else if (a == "--frames" && more) {
+            frames = std::atoi(argv[++i]);
+            framesGiven = true;
+        }
         else if (a == "--shot" && more) { shots.push_back(std::atoi(argv[++i])); render = true; }
         else if (a == "--shot-dir" && more) shotDir = argv[++i];
         else if (a == "--ram" && more) {
@@ -818,6 +2009,24 @@ int main(int argc, char** argv) {
             pokes.push_back({static_cast<uint32_t>(std::strtoul(v.substr(0, colon).c_str(), nullptr, 16)),
                              static_cast<uint8_t>(std::strtoul(v.substr(colon + 1, at - colon - 1).c_str(), nullptr, 16)),
                              std::atoi(v.substr(at + 1).c_str())});
+        } else if (a == "--hide" && more) {
+            hide = static_cast<uint8_t>(std::strtoul(argv[++i], nullptr, 16));
+        } else if (a == "--force-level" && more) {
+            // LEVEL:SPRITES:TILESET (hex:hex:decimal): Game::DebugForceLevel.
+            const std::string v = argv[++i];
+            const size_t c1 = v.find(':'), c2 = v.find(':', c1 + 1);
+            forceLevel = std::strtoul(v.substr(0, c1).c_str(), nullptr, 16);
+            forceSprites = std::strtoul(v.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr, 16);
+            forceTileset = static_cast<uint8_t>(std::atoi(v.substr(c2 + 1).c_str()));
+        } else if (a == "--regs" && more) {
+            regFrames.push_back(std::atoi(argv[++i]));
+        } else if (a == "--bgconfig" && more) {
+            bgConfigs.push_back(std::atoi(argv[++i]));
+        } else if (a == "--dump" && more) {
+            // F:DIR -- WRAM, VRAM, CGRAM and OAM after SMB3 frame F into DIR.
+            const std::string v = argv[++i];
+            const size_t colon = v.find(':');
+            stateDumps.emplace_back(std::atoi(v.substr(0, colon).c_str()), v.substr(colon + 1));
         } else if (a == "--press" && more) {
             const std::string v = argv[++i];
             const size_t colon = v.find(':');
@@ -827,6 +2036,30 @@ int main(int argc, char** argv) {
         else if (a == "--demo3") mode = Mode::Demo3;
         else if (a == "--oracle-dump" && more) { mode = Mode::Oracle; oracleDir = argv[++i]; }
         else if (a == "--oracle-title" && more) { mode = Mode::OracleTitle; oracleDir = argv[++i]; }
+        else if (a == "--oracle-map" && more) { mode = Mode::OracleMap; oracleDir = argv[++i]; }
+        else if (a == "--oracle-levels" && more) { mode = Mode::OracleLevels; oracleDir = argv[++i]; }
+        else if (a == "--oracle-bg" && more) { mode = Mode::OracleBg; oracleDir = argv[++i]; }
+        else if (a == "--oracle-setup" && more) { mode = Mode::OracleSetup; oracleDir = argv[++i]; }
+        else if (a == "--oracle-loop" && more) { mode = Mode::OracleLoop; oracleDir = argv[++i]; }
+        else if (a == "--oracle-replay" && more) { mode = Mode::OracleReplay; oracleDir = argv[++i]; }
+        else if (a == "--trace") {
+            mode = Mode::Trace;
+            if (more && argv[i + 1][0] != '-') traceScript = argv[++i];
+        } else if (a == "--cols" && more) traceCols = argv[++i];
+        else if (a == "--fc" && more) traceFc = static_cast<int>(std::strtoul(argv[++i], nullptr, 16));
+        else if (a == "--from-levels" && more) fromLevels = argv[++i];
+        else if (a == "--from-bg" && more) fromBg = argv[++i];
+        else if (a == "--from" && more) bgFrom = argv[++i];
+        else if (a == "--tileset" && more) onlyTileset = std::atoi(argv[++i]);
+        else if (a == "--load-phase") loadPhase = true;
+        else if (a == "--hook-bg") hookBg = true;
+        else if (a == "--level" && more) {
+            // ADDR:TILESET (hex:decimal), world 1, no sprites: a level of one's own.
+            const std::string v = argv[++i];
+            const size_t colon = v.find(':');
+            explicitLevels.push_back({static_cast<uint32_t>(std::strtoul(v.substr(0, colon).c_str(), nullptr, 16)), 0,
+                                      static_cast<uint8_t>(std::atoi(v.substr(colon + 1).c_str())), 0});
+        }
         else if (a == "--rom" && more) romPath = argv[++i];
         else {
             std::fprintf(stderr, "unknown argument %s (see the comment at the top of Tools/Smb3Probe/main.cpp)\n", a.c_str());
@@ -837,9 +2070,17 @@ int main(int argc, char** argv) {
     if (mode == Mode::Demo3) return RunDemo3();
     if (mode == Mode::Oracle) return RunOracleDump(oracleDir, romPath);
     if (mode == Mode::OracleTitle) return RunOracleTitle(oracleDir, romPath);
+    if (mode == Mode::OracleMap) return RunOracleMap(oracleDir, romPath);
+    if (mode == Mode::OracleLevels) return RunOracleLevels(oracleDir, romPath, onlyTileset, explicitLevels, loadPhase, hookBg);
+    if (mode == Mode::OracleBg) return RunOracleBg(oracleDir, romPath, bgFrom);
+    if (mode == Mode::OracleSetup) return RunOracleSetup(oracleDir, romPath, fromLevels, fromBg);
+    if (mode == Mode::OracleLoop) return RunOracleLoop(oracleDir, romPath, bgFrom);
+    if (mode == Mode::OracleReplay) return RunOracleReplay(oracleDir, romPath);
+    if (mode == Mode::Trace) return RunTrace(traceScript, framesGiven ? frames : 300, traceCols, shots, shotDir, traceFc);
 
     auto r = std::make_unique<Rig>();
     if (!r->Boot()) return 1;
+    r->hide = hide;
     if (viaShell) {
         const int f = r->RunShellIntoSmb3(render);
         std::printf("the shell launched SMB3 at frame %d\n", f);
@@ -847,6 +2088,7 @@ int main(int argc, char** argv) {
     } else {
         r->cart->DebugLaunchSMB3(0, 0, skipTitle);
     }
+    if (forceLevel != 0) r->cart->Smb3().DebugForceLevel(forceLevel, forceSprites, forceTileset);
     for (int f = 0; f < frames; ++f) {
         for (const Poke& p : pokes) {
             if (p.frame == f) r->bus.Write8(p.address, p.value);
@@ -855,7 +2097,35 @@ int main(int argc, char** argv) {
         for (const Tap& t : presses) {
             if (f >= t.frame && f < t.frame + kTapFrames) pad |= t.buttons;
         }
+        std::vector<Games::SMB3::Game::RegisterWrite> regTrace;
+        const bool traceThis = std::find(regFrames.begin(), regFrames.end(), f) != regFrames.end();
+        if (traceThis) r->cart->Smb3().DebugTraceRegisterWrites(&regTrace);
         r->Frame(pad, render);
+        if (traceThis) {
+            r->cart->Smb3().DebugTraceRegisterWrites(nullptr);
+            std::printf("register writes in frame %d:", f);
+            for (const auto& w : regTrace) std::printf(" %04X=%02X", w.address, w.value);
+            std::printf("\n");
+        }
+        for (int at : bgConfigs) {
+            if (at == f) {
+                const auto c = r->ppu.DebugBG();
+                std::printf("BG at frame %d: mode %02X TM %02X TS %02X SC %02X %02X %02X %02X NBA %02X %02X "
+                            "HOFS %03X %03X %03X VOFS %03X %03X %03X CGWSEL %02X CGADSUB %02X\n",
+                            f, c.bgMode, c.mainScreen, c.subScreen, c.sc[0], c.sc[1], c.sc[2], c.sc[3], c.nba[0],
+                            c.nba[1], c.hofs[0], c.hofs[1], c.hofs[2], c.vofs[0], c.vofs[1], c.vofs[2], c.cgwsel,
+                            c.cgadsub);
+            }
+        }
+        for (const auto& [at, path] : stateDumps) {
+            if (at == f) {
+                std::string mkd = "mkdir \"" + path + "\" 2>nul";
+                for (char& c : mkd) if (c == '/') c = '\\';
+                std::system(mkd.c_str());
+                DumpState(*r, path, "");
+                std::printf("dump: %s\n", path.c_str());
+            }
+        }
         for (int s : shots) {
             if (s == f) {
                 const std::string path = shotDir + "/smb3_" + std::to_string(f) + ".ppm";

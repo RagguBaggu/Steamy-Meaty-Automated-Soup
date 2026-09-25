@@ -9,7 +9,17 @@ IRQ routines checked register write for register write against the
 cartridge's own code (section 9). **P0.4 done the same day**
 (`Tools/Smb3Probe`). **M1, the title screen, is code-complete** (section 9,
 "M1 results"): every title routine checked against the cartridge's code,
-the Mesen compare still to run. M2, world 1's map, is next. Written while the
+the Mesen compare still to run. **M2, world 1's map, is code-complete**
+(section 9, "M2 results"): the whole map load checked against the
+cartridge's code for all eight worlds. **M3, a level on screen, is
+code-complete** (section 9, "M3 results"): the level loader for every
+tileset, the Layer 2 backgrounds and the whole level entry, each checked
+against the cartridge's code on every level. **M4, the player, is
+code-complete** (section 9, "M4 results"): every routine the player's
+frame reaches, checked frame by frame against the cartridge's own player
+on over 310,000 frames -- and its gate, the Mesen physics trace, passed on
+the cartridge on 2026-09-25 (300 frames IDENTICAL). M5, the sprites, is next.
+Written while the
 SMBLL port (M4) and the SMB2U port (M2) are in flight in the same working
 tree. Section 10 covers how to start without getting in their way.
 
@@ -830,6 +840,237 @@ Still to do for M1's gate, on the cartridge:
 - the title's VRAM/CGRAM at fixed frames against Mesen (the bridge can take
   the CGRAM mirror at `$1300`; VRAM needs a Lua or a `shot`);
 - the demo's length (3,507 frames here).
+
+### M2 results (2026-09-24)
+
+World 1's map loads and sits on screen with its tiles animating. The map
+engine (`CODE_2380AB`: the player, the map sprites, the processes, the
+"WORLD 1" box's display) is M6's and is the one stub the map reaches, so
+Mario is not drawn yet. Three new files:
+
+- `Overworld.cpp`: `CODE_2080B9` (a new game's map) and `CODE_29A700`;
+  `CODE_2080E5` (every return to the map) with the overworld music bank
+  (`SMB3_UploadMusicBank_Overworld`, `$008B63`, a shell routine: DMA to
+  `$7F0000`, the SPC handshake, then the `$2134` fill) and the `$7FFB00`
+  unpack; `CODE_208251`, the load proper (the layout loader `CODE_29BE21`
+  with its cleared-level pass, the floor attributes, the column loader
+  `CODE_209C85` and both of its paths, the stripe images, the borders
+  `CODE_2A8B4B`, the "WORLD n" box, the map music, the graphics DMAs); the
+  frame loop `CODE_20843B`; and `SMB3_OverworldTileAnimations`.
+- `StatusBar.cpp`: `CODE_29EAA5` (the P-meter, coins, lives, score and
+  timer) with `SMB3_UpdateLevelTimer`, the cards `CODE_20F58D`, and the
+  player letter and world number.
+- `LevelGraphics.cpp`: the palette loader `CODE_29C82B`, every arm (the
+  map, a level's tileset, the spade game, Battle Mode).
+
+**Three retail details kept on the way**, each found by the oracle or by
+reading for it:
+- A coin 1-up shows " 5" on the coin counter for a frame: `CODE_29E6E0`
+  makes the digits from A after `LDA #$05 / STA $1203` (the 1-up sound).
+- The layout loader's world-8 attribute mark only reaches the first
+  screen: after it, `$D8` is set to `$2E` itself, so the mark lands on the
+  tile and is overwritten at once. Its cleared-panel check also reads
+  `[$D8],y` with the search's Y, not the tile's offset.
+- With no darkness, the load branches past `CODE_20843B` to `CODE_208452`,
+  so the first pass of the frame loop skips the brightness write.
+
+The overworld bank's DMA copies `$2800` bytes (the ROM's immediate), not
+the stream's `$1CFE`; the tail is wiped with the rest.
+
+**Verified against the cartridge's own code.** `Smb3Probe --oracle-map`
+drives the title into world 1's map, then calls each routine from the map
+loop's state with a staged variation on top. It covers:
+- every world's layout, with and without cleared levels (the cleared pass
+  rewrote 10-26 tiles in each of the four worlds staged with them);
+- all 19 tilesets' floor attributes and palette arms;
+- horizontal and vertical column loads;
+- every stripe image the load sends;
+- the status bar's digits, 1-ups and caps, and the timer's hurry-up, borrows,
+  floor and both stop flags;
+- the tile animation's frames and world 8's dark screen;
+- **the whole load**, from `CODE_2080E5` (with and without the unpack) and
+  from `CODE_208251`, for all eight worlds, up to the frame loop.
+
+The cartridge side returns at `CODE_20843B`/`CODE_208452` through a hook.
+**148 of 148 samples are identical** in WRAM, VRAM, CGRAM, OAM and ordered
+register writes; a whole load is about 1,400 writes. Only the music upload
+is outside the oracle, since it is the SPC700's handshake. `--check` covers
+it end to end instead: the bank reaches the SPC, `$7F0000`-`$7FBFFF` is
+zeroed, and the map music goes out.
+
+Still to do for M2's gate, on the cartridge: world 1's map VRAM (BG1/BG3
+tilemaps) and CGRAM against Mesen, once the title's compare is run.
+
+### M4 results (2026-09-25)
+
+The player runs: in 1-1 he walks, runs, jumps, skids, ducks, fills the
+P-meter and scrolls the level, drawn in his own pose. Every power-up, the
+Kuribo's shoe, swimming, sliding, flying, the Tanooki statue, the blocks he
+bumps and breaks, the coins, the throw blocks, pipes (both kinds of entry),
+doors, the airship's boarding jump, death and the power-down are the
+cartridge's code, translated.
+
+- **`LevelEngine`** (`LevelEngine.h`), register level like M3's units: 147
+  routines -- `CODE_23BFA7` (the level loop's call) and everything it
+  reaches, plus `CODE_20E237` (the player's drawing) -- in
+  `LevelEngineBank20/20b/23/23b/27.cpp`, one file per region of the
+  listing, translated by five parallel agents. M5's sprites will join the
+  same class: the player and the sprites call into each other throughout.
+- **A new RegisterMachine convention**: five routines end `PLA / PLA /
+  RTS|RTL`, throwing away their caller's JSR return. The host stack holds
+  no return addresses, so they call `DiscardCallerReturn()` and each call
+  site reads `CODE_x(); if (Unwound()) return;`. (`CODE_27A995`, a sprite
+  routine, is M5's call site of `CODE_27A9B3` and must check it too.)
+- **The loop's `$0414` exit** (`Game::PipeExit_CODE_208E81`): the pipe pose
+  and the frozen game while the transition sprite counts `$034E` (M5), the
+  fade, `CODE_29E01B`'s five sublevel swaps (`LevelEngineExit.cpp`:
+  sublevel and back, the world's bonus room and back, the secondary
+  entrance, the end-of-level pipe room, the tileset-7 room) and the
+  reload.
+- **The return to the map** (`Game::ReturnToMap_CODE_2090BF`): the score
+  into the save slot, the music box's turn, a cleared level's new map
+  position or a death's lost life, map process 6 or 2. At no lives left it
+  stops at `CODE_20916F`, the game over, which is the map's (M6).
+
+**Verified against the cartridge's own code.** The player can't be checked
+from a standing start, so the states come from the cartridge:
+`Tools/Smb3Probe/player_trajectory.py` runs the cartridge's player frame by
+frame on the 65816 oracle, from each level's state after the load, and
+writes sampled frames with the cartridge's result cached;
+`Smb3Probe --oracle-replay` runs the port's `CODE_23BFA7` from each.
+- the dev set, five control scripts x every power-up and the P-wing on 52
+  levels: **12,760 of 12,760** frames identical;
+- `--scatter`, the player dropped at random on all 211 levels and sublevels
+  with random controls and star power: **60,768 of 60,768**;
+- `--scatter --hold` (Down, Up, Right+Y, Left+Y held from just above the
+  ground): **162,048 of 162,048** (40,512 each);
+- `--scatter --shoe 1`, the same drops in the Kuribo's shoe (which only a
+  sprite gives him in the game): **30,384 of 30,384**;
+- `Tools/Smb3Probe/player_targets.py`, which asks the cartridge's own tile
+  reader for every enterable pipe top, side pipe and throw block and puts
+  the player on each with the input it needs: **47,104 of 47,104**;
+- the exit's swaps (780 of 780) and the return to the map (416 of 416).
+
+Coverage (the oracle's step hook, over every frame): 140 of the 147
+routines. The seven no frame reaches were read against the listing
+by hand: the climbing pose (`CODE_23CECA`) and the Toad house chest
+(`CODE_27A8D9`), which need a grown vine and the chest sprite (M5), the
+vertical autoscroll's follow (`CODE_23D10E`), the doorway overlay
+(`CODE_20EADC`), `CODE_23C463` (a JSL wrapper), `CODE_20E983` (an empty
+dispatch arm) and `CODE_27AA8E` (a 0-1-2-1 frame).
+
+**Two lessons.** All five agents stopped on a rate limit before reporting;
+their files were complete, and the coverage run is what showed it -- audit
+a unit whose agents died rather than rerunning them. And measure coverage
+over every frame, not a sample: a block bump is a one-frame event, and a
+sampled run reported it unreached.
+
+**The gate passed on the cartridge (2026-09-25)**: `Smb3Probe --trace --fc C0`
+(1-1 entered as the map leaves it, a scripted pad, one row of player RAM per
+frame) against `smb3_player_probe.lua` in Mesen (enemies suppressed), diffed
+by `Tools/Smb3Probe/trace_compare.py`: **300 frames x 28 columns IDENTICAL**
+-- small Mario walking, running, jumping, skidding and scrolling 1-1 from
+X 24 to 332. Two alignment facts came out of the first diff, both about the
+harness, not the physics: the console's NMI polls the pad *before* the
+frame's main code and the port's VBlank *after* it, so the port's trace
+feeds each pad a frame early (its `$0017`/`$0018` then show the next frame's
+pad, and all 299 rows sit exactly one apart); and the frame counter's
+*phase* feeds the acceleration, so `--fc` sets the port's to the Mesen
+log's t = 0 value plus one (the port's main code sees the previous frame's
+count). Without `--fc` the traces part at the fifth frame of acceleration.
+
+### M3 results (2026-09-24)
+
+Leaving the map for a level now works end to end: the iris closes on the
+player, the level music bank goes up, CODE_29BF84 picks the level, the
+loader builds it, the graphics, Layer 3, status bar, first screen and
+background go up, and the iris opens on the level, whose frame loop runs
+(scrolling, tile animations, the status bar and its split, the timer).
+1-1 and a vertical level (a world 5 pipe interior) are on screen. The
+player (M4) and the sprites (M5) are the loop's stubs; the map engine
+(M6) is too, so a level is entered by staging what it leaves (the player
+on the panel, process $0F), or by `Game::DebugForceLevel` for sublevels.
+
+M3 was done in three units, by six parallel agents plus this session, on
+disjoint files. The register-level units are new: a
+`RegisterMachine` (`RegisterMachine.h`, SMB2U's model plus 16-bit REP/SEP
+widths, N/Z/V flags, DB, a host-side stack, MVN and exact
+`SMB3_ExecutePtr` scratch bytes) with one C++ member per listing routine,
+read line by line with `goto`s. `Tools/Smb3Index/routines.py` lists a unit's
+routines (called/jumped/tabled labels are functions; branch-only labels are
+gotos; labels branched into from another routine are reported as crossings).
+
+- **Unit 1, the level loader** (`LevelLoader.h`, `LevelLoad.cpp` and
+  `LevelLoadBank23/24/25/26/2A.cpp`, ~490 routines): the tileset
+  initialisers, the header, the object stream and every tileset's
+  resizable and static object generators for tilesets 1-14.
+- **Unit 2, the Layer 2 background buffer** (`BGTilemap.h/.cpp`, 177
+  routines, all 37 background types).
+- **Unit 3, the level entry**: `LevelEntry.cpp` (Game members: the map's
+  exits, the iris out, the music bank, the load, the graphics upload, the
+  Layer 3 dispatch, the iris in, the frame loop, the fade, the end of a
+  level) and `LevelSetup.h/.cpp` (register level: the iris, CODE_29BF84,
+  the loading letters, the twelve Layer 3 setups, CODE_2AB48E, the spade
+  host).
+- **The map and level alternate through `Game::MainFlow`**, a trampoline
+  over `Next` entry points, because the cartridge's JMPs between them would
+  otherwise nest C++ calls for a whole play session.
+
+**Verified against the cartridge's own code** (oracle_check.py, every
+state compared in WRAM, VRAM, CGRAM, OAM and ordered register writes):
+- `--oracle-levels`: **211 of 211** levels and sublevels (every map panel
+  of worlds 1-8 and every sublevel their headers lead to), the whole
+  loader including the background buffer;
+- `--oracle-bg`: **201 of 201** background buffers;
+- `--oracle-setup`: **805 of 805** (the iris's setup and 28 steps, the level
+  lookup on all 546 panel/variant cases, the letters, the spade host, each
+  level's Layer 3 setup, each background's first screen);
+- `--oracle-levels --load-phase`: **211 of 211**, the whole level load from
+  CODE_208753 to the iris (the cartridge side returns at CODE_208A75 /
+  CODE_208BD5 through hooks);
+- `--oracle-loop`: **844 of 844** (tile animations, the column queue, the
+  sprite list), 108 of the column states actually building a column.
+
+**Two harness gaps closed on the way.** Register-level units wrote I/O
+registers straight to the bus, past Game::W8's trace
+(`RegisterMachine::SetIoHook` / `Game::TraceIo` now log them). And the
+oracle's 65816 had no multiply/divide unit: the iris reads `$4216/$4217`
+after `$4202/$4203`, so oracle_check.py's Oracle models `$4202-$4206` and
+`$4214-$4217` as libSoup does (RDDIV takes the multiplier).
+
+**A libSoup bug:** a 32x64 BG map (SC size 2) had its second screen at
+`+$800` words, where the hardware has it at `+$400` (only 64x64 has a
+bottom pair at `+$800`). SMB3's Layer 3 is 32x64, so its lower rows read
+Layer 3's graphics as a tilemap and the sky filled with garbage.
+`PPU::TilemapEntryAt` is fixed; SMB1, SMBLL, SMB2U and the shell are
+byte-identical A/B over 21 outputs, and `--check` fails without the fix.
+
+**Retail quirks kept** (each commented where it lives): a routine that
+hangs the cartridge (`CODE_25DFAB`, desert static object 6, unreached);
+loops of 256 passes on a zero count; reads one byte past a table
+(`CODE_2A89DC`, `CODE_2A8598`, `CODE_2A85CF`, `CODE_2AF9A9`); tests of a
+leftover A or $DA; the iris writing `$00FF` for `$FFFF` rows. In the USA
+build only a Hammer Bro's panel (not the airship, the other Bros or the coin
+ship, which are the European arms) takes the level-music path by sprite.
+
+**Not reached by any real level, so checked only against the listing:** 10
+bank-$23 routines (`CODE_23AE2E`, `CODE_23AE6F`, `CODE_23AE73`,
+`CODE_23B06C`, `CODE_23B23D`, `CODE_23B26D`, `CODE_23B369`, `CODE_23BBAE`,
+`CODE_23BCB5`, `CODE_23BD30`), 6 trivial bank-$26 ones, some bank-$25 and
+bank-$2A generators (`CODE_2A8338`, `CODE_2A8483`, `CODE_2A838C`), and
+CODE_29BF84's entered-sprite arms 9-12. `CODE_23BD06` with a nonzero type
+leaves a byte on the stack and returns to a wrong address on the cartridge;
+the port stops there (`Untranslated`) instead. `routines.py` skips table
+entries without a `CODE_`/`SMB3_` prefix, so BGTilemap.cpp inlines
+`LoadLayer2BG05_ScrewedPanels_Main` and three helpers it alone calls.
+
+**Staging:** `Smb3Probe --force-level LEVEL:SPRITES:TILESET` enters any
+level from the map. `--hide`, `--bgconfig`, `--regs` and `--dump` attribute
+a rendering defect to a layer, a register or VRAM (how the 32x64 bug was
+found).
+
+Still to do for M3's gate, on the cartridge: 1-1's first frame against
+Mesen (VRAM, CGRAM, the BG registers).
 
 ### M1: the title screen (and the fourth attract demo)
 

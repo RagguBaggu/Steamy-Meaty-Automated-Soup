@@ -6,13 +6,28 @@ Run everything from the repo root, since `Assets/` and `rom/` resolve
 relative to it. Nothing reads `Save/`, so every run starts from fresh SRAM.
 
 ```
-Smb3Probe --check                      # the P0/M1 gate; exit code 1 on a failure
+Smb3Probe --check                      # the P0-M3 gate; exit code 1 on a failure
 Smb3Probe --demo3                      # the attract cycle's SMB3 demo, both ways out
 Smb3Probe --oracle-dump D              # VBlank/IRQ/decompressor states for oracle_check.py
 Smb3Probe --oracle-title D             # title-screen routine states (M1)
-py -3.13 Tools/Smb3Probe/oracle_check.py D
+Smb3Probe --oracle-map D               # the map load's routine states (M2)
+Smb3Probe --oracle-levels D [--load-phase] [--hook-bg] [--tileset T] [--level ADDR:T]
+                                       # the level loader / whole level load (M3)
+Smb3Probe --oracle-bg D --from LEVELSWEEP          # the Layer 2 background buffer (M3)
+Smb3Probe --oracle-setup D --from-levels LEVELSWEEP --from-bg BGSWEEP
+                                       # the level entry's register-level leaves (M3)
+Smb3Probe --oracle-loop D --from LOADSWEEP         # the level loop's leaves (M3)
+Smb3Probe --oracle-replay D            # the port's routine on states another tool wrote (M4)
+py -3.13 Tools/Smb3Probe/player_trajectory.py D --from LOADSWEEP [...]
+                                       # the cartridge's player, frame by frame (M4)
+py -3.13 Tools/Smb3Probe/player_targets.py D --from LOADSWEEP
+                                       # ... at every enterable pipe and throw block (M4)
+py -3.13 Tools/Smb3Probe/oracle_check.py D [--prime]
+Smb3Probe --trace [SCRIPT] [--frames N] [--cols A,B,...]
+                                       # M4's physics trace; trace_compare.py vs Mesen
 Smb3Probe [--shell] [--skip-title] [--frames N] [--render] [--shot N]
           [--shot-dir D] [--ram A:LEN] [--poke A:V@F] [--press F:BTN] [-v]
+          [--force-level L:S:T] [--dump F:DIR] [--hide M] [--bgconfig F] [--regs F]
 ```
 
 The option reference is the comment at the top of `main.cpp`. Quote any
@@ -51,9 +66,97 @@ are the `rt_*/` directories, run on the cartridge side as main code
 (DB = `$21`). A new milestone adds its routines to `DebugCallRoutine` and
 its samplers to `TitleSamplers()`'s successor.
 
-Last run (2026-09-24): 9 of 9 decompressions, 40 of 40 VBlank/IRQ states
-and 233 of 233 title-routine states identical. A planted one-bit VRAM
-difference and a changed register value were both caught.
+`--oracle-map` covers the map load (M2). The whole load runs inside one
+fiber resume, so it cannot be sampled at frame boundaries. The probe drives
+the title into world 1's map instead, then calls each routine from the map
+loop's state with a staged variation on top: another world, tileset,
+cleared level, card, score or timer. The samples include the whole load,
+from `CODE_2080E5` and from `CODE_208251`, for all eight worlds. Their
+`kind.txt` names two hooks, `CODE_20843B` and `CODE_208452`, where the
+cartridge side returns. A routine that takes the accumulator has an `A=xx`
+token in its `kind.txt`.
+
+**The level sweeps (M3).** `--oracle-levels` stages every map panel's
+level for worlds 1-8, and every sublevel their headers lead to, as the
+map's exit leaves RAM (211 states; world 3's panel #41, a dead table entry
+the cartridge itself cannot load, is left out). It runs the loader
+(`$209C00`), or with `--load-phase` the whole load from `CODE_208753` up to
+the iris, which the cartridge side ends at `CODE_208A75`/`CODE_208BD5`
+through hooks. `--hook-bg` replaces the background buffer with an immediate
+RTL on both sides; that sweep's cached results are the states `--oracle-bg`
+starts from. The register-level units' states say `exact` in their
+`kind.txt`, so `$03` is compared too. A state whose port run reaches an
+untranslated routine (or, under `DebugCallRoutine`, a blocking stub) names
+it in `untranslated.txt` and is reported as SKIP.
+
+`oracle_check.py` caches the cartridge's side in each state directory
+(`cart_*`) under a hash of the state, the ROM, the interpreter and
+`CACHE_VERSION`, so a rerun only compares; `--prime` fills the cache for
+skipped states too. It runs states in parallel processes. Its Oracle
+models the CPU's multiply/divide unit (`$4202-$4206`, `$4214-$4217`), which
+the interpreter leaves out.
+
+### The player (M4)
+
+The player can't be checked from states the port produces, because a
+standing start exercises almost none of him. So the cartridge produces
+them:
+
+- **`player_trajectory.py OUT --from LOADSWEEP`** runs the cartridge's
+  player frame by frame on the oracle, starting from each level's state
+  after the load (a `--load-phase` sweep's `cart_*`). Each frame runs the
+  joypad poll with the script's buttons, `GetRand`, the frame counter, the
+  OAM reset and `CODE_23BFA7`. Every `--every`-th frame is written as
+  `rt_player_*` with the cartridge's result already cached. There are five
+  control scripts, plus `--powers` (0-6, or 8 for the P-wing). `--scatter N`
+  drops the player at random spots with random controls and star power
+  instead. `--hold B` holds one input from just above the ground (D for
+  pipes, U for doors and vines, RY/LY for throw blocks). `--shoe 1` puts
+  him in the Kuribo's shoe.
+- **`player_targets.py`** asks the cartridge's own tile reader
+  (`CODE_209FA5`) for every enterable pipe top, side pipe, vine and throw
+  block, then puts the player on each with the input it needs. It keeps
+  every frame, because these are one-frame events.
+- **`Smb3Probe --oracle-replay OUT`** loads each `pre_*` into the rig (WRAM
+  on the bus, VRAM/CGRAM/OAM through their ports, SRAM from `io.bin`), runs
+  the port's routine from `kind.txt`, and writes `post_*`, `trace.txt` and
+  `untranslated.txt`. `kind.txt` also takes `X=xx` and `Y=xx` for entry
+  registers, so any `LevelEngine` routine can be checked on its own.
+- A state set is large (about 400 KB a frame). Give each checker its own
+  hard-linked copy (`cp -al SET COPY`: instant and no disk) rather than
+  writing into a shared one.
+
+Measure what a set covers before trusting it. Subclass the oracle's
+`step()` to record routine entries, and count over **every** frame: a block
+bump is a one-frame event, and a sampled count reported it unreached.
+
+**`--trace`** is M4's gate, M2f's shape. It enters 1-1 as the map's exit
+leaves it and starts at t = 0, the engine's first frame (`$B9` goes
+nonzero). It then prints a scripted pad's frames as HDR / rows / TRACE
+COMPLETE, one row of player RAM per frame. `smb3_player_probe.lua` (in the
+disassembly checkout's `tools/mesen`) prints the same rows on the
+cartridge, with the normal sprites cleared each frame. `trace_compare.py
+port.txt log.txt` diffs them. Run the port with `--fc HH`, the Mesen log's
+t = 0 frame counter plus one: the counter's phase feeds the acceleration.
+The port feeds each pad a frame early (the console polls before the main
+code, the port after), so `$0017`/`$0018` are one frame apart by design and
+left out of the diff. Passed 2026-09-25: 300 frames IDENTICAL (`--fc C0`).
+
+Last run (2026-09-25):
+- 9 of 9 decompressions identical;
+- 40 of 40 VBlank/IRQ states identical;
+- 233 of 233 title-routine states identical;
+- 148 of 148 map states identical;
+- 211 of 211 level loads (`--oracle-levels`), 211 of 211 whole level loads
+  (`--load-phase`), 201 of 201 background buffers, 805 of 805 level-entry
+  leaves and 844 of 844 level-loop leaves identical.
+- the player (M4): 314,260 frames identical -- the dev set 12,760, random
+  drops 60,768, held inputs 162,048, the Kuribo's shoe 30,384, the pipe
+  and throw-block targets 47,104, the exit's swaps 780 and the return to
+  the map 416.
+
+A planted one-bit VRAM difference and a changed register value were both
+caught.
 
 Things to know when adding states:
 

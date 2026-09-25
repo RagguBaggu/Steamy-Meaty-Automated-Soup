@@ -120,6 +120,25 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/Common.cpp
     Source/Games/SMB3/TitleScreen.cpp
     Source/Games/SMB3/TitleSprites.cpp
+    Source/Games/SMB3/Overworld.cpp
+    Source/Games/SMB3/StatusBar.cpp
+    Source/Games/SMB3/LevelGraphics.cpp
+    Source/Games/SMB3/LevelLoad.cpp
+    Source/Games/SMB3/LevelLoadBank23.cpp
+    Source/Games/SMB3/LevelLoadBank24.cpp
+    Source/Games/SMB3/LevelLoadBank25.cpp
+    Source/Games/SMB3/LevelLoadBank26.cpp
+    Source/Games/SMB3/LevelLoadBank2A.cpp
+    Source/Games/SMB3/BGTilemap.cpp
+    Source/Games/SMB3/LevelSetup.cpp
+    Source/Games/SMB3/LevelEntry.cpp
+    Source/Games/SMB3/LevelEngine.cpp
+    Source/Games/SMB3/LevelEngineBank20.cpp
+    Source/Games/SMB3/LevelEngineBank20b.cpp
+    Source/Games/SMB3/LevelEngineBank23.cpp
+    Source/Games/SMB3/LevelEngineBank23b.cpp
+    Source/Games/SMB3/LevelEngineBank27.cpp
+    Source/Games/SMB3/LevelEngineExit.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

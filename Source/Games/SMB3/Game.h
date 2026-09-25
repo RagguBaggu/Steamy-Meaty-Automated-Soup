@@ -76,16 +76,16 @@ namespace Games::SMB3 {
 // Routines that move D to $2100 or $4300 make their `.b` operands
 // registers; the comments say so where it happens.
 //
-// Status (P0.2): the SMAS reset path and CODE_208051 up to the title
-// call, the three waits' shared shape (CODE_20801F and the cutscene wait;
-// the title's own is M1's), the joypad poll, GetRand, the OAM reset, the
-// whole VBlank routine (all seven paths and the helpers under them), the
-// whole IRQ routine (all nine raster effects), the stripe uploader, the
-// DMA helpers, the decompressor and the H/V counter stand-in. The title
-// screen past its first wait (M1), the map (M2), Battle Mode (M9), the
-// minigames' NMI-side code (M6) and the ending's roll-call uploads (M8)
-// are stubs that log once; the blocking ones wait for VBlank forever, so
-// the fiber, the VBlank and the IRQ keep running.
+// Status (M2): the SMAS reset path and init, the three waits, the joypad
+// poll, GetRand, the OAM reset, the whole VBlank and IRQ routines, the
+// stripe uploader, the DMA helpers, the decompressor and the H/V counter
+// stand-in (P0); the title screen (M1, TitleScreen.cpp/TitleSprites.cpp);
+// and the map load and its frame loop (M2, Overworld.cpp, StatusBar.cpp,
+// LevelGraphics.cpp). The map engine (M6), leaving the map for a level
+// (M3), Battle Mode (M9), the minigames' NMI-side code (M6) and the
+// ending's roll-call uploads (M8) are stubs that log once; the blocking
+// ones wait for VBlank forever, so the fiber, the VBlank and the IRQ keep
+// running.
 class Game {
 public:
     // Where the fiber starts. PowerOn is the cartridge's own path.
@@ -135,7 +135,19 @@ public:
     // compare (Tools/Smb3Probe --oracle-title). Only routines that never
     // wait for VBlank are listed. Returns false for an address it does not
     // know. Host side only.
-    bool DebugCallRoutine(uint32_t address);
+    // `a` is the accumulator for the few routines that take one (the low
+    // byte; the routines that read it are all 8-bit on entry).
+    bool DebugCallRoutine(uint32_t address, uint8_t a = 0);
+    bool DebugCallRoutineInner(uint32_t address, uint8_t a);
+    // After DebugCallRoutine: the routine a register-level unit reached
+    // untranslated (its NotTranslated), or nullptr if it ran to the end.
+    const char* DebugLastUntranslated() const { return debugUntranslated_; }
+    // Debug: X and Y for the next DebugCallRoutine of a LevelEngine routine
+    // (the default is X = 0 and Y = $03, as the oracle enters a routine).
+    void DebugSetEntryXY(uint8_t x, uint8_t y) {
+        debugEntryX_ = x;
+        debugEntryY_ = y;
+    }
     // Debug: run SMB3_VBlankRoutine once, now, without resuming the fiber,
     // so a harness can run the cartridge's own $20F000 from the same state
     // and compare. Host side only.
@@ -148,6 +160,20 @@ public:
         uint8_t value;
     };
     void DebugTraceRegisterWrites(std::vector<RegisterWrite>* sink) { registerTrace_ = sink; }
+    // The register-level units' I/O-write sink (RegisterMachine::SetIoHook):
+    // appends to the trace DebugTraceRegisterWrites installed, if any.
+    static void TraceIo(void* context, uint16_t address, uint8_t value);
+    // Debug: the level loader skips the Layer 2 background buffer (for the
+    // oracle's --hook-bg level states).
+    void DebugSkipBgBuffer(bool skip) { debugSkipBg_ = skip; }
+    // Debug: the next level entered from the map is this one, whatever
+    // panel CODE_29BF84 found -- a way into sublevels and levels the map
+    // engine (M6) cannot reach yet. `level` 0 turns it off.
+    void DebugForceLevel(uint32_t level, uint32_t sprites, uint8_t tileset) {
+        debugForceLevel_ = level;
+        debugForceSprites_ = sprites;
+        debugForceTileset_ = tileset;
+    }
 
 private:
     // --- WRAM and registers, through the bus (see point 2 above) ---
@@ -301,6 +327,93 @@ private:
     void UploadBlockTile_CODE_29EA69();    // $29EA69
     void RollcallGraphics_CODE_20CFD9();   // $20CFDC (listing CODE_20CFD9)
 
+    // --- the map (Overworld.cpp, M2) ---
+    // The entry points the map and level phases JMP to, for MainFlow's
+    // trampoline (the cartridge's JMPs never grow its stack; nested C++
+    // calls would, for the length of a play session).
+    enum class Next : uint8_t {
+        Map_2080B9,   // a new game: CODE_29A700 and the resets, then the map
+        Map_2080E5,   // every return to the map
+        Map_208251,   // the map reloaded (a warp, a pipe)
+        Map_2084A1,   // leaving the map other than into a level
+        Level_208516, // leaving the map for a level: the iris
+        Level_208691, // which level, then its load
+        Level_208753, // the load itself (a spade game's restart re-enters here)
+        Level_208F76, // after a level
+    };
+    [[noreturn]] void MainFlow(Next at);
+    void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
+    // The two loads return whether they fall into CODE_20843B (true) or
+    // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.
+    bool MapLoad_CODE_2080E5();                 // $2080E5: every return to the map, up to the loop
+    void UnpackSaveBuffer_CODE_2081B5();        // $2081B5: $7FFB00 into the game's RAM
+    bool MapLoad_CODE_208251();                 // $208251: the load proper, up to the loop
+    Next MapLoop_CODE_20843B(bool fromHead);    // $20843B: the map's frame loop, until it leaves
+
+    // --- the level entry (LevelEntry.cpp, M3 Unit 3) ---
+    Next LeaveMap_CODE_2084A1();                // $2084A1
+    Next EnterLevel_CODE_208516();              // $208516: the iris out of the map, the music
+    Next LevelFromMap_CODE_208691();            // $208691: CODE_29BF84 and the RAM the level starts from
+    Next LoadLevel_CODE_208753();               // $208753: the loader, graphics, setup, iris in, loop
+    bool LoadLevelScreen_CODE_208753();         // its part up to the iris (no waits); true: the iris opens
+    Next EnterLevelScreen(bool iris);           // CODE_208A75 (the iris) or CODE_208BD5, then the loop
+    Next LevelLoop_CODE_208CE5();               // $208D20 (listing CODE_208CE5): the level's frame loop
+    Next LevelDone_CODE_208F76();               // $208F76 (listing): after a level
+    Next PipeExit_CODE_208E81();                // CODE_208E81: the loop's $0414 exit, to the reload
+    Next ReturnToMap_CODE_2090BF();             // $2090FA (listing CODE_2090BF): the level's result, the map
+    void RunLevelLoader(uint8_t a, uint8_t x, uint8_t y);            // JSL SMB3_LoadLevelRoutine_Main
+    void RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y); // a LevelSetup leaf
+    void RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y); // a LevelEngine routine (M4)
+    void ClearIrisTable_CODE_20966F();          // $2096AA (listing CODE_20966F)
+    void UploadMusicBankLevel();                // SMB3_UploadMusicBank_Level ($008B47)
+    void UploadGraphicsFiles();                 // SMB3_UploadGraphicsFiles_Main ($20AC81)
+    void LevelTileAnimations();                 // SMB3_LevelTileAnimations_Main ($20A07B)
+    void TankLevelTileAnimations();             // SMB3_TankLevelTileAnimations_Main ($20A0C6)
+    void ScrollColumns_CODE_209D1F();           // $209D5A (listing CODE_209D1F)
+    void FadeOutOfLevel_CODE_29E2B6();          // $29E2B6
+    void ClearPages_CODE_2097F2(uint8_t y);     // $20982D (listing CODE_2097F2)
+    void BufferSpriteListData();                // SMB3_BufferSpriteListData_Main ($29EB42)
+    void InitOverworld_CODE_29A700();           // $29A700
+    void UploadMusicBankOverworld();            // SMB3_UploadMusicBank_Overworld ($008B63)
+    void UploadStripeImageIndex_CODE_2095D5(uint8_t index); // $209610 (listing CODE_2095D5)
+    void World8Stripe_CODE_20957E();            // $2095B9 (listing CODE_20957E)
+    void SetMap16TileAttributeDataTable();      // SMB3_SetMap16TileAttributeDataTable_Main ($209683)
+    void ColumnFromPosition_CODE_2097BA(uint8_t a); // $2097F5 (listing CODE_2097BA)
+    void FillLayoutRow_CODE_209809(uint8_t& x, uint8_t a); // $209844: and INX
+    void FillLayoutRow_CODE_20986D(uint8_t x, uint8_t a);  // $2098A8
+    void LoadOverworldLayout_CODE_29BE21();     // $29BE21
+    void LoadColumns_CODE_209C85();             // $209CC0 (listing CODE_209C85)
+    void BuildColumn_CODE_209D7A();             // $209DB5
+    void RowAddress_CODE_209E43();              // $209E7E
+    void BuildRow_CODE_209E73();                // $209EAE
+    void Map16Pointer_CODE_209EFC();            // $209F37
+    void DrawMapBorders_CODE_2A8B4B();          // $2A8B4B
+    void UploadStripeTable_CODE_2A8C9A();       // $2A8C9A
+    void WorldIntroBox_CODE_238036();           // $238036
+    void OverworldTileAnimations();             // SMB3_OverworldTileAnimations_Main ($29BD35)
+
+    // --- the status bar (StatusBar.cpp) ---
+    void StatusBarCards_CODE_20F58D();          // $20F58C (listing CODE_20F58D)
+    void StatusBarCard_CODE_20F5A7(uint8_t y);  // $20F5A6
+    void StatusBar_CODE_29EAA5();               // $29EAA5
+    void BufferLives_CODE_29E6AA();             // $29E6AA
+    void BufferCoins_CODE_29E6E0();             // $29E6E0
+    void BufferScore_CODE_29E7AA();             // $29E7AA
+    void BufferPMeter_CODE_29E86A();            // $29E86A
+    void UpdateLevelTimer();                    // SMB3_UpdateLevelTimer_Main ($29E5FE)
+    void DrawPlayerLetterOnStatusBar();         // SMB3_DrawPlayerLetterOnStatusBar_Main ($29E766)
+    void DrawWorldNumberOnStatusBar();          // SMB3_DrawWorldNumberOnStatusBar_Main ($29E730)
+
+    // --- palettes (LevelGraphics.cpp) ---
+    void LoadPalettes_CODE_29C82B();            // $29C82B (CODE_29C794 is its JSL wrapper)
+    void TilesetPalettes_CODE_29CAA0(uint16_t x); // $29CAA0
+    void TilesetPalettes_CODE_29CB7E();         // $29CB7E
+    void TilesetPalettes_CODE_29CB36();         // $29CB36: the two sprite rows, then CODE_29CC7C
+    void World8Palette_CODE_29CBC0();           // $29CBC0
+    void OverworldPalettes_CODE_29CC14();       // $29CC14
+    void PlayerPalette_CODE_29CC7C();           // $29CC7C
+    void BattlePalettes_CODE_29CCB6();          // $29CCB6
+
     // --- stubs ---
     // Logs the first time `name` is reached; `milestone` is the plan's
     // milestone that replaces it.
@@ -331,6 +444,16 @@ private:
     // Y when the decompressor last reached its $FF: the bytes it wrote.
     uint16_t lastDecompressedSize_ = 0;
     std::vector<RegisterWrite>* registerTrace_ = nullptr;
+    const char* debugUntranslated_ = nullptr;
+    int debugEntryX_ = -1, debugEntryY_ = -1;  // DebugSetEntryXY, for one call
+    // DebugCallRoutine runs routines on the host stack; a blocking stub
+    // reached there throws DebugHostStop instead of waiting for VBlank.
+    struct DebugHostStop {};
+    bool debugHostCall_ = false;
+    bool debugSkipBg_ = false;
+    uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;
+    uint8_t debugForceTileset_ = 0;
+    std::string debugStopName_;
     std::set<std::string> stubsHit_;
 };
 

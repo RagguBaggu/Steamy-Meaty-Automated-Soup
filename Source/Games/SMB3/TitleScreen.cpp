@@ -1,6 +1,10 @@
 #include "Games/SMB3/Game.h"
 
 #include "Core/Bus.h"
+#include "Games/SMB3/BGTilemap.h"
+#include "Games/SMB3/LevelLoader.h"
+#include "Games/SMB3/LevelEngine.h"
+#include "Games/SMB3/LevelSetup.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 // The title screen (M1, Unit 1): SMB3_ProcessTitleScreen ($20B0FE) and its
@@ -78,8 +82,61 @@ constexpr GraphicsUpload kTitleGraphics[] = {
 
 // --- the oracle hook ---------------------------------------------------------------------
 
-bool Game::DebugCallRoutine(uint32_t address) {
+bool Game::DebugCallRoutine(uint32_t address, uint8_t a) {
+    debugUntranslated_ = nullptr;
+    debugHostCall_ = true;
+    try {
+        const bool known = DebugCallRoutineInner(address, a);
+        debugHostCall_ = false;
+        return known;
+    } catch (const DebugHostStop&) {
+        debugHostCall_ = false;
+        debugUntranslated_ = debugStopName_.c_str();
+        return true;
+    }
+}
+
+bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
     switch (address) {
+        // M3 Unit 1: the level loader, register level (LevelLoader.h). X = 0
+        // and Y = $03, as the oracle enters it.
+        case 0x209C00: {
+            LevelLoader loader(bus_);
+            loader.SetIoHook(&Game::TraceIo, this);
+            loader.SetSkipBgBuffer(debugSkipBg_);
+            try {
+                loader.Run(a, 0x00, R8(0x03));
+            } catch (const LevelLoader::NotTranslated& e) {
+                debugUntranslated_ = e.routine;
+            }
+            return true;
+        }
+        // M3 Unit 3: the level entry's register-level leaves (LevelSetup.h).
+        case 0x2AF9A9: case 0x2AFA63: case 0x2A82EA: case 0x29BF84: case 0x22E134: case 0x22E2E4:
+        case 0x22E338: case 0x22E3E5: case 0x22E483: case 0x22E499: case 0x22E4B1: case 0x22E4D1:
+        case 0x22E4F5: case 0x22E518: case 0x22E5AC: case 0x22E64D: case 0x2AB48E: case 0x239344:
+        case 0x2A841C: {
+            LevelSetup setup(bus_);
+            setup.SetIoHook(&Game::TraceIo, this);
+            try {
+                setup.Run(address, a, 0x00, R8(0x03));
+            } catch (const LevelSetup::NotTranslated& e) {
+                debugUntranslated_ = e.routine;
+            }
+            return true;
+        }
+        // M3 Unit 2: the Layer 2 background buffer, register level
+        // (BGTilemap.h), entered as the oracle enters it.
+        case 0x2A8DB6: {
+            BGTilemapBuffer buffer(bus_);
+            buffer.SetIoHook(&Game::TraceIo, this);
+            try {
+                buffer.Run(a, 0x00, R8(0x03));
+            } catch (const BGTilemapBuffer::NotTranslated& e) {
+                debugUntranslated_ = e.routine;
+            }
+            return true;
+        }
         case 0x20A4DA: LoadTitleScreenGraphics(); return true;
         case 0x20B039: BufferInitialTitleScreenPalettes(); return true;
         case 0x20B25E: DrawCopyrightInfo(); return true;
@@ -98,7 +155,54 @@ bool Game::DebugCallRoutine(uint32_t address) {
         case 0x29CF62: BufferTitleScreenPalettes(); return true;
         case 0x29D09A: FadePalette_CODE_29D09A(); return true;
         case 0x29D1BB: FadeLogoPalette_CODE_29D1BB(); return true;
-        default: return false;
+        // M2: the map load (Overworld.cpp, StatusBar.cpp, LevelGraphics.cpp).
+        // The whole map load, up to its frame loop at CODE_20843B (the oracle
+        // side returns there through a hook). Not with $1503 set: the music
+        // upload is the SPC700's handshake, which the oracle does not model.
+        case 0x2080E5: MapLoad_CODE_2080E5(); return true;
+        case 0x208251: MapLoad_CODE_208251(); return true;
+        // M3 Unit 3: a level's load, up to the iris (CODE_208A75/CODE_208BD5,
+        // hooked on the cartridge side).
+        case 0x208753: LoadLevelScreen_CODE_208753(); return true;
+        // ...and the level loop's leaves.
+        case 0x209D5A: ScrollColumns_CODE_209D1F(); return true;
+        case 0x20A07B: LevelTileAnimations(); return true;
+        case 0x20A0C6: TankLevelTileAnimations(); return true;
+        case 0x29EB42: BufferSpriteListData(); return true;
+        case 0x209610: UploadStripeImageIndex_CODE_2095D5(a); return true;
+        case 0x2095B9: World8Stripe_CODE_20957E(); return true;
+        case 0x209683: SetMap16TileAttributeDataTable(); return true;
+        case 0x2097F5: ColumnFromPosition_CODE_2097BA(a); return true;
+        case 0x209CC0: LoadColumns_CODE_209C85(); return true;
+        case 0x20F58C: StatusBarCards_CODE_20F58D(); return true;
+        case 0x238036: WorldIntroBox_CODE_238036(); return true;
+        case 0x29A700: InitOverworld_CODE_29A700(); return true;
+        case 0x29BD35: OverworldTileAnimations(); return true;
+        case 0x29BE21: LoadOverworldLayout_CODE_29BE21(); return true;
+        case 0x29C82B: LoadPalettes_CODE_29C82B(); return true;
+        case 0x29E730: DrawWorldNumberOnStatusBar(); return true;
+        case 0x29E766: DrawPlayerLetterOnStatusBar(); return true;
+        case 0x29EAA5: StatusBar_CODE_29EAA5(); return true;
+        case 0x2A8B4B: DrawMapBorders_CODE_2A8B4B(); return true;
+        // M4: the level's result on the way back to the map (the oracle's
+        // side returns at CODE_2080E5 through a hook).
+        case 0x2090FA: ReturnToMap_CODE_2090BF(); return true;
+        // M4: the level engine, register level (LevelEngine.h): any of its
+        // routines, entered as the oracle enters them.
+        default: {
+            LevelEngine engine(bus_);
+            engine.SetIoHook(&Game::TraceIo, this);
+            try {
+                const uint8_t ex = debugEntryX_ < 0 ? 0x00 : static_cast<uint8_t>(debugEntryX_);
+                const uint8_t ey = debugEntryY_ < 0 ? R8(0x03) : static_cast<uint8_t>(debugEntryY_);
+                debugEntryX_ = debugEntryY_ = -1;
+                if (engine.Run(address, a, ex, ey)) return true;
+            } catch (const LevelEngine::NotTranslated& e) {
+                debugUntranslated_ = e.routine;
+                return true;
+            }
+            return false;
+        }
     }
 }
 

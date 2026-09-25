@@ -1,0 +1,1224 @@
+#include "Games/SMB3/Game.h"
+
+#include <vector>
+
+#include "Core/APU.h"
+#include "Core/Bus.h"
+#include "Games/SMB3/Generated/Defs.h"
+#include "Games/SMB3/LevelLoader.h"
+#include "Games/SMB3/LevelEngine.h"
+#include "Games/SMB3/LevelSetup.h"
+
+// The level entry (M3 Unit 3): from the map's exits (CODE_2084A1, and
+// CODE_208516 into a level) through CODE_29BF84's level pick, the level
+// music bank, the loader (LevelLoader), the graphics, the Layer 3 setup,
+// the status bar, the first screen and the iris into the level's frame
+// loop (CODE_208CE5), and out again after the level. The player (M4), the
+// sprites (M5), the reserve box and minigames (M6), the pause menu and the
+// ending (M8) and Battle Mode (M9) are stubs.
+//
+// The register-heavy leaves (the iris, CODE_29BF84, the Layer 3 setups, the
+// background's first screen, the loading letters) are LevelSetup's, run
+// through RunLevelSetup with the registers the call site leaves.
+//
+// Line numbers are Routine_Macros_SMB3.asm's; addresses are SMAS (USA)'s
+// from Tools/Smb3Index/labels.json. Bank $20's code from CODE_208CE5 on
+// sits $3B above its names (the USA-only $034D block before it).
+
+namespace Games::SMB3 {
+
+namespace {
+
+constexpr uint32_t kDATA_218200 = 0x218200;  // the layout rows' addresses per screen
+constexpr uint32_t kDATA_21823C = 0x21823C;  // a vertical level's, low bytes
+constexpr uint32_t kDATA_21824C = 0x21824C;  // and high bytes
+constexpr uint32_t kDATA_21C975 = 0x21C975;  // $0739 per tileset
+constexpr uint32_t kDATA_21C976 = 0x21C976;  // $0739 after a fresh entry (tileset 1's byte)
+constexpr uint32_t kDATA_21C98E = 0x21C98E;  // the pipe tileset's animation frame count
+constexpr uint32_t kDATA_21C98F = 0x21C98F;  // and its frames
+constexpr uint32_t kDATA_21C9DF = 0x21C9DF;  // the level tile animation's frame per 8 frames
+constexpr uint32_t kDATA_21CA14 = 0x21CA14;  // the animated tiles' source: bank...
+constexpr uint32_t kDATA_21CA19 = 0x21CA19;  // ...high byte...
+constexpr uint32_t kDATA_21CA1E = 0x21CA1E;  // ...low byte, per $0245
+constexpr uint32_t kDATA_21CA23 = 0x21CA23;  // the tank's, per $0246
+constexpr uint32_t kDATA_21CA26 = 0x21CA26;
+constexpr uint32_t kDATA_21CA29 = 0x21CA29;
+constexpr uint32_t kDATA_21CDDE = 0x21CDDE;  // the iris-in's vertical scroll cases
+constexpr uint32_t kDATA_21CDE3 = 0x21CDE3;
+constexpr uint32_t kDATA_21CDE8 = 0x21CDE8;
+constexpr uint32_t kDATA_21CDED = 0x21CDED;
+constexpr uint32_t kDATA_21CDF2 = 0x21CDF2;
+constexpr uint32_t kDATA_21CDF7 = 0x21CDF7;
+constexpr uint32_t kDATA_21E925 = 0x21E925;  // the source step per animated-tile upload
+constexpr uint32_t kDATA_21E935 = 0x21E935;  // the VRAM step per upload
+constexpr uint32_t kDATA_2AF860 = 0x2AF860;  // the BG2 scroll HDMA's indirect table
+constexpr uint32_t kToadHouseSprites = 0x27E5E3;  // SMB3_LevelData_ToadHouse_Sprite_Main
+
+// SMB3_UploadMusicBank_Level ($008B47) sends LevelMusicBank ($0C8000)
+// straight from ROM; SMB3_MusicBank_Level is its stream.
+constexpr uint32_t kLevelMusicBank = 0x0C8000;
+constexpr uint32_t kLevelMusicBankSize = 0x3475;
+
+// Layer 3's tiles (SMB3_Bank38Graphics_Layer3_*, bank $38; the ROM's
+// immediates), $400 bytes each.
+constexpr uint16_t kLayer3Clouds = 0xA000;
+constexpr uint16_t kLayer3CloudsSize = 0x0400;
+constexpr uint16_t kLayer3Pillars = 0xA400;
+constexpr uint16_t kLayer3PillarsSize = 0x0400;
+constexpr uint16_t kLayer3Cave = 0xA800;
+constexpr uint16_t kLayer3CaveSize = 0x0400;
+constexpr uint16_t kLayer3AirshipClouds = 0xAC00;
+constexpr uint16_t kLayer3AirshipCloudsSize = 0x0400;
+
+constexpr uint8_t kOWSpr03_HammerBro = 0x03;
+constexpr uint8_t kOWSpr09_NSpade = 0x09;
+constexpr uint8_t kOWSpr0A_BlueToadHouse = 0x0A;
+
+} // namespace
+
+// --- the register-level leaves ------------------------------------------------------
+
+void Game::RunLevelLoader(uint8_t a, uint8_t x, uint8_t y) {
+    LevelLoader loader(bus_);
+    loader.SetIoHook(&Game::TraceIo, this);
+    loader.SetSkipBgBuffer(debugSkipBg_);
+    try {
+        loader.Run(a, x, y);
+    } catch (const LevelLoader::NotTranslated& e) {
+        std::string what = std::string("the level loader: ") + e.routine;
+        BlockingStub(what.c_str(), "M3");
+    }
+}
+
+void Game::RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
+    LevelSetup setup(bus_);
+    setup.SetIoHook(&Game::TraceIo, this);
+    try {
+        setup.Run(address, a, x, y);
+    } catch (const LevelSetup::NotTranslated& e) {
+        std::string what = std::string("the level entry's leaves: ") + e.routine;
+        BlockingStub(what.c_str(), "M3");
+    }
+}
+
+void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
+    LevelEngine engine(bus_);
+    engine.SetIoHook(&Game::TraceIo, this);
+    try {
+        engine.Run(address, a, x, y);
+    } catch (const LevelEngine::NotTranslated& e) {
+        // Not blocking while M4 is being translated: the frame is cut short
+        // where the engine stopped and the loop carries on.
+        std::string what = std::string("the level engine: ") + e.routine;
+        Stub(what.c_str(), "M4");
+    }
+}
+
+// --- the map's exits ---------------------------------------------------------------
+
+Game::Next Game::LeaveMap_CODE_2084A1() {
+    // CODE_2084A1 ($2084A1; line 541): the map's exits other than into a
+    // level -- a warp whistle, a map pipe (process 4), or this player's
+    // turn ending (process $0F with $073F set).
+    FadeOutOfLevel_CODE_29E2B6();
+    WaitForVBlank_CODE_20801F();
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    W8(Ram::Global_MainScreenWindowMaskMirror, 0x00);
+    W8(Reg::HDMAEnable, 0x00);
+    WriteNmiTimen(0x00);
+    W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
+    if (R8(Ram::Overworld_CurrentWarpWhistleState) != 0 || R8(Ram::Overworld_CurrentProcess) == 0x04) {
+        return Next::Map_208251; // CODE_2084CC
+    }
+    // CODE_2084CF: the next player's turn.
+    uint8_t x = R8(Ram::Level_Player_CurrentCharacter);
+    W8(0x0722 + x, R8(0x0210));
+    W8(0x0724 + x, R8(0x12));
+    W8(0x7E3975 + x, R8(Ram::Overworld_Mario_YPosLo + x));
+    W8(0x7E3977 + x, R8(Ram::Overworld_Mario_XPosHi + x));
+    W8(0x7E3979 + x, R8(Ram::Overworld_Mario_XPosLo + x));
+    W8(0x7E397B + x, R8(Ram::Overworld_Mario_UnusedRAM2 + x));
+    W8(0x073F + x, 0x00);
+    do {
+        // CODE_2084F8: on to the next player with lives left.
+        ++x;
+        W8(Ram::Level_Player_CurrentCharacter, x);
+        if (x == R8(Ram::Global_TwoPlayerGameFlag)) {
+            W8(Ram::Level_Player_CurrentCharacter, 0x00);
+        }
+        x = R8(Ram::Level_Player_CurrentCharacter);
+    } while (R8(Ram::Level_Player_MariosLives + x) & 0x80);
+    W8(Ram::Overworld_CurrentProcess, 0x00);
+    W8(0x078C, 0x00);
+    return Next::Map_2080E5;
+}
+
+Game::Next Game::EnterLevel_CODE_208516() {
+    // CODE_208516 ($208516; line 591): the player's map position saved,
+    // the iris closing on the player, the screen faded out, and the level
+    // music bank for a Hammer Bro or a boss's room.
+    WaitForVBlank_CODE_20801F();
+    const uint8_t x = R8(Ram::Level_Player_CurrentCharacter);
+    W8(0x0722 + x, R8(0x0210));
+    W8(0x0724 + x, R8(0x12));
+    W8(0x7E3975 + x, R8(Ram::Overworld_Mario_YPosLo + x));
+    W8(0x7E3977 + x, R8(Ram::Overworld_Mario_XPosHi + x));
+    W8(0x7E3979 + x, R8(Ram::Overworld_Mario_XPosLo + x));
+    W8(0x7E397B + x, R8(Ram::Overworld_Mario_UnusedRAM2 + x));
+    W8(0x20, 0x00);
+    W8(0x104F, 0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0x00);
+    W8(0x0728, 0x00);
+    ClearIrisTable_CODE_20966F();
+    W8(0x1047, 0x03);
+    W8(0x1049, 0x03);
+    W8(0x104A, 0x03);
+    W8(0x1048, 0x0A);
+    W8(0x104B, 0xC0);
+    W8(0x104E, 0xE0);
+    W8(0x104D, 0xFF);
+    W8(0x1045, 0x1F);
+    W8(0x104C, 0xE0);
+    W8(0x1046, 0x17);
+    for (int i = 3; i >= 0; --i) {
+        // CODE_20857D.
+        const uint32_t ii = static_cast<uint32_t>(i);
+        W8(0x104B + ii, static_cast<uint8_t>(((R8(0x24) & 0x0F) << 1) + R8(0x104B + ii)));
+        W8(0x1047 + ii, static_cast<uint8_t>(((R8(0x24) & 0x10) >> 2) | R8(0x1047 + ii)));
+    }
+    uint8_t xx = 0x03;
+    const uint8_t y24 = R8(0x24);
+    W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(y24 + 0x08));
+    if (R8(Ram::Global_ScratchRAM00) & 0x10) {
+        xx = 0x07;
+    }
+    W8(0x1049, xx);
+    if (y24 & 0x08) {
+        W8(0x104D, static_cast<uint8_t>((R8(0x104D) & 0x1F) | 0xE0));
+    }
+    W8(0x1050, 0x30);
+    W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_EnterLevel));
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    const uint8_t darkness = R8(Ram::Overworld_EnableDarknessFlag);
+    const uint8_t mode = darkness != 0 ? 0x04 : 0x01;
+    W8(0x0291, mode);
+    RunLevelSetup(0x2AF9A9, darkness, xx, mode);
+    do {
+        // CODE_2085D9: the iris closes.
+        W8(0x20, 0x01);
+        RunLevelSetup(0x2AFA63, 0x01, 0x00, 0x00);
+        WaitForVBlank_CODE_20801F();
+    } while (!(R8(0x1050) & 0x80));
+    do {
+        // CODE_2085E9: then the screen fades.
+        WaitForVBlank_CODE_20801F();
+        W8(Ram::Global_ScreenDisplayRegisterMirror, static_cast<uint8_t>(R8(Ram::Global_ScreenDisplayRegisterMirror) - 2));
+    } while (!(R8(Ram::Global_ScreenDisplayRegisterMirror) & 0x80));
+    W8(0x0285, 0x00);
+    W8(0x0291, 0x00);
+    W8(Ram::Global_HDMAEnableMirror, 0x00);
+    W8(Ram::Global_BG1And2WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_BG3And4WindowMaskSettingsMirror, 0x00);
+    W8(Ram::Global_ObjectAndColorWindowSettingsMirror, 0x00);
+    W8(Ram::Global_MainScreenLayersMirror, 0x10);
+    W8(0x020F, 0x10);
+    W8(Ram::Global_MainScreenWindowMaskMirror, 0x00);
+    W8(Ram::Global_FixedColorData1Mirror, 0x20);
+    W8(Ram::Global_FixedColorData2Mirror, 0x40);
+    W8(Ram::Global_FixedColorData3Mirror, 0x80);
+    W8(Reg::ScreenDisplayRegister, 0x80);
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    WaitForVBlank_CODE_20801F();
+    // Which entries get the level music bank. The USA build has only the
+    // Hammer Bro's `CMP`; the airship, Boomerang/Sledge/Fire Bro and coin
+    // ship ones are the `(!ROM_SMASW_E|!ROM_SMB3_E)` arms.
+    bool music = false;
+    const uint8_t entered = R8(Ram::Overworld_OWSprIDBeingEntered);
+    if (entered == kOWSpr03_HammerBro) {
+        music = true;
+    } else if (entered == kOWSpr09_NSpade || entered == kOWSpr0A_BlueToadHouse) {
+        music = false;
+    } else {
+        const uint8_t tile = R8(Ram::Global_CurrentlyProcessedMap16TileLo);
+        bool boss;
+        if (tile == 0xBC) {
+            // World 5's sky tower: its upper screen only.
+            boss = R8(Ram::Global_CurrentWorld) == 0x04 &&
+                   R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) != 0;
+        } else {
+            // CODE_208651: everything but $50, $E0 and $E8.
+            boss = tile != 0x50 && tile != 0xE0 && tile != 0xE8;
+        }
+        if (boss) {
+            // CODE_208660: in world 8's darkness, a 44-frame pause first.
+            if (R8(Ram::Overworld_EnableDarknessFlag) != 0) {
+                for (int i = 0x2C; i != 0; --i) {
+                    WaitForVBlank_CODE_20801F();
+                }
+            }
+            music = true;
+        }
+    }
+    if (music) {
+        // CODE_20866D.
+        RunLevelSetup(0x2A82EA, entered, 0x00, 0x00);
+        WaitForVBlank_CODE_20801F();
+        WriteNmiTimen(0x00);
+        UploadMusicBankLevel();
+        W8(Ram::Global_LoadOverworldMusicBank, static_cast<uint8_t>(R8(Ram::Global_LoadOverworldMusicBank) + 1));
+    } else {
+        // CODE_208680.
+        WriteNmiTimen(0x00);
+    }
+    // CODE_208683.
+    W8(0x020F, 0x11);
+    W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
+    return Next::Level_208691;
+}
+
+Game::Next Game::LevelFromMap_CODE_208691() {
+    // CODE_208691 ($208691; line 777): scroll and RAM cleared, the level
+    // picked (CODE_29BF84) and the RAM it starts from.
+    for (uint32_t a : {0x12u, 0x0210u, 0x0211u, 0x13u, 0x0216u, 0x0217u, 0x23u, 0x24u, 0x25u}) {
+        W8(a, 0x00);
+    }
+    W8(0x7E3966, 0x00);
+    W8(0x7E3965, 0x00);
+    W8(0x7E3964, 0x00);
+    // `STA ($00),y` with $00 = $0500, Y = $9D down to 0.
+    W8(Ram::Global_ScratchRAM00, 0x00);
+    W8(Ram::Global_ScratchRAM01, 0x05);
+    for (int y = 0x9D; y >= 0; --y) {
+        W8(0x0500 + static_cast<uint32_t>(y), 0x00);
+    }
+    const uint8_t battle = R8(Ram::Overworld_Load2PlayerBattleFlag);
+    if (battle != 0 && R8(Ram::Global_CurrentlyProcessedMap16TileLo) != 0xBC) {
+        BlockingStub("the 2-player battle from the map (CODE_2086C5, BattleModeLevelDataPtrs)", "M9");
+    }
+    // CODE_2086F7.
+    RunLevelSetup(0x29BF84, battle != 0 ? 0xBC : 0x00, 0x05, 0x00);
+    if (debugForceLevel_ != 0) {
+        // Game::DebugForceLevel: CODE_29BF84's pick replaced.
+        const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;
+        W8(Ram::Global_TilesetFromHeader, debugForceTileset_);
+        for (int i = 0; i < 3; ++i) {
+            const uint8_t l = static_cast<uint8_t>(level >> (8 * i)), s = static_cast<uint8_t>(sprites >> (8 * i));
+            W8(Ram::Level_LevelDataPtrLo + static_cast<uint32_t>(i), l);
+            W8(Ram::Level_PreviousLevelDataLo + static_cast<uint32_t>(i), l);
+            W8(Ram::Level_SpriteDataPtrLo + static_cast<uint32_t>(i), s);
+            W8(Ram::Level_PreviousSpriteDataLo + static_cast<uint32_t>(i), s);
+        }
+        debugForceLevel_ = 0;
+    }
+    if (R8(Ram::Global_CurrentWorld) == 0x08) {
+        // World 9 (the warp zone): the chosen world, then a new map.
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+        W8(Ram::Global_CurrentWorld, R8(0x042A));
+        return Next::Map_2080B9;
+    }
+    // CODE_208710.
+    const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+    W8(0x0739, R8(kDATA_21C975 + tileset));
+    if (tileset == 0x07) {
+        // A Toad house: its chest in $0420/$0421, its own sprite list.
+        W8(0x0420, R8(Ram::Level_SpriteDataPtrLo));
+        W8(Ram::Level_ToadHouseChestContentsIndex, R8(Ram::Level_SpriteDataPtrHi));
+        W8(Ram::Level_SpriteDataPtrLo, static_cast<uint8_t>(kToadHouseSprites));
+        W8(Ram::Level_PreviousSpriteDataLo, static_cast<uint8_t>(kToadHouseSprites));
+        W8(Ram::Level_SpriteDataPtrHi, static_cast<uint8_t>(kToadHouseSprites >> 8));
+        W8(Ram::Level_PreviousSpriteDataHi, static_cast<uint8_t>(kToadHouseSprites >> 8));
+        W8(Ram::Level_SpriteDataPtrBank, static_cast<uint8_t>(kToadHouseSprites >> 16));
+        W8(Ram::Level_PreviousSpriteDataBank, static_cast<uint8_t>(kToadHouseSprites >> 16));
+    }
+    // CODE_20873C.
+    for (int y = 0x7F; y >= 0; --y) {
+        W8(Ram::Level_ItemMemoryBits + static_cast<uint32_t>(y), 0x00);
+    }
+    W8(Ram::Level_DisableScrollingFlag, 0x00);
+    for (uint32_t y = 0x80; y != 0; --y) {
+        W8(Ram::Level_Player_XPosHi + y, 0x00);
+    }
+    return Next::Level_208753;
+}
+
+Game::Next Game::LoadLevel_CODE_208753() {
+    const bool iris = LoadLevelScreen_CODE_208753();
+    return EnterLevelScreen(iris);
+}
+
+bool Game::LoadLevelScreen_CODE_208753() {
+    // CODE_208753 ($208753; line 870): the loader, the graphics, and for a
+    // level (not a minigame or Battle Mode) CODE_20887D's setup, up to the
+    // iris (CODE_208A75) or, with $0713 set, CODE_208BD5. It never waits,
+    // so the oracle runs it whole (DebugCallRoutine $208753). Returns
+    // whether the iris opens (CODE_208A75).
+    W8(Ram::Level_ShakeLayer1YOffset, 0x00);
+    const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+    if (tileset != 0x10 && tileset != 0x11) {
+        // Y is 0 from CODE_20873C's loop; X is not read before the
+        // initialisers set it.
+        RunLevelLoader(tileset, 0x00, 0x00);
+        ResetSpriteOAM();
+        SetMap16TileAttributeDataTable();
+        W8(0x0612, 0x26);
+        W8(Ram::Global_ScratchRAM01, 0x00);
+        W8(Ram::Global_ScratchRAM00, 0xFF);
+    }
+    // CODE_208777.
+    ClearVram_CODE_20FA18();
+    ResetSpriteOAM();
+    UploadGraphicsFiles();
+    switch (R8(Ram::Global_TilesetFromHeader)) {
+        case 0x10: BlockingStub("the sliding picture spade game (CODE_20878C)", "M6");
+        case 0x11: BlockingStub("the N-spade card game (CODE_2087F7)", "M6");
+        case 0x12: BlockingStub("CODE_209473 (a Battle Mode stage)", "M9");
+        default: break;
+    }
+
+    // CODE_20887D: the screen's layers and the Layer 3 setup the header
+    // asks for.
+    W8(0x0427, 0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, R8(Ram::Level_IsVerticalLevelFlag) != 0 ? 0x80 : 0xC0);
+    W8(Ram::Global_MainScreenLayersMirror, 0x15);
+    W8(Ram::Global_SubScreenLayersMirror, 0x02);
+    W8(Ram::Global_ColorMathInitialSettingsMirror, 0x02);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x20);
+    const uint8_t layer3 = R8(Ram::Level_Layer3BGFromHeader);
+    const uint8_t vertical = R8(Ram::Level_IsVerticalLevelFlag);
+    // X = $17 and Y = the vertical flag at every one of these JSLs.
+    auto setup = [this, layer3, vertical](uint32_t address) { RunLevelSetup(address, layer3, 0x17, vertical); };
+    switch (layer3) {
+        case 0x01: case 0x07: case 0x06: case 0x05:
+            W8(Ram::Global_MainScreenLayersMirror, 0x17);
+            if (layer3 == 0x01 || layer3 == 0x07) {
+                setup(0x22E134); // the transparent water
+                W8(0x021A, 0x00);
+                W8(0x021B, 0x01);
+                W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+            } else if (layer3 == 0x06) {
+                setup(0x22E499);
+            } else {
+                setup(0x22E483);
+            }
+            // CODE_2088DD.
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, layer3 == 0x07 ? 0x24 : 0x64);
+            W8(Ram::Global_SubScreenLayersMirror, 0x13);
+            break;
+        case 0x02: setup(0x22E2E4); break;
+        case 0x0E: setup(0x22E5AC); break;
+        case 0x09: case 0x0F: case 0x0A: case 0x0C: case 0x0B:
+            if (layer3 == 0x09) setup(0x22E4D1);
+            else if (layer3 == 0x0F) setup(0x22E64D);
+            else if (layer3 == 0x0A) setup(0x22E3E5);
+            else if (layer3 == 0x0B) setup(0x22E4F5);
+            // CODE_208935.
+            W8(Ram::Global_MainScreenLayersMirror, 0x11);
+            W8(Ram::Global_SubScreenLayersMirror, 0x06);
+            break;
+        case 0x0D:
+            setup(0x22E518);
+            W8(0x021A, 0x00);
+            W8(0x021B, 0x01);
+            break;
+        case 0x03: case 0x04:
+            // CODE_20896F.
+            setup(0x22E338);
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x22);
+            W8(Ram::Global_MainScreenLayersMirror, 0x13);
+            W8(Ram::Global_SubScreenLayersMirror, 0x15);
+            break;
+        case 0x08:
+            setup(0x22E4B1);
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x24);
+            W8(Ram::Global_SubScreenLayersMirror, 0x13);
+            break;
+        default: break;
+    }
+
+    // CODE_208982: the status bar, the first screen, the background's.
+    UploadStripeImageIndex_CODE_2095D5(0x02);
+    StatusBarCards_CODE_20F58D();
+    StatusBar_CODE_29EAA5();
+    DrawPlayerLetterOnStatusBar();
+    DrawWorldNumberOnStatusBar();
+    UploadStripeImageIndex_CODE_2095D5(0x00);
+    W8(0x24, static_cast<uint8_t>(R8(0x24) + 2));
+    W8(0x23, static_cast<uint8_t>(R8(0x23) - 2));
+    LoadColumns_CODE_209C85();
+    W8(0x0612, 0x40);
+    RunLevelSetup(0x2AB48E, 0x40, 0x00, 0x00);
+    if (R8(Ram::Global_TilesetFromHeader) != 0x0F) {
+        // CODE_2089BA.
+        BufferSpriteListData();
+        const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+        if (R8(0x073D + player) == 0) {
+            if (R8(Ram::Global_OpenReserveBoxFlag) == 0 && R8(0x0414) == 0) {
+                W8(0x0739, R8(kDATA_21C976));
+            } else {
+                // CODE_2089D9: back from the item box or a pipe, where the
+                // level was left.
+                uint8_t a = R8(0x7E398C);
+                W8(0x0210, a);
+                W8(0x0212, a);
+                a = R8(0x7E398B);
+                W8(0x12, a);
+                W8(0x0211, a);
+                const bool carry = (a & 0x01) != 0;
+                W8(0x0213, static_cast<uint8_t>(a >> 1));
+                W8(0x0212, static_cast<uint8_t>((carry ? 0x80 : 0x00) | (R8(0x0212) >> 1))); // ROR
+                W8(0x0216, R8(0x7E398E));
+                a = R8(0x7E398D);
+                W8(0x13, a);
+                W8(0x0217, a);
+                const uint16_t v = R16(0x0216);
+                W16(0x0218, static_cast<uint16_t>(v - (v >> 2)));
+                W8(Ram::Global_OpenReserveBoxFlag, 0x00);
+                W8(0x0414, 0x00);
+                a = R8(Ram::Level_Layer2BGFromHeader);
+                if (a == 0x02 || a == 0x23) {
+                    a = 0x40;
+                    W8(0x0218, a);
+                }
+                // CODE_208A2F, with A as it is (so a $40 never matches).
+                if (a == 0x03 || a == 0x24) {
+                    W8(0x0218, 0x00);
+                    W8(0x0219, 0x00);
+                }
+                if (R8(0x034F) != 0) {
+                    W8(0x0218, R8(0x0216));
+                }
+            }
+        }
+    }
+    // CODE_208A48.
+    if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0) {
+        BlockingStub("CODE_208FC2 (the throne room after a boss)", "M8");
+    }
+    // CODE_208A53.
+    W8(Ram::Global_CurrentRasterEffect, 0x00);
+    W8(0x7E3955, 0x00);
+    LoadPalettes_CODE_29C82B(); // JSL CODE_29C794
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    if (R8(0x0713) != 0) {
+        if (R8(Ram::Level_IsVerticalLevelFlag) == 0) {
+            W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
+        }
+        return false;
+    }
+    return true;
+}
+
+Game::Next Game::EnterLevelScreen(bool iris) {
+    if (iris) {
+        // CODE_208A75: the iris opening on the player.
+        W8(0x20, 0x00);
+        ClearIrisTable_CODE_20966F();
+        W8(0x105F, 0xFE);
+        if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
+            const uint8_t y = R8(0x0376);
+            W8(0x2E, R8(kDATA_21823C + y));
+            W8(0x2F, R8(kDATA_21824C + y));
+        } else {
+            W8(0x2E, R8(kDATA_218200));
+            W8(0x2F, R8(kDATA_218200 + 1));
+        }
+        // CODE_208A9E.
+        W8(0x1044, 0x00);
+        if (R8(0x0216) != 0) {
+            W8(0x2E, static_cast<uint8_t>(R8(0x2E) + 0xF0));
+            W8(0x1044, static_cast<uint8_t>(R8(0x1044) + 1));
+        }
+        int y = 4;
+        for (; y >= 0; --y) {
+            if (R8(0x0216) == R8(kDATA_21CDDE + static_cast<uint32_t>(y))) break;
+        }
+        // CODE_208ABD, with Y = $FF when no case matched (the cartridge
+        // then reads the byte before each table).
+        const uint8_t yy = static_cast<uint8_t>(y);
+        const uint32_t i = y < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(y);
+        W8(0x1060, yy);
+        const uint8_t a = R8(kDATA_21CDE3 + i);
+        W8(0x1047, a);
+        W8(0x1048, a);
+        W8(0x1049, a);
+        W8(0x104A, a);
+        W8(0x104B, R8(kDATA_21CDE8 + i));
+        W8(0x104D, R8(kDATA_21CDF2 + i));
+        W8(0x104C, R8(kDATA_21CDED + i));
+        W8(0x104E, R8(kDATA_21CDF7 + i));
+        W8(0x104F, 0x00);
+        W8(0x1045, 0x03);
+        W8(0x1046, 0x01);
+        W8(0x0291, 0x02);
+        RunLevelSetup(0x2AF9A9, 0x02, 0x00, 0x01);
+        W8(Ram::Global_CurrentVBlankRoutinePath, 0x00);
+        WriteNmiTimen(0x80);
+        W8(Ram::Global_MainScreenLayersMirror, 0x15);
+        W8(Ram::Global_SubScreenLayersMirror, 0x02);
+        W8(Ram::Global_ColorMathInitialSettingsMirror, 0x02);
+        W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x20);
+        uint8_t l3 = R8(Ram::Level_Layer3BGFromHeader);
+        if (l3 == 0x01 || l3 == 0x06 || l3 == 0x07 || l3 == 0x05) {
+            if (l3 == 0x05) {
+                W8(Ram::Global_MainScreenLayersMirror, 0x17);
+            }
+            // CODE_208B31.
+            W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x64);
+            W8(Ram::Global_SubScreenLayersMirror, 0x13);
+            l3 = R8(Ram::Level_Layer3BGFromHeader);
+            if (l3 == 0x07) {
+                l3 = 0x24; // A carries the $24 into CODE_208B4C's compares
+                W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x24);
+            }
+        }
+        // CODE_208B4C, on A.
+        if (l3 == 0x03 || l3 == 0x04) {
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x22);
+            W8(Ram::Global_MainScreenLayersMirror, 0x13);
+            W8(Ram::Global_SubScreenLayersMirror, 0x15);
+        } else if (l3 == 0x08) {
+            W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x64);
+            W8(Ram::Global_SubScreenLayersMirror, 0x13);
+        } else if (l3 == 0x09 || l3 == 0x0A || l3 == 0x0B || l3 == 0x0F || l3 == 0x0C) {
+            W8(Ram::Global_MainScreenLayersMirror, 0x11);
+            W8(Ram::Global_SubScreenLayersMirror, 0x06);
+        }
+        // CODE_208B93.
+        W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+        RunLevelSetup(0x2AFA63, 0x80, 0x00, 0x00);
+        // (The Layer 2 checks here branch to CODE_208BAB either way.)
+        do {
+            // CODE_208BAB: the screen fades in...
+            WaitForVBlank_CODE_20801F();
+            W8(Ram::Global_ScreenDisplayRegisterMirror,
+               static_cast<uint8_t>((R8(Ram::Global_ScreenDisplayRegisterMirror) + 2) & 0x0F));
+        } while (R8(Ram::Global_ScreenDisplayRegisterMirror) != 0);
+        W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
+        do {
+            // CODE_208BC3: ...then the iris opens.
+            WaitForVBlank_CODE_20801F();
+            RunLevelSetup(0x2AFA63, 0x0F, 0x00, 0x00);
+            RunLevelSetup(0x239344, 0x00, 0x00, 0x00);
+        } while (R8(0x1050) != 0x38);
+    }
+    // CODE_208BD5.
+    W8(0x20, 0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, R8(Ram::Level_IsVerticalLevelFlag) != 0 ? 0x80 : 0xC0);
+    if (R8(Ram::Global_TilesetFromHeader) == 0x0F) {
+        BlockingStub("the spade game's intro (CODE_208BED)", "M6");
+    }
+    // CODE_208CC0.
+    W8(0x0349, 0x10);
+    W8(0x020F, R8(Ram::Global_TilesetFromHeader) == 0x07 ? 0x11 : 0x01);
+    // `(!ROM_SMAS_U|!ROM_SMAS_J1)`: USA has the BG2 scroll HDMA ($034D) for
+    // the Layer 2 backgrounds 1, $21 and $25, outside world 7.
+    W8(0x034D, 0x00);
+    if (R8(Ram::Global_CurrentWorld) != 0x06) {
+        const uint8_t bg = R8(Ram::Level_Layer2BGFromHeader);
+        if (bg == 0x01 || bg == 0x21 || bg == 0x25) {
+            W16(Hdma::Parameters(7), 0x0F42);
+            W16(Hdma::SourceLo(7), static_cast<uint16_t>(kDATA_2AF860));
+            W8(Hdma::SourceBank(7), static_cast<uint8_t>(kDATA_2AF860 >> 16));
+            W8(Hdma::IndirectSourceBank(7), static_cast<uint8_t>(Ram::Global_WindowHDMATable2 >> 16));
+            W8(0x034D, 0x01);
+            W8(0x0249, 0x00);
+        }
+    }
+    WriteNmiTimen(0xA1);
+    if (R8(Ram::Global_TilesetFromHeader) == 0x05) {
+        W8(0x1E9F, R8(kDATA_21C98E));
+    }
+    return LevelLoop_CODE_208CE5();
+}
+
+Game::Next Game::LevelLoop_CODE_208CE5() {
+    // CODE_208CE5 ($208D20; line 1550): the level's frame loop.
+    for (;;) {
+        // The USA build's `(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB3_E) == $00` arm.
+        if (R8(0x034D) != 0) {
+            RunLevelSetup(0x2A841C, R8(0x034D), 0x00, 0x00);
+        }
+        // CODE_208CEE.
+        WaitForVBlank_CODE_20801F();
+        // A level's own music, once the entry's fade has played out.
+        if (R8(0x1206) != Def::LevelMusic_ToadHouse) {
+            const uint8_t backup = R8(Ram::Global_MusicRegisterBackup);
+            if (backup != 0) {
+                if (backup != R8(0x1206)) {
+                    W8(Ram::Global_MusicCh1, backup);
+                }
+                W8(Ram::Global_MusicRegisterBackup, 0x00);
+            }
+        } else {
+            W8(Ram::Global_MusicRegisterBackup, 0x00);
+        }
+        // CODE_208D08: the level's animated tiles.
+        if (!(R8(Ram::Level_FreezeTimeLimitFlag) & 0x80)) {
+            const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+            if (tileset == 0x05) {
+                if ((R8(Ram::Global_FrameCounter) & 0x07) == 0) {
+                    uint8_t frame = static_cast<uint8_t>(R8(0x1B) + 1);
+                    W8(0x1B, frame);
+                    if (frame == R8(0x1E9F)) {
+                        frame = 0;
+                        W8(0x1B, frame);
+                    }
+                    W8(0x0245, R8(kDATA_21C98F + frame));
+                    W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0x00);
+                }
+                LevelTileAnimations();
+            } else if (tileset != 0x07) {
+                const uint8_t pswitch = R8(Ram::Level_PSwitchTimer);
+                if (pswitch != 0) {
+                    if (pswitch & 0x80) {
+                        W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0x00);
+                        W8(Ram::Level_PSwitchTimer, 0x7F);
+                    }
+                    // CODE_208D49.
+                    W8(0x0245, 0x00);
+                    LevelTileAnimations();
+                } else if (tileset == 0x0A) {
+                    // CODE_208D51: the tank's treads.
+                    if (R8(Ram::Level_GraphicsAndPaletteSettingFromHeader) == 0x15) {
+                        uint8_t y = R8(0x0246);
+                        if ((R8(Ram::Global_FrameCounter) & 0x03) == 0) {
+                            W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0x00);
+                            ++y;
+                            if (y == 0x03) {
+                                y = 0x00;
+                            }
+                            W8(0x0246, y);
+                        }
+                        TankLevelTileAnimations();
+                    }
+                } else {
+                    // CODE_208D77.
+                    const uint8_t a = R8(kDATA_21C9DF + ((R8(Ram::Global_FrameCounter) & 0x18) >> 3));
+                    if (a != R8(0x0245)) {
+                        W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0x00);
+                    }
+                    W8(0x0245, a);
+                    LevelTileAnimations();
+                }
+            }
+        }
+        // CODE_208D90: SMAS's debug mode, L to freeze the level, R to step.
+        if (R8(Smas::SRAM_SMAS_Global_EnableSMASDebugModeFlag) != 0) {
+            const uint8_t press = static_cast<uint8_t>(R8(Ram::Global_ControllerPress2P1) | R8(Ram::Global_ControllerPress2P2));
+            if (press & Joy::L) {
+                W8(0x00EC, static_cast<uint8_t>(R8(0x00EC) + 1));
+            }
+            if (!(press & Joy::R) && (R8(0x00EC) & 0x01)) {
+                continue;
+            }
+        }
+        // CODE_208DB3: Start pauses.
+        if (R8(0x0349) != 0) {
+            W8(0x0349, static_cast<uint8_t>(R8(0x0349) - 1));
+        } else if (R8(0x0571) == 0 && R8(Ram::Level_PauseMenuStatus) != 0x01 && R8(Ram::Level_PauseMenuStatus) != 0x03 &&
+                   R8(0x1206) != Def::LevelMusic_MusicFade && R8(0x1206) != Def::LevelMusic_StopMusicCommand &&
+                   (R8(Ram::Global_ControllerPress1) & (Joy::Start >> 8)) &&
+                   R8(Ram::Level_GraphicsAndPaletteSettingFromHeader) != 0x16 &&
+                   R8(Ram::Level_GraphicsAndPaletteSettingFromHeader) != 0x2D && R8(0x02D9) == 0 &&
+                   R8(Ram::Global_MusicRegisterBackup) == 0) {
+            const uint8_t pose = R8(Ram::Level_Player_CurrentPose);
+            if (pose != 0xA4) {
+                W8(0x7FC520, pose);
+            }
+            // CODE_208DFE: the paused pose ($A4) and back.
+            uint8_t y = 0xA4;
+            W8(0x037A, static_cast<uint8_t>(R8(0x037A) ^ 0x01));
+            if (R8(0x037A) == 0) {
+                y = R8(0x7FC520);
+            }
+            W8(Ram::Level_Player_CurrentPose, y);
+            Stub("CODE_22E000 (the paused pose's graphics) and CODE_29EBB7 (the pause menu)", "M8");
+        }
+        // CODE_208E19.
+        if (R8(Ram::Level_PauseMenuStatus) == 0x03) {
+            W8(0x037A, 0x01);
+        }
+        if (R8(0x037A) != 0) {
+            ResetSpriteOAM();
+            Stub("CODE_29EBF7 (the pause menu's frame)", "M8");
+            continue;
+        }
+        // CODE_208E35: the scroll position into the column loader's.
+        if (R8(Ram::Level_Player_DeathState) == 0) {
+            uint8_t a;
+            if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
+                a = static_cast<uint8_t>((R8(0x0216) & 0xF0) | R8(0x13));
+                W8(0xB7, a);
+            } else {
+                W8(0xB7, R8(0x0210));
+                a = R8(0x12);
+            }
+            ColumnFromPosition_CODE_2097BA(a);
+            if (R8(Ram::Level_IsVerticalLevelFlag) == 0) {
+                W8(0x24, static_cast<uint8_t>(R8(0x24) - 1));
+                W8(0x23, static_cast<uint8_t>(R8(0x23) + 1));
+            }
+        }
+        // CODE_208E5F: $B7 briefly holds Layer 2's position, then is put back.
+        const uint8_t b7 = R8(0xB7);
+        if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
+            W8(0xB7, static_cast<uint8_t>((R8(0x0218) & 0xF0) | R8(0x0219)));
+        } else {
+            W8(0xB7, R8(0x0212));
+        }
+        W8(0xB7, b7);
+        if (R8(0x0414) != 0) {
+            return PipeExit_CODE_208E81();
+        }
+        // CODE_208EE6.
+        ResetSpriteOAM();
+        ScrollColumns_CODE_209D1F();
+        W8(0x0781, 0x00);
+        W8(0x0780, 0x00);
+        RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
+        if (R8(Ram::Level_Player_DeathState) != 0x03) {
+            Stub("CODE_278FC1, CODE_27BE7E, CODE_27B299 and CODE_27DCA1 (the sprites)", "M5");
+            if (R8(Ram::Level_RunScrollSpritesFlag) != 0) {
+                Stub("CODE_278500 (the scroll sprites)", "M5");
+            }
+        }
+        // CODE_208F17.
+        if (R8(0x14) != 0) {
+            W8(0x0747 + R8(Ram::Level_Player_CurrentCharacter), R8(Ram::Level_Player_CurrentPowerUp));
+            W8(0x07BE, 0x00);
+        }
+        // CODE_208F26.
+        Stub("CODE_278000 (the sprites' drawing)", "M5");
+        if (R8(0x0380) == 0xFF && R8(0x03EE) == 0 && R8(0x037B) == 0 && R8(0x28) == 0) {
+            bool inventory = R8(Ram::Global_ReserveBoxState) != 0;
+            if (!inventory) {
+                StatusBar_CODE_29EAA5();
+                inventory = R8(Ram::Global_OpenReserveBoxFlag) != 0;
+            }
+            if (inventory) {
+                Stub("CODE_29D8E0 (the item inventory)", "M6");
+                W8(0x7E3954, 0x00);
+            }
+        } else {
+            W8(0x7E3954, 0x00); // CODE_208F51
+        }
+        // CODE_208F57.
+        W8(0x037B, 0x00);
+        if (R8(0x14) == 0) {
+            continue;
+        }
+        // The level is over.
+        W8(0x074A + R8(Ram::Level_Player_CurrentCharacter), 0x01);
+        FadeOutOfLevel_CODE_29E2B6();
+        // CODE_208F6A.
+        W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+        WaitForVBlank_CODE_20801F();
+        return Next::Level_208F76;
+    }
+}
+
+Game::Next Game::LevelDone_CODE_208F76() {
+    // CODE_208F76 (line 1873): after a level.
+    W8(0x0728, 0x00);
+    WriteNmiTimen(0x00);
+    // CODE_208F7C.
+    if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
+        W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
+        return Next::Level_208691;
+    }
+    // CODE_208F95.
+    ClearPages_CODE_2097F2(0x06);
+    W8(Ram::Level_ShakeLayer1YOffset, 0x00);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    if (R8(0x0713) == 0 && R8(Ram::Level_TriggerEndingFlag) != 0) {
+        W8(0xFF, 0xA8);
+        W8(Ram::Global_CurrentVBlankRoutinePath, 0x20);
+        BlockingStub("SMB3_ProcessPart1OfEnding_Main (the ending)", "M8");
+    }
+    // CODE_208FB8.
+    W8(0xFF, 0x28);
+    return ReturnToMap_CODE_2090BF();
+}
+
+Game::Next Game::PipeExit_CODE_208E81() {
+    // CODE_208E81 (line 1761): $0414 set -- the player took an exit (a
+    // pipe, a door) and the level reloads as the sublevel, the bonus room
+    // or back. With $034E set, the player first stands in a pipe pose ($08
+    // big, $94 small) with the game frozen ($9C) while the sprites run
+    // until $034E reaches $20 (bank $27's transition sprite counts it: M5).
+    if (R8(0x034E) != 0) {
+        W8(Ram::Level_Player_CurrentPose, R8(Ram::Level_Player_CurrentPowerUp) != 0 ? 0x08 : 0x94);
+        W8(0x9C, 0x01);
+        W8(0x0781, 0x00);
+        W8(0x0780, 0x00);
+        do {
+            // CODE_208E9C. (CODE_208EA2, the debug freeze's copy, is never
+            // reached: the JMP skips it.)
+            WaitForVBlank_CODE_20801F();
+            // CODE_208EBA.
+            ResetSpriteOAM();
+            RunLevelEngine(0x20E237, 0x00, 0x00, 0x00);
+            Stub("CODE_278FC1, CODE_27BE7E, CODE_27B299 and CODE_27DCA1 (the sprites)", "M5");
+        } while (R8(0x034E) < 0x20);
+        W8(0x9C, 0x00);
+    }
+    // CODE_208EDB.
+    W8(0x034E, 0x00);
+    LoadPalettes_CODE_29C82B();  // CODE_29C794 is `JSL CODE_29C82B / RTL`
+    // CODE_29DFAD: fade out, a step every other frame.
+    do {
+        do {
+            WaitForVBlank_CODE_20801F();  // CODE_20804D
+        } while (R8(Ram::Global_FrameCounter) & 0x01);
+        W8(Ram::Global_ScreenDisplayRegisterMirror, static_cast<uint8_t>(R8(Ram::Global_ScreenDisplayRegisterMirror) - 1));
+    } while (R8(Ram::Global_ScreenDisplayRegisterMirror) != 0);
+    W8(Reg::ScreenDisplayRegister, 0x80);
+    W8(0x05FC, 0x00);
+    W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
+    RunLevelEngine(0x29E01B, R8(0x0414), 0x00, 0x00);  // the swap $0414 names
+    W8(0x7E398C, R8(0x0210));
+    W8(0x7E398B, R8(0x12));
+    W8(0x7E398E, R8(0x0216));
+    W8(0x7E398D, R8(0x13));
+    W8(0x0713, 0x01);
+    W8(0x0612, 0x20);
+    if (R8(0x25) == 0) {
+        W8(0x23, static_cast<uint8_t>(R8(0x23) - 0x10));
+    } else {
+        // CODE_29E002.
+        W8(0x24, static_cast<uint8_t>(R8(0x24) + 0x10));
+    }
+    // CODE_29E009: the camera's X back as it was, except into a bonus room.
+    if (R8(0x0414) != 0x02) {
+        W8(0x0210, R8(0x7E398C));
+    }
+    return Next::Level_208753;
+}
+
+Game::Next Game::ReturnToMap_CODE_2090BF() {
+    // CODE_2090BF ($2090FA; line 2022): back to the map with the level's
+    // result -- the score into the player's save slot, a music box's turn
+    // used, then either a level cleared (map process 6; the map position
+    // becomes the panel's, except after the tileset-7 rooms and tilesets
+    // $0F+, which only flag $7FFF03) or the player died ($0713: process 2,
+    // a life lost, and at no lives left the game over).
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    W8(Ram::Global_CurrentRasterEffect, 0x00);
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    // IndividualPlayerData[p].Score - [0].ReserveSlots: $1F, + $23 for Luigi.
+    uint8_t y = static_cast<uint8_t>(player == 0 ? 0x1F : 0x1F + 0x23);
+    for (uint8_t i = 0; i < 3; ++i) {
+        W8(IndividualPlayerData::ReserveSlots(0) + y, R8(Ram::Level_Player_CurrentScoreHi + i));
+        ++y;
+    }
+    if (R8(Ram::Overworld_ActiveMusicBoxFlag) != 0) {
+        W8(Ram::Overworld_ActiveMusicBoxFlag, static_cast<uint8_t>(R8(Ram::Overworld_ActiveMusicBoxFlag) - 1));
+    }
+    // CODE_2090EC.
+    uint8_t process = 0x06;
+    if (R8(0x0713) == 0) {
+        const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+        if (tileset >= 0x0F || tileset == 0x07) {
+            W8(0x7FFF03, 0x01);  // CODE_209142
+        } else {
+            const uint8_t x = player;
+            W8(0x7E396A, R8(0x7E397D + x));
+            W8(0x7E396B, R8(0x7E397F + x));
+            W8(0x7E396C, R8(0x7E3981 + x));
+            W8(0x7E397D + x, R8(0x7E3975 + x));
+            W8(0x7E397F + x, R8(0x7E3977 + x));
+            W8(0x7E3981 + x, R8(0x7E3979 + x));
+            W8(0x7E3985 + x, R8(0x0722 + x));
+            W8(0x7E3987 + x, R8(0x0724 + x));
+        }
+    } else {
+        // CODE_20914A: the player died.
+        process = 0x02;
+        W8(0x0713, 0x00);
+        W8(Ram::NorSprXXX_GiantQuestionMarkBlock_BlockHitFlags, 0x00);
+        W8(0x073F + player, 0x01);
+        if (R8(0x078C) == 0) {
+            const uint8_t lives = static_cast<uint8_t>(R8(Ram::Level_Player_MariosLives + player) - 1);
+            W8(Ram::Level_Player_MariosLives + player, lives);
+            if (lives & 0x80) {
+                BlockingStub("CODE_20916F (the game over)", "M6");
+            }
+        }
+    }
+    // CODE_209164.
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    W8(Ram::Overworld_CurrentProcess, process);
+    return Next::Map_2080E5;
+}
+
+// --- the plain leaves ----------------------------------------------------------------
+
+void Game::ClearIrisTable_CODE_20966F() {
+    // CODE_20966F ($2096AA): $1044-$1060 cleared.
+    for (int y = 0x1C; y >= 0; --y) {
+        W8(0x1044 + static_cast<uint32_t>(y), 0x00);
+    }
+}
+
+void Game::UploadMusicBankLevel() {
+    // SMB3_UploadMusicBank_Level ($008B47; listing line 101705): LevelMusicBank
+    // ($0C8000) through the SPC700's upload handshake, straight from ROM
+    // (SMB3_HandleSPCUploads, delegated as in UploadMusicBankOverworld).
+    WriteNmiTimen(0x00); // SEI / STZ $4200
+    W8(Reg::HDMAEnable, 0x00);
+    W8(Reg::APUPort1, 0xFF);
+    W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(kLevelMusicBank));
+    W8(Ram::Global_ScratchRAM01, static_cast<uint8_t>(kLevelMusicBank >> 8));
+    W8(Ram::Global_ScratchRAM02, static_cast<uint8_t>(kLevelMusicBank >> 16));
+    std::vector<uint8_t> stream(kLevelMusicBankSize);
+    for (uint32_t i = 0; i < stream.size(); ++i) {
+        stream[i] = R8(kLevelMusicBank + i);
+    }
+    apu_.SongProvider().UploadApuData(stream.data(), stream.size());
+    W8(Reg::APUPort0, 0x00);
+    W8(Reg::APUPort1, 0x00);
+    W8(Reg::APUPort2, 0x00);
+    W8(Reg::APUPort3, 0x00);
+}
+
+void Game::LevelTileAnimations() {
+    // SMB3_LevelTileAnimations_Main ($20A07B; listing line 106341): the
+    // next of eight $200-byte uploads of the animated tiles set by $0245.
+    const uint8_t frame = R8(Ram::Global_AnimatedFGTileAnimationFrameIndex);
+    if (frame & 0x80) {
+        return;
+    }
+    if (frame >= 0x08) {
+        W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0xFF);
+        return;
+    }
+    const uint8_t x = R8(0x0245);
+    W8(0x0242, R8(kDATA_21CA14 + x));
+    W8(0x0241, R8(kDATA_21CA19 + x));
+    W8(0x0240, R8(kDATA_21CA1E + x));
+    const uint8_t y = static_cast<uint8_t>(frame << 1);
+    W16(0x02CA, 0x0200);
+    W16(0x0240, static_cast<uint16_t>(R16(0x0240) + R16(kDATA_21E925 + y)));
+    W16(0x023E, static_cast<uint16_t>(0x2800 + R16(kDATA_21E935 + y)));
+    W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(frame + 1));
+}
+
+void Game::TankLevelTileAnimations() {
+    // SMB3_TankLevelTileAnimations_Main ($20A0C6; listing line 106385): the
+    // tank treads, four $400-byte uploads per step.
+    const uint8_t frame = R8(Ram::Global_AnimatedFGTileAnimationFrameIndex);
+    if (frame & 0x80) {
+        return;
+    }
+    if (frame >= 0x04) {
+        W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0xFF);
+        return;
+    }
+    const uint8_t x = R8(0x0246);
+    W8(0x0242, R8(kDATA_21CA23 + x));
+    W8(0x0241, R8(kDATA_21CA26 + x));
+    W8(0x0240, R8(kDATA_21CA29 + x));
+    const uint8_t y = static_cast<uint8_t>(frame << 2);
+    W16(0x02CA, 0x0400);
+    W16(0x0240, static_cast<uint16_t>(R16(0x0240) + R16(kDATA_21E925 + y)));
+    W16(0x023E, static_cast<uint16_t>(0x2800 + R16(kDATA_21E935 + y)));
+    W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, static_cast<uint8_t>(frame + 1));
+}
+
+void Game::ScrollColumns_CODE_209D1F() {
+    // CODE_209D1F ($209D5A; line 3290): a new column (or, in a vertical
+    // level, row) queued for the VBlank when the scroll crosses 8 pixels.
+    if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
+        // CODE_209D63.
+        const uint8_t row = static_cast<uint8_t>(R8(0x0216) & 0xF8);
+        if (row != R8(0x26)) {
+            W8(0x26, row);
+            RowAddress_CODE_209E43();
+            BuildRow_CODE_209E73();
+        }
+        return;
+    }
+    // CODE_209D28.
+    uint8_t x = R8(0x25);
+    const uint8_t column = static_cast<uint8_t>(R8(0x0210) & 0xF8);
+    if (column != R8(0x26 + x)) {
+        bool build = R8(0x0612) != 0;
+        if (!build) {
+            const uint8_t fine = static_cast<uint8_t>(R8(0x0210) & 0x07);
+            build = x == 0 ? fine >= 0x02 : fine < 0x05;
+        }
+        if (build) {
+            // CODE_209D4C.
+            W8(0x26 + x, column);
+            x = static_cast<uint8_t>(R8(0x25) ^ 0x01);
+            W8(0x26 + x, 0xFF);
+            BuildColumn_CODE_209D7A();
+        }
+    }
+    // CODE_209D5A: CODE_209E42 is a lone RTS.
+}
+
+void Game::FadeOutOfLevel_CODE_29E2B6() {
+    // CODE_29E2B6 ($29E2B6; line 88094): the screen fading out with a
+    // growing mosaic, a step every other frame.
+    if (R8(0x101E) == 0) {
+        // CODE_29E26B -> CODE_29E24A.
+        W8(0x101D, 0x04);
+        W8(0x101C, 0x04);
+        W8(0x101B, static_cast<uint8_t>(R8(0x101B) + 1));
+    }
+    WriteNmiTimen(0xA0);
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x0F);
+    W8(Ram::Global_MosaicSizeAndBGEnableMirror, 0x07);
+    do {
+        do {
+            WaitForVBlank_CODE_20801F(); // JSL CODE_20804D
+        } while (R8(Ram::Global_FrameCounter) & 0x01);
+        if (R8(Ram::Level_Layer2BGFromHeader) == 0x1B && R8(0x078E) != 0) {
+            W8(Ram::Global_MosaicSizeAndBGEnableMirror,
+               static_cast<uint8_t>(R8(Ram::Global_MosaicSizeAndBGEnableMirror) + 0x10));
+        }
+        W8(Ram::Global_ScreenDisplayRegisterMirror, static_cast<uint8_t>(R8(Ram::Global_ScreenDisplayRegisterMirror) - 1));
+    } while (R8(Ram::Global_ScreenDisplayRegisterMirror) != 0);
+    WaitForVBlank_CODE_20801F();
+}
+
+void Game::ClearPages_CODE_2097F2(uint8_t pages) {
+    // CODE_2097F2 ($20982D; line 2929): pages `pages` down to 0 zeroed
+    // through ($00),y -- except page 1, the stack. $00/$01 are the pointer
+    // itself, and end as $00/$FF.
+    W8(Ram::Global_ScratchRAM01, pages);
+    W8(Ram::Global_ScratchRAM00, 0x00);
+    do {
+        uint8_t y = 0;
+        do {
+            if (R8(Ram::Global_ScratchRAM01) != 0x01) {
+                W8((static_cast<uint32_t>(R8(Ram::Global_ScratchRAM01)) << 8) + R8(Ram::Global_ScratchRAM00) + y, 0x00);
+            }
+            --y;
+        } while (y != 0);
+        W8(Ram::Global_ScratchRAM01, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM01) - 1));
+    } while (!(R8(Ram::Global_ScratchRAM01) & 0x80));
+}
+
+void Game::BufferSpriteListData() {
+    // SMB3_BufferSpriteListData_Main ($29EB42; listing line 105406): the
+    // level's sprite list into $1ECB..., its first byte, then three-byte
+    // entries until an $FF.
+    const uint32_t list = R24(Ram::Level_SpriteDataPtrLo);
+    uint8_t y = 0;
+    W8(Ram::Level_SpriteListData + y, R8(list + y));
+    for (;;) {
+        ++y;
+        const uint8_t a = R8(list + y);
+        W8(Ram::Level_SpriteListData + y, a);
+        if (a == 0xFF) {
+            return;
+        }
+        ++y;
+        W8(Ram::Level_SpriteListData + y, R8(list + y));
+        ++y;
+        W8(Ram::Level_SpriteListData + y, R8(list + y));
+    }
+}
+
+void Game::UploadGraphicsFiles() {
+    // SMB3_UploadGraphicsFiles_Main ($20AC81; listing line 105900): the
+    // level's foreground, background and sprite graphics into VRAM, one
+    // $800- or $1000-byte DMA each, picked by the header's graphics setting
+    // from the bank-$20 tables (DB = $20 here), then Layer 3's tiles.
+    auto dma = [this](uint32_t source, uint16_t size, uint16_t vram) {
+        W16(Ram::Global_ScratchRAM0D, static_cast<uint16_t>(source));
+        W8(Ram::Global_ScratchRAM0F, static_cast<uint8_t>(source >> 16));
+        W16(Ram::Global_ScratchRAM0B, size);
+        DmaDataToVram(vram);
+    };
+    // A graphics setting's entry: a word at `words` + 2 * setting, its bank
+    // a byte at `banks` + setting.
+    auto entry = [this](uint32_t words, uint32_t banks, uint8_t setting) {
+        return (static_cast<uint32_t>(R8(banks + setting)) << 16) | R16(words + 2u * setting);
+    };
+    const uint8_t g = R8(Ram::Level_GraphicsAndPaletteSettingFromHeader);
+    W8(Ram::Global_ScratchRAM00, g);
+    dma(entry(0x20A5A1, 0x20A601, g), 0x1000, 0x2000);
+    if (g == 0x0F && R8(Ram::Level_Player_CurrentCharacter) != 0) {
+        // The spade intro's Luigi: $0D = 0, $0E = the ROM's $32 ($328000).
+        W8(Ram::Global_ScratchRAM0D, 0x00);
+        W16(0x0E, 0x3280);
+        W16(Ram::Global_ScratchRAM0B, 0x0800);
+        DmaDataToVram(0x2400);
+    }
+    // CODE_20ACC7: the animated tiles, or the P-switch's.
+    if (R8(Ram::Level_PSwitchTimer) != 0) {
+        W8(Ram::Global_ScratchRAM0F, 0x33);
+        W16(Ram::Global_ScratchRAM0D, 0xF000);
+    } else {
+        // CODE_20ACDA: Y is still 2 * the setting here, and the bank
+        // table is indexed by the setting.
+        W16(Ram::Global_ScratchRAM0D, R16(0x20A631 + 2u * g));
+        W8(Ram::Global_ScratchRAM0F, R8(0x20A691 + R8(Ram::Global_ScratchRAM00)));
+    }
+    W16(Ram::Global_ScratchRAM0B, 0x1000);
+    DmaDataToVram(0x2800);
+    dma(entry(0x20A6C1, 0x20A721, g), 0x0800, 0x3000);
+    // The background's two $800 halves, by the Layer 2 background (the
+    // underwater ones by Layer 3 type 6); $0D = 0, $0E-$0F from the table.
+    const uint8_t bg = R8(Ram::Level_Layer2BGFromHeader);
+    const bool underwater = R8(Ram::Level_Layer3BGFromHeader) == 0x06;
+    W8(Ram::Global_ScratchRAM0D, 0x00);
+    W16(0x0E, underwater ? 0x3AC0 : R16(0x20A751 + 2u * bg));
+    W16(Ram::Global_ScratchRAM0B, 0x0800);
+    DmaDataToVram(0x3400);
+    W8(Ram::Global_ScratchRAM0D, 0x00);
+    W16(0x0E, underwater ? 0x3AC8 : R16(0x20A79D + 2u * bg));
+    W16(Ram::Global_ScratchRAM0B, 0x0800);
+    DmaDataToVram(0x3800);
+    dma(entry(0x20A7E9, 0x20A849, g), 0x0800, 0x3C00);
+    dma(entry(0x20A879, 0x20A8D9, g), 0x0800, 0x4000);
+    dma(0x32B800, 0x0800, 0x4400); // SMB3_Bank42Graphics_FG_StandardTiles
+    if (g == 0x16) {
+        // CODE_20A58D: a throne room's sprites, $4000 bytes from
+        // SMB3_Bank39Graphics_Sprite_ThroneRoom ($398000) at VRAM $6000
+        // (Entry2), then straight on to Layer 3 (BRL CODE_20AEDC).
+        dma(0x398000, 0x4000, 0x6000);
+        goto CODE_20AEDC;
+    }
+    // CODE_20ADCA: the sprites.
+    dma(0x3FB000, 0x0800, 0x6000); // SMB3_Bank3FGraphics_Sprite_Global1 (Entry2: VRAM $6000)
+    dma(entry(0x20A909, 0x20A969, g), 0x0800, 0x6400);
+    dma(entry(0x20A999, 0x20A9F9, g), 0x0800, 0x6800);
+    dma(entry(0x20AA29, 0x20AA89, g), 0x0800, 0x6C00);
+    dma(entry(0x20AAB9, 0x20AB19, g), 0x0800, 0x7000);
+    if (g == 0x0A) {
+        const uint8_t world = R8(Ram::Global_CurrentWorld);
+        dma(entry(0x20AC71, 0x20AC69, world), 0x0800, 0x7400);
+    } else {
+        dma(entry(0x20AB49, 0x20ABA9, g), 0x0800, 0x7400);
+    }
+    dma(entry(0x20ABD9, 0x20AC39, g), 0x0800, 0x7800);
+    dma(0x3FB800, 0x0800, 0x7C00); // SMB3_Bank3FGraphics_Sprite_Global3
+CODE_20AEDC:
+    // Layer 3's tiles at VRAM $5800.
+    uint16_t source = 0, size = 0;
+    switch (R8(Ram::Level_Layer3BGFromHeader)) {
+        case 0x02: case 0x05: case 0x07: case 0x08: case 0x0C: case 0x0E:
+            source = kLayer3Clouds; size = kLayer3CloudsSize; break;
+        case 0x09: case 0x0B: case 0x0F:
+            source = kLayer3Pillars; size = kLayer3PillarsSize; break;
+        case 0x0A:
+            source = kLayer3Cave; size = kLayer3CaveSize; break;
+        case 0x03: case 0x04:
+            source = kLayer3AirshipClouds; size = kLayer3AirshipCloudsSize; break;
+        default: return;
+    }
+    W16(Reg::VRAMAddressLo, 0x5800);
+    W16(Dma::SizeLo(0), size);
+    W16(Dma::SourceLo(0), source);
+    W8(Dma::SourceBank(0), 0x38);
+    W8(Reg::DMAEnable, 0x01);
+}
+
+} // namespace Games::SMB3

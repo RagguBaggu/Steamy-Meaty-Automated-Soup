@@ -451,11 +451,14 @@ uint16_t PPU::TilemapEntryAt(int bg, int mapX, int mapY) const {
     int tileCol = px / tileSize;
     int tileRow = py / tileSize;
 
+    // The 32x32 screens in VRAM order: 64x32 is left, right; 32x64 is top,
+    // bottom (the second screen $400 words on, not $800); 64x64 is
+    // top-left, top-right, bottom-left, bottom-right.
     int page = 0;
     int localCol = tileCol;
     int localRow = tileRow;
     if (tilesWide > 32 && tileCol >= 32) { page += 1; localCol -= 32; }
-    if (tilesHigh > 32 && tileRow >= 32) { page += 2; localRow -= 32; }
+    if (tilesHigh > 32 && tileRow >= 32) { page += (tilesWide > 32) ? 2 : 1; localRow -= 32; }
 
     uint16_t tilemapWordAddr =
         static_cast<uint16_t>(TilemapBaseWords(bg) + page * 0x400 + localRow * 32 + localCol);

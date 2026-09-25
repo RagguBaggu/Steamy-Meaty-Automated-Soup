@@ -805,10 +805,55 @@ here.
   scripted Mario/Luigi scene with its sprite engine, the logo drop and
   palette fade, and the 1P/2P/Battle menu, every routine checked against
   the cartridge's own code (`Tools/Smb3Probe --oracle-title`, 233 samples
-  identical); SMAS's SMB3 attract demo now plays it. Picking a game stops
-  at the map (M2). It found a shell bug: `SMAS_LoadSaveFileData` copies
-  `$120` save bytes, not `$20` (a 16-bit `CPX.b $0E`). The manifest maps
-  SMB3's code and graphics banks whole -- **re-import the ROM**.
+  identical); SMAS's SMB3 attract demo now plays it. It found a shell bug:
+  `SMAS_LoadSaveFileData` copies `$120` save bytes, not `$20` (a 16-bit
+  `CPX.b $0E`). The manifest maps SMB3's code and graphics banks whole --
+  **re-import the ROM**. **M2 (world 1's map) is code-complete the same
+  day**: `Overworld.cpp` (the new-game init, the overworld music bank, the
+  `$7FFB00` unpack, the layout with its cleared-level pass, the column
+  loader, the borders, the graphics, the frame loop and the tile
+  animations), `StatusBar.cpp` and `LevelGraphics.cpp` (every palette arm).
+  `Smb3Probe --oracle-map` checks every routine and **the whole map load
+  for all eight worlds** against the cartridge's code (148 samples
+  identical). Picking a game now stops on the map: the map engine
+  (`CODE_2380AB`, the player and the map sprites) is M6's, so Mario is not
+  drawn yet. **M3 (a level on screen) is code-complete the same day**:
+  the level loader for every tileset (`LevelLoader.h`/`LevelLoad*.cpp`),
+  the Layer 2 backgrounds (`BGTilemap.cpp`) and the level entry
+  (`LevelEntry.cpp`, with `LevelSetup.cpp`'s iris, level pick and Layer 3
+  setups), translated **at register level** (`RegisterMachine.h`, one
+  member per listing routine) by six parallel agents, and each checked on
+  every level against the cartridge's code: `Smb3Probe --oracle-levels`
+  (211/211, the whole loader), `--oracle-bg` (201/201), `--oracle-setup`
+  (805/805), `--oracle-levels --load-phase` (211/211, the whole load up to
+  the iris) and `--oracle-loop` (844/844). 1-1 and a vertical level are on
+  screen, entered through the iris; the player (M4) and sprites (M5) are
+  the loop's stubs, and a level is entered by staging the map engine's
+  exit or with `--force-level`. The map and a level alternate through
+  `Game::MainFlow`, a trampoline, not nested calls. **A libSoup fix came
+  out of it**: a 32x64 BG map's second screen is `+$400` words, not
+  `+$800` (`PPU::TilemapEntryAt`; SMB3's Layer 3 is 32x64). The other games
+  are byte-identical A/B. **M4 (the player) is code-complete 2026-09-25**:
+  `LevelEngine` (`LevelEngine.h`, `LevelEngineBank*.cpp`, 147 register-level
+  routines: `CODE_23BFA7` and everything it reaches, the player's drawing,
+  and the pipe exit's sublevel swaps in `LevelEngineExit.cpp`), plus the
+  loop's `$0414` exit and the return to the map in `LevelEntry.cpp` (the game
+  over is M6's stub). Five routines end `PLA / PLA / RTS`, discarding their
+  caller's return: `RegisterMachine::DiscardCallerReturn()`, with
+  `if (Unwound()) return;` at each call site. Checked against the
+  cartridge's own player on **314,260 frames, all identical**: the frames
+  come from the cartridge (`Tools/Smb3Probe/player_trajectory.py`, with
+  scripts, every power-up, random drops, held inputs and the Kuribo's shoe,
+  and `player_targets.py`, which finds every enterable pipe and throw block
+  with the cartridge's own tile reader), and `Smb3Probe --oracle-replay`
+  runs the port on each. Coverage is 140 of 147 routines; the seven never
+  reached (climbing and the Toad house chest need M5's sprites) were read
+  against the listing by hand. **M4's gate passed on the cartridge the
+  same day**: `Smb3Probe --trace --fc C0` against `smb3_player_probe.lua`
+  in Mesen, 300 frames x 28 columns IDENTICAL (`trace_compare.py`). Set
+  `--fc` to the Mesen log's t = 0 frame counter plus one: its phase feeds
+  the acceleration, and the port's main code sees the previous frame's
+  count because its VBlank increments after the main code.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

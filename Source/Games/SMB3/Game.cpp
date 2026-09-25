@@ -69,6 +69,13 @@ uint32_t Game::R24(uint32_t address) const {
                                  (bus_.Read8(address + 2) << 16));
 }
 
+void Game::TraceIo(void* context, uint16_t address, uint8_t value) {
+    Game* game = static_cast<Game*>(context);
+    if (game->registerTrace_ != nullptr) {
+        game->registerTrace_->push_back({address, value});
+    }
+}
+
 void Game::WriteNmiTimen(uint8_t value) {
     W8(Reg::IRQNMIAndJoypadEnableFlags, value);
     nmiEnabled_ = (value & 0x80) != 0;
@@ -223,9 +230,32 @@ void Game::AfterTitleScreen_CODE_2080AE() {
     if (R8(Ram::TitleScreen_MenuSelectionIndex) == 0x03) {
         BlockingStub("SMB3_BattleMode_BootUpBattleMode_Main ($20A2D0)", "M9");
     }
-    // CODE_2080B9 ($2080B9): CODE_29A700, the per-game resets and the
-    // cleared-levels wipe, then CODE_2080E5, the map.
-    BlockingStub("CODE_2080B9 ($2080B9: CODE_29A700, then the map at CODE_2080E5)", "M2");
+    MainFlow(Next::Map_2080B9);
+}
+
+void Game::MainFlow(Next at) {
+    // The cartridge moves between the map and a level with JMPs, which never
+    // grow its stack; the port does it here, one phase at a time, each
+    // returning the entry point it JMPs to (see Next in Game.h).
+    for (;;) {
+        switch (at) {
+            case Next::Map_2080B9:
+                NewGame_CODE_2080B9();
+                at = Next::Map_2080E5;
+                break;
+            case Next::Map_2080E5:
+                at = MapLoop_CODE_20843B(MapLoad_CODE_2080E5());
+                break;
+            case Next::Map_208251:
+                at = MapLoop_CODE_20843B(MapLoad_CODE_208251());
+                break;
+            case Next::Map_2084A1: at = LeaveMap_CODE_2084A1(); break;
+            case Next::Level_208516: at = EnterLevel_CODE_208516(); break;
+            case Next::Level_208691: at = LevelFromMap_CODE_208691(); break;
+            case Next::Level_208753: at = LoadLevel_CODE_208753(); break;
+            case Next::Level_208F76: at = LevelDone_CODE_208F76(); break;
+        }
+    }
 }
 
 void Game::ExitToShell() {
@@ -372,6 +402,12 @@ void Game::Stub(const char* name, const char* milestone) {
 
 void Game::BlockingStub(const char* name, const char* milestone) {
     Stub(name, milestone);
+    if (debugHostCall_) {
+        // Under DebugCallRoutine, on the host stack: there is no fiber to
+        // wait on, so the call stops here (DebugLastUntranslated names it).
+        debugStopName_ = std::string(name) + " (" + milestone + ")";
+        throw DebugHostStop{};
+    }
     for (;;) {
         WaitForVBlank_CODE_20801F();
     }
