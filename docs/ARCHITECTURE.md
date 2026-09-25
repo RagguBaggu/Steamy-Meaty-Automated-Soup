@@ -357,6 +357,11 @@ The user has explicitly authorized exceeding real SNES limits for these
 modes (see "Relaxing the hardware ceiling" below). That permission applies
 to the enhancement path only; the faithful path stays byte-exact.
 
+`docs/POST_VANILLA_ROADMAP.md` (2026-09-24) extends this section:
+native-behaviour guest players, GuGFX, same- and cross-game randomizers,
+Archipelago, SPC/NSF music replacement and ExGFX. Reconcile the two when
+the roadmap is reviewed.
+
 ### The four modes
 
 1. **Foreign enemies.** Any game's enemies loose in any game — an SMB3
