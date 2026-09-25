@@ -62,6 +62,7 @@ constexpr uint32_t kDATA_11CAFD = 0x11CAFD, kDATA_11AB2F = 0x11AB2F, kDATA_11AB3
                    kDATA_11AB39 = 0x11AB39; // sprite-vs-tile probe points, conveyor speeds, classes, side bits
 constexpr uint32_t kDATA_11982C = 0x11982C, kDATA_119808 = 0x119808, kDATA_11980A = 0x11980A,
                    kDATA_119B50 = 0x119B50; // Ninji jumps, Hoopster speeds/properties, climbable tiles
+constexpr uint32_t kDATA_119819 = 0x119819, kDATA_11981D = 0x11981D; // an item's bounce, thrown off Birdo
 constexpr uint32_t kDATA_11982F = 0x11982F; // a Snifit bullet's X speed by facing
 constexpr uint32_t kDATA_119832 = 0x119832;                        // a carried sprite's lift while ducking
 constexpr uint32_t kDATA_139209 = 0x139209, kDATA_13920C = 0x13920C; // the bomb fuse's tiles, X offsets
@@ -897,6 +898,13 @@ private:
         case 0x12B43E: FollowingNinji_Status01(); return; // $0D
         case 0x12AE5D: Hoopster_Status01(); return;       // $14
         case 0x12BA64: FallingLog_Status01(); return;     // $3B
+        case 0x12B027: Coin_Status01(); return;           // $36
+        case 0x12B038: OneUp_Status01(); return;          // $40
+        case 0x12B05E: Crystal_Status01(); return;        // $44
+        case 0x12B064: CODE_12B06A(); return;             // $3F, $46
+        case 0x12B0D3: Key_Status01(); return;            // $3D
+        case 0x12B0D6: CODE_12B0DC(); return;             // $37
+        case 0x12B13D: SmallVeggie_Status01(); return;    // $32-$34
         default: Untranslated(routine);
         }
     }
@@ -1224,7 +1232,11 @@ private:
         };
         for (const auto& own : kOwnDraw) {
             if (Cmp(y, own.id) == 0) {
-                Untranslated(own.target);
+                if (own.target == 0x12B147) {
+                    CODE_12B14D();
+                } else {
+                    Untranslated(own.target);
+                }
                 return;
             }
         }
@@ -4151,6 +4163,236 @@ private:
             W8(Ram::NorSpr_YPosLo + x, a);
         }
         GenericSpriteGraphicsRt(); // CODE_12BAB1: JMP
+    }
+
+    // SMB2U_NorSpr36_Coin_Status01 ($12B027): the coin out of a pulled
+    // pot... rises with a sound and a count, and puffs once it falls back.
+    void Coin_Status01() {
+        Inc(0x9F + x); // CODE_12AA49
+        Inc(0x9F + x);
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if (Cmp(a, 0xEA) == 0) {
+            a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Coin);
+            W8(Ram::Global_SoundCh3, a);
+            Inc(Ram::Player_CurrentCoinCount);
+        }
+        OneUp_Status01();
+    }
+
+    // SMB2U_NorSpr40_1Up_Status01 ($12B038): while it rises it is a
+    // mushroom (CODE_12B06A); falling, it puffs -- the 1-up paying a life.
+    void OneUp_Status01() {
+        a = R8(Ram::NorSpr_YSpeed + x);
+        if (Neg(Cmp(a, 0x10))) {
+            CODE_12B06A();
+            return;
+        }
+        CODE_12B1FF();
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr40_1Up) != 0) return;
+        Inc(Ram::Player_HasCollected1UpMushroom); // CODE_12B04E
+        a = static_cast<uint8_t>(R8(Ram::Player_CurrentLifeCount) + 1);
+        if ((Cmp(a, 0x64), c)) a = 0x63;
+        W8(Ram::Player_CurrentLifeCount, a); // CODE_12B05B
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_1up);
+        W8(Ram::Global_SoundCh3, a);
+    }
+
+    // SMB2U_NorSpr44_Crystal_Status01 ($12B05E): drawn a pixel lower,
+    // clinging to Birdo while she holds it; then as a mushroom.
+    void Crystal_Status01() {
+        Inc(Ram::Level_SpriteTileYDispLo);
+        if (CODE_12B214()) return;
+        CODE_12B06A();
+    }
+
+    // SMB2U_NorSpr3F_Mushroom_Status01 / _NorSpr46_Stopwatch ($12B064,
+    // CODE_12B06A): picked up and lifted (not ducking), it is collected:
+    // the crystal opens the Hawkmouth, the 1-up jumps out, the stopwatch
+    // freezes enemies, the mushroom adds a heart. Otherwise it lies about
+    // like a key.
+    void CODE_12B06A() {
+        a = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+        if (Cmp(a, 0x01) != 0 || (a = R8(Ram::Player_DuckingFlag)) != 0) {
+            CODE_12B0DC(); // CODE_12B074
+            return;
+        }
+        ProcessCarriedSprite(); // CODE_12B077
+        a = 0x00;
+        W8(Ram::Player_CarryingSomethingFlag, a);
+        W8(Ram::NorSpr_IsBeingCarriedFlag + x, a);
+        CODE_12B1FF();
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr44_Crystal) == 0) {
+            a = R8(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+            if (a != 0) return;
+            a = static_cast<uint8_t>(Def::LevelMusic_WonSlots);
+            W8(Ram::Global_MusicCh1, a);
+            a = 0x60;
+            W8(Ram::NorSprXX_Hawkmouth_WaitBeforeOpeningMouthTimer, a);
+            a = 0xA4; // the USA arm
+            W8(Ram::Level_WaitBeforeRestoringPreviousMusicTimer, a);
+            Inc(Ram::NorSprXX_Hawkmouth_OpenMouthSize);
+            return;
+        }
+        // CODE_12B0A1
+        if (Cmp(a, Def::SpriteID_NorSpr40_1Up) == 0) {
+            a = 0x09; // CODE_12B0C6
+            W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        } else if (Cmp(a, Def::SpriteID_NorSpr46_Stopwatch) == 0) {
+            a = 0xFF; // CODE_12B0D3
+            W8(Ram::NorSpr_StopWatchTimer, a);
+            return;
+        } else if (Cmp(a, Def::SpriteID_NorSpr3F_Mushroom) == 0) {
+            x = R8(0x79); // LDX.b $79 (slot 0's byte, as the cartridge does)
+            Inc(Ram::NorSpr3F_Mushroom_CollectedMushroom1 + x);
+            x = R8(Ram::NorSpr_CurrentSlotID);
+            Inc(Ram::Player_NumberOfHealthUpgrades);
+            game_.LoadCheckpointHP_CODE_14E098();
+            y = R8(Ram::Player_NumberOfHealthUpgrades);
+            a = static_cast<uint8_t>(Def::LevelMusic_Fanfare1);
+            W8(Ram::Global_MusicCh1, a);
+            a = 0x58;
+            W8(0x079B, a);
+            return;
+        }
+        a = 0xE0; // CODE_12B0CA
+        W8(Ram::NorSpr_YSpeed + x, a);
+        a = static_cast<uint8_t>(Def::NorSprStatus01_Normal);
+        W8(Ram::NorSpr_CurrentStatus + x, a);
+    }
+
+    // SMB2U_NorSpr3D_Key_Status01 ($12B0D3): clings to Birdo first.
+    void Key_Status01() {
+        if (CODE_12B214()) return;
+        CODE_12B0DC();
+    }
+
+    // SMB2U_NorSpr37_PurpleBomb_Status01 ($12B0D6, CODE_12B0DC): a thrown
+    // item bounces off walls and the ground (DATA_119819) and slides to a
+    // stop; a bomb flashes in its last $40 frames and explodes. Then as a
+    // vegetable.
+    void CODE_12B0DC() {
+        HandleNormalSpriteLevelCollision();
+        a = R8(0x5B + x);
+        const uint8_t sides = a; // PHA
+        a &= R8(Ram::NorSpr_FacingDirection + x);
+        if (a != 0) {
+            CODE_12C24E();
+            CODE_12B641();
+            CODE_12B641();
+            CODE_12B641();
+        }
+        a = static_cast<uint8_t>(sides & 0x04); // CODE_12B0F2: PLA
+        if (a != 0) {
+            a = R8(Ram::NorSpr_YSpeed + x);
+            if ((Cmp(a, 0x09), c)) {
+                y = static_cast<uint8_t>(a >> 4);
+                a = R8(kDATA_119819 + y);
+                CODE_12B63B();
+            } else {
+                CODE_12B65F(); // CODE_12B10B
+                a = R8(0x0B);
+                if (a == 0) W8(Ram::NorSpr_XSpeed + x, a);
+            }
+        }
+        // CODE_12B114
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr37_PurpleBomb) == 0) {
+            a = R8(0x86 + x);
+            if (a == 0) {
+                y = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+                if (y != 0) {
+                    W8(Ram::Player_CarryingSomethingFlag, a);
+                    W8(Ram::NorSpr_IsBeingCarriedFlag + x, a);
+                }
+                // CODE_12B126: the USA arm (no on-screen check).
+                a = static_cast<uint8_t>(Def::NorSprStatus04_Explosion);
+                W8(Ram::NorSpr_CurrentStatus + x, a);
+                a = 0x20;
+                W8(Ram::NorSprStatus04_Explosion_DespawnTimer + x, a);
+                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_CannonShoot);
+                W8(Ram::Global_SoundCh3, a);
+                a = 0x01;
+                Lsr();
+                W8(Ram::NorSpr_HasBeenTossedTimer + x, a);
+                return;
+            }
+            if ((Cmp(a, 0x40), !c)) { // CODE_12B13A
+                a = R8(Ram::Global_FrameCounter);
+                W8(Ram::NorSpr_FlashingTimer + x, a);
+            }
+        }
+        SmallVeggie_Status01();
+    }
+
+    // SMB2U_NorSpr32_SmallVeggie_Status01 ($12B13D, CODE_12B143): carried,
+    // or falling; drawn (a bomb with its fuse).
+    void SmallVeggie_Status01() {
+        if (EndSpriteProcessingIfBeingCarried()) return;
+        CODE_12A0B1();
+        CODE_139210();
+        CODE_12B14D();
+    }
+
+    // CODE_12B14D ($12B147): drawn with the tile set in $B1,x if it has one
+    // (the large vegetable's size), else its own.
+    void CODE_12B14D() {
+        a = R8(0xB1 + x);
+        if (a == 0) {
+            CODE_12BDCF();
+            return;
+        }
+        GenericSpriteGraphicsRt_Entry2(); // CODE_12B154
+    }
+
+    // CODE_12B214 ($12B20E): the key or the crystal rides on the Birdo in
+    // its screen until she is beaten and falls; then it is thrown out
+    // toward the player (true: its PLA/PLA return from the caller).
+    // Without a Birdo, it stops looking (DontClingToBirdoFlag).
+    bool CODE_12B214() {
+        a = R8(Ram::NorSpr_DontClingToBirdoFlag + x);
+        if (a == 0) {
+            for (y = static_cast<uint8_t>(Def::MaxNormalSpriteSlot - 0x03); !Neg(y); --y) { // CODE_12B21A
+                a = R8(Ram::NorSpr_SpriteID + y);
+                if (Cmp(a, Def::SpriteID_NorSpr1C_Birdo) != 0) continue;
+                // CODE_12B22B
+                a = R8(Ram::NorSpr_XPosHi + y);
+                if (Cmp(a, R8(Ram::NorSpr_XPosHi + x)) != 0) break;
+                a = R8(Ram::NorSpr1C_Birdo_FinalHitTimer + y);
+                if (Neg(a)) {
+                    a = 0x00;
+                    W8(Ram::NorSpr1C_Birdo_FinalHitTimer + y, a);
+                }
+                // CODE_12B23C
+                a = (R8(Ram::NorSpr_FacingDirection + y) == 0x01) ? 0x08 : 0xF8;
+                Cmp(R8(Ram::NorSpr_FacingDirection + y), 0x01);
+                W8(Ram::NorSpr_XSpeed + x, a);
+                a = R8(Ram::NorSpr_CurrentStatus + y);
+                if (Cmp(a, Def::NorSprStatus02_Dead) == 0) {
+                    a = R8(Ram::NorSpr_YSpeed + y);
+                    if (!Neg(a) && (Cmp(a, 0x12), c)) break;
+                }
+                // CODE_12B25C: sit on her.
+                W8(Ram::NorSpr_XPosLo + x, R8(Ram::NorSpr_XPosLo + y));
+                a = R8(Ram::NorSpr_YPosLo + y);
+                Adc(0x00);
+                W8(Ram::NorSpr_YPosLo + x, a);
+                CheckPlayerPositionRelativeToSprite();
+                a = R8(kDATA_11981D + y);
+                W8(Ram::NorSpr_XSpeed + x, a);
+                a = 0xE0;
+                W8(Ram::NorSpr_YSpeed + x, a);
+                a = 0x07; // PLA / PLA
+                W8(Ram::NorSpr_PropertyBits046E + x, a);
+                return true;
+            }
+        }
+        // CODE_12B224
+        a = 0x01;
+        W8(Ram::NorSpr_DontClingToBirdoFlag + x, a);
+        CODE_1299A4(); // CODE_129F81: JMP
+        return false;
     }
 
     // SMB2U_ProcessCarriedSprite ($12B692): a carried sprite faces the

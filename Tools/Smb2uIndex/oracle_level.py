@@ -141,7 +141,7 @@ SPRITE_TABLES = ((0x129D56, 10), (0x129D13, 4), (0x129EEC, 0x47), (0x12A93D, 0x4
 SPRITE_DIRECT = ()
 # The sprites SMB2U_GenericSpriteGraphicsRt_Main hands to their own drawing
 # (its JMP operands, read off the cartridge).
-SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1, 0x12B147,
+SPRITE_OWN_DRAW = (0x12C885, 0x12C331, 0x12C4A2, 0x12D8FE, 0x12C68E, 0x12C1A1,
                    0x12D50D, 0x12D209, 0x12AD30, 0x12DC2A, 0x12D5D6, 0x12CED0, 0x12AEDD,
                    0x12C8FD, 0x12CAB7, 0x12BBA0, 0x12BCE9, 0x12C6E5, 0x12D1A8)
 IMPLEMENTED = {
@@ -154,6 +154,8 @@ IMPLEMENTED = {
     0x12B4D1,  # the walkers, IDs $01-$07
     0x12AC85, 0x12B41A, 0x12B43E,  # CODE_12AC8B init, the Ninjis
     0x12AE5D, 0x12BA59, 0x12BA64,  # the Hoopster, the falling log
+    0x12B027, 0x12B038, 0x12B05E, 0x12B064,  # coin, 1-up, crystal, mushroom/stopwatch
+    0x12B0D3, 0x12B0D6, 0x12B13D,  # key, bomb, vegetables
 }
 
 
