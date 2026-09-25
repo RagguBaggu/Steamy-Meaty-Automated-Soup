@@ -40,6 +40,8 @@
 //                released at once (decode_sweep.py --entry). --decode-poke
 //                applies; --decode-poke-late does not. Also dumps
 //                NNN_S_vafter.bin: three VBlanks later (vblank_check.py).
+// --level-poke N:ADDR:VAL  with --frame-check: write WRAM (hex) just before
+//                level frame N's "before" dump, to stage sprite contacts.
 // --frame-check D  M3: dump the state just before and after every level
 //                frame routine (CODE_14DF1F/CODE_14DFCB) as
 //                D/frame_NNNNN_before.bin / _after.bin, with no sound engine
@@ -137,6 +139,12 @@ int main(int argc, char** argv) {
     bool entrySweep = false;
     std::string frameCheckDir;
     int frameCheckCount = 0;
+    struct LevelPoke {
+        int frame;
+        uint32_t addr;
+        uint8_t value;
+    };
+    std::vector<LevelPoke> levelPokes;
     int sweepOnlyLevel = -1, sweepOnlySublevel = -1;
     std::vector<std::pair<uint32_t, uint8_t>> decodePokes;
     std::vector<std::pair<uint32_t, uint8_t>> decodeLatePokes;
@@ -187,6 +195,16 @@ int main(int argc, char** argv) {
         else if (a == "--stream-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; streamSweep = true; }
         else if (a == "--entry-sweep" && i + 1 < argc) { decodeSweepDir = argv[++i]; entrySweep = true; }
         else if (a == "--frame-check" && i + 1 < argc) frameCheckDir = argv[++i];
+        else if (a == "--level-poke" && i + 1 < argc) {
+            // N:ADDR:VAL (hex ADDR/VAL): write WRAM before level frame N's
+            // "before" dump (--frame-check only), to stage a contact.
+            const std::string v = argv[++i];
+            const size_t c1 = v.find(':'), c2 = v.find(':', c1 == std::string::npos ? 0 : c1 + 1);
+            if (c1 == std::string::npos || c2 == std::string::npos) { std::fprintf(stderr, "--level-poke N:ADDR:VAL\n"); return 2; }
+            levelPokes.push_back(LevelPoke{std::atoi(v.substr(0, c1).c_str()),
+                                           static_cast<uint32_t>(std::strtoul(v.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr, 16)),
+                                           static_cast<uint8_t>(std::strtoul(v.substr(c2 + 1).c_str(), nullptr, 16))});
+        }
         else if (a == "--sweep-case" && i + 1 < argc) {
             // L:S -- run just that level and sublevel (decimal)
             std::string v = argv[++i];
@@ -390,6 +408,9 @@ int main(int argc, char** argv) {
         cart.Smb2u().SetDebugFrameHook([&](bool after) {
             char name[64];
             std::snprintf(name, sizeof name, "/frame_%05d_%s.bin", frameCheckCount, after ? "after" : "before");
+            for (const LevelPoke& p : levelPokes) {
+                if (!after && p.frame == frameCheckCount) bus.Write8(0x7E0000 | p.addr, p.value);
+            }
             if (after) ++frameCheckCount;
             dumpWram(frameCheckDir + name);
         });

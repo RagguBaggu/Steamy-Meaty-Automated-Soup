@@ -144,6 +144,14 @@ protected:
         W8(addr, v);
         return v;
     }
+    uint8_t RorM(uint32_t addr) {
+        uint8_t v = R8(addr);
+        const bool out = (v & 0x01) != 0;
+        v = static_cast<uint8_t>((v >> 1) | (c ? 0x80 : 0));
+        c = out;
+        W8(addr, v);
+        return v;
+    }
     uint8_t Inc(uint32_t addr) {
         const uint8_t v = static_cast<uint8_t>(R8(addr) + 1);
         W8(addr, v);

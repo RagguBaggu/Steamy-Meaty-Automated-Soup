@@ -57,15 +57,20 @@ constexpr uint32_t kDATA_11CC23 = 0x11CC23;
 constexpr uint32_t kDATA_1197E0 = 0x1197E0, kDATA_1197E4 = 0x1197E4; // CODE_12A700's edges
 constexpr uint32_t kDATA_11986F = 0x11986F, kDATA_11993B = 0x11993B, kDATA_119992 = 0x119992; // the tile sets
 constexpr uint32_t kDATA_15EBA5 = 0x15EBA5, kDATA_15EBEC = 0x15EBEC; // palette/size, Y offset by ID
+constexpr uint32_t kDATA_12DFB1 = 0x12DFB1; // the collision types, 5
+constexpr uint32_t kDATA_119BBA = 0x119BBA, kDATA_11AB41 = 0x11AB41, kDATA_11AB43 = 0x11AB43,
+                   kDATA_11AB45 = 0x11AB45, kDATA_11CBEE = 0x11CBEE;
 constexpr uint32_t kDATA_11CC45 = 0x11CC45, kDATA_11CC8C = 0x11CC8C, kDATA_11CCD3 = 0x11CCD3,
                    kDATA_11CD1A = 0x11CD1A;
 constexpr uint32_t kLevelSpriteData_Ptrs_Hi1 = 0x11F4BB, kLevelSpriteData_Ptrs_Lo1 = 0x11F4D0,
                    kLevelSpriteData_Ptrs_Hi2 = 0x11F4E5, kLevelSpriteData_Ptrs_Lo2 = 0x11F4FA;
 constexpr uint8_t kLevelSpriteDataBank = 0x11; // SMB2U_LevelSpriteData_Main>>16
 
+} // namespace
+
 class SpriteEngine : SpriteSlots {
 public:
-    SpriteEngine(Soup::Bus& bus, Regs* shared) : SpriteSlots(bus, "Sprites", shared) {}
+    SpriteEngine(Game& game, Soup::Bus& bus, Regs* shared) : SpriteSlots(bus, "Sprites", shared), game_(game) {}
 
     void Frame() { CODE_129B00(); }
     void BufferSpriteList() { SMB2U_BufferSpriteListData(); }
@@ -74,6 +79,8 @@ public:
     std::vector<uint32_t> stubs;
 
 private:
+    Game& game_; // the other units' entry points (the door, the death, the HP refill)
+
     // SMB2U_ExecutePtr_Absolute ($118776) from a bank-$12 JSL whose table
     // is at `table`: the scratch $0A-$0D it leaves, A = the entry's low
     // byte (B its high), the carry of its ASL (clear), Y restored. Returns
@@ -1647,8 +1654,927 @@ private:
         x = savedX; // CODE_15D038
     }
 
+    // =====================================================================
+    // Sprite-to-sprite collision (lines 15803-16460; $12DE6A-$12E456)
+    // =====================================================================
+
+    // SMB2U_CheckForSpriteToSpriteCollision ($12DE6A): slot X's hitbox
+    // (the $1100-$113C tables by $0489) against every lower slot and the
+    // player -- X runs from the slot down to 0 as a combined index, 0 the
+    // player and k slot k-1 -- and each overlapping pair to the slot's
+    // collision type (DATA_12DFB1).
+    void CheckForSpriteToSpriteCollision() {
+        W8(Ram::NorSpr_XSpeedOffset + x, 0x00);
+        W8(0x5B + x, static_cast<uint8_t>(R8(0x5B + x) & 0x0F));
+        a = R8(Ram::NorSpr_CurrentStatus + x);
+        if (Cmp(a, Def::NorSprStatus04_Explosion) == 0) {
+            y = 0x06;
+        } else {
+            // CODE_12DE7F
+            if (Cmp(a, Def::NorSprStatus07_SinkInQuicksand) != 0) {
+                bool statusCheck = true;
+                y = R8(Ram::NorSpr_SpriteID + x);
+                if (Cmp(y, Def::SpriteID_NorSpr1E_BirdoEgg) != 0 && Cmp(y, Def::SpriteID_NorSpr1A_Pokey) != 0) {
+                    y = R8(Ram::NorSpr_HasBeenTossedTimer + x);
+                    if (y != 0) statusCheck = false; // -> CODE_12DE96
+                }
+                if (statusCheck && Cmp(a, Def::NorSprStatus01_Normal) != 0) return; // CODE_12DE92 -> CODE_12DE69
+            }
+            // CODE_12DE96
+            a = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
+            if (a != 0) return;
+            y = R8(Ram::NorSpr_PropertyBits0489 + x);
+        }
+        // CODE_12DE9D: the slot's box: $05/$01 X, $07/$03 Y, $09 wide, $0B high.
+        HitboxAxis(0x05, 0x01, 0x09, Ram::NorSpr_XPosLo + x, Ram::NorSpr_XPosHi + x, true);
+        HitboxAxis(0x07, 0x03, 0x0B, Ram::NorSpr_YPosLo + x, Ram::NorSpr_YPosHi + x, false);
+        for (;;) {
+            // CODE_12DED9
+            W8(0xEC, x);
+            bool test = false;
+            if (x == 0) {
+                a = static_cast<uint8_t>(R8(Ram::Player_HideAndFreezePlayerFlag) | R8(Ram::Player_PlayerLocked));
+                if (a == 0) {
+                    a = R8(Ram::NorSpr_CurrentStatus - 1 + x);
+                    if (Cmp(a, Def::NorSprStatus02_Dead), !c) {
+                        // CODE_12DEEF
+                        y = R8(Ram::NorSpr_CurrentSlotID);
+                        a = R8(Ram::NorSpr_HasBeenTossedTimer + y);
+                        if (a == 0 || (Cmp(a, 0x20), c)) {
+                            y = R8(Ram::Player_DuckingFlag); // CODE_12DEFA
+                            test = true;
+                        }
+                    }
+                }
+            } else {
+                test = OtherTakesPart(); // CODE_12DEFF
+            }
+            if (test) {
+                // CODE_12DF44: the other's box: $06/$02, $08/$04, $0A, $0C.
+                HitboxAxis(0x06, 0x02, 0x0A, Ram::Player_XPosLo + x, Ram::Player_XPosHi + x, true);
+                HitboxAxis(0x08, 0x04, 0x0C, Ram::Player_YPosLo + x, Ram::Player_YPosHi + x, false);
+                CODE_13FAE9();
+                if (!c) {
+                    const uint8_t height = R8(0x0B); // PHA
+                    CODE_12DF96();
+                    W8(0x0B, height); // PLA
+                    a = height;
+                }
+            }
+            // CODE_12DF8D
+            --x;
+            if (Neg(x)) break;
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID); // CODE_12DF93
+    }
+
+    // CODE_12DE9D/CODE_12DEBE/CODE_12DF44/CODE_12DF65: one axis of a box
+    // (hitbox entry Y): the position plus the signed offset into lo/hi, the
+    // size into `size`. A vertical level's X page is 0.
+    void HitboxAxis(uint8_t lo, uint8_t hi, uint8_t size, uint32_t posLo, uint32_t posHi, bool xAxis) {
+        W8(size, R8((xAxis ? 0x1128u : 0x113Cu) + y));
+        W8(0x00, 0x00);
+        a = R8((xAxis ? 0x1100u : 0x1114u) + y);
+        if (Neg(a)) Dec(0x00);
+        c = false;
+        Adc(R8(posLo));
+        W8(lo, a);
+        a = R8(posHi);
+        Adc(R8(0x00));
+        W8(hi, a);
+        if (xAxis) {
+            a = R8(Ram::Level_IsHorizontalLevelFlag);
+            if (a == 0) W8(hi, a);
+        }
+    }
+
+    // CODE_12DEFF: whether the other sprite (combined X) takes part; Y its
+    // hitbox entry if so.
+    bool OtherTakesPart() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_CurrentStatus + y);
+        if (Cmp(a, Def::NorSprStatus04_Explosion) != 0) {
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E + y) & 0x04);
+            if (a != 0) return false; // CODE_12DF2E
+        }
+        // CODE_12DF0F
+        a = R8(Ram::NorSpr_CurrentStatus - 1 + x);
+        if (Cmp(a, Def::NorSprStatus04_Explosion) == 0) {
+            y = 0x06;
+            return true;
+        }
+        // CODE_12DF19
+        if (Cmp(a, Def::NorSprStatus07_SinkInQuicksand) != 0) {
+            bool statusCheck = true;
+            y = R8(Ram::NorSpr_SpriteID - 1 + x);
+            if (Cmp(y, Def::SpriteID_NorSpr1E_BirdoEgg) != 0 && Cmp(y, Def::SpriteID_NorSpr1A_Pokey) != 0) {
+                y = R8(Ram::NorSpr_HasBeenTossedTimer - 1 + x);
+                if (y != 0) statusCheck = false; // -> CODE_12DF30
+            }
+            if (statusCheck && Cmp(a, Def::NorSprStatus01_Normal) != 0) return false; // CODE_12DF2C
+        }
+        // CODE_12DF30
+        a = R8(Ram::NorSpr_IsBeingCarriedFlag - 1 + x);
+        if (a != 0) return false;
+        a = static_cast<uint8_t>(R8(0x5A + x) & 0x10);
+        if (a != 0) return false;
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E - 1 + x) & 0x04);
+        if (a != 0) return false;
+        y = R8(Ram::NorSpr_PropertyBits0489 - 1 + x);
+        return true;
+    }
+
+    // CODE_13FAE9 ($13FAE9): carry clear if the boxes overlap on both axes
+    // (Y, then X -- a vertical level's X only 8-bit), each axis's depth
+    // (negative) into $0427/$0426.
+    void CODE_13FAE9() {
+        const uint8_t savedX = x; // TXA / PHA
+        for (y = 0x02;; y = static_cast<uint8_t>(y - 2)) {
+            x = static_cast<uint8_t>(y + 1); // CODE_13FAED
+            if (y == 0 && R8(Ram::Level_IsHorizontalLevelFlag) == 0) {
+                CODE_13FAA6();
+            } else {
+                CODE_13FAB9();
+            }
+            if (c) break; // CODE_13FB00
+            const uint8_t depth = a; // PHA
+            x = static_cast<uint8_t>(y >> 1);
+            a = depth;
+            W8(0x0426 + x, a);
+            if (y == 0) {
+                y = 0xFE;
+                c = false;
+                break;
+            }
+        }
+        x = savedX; // CODE_13FB0F
+    }
+
+    // CODE_13FAA6: the 8-bit axis: |$05 - $06| minus the size (the box
+    // further along the axis's is X-1).
+    void CODE_13FAA6() {
+        a = R8(0x05 + y);
+        c = true;
+        Sbc(R8(0x06 + y));
+        if (Neg(a)) {
+            a = static_cast<uint8_t>((a ^ 0xFF) + 1);
+            --x;
+        }
+        c = true; // CODE_13FAB5
+        Sbc(R8(0x09 + x));
+    }
+
+    // CODE_13FAB9: the 16-bit axis: a page apart never overlaps (carry
+    // set); otherwise |lo difference| minus the size.
+    void CODE_13FAB9() {
+        a = R8(0x05 + y);
+        c = true;
+        Sbc(R8(0x06 + y));
+        W8(0x06 + y, a);
+        a = R8(0x01 + y);
+        Sbc(R8(0x02 + y));
+        if (Neg(a)) {
+            const uint8_t hi = static_cast<uint8_t>(a ^ 0xFF); // PHA
+            a = static_cast<uint8_t>(R8(0x06 + y) ^ 0xFF);
+            c = false;
+            Adc(0x01);
+            W8(0x06 + y, a);
+            a = hi; // PLA
+            Adc(0x00);
+            --x;
+        }
+        // CODE_13FADD
+        if (Cmp(a, 0x00) != 0) {
+            c = true;
+            return;
+        }
+        a = R8(0x06 + y); // CODE_13FAE3
+        Sbc(R8(0x09 + x));
+    }
+
+    // CODE_12DF96: the pair to the slot's collision type, unless the other
+    // is the player carrying this sprite.
+    void CODE_12DF96() {
+        if (x == 0) {
+            a = R8(Ram::Player_CarryingSomethingFlag);
+            if (a != 0) {
+                a = R8(Ram::Player_CarriedSpriteIndex);
+                if (Cmp(a, R8(Ram::NorSpr_CurrentSlotID)) == 0) return;
+            }
+        }
+        // CODE_12DFA4
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_SpriteID + y);
+        y = a;
+        a = R8(Ram::NorSpr_SpriteCollisionTypeTable + y);
+        if (a >= 5) DispatchOverrun("DATA_12DFB1", a);
+        switch (ExecutePtr(kDATA_12DFB1, a)) {
+        case 0x12E018: SpriteCollisionType00_StandardCollision(); break;
+        case 0x12E22F: SpriteCollisionType01_HurtSpriteOnContact(); break;
+        case 0x12E1A2: SpriteCollisionType02_SolidOnSidesToPlayer(); break;
+        case 0x12E229: SpriteCollisionType03_NoPlayerCollision(); break;
+        case 0x12DFBB: SpriteCollisionType04_ActLikeDoor(); break;
+        default: DispatchOverrun("DATA_12DFB1's target", a);
+        }
+    }
+
+    // SMB2U_SpriteCollisionType04_ActLikeDoor ($12DFBB): the player
+    // standing on it pressing up goes through (a door sprite).
+    void SpriteCollisionType04_ActLikeDoor() {
+        if (x != 0) return;
+        a = static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & (Joy::DPadU >> 8));
+        if (a == 0) return;
+        a = static_cast<uint8_t>(R8(0x5A) & 0x04);
+        if (a == 0) return;
+        a = R8(0x0426);
+        if (Cmp(a, 0xFA), c) return;
+        a = static_cast<uint8_t>(R8(Ram::Level_OrangeDoorAnimationFrameCounter) | R8(Ram::NorSpr3C_Door_DespawnTimer));
+        if (a != 0) return;
+        a = R8(Ram::Player_CarryingSomethingFlag);
+        if (a != 0) {
+            y = R8(Ram::Player_CarriedSpriteIndex);
+            a = R8(Ram::NorSpr_SpriteID + y);
+            if (Cmp(a, Def::SpriteID_NorSpr3D_Key) != 0) return;
+        }
+        // CODE_12DFE7
+        a = R8(Ram::Player_TeleportFlag);
+        if (a != 0) return;
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        W8(Ram::Player_XPosLo, R8(Ram::NorSpr_XPosLo + y));
+        a = R8(Ram::NorSpr_XPosHi + y);
+        W8(Ram::Player_XPosHi, a);
+        game_.SetReturnPoint_CODE_13FA42();
+        a = 0x04;
+        W8(Ram::Player_EntranceTypeToUse, a);
+        a = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+        if (a == 0) {
+            W8(0x079D, R8(Ram::NorSpr_StopWatchTimer));
+            a = 0x80;
+            W8(Ram::NorSpr_StopWatchTimer, a);
+            W8(0x079C, a);
+        }
+        game_.DoorEntered_CODE_128B20(); // CODE_12E014: JMP
+    }
+
+    // SMB2U_SpriteCollisionType00_StandardCollision ($12E018): the player
+    // touching it (CODE_12E0A3); between sprites, a thrown one (either
+    // one) or an explosion hurts the other, and takes a hit itself.
+    void SpriteCollisionType00_StandardCollision() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        if (x == 0) {
+            CODE_12E0A3(); // BRL
+            return;
+        }
+        // CODE_12E020
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_FlashingTimer + y) | R8(Ram::NorSpr_FlashingTimer - 1 + x));
+        if (a != 0) return;
+        bool hit = R8(Ram::NorSpr_HasBeenTossedTimer + y) != 0;
+        if (!hit) {
+            a = R8(Ram::NorSpr_CurrentStatus + y);
+            hit = Cmp(a, Def::NorSprStatus04_Explosion) == 0;
+        }
+        if (!hit) {
+            // Is the other one the thrown one? Swap the roles.
+            a = x;
+            y = static_cast<uint8_t>(a - 1);
+            x = static_cast<uint8_t>(R8(Ram::NorSpr_CurrentSlotID) + 1);
+            a = R8(Ram::NorSpr_CurrentStatus + y);
+            if (Cmp(a, Def::NorSprStatus04_Explosion) != 0) {
+                a = R8(Ram::NorSpr_HasBeenTossedTimer + y);
+                if (a == 0) {
+                    x = R8(0xEC); // CODE_12E0A0
+                    return;
+                }
+                a = static_cast<uint8_t>(R8(0x5A + x) & 0x10);
+                if (a != 0) {
+                    x = R8(0xEC);
+                    return;
+                }
+            }
+        }
+        // CODE_12E04C: Y is hit.
+        a = static_cast<uint8_t>(R8(0x0453 + y) | R8(Ram::NorSpr_FlashingTimer + y));
+        if (a == 0) {
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E + y) & 0x08);
+            if (a != 0) CODE_12E352();
+            // CODE_12E05E
+            a = R8(0x0465 + y);
+            c = true;
+            Sbc(0x01);
+            W8(0x0465 + y, a);
+            if (!Neg(a)) {
+                CODE_12E352();
+                a = 0x21;
+                W8(Ram::NorSpr_FlashingTimer + y, a);
+                Lsr();
+                W8(0x0438 + y, a);
+            } else {
+                // CODE_12E077: knocked out.
+                a = static_cast<uint8_t>(R8(0x005B + y) | 0x10);
+                W8(0x005B + y, a);
+                a = 0xE0;
+                W8(Ram::NorSpr_YSpeed + y, a);
+                a = R8(Ram::NorSpr_XSpeed + y);
+                W8(0x00, a);
+                Asl();
+                RorM(0x00);
+                a = R8(0x00);
+                W8(Ram::NorSpr_XSpeed + y, a);
+            }
+        }
+        // CODE_12E091: the one that hit it takes a hit too, unless a
+        // vegetable (or anything from $32 on) or already dead.
+        a = R8(Ram::NorSpr_SpriteID - 1 + x);
+        if (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), !c) {
+            a = R8(Ram::NorSpr_CurrentStatus - 1 + x);
+            if (Cmp(a, Def::NorSprStatus02_Dead) != 0) CODE_12E332();
+        }
+        x = R8(0xEC); // CODE_12E0A0
+    }
+
+    // CODE_12E0A3: the player touching a standard sprite.
+    void CODE_12E0A3() {
+        a = static_cast<uint8_t>(R8(Ram::Level_XOffscreenSpriteFlags) & 0x08);
+        if (a != 0) return;
+        a = R8(Ram::Player_CurrentState);
+        if (Cmp(a, Def::PlayerState04_EnterVase) == 0) return;
+        a = R8(Ram::NorSpr_SpriteID + y);
+        if (a == 0) {
+            // The recovery heart (A = 0).
+            W8(Ram::NorSpr_CurrentStatus + y, a);
+            a = R8(Ram::Player_CurrentHP);
+            if (Cmp(a, 0x0F) != 0) {
+                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_CollectCherry);
+                W8(Ram::Global_SoundCh3, a);
+            }
+            // CODE_12E0C3
+            y = R8(Ram::Player_NumberOfHealthUpgrades);
+            a = R8(Ram::Player_CurrentHP);
+            c = false;
+            Adc(0x10);
+            W8(Ram::Player_CurrentHP, a);
+            if (Cmp(a, R8(kDATA_11CBEE + y)), !c) return;
+            game_.LoadCheckpointHP_CODE_14E098();
+            y = R8(Ram::Player_NumberOfHealthUpgrades);
+            a = R8(Ram::Player_CurrentHP);
+            return;
+        }
+        // CODE_12E0D9
+        if (Cmp(a, Def::SpriteID_NorSpr17_Phanto) == 0) {
+            y = R8(Ram::NorSpr17_Phanto_ActivationCountdown);
+            if (y != 0) return;
+        }
+        // CODE_12E0E2: the USA arm's $3F.
+        if (Cmp(a, Def::SpriteID_NorSpr45_Star) == 0) {
+            a = 0x3F;
+            W8(Ram::Player_StarPowerTimer, a);
+            a = static_cast<uint8_t>(Def::LevelMusic_HaveStar);
+            W8(Ram::Global_MusicCh1, a);
+            a = static_cast<uint8_t>(Def::NorSprStatus00_EmptySlot);
+            W8(Ram::NorSpr_CurrentStatus + y, a);
+            return;
+        }
+        // CODE_12E0F6
+        if (Cmp(a, Def::SpriteID_NorSpr28_WaterSpout) == 0) {
+            a = R8(0x0079 + y);
+            if (Cmp(a, 0xDC), c) return;
+            a = R8(Ram::Player_StarPowerTimer);
+            if (a == 0) {
+                CODE_12E14A();
+                return;
+            }
+            a = 0xDC;
+            W8(0x0079 + y, a);
+            a = 0x00;
+            W8(Ram::NorSpr_YSpeed + y, a);
+            return;
+        }
+        // CODE_12E111
+        if (Cmp(a, Def::SpriteID_NorSpr2C_Wart) == 0) {
+            const uint8_t id = a;
+            a = R8(Ram::NorSpr2C_Wart_IsFallingOffscreenFlag + x);
+            if (a != 0) return;
+            a = id;
+        }
+        // CODE_12E119: star power knocks it away.
+        y = R8(Ram::Player_StarPowerTimer);
+        if (y == 0) {
+            CODE_12E14A();
+            return;
+        }
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        if (Cmp(a, Def::SpriteID_NorSpr27_AutombombFireball) == 0 || Cmp(a, Def::SpriteID_NorSpr20_Fireball) == 0) {
+            a = 0x00; // CODE_12E128
+            W8(Ram::NorSpr_PropertyBits046E + x, a);
+            CODE_12BA00();
+        } else {
+            CheckPlayerPositionRelativeToSprite(); // CODE_12E133
+            a = R8(kDATA_11AB41 + y);
+            W8(Ram::NorSpr_XSpeed + x, a);
+            a = 0xE0;
+            W8(Ram::NorSpr_YSpeed + x, a);
+            a = static_cast<uint8_t>(R8(0x5B + x) | 0x10);
+            W8(0x5B + x, a);
+        }
+        x = R8(0xEC); // CODE_12E145
+        y = R8(Ram::NorSpr_CurrentSlotID);
+    }
+
+    // CODE_12E14A: without star power -- hurt by an explosion or a
+    // harmful sprite, or by touching it anywhere but its top.
+    void CODE_12E14A() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_CurrentStatus + y);
+        if (Cmp(a, Def::NorSprStatus04_Explosion) == 0) {
+            DamagePlayer(); // CODE_12E166
+            return;
+        }
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E + y) & 0x01);
+        if (a != 0) {
+            DamagePlayer();
+            return;
+        }
+        CODE_12E37E();
+        a = R8(0x0F);
+        if (a == 0) return;
+        a &= 0x0B; // CODE_12E162
+        if (a != 0) {
+            DamagePlayer();
+            return;
+        }
+        CODE_12E169();
+    }
+
+    // CODE_12E169: the player stands on the sprite; with Y pressed (and
+    // nothing in hand, not ducking) picks it up.
+    void CODE_12E169() {
+        a = 0x00;
+        W8(Ram::Player_InAirFlag, a);
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        a = static_cast<uint8_t>(R8(0x5B + x) | 0x20);
+        W8(0x5B + x, a);
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E + x) & 0x02);
+        if (a == 0 && (R8(Ram::Global_ControllerPress1) & 0x40)) { // BIT / BVC
+            a = static_cast<uint8_t>(R8(Ram::Player_CarryingSomethingFlag) | R8(Ram::Player_DuckingFlag));
+            if (a == 0) {
+                W8(0x5B + x, a);
+                W8(Ram::Player_CarriedSpriteIndex, x);
+                W8(Ram::NorSpr_DisableHorizontalMovement + x, a);
+                a = 0x07;
+                W8(Ram::NorSpr_IsBeingCarriedFlag + x, a);
+                CODE_13F9D7();
+                a = R8(Ram::NorSpr_SpriteID + x);
+                if (Cmp(a, Def::SpriteID_NorSpr12_Pidgit) == 0) SpawnMagicCarpet();
+            }
+        }
+        x = R8(0xEC); // CODE_12E19F
+    }
+
+    // CODE_13F9D7 ($13F9D7): the player's pick-up state.
+    void CODE_13F9D7() {
+        a = static_cast<uint8_t>(Def::PlayerState02_PickupSomething);
+        W8(Ram::Player_CurrentState, a);
+        W8(0x078C, 0x00);
+        a = 0x06;
+        W8(Ram::Player_PickupAnimationTimer, a);
+        a = 0x08;
+        W8(Ram::Player_BasePose, a);
+        Inc(Ram::Player_CarryingSomethingFlag);
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_SMB2UPickupItem);
+        W8(Ram::Global_SoundCh3, a);
+    }
+
+    // CODE_13F9BB ($13F9BB): pushing into the side of a solid sprite stops
+    // the player's speed (and offset) toward it.
+    void CODE_13F9BB() {
+        x = 0x00;
+        y = R8(0x6E);
+        a = static_cast<uint8_t>(R8(Ram::Player_XSpeed) ^ R8(kDATA_119BBA + y));
+        if (!Neg(a)) W8(Ram::Player_XSpeed, x);
+        a = static_cast<uint8_t>(R8(Ram::Player_XSpeedOffset) ^ R8(kDATA_119BBA + y)); // CODE_13F9C8
+        if (!Neg(a)) W8(Ram::Player_XSpeedOffset, x);
+        W8(Ram::Player_SubXPos, x); // CODE_13F9D3
+    }
+
+    // SMB2U_SpriteCollisionType02_SolidOnSidesToPlayer ($12E1A2): solid to
+    // the player; sprites walking into it turn around, and a thrown one
+    // takes a hit.
+    void SpriteCollisionType02_SolidOnSidesToPlayer() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        if (x == 0) {
+            CODE_12E1D4();
+            return;
+        }
+        a = R8(Ram::NorSpr_SpriteID + y);
+        if (Cmp(a, Def::SpriteID_NorSpr3D_Key) == 0) {
+            a = static_cast<uint8_t>(R8(0x005B + y) & 0x04);
+            if (a != 0) return;
+        }
+        // CODE_12E1B5
+        a = R8(Ram::NorSpr_HasBeenTossedTimer + y);
+        if (a != 0) {
+            CODE_12E2BD();
+            return;
+        }
+        CODE_12E37E();
+        a = static_cast<uint8_t>(R8(0x0F) & R8(0x6E + x));
+        if (a != 0) {
+            --x;
+            CODE_12C24E();
+            x = R8(0xEC);
+        }
+        CODE_12E42C(); // CODE_12E1C9
+        if (Cmp(y, 0x00) == 0) return;
+        CODE_12E2BD();
+    }
+
+    // CODE_12E1D4: the player against a solid sprite.
+    void CODE_12E1D4() {
+        a = static_cast<uint8_t>(R8(0x005B + y) | 0x40);
+        W8(0x005B + y, a);
+        CODE_12E37E();
+        a = static_cast<uint8_t>(R8(0x0F) & R8(0x6E));
+        if (a != 0) CODE_13F9BB();
+        a = static_cast<uint8_t>(R8(0x0F) & 0x04); // CODE_12E1E9
+        if (a != 0) CODE_12E169();
+        CODE_12E42C(); // CODE_12E1F2
+        if (Cmp(y, 0x01) != 0) return;
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_YSpeed + y);
+        if (a == 0) return;
+        a &= 0x80;
+        Asl();
+        Rol();
+        y = a;
+        a = static_cast<uint8_t>(R8(0x0F) & R8(kDATA_11AB43 + y));
+        if (a == 0) return;
+        // Squeezed between it and the ceiling or floor: bounce it back.
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_YSpeed + y) ^ 0xFF);
+        c = false;
+        Adc(0x01);
+        W8(Ram::NorSpr_YSpeed + y, a);
+        a = 0x01;
+        W8(Ram::Player_DuckingFlag, a);
+        a = 0x04;
+        W8(0x078C, 0x00);
+        W8(Ram::Player_BasePose, a);
+        a = 0x10;
+        W8(Ram::Player_PickupAnimationTimer, a);
+    }
+
+    // SMB2U_SpriteCollisionType03_NoPlayerCollision ($12E229).
+    void SpriteCollisionType03_NoPlayerCollision() {
+        if (x == 0) return;
+        CODE_12E2BD();
+    }
+
+    // SMB2U_SpriteCollisionType01_HurtSpriteOnContact ($12E22F): an
+    // explosion hurts the player; touched from below it is carried off (the
+    // Hoopster/vegetable case); stood on like any other. Against sprites it
+    // knocks them away, and Wart takes a hit while spitting.
+    void SpriteCollisionType01_HurtSpriteOnContact() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        if (x != 0) {
+            CODE_12E266();
+            return;
+        }
+        a = R8(Ram::NorSpr_CurrentStatus + y);
+        if (Cmp(a, Def::NorSprStatus04_Explosion) == 0) {
+            a = R8(Ram::Player_StarPowerTimer);
+            if (a == 0) DamagePlayer(); // CODE_12E263
+            return;
+        }
+        // CODE_12E241
+        CODE_12E37E();
+        a = static_cast<uint8_t>(R8(0x0F) & 0x08);
+        if (a != 0) {
+            a = R8(Ram::Player_CarryingSomethingFlag);
+            if (a != 0) return;
+            y = R8(Ram::NorSpr_CurrentSlotID);
+            W8(Ram::Player_CarriedSpriteIndex, y);
+            a = 0x01;
+            W8(Ram::NorSpr_IsBeingCarriedFlag + y, a);
+            Inc(Ram::Player_CarryingSomethingFlag);
+        }
+        a = static_cast<uint8_t>(R8(0x0F) & 0x04); // CODE_12E25A
+        if (a == 0) return;
+        CODE_12E169();
+    }
+
+    // CODE_12E266: a type-1 sprite against another sprite.
+    void CODE_12E266() {
+        a = R8(Ram::NorSpr_SpriteID - 1 + x);
+        if (Cmp(a, Def::SpriteID_NorSpr2C_Wart) == 0) {
+            a = R8(Ram::NorSpr2C_Wart_SpitBubblesTimer - 1 + x);
+            if (a == 0) return;
+            a = static_cast<uint8_t>(Def::NorSprStatus00_EmptySlot);
+            W8(Ram::NorSpr_CurrentStatus + y, a);
+            CODE_12E332();
+            a = 0x60;
+            W8(Ram::NorSpr_FlashingTimer - 1 + x, a);
+            Lsr();
+            W8(0x0438 - 1 + x, a);
+            a = R8(Ram::NorSpr2C_Wart_CurrentHP - 1 + x);
+            if (a == 0) Inc(Ram::Level_DisableScrollingFlag); // the retail softlock the listing notes
+            return;
+        }
+        // CODE_12E28A
+        if (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), c) return;
+        if (Cmp(a, Def::SpriteID_NorSpr11_WartBubble) == 0) {
+            a = static_cast<uint8_t>(Def::NorSprStatus05_SmokePuff);
+            W8(Ram::NorSpr_CurrentStatus + y, a);
+            a = 0x1E;
+            W8(Ram::NorSprStatus05_SmokePuff_DespawnTimer + y, a);
+            return;
+        }
+        // CODE_12E29D
+        a = R8(Ram::NorSpr_CurrentStatus + y);
+        if (Cmp(a, 0x04) == 0) {
+            CODE_12E2BF();
+            return;
+        }
+        a = R8(Ram::NorSpr_SpriteID + y);
+        if (Cmp(a, Def::SpriteID_NorSpr35_KoopaShell) != 0) {
+            a = 0xE8;
+            W8(Ram::NorSpr_YSpeed + y, a);
+            W8(0x00, x);
+            x = R8(Ram::NorSpr_XSpeed + y);
+            if (!Neg(x)) a = 0x18;
+            W8(Ram::NorSpr_XSpeed + y, a); // CODE_12E2B8
+            x = R8(0x00);
+        }
+        CODE_12E2BD();
+    }
+
+    // CODE_12E2BD/CODE_12E2BF: combined X takes a hit; if that didn't
+    // knock it out, its X speed is shifted down twice (the second shift
+    // taking bit 6 of the original as its sign).
+    void CODE_12E2BD() {
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        CODE_12E2BF();
+    }
+    void CODE_12E2BF() {
+        if (!CODE_12E332()) return;
+        a = R8(Ram::Player_XSpeed + x);
+        Asl();
+        RorM(Ram::Player_XSpeed + x);
+        Asl();
+        RorM(Ram::Player_XSpeed + x);
+    }
+
+    // SMB2U_DamagePlayer ($12E2CD): a hit (HP down $10, the hurt timer,
+    // pushed away while one heart or more is left); out of HP, death.
+    void DamagePlayer() {
+        a = R8(Ram::Player_HurtTimer);
+        if (a != 0) return;
+        a = R8(Ram::Player_CurrentHP);
+        c = true;
+        Sbc(0x10);
+        if (!c) {
+            CODE_12E305();
+            return;
+        }
+        W8(Ram::Player_CurrentHP, a);
+        y = 0x7F;
+        W8(Ram::Player_HurtTimer, y);
+        y = 0x00;
+        W8(Ram::Player_YSpeed, y);
+        W8(Ram::Player_XSpeed, y);
+        if (Cmp(a, 0x10), c) {
+            a = R8(Ram::Player_OnScreenPosXLo);
+            c = true;
+            Sbc(R8(Ram::Level_SpriteTileXDispLo));
+            Asl();
+            Asl();
+            W8(Ram::Player_XSpeed, a);
+            a = 0xC0;
+            y = R8(Ram::Player_YSpeed);
+            if (Neg(y)) a = 0x00;
+            W8(Ram::Player_YSpeed, a); // CODE_12E2FD
+        }
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_SMB2UHurt); // CODE_12E2FF
+        W8(Ram::Global_SoundCh1, a);
+    }
+
+    // CODE_12E305: the last hit -- the sprite turns to face the player,
+    // the player jumps up and dies.
+    void CODE_12E305() {
+        const uint8_t savedX = x; // TXA / PHA
+        x = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_SpriteID + x);
+        if (Cmp(a, Def::SpriteID_NorSpr0F_YellowBeezo), !c) {
+            CheckPlayerPositionRelativeToSprite();
+            ++y;
+            a = y;
+            if (Cmp(a, R8(Ram::NorSpr_FacingDirection + x)) != 0) CODE_12C24E();
+        }
+        a = savedX; // CODE_12E31B: PLA / TAX
+        x = a;
+        a = 0xC0;
+        W8(Ram::Player_YSpeed, a);
+        a = 0x20;
+        W8(Ram::Player_PickupAnimationTimer, a);
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        if (!Neg(y)) {
+            Lsr();
+            W8(0x0438 + y, a);
+        }
+        game_.KillPlayer_CODE_14E39F(); // CODE_12E32D
+    }
+
+    // CODE_12E332: combined X takes a hit unless stunned or flashing: HP
+    // down (the stun sound, or Wart's defeat) and flashing for $21 frames;
+    // or, out of HP, knocked out (true: the Z of its LDA #$00).
+    bool CODE_12E332() {
+        a = static_cast<uint8_t>(R8(0x0452 + x) | R8(Ram::NorSpr_FlashingTimer - 1 + x));
+        if (a != 0) return false;
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E - 1 + x) & 0x08);
+        if (a != 0) CODE_12E352();
+        if (!Neg(Dec(0x0464 + x))) { // CODE_12E344
+            a = 0x21;
+            W8(Ram::NorSpr_FlashingTimer - 1 + x, a);
+            Lsr();
+            W8(0x0438 - 1 + x, a);
+            CODE_12E352();
+            return false;
+        }
+        // CODE_12E36C
+        a = static_cast<uint8_t>(R8(0x5A + x) | 0x10);
+        W8(0x5A + x, a);
+        a = 0xE0;
+        W8(Ram::Player_YSpeed + x, a);
+        a = R8(Ram::NorSpr_XSpeed + y);
+        W8(Ram::Player_XSpeed + x, a);
+        a = 0x00;
+        return true;
+    }
+
+    // CODE_12E352: the stun sound, or the boss-defeat one for Wart out of
+    // HP.
+    void CODE_12E352() {
+        a = R8(Ram::NorSpr_SpriteID - 1 + x);
+        if (Cmp(a, Def::SpriteID_NorSpr2C_Wart) == 0) {
+            a = R8(Ram::NorSpr2C_Wart_CurrentHP - 1 + x);
+            if (a == 0) {
+                a = static_cast<uint8_t>(Def::LevelMusic_StopMusicCommand);
+                W8(Ram::Global_MusicCh1, a);
+                a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_BossDefeat);
+                W8(Ram::Global_SoundCh3, a); // BRA CODE_12E368
+                return;
+            }
+        }
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0063_StunEnemy); // CODE_12E366
+        W8(Ram::Global_SoundCh3, a);
+    }
+
+    // CODE_12E37E: which way combined X touched the slot's sprite, into
+    // $0F: 1/2 a side, 4 on top of it, 8 from below. Riding it carries its
+    // speeds into X's speed offsets.
+    void CODE_12E37E() {
+        a = 0x00;
+        W8(0x0F, a);
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(0x0427);
+        if (Cmp(a, 0xF4), !c) {
+            a = R8(Ram::NorSpr_XPosLo + y);
+            y = 0x02;
+            if (!Neg(Cmp(a, R8(Ram::Player_XPosLo + x)))) y = 0x01;
+            W8(0x0F, y); // CODE_12E396
+            a = static_cast<uint8_t>(y & R8(0x6E + x));
+            if (a == 0) return;
+            y = R8(Ram::NorSpr_CurrentSlotID);
+            a = R8(0x04A4 + y);
+            if (a != 0) return;
+            a = R8(Ram::NorSpr_XSpeed + y);
+            W8(Ram::Player_XSpeedOffset + x, a);
+            return;
+        }
+        // CODE_12E3AB: top or bottom (the player's top is lower ducking).
+        a = R8(Ram::NorSpr_YPosLo + y);
+        if (Cmp(x, 0x01), !c) {
+            const uint8_t top = a; // PHA
+            y = R8(Ram::Player_DuckingFlag);
+            a = top; // PLA
+            c = true;
+            Sbc(R8(kDATA_11AB45 + y));
+        }
+        // CODE_12E3BA
+        if (Neg(Cmp(a, R8(Ram::Player_YPosLo + x)))) {
+            CODE_12E3F5();
+            return;
+        }
+        a = R8(Ram::Player_YSpeed + x);
+        if (Neg(a)) {
+            y = R8(Ram::NorSpr_CurrentSlotID);
+            a = R8(Ram::NorSpr_YSpeed + y);
+            if (!Neg(a)) return; // BRA CODE_12E42B
+        } else {
+            y = R8(Ram::NorSpr_CurrentSlotID); // CODE_12E3CB
+            a = R8(0x04A4 + y);
+            if (a == 0) {
+                a = R8(Ram::NorSpr_XSpeed + y);
+                W8(Ram::Player_XSpeedOffset + x, a);
+            }
+        }
+        // CODE_12E3D8: X is on top of it -- pushed back up out of it.
+        y = 0x00;
+        if (Neg(Inc(0x0427))) --y;
+        a = R8(0x0427); // CODE_12E3E0
+        c = false;
+        Adc(R8(Ram::Player_YPosLo + x));
+        W8(Ram::Player_YPosLo + x, a);
+        a = y;
+        Adc(R8(Ram::Player_YPosHi + x));
+        W8(Ram::Player_YPosHi + x, a);
+        a = R8(Ram::Player_YSpeed + x);
+        if (Neg(a)) return;
+        y = 0x04;
+        CODE_12E413();
+    }
+
+    // CODE_12E3F5: X is below it.
+    void CODE_12E3F5() {
+        a = R8(Ram::Player_YSpeed + x);
+        if (a != 0) {
+            if (!Neg(a)) return;
+            y = R8(Ram::NorSpr_CurrentSlotID);
+            a = R8(Ram::NorSpr_SpriteID + y);
+            if (Cmp(a, Def::SpriteID_NorSpr36_Coin) == 0) return;
+        }
+        // CODE_12E404
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(Ram::NorSpr_SpriteID + y);
+        if (Cmp(a, Def::SpriteID_NorSpr44_Crystal) == 0) return;
+        if (Cmp(a, Def::SpriteID_NorSpr39_MushroomBlock) == 0) return;
+        y = 0x08;
+        CODE_12E413();
+    }
+
+    // CODE_12E413: $0F = Y; X lands (Y speed $10, riding its Y speed).
+    void CODE_12E413() {
+        W8(0x0F, y);
+        y = R8(Ram::NorSpr_CurrentSlotID);
+        a = R8(0x04A4 + y);
+        if (a == 0) {
+            a = R8(Ram::NorSpr_YSpeed + y);
+            W8(Ram::Player_YSpeedOffset + x, a);
+        }
+        a = 0x10; // CODE_12E422
+        W8(Ram::Player_YSpeed + x, a);
+        W8(0x0411 + x, 0x00);
+        Inc(0x9E + x);
+    }
+
+    // CODE_12E42C: Y = 1 if squeezed top and bottom (X's $5A plus this
+    // contact), 2 if on both sides, else 0.
+    void CODE_12E42C() {
+        y = 0x00;
+        a = static_cast<uint8_t>((R8(0x5A + x) | R8(0x0F)) & 0x0C);
+        if (Cmp(a, 0x0C) == 0) {
+            ++y; // CODE_12E443
+            return;
+        }
+        a = static_cast<uint8_t>((R8(0x5A + x) | R8(0x0F)) & 0x03);
+        if (Cmp(a, 0x03) != 0) return;
+        y = 0x02;
+    }
+
+    // CODE_12C24E ($12C248): turn slot X around, then move it.
+    void CODE_12C24E() {
+        a = static_cast<uint8_t>(R8(Ram::NorSpr_XSpeed + x) ^ 0xFF);
+        c = false;
+        Adc(0x01);
+        W8(Ram::NorSpr_XSpeed + x, a);
+        if (a != 0) {
+            a = static_cast<uint8_t>(R8(Ram::NorSpr_FacingDirection + x) ^ 0x03);
+            W8(Ram::NorSpr_FacingDirection + x, a);
+        }
+        UpdateNormalSpritePosition_X(); // CODE_12C25F: JMP
+    }
+
+    // SMB2U_NorSpr35_KoopaShell_Status01's CODE_12BA00 ($12B9FA): the
+    // sound, then the puff of smoke.
+    void CODE_12BA00() {
+        a = static_cast<uint8_t>(Def::Define_SMAS_Sound0060_HurtWhileFlying);
+        W8(Ram::Global_SoundCh1, a);
+        CODE_12B1FF();
+    }
+
+    // SMB2U_NorSpr3E_Potion_Status01's CODE_12B1FF ($12B1F9): slot X
+    // becomes a puff of smoke.
+    void CODE_12B1FF() {
+        a = static_cast<uint8_t>((R8(Ram::NorSpr_PropertyBits0065 + x) & 0xFC) | 0x01);
+        W8(Ram::NorSpr_PropertyBits0065 + x, a);
+        a = static_cast<uint8_t>(Def::NorSprStatus05_SmokePuff);
+        W8(Ram::NorSpr_CurrentStatus + x, a);
+        W8(0x9F + x, a);
+        a = 0x1F;
+        W8(Ram::NorSprStatus05_SmokePuff_DespawnTimer + x, a);
+        x = R8(Ram::NorSpr_CurrentSlotID);
+    }
+
     // Routines this part hooks until they are translated (M3 Unit 4b).
-    void CheckForSpriteToSpriteCollision() { Untranslated(0x12DE6A); }
     void SpawnMagicCarpet() { Untranslated(0x12C5D8); }
 
     // SMB2U_ProcessCarriedSprite_Main ($12B692): M3 Unit 4b.
@@ -1690,10 +2616,8 @@ private:
     }
 };
 
-} // namespace
-
 void Game::Sprites_CODE_129B00() {
-    SpriteEngine engine(bus_, &cpu_);
+    SpriteEngine engine(*this, bus_, &cpu_);
     engine.Frame();
     for (uint32_t routine : engine.stubs) {
         char name[64];
@@ -1703,7 +2627,7 @@ void Game::Sprites_CODE_129B00() {
 }
 
 void Game::BufferSpriteListData() {
-    SpriteEngine(bus_, &cpu_).BufferSpriteList();
+    SpriteEngine(*this, bus_, &cpu_).BufferSpriteList();
 }
 
 } // namespace Games::SMB2U

@@ -80,9 +80,11 @@ namespace Games::SMB2U {
 // from CODE_11817F on (M2+) are stubs that log once; the title stub blocks,
 // waiting for VBlank forever, so the fiber and the VBlank path keep running.
 class LevelFrameEngine;
+class SpriteEngine;
 
 class Game {
     friend class LevelFrameEngine; // LevelFrame.cpp: the frame calls the units' wrappers
+    friend class SpriteEngine;     // Sprites.cpp: collisions reach the player's door and death
 
 public:
     // Where the fiber starts. PowerOn is the cartridge's own path.
@@ -262,6 +264,8 @@ private:
     void PlayerNoInput_CODE_128000();             // $128000 (Unit 1)
     void Player_CODE_128008();                    // $128008 (Unit 1)
     void EnterDoor_CODE_128932();                 // $128932 (Unit 1)
+    void DoorEntered_CODE_128B20();               // $128B20: a door sprite's collision (Unit 4b)
+    void SetReturnPoint_CODE_13FA42();            // SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace_Main
     void ScrollHorizontal_CODE_14EE7A();          // $14EE7A (Unit 2)
     void ScrollVertical_CODE_14E754();            // $14E754 (Unit 2)
     void DrawPlayerSprite();                      // SMB2U_DrawPlayerSprite_Main ($14E14A) (Unit 3)
