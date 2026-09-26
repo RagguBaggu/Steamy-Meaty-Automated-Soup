@@ -896,6 +896,16 @@ here.
   auto-scroll on in the boss room; and `Soup::IRQ`'s fiber mode now resumes
   a handler at the boundary before row VTIME (a Mesen screenshot: SMB3
   blanks rows 192-193), fixing a background row above the status bar.
+  **M7 (every remaining sprite) is code-complete 2026-09-25**: 600 more
+  `LevelEngine` members in `LevelEngineM7a`-`h.cpp` (eight parallel agents),
+  scoped from **every entry of the three per-ID sprite tables** with the
+  listing's `%SetDuplicateOrNullPointer` aliases resolved -- not from a hand
+  list of IDs, which is how M5 missed the spawned sprites. Five deliberate
+  `Untranslated` stops remain, each a retail crash no level reaches. About
+  250,000 states identical per unit; on the merged tree every one of the 211
+  levels played through (camera carried end to end) reaches no stub, a sweep
+  checked to catch the Fire Snake on the pre-M7 build, and `sprite_dev` is
+  32,346/32,346 identical with no skips.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

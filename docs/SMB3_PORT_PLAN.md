@@ -903,6 +903,54 @@ zeroed, and the map music goes out.
 Still to do for M2's gate, on the cartridge: world 1's map VRAM (BG1/BG3
 tilemaps) and CGRAM against Mesen, once the title's compare is run.
 
+### M7 results (2026-09-25)
+
+Every sprite in SMB3 is translated. Worlds 2-8's enemies, bosses and
+platforms join world 1's: the giant enemies, the Thwomps, the Sledge and
+Fire Bros, Boo and the Hot Foots, the Stretches, Boss Bass, the Kuribo's
+shoe, Chain Chomps, Big Bertha, the Lava Lotus, the Roto-Discs and fire
+jets, Lakitu, the Angry Sun, the pea and outline platforms, the giant
+?-blocks, the Bob-ombs, the Pile Drivers, the Metal Lugnut and Bowser.
+
+- **Scope from the tables, not a list.** M5 named world 1's sprite IDs by
+  hand and missed every sprite that is spawned rather than placed (the goal
+  sphere, the Bullet Bill, the Rocky Wrench, the big cannonball), which is
+  what play-testing found. M7 walked every entry of the three per-ID tables
+  (Status01, Status02, `DATA_288438`) with `routines.py`, resolving the
+  listing's `%SetDuplicateOrNullPointer` aliases (55 routines are reached
+  only through them: the Hot Foots, Stretches, pea platforms, giant
+  ?-blocks, air currents...). 600 members in `LevelEngineM7a`-`h.cpp`,
+  translated by eight parallel agents; the declarations were appended to
+  the generated `.inc` files (regenerating them would drop the hand-added
+  entries) and every ID's case was filled in the three per-ID switches
+  before the agents started, so no two edited the same switch.
+- **Five deliberate stops**, each a retail crash: sprite `$02`'s RTS,
+  `$1C`'s `CODE_288FAF` RTS into a JSL frame, the Wandering Hot Foot's
+  (`$45`) `JSR` into an RTL (confirmed on the oracle: the cartridge returns
+  into `$42:B6BB`), `$B3`'s `JSR` into an RTL, and the unused card items'
+  (`$21`-`$23`) `CODE_20F58A`. No retail level places any of them and
+  nothing spawns them (the only `LDA #$45` in the listing is a colour).
+- One routine discards its caller's return (`CODE_28ED67`, `PLA / PLA /
+  JMP`), and every call site of `CODE_28ED19` checks `Unwound()`.
+
+**Verified against the cartridge's own code.** Each unit ran its sprites'
+levels and staged the paths no level reaches, to coverage (every routine
+entered): about 250,000 states, all identical except 26 in one level that
+read the H/V counter (section 2.5, not modelled) and the five crash stops.
+Then, on the merged tree:
+- **The table audit**: all 180 Status01 and Status02 entries have a case;
+  the 43 `DATA_288438` entries without one are `$00xxxx` data, not code.
+- **Every level played**: `build/m7_sweep/sweep.py` forces each of the 211
+  levels and sublevels in the load sweep, runs with star power and carries
+  the camera through the whole level (the player poked a screen on every
+  60 frames), and collects every stub reached: **none**. The sweep is shown
+  able to fail: on the pre-M7 build it reports the Fire Snake in 2-1 (its
+  first, start-of-level-only version reported nothing there either, so it
+  was thrown out).
+- **The regression**: `sprite_dev`, all **32,346 states identical**, 0
+  SKIP -- the 267 `$64` skips are gone.
+- `--check` passes, and M5's cartridge trace is still IDENTICAL.
+
 ### M6 results (2026-09-25)
 
 World 1's map is a game. Mario and the Hammer Bros walk the map, the Toad

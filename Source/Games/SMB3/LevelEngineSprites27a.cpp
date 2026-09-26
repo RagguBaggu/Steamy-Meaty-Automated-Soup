@@ -3906,6 +3906,160 @@ void LevelEngine::SMB3_NorSprStatus01_Init_Sub() {
             SMB3_NorSpr0AD_RockyWrench_Status01_Main(); return;
         case 0xB0:
             SMB3_NorSpr0B0_BigCannonBall_Status01_Main(); return;
+        case 0x01:
+            SMB3_NorSpr001_UnusedSprite_Status01_Main(); return;  // M7
+        case 0x02:
+            SMB3_NorSpr002_UnusedSprite_Status01_Main(); return;  // M7
+        case 0x04:
+            SMB3_NorSpr004_UnusedStickySprite_Status01_Main(); return;  // M7
+        case 0x05:
+            SMB3_NorSpr005_UnusedBouncyEnemy_Status01_Main(); return;  // M7
+        case 0x08:
+            SMB3_NorSpr008_InvisiblePSwitchDoor_Status01_Main(); return;  // M7
+        case 0x0A:
+            SMB3_NorSpr00A_UnusedPushableBlock_Status01_Main(); return;  // M7
+        case 0x17:
+            SMB3_NorSpr017_SpinyCheepCheep_Status01_Main(); return;  // M7
+        case 0x18:
+            SMB3_NorSpr018_Bowser_Status01_Main(); return;  // M7
+        case 0x1C:
+            SMB3_NorSpr01C_UnusedStrangeRewardBlock_Status01_Main(); return;  // M7
+        case 0x24:
+            SMB3_NorSpr024_FastLeftMovingCloudPlatform_Status01_Main(); return;  // M7
+        case 0x25:
+            SMB3_NorSpr025_OverworldPipeLevelController_Status01_Main(); return;  // M7
+        case 0x2A:
+            SMB3_NorSpr02A_Ptooie_Status01_Main(); return;  // M7
+        case 0x2C:
+            SMB3_NorSpr02C_SlowLeftMovingCloudPlatform_Status01_Main(); return;  // M7
+        case 0x2D:
+            SMB3_NorSpr02D_BossBass_Status01_Main(); return;  // M7
+        case 0x2E:
+            SMB3_NorSpr02E_ElevatorPlatform_Status01_Main(); return;  // M7
+        case 0x30:
+            SMB3_NorSpr030_FollowingHotFoot_Status01_Main(); return;  // M7
+        case 0x39:
+            SMB3_NorSpr039_HoppingNipperPlant_Status01_Main(); return;  // M7
+        case 0x3B:
+            SMB3_NorSpr03B_FollowingCheepCheep_Status01_Main(); return;  // M7
+        case 0x3E:
+            SMB3_NorSpr03E_BuoyantPlatform_Status01_Main(); return;  // M7
+        case 0x40:
+            SMB3_NorSpr040_BusterBeetle_Status01_Main(); return;  // M7
+        case 0x42:
+            SMB3_NorSpr042_3SpotHoppingRedCheepCheep_Status01_Main(); return;  // M7
+        case 0x43:
+            SMB3_NorSpr043_2SpotHoppingRedCheepCheep_Status01_Main(); return;  // M7
+        case 0x45:
+            SMB3_NorSpr045_WanderingHotFoot_Status01_Main(); return;  // M7
+        case 0x46:
+            SMB3_NorSpr046_BlowingPiranhaPlant_Status01_Main(); return;  // M7
+        case 0x50:
+            SMB3_NorSpr050_BobOmb_Status01_Main(); return;  // M7
+        case 0x53:
+            SMB3_NorSpr053_UpsideDownPodoboo_Status01_Main(); return;  // M7
+        case 0x55:
+            SMB3_NorSpr055_WindupBobOmb_Status01_Main(); return;  // M7
+        case 0x58:
+            SMB3_NorSpr058_FireChomp_Status01_Main(); return;  // M7
+        case 0x59:
+            SMB3_NorSpr059_FireSnake_Status01_Main(); return;  // M7
+        case 0x5D:
+            SMB3_NorSpr05D_Whirlwind_Status01_Main(); return;  // M7
+        case 0x63:
+            SMB3_NorSpr063_BigBertha_Status01_Main(); return;  // M7
+        case 0x64:
+            SMB3_NorSpr064_WaterHoppingRedCheepCheep_Status01_Main(); return;  // M7
+        case 0x67:
+            SMB3_NorSpr067_LavaLotus_Status01_Main(); return;  // M7
+        case 0x68:
+            SMB3_NorSpr068_UpsideDownBuzzyBeetle_Status01_Main(); return;  // M7
+        case 0x69:
+            SMB3_NorSpr069_UpsideDownSpiny_Status01_Main(); return;  // M7
+        case 0x75:
+            SMB3_NorSpr075_BossProjectile_Status01_Main(); return;  // M7
+        case 0x76:
+            SMB3_NorSpr076_FlyingRedCheepCheep_Status01_Main(); return;  // M7
+        case 0x77:
+            SMB3_NorSpr077_GreenCheepCheep_Status01_Main(); return;  // M7
+        case 0x7A:
+            SMB3_NorSpr07A_GiantGreenKoopa_Status01_Main(); return;  // M7
+        case 0x7B:
+            SMB3_NorSpr07B_GiantRedKoopa_Status01_Main(); return;  // M7
+        case 0x7C:
+            SMB3_NorSpr07C_GiantGoomba_Status01_Main(); return;  // M7
+        case 0x7D:
+            SMB3_NorSpr07D_GiantPiranhaPlantInSmallPipe_Status01_Main(); return;  // M7
+        case 0x7E:
+            SMB3_NorSpr07E_BouncingGiantGreenParakoopa_Status01_Main(); return;  // M7
+        case 0x7F:
+            SMB3_NorSpr07F_GiantPiranhaPlantInGiantPipe_Status01_Main(); return;  // M7
+        case 0x80:
+            SMB3_NorSpr080_HorizontalGreenParakoopa_Status01_Main(); return;  // M7
+        case 0x83:
+            SMB3_NorSpr083_Lakitu_Status01_Main(); return;  // M7
+        case 0x84:
+            SMB3_NorSpr084_RedSpinyEgg_Status01_Main(); return;  // M7
+        case 0x85:
+            SMB3_NorSpr085_GreenSpinyEgg_Status01_Main(); return;  // M7
+        case 0x86:
+            SMB3_NorSpr086_SledgeBro_Status01_Main(); return;  // M7
+        case 0x87:
+            SMB3_NorSpr087_FireBro_Status01_Main(); return;  // M7
+        case 0x88:
+            SMB3_NorSpr088_YellowWavyCheepCheep_Status01_Main(); return;  // M7
+        case 0x89:
+            SMB3_NorSpr089_ChainChomp_Status01_Main(); return;  // M7
+        case 0x8A:
+            SMB3_NorSpr08A_NormalThwomp_Status01_Main(); return;  // M7
+        case 0x8B:
+            SMB3_NorSpr08B_LeftMovingThwomp_Status01_Main(); return;  // M7
+        case 0x8C:
+            SMB3_NorSpr08C_RightMovingThwomp_Status01_Main(); return;  // M7
+        case 0x8D:
+            SMB3_NorSpr08D_FixedVerticalMovementThwomp_Status01_Main(); return;  // M7
+        case 0x8E:
+            SMB3_NorSpr08E_FixedDiagonalTLToBRMovementThwomp_Status01_Main(); return;  // M7
+        case 0x8F:
+            SMB3_NorSpr08F_FixedDiagonalTRToBLMovementThwomp_Status01_Main(); return;  // M7
+        case 0x9D:
+            SMB3_NorSpr09D_UpwardFacingFireJet_Status01_Main(); return;  // M7
+        case 0x9F:
+            SMB3_NorSpr09F_Parabuzzy_Status01_Main(); return;  // M7
+        case 0xA1:
+            SMB3_NorSpr0A1_UpsideDownRedClassicPiranhaPlant_Status01_Main(); return;  // M7
+        case 0xA5:
+            SMB3_NorSpr0A5_UpsideDownRedVenusFireTrap_Status01_Main(); return;  // M7
+        case 0xAB:
+            SMB3_NorSpr0AB_UnusedSprite_Status01_Main(); return;  // M7
+        case 0xAC:
+            SMB3_NorSpr0AC_LeftwardFacingFireJet_Status01_Main(); return;  // M7
+        case 0xAE:
+            SMB3_NorSpr0AE_MetalLugnut_Status01_Main(); return;  // M7
+        case 0xB1:
+            SMB3_NorSpr0B1_RightwardFacingFireJet_Status01_Main(); return;  // M7
+        case 0xB2:
+            SMB3_NorSpr0B2_DownwardFacingFireJet_Status01_Main(); return;  // M7
+        case 0xB3:
+            SMB3_NorSpr0B3_UnusedSprite_Status01_Main(); return;  // M7
+        case 0x31:
+            SMB3_NorSpr0XX_Stretch_Status01_RightsideUpBooEntry(); return;  // M7
+        case 0x32:
+            SMB3_NorSpr0XX_Stretch_Status01_UpsideDownBooEntry(); return;  // M7
+        case 0x56:
+            SMB3_NorSpr0XX_SidewaysPiranhaPlant_Status01_Entry2(); return;  // M7
+        case 0x57:
+            SMB3_NorSpr0XX_SidewaysPiranhaPlant_Status01_Main(); return;  // M7
+        case 0x61: case 0x6A:
+            SMB3_NorSprXXX_Blooper_Status01_Main(); return;  // M7
+        case 0x90: case 0x91: case 0x92:
+            SMB3_NorSprXXX_RotatingPeaPlatform_Status01_Main(); return;  // M7
+        case 0x93:
+            SMB3_NorSprXXX_RotatingPeaPlatform_Status01_Entry2(); return;  // M7
+        case 0x94: case 0x95: case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A:
+            SMB3_NorSprXXX_GiantQuestionMarkBlock_Status01_Main(); return;  // M7
+        case 0xAF:
+            CODE_298DCE(); return;  // M7 (the Angry Sun, through SMB3_NorSpr0AE_MetalLugnut_Status02_CODE_298DCE)
         default: Untranslated(IdMessage("NormalSpriteInitPointers", id));
     }
 }
@@ -4205,6 +4359,194 @@ void LevelEngine::SMB3_NorSprStatus02_Normal_CODE_279D45() {
             SMB3_NorSpr0AD_RockyWrench_Status02_Main(); return;
         case 0xB0:
             SMB3_NorSpr0B0_BigCannonBall_Status02_Main(); return;
+        case 0x01:
+            SMB3_NorSpr001_UnusedSprite_Status02_Main(); return;  // M7
+        case 0x02:
+            SMB3_NorSpr002_UnusedSprite_Status02_Main(); return;  // M7
+        case 0x04:
+            SMB3_NorSpr004_UnusedStickySprite_Status02_Main(); return;  // M7
+        case 0x05:
+            SMB3_NorSpr005_UnusedBouncyEnemy_Status02_Main(); return;  // M7
+        case 0x08:
+            SMB3_NorSpr008_InvisiblePSwitchDoor_Status02_Main(); return;  // M7
+        case 0x0A:
+            SMB3_NorSpr00A_UnusedPushableBlock_Status02_Main(); return;  // M7
+        case 0x17:
+            SMB3_NorSpr017_SpinyCheepCheep_Status02_Main(); return;  // M7
+        case 0x18:
+            SMB3_NorSpr018_Bowser_Status02_Main(); return;  // M7
+        case 0x1A:
+            SMB3_NorSpr01A_UnknownSprite_Status02_Main(); return;  // M7
+        case 0x1C:
+            SMB3_NorSpr01C_UnusedStrangeRewardBlock_Status02_Main(); return;  // M7
+        case 0x21:
+            SMB3_NorSpr021_UnusedMushroomCardItem_Status02_Main(); return;  // M7
+        case 0x22:
+            SMB3_NorSpr022_UnusedFlowerCardItem_Status02_Main(); return;  // M7
+        case 0x23:
+            SMB3_NorSpr023_UnusedStarCardItem_Status02_Main(); return;  // M7
+        case 0x24:
+            SMB3_NorSpr024_FastLeftMovingCloudPlatform_Status02_Main(); return;  // M7
+        case 0x25:
+            SMB3_NorSpr025_OverworldPipeLevelController_Status02_Main(); return;  // M7
+        case 0x26:
+            SMB3_NorSpr026_RightFlyingWoodPlatform_Status02_Main(); return;  // M7
+        case 0x28:
+            SMB3_NorSpr028_FizedVerticalMovementWoodPlatform_Status02_Main(); return;  // M7
+        case 0x29:
+            SMB3_NorSpr029_Spike_Status02_Main(); return;  // M7
+        case 0x2A:
+            SMB3_NorSpr02A_Ptooie_Status02_Main(); return;  // M7
+        case 0x2B:
+            SMB3_NorSpr02B_KuribosShoe_Status02_Main(); return;  // M7
+        case 0x2C:
+            SMB3_NorSpr02C_SlowLeftMovingCloudPlatform_Status02_Main(); return;  // M7
+        case 0x2D:
+            SMB3_NorSpr02D_BossBass_Status02_Main(); return;  // M7
+        case 0x2E:
+            SMB3_NorSpr02E_ElevatorPlatform_Status02_Main(); return;  // M7
+        case 0x2F:
+            SMB3_NorSpr02F_Boo_Status02_Main(); return;  // M7
+        case 0x33:
+            SMB3_NorSpr033_NipperPlant_Status02_Main(); return;  // M7
+        case 0x38:
+            SMB3_NorSpr038_FizedVerticalMovementWoodPlatform_Status02_Main(); return;  // M7
+        case 0x39:
+            SMB3_NorSpr039_HoppingNipperPlant_Status02_Main(); return;  // M7
+        case 0x3B:
+            SMB3_NorSpr03B_FollowingCheepCheep_Status02_Main(); return;  // M7
+        case 0x3D:
+            SMB3_NorSpr03D_FireBreathingNipper_Status02_Main(); return;  // M7
+        case 0x3E:
+            SMB3_NorSpr03E_BuoyantPlatform_Status02_Main(); return;  // M7
+        case 0x40:
+            SMB3_NorSpr040_BusterBeetle_Status02_Main(); return;  // M7
+        case 0x42:
+            SMB3_NorSpr042_3SpotHoppingRedCheepCheep_Status02_Main(); return;  // M7
+        case 0x43:
+            SMB3_NorSpr043_2SpotHoppingRedCheepCheep_Status02_Main(); return;  // M7
+        case 0x46:
+            SMB3_NorSpr046_BlowingPiranhaPlant_Status02_Main(); return;  // M7
+        case 0x47:
+            SMB3_NorSpr047_GiantBlockHandler_Status02_Main(); return;  // M7
+        case 0x48:
+            SMB3_NorSpr048_MiniBossBass_Status02_Main(); return;  // M7
+        case 0x49:
+            SMB3_NorSpr049_BGCloud_Status02_Main(); return;  // M7
+        case 0x4F:
+            SMB3_NorSpr04F_FreeChainChomp_Status02_Main(); return;  // M7
+        case 0x50:
+            SMB3_NorSpr050_BobOmb_Status02_Main(); return;  // M7
+        case 0x51:
+            SMB3_NorSpr051_DoubleCounterclockwiseRotoDisc_Status02_Main(); return;  // M7
+        case 0x53:
+            SMB3_NorSpr053_UpsideDownPodoboo_Status02_Main(); return;  // M7
+        case 0x54:
+            SMB3_NorSpr054_DonutBlock_Status02_Main(); return;  // M7
+        case 0x55:
+            SMB3_NorSpr055_WindupBobOmb_Status02_Main(); return;  // M7
+        case 0x58:
+            SMB3_NorSpr058_FireChomp_Status02_Main(); return;  // M7
+        case 0x59:
+            SMB3_NorSpr059_FireSnake_Status02_Main(); return;  // M7
+        case 0x5C:
+            SMB3_NorSpr05C_ThrowBlock_Status02_Main(); return;  // M7
+        case 0x5D:
+            SMB3_NorSpr05D_Whirlwind_Status02_Main(); return;  // M7
+        case 0x5E:
+            SMB3_NorSpr05E_DoubleHorizontalCrossingRotoDisc_Status02_Main(); return;  // M7
+        case 0x5F:
+            SMB3_NorSpr05F_DoubleVerticalCrossingRotoDisc_Status02_Main(); return;  // M7
+        case 0x60:
+            SMB3_NorSpr060_DoubleClockwiseRotoDisc_Status02_Main(); return;  // M7
+        case 0x63:
+            SMB3_NorSpr063_BigBertha_Status02_Main(); return;  // M7
+        case 0x64:
+            SMB3_NorSpr064_WaterHoppingRedCheepCheep_Status02_Main(); return;  // M7
+        case 0x67:
+            SMB3_NorSpr067_LavaLotus_Status02_Main(); return;  // M7
+        case 0x68:
+            SMB3_NorSpr068_UpsideDownBuzzyBeetle_Status02_Main(); return;  // M7
+        case 0x69:
+            SMB3_NorSpr069_UpsideDownSpiny_Status02_Main(); return;  // M7
+        case 0x75:
+            SMB3_NorSpr075_BossProjectile_Status02_Main(); return;  // M7
+        case 0x76:
+            SMB3_NorSpr076_FlyingRedCheepCheep_Status02_Main(); return;  // M7
+        case 0x77:
+            SMB3_NorSpr077_GreenCheepCheep_Status02_Main(); return;  // M7
+        case 0x7D:
+            SMB3_NorSpr07D_GiantPiranhaPlantInSmallPipe_Status02_Main(); return;  // M7
+        case 0x7F:
+            SMB3_NorSpr07F_GiantPiranhaPlantInGiantPipe_Status02_Main(); return;  // M7
+        case 0x80:
+            SMB3_NorSpr080_HorizontalGreenParakoopa_Status02_Main(); return;  // M7
+        case 0x83:
+            SMB3_NorSpr083_Lakitu_Status02_Main(); return;  // M7
+        case 0x84:
+            SMB3_NorSpr084_RedSpinyEgg_Status02_Main(); return;  // M7
+        case 0x85:
+            SMB3_NorSpr085_GreenSpinyEgg_Status02_Main(); return;  // M7
+        case 0x86:
+            SMB3_NorSpr086_SledgeBro_Status02_Main(); return;  // M7
+        case 0x87:
+            SMB3_NorSpr087_FireBro_Status02_Main(); return;  // M7
+        case 0x88:
+            SMB3_NorSpr088_YellowWavyCheepCheep_Status02_Main(); return;  // M7
+        case 0x89:
+            SMB3_NorSpr089_ChainChomp_Status02_Main(); return;  // M7
+        case 0x8A:
+            SMB3_NorSpr08A_NormalThwomp_Status02_Main(); return;  // M7
+        case 0x8B:
+            SMB3_NorSpr08B_LeftMovingThwomp_Status02_Main(); return;  // M7
+        case 0x8C:
+            SMB3_NorSpr08C_RightMovingThwomp_Status02_Main(); return;  // M7
+        case 0x8D:
+            SMB3_NorSpr08D_FixedVerticalMovementThwomp_Status02_Main(); return;  // M7
+        case 0x8E:
+            SMB3_NorSpr08E_FixedDiagonalTLToBRMovementThwomp_Status02_Main(); return;  // M7
+        case 0x8F:
+            SMB3_NorSpr08F_FixedDiagonalTRToBLMovementThwomp_Status02_Main(); return;  // M7
+        case 0x9D:
+            SMB3_NorSpr09D_UpwardFacingFireJet_Status02_Main(); return;  // M7
+        case 0x9F:
+            SMB3_NorSpr09F_Parabuzzy_Status02_Main(); return;  // M7
+        case 0xAB:
+            SMB3_NorSpr0AB_UnusedSprite_Status02_Main(); return;  // M7
+        case 0xAC:
+            SMB3_NorSpr0AC_LeftwardFacingFireJet_Status02_Main(); return;  // M7
+        case 0xAE:
+            SMB3_NorSpr0AE_MetalLugnut_Status02_Main(); return;  // M7
+        case 0xAF:
+            SMB3_NorSpr0AF_AngrySun_Status02_Main(); return;  // M7
+        case 0xB1:
+            SMB3_NorSpr0B1_RightwardFacingFireJet_Status02_Main(); return;  // M7
+        case 0xB2:
+            SMB3_NorSpr0B2_DownwardFacingFireJet_Status02_Main(); return;  // M7
+        case 0xB3:
+            SMB3_NorSpr0B3_UnusedSprite_Status02_Main(); return;  // M7
+        case 0x30:
+            SMB3_NorSpr0XX_HotFoot_Status02_FollowingHotFootEntry(); return;  // M7
+        case 0x31: case 0x32:
+            SMB3_NorSpr0XX_Stretch_Status02_Main(); return;  // M7
+        case 0x45:
+            SMB3_NorSpr0XX_HotFoot_Status02_WanderingHotFootEntry(); return;  // M7
+        case 0x56: case 0x57:
+            SMB3_NorSpr0XX_SidewaysPiranhaPlant_Status02_Main(); return;  // M7
+        case 0x61: case 0x62: case 0x6A:
+            SMB3_NorSprXXX_Blooper_Status02_Main(); return;  // M7
+        case 0x65: case 0x66:
+            SMB3_NorSpr0XX_AirCurrent_Status02_Main(); return;  // M7
+        case 0x90:
+            SMB3_NorSprXXX_RotatingPeaPlatform_Status02_WeightedPeaPlatformEntry(); return;  // M7
+        case 0x91:
+            SMB3_NorSprXXX_RotatingPeaPlatform_Status02_AutoRotatingPeaPlatformEntry(); return;  // M7
+        case 0x92: case 0x93:
+            SMB3_NorSprXXX_RotatingPeaPlatform_Status02_Main(); return;  // M7
+        case 0x94: case 0x95: case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A:
+            SMB3_NorSprXXX_GiantQuestionMarkBlock_Status02_Main(); return;  // M7
+        case 0xA8: case 0xA9:
+            SMB3_NorSprXXX_OutlinePlatform_Status02_Main(); return;  // M7
         default: Untranslated(IdMessage("NormalSpriteMainPointers", id));
     }
 }
@@ -5317,6 +5659,22 @@ void LevelEngine::CODE_27A49D() {
             SMB3_NorSpr0A6_RedVenusFireTrap_SteppedOnRt_Main(); return;
         case 0xAA:
             SMB3_NorSpr0AA_AirshipPropeller_SteppedOnRt_Main(); return;
+        case 0x01:
+            CODE_288715(); return;  // M7
+        case 0x04:
+            CODE_288822(); return;  // M7
+        case 0x05:
+            CODE_2888BF(); return;  // M7
+        case 0x0A:
+            CODE_288C47(); return;  // M7
+        case 0x1A:
+            CODE_289099(); return;  // M7
+        case 0x21: case 0x22: case 0x23:
+            CODE_289489(); return;  // M7
+        case 0x24: case 0x2C:
+            CODE_28B8B7(); return;  // M7
+        case 0x2B:
+            CODE_28BFB2(); return;  // M7
         default: Untranslated(IdMessage("DATA_288438", id));
     }
 }
