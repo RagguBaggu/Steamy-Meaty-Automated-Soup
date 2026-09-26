@@ -100,6 +100,17 @@ void Game::EngineHostCall(void* context, uint32_t address) {
     Game* game = static_cast<Game*>(context);
     switch (address) {
         case 0x00922D: game->SaveGame_CODE_00922D(); return;
+        // M9: routines Game already has, forwarded by Battle Mode's engine
+        // (LevelEngineM9d.cpp) instead of being translated twice. None of
+        // them takes a register input.
+        case 0x008B47: game->UploadMusicBankLevel(); return;    // SMB3_UploadMusicBank_Level
+        case 0x29C82B: game->LoadPalettes_CODE_29C82B(); return;
+        case 0x29CB36: game->TilesetPalettes_CODE_29CB36(); return;
+        case 0x29CB7E: game->TilesetPalettes_CODE_29CB7E(); return;
+        case 0x29CBC0: game->World8Palette_CODE_29CBC0(); return;
+        case 0x29CC14: game->OverworldPalettes_CODE_29CC14(); return;
+        case 0x29CC7C: game->PlayerPalette_CODE_29CC7C(); return;
+        case 0x29CCB6: game->BattlePalettes_CODE_29CCB6(); return;
         case 0x0080DE:  // JML SMAS_ResetToSMASTitleScreen_Main
             if (game->debugHostCall_) {
                 // No fiber under DebugCallRoutine: the state stops here.
@@ -308,9 +319,10 @@ void Game::Init_CODE_208051() {
 }
 
 void Game::AfterTitleScreen_CODE_2080AE() {
-    // Lines 101-104: menu index 3 is Battle Mode.
+    // Lines 101-104: menu index 3 is Battle Mode (BattleMode.cpp; it never
+    // returns).
     if (R8(Ram::TitleScreen_MenuSelectionIndex) == 0x03) {
-        BlockingStub("SMB3_BattleMode_BootUpBattleMode_Main ($20A2D0)", "M9");
+        BattleModeBootUp();
     }
     MainFlow(Next::Map_2080B9);
 }
@@ -336,6 +348,7 @@ void Game::MainFlow(Next at) {
             case Next::Level_208691: at = LevelFromMap_CODE_208691(); break;
             case Next::Level_208753: at = LoadLevel_CODE_208753(); break;
             case Next::Level_208F76: at = LevelDone_CODE_208F76(); break;
+            case Next::Level_208F7C: at = LevelDone_CODE_208F7C(); break;
         }
     }
 }

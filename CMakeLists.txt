@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SMASPort CXX)
+project(SMASPort VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -164,6 +164,16 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelEngineM7f.cpp
     Source/Games/SMB3/LevelEngineM7g.cpp
     Source/Games/SMB3/LevelEngineM7h.cpp
+    Source/Games/SMB3/LevelEngineM9a.cpp
+    Source/Games/SMB3/LevelEngineM9b.cpp
+    Source/Games/SMB3/LevelEngineM9c.cpp
+    Source/Games/SMB3/LevelEngineM9d.cpp
+    Source/Games/SMB3/LevelEngineEnding.cpp
+    Source/Games/SMB3/Ending.cpp
+    Source/Games/SMB3/BattleMode.cpp
+    Source/Games/SMB3/LevelLoadBattle.cpp
+    Source/Games/SMB3/LevelEngineM9Duel1.cpp
+    Source/Games/SMB3/LevelEngineM9Duel2.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)
@@ -177,6 +187,8 @@ target_link_libraries(smas_engine PUBLIC
 add_executable(SMASPort
     Source/Platform/main.cpp
 )
+# The port's version (project() above), shown in the window title.
+target_compile_definitions(SMASPort PRIVATE SMASPORT_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 target_link_libraries(SMASPort PRIVATE
     $<IF:$<TARGET_EXISTS:SDL3::SDL3main>,SDL3::SDL3main,>

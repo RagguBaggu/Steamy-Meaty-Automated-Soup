@@ -149,6 +149,8 @@ bool LevelSetup::Run(uint32_t address, uint8_t entryA, uint8_t entryX, uint8_t e
         case 0x2AB48E: CODE_2AB48E(); return true;
         case 0x239344: CODE_239344(); return true;
         case 0x2A841C: CODE_2A841C(); return true;
+        // Added by M8: the roll call's `REP #$20 / JSL CODE_22E1C5`.
+        case 0x22E1C5: Rep(0x20); CODE_22E1C5(); return true;
         default: return false;
     }
 }
@@ -420,7 +422,14 @@ CODE_22E1BB:
     LdyImm(0x34);
 CODE_22E1C2:
     Sty(0x02C1);
-    // CODE_22E1C5
+    CODE_22E1C5();
+}
+
+// CODE_22E1C5 ($22E1C5; line 25981): CODE_22E134 falls in here, and the
+// ending's world roll call JSLs it directly with 16-bit A and $02C1 = $1E
+// (split out of CODE_22E134 by M8): the water's Layer 3 tilemap in the
+// decompression buffer, to VRAM through CODE_22E262.
+void LevelSetup::CODE_22E1C5() {
     Rep(0x10);
     LdxImm(0x0FFE);
     LdaImm(0x31FF);

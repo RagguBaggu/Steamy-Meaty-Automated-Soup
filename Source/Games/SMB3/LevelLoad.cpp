@@ -63,7 +63,7 @@ void LevelLoader::SMB3_LoadLevelRoutine_Main() {
         case 0x0D: SMB3_InitializeTileset0DLevel_Cloud_Main(); return;
         case 0x0E: SMB3_InitializeTilesetXXLevel_GrassyPlainUndergroundOrBonus_Main(); return;
         case 0x0F: case 0x10: case 0x11: SMB3_InitializeTilesetXXLevel_Minigame_Main(); return;
-        case 0x12: Untranslated("SMB3_InitializeTileset12Level_BattleMode_Main (M9)");
+        case 0x12: SMB3_InitializeTileset12Level_BattleMode_Main(); return;
         default: DispatchOverrun("DATA_209BCC", a);
     }
 }
@@ -456,7 +456,7 @@ void LevelLoader::SMB3_LoadResizableObjects_Main() {
         case 0x0D: SMB3_ProcessSnowyCloudLevelResizableObjects_Main(); return;
         case 0x0E: SMB3_ProcessUndergroundAndBonusRoomResizableObjects_Main(); return;
         case 0x0F: case 0x10: case 0x11: SMB3_ProcessSpadeLevelIntroResizableObjects_Main(); return;
-        case 0x12: Untranslated("SMB3_ProcessBattleModeResizableObjects_Main (M9)");
+        case 0x12: SMB3_ProcessBattleModeResizableObjects_Main(); return;
         default: DispatchOverrun("DATA_209C0C", a);
     }
 }
@@ -479,7 +479,7 @@ void LevelLoader::SMB3_LoadStaticObjects_Main() {
         case 0x0D: CODE_25B126(); return;
         case 0x0E: CODE_24AEF3(); return;
         case 0x0F: case 0x10: case 0x11: CODE_23914A(); return;
-        case 0x12: Untranslated("CODE_23A5E8 (Battle Mode's static objects, M9)");
+        case 0x12: CODE_23A5E8(); return;
         default: DispatchOverrun("DATA_209C4C", a);
     }
 }

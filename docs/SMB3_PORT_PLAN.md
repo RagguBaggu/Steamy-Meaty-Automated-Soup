@@ -903,6 +903,74 @@ zeroed, and the map music goes out.
 Still to do for M2's gate, on the cartridge: world 1's map VRAM (BG1/BG3
 tilemaps) and CGRAM against Mesen, once the title's compare is run.
 
+### SMB3 release candidate 1 (2026-09-26)
+
+With M8 and M9 in, SMB3 is code-complete: the only stubs left are two the
+cartridge cannot reach (the title's debug mode, and a `CODE_20CF66` entry
+past its table), plus M7's five retail-crash stops, which no level reaches.
+On the merged tree: `--check` passes, M5's cartridge trace is IDENTICAL,
+`sprite_dev` is 32,346/32,346 identical with nothing untranslated, and the
+whole-level sweep reaches no stub in any of the 211 levels. It is a release
+candidate, not complete: by the project's rule that word waits for outside
+testers. The port as a whole is **version 0.8** (`project(SMASPort VERSION
+0.8.0)`, shown in the window title).
+
+### M9 results (2026-09-26)
+
+Battle Mode, both ways in: the title menu's Battle, and the duel two players
+start on the 2-player map.
+
+- **The engine** (`LevelEngineM9a`-`d.cpp`, four agents): the per-frame
+  spine (`SMB3_BattleMode_ProcessBattleMode`, the players, the rounds, the
+  results screen, the cards), the Battle sprites and their statuses, the
+  collisions, the POW, the spawner, and the five-coin win. M9d forwards
+  two routines Game already has (`$29C82B`, `$008B47`) through `HostCall`;
+  the decompressor and the WRAM DMA take register arguments, so they are
+  register-level copies.
+- **The Game side** (`BattleMode.cpp`, one agent): the boot and main loop
+  (`SMB3_BattleMode_BootUpBattleMode`, `[[noreturn]]`: CONTINUE loops,
+  QUIT is `ExitToShell`), the map duel (`CODE_2086C5` in `LevelFromMap`,
+  `BattleStage_CODE_209473`, `LevelDone` split at `$208F7C`), and the
+  loader's tileset `$12` arms (`LevelLoadBattle.cpp`, 14 members).
+- **An engine the scope missed**: the map duel runs `CODE_23E190` every
+  frame, a bank-`$23` engine of its own (`$23E000`-`$23FA2B`) the boot-rooted
+  walk never reached. The Game-side agent scaffolded it
+  (`LevelEngineM9Duel1`/`2.cpp`, 131 routines) and two more agents
+  translated it.
+- **Found on the way**: Battle Mode's graphics DMA reads `$3DA000`-`$3DBFFF`
+  in one go, and the blank `$3DA800` block between two assets was unmapped
+  (new manifest entry `SMB3_GFX_Bank3DBlank`: **re-import the ROM**); the
+  map engine now gets the X and Y `OverworldTileAnimations` leaves
+  (`SMB3_ExecutePtr_Long` stores Y into `$05`); and the boot's `$0500`
+  clear is `DEY / BPL` from `$9D`, so it clears only `$059D` -- a retail
+  quirk, kept.
+- The probe grew `--press2`, `--hold F-T:BTN`, `--hold2` (both pads) and
+  `--audio` (the SPC700 in lockstep: the results screen waits for the sound
+  engine's echo on `$2142`).
+
+**Verified against the cartridge's own code.** Each engine unit to coverage:
+M9a 1,144 staged states plus 8,024 end-to-end frames (Mario's and Luigi's
+match wins, the results screen, CONTINUE and QUIT), M9b 7,130 of 7,132
+(the two are a table overrun no retail game reaches and a retail crash),
+M9c 3,681, M9d 459, the duel engine 3,636 + 3,985 -- all identical. End to
+end, the cartridge's own Battle Mode and duels run on the oracle from the
+port's state with the real VBlank every frame, WRAM/VRAM/CGRAM/OAM/SRAM
+compared: title to Battle, two matches, 2,908 frames; three duels, 9,206
+frames; all identical.
+
+### M8 results (2026-09-26)
+
+The ending: after Bowser, Peach's room and her letter, the roll call of all
+eight worlds, THE END, PUSH START, and the pause menu's QUIT / SAVE&QUIT back
+to the SMAS title (`Ending.cpp`, `LevelEngineEnding.cpp`, the roll call's
+two VBlank uploads in `VBlank.cpp`). Most of what it calls already existed
+(the decompressor, the Layer 2 background buffer, the stripe uploader, the
+pause menu); `LevelSetup::CODE_22E134` was split at `CODE_22E1C5`, which the
+roll call enters with a 16-bit A. Verified: 5,692 routine states identical,
+and the cartridge's whole ending run on the oracle frame by frame against the
+port -- Mario 7,939 frames, Luigi 2,639, the menu's save and reset 195 -- with
+0 differences.
+
 ### M7 results (2026-09-25)
 
 Every sprite in SMB3 is translated. Worlds 2-8's enemies, bosses and

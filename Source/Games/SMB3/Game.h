@@ -82,8 +82,9 @@ namespace Games::SMB3 {
 // stand-in (P0); the title screen (M1, TitleScreen.cpp/TitleSprites.cpp);
 // and the map load and its frame loop (M2, Overworld.cpp, StatusBar.cpp,
 // LevelGraphics.cpp). The map engine (M6), leaving the map for a level
-// (M3), Battle Mode (M9), the minigames' NMI-side code (M6) and the
-// ending's roll-call uploads (M8) are stubs that log once; the blocking
+// (M3) and the minigames' NMI-side code (M6) are stubs that log once (the
+// ending, M8, is in: Ending.cpp; Battle Mode, M9, is BattleMode.cpp and
+// LevelEntry.cpp's duel); the blocking
 // ones wait for VBlank forever, so the fiber, the VBlank and the IRQ keep
 // running.
 class Game {
@@ -332,6 +333,42 @@ private:
     void UploadTileRow_CODE_29EA32();      // $29EA32
     void UploadBlockTile_CODE_29EA69();    // $29EA69
     void RollcallGraphics_CODE_20CFD9();   // $20CFDC (listing CODE_20CFD9)
+    void RollcallTilemap_CODE_20CF66();    // $20CF69 (listing CODE_20CF66), M8
+    void RollcallCurtainRow_CODE_20D117(); // $20D11A, with CODE_20D2BE ($20D2C1)
+
+    // --- the ending (Ending.cpp, M8) ---
+    // Both flows wait; they end in the world-select pause menu's
+    // JML SMAS_ResetToSMASTitleScreen, so they never return.
+    [[noreturn]] void ProcessPart1OfEnding();     // SMB3_ProcessPart1OfEnding_Main ($20C617)
+    void Part1OfEndingSetup_20C621();             // $20C621-$20C7BA: Peach's room, up to CODE_20C7B8
+    void EndingFrame_CODE_20C7C7();               // $20C7CA: the timers, the scene, the two sprites
+    void EndingState_CODE_20C806();               // $20C809: DATA_20C80C by PeachRescued_CurrentState
+    void EndingTextBox_CODE_20C9E0();             // $20C9E3: DATA_20C9E6 by the text box's state
+    [[noreturn]] void ProcessEndingWorldRollcallScreen(); // SMB3_ProcessEndingWorldRollcallScreen_Main ($20CB96)
+    void RollcallSetup_20CBA1();                  // $20CBA1-$20CDFC: the roll call's screen, up to CODE_20CDFA
+    void RollcallTheEndSetup_20CE52();            // $20CE52-$20CE87: after world 8, up to CODE_20CE85
+    void RollcallFrame_CODE_20D0B7();             // $20D0BA: DATA_20D0C1 by WorldRollcall_CurrentState
+    void RollcallTileAnimations_CODE_20D09D();    // $20D0A0
+    void RollcallDrawSprites_20D162();            // SMB3_WorldRollCallState07_DrawSprites_Main ($20D162)
+    void RollcallFadeIn_CODE_20D1E6();            // $20D1E9
+    void RollcallLoadLayer2BG_20D206();           // SMB3_WorldRollCallState09_LoadLayer2BGAndWait_Main ($20D206)
+    void RollcallFadeOut_CODE_20D265();           // $20D268
+    void DrawTheEnd_CODE_20CEAB();                // $20CEAE
+    void DrawPushStartText();                     // SMB3_DrawPushStartText_Main ($2AFE63)
+    void ClearPalettes_CODE_20B097();             // $20B09A
+    void BackdropToFixedColour_CODE_29CE10();     // $29CE10
+    void RollcallPalettes_CODE_29CE95();          // $29CE95
+    void TheEndPalette_CODE_29CFB6();             // $29CFB6
+    void FadeRows_CODE_29D232();                  // $29D232
+    void RunBGTilemapBuffer(uint8_t a, uint8_t x, uint8_t y); // JSL SMB3_BufferBGTilemap_Main ($2A8DB6)
+
+    // --- Battle Mode from the title menu (BattleMode.cpp, M9) ---
+    // The flow waits and ends in JML SMAS_ResetToSMASTitleScreen, so it
+    // never returns.
+    [[noreturn]] void BattleModeBootUp();         // SMB3_BattleMode_BootUpBattleMode_Main ($20A2D0)
+    void BattleModeSetup_20A2D0();                // $20A2D0 up to its JSL CODE_29E29D (no waits)
+    void BattleModeRoundWon_20A39C();             // $20A39C: CODE_20A351's exit, the round's score
+    void BattleModeResultsStripes_20A3CE();       // $20A3CE: CODE_20A387's exit, the stripe table
 
     // --- the map (Overworld.cpp, M2) ---
     // The entry points the map and level phases JMP to, for MainFlow's
@@ -346,6 +383,7 @@ private:
         Level_208691, // which level, then its load
         Level_208753, // the load itself (a spade game's restart re-enters here)
         Level_208F76, // after a level
+        Level_208F7C, // CODE_208F76 past its two stores (the map duel's exit, CODE_209571)
     };
     [[noreturn]] void MainFlow(Next at);
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
@@ -374,6 +412,12 @@ private:
     Next EnterLevelScreen(bool iris);           // CODE_208A75 (the iris) or CODE_208BD5, then the loop
     Next LevelLoop_CODE_208CE5();               // $208D20 (listing CODE_208CE5): the level's frame loop
     Next LevelDone_CODE_208F76();               // $208F76 (listing): after a level
+    Next LevelDone_CODE_208F7C();               // $208FB7 (listing CODE_208F7C): its part after the two stores
+    // The map's 2-player duel (M9): CODE_2086C5's stage pick is in
+    // LevelFromMap_CODE_208691; the stage itself, CODE_23E190 a frame at a
+    // time, then the winner's swap.
+    Next BattleStage_CODE_209473();             // $2094AE (listing CODE_209473), to CODE_209571
+    void BattleStageSwap_CODE_2094E6(uint8_t x); // $209521 (listing CODE_2094E6): the map places and score swapped
     Next PipeExit_CODE_208E81();                // CODE_208E81: the loop's $0414 exit, to the reload
     Next ReturnToMap_CODE_2090BF();             // $2090FA (listing CODE_2090BF): the level's result, the map
     Next NextPlayersTurn_CODE_2084F8(uint8_t x);  // CODE_2084F8: the next player with lives, the map
@@ -412,6 +456,7 @@ private:
     void UploadStripeTable_CODE_2A8C9A();       // $2A8C9A
     void WorldIntroBox_CODE_238036();           // $238036
     void OverworldTileAnimations();             // SMB3_OverworldTileAnimations_Main ($29BD35)
+    uint8_t tileAnimExitX_ = 0, tileAnimExitY_ = 0;  // the X and Y it leaves (the map loop's next JSL)
 
     // --- the status bar (StatusBar.cpp) ---
     void StatusBarCards_CODE_20F58D();          // $20F58C (listing CODE_20F58D)

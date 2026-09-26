@@ -162,6 +162,17 @@ engine's process table before the loop's exit check. `--seed-from`
 overwrites the frame counter and RNG at t = 0, so the walk's timing does
 not show in the trace.
 
+### Both pads and the APU (M9)
+
+`--press2 F:BTN` taps the second controller like `--press`; `--hold F-T:BTN`
+and `--hold2 F-T:BTN` hold buttons from frame F to T. `--audio` runs the
+SPC700 in lockstep (one frame of samples per frame): Battle Mode's results
+screen waits for the sound engine to echo on `$2142`, so without it that
+screen never takes input. Dumps also write `apu.bin` and `vblanks.txt`.
+`build/m8/e2e.py` and `build/m9flow/e2e.py` run the cartridge's own blocking
+flows (the ending, Battle Mode, the duel) on the oracle frame by frame from a
+port dump, the real VBlank at every wait, and compare every frame.
+
 ### The map (M6)
 
 `player_trajectory.py --map 1` runs the map loop on the oracle for each

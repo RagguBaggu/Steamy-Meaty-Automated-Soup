@@ -42,6 +42,11 @@
 //   --press F:BTN  hold buttons from SMB3 frame F for 4 frames; BTN is any
 //                  of S(tart) E(select) A B X Y L R U D < > (d-pad left and
 //                  right) -- e.g. 120:S or 300:>B.
+//   --press2 F:BTN the same for pad 2 (M9's Battle Mode).
+//   --audio        run the SPC700 in lockstep, a frame of samples per frame,
+//                  so the sound engine's echo on $2140-$2143 moves.
+//   --hold F-T:BTN / --hold2 F-T:BTN  pad 1 / pad 2 holds BTN from frame F
+//                  up to T (exclusive).
 //   -v             print $7FFF00, the VBlank path and the frame counter each frame.
 //
 // --check        the P0/M1 gate as assertions (exit code 1 on a failure):
@@ -252,10 +257,25 @@ struct Rig {
     // Layers masked out of the main and sub screens just before rendering
     // (--hide): bit 0-3 BG1-BG4, bit 4 OBJ.
     uint8_t hide = 0;
+    // --audio: run the SPC700 a frame's worth of samples after each frame, as
+    // the app does, so the sound engine's echo on $2140-$2143 moves (Battle
+    // Mode's results screen waits for it). Off by default: every existing
+    // trace was taken with the engine frozen.
+    bool audio = false;
+    double audioCarry = 0.0;
+    std::vector<int16_t> audioBuffer;
 
-    void Frame(uint16_t pad, bool render) {
+    void Frame(uint16_t pad, bool render, uint16_t pad2 = 0) {
         input.DebugSetState(0, pad);
+        input.DebugSetState(1, pad2);
         cart->RunFrame();
+        if (audio) {
+            audioCarry += 32000.0 / 60.0988;
+            const int samples = static_cast<int>(audioCarry);
+            audioCarry -= samples;
+            audioBuffer.resize(static_cast<size_t>(samples) * 2);
+            apu.SongProvider().RenderAudio(audioBuffer.data(), static_cast<size_t>(samples), 32000);
+        }
         if (render) {
             if (hide != 0) {
                 bus.Write8(0x212C, static_cast<uint8_t>(ppu.DebugMainScreen() & ~hide));
@@ -721,6 +741,16 @@ void DumpState(Rig& r, const std::string& dir, const char* prefix) {
     WriteFile(dir + "/" + prefix + "cgram.bin", r.ppu.DebugCGRAM(), 0x200);
     WriteFile(dir + "/" + prefix + "oam.bin", r.ppu.DebugOAM(), 0x220);
     WriteFile(dir + "/" + prefix + "sram.bin", r.bus.SRAMData(), r.bus.SRAMSize());
+    // The APU ports as the CPU reads them (the sound engine's echo): M9's
+    // end-to-end oracle feeds them to the cartridge side.
+    uint8_t apu[4];
+    for (uint32_t i = 0; i < 4; ++i) apu[i] = r.bus.Read8(0x2140 + i);
+    WriteFile(dir + "/" + prefix + "apu.bin", apu, sizeof apu);
+    // How many VBlanks SMB3 has run: a frame with the NMI off (the music
+    // upload's handshake) adds none, which is how M9's end-to-end oracle
+    // pairs the cartridge's VBlanks with the port's frames.
+    const std::string vblanks = std::to_string(r.cart->Smb3().VBlankCount()) + "\n";
+    WriteFile(dir + "/" + prefix + "vblanks.txt", reinterpret_cast<const uint8_t*>(vblanks.data()), vblanks.size());
 }
 
 int RunOracleDump(const std::string& dir, const std::string& romPath) {
@@ -2066,7 +2096,9 @@ int main(int argc, char** argv) {
     uint32_t forceLevel = 0, forceSprites = 0;
     uint8_t forceTileset = 0;
     uint8_t hide = 0;
+    bool audio = false;
     std::vector<Tap> presses;
+    std::vector<Tap> presses2;  // --press2: pad 2
     std::string oracleDir, romPath = "rom/Super Mario All-Stars (USA).sfc";
     std::string traceScript, traceCols = kDefaultTraceCols;
     int traceFc = -1;
@@ -2085,6 +2117,7 @@ int main(int argc, char** argv) {
         if (a == "--shell") viaShell = true;
         else if (a == "--skip-title") skipTitle = true;
         else if (a == "--render") render = true;
+        else if (a == "--audio") audio = true;
         else if (a == "-v") verbose = true;
         else if (a == "--frames" && more) {
             frames = std::atoi(argv[++i]);
@@ -2127,6 +2160,24 @@ int main(int argc, char** argv) {
             const size_t colon = v.find(':');
             if (colon == std::string::npos) { std::fprintf(stderr, "--press F:BTN\n"); return 2; }
             presses.push_back({std::atoi(v.substr(0, colon).c_str()), ParseButtons(v.substr(colon + 1))});
+        } else if ((a == "--press2" || a == "--hold" || a == "--hold2") && more) {
+            // --press2 F:BTN is --press for pad 2; --hold/--hold2 F-T:BTN hold
+            // pad 1/2's buttons from frame F up to T (exclusive).
+            const std::string v = argv[++i];
+            const size_t colon = v.find(':');
+            if (colon == std::string::npos) { std::fprintf(stderr, "%s needs F:BTN\n", a.c_str()); return 2; }
+            const uint16_t buttons = ParseButtons(v.substr(colon + 1));
+            if (a == "--press2") {
+                presses2.push_back({std::atoi(v.substr(0, colon).c_str()), buttons});
+            } else {
+                const std::string range = v.substr(0, colon);
+                const size_t dash = range.find('-');
+                const int from = std::atoi(range.substr(0, dash).c_str());
+                const int to = dash == std::string::npos ? from + 1 : std::atoi(range.substr(dash + 1).c_str());
+                for (int f = from; f < to; f += kTapFrames) {
+                    (a == "--hold" ? presses : presses2).push_back({f, buttons});
+                }
+            }
         } else if (a == "--check") mode = Mode::Check;
         else if (a == "--demo3") mode = Mode::Demo3;
         else if (a == "--oracle-dump" && more) { mode = Mode::Oracle; oracleDir = argv[++i]; }
@@ -2179,6 +2230,7 @@ int main(int argc, char** argv) {
     auto r = std::make_unique<Rig>();
     if (!r->Boot()) return 1;
     r->hide = hide;
+    r->audio = audio;
     if (viaShell) {
         const int f = r->RunShellIntoSmb3(render);
         std::printf("the shell launched SMB3 at frame %d\n", f);
@@ -2191,14 +2243,17 @@ int main(int argc, char** argv) {
         for (const Poke& p : pokes) {
             if (p.frame == f) r->bus.Write8(p.address, p.value);
         }
-        uint16_t pad = 0;
+        uint16_t pad = 0, pad2 = 0;
         for (const Tap& t : presses) {
             if (f >= t.frame && f < t.frame + kTapFrames) pad |= t.buttons;
+        }
+        for (const Tap& t : presses2) {
+            if (f >= t.frame && f < t.frame + kTapFrames) pad2 |= t.buttons;
         }
         std::vector<Games::SMB3::Game::RegisterWrite> regTrace;
         const bool traceThis = std::find(regFrames.begin(), regFrames.end(), f) != regFrames.end();
         if (traceThis) r->cart->Smb3().DebugTraceRegisterWrites(&regTrace);
-        r->Frame(pad, render);
+        r->Frame(pad, render, pad2);
         if (traceThis) {
             r->cart->Smb3().DebugTraceRegisterWrites(nullptr);
             std::printf("register writes in frame %d:", f);

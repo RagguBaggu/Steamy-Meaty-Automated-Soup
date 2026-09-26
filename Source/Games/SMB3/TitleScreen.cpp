@@ -115,7 +115,7 @@ bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
         case 0x2AF9A9: case 0x2AFA63: case 0x2A82EA: case 0x29BF84: case 0x22E134: case 0x22E2E4:
         case 0x22E338: case 0x22E3E5: case 0x22E483: case 0x22E499: case 0x22E4B1: case 0x22E4D1:
         case 0x22E4F5: case 0x22E518: case 0x22E5AC: case 0x22E64D: case 0x2AB48E: case 0x239344:
-        case 0x2A841C: {
+        case 0x2A841C: case 0x22E1C5: {
             LevelSetup setup(bus_);
             setup.SetIoHook(&Game::TraceIo, this);
             try {
@@ -189,6 +189,26 @@ bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
         case 0x2090FA: ReturnToMap_CODE_2090BF(); return true;
         case 0x22E103: GetRand(); return true;  // SMB3_GetRand_Main
         case 0x00922D: SaveGame_CODE_00922D(); return true;  // SMB3_SaveGame_Main
+        // M8: the ending's non-waiting pieces (Ending.cpp) and the roll
+        // call's VBlank uploads (VBlank.cpp). The two setups end where the
+        // flows first wait (CODE_20C7B8 / CODE_20CDFA / CODE_20CE85, hooked on
+        // the cartridge side).
+        case 0x20C621: Part1OfEndingSetup_20C621(); return true;
+        case 0x20C7CA: EndingFrame_CODE_20C7C7(); return true;
+        case 0x20CBA1: RollcallSetup_20CBA1(); return true;
+        case 0x20CE52: RollcallTheEndSetup_20CE52(); return true;
+        case 0x20D0BA: RollcallFrame_CODE_20D0B7(); return true;
+        case 0x20D162: RollcallDrawSprites_20D162(); return true;
+        case 0x20D206: RollcallLoadLayer2BG_20D206(); return true;
+        case 0x20CEAE: DrawTheEnd_CODE_20CEAB(); return true;
+        case 0x2AFE63: DrawPushStartText(); return true;
+        case 0x20B09A: ClearPalettes_CODE_20B097(); return true;
+        case 0x29CE10: BackdropToFixedColour_CODE_29CE10(); return true;
+        case 0x29CE95: RollcallPalettes_CODE_29CE95(); return true;
+        case 0x29CFB6: TheEndPalette_CODE_29CFB6(); return true;
+        case 0x29D232: FadeRows_CODE_29D232(); return true;
+        case 0x20CF69: RollcallTilemap_CODE_20CF66(); return true;
+        case 0x20CFDC: RollcallGraphics_CODE_20CFD9(); return true;
         // M4: the level engine, register level (LevelEngine.h): any of its
         // routines, entered as the oracle enters them.
         default: {

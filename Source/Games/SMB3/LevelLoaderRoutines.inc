@@ -500,3 +500,19 @@ void CODE_23924F(); // $23924F, line 30031
 void CODE_23928C(); // $23928C, line 30074
 void CODE_2392AF(); // $2392AF, line 30098
 void CODE_2392D2(); // $2392D2, line 30122
+
+// M9 (Battle Mode's tileset $12), added by M9 flow: LevelLoadBattle.cpp.
+void SMB3_InitializeTileset12Level_BattleMode_Main(); // $23A548, line 105055
+void SMB3_ProcessBattleModeResizableObjects_Main(); // $23A569, line 32893
+void CODE_23A5E8(); // $23A5E8, line 32954
+void CODE_23A5FE(); // $23A5FE, line 32971
+void CODE_23A603(); // $23A603, line 32975
+void CODE_23A608(); // $23A608, line 32979
+void CODE_23A60A(); // $23A60A, line 32981
+void CODE_23A61F(); // $23A61F, line 32996
+void CODE_23A635(); // $23A635, line 33014
+void CODE_23A63A(); // $23A63A, line 33018
+void CODE_23A63C(); // $23A63C, line 33020
+void CODE_23A658(); // $23A658, line 33041
+void CODE_23A660(); // $23A660, line 33049
+void CODE_23A920(); // $23A920, line 33454

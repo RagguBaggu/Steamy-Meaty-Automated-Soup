@@ -617,6 +617,9 @@ constexpr std::array kManifest = {
     Entry{Game::SMB3, "SMB3_Palettes", 0x3C8800, 0x2C00, R},
     Entry{Game::SMB3, "SMB3_CompressedTilemaps", 0x3CC600, 0x3A00, R},
     Entry{Game::SMB3, "SMB3_GFX_Bank3DBattleMode", 0x3D8000, 0x2800, R},
+    // M9: Battle Mode's LoadGFXTilemapsAndPalette DMAs $3DA000-$3DBFFF in one
+    // go, so the blank block between the two above is read too.
+    Entry{Game::SMB3, "SMB3_GFX_Bank3DBlank", 0x3DA800, 0x0800, R},
     Entry{Game::SMB3, "SMB3_GFX_Bank3DKoopa", 0x3DB000, 0x1000, R},
     Entry{Game::SMB3, "SMB3_GFX_Bank3DRollcall", 0x3DE000, 0x1800, R},
 };

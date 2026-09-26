@@ -15,8 +15,10 @@
 // music bank, the loader (LevelLoader), the graphics, the Layer 3 setup,
 // the status bar, the first screen and the iris into the level's frame
 // loop (CODE_208CE5), and out again after the level. The player (M4), the
-// sprites (M5), the reserve box and minigames (M6), the pause menu and the
-// ending (M8) and Battle Mode (M9) are stubs.
+// sprites (M5), the reserve box and minigames (M6) and the pause menu are
+// LevelEngine's; the ending (M8) is Ending.cpp's. The map's 2-player duel
+// (M9: CODE_2086C5's stage pick, CODE_209473's stage) is here; Battle Mode
+// from the title menu is BattleMode.cpp.
 //
 // The register-heavy leaves (the iris, CODE_29BF84, the Layer 3 setups, the
 // background's first screen, the loading letters) are LevelSetup's, run
@@ -86,6 +88,15 @@ constexpr uint16_t kLayer3Cave = 0xA800;
 constexpr uint16_t kLayer3CaveSize = 0x0400;
 constexpr uint16_t kLayer3AirshipClouds = 0xAC00;
 constexpr uint16_t kLayer3AirshipCloudsSize = 0x0400;
+
+// The map's 2-player duel (M9).
+constexpr uint32_t kBattleModeLevelDataPtrs = 0x21A381;  // the stages' level data (dw, bank $21)
+constexpr uint8_t kTilesetBattle = 0x12;
+constexpr uint8_t kBattleStages = 0x0C;
+constexpr uint8_t kMapTileSkyTower = 0xBC;  // world 5's tower: its panel is a level, never a duel
+constexpr uint32_t kProcessDuel_CODE_23E190 = 0x23E190;   // the duel's frame (bank $23)
+constexpr uint32_t kBattleLoadSpriteGfx = 0x20AFC3;       // SMB3_BattleMode_LoadSpriteGFX_Main
+constexpr uint32_t kFadeIn_CODE_29E29D = 0x29E29D;        // the fade in (it waits)
 
 constexpr uint8_t kOWSpr03_HammerBro = 0x03;
 constexpr uint8_t kOWSpr09_NSpade = 0x09;
@@ -326,11 +337,28 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         W8(0x0500 + static_cast<uint32_t>(y), 0x00);
     }
     const uint8_t battle = R8(Ram::Overworld_Load2PlayerBattleFlag);
-    if (battle != 0 && R8(Ram::Global_CurrentlyProcessedMap16TileLo) != 0xBC) {
-        BlockingStub("the 2-player battle from the map (CODE_2086C5, BattleModeLevelDataPtrs)", "M9");
+    if (battle != 0 && R8(Ram::Global_CurrentlyProcessedMap16TileLo) != kMapTileSkyTower) {
+        // CODE_2086C5 (line 806): the two players met on the map -- the
+        // duel's next stage (tileset $12; `JSR CODE_2095D4` is a lone RTS),
+        // twelve of them in turn, from BattleModeLevelDataPtrs. The sprite
+        // list is left as it was.
+        W8(Ram::Global_TilesetFromHeader, kTilesetBattle);
+        uint8_t stage = static_cast<uint8_t>(R8(Ram::BattleMode_CurrentStage) + 1);
+        W8(Ram::BattleMode_CurrentStage, stage);
+        if (stage == kBattleStages) {
+            stage = 0x00;
+            W8(Ram::BattleMode_CurrentStage, stage);
+        }
+        // CODE_2086E5.
+        const uint8_t x = static_cast<uint8_t>(stage << 1);
+        W8(Ram::Level_LevelDataPtrLo, R8(kBattleModeLevelDataPtrs + x));
+        W8(Ram::Level_LevelDataPtrHi, R8(kBattleModeLevelDataPtrs + x + 1));
+        W8(Ram::Level_LevelDataPtrBank, static_cast<uint8_t>(kBattleModeLevelDataPtrs >> 16));
+    } else {
+        // CODE_2086F7.
+        RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
-    // CODE_2086F7.
-    RunLevelSetup(0x29BF84, battle != 0 ? 0xBC : 0x00, 0x05, 0x00);
+    // CODE_2086FB.
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
         const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;
@@ -380,7 +408,7 @@ Game::Next Game::LoadLevel_CODE_208753() {
         case LevelScreen::SlidingPicture: return SlidingPictureGame_CODE_20878C();
         case LevelScreen::CardGame: return CardGame_CODE_2087F7();
         case LevelScreen::ThroneRoom: return ThroneRoom_CODE_208FC2();
-        case LevelScreen::BattleStage: BlockingStub("CODE_209473 (a Battle Mode stage)", "M9");
+        case LevelScreen::BattleStage: return BattleStage_CODE_209473();
         case LevelScreen::Iris: return EnterLevelScreen(true);
         case LevelScreen::NoIris: break;
     }
@@ -868,7 +896,11 @@ Game::Next Game::LevelDone_CODE_208F76() {
     // CODE_208F76 (line 1873): after a level.
     W8(0x0728, 0x00);
     WriteNmiTimen(0x00);
-    // CODE_208F7C.
+    return LevelDone_CODE_208F7C();
+}
+
+Game::Next Game::LevelDone_CODE_208F7C() {
+    // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
         return Next::Level_208691;
@@ -880,7 +912,7 @@ Game::Next Game::LevelDone_CODE_208F76() {
     if (R8(0x0713) == 0 && R8(Ram::Level_TriggerEndingFlag) != 0) {
         W8(0xFF, 0xA8);
         W8(Ram::Global_CurrentVBlankRoutinePath, 0x20);
-        BlockingStub("SMB3_ProcessPart1OfEnding_Main (the ending)", "M8");
+        ProcessPart1OfEnding();  // JMP SMB3_ProcessPart1OfEnding_Main (Ending.cpp): never returns
     }
     // CODE_208FB8.
     W8(0xFF, 0x28);
@@ -1017,6 +1049,80 @@ Game::Next Game::ThroneRoom_CODE_208FC2() {
     }
     W8(Ram::Global_CurrentWorld, static_cast<uint8_t>(R8(Ram::Global_CurrentWorld) + 1));
     return Next::Map_2080B9;
+}
+
+// --- the map's 2-player duel (M9) -------------------------------------------------
+
+Game::Next Game::BattleStage_CODE_209473() {
+    // CODE_209473 ($2094AE; line 2431): the duel's stage, loaded by
+    // CODE_208753 like a level (tileset $12). Its sprite graphics, the first
+    // screen, the Hammer Bro encounter's music (held in the backup until the
+    // loop's first frame), the palettes and the fade in; then CODE_23E190
+    // (the duel, bank $23) a frame at a time until it sets $0014; the fade
+    // out; and the players' map places and score swapped unless the winner
+    // ($078C - 1) is already the current player. Back at CODE_208F7C with
+    // $0713 set, as after a death.
+    W8(Ram::Global_MainScreenLayersMirror, 0x15);
+    W8(Ram::Global_SubScreenLayersMirror, 0x02);
+    W8(Ram::Global_ColorMathSelectAndEnableMirror, 0x20);
+    RunLevelEngine(kBattleLoadSpriteGfx, 0x20, 0x00, 0x00);
+    LoadColumns_CODE_209C85();
+    RunLevelSetup(0x2AB48E, 0x00, 0x00, 0x00);
+    W8(Ram::Global_CurrentVBlankRoutinePath, 0xC0);
+    W8(Ram::Global_CurrentRasterEffect, 0x80);
+    W8(Ram::Global_MusicRegisterBackup, static_cast<uint8_t>(Def::LevelMusic_HammerBroEncounter));
+    LoadPalettes_CODE_29C82B();  // JSL CODE_29C794
+    W8(0x7E3955, 0x00);
+    RunLevelEngine(kFadeIn_CODE_29E29D, 0x00, 0x00, 0x00);
+    WriteNmiTimen(0x80);
+    do {
+        // CODE_2094AF ($2094EA).
+        WaitForVBlank_CODE_20801F();
+        const uint8_t backup = R8(Ram::Global_MusicRegisterBackup);
+        if (backup != 0) {
+            W8(Ram::Global_MusicCh1, backup);
+            W8(Ram::Global_MusicRegisterBackup, 0x00);
+        }
+        // CODE_2094BD.
+        ResetSpriteOAM();
+        RunLevelEngine(kProcessDuel_CODE_23E190, 0x00, 0x00, 0x00);
+    } while (R8(0x0014) == 0);
+    FadeOutOfLevel_CODE_29E2B6();
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    WaitForVBlank_CODE_20801F();
+    const uint8_t x = static_cast<uint8_t>(R8(0x078C) - 1);
+    if (x != R8(Ram::Level_Player_CurrentCharacter)) {
+        BattleStageSwap_CODE_2094E6(x);
+    }
+    // CODE_209571 ($2095AC).
+    const uint8_t winner = R8(0x078C);
+    W8(0x0713, winner);
+    W8(Ram::Level_Player_CurrentCharacter, static_cast<uint8_t>(winner - 1));
+    return Next::Level_208F7C;
+}
+
+void Game::BattleStageSwap_CODE_2094E6(uint8_t x) {
+    // CODE_2094E6 ($209521; line 2477): X is $078C - 1, Y the other player.
+    // Y's map position (the five $7E397D-$7E3987 bytes, through DB = $7E)
+    // and $0722/$0724 are exchanged with X's -- the Y bytes staged in
+    // $00-$06 -- then the current score is reloaded from X's save slot.
+    const uint8_t y = static_cast<uint8_t>(x ^ 0x01);
+    static constexpr uint32_t kPlaces[5] = {0x7E397D, 0x7E397F, 0x7E3981, 0x7E3985, 0x7E3987};
+    W8(0x05, R8(0x0722 + y));
+    W8(0x06, R8(0x0724 + y));
+    for (uint32_t i = 0; i < 5; ++i) W8(i, R8(kPlaces[i] + y));
+    for (uint32_t i = 0; i < 5; ++i) W8(kPlaces[i] + y, R8(kPlaces[i] + x));
+    for (uint32_t i = 0; i < 5; ++i) W8(kPlaces[i] + x, R8(i));
+    W8(0x0722 + x, R8(0x05));
+    W8(0x0724 + x, R8(0x06));
+    // IndividualPlayerData[x].Score - [0].ReserveSlots: $1F, + $23 for 1.
+    uint8_t s = static_cast<uint8_t>(x == 0x01 ? 0x1F + 0x23 : 0x1F);
+    for (uint32_t i = 0; i < 3; ++i) {
+        // CODE_209565.
+        W8(Ram::Level_Player_CurrentScoreHi + i, R8(IndividualPlayerData::ReserveSlots(0) + s));
+        ++s;
+    }
 }
 
 Game::Next Game::ReturnToMap_CODE_2090BF() {

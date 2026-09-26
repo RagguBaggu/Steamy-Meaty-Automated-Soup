@@ -63,3 +63,4 @@ void CODE_2AFA63(); // $2AFA63, line 100108
 void CODE_2AFAD1(); // $2AFAD1, line 100161
 void CODE_2AFC28(); // $2AFC28, line 100354
 void CODE_2AFC71(); // $2AFC71, line 100400 (entered by a branch from another routine)
+void CODE_22E1C5(); // $22E1C5, line 25981 (added by M8: the roll call enters here)

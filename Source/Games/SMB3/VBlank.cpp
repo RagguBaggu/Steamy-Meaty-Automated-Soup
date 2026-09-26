@@ -42,6 +42,16 @@ constexpr uint8_t kBank41Graphics = 0x31; // SMB3_Bank41Graphics_Sprite_LavaLotu
 constexpr uint8_t kBank38Graphics = 0x38; // SMB3_Bank38Graphics_Layer3 ($388000)
 constexpr uint8_t kBank43Graphics = 0x33; // SMB3_Bank43Graphics_FG_AnimatedStripeNSpadeTiles ($33D800)
 
+// The ending's world roll call (M8): CODE_20CF66's two requests and
+// CODE_20CFD9's uploads (bank $20, 3 bytes above their names).
+constexpr uint32_t kDATA_20CF6E = 0x20CF71;  // CODE_20CF66's SMB3_ExecutePtr table
+constexpr uint32_t kWorldRollcallScreenGraphicsPtrBank = 0x20CF75;  // five slots x eight worlds
+constexpr uint32_t kWorldRollcallScreenGraphicsPtrHi = 0x20CF9D;
+constexpr uint32_t kDATA_20CFC2 = 0x20CFC5;  // each slot's row in those tables
+constexpr uint32_t kDATA_20CFC7 = 0x20CFCA;  // each slot's VRAM offset from $2000 (dw)
+constexpr uint32_t kDATA_20CFD1 = 0x20CFD4;  // each world's Layer 1 tilemap, from its four-world block (dw)
+constexpr uint16_t kRollcallCurtainTile = 0x085C;  // CODE_20D117's tilemap word
+
 } // namespace
 
 // --- the routine ----------------------------------------------------------------
@@ -209,10 +219,8 @@ void Game::VBlankPath_CODE_20F18C() {
     UploadOamAndGraphics_CODE_20F651();
     if (R8(Ram::Global_WaitForVBlankFlag) == 0) {
         if (R8(0xC2) != 0) {
-            // CODE_20CF66 ($20CF69): DEC $C2, then one of the roll call's two
-            // tilemap uploads (CODE_20D117/CODE_20D154). BRA CODE_20F1B4 --
-            // it skips the `STZ $28`.
-            Stub("CODE_20CF66 ($20CF69, the world roll call's tilemap uploads)", "M8");
+            // CODE_20CF66, then BRA CODE_20F1B4 -- it skips the `STZ $28`.
+            RollcallTilemap_CODE_20CF66();
         } else {
             UploadStripeImage();
             ClearStripeTableIfDone();
@@ -926,11 +934,104 @@ void Game::UploadBlockTile_CODE_29EA69() {
 void Game::RollcallGraphics_CODE_20CFD9() {
     // CODE_20CFD9 ($20CFDC). `CMP #$FF / BEQ / BPL`: the BPL tests
     // $02D3 - $FF, i.e. $02D3 + 1, so only $7F-$FE go on.
+    // Set to $80 by CODE_20D154, it steps once a VBlank: slots 0-4 (the
+    // world's five $800-byte graphics files), 5 (its Layer 1 tilemap), 6
+    // (the Layer 2 tilemap CODE_2A84B0 built), then $FF.
     const uint8_t state = R8(0x02D3);
     if (state == 0xFF || !(static_cast<uint8_t>(state + 1) & 0x80)) {
         return;
     }
-    Stub("CODE_20CFD9 ($20CFDC, the world roll call's graphics and tilemap uploads)", "M8");
+    const uint8_t slot = static_cast<uint8_t>(state & 0x7F);
+    if (slot == 0x05) {
+        // CODE_20D024: the world's quarter of its four-world Layer 1
+        // tilemap to VRAM $0400.
+        W8(0x02D3, static_cast<uint8_t>(R8(0x02D3) + 1));
+        W8(Reg::VRAMAddressIncrementValue, 0x80);
+        W16(Dma::Parameters(0), 0x1801);
+        W16(Dma::SizeLo(0), 0x0800);
+        const uint8_t world = R8(Ram::WorldRollcall_CurrentWorld);
+        const uint16_t block = static_cast<uint16_t>(world < 0x04 ? Ram::WorldRollcall_Layer1World1To4Tilemap
+                                                                  : Ram::WorldRollcall_Layer1World5To8Tilemap);
+        W16(Ram::Global_ScratchRAM00, block);
+        W16(Dma::SourceLo(0), static_cast<uint16_t>(R16(kDATA_20CFD1 + ((world & 0x03) << 1)) + R16(Ram::Global_ScratchRAM00)));
+        W8(Dma::SourceBank(0), static_cast<uint8_t>(Ram::WorldRollcall_Layer1World1To4Tilemap >> 16));
+        W16(Reg::VRAMAddressLo, 0x0400);
+        W8(Reg::DMAEnable, 0x01);
+        return;
+    }
+    if (slot == 0x06) {
+        // CODE_20D06C: the Layer 2 tilemap ($7F2000) to VRAM $0800; done.
+        W8(0x02D3, 0xFF);
+        W16(Reg::VRAMAddressLo, 0x0800);
+        W8(Reg::VRAMAddressIncrementValue, 0x80);
+        W16(Dma::Parameters(0), 0x1801);
+        W16(Dma::SourceLo(0), 0x2000);
+        W8(Dma::SourceBank(0), 0x7F);
+        W16(Dma::SizeLo(0), 0x0600);
+        W8(Reg::DMAEnable, 0x01);
+        return;
+    }
+    // CODE_20CFEF: a graphics slot, $800 bytes from the world's file.
+    W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(slot << 1));
+    const uint8_t x = static_cast<uint8_t>(R8(kDATA_20CFC2 + slot) + R8(Ram::WorldRollcall_CurrentWorld));
+    W8(Ram::Global_ScratchRAM0F, R8(kWorldRollcallScreenGraphicsPtrBank + x));
+    W8(Ram::Global_ScratchRAM0E, R8(kWorldRollcallScreenGraphicsPtrHi + x));
+    W8(Ram::Global_ScratchRAM0D, 0x00);
+    W16(Ram::Global_ScratchRAM0B, 0x0800);
+    DmaDataToVram(static_cast<uint16_t>(0x2000 + R16(kDATA_20CFC7 + R8(Ram::Global_ScratchRAM00))));  // SMB3_CopyOfDMADataToVRAM_Main
+    W8(0x02D3, static_cast<uint8_t>(R8(0x02D3) + 1));
+}
+
+void Game::RollcallTilemap_CODE_20CF66() {
+    // CODE_20CF66 ($20CF69): DEC $C2, then SMB3_ExecutePtr_Absolute through
+    // DATA_20CF6E -- CODE_20D117 for the main code's request 1, CODE_20D154
+    // for 2. (The ExecutePtr's $03 -- the caller's Y -- is not written: see
+    // ExecutePtrAbsoluteScratch.)
+    const uint8_t request = static_cast<uint8_t>(R8(0xC2) - 1);
+    W8(0xC2, request);
+    ExecutePtrAbsoluteScratch(kDATA_20CF6E, request);
+    switch (request) {
+        case 0x00:
+            RollcallCurtainRow_CODE_20D117();
+            return;
+        case 0x01:
+            // CODE_20D154: the roll call's state steps on, and CODE_20CFD9
+            // starts the next world's uploads (this same VBlank).
+            W8(Ram::WorldRollcall_CurrentState, static_cast<uint8_t>(R8(Ram::WorldRollcall_CurrentState) + 1));
+            W8(0x02D3, 0x80);
+            return;
+        default:
+            // $C2 >= 3: the ROM jumps through whatever follows the table.
+            Stub("CODE_20CF66 past DATA_20CF6E", "never on the cartridge's own paths");
+            return;
+    }
+}
+
+void Game::RollcallCurtainRow_CODE_20D117() {
+    // CODE_20D117 ($20D11A): one row of 32 curtain words at VRAM $46:$47;
+    // $44 counts the rows, then the roll call's state steps on.
+    W8(Reg::VRAMAddressIncrementValue, 0x80);
+    W8(Reg::VRAMAddressLo, R8(0x47));  // `LDA $46 / XBA / STA $2116` (16-bit)
+    W8(Reg::VRAMAddressHi, R8(0x46));
+    for (int y = 0x1F; y >= 0; --y) {
+        W16(Reg::WriteToVRAMPortLo, kRollcallCurtainTile);
+    }
+    const uint8_t rows = static_cast<uint8_t>(R8(0x44) - 1);
+    W8(0x44, rows);
+    if (rows & 0x80) {
+        W8(Ram::WorldRollcall_CurrentState, static_cast<uint8_t>(R8(Ram::WorldRollcall_CurrentState) + 1));
+        return;
+    }
+    // CODE_20D2BE: the next row, skipping $1400-$17FF.
+    const unsigned lo = R8(0x47) + 0x20u;
+    W8(0x47, static_cast<uint8_t>(lo));
+    const uint8_t hi = static_cast<uint8_t>(R8(0x46) + (lo >> 8));
+    W8(0x46, hi);
+    if (hi >= 0x18 || hi < 0x14) {
+        return;
+    }
+    W8(0x46, 0x18);
+    W8(0x47, static_cast<uint8_t>(R8(0x47) & 0x1F));
 }
 
 // --- the stripe uploader ----------------------------------------------------------

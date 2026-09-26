@@ -465,7 +465,10 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
             RunLevelEngine(0x238C1B, 0x00, 0x00, 0x00);
             continue;
         }
-        RunLevelEngine(0x2380AB, 0x00, 0x00, 0x00);  // the map engine
+        // The map engine, with the X and Y SMB3_OverworldTileAnimations left
+        // (its SMB3_ExecutePtr_Long keeps Y in $05; M9's duel e2e found the
+        // scratch byte) and A = 0 from the reserve-box check.
+        RunLevelEngine(0x2380AB, 0x00, tileAnimExitX_, tileAnimExitY_);
         const uint8_t process = R8(Ram::Overworld_CurrentProcess);
         if (process >= 0x02) {
             StatusBar_CODE_29EAA5();
@@ -984,12 +987,17 @@ void Game::OverworldTileAnimations() {
     // Queues the next of eight $200-byte uploads of the map's animated
     // tiles for the VBlank (CODE_20F9C5 reads $023E/$0240/$02CA), cycling
     // through four frames per world. World 8's dark screen (3) has none.
+    // tileAnimExitX_/Y_ record the X and Y each exit leaves, for the map
+    // loop's next JSL.
     uint8_t x = R8(Ram::Global_CurrentWorld);
+    tileAnimExitX_ = x;
     if (x == 0x07 && R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) == 0x03) {
+        tileAnimExitY_ = R8(Ram::Level_Player_CurrentCharacter);
         W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0xFF);
     } else {
         // CODE_29BD4D.
         uint8_t y = R8(0x0599);
+        tileAnimExitY_ = y;
         W8(Ram::Overworld_TileAnimationTimer, static_cast<uint8_t>(R8(Ram::Overworld_TileAnimationTimer) - 1));
         if (R8(Ram::Overworld_TileAnimationTimer) & 0x80) {
             W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0x00);
@@ -998,6 +1006,8 @@ void Game::OverworldTileAnimations() {
             x = static_cast<uint8_t>((x << 2) | R8(0x0599));
             W8(Ram::Overworld_TileAnimationTimer, R8(kDATA_21E8E9 + x));
             W8(0x0244, y);
+            tileAnimExitX_ = x;
+            tileAnimExitY_ = y;
         }
     }
     // CODE_29BD70.
@@ -1015,10 +1025,12 @@ void Game::OverworldTileAnimations() {
         W8(Ram::Global_ScratchRAM00, 0x04);
     }
     x = static_cast<uint8_t>(R8(0x0244) + R8(Ram::Global_ScratchRAM00));
+    tileAnimExitX_ = x;
     W8(0x0242, R8(kDATA_21E90D + x));
     W8(0x0241, R8(kDATA_21E915 + x));
     W8(0x0240, R8(kDATA_21E91D + x));
     const uint8_t y = static_cast<uint8_t>(frame << 1);
+    tileAnimExitY_ = y;
     W16(0x02CA, 0x0200);
     W16(0x0240, static_cast<uint16_t>(R16(0x0240) + R16(kDATA_21E925 + y)));
     W16(0x023E, static_cast<uint16_t>(0x2000 + R16(kDATA_21E935 + y)));

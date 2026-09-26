@@ -906,6 +906,16 @@ here.
   levels played through (camera carried end to end) reaches no stub, a sweep
   checked to catch the Fire Snake on the pre-M7 build, and `sprite_dev` is
   32,346/32,346 identical with no skips.
+  **M8 (the ending) and M9 (Battle Mode) are in (2026-09-26), so SMB3 is at
+  release candidate 1**, and the port is **version 0.8** (`project(SMASPort
+  VERSION 0.8.0)`, in the window title). M8: Peach's room, the eight-world
+  roll call and the return to the SMAS title (`Ending.cpp`), the cartridge's
+  whole ending matched frame by frame. M9: Battle Mode from the title and
+  the 2-player map's duel (`BattleMode.cpp`, `LevelEngineM9a`-`d.cpp`,
+  `LevelEngineM9Duel1`/`2.cpp`, `LevelLoadBattle.cpp`), end-to-end runs of
+  the cartridge's own Battle Mode and duels identical frame by frame. A new
+  manifest entry (`SMB3_GFX_Bank3DBlank`) means **re-import the ROM once**.
+  The only stubs left are two the cartridge cannot reach.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

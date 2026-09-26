@@ -1894,3 +1894,377 @@ void SMB3_NorSprXXX_OutlinePlatform_Status02_CODE_29922A(); // $29922A, line 121
 void SMB3_NorSprXXX_OutlinePlatform_Status02_CODE_29922B(); // $29922B, line 121065
 void SMB3_NorSprXXX_OutlinePlatform_Status02_CODE_299282(); // $299282, line 121105
 void CODE_298DCE(); // $298DCE, line 121886 (the Angry Sun's init, through an alias)
+void CODE_2A84B0(); // $2A84B0, line 91534 (added by M8: the ending's roll call)
+void CODE_2A8518(); // $2A8518, line 91583 (added by M8)
+
+// M9 (Battle Mode), appended by the M9 setup script.
+void SMB3_BattleMode_LoadSpriteGFX_Main(); // $20AFC3, line 4142
+void CODE_25F05A(); // $25F05A, line 51423
+void SMB3_BattleMode_LoadGFXTilemapsAndPalette_Main(); // $25F0A6, line 51457
+void SMB3_BattleMode_UpdateResultsScreenTilemapAndPalette_Main(); // $25F1E1, line 51573
+void SMB3_BattleMode_ProcessResultsScreen_Main(); // $25F384, line 51757
+void CODE_25F670(); // $25F670, line 51963
+void CODE_25F805(); // $25F805, line 52185
+void SMB3_BattleMode_SetPlayerGraphicsPointer_Main(); // $25F8CE, line 52234
+void SMB3_BattleMode_InitializeMode2ScrollingRAM_Main(); // $25F934, line 52294
+void SMB3_BattleMode_ScrollIntoResultsScreen_Main(); // $25F956, line 52312
+void CODE_25F96B(); // $25F96B, line 52322 (entered by a branch from another routine)
+void SMB3_BattleMode_ScrollIntoBattleScreen_Main(); // $25F9A1, line 52360
+void SMB3_BattleMode_UpdateMode2ScreenScrollingData_Main(); // $25F9C2, line 52384
+void SMB3_BattleMode_CheckIfPlayerHas3Cards_Main(); // $26CA00, line 54512
+void CODE_26CA0D(); // $26CA0D, line 54520
+void CODE_26CA7C(); // $26CA7C, line 54573
+void CODE_26CA87(); // $26CA87, line 54582
+void SMB3_BattleMode_DrawCollectedCards_Main(); // $26CAFC, line 54647
+void CODE_26CB6A(); // $26CB6A, line 54721
+void CODE_26CB77(); // $26CB77, line 54729
+void CODE_26CB82(); // $26CB82, line 54735 (entered by a branch from another routine)
+void SMB3_BattleMode_ProcessBattleMode_Main(); // $26CBB0, line 54766
+void CODE_26CC09(); // $26CC09, line 54815
+void DATA_26CC11(); // $26CC11, line 54821
+void SMB3_BattleMode_ResetCoinCounterPalettes_Main(); // $26CC15, line 54828
+void SMB3_BattleMode_State00_InitializeRound_Main(); // $26CC24, line 54841
+void CODE_26CCCD(); // $26CCCD, line 54911
+void CODE_26CCE1(); // $26CCE1, line 54923
+void SMB3_BattleMode_State01_ProcessGameplay_Main(); // $26CD8E, line 55035
+void CODE_26CE33(); // $26CE33, line 55134
+void SMB3_BattleMode_ProcessPlayers_Main(); // $26CEAC, line 55201
+void CODE_26CF04(); // $26CF04, line 55251
+void CODE_26CF8D(); // $26CF8D, line 55321
+void CODE_26CFB1(); // $26CFB1, line 55339
+void CODE_26CFB9(); // $26CFB9, line 55343 (entered by a branch from another routine)
+void CODE_26CFBA(); // $26CFBA, line 55346
+void CODE_26CFBF(); // $26CFBF, line 55349
+void CODE_26CFCA(); // $26CFCA, line 55354 (entered by a branch from another routine)
+void CODE_26CFDF(); // $26CFDF, line 55366 (entered by a branch from another routine)
+void DATA_26CFE8(); // $26CFE8, line 55373
+void SMB3_BattleMode_PlayerState00_Initialization_Main(); // $26CFF0, line 55382
+void CODE_26D01E(); // $26D01E, line 55406 (entered by a branch from another routine)
+void SMB3_BattleMode_PlayerState01_Normal_Main(); // $26D01F, line 55412
+void CODE_26D027(); // $26D027, line 55419
+void CODE_26D10A(); // $26D10A, line 55570
+void CODE_26D10D(); // $26D10D, line 55572 (entered by a branch from another routine)
+void CODE_26D196(); // $26D196, line 55662
+void CODE_26D199(); // $26D199, line 55664 (entered by a branch from another routine)
+void CODE_26D1B0(); // $26D1B0, line 55686
+void CODE_26D217(); // $26D217, line 55767
+void CODE_26D373(); // $26D373, line 55975
+void CODE_26D37C(); // $26D37C, line 55981
+void SMB3_BattleMode_PlayerState03_Climbing_Main(); // $26D3FF, line 56051
+void CODE_26D486(); // $26D486, line 56120
+void SMB3_BattleMode_PlayerState02_Dead_Main(); // $26D4A5, line 56140
+void SMB3_BattleMode_HandleLevelCollision_Main(); // $26D4E3, line 56186
+void CODE_26D4F8(); // $26D4F8, line 56199
+void CODE_26D5F2(); // $26D5F2, line 56332
+void CODE_26D5F5(); // $26D5F5, line 56335
+void CODE_26D5FF(); // $26D5FF, line 56343
+void CODE_26D631(); // $26D631, line 56368
+void CODE_26D670(); // $26D670, line 56400
+void CODE_26D6A1(); // $26D6A1, line 56430
+void CODE_26D74A(); // $26D74A, line 56524
+void CODE_26D74B(); // $26D74B, line 56529
+void CODE_26D7C0(); // $26D7C0, line 56592
+void SMB3_BattleMode_HandleBattleNormalSpriteLevelCollision_Main(); // $26D7F4, line 56629
+void SMB3_BattleMode_DrawPlayerSprite_Main(); // $26D800, line 56642
+void CODE_26D9E9(); // $26D9E9, line 56895
+void CODE_26DA36(); // $26DA36, line 56943
+void CODE_26DB0F(); // $26DB0F, line 57066
+void CODE_26DB31(); // $26DB31, line 57082
+void SMB3_BattleMode_GetPlayerClipping_Main(); // $26DBDE, line 57174
+void SMB3_BattleMode_CheckForContact_Main(); // $26DC1A, line 57214
+void SMB3_BattleMode_HandleSpawningSprites_Main(); // $26DC39, line 57243
+void CODE_26DC8F(); // $26DC8F, line 57295
+void CODE_26DD0B(); // $26DD0B, line 57354
+void CODE_26DD32(); // $26DD32, line 57368
+void CODE_26DD33(); // $26DD33, line 57371
+void DATA_26DD63(); // $26DD63, line 57401
+void SMB3_BattleMode_SpawnCrab_Main(); // $26DDA1, line 57421
+void SMB3_BattleMode_SpawnFighterFly_Main(); // $26DDBD, line 57440
+void SMB3_BattleMode_SpawnSpiny_Main(); // $26DDC9, line 57453
+void CODE_26DDC9(); // $26DDC9, line 57454
+void CODE_26DDCB(); // $26DDCB, line 57456
+void CODE_26DDFE(); // $26DDFE, line 57485
+void CODE_26DE1C(); // $26DE1C, line 57501
+void CODE_26DE23(); // $26DE23, line 57506
+void SMB3_BattleMode_ProcessSprites_Main(); // $26DE89, line 57573
+void CODE_26DEB3(); // $26DEB3, line 57595 (entered by a branch from another routine)
+void CODE_26DEB4(); // $26DEB4, line 57598
+void DATA_26DECF(); // $26DECF, line 57614
+void SMB3_BattleMode_BattleNorSprStatus00_EmptySlot_Main(); // $26DED9, line 57624
+void SMB3_BattleMode_BattleNorSprStatus01_Normal_Main(); // $26DEDB, line 57632
+void DATA_26DF51(); // $26DF51, line 57692
+void SMB3_BattleMode_BattleNotSpr0F_KickedBlock_Main(); // $26DF79, line 57717
+void SMB3_BattleMode_BattleNotSpr0D_StationaryCard_Main(); // $26DF9F, line 57753
+void SMB3_BattleMode_BattleNotSpr0C_MovingCard_Main(); // $26DFA5, line 57760
+void SMB3_BattleMode_BattleNotSpr0E_BouncingCard_Main(); // $26DFA5, line 57762
+void SMB3_BattleMode_BattleNotSpr10_Mushroom(); // $26DFA5, line 57763 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNotSpr10_Mushroom_Main(); // $26DFA5, line 57764
+void SMB3_BattleMode_BattleNotSpr11_RedMysteryMushroom(); // $26DFA5, line 57765 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNotSpr11_RedMysteryMushroom_Main(); // $26DFA5, line 57766
+void SMB3_BattleMode_BattleNotSpr12_GreenMysteryMushroom(); // $26DFA5, line 57767 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNotSpr12_GreenMysteryMushroom_Main(); // $26DFA5, line 57768
+void CODE_26DFA6(); // $26DFA6, line 57771 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr0B_Coin_Main(); // $26E037, line 57855
+void SMB3_BattleMode_BattleNorSpr13_EnemyKillCoin_Main(); // $26E0FE, line 57969
+void SMB3_BattleMode_BattleNorSpr01_UnusedSprite_Main(); // $26E17F, line 58047
+void CODE_26E180(); // $26E180, line 58050
+void SMB3_BattleMode_BattleNorSpr03_FighterFly_Main(); // $26E19A, line 58067
+void CODE_26E204(); // $26E204, line 58138
+void CODE_26E296(); // $26E296, line 58229
+void SMB3_BattleMode_BattleNorSpr00_Spiny_Main(); // $26E297, line 58235
+void SMB3_BattleMode_BattleNorSpr02_Crab_Main(); // $26E297, line 58237
+void SMB3_BattleMode_BattleNorSpr0A_Koopa(); // $26E297, line 58238 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr0A_Koopa_Main(); // $26E297, line 58239
+void CODE_26E2AF(); // $26E2AF, line 58255 (entered by a branch from another routine)
+void CODE_26E2B5(); // $26E2B5, line 58264 (entered by a branch from another routine)
+void CODE_26E35F(); // $26E35F, line 58373
+void SMB3_BattleMode_MakeKoopaTurnAroundWhenLanding_Main(); // $26E44C, line 58487
+void SMB3_BattleMode_SnapSpriteYPositionOntoBlock_Main(); // $26E470, line 58511
+void CODE_26E47B(); // $26E47B, line 58517 (entered by a branch from another routine)
+void SMB3_BattleMode_ModifyNormalSpriteStatusOnPOWBlockHit_Main(); // $26E47C, line 58523
+void CODE_26E4F5(); // $26E4F5, line 58583
+void CODE_26E500(); // $26E500, line 58590 (entered by a branch from another routine)
+void CODE_26E54B(); // $26E54B, line 58632
+void CODE_26E54D(); // $26E54D, line 58634 (entered by a branch from another routine)
+void CODE_26E550(); // $26E550, line 58636
+void SMB3_BattleMode_GenericSpriteGraphicsRt_Main(); // $26E58C, line 58678
+void SMB3_BattleMode_GenericSpriteGraphicsRt_Entry2(); // $26E595, line 58683
+void CODE_26E5A9(); // $26E5A9, line 58694 (entered by a branch from another routine)
+void CODE_26E64C(); // $26E64C, line 58779
+void CODE_26E6B8(); // $26E6B8, line 58843 (entered by a branch from another routine)
+void SMB3_BattleMode_CheckForNormalSpriteToNormalSpriteCollision_Main(); // $26E6C6, line 58855
+void CODE_26E6DE(); // $26E6DE, line 58875
+void CODE_26E794(); // $26E794, line 58961
+void CODE_26E798(); // $26E798, line 58965
+void CODE_26E7D7(); // $26E7D7, line 59005
+void SMB3_BattleMode_FlipSpriteXSpeed_Main(); // $26E8A8, line 59143
+void CODE_26E8B2(); // $26E8B2, line 59153
+void SMB3_BattleMode_GetSpriteClipping_Main(); // $26E8BE, line 59165
+void CODE_26E8F5(); // $26E8F5, line 59193 (entered by a branch from another routine)
+void SMB3_BattleMode_CheckForPlayerToNormalSpriteCollision_Main(); // $26E913, line 59214
+void CODE_26E940(); // $26E940, line 59241
+void CODE_26E9E0(); // $26E9E0, line 59332
+void CODE_26EA73(); // $26EA73, line 59411
+void CODE_26EA7E(); // $26EA7E, line 59420
+void CODE_26EACC(); // $26EACC, line 59463
+void CODE_26EB12(); // $26EB12, line 59506
+void CODE_26EB52(); // $26EB52, line 59543
+void CODE_26EB99(); // $26EB99, line 59583
+void CODE_26EBB3(); // $26EBB3, line 59600
+void CODE_26EBDC(); // $26EBDC, line 59619
+void SMB3_BattleMode_BattleNorSprStatus02_Stunned_Main(); // $26EBDD, line 59625
+void CODE_26EC1A(); // $26EC1A, line 59657
+void CODE_26EC58(); // $26EC58, line 59697 (entered by a branch from another routine)
+void CODE_26EC9B(); // $26EC9B, line 59732
+void CODE_26ECC7(); // $26ECC7, line 59755
+void SMB3_BattleMode_BattleNorSprStatus03_Dead_Main(); // $26ECDD, line 59782
+void CODE_26ED2A(); // $26ED2A, line 59832
+void CODE_26ED2E(); // $26ED2E, line 59836 (entered by a branch from another routine)
+void CODE_26ED4A(); // $26ED4A, line 59873 (entered by a branch from another routine)
+void SMB3_BattleMode_ProcessPOWBlock_Main(); // $26ED4D, line 59879
+void CODE_26EDA0(); // $26EDA0, line 59921
+void CODE_26EE64(); // $26EE64, line 60030
+void CODE_26EE6A(); // $26EE6A, line 60035 (entered by a branch from another routine)
+void CODE_26EE6B(); // $26EE6B, line 60040
+void SMB3_BattleMode_BattleNorSpr07_WaveMotionBoo_Main(); // $26EE99, line 60063
+void SMB3_BattleMode_BattleNorSpr08_ReflectingBoo_Main(); // $26EE99, line 60065
+void SMB3_BattleMode_BattleNorSpr04_UnusedWallBouncingFireball(); // $26EE99, line 60066 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr04_UnusedWallBouncingFireball_Main(); // $26EE99, line 60067
+void SMB3_BattleMode_BattleNorSpr05_UnusedWallBouncingFireball(); // $26EE99, line 60068 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr05_UnusedWallBouncingFireball_Main(); // $26EE99, line 60069
+void SMB3_BattleMode_BattleNorSpr06_UnusedWallBouncingFireball(); // $26EE99, line 60070 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr06_UnusedWallBouncingFireball_Main(); // $26EE99, line 60071
+void SMB3_BattleMode_BattleNorSpr09_UnusedFallingBoo(); // $26EE99, line 60072 (entered by a branch from another routine)
+void SMB3_BattleMode_BattleNorSpr09_UnusedFallingBoo_Main(); // $26EE99, line 60073
+void CODE_26EEA6(); // $26EEA6, line 60082 (entered by a branch from another routine)
+void CODE_26EEDF(); // $26EEDF, line 60111 (entered by a branch from another routine)
+void CODE_26EF68(); // $26EF68, line 60197
+void CODE_26EF6F(); // $26EF6F, line 60202 (entered by a branch from another routine)
+void SMB3_BattleMode_DrawBounceSprite_Main(); // $26EF83, line 60225
+void CODE_26EFB7(); // $26EFB7, line 60257
+void CODE_26F002(); // $26F002, line 60331
+void CODE_26F013(); // $26F013, line 60342
+void CODE_26F01D(); // $26F01D, line 60348
+void CODE_26F08E(); // $26F08E, line 60403
+void CODE_26F0AA(); // $26F0AA, line 60425
+void CODE_26F0B6(); // $26F0B6, line 60432
+void CODE_26F0C8(); // $26F0C8, line 60441 (entered by a branch from another routine)
+void SMB3_BattleMode_ProcessSmokeSprites_Main(); // $26F111, line 60495
+void CODE_26F11F(); // $26F11F, line 60507
+void DATA_26F128(); // $26F128, line 60514
+void CODE_26F12C(); // $26F12C, line 60520
+void CODE_26F188(); // $26F188, line 60569
+void CODE_26F200(); // $26F200, line 60635
+void SMB3_BattleMode_HandleRoundStart_Main(); // $26F22D, line 60663
+void SMB3_BattleMode_DrawRoundNumberText_Main(); // $26F246, line 60681
+void CODE_26F2FB(); // $26F2FB, line 60770
+void CODE_26F2FE(); // $26F2FE, line 60775
+void SMB3_BattleMode_DrawPauseText_Main(); // $26F344, line 60813
+void SMB3_BattleMode_Draw5GamesToWinText_Main(); // $26F369, line 60837
+void SMB3_BattleMode_DrawXWinText_Main(); // $26F3C2, line 60889
+void CODE_26F466(); // $26F466, line 60968
+void SMB3_BattleMode_SpawnKoopa_Main(); // $26F495, line 60998
+void CODE_26F4B1(); // $26F4B1, line 61018 (entered by a branch from another routine)
+void SMB3_BattleMode_DrawKoopasHead_Main(); // $26F4B2, line 61024
+void SMB3_BattleMode_BattleNorSprStatus04_KickedShell_Main(); // $26F548, line 61099
+void CODE_26F678(); // $26F678, line 61298 (entered by a branch from another routine)
+void SMB3_BattleMode_Handle5CoinWinEffects_Main(); // $26F679, line 61304
+void CODE_26F6EF(); // $26F6EF, line 61367
+void CODE_29C82B(); // $29C82B, line 85068
+void CODE_29CAA0(); // $29CAA0, line 85296
+void CODE_29CB36(); // $29CB36, line 85366
+void CODE_29CB7E(); // $29CB7E, line 85400
+void CODE_29CBC0(); // $29CBC0, line 85431
+void CODE_29CC14(); // $29CC14, line 85471
+void CODE_29CC7C(); // $29CC7C, line 85522
+void CODE_29CCB6(); // $29CCB6, line 85551
+void SMB3_UploadMusicBank_Level(); // $008B47, line 101705
+void SMB3_GraphicsDecompressionRoutines_Main(); // $20A1BE, line 110185
+void SMB3_GraphicsDecompressionRoutines_CODE_20A1CF(); // $20A20A, line 110230
+void SMB3_GraphicsDecompressionRoutines_CODE_20A1D4(); // $20A20F, line 110233
+void SMB3_GraphicsDecompressionRoutines_CODE_20A26A(); // $20A2A5, line 110338
+void SMB3_GraphicsDecompressionRoutines_CODE_20A279(); // $20A2B4, line 110349
+void SMB3_DMADataBlockToRAM_Main(); // ?, line 127243
+void SMB3_HandleSPCUploads_Main(); // ?, line 127280
+// added by M9c: SMB3_BattleMode_UpdateSpritePosition's five entries (bodies in LevelEngineM9c.cpp).
+void SMB3_BattleMode_UpdateSpritePosition_BattleBounceSpr_Y(); // $26F621, line 61232
+void SMB3_BattleMode_UpdateSpritePosition_BattleNorSpr_X(); // $26F627, line 61240
+void SMB3_BattleMode_UpdateSpritePosition_BattleNorSpr_Y(); // $26F62D, line 61246
+void SMB3_BattleMode_UpdateSpritePosition_Player_X(); // $26F639, line 61257
+void SMB3_BattleMode_UpdateSpritePosition_Player_Y(); // $26F645, line 61266 (CODE_26F645)
+
+// M9 duel (the map's 2-player battle, CODE_23E190), added by M9 flow.
+void CODE_23E000(); // $23E000, line 41827
+void CODE_23E00E(); // $23E00E, line 41834
+void CODE_23E071(); // $23E071, line 41881
+void CODE_23E07C(); // $23E07C, line 41890
+void CODE_23E0F3(); // $23E0F3, line 41957
+void CODE_23E161(); // $23E161, line 42028
+void CODE_23E190(); // $23E190, line 42060
+void CODE_23E1E6(); // $23E1E6, line 42107
+void CODE_23E1FD(); // $23E1FD, line 42119
+void CODE_23E246(); // $23E246, line 42156
+void CODE_23E24B(); // $23E24B, line 42159
+void CODE_23E24C(); // $23E24C, line 42162
+void CODE_23E27A(); // $23E27A, line 42188
+void CODE_23E28E(); // $23E28E, line 42200
+void CODE_23E2AB(); // $23E2AB, line 42215
+void CODE_23E2D0(); // $23E2D0, line 42235
+void CODE_23E2E3(); // $23E2E3, line 42244
+void CODE_23E2ED(); // $23E2ED, line 42250
+void CODE_23E2FA(); // $23E2FA, line 42257
+void CODE_23E31B(); // $23E31B, line 42281
+void CODE_23E387(); // $23E387, line 42347
+void CODE_23E3FA(); // $23E3FA, line 42417
+void CODE_23E452(); // $23E452, line 42465
+void CODE_23E46C(); // $23E46C, line 42480
+void CODE_23E492(); // $23E492, line 42500
+void CODE_23E49A(); // $23E49A, line 42504 (entered by a branch from another routine)
+void CODE_23E49B(); // $23E49B, line 42507
+void CODE_23E4D6(); // $23E4D6, line 42538 (entered by a branch from another routine)
+void CODE_23E4E5(); // $23E4E5, line 42550
+void CODE_23E51E(); // $23E51E, line 42584
+void CODE_23E525(); // $23E525, line 42589
+void CODE_23E5C0(); // $23E5C0, line 42719
+void CODE_23E5C3(); // $23E5C3, line 42721 (entered by a branch from another routine)
+void CODE_23E60A(); // $23E60A, line 42767
+void CODE_23E619(); // $23E619, line 42775 (entered by a branch from another routine)
+void CODE_23E637(); // $23E637, line 42792
+void CODE_23E63A(); // $23E63A, line 42794 (entered by a branch from another routine)
+void CODE_23E656(); // $23E656, line 42818
+void CODE_23E67C(); // $23E67C, line 42839
+void CODE_23E6CC(); // $23E6CC, line 42912
+void CODE_23E776(); // $23E776, line 43016
+void CODE_23E78E(); // $23E78E, line 43032
+void CODE_23E816(); // $23E816, line 43100
+void CODE_23E82C(); // $23E82C, line 43114
+void CODE_23E864(); // $23E864, line 43155
+void CODE_23EA95(); // $23EA95, line 43469
+void CODE_23EAA1(); // $23EAA1, line 43480
+void CODE_23EBDD(); // $23EBDD, line 43646
+void CODE_23EC17(); // $23EC17, line 43679
+void CODE_23ECAC(); // $23ECAC, line 43757
+void CODE_23ECC9(); // $23ECC9, line 43774
+void CODE_23ED04(); // $23ED04, line 43805
+void CODE_23ED3D(); // $23ED3D, line 43852
+void CODE_23ED8D(); // $23ED8D, line 43907
+void CODE_23EDB0(); // $23EDB0, line 43920
+void CODE_23EDB1(); // $23EDB1, line 43923
+void CODE_23EDDA(); // $23EDDA, line 43948
+void CODE_23EDF6(); // $23EDF6, line 43965
+void CODE_23EE02(); // $23EE02, line 43976
+void CODE_23EE04(); // $23EE04, line 43978
+void CODE_23EE2C(); // $23EE2C, line 43998
+void CODE_23EE38(); // $23EE38, line 44004
+void CODE_23EE51(); // $23EE51, line 44021
+void CODE_23EE76(); // $23EE76, line 44040
+void CODE_23EE77(); // $23EE77, line 44043
+void CODE_23EE98(); // $23EE98, line 44064
+void CODE_23EF0A(); // $23EF0A, line 44124
+void CODE_23EF34(); // $23EF34, line 44145
+void CODE_23EF35(); // $23EF35, line 44150
+void CODE_23EF3A(); // $23EF3A, line 44153
+void CODE_23EF9B(); // $23EF9B, line 44220
+void CODE_23F074(); // $23F074, line 44342
+void CODE_23F08E(); // $23F08E, line 44358
+void CODE_23F0EC(); // $23F0EC, line 44418
+void CODE_23F0EF(); // $23F0EF, line 44423
+void CODE_23F129(); // $23F129, line 44455
+void CODE_23F18D(); // $23F18D, line 44513
+void CODE_23F197(); // $23F197, line 44521
+void CODE_23F1A4(); // $23F1A4, line 44527 (entered by a branch from another routine)
+void CODE_23F1A5(); // $23F1A5, line 44532
+void CODE_23F204(); // $23F204, line 44575
+void CODE_23F206(); // $23F206, line 44577 (entered by a branch from another routine)
+void CODE_23F209(); // $23F209, line 44579 (entered by a branch from another routine)
+void CODE_23F22D(); // $23F22D, line 44602 (entered by a branch from another routine)
+void CODE_23F22E(); // $23F22E, line 44607
+void CODE_23F256(); // $23F256, line 44629
+void CODE_23F2F4(); // $23F2F4, line 44711
+void CODE_23F354(); // $23F354, line 44766 (entered by a branch from another routine)
+void CODE_23F358(); // $23F358, line 44772
+void CODE_23F370(); // $23F370, line 44791
+void CODE_23F416(); // $23F416, line 44868
+void CODE_23F41A(); // $23F41A, line 44874
+void CODE_23F426(); // $23F426, line 44884
+void CODE_23F432(); // $23F432, line 44895
+void CODE_23F457(); // $23F457, line 44913 (entered by a branch from another routine)
+void CODE_23F458(); // $23F458, line 44918
+void CODE_23F485(); // $23F485, line 44944
+void CODE_23F4D6(); // $23F4D6, line 44984
+void CODE_23F4F8(); // $23F4F8, line 45002 (entered by a branch from another routine)
+void CODE_23F4FC(); // $23F4FC, line 45006 (entered by a branch from another routine)
+void CODE_23F559(); // $23F559, line 45058
+void CODE_23F564(); // $23F564, line 45067 (entered by a branch from another routine)
+void CODE_23F5D3(); // $23F5D3, line 45128
+void CODE_23F605(); // $23F605, line 45155
+void CODE_23F626(); // $23F626, line 45170
+void CODE_23F647(); // $23F647, line 45196 (entered by a branch from another routine)
+void CODE_23F684(); // $23F684, line 45228 (entered by a branch from another routine)
+void CODE_23F687(); // $23F687, line 45231
+void CODE_23F69D(); // $23F69D, line 45257
+void CODE_23F6B3(); // $23F6B3, line 45268
+void CODE_23F6B9(); // $23F6B9, line 45273 (entered by a branch from another routine)
+void CODE_23F6D5(); // $23F6D5, line 45310 (entered by a branch from another routine)
+void CODE_23F6D8(); // $23F6D8, line 45315 (entered by a branch from another routine)
+void CODE_23F6D9(); // $23F6D9, line 45318
+void CODE_23F718(); // $23F718, line 45347
+void CODE_23F79C(); // $23F79C, line 45412
+void CODE_23F840(); // $23F840, line 45515
+void CODE_23F847(); // $23F847, line 45520 (entered by a branch from another routine)
+void CODE_23F85D(); // $23F85D, line 45541
+void CODE_23F89D(); // $23F89D, line 45580
+void CODE_23F8DD(); // $23F8DD, line 45612
+void CODE_23F8F0(); // $23F8F0, line 45623
+void CODE_23F8FA(); // $23F8FA, line 45629
+void CODE_23F96B(); // $23F96B, line 45684
+void CODE_23F971(); // $23F971, line 45689
+void CODE_23F977(); // $23F977, line 45694
+void CODE_23F97B(); // $23F97B, line 45698 (entered by a branch from another routine)
+void CODE_23F983(); // $23F983, line 45704
+void CODE_23F98F(); // $23F98F, line 45713
+void CODE_23F9C3(); // $23F9C3, line 45751
+void CODE_23F9E8(); // $23F9E8, line 45773
+// added by M9duel1: two JSR targets inside CODE_23E864 that routines.py misses (it stops at the PAL arm's RTS).
+void CODE_23EA0F(); // $23EA0F, line 43391
+void CODE_23EA61(); // $23EA61, line 43433
