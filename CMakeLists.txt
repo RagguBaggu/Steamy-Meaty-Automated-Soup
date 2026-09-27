@@ -77,6 +77,8 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/Ending.cpp
     Source/Games/SMB2U/Randomizer.cpp
     Source/Games/SMB2U/GuestHost.cpp
+    Source/Games/SMB2U/Guest.cpp
+    Source/Games/SMB2U/GuestEngine.cpp
     Source/Games/SMB1/Game.cpp
     Source/Games/SMB1/GameModes.cpp
     Source/Games/SMB1/LevelLoad.cpp
@@ -191,6 +193,8 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelEngineM9Duel2.cpp
     Source/Games/SMB3/Randomizer.cpp
     Source/Games/SMB3/GuestHost.cpp
+    Source/Games/SMB3/SpriteHomes.cpp
+    Source/Games/SMB3/GuestEngine.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

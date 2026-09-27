@@ -168,19 +168,18 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
         UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. An "
                        "enemy from another world is drawn with its own world's graphics (GuGFX). Bosses, rides "
                        "(Albatoss, Pidgit), Phanto, Cobrats, Hoopsters, Trouters, Sparks and Autobombs stay as "
-                       "they are. With all games, SMB1's and The Lost Levels' enemies join in, running by their "
-                       "own rules.");
+                       "they are. With all games, every game's enemies join in, running by their own rules.");
     } else if (game == 3) {
         UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. An "
                        "enemy from another level is drawn with its own level's graphics (GuGFX). Bosses, Lakitu, "
                        "Piranha Plants, Thwomps, Podoboos, Rocky Wrenches, the Kuribo's shoe and the Hammer Bro "
-                       "battles stay as they are. With all games, SMB1's and The Lost Levels' enemies join in, "
-                       "running by their own rules.");
+                       "battles stay as they are. With all games, every game's enemies join in, running by "
+                       "their own rules -- SMB2's can be stood on and ridden.");
     } else {
         UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. Bosses, "
                        "Lakitu, Piranha Plants, Podoboos, Bullet Bills, platforms and generators stay as they are. "
-                       "With all games, the other of SMB1 and The Lost Levels joins in (SMB2's and SMB3's enemies "
-                       "come later).");
+                       "With all games, every game's enemies join in, running by their own rules -- SMB2's can be "
+                       "stood on and ridden.");
     }
     // SMB2 has no swimming enemies, so the water toggle would do nothing there.
     if (game != 2) {

@@ -11,7 +11,7 @@ Director::Director(Soup::Bus& hostBus, Soup::PPU& ppu) : hostBus_(hostBus), ppu_
 Director::~Director() = default;
 
 bool Director::Available(uint8_t game) {
-    return game == kSmb1 || game == kSmbll;
+    return game < kGameCount;
 }
 
 Engine* Director::EngineFor(uint8_t game) {
@@ -19,17 +19,47 @@ Engine* Director::EngineFor(uint8_t game) {
         return nullptr;
     }
     if (!engines_[game]) {
-        engines_[game] = MakeSmbEngine(game, hostBus_, ppu_);
+        switch (game) {
+            case kSmb2u: engines_[game] = MakeSmb2uEngine(hostBus_, ppu_); break;
+            case kSmb3: engines_[game] = MakeSmb3Engine(hostBus_, ppu_); break;
+            default: engines_[game] = MakeSmbEngine(game, hostBus_, ppu_); break;
+        }
     }
     return engines_[game].get();
 }
 
+bool Director::Near(const Pending& p, const HostView& view) const {
+    return p.x >= view.cameraX - 0x10 - kSpawnMargin && p.x <= view.cameraX + 0x100 + kSpawnMargin;
+}
+
 bool Director::Spawn(uint8_t game, uint8_t id, int x, int y, uint32_t cookie, const HostView& view) {
     Engine* engine = EngineFor(game);
-    return engine != nullptr && engine->Spawn(id, x, y, cookie, view);
+    if (engine == nullptr) {
+        return false;
+    }
+    const Pending p{game, id, x, y, cookie};
+    if (!Near(p, view)) {
+        pending_.push_back(p);
+        return true;
+    }
+    return engine->Spawn(id, x, y, cookie, view);
 }
 
 void Director::Step(const HostView& view, Events& events) {
+    // Held spawns whose entries have come near the screen, or that the
+    // camera has left behind.
+    for (size_t i = 0; i < pending_.size();) {
+        const Pending& p = pending_[i];
+        if (p.x < view.cameraX - 0x40) {
+            events.despawned.push_back({p.cookie, true});
+        } else if (!Near(p, view)) {
+            ++i;
+            continue;
+        } else if (Engine* engine = EngineFor(p.game); engine == nullptr || !engine->Spawn(p.id, p.x, p.y, p.cookie, view)) {
+            events.despawned.push_back({p.cookie, true}); // no room: its entry may come back
+        }
+        pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
     for (auto& engine : engines_) {
         if (engine && !engine->Empty()) {
             engine->Step(view, events);
@@ -56,6 +86,7 @@ void Director::Present() {
 }
 
 void Director::Clear() {
+    pending_.clear();
     for (auto& engine : engines_) {
         if (engine) {
             engine->Clear();
@@ -66,6 +97,7 @@ void Director::Clear() {
 }
 
 bool Director::Empty() const {
+    if (!pending_.empty()) return false;
     for (const auto& engine : engines_) {
         if (engine && !engine->Empty()) {
             return false;

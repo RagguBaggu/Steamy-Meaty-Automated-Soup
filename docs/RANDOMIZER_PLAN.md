@@ -819,8 +819,8 @@ wrong for SMB3: its raster IRQ runs inside `RenderFrame`, so a second
 render is not the same frame. The SMB2U test uses the new check too.
 `Smb3Probe --check` and `EnhancementsCheck` pass.
 
-**R5 (enemies from all games) has started, 2026-09-27: SMB1 and The Lost
-Levels are guest games, and all four games are hosts.** A guest enemy runs
+**R5 (enemies from all games), 2026-09-27: every game's enemies can be
+guests in every other game.** A guest enemy runs
 its own game's translated code, as §5.3 planned. The framework is in
 `Source/Games/Guest/`.
 
@@ -900,9 +900,70 @@ its own game's translated code, as §5.3 planned. The framework is in
 With no guests, every hook returns at once. `wram_gate.py` (154 runs), the
 SMB3 check and `EnhancementsCheck` pass.
 
+**SMB3 is a guest engine too (same day)** (`SMB3/GuestEngine.cpp`):
+- **The machine:** a second SMB3 on its own bus, running the level loop's
+  sprite passes (`$278FC1`, `$27BE7E`, `$27B299`, `$27DC9E`) through
+  `LevelEngine`, with host calls ignored.
+- **The level:** tileset 1's floor and wall thresholds, and three screens of
+  the level buffer around the camera filled from `tileAt`, using one tile
+  of each kind chosen from those thresholds. The band is 27 rows,
+  following the camera with the screen near its middle.
+- **The camera:** `$0543` is pinned at `$8F`, a row's last line, as SMB3's
+  own camera is at rest (`$EF`). SMB3 lands sprites on rows counted from
+  `$0543 + 1` and draws them at Y less `$0543`, so the drawing is moved to
+  the host's screen afterwards.
+- **Reports:** `CODE_27A4C7` (hurt) and `CODE_27A547` (death) report
+  instead of acting (`LevelEngine::SetGuestReport`). Host attacks hit
+  through `CODE_27A615`, the tail's knock-over.
+- **Graphics:**
+  - each enemy draws from a bank of its home graphics setting: the globals
+    and their animated frame at `$60C0`, with the setting's regions and
+    rows over them (banks 16-47, `kGuestBankCount` now 63);
+  - `SpriteHomes.h` holds the scan and bank building, shared with the
+    same-game shuffle;
+  - OAM entries written outside a slot's pass (wings) take the nearest
+    guest's bank.
+- **Tested in SMB1's 1-1:** an SMB3 Goomba hurts Mario and is stomped, an
+  SMB3 red Koopa walks the ground, and all-games walks draw SMB3 guests in
+  SMB1 and SMB2U.
+
+**SMB2U is a guest engine too, so every game is a guest and a host (same
+day)** (`SMB2U/GuestEngine.cpp`, `SMB2U/Guest.cpp`):
+- **The machine:** a second SMB2U whose sprite engine alone runs,
+  `CODE_129C6B`, past the first-frame setup (`GuestInitialize`: the hitbox
+  tables and collision types from `LoadCharacterData`, the list switched
+  off).
+- **The window:** a horizontal level's eleven 240-line pages, moved by
+  whole pages and rows. The level buffer is filled with `$40` (nothing),
+  `$22` (a floor to the sprites' class-1 foot probes, not their class-2
+  sides) and `$2C` (solid).
+- **Riding** (the user's call, §11): `CODE_12E169`'s `$20` in a slot's
+  collision bits starts a ride, and the host puts its player on the
+  enemy's top and carries him (`Events::ride`). SMB2U keeps its rider a
+  pixel into the sprite to repeat the landing, where the host puts its
+  player exactly on top. So the ride holds while he is not rising, still
+  over the enemy and at its top.
+- **No carrying:** the controller is zero and the grab-from-below collision
+  types are off.
+- **Reports:** `DamagePlayer` and `KillPlayer` report the hit. A host
+  attack knocks an enemy dead for 100 points.
+- **Graphics:** one bank per home world (48-54,
+  `Game::GuestBankImage`); entries take the nearest enemy's bank.
+- **Tested in SMB1's 1-1:** a Shy Guy hurts small Mario from the side, and
+  Mario dropped onto one rides it (90 of 90 frames, carried 45 pixels).
+
+The Director now holds a spawn whose entry is further out than
+`kSpawnMargin` past the screen until it comes near. SMB1 hands out entries
+$30 past the right edge, and SMB3's cull erased them at once.
+
+The SMB2U host's floor test was class 0 (the mushroom block's); it is now
+class 1, as the sprites' own foot probes use.
+
 **Still to do:**
-- **SMB2U's and SMB3's enemies as guests:** their engines are
-  register-level, so each needs its own Engine.
+- Carrying SMB2 enemies (with guest players, R6).
+- Guests against the host's own enemies, and thrown SMB2U items and kicked
+  SMB3 shells against guests. Guest sound effects (a stomp or kick uses the
+  host's own sound).
 - **Interactions not handled yet:** thrown SMB2U items and kicked SMB3
   shells against guests, and guests against the host's own enemies. Guest
   sound effects are dropped; a stomp or kick uses the host's own sound.
@@ -939,5 +1000,11 @@ Settled by the user on 2026-09-27:
 5. **Any exit clears the slot** (§4.1). Archipelago gets one clear check
    per level.
 6. **A guest-level death costs the host a life**, never the guest (§4.4).
+7. **Progression sprites are never shuffled** (§5.2). The user named
+   SMB2U's Trouters, which some waterfalls can only be crossed on. The rule
+   covers every ridable sprite in the catalogue's progression list.
+8. **SMB2U's enemies as guests are ridden, not carried:** a player from
+   another game who lands on one stands on it and rides it, as in SMB2, and
+   cannot pick it up. Carrying waits for guest players (R6).
 
 Still open: the optional window tint for non-Normal modes (§2.3).

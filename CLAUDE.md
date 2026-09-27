@@ -1003,10 +1003,17 @@ here.
   engine steps its slots and returns `Events` (hurt, bounce, points,
   despawns) that the host applies its own way. Guests are drawn as
   `Soup::PPU` guest objects: sprites outside OAM, from their own game's
-  GuGFX bank (banks 12-15). SMB1 and The Lost Levels are guest engines
-  (`SmbGuest.inc`), and all four games are hosts (`SmbHost.inc`,
-  `SMB2U/GuestHost.cpp`, `SMB3/GuestHost.cpp`). SMB2U's and SMB3's enemies
-  as guests are next. `Randomizer::PickEnemyAcross` records the guest games
+  GuGFX bank (banks 12-47). SMB1 and The Lost Levels are guest engines
+  (`SmbGuest.inc`), and so is SMB3 (`SMB3/GuestEngine.cpp`: its
+  `LevelEngine` sprite passes on a second bus, a bank per home graphics
+  setting via `SMB3/SpriteHomes.h`). All four games are hosts
+  (`SmbHost.inc`, `SMB2U/GuestHost.cpp`, `SMB3/GuestHost.cpp`), and SMB2U
+  is a guest engine too (`SMB2U/GuestEngine.cpp`), so every game's enemies
+  can appear in every other game. Players from other games stand on and
+  ride SMB2 enemies, as in SMB2 (`Events::ride`), and cannot carry them
+  (the user's call). The Director holds a spawn until its entry is near
+  the screen. SMB2U's Trouters and other ridable sprites are never
+  shuffled (`Randomizer::ProgressionEnemies`). `Randomizer::PickEnemyAcross` records the guest games
   in the seed, so adding one later leaves older seeds alone.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,

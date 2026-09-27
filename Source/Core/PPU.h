@@ -135,7 +135,7 @@ public:
     // default, and all a faithful game ever uses -- rendering is exactly as
     // before. libSoup is meant to ship on its own one day, so this knows
     // nothing about any game.
-    static constexpr int kGuestBankCount = 15;
+    static constexpr int kGuestBankCount = 63;
     // `vram` is 0x10000 bytes; `objColors` 256 bytes (128 BGR555 colours,
     // CGRAM $80-$FF) or nullptr to keep using CGRAM's.
     void SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors);

@@ -114,6 +114,7 @@ Guest::HostView Game::GuestHostView() const {
     p.height = R8(box + 3);
     p.big = big;
     p.ducking = ducking;
+    p.facingRight = (R8(0xBD) & 0x40) != 0; // $40 on entering a level, facing right
     p.ySpeed = static_cast<int8_t>(R8(Ram::Level_Player_YSpeed));
     p.onGround = R8(0xA6) == 0; // Level_Player_InAirFlag
     p.star = R8(Ram::Level_Player_StarPowerTimer) != 0;
@@ -194,6 +195,17 @@ void Game::GuestFrame() {
     if (events.points > 0) {
         const uint16_t points = static_cast<uint16_t>(R16(Ram::Global_PointsToGiveLo) + events.points / 10);
         W16(Ram::Global_PointsToGiveLo, points);
+    }
+    if (events.ride && R8(Ram::Level_Player_DeathState) == 0 && (R8(Ram::Level_Player_YSpeed) & 0x80) == 0) {
+        // Standing on a guest: feet (Y + $20) on its top, grounded, carried.
+        const int y = events.rideTop - 0x20;
+        W8(Ram::Level_Player_YPosLo, static_cast<uint8_t>(y));
+        W8(Ram::Level_Player_YPosHi, static_cast<uint8_t>(y >> 8));
+        W8(Ram::Level_Player_YSpeed, 0x00);
+        W8(0xA6, 0x00); // Level_Player_InAirFlag
+        const int x = (R8(Ram::Level_Player_XPosLo) | (R8(Ram::Level_Player_XPosHi) << 8)) + events.rideDX;
+        W8(Ram::Level_Player_XPosLo, static_cast<uint8_t>(x));
+        W8(Ram::Level_Player_XPosHi, static_cast<uint8_t>(x >> 8));
     }
     for (int i = 0; i < events.lives; ++i) {
         const uint32_t lives = Ram::Level_Player_MariosLives + R8(Ram::Level_Player_CurrentCharacter);

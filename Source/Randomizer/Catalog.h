@@ -65,7 +65,12 @@ enum class EnemyClass : uint8_t { Kept, Land, Water };
 // from a GuGFX guest bank (Soup::PPU) holding its home world's. SMB3: its
 // sprite graphics load per level, so likewise, from its home level's.
 bool EnemyShuffleAvailable(uint8_t game);
+// Kept for any sprite a level can need to finish (SMB2U's Trouters,
+// Albatosses, Pidgit and his carpet, Autobomb, Birdo and her eggs, the
+// falling log), checked before the pools, so no pool change can shuffle one.
 EnemyClass EnemyClassOf(uint8_t game, uint8_t id);
+// The IDs that rule keeps, for a test to sweep.
+std::span<const uint8_t> ProgressionEnemies(uint8_t game);
 
 // Record::enemyMap for an enemy shuffle: the enemy seed (four 16-bit words,
 // low first), the flags and the version of the pools below it was made

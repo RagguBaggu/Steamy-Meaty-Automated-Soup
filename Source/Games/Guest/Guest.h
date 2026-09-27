@@ -52,6 +52,7 @@ struct PlayerView {
     int x = 0, y = 0, width = 16, height = 16;
     bool big = false;
     bool ducking = false;
+    bool facingRight = true;
     int ySpeed = 0;         // its sign is what matters: + is falling
     bool onGround = false;
     bool star = false;      // touching an enemy kills it
@@ -94,6 +95,11 @@ struct Events {
     bool kick = false;   // the player kicked a guest's shell
     int points = 0;      // score to award
     int lives = 0;       // extra lives to award
+    // The player stands on a guest (an SMB2U enemy, as in SMB2): put his
+    // feet on `rideTop` (world Y), grounded, and move him `rideDX` with it.
+    bool ride = false;
+    int rideTop = 0;
+    int rideDX = 0;
     std::vector<int> attacksUsed;      // Attack::id of each attack a guest absorbed
     std::vector<Despawn> despawned;
 };
@@ -141,18 +147,39 @@ public:
 
 private:
     Engine* EngineFor(uint8_t game);
+    // A host hands out an entry up to its own spawn distance past the
+    // screen's edge (SMB1: $30 past the right), which can be further out
+    // than the guest game spawns -- and culls: SMB3 would erase it at once.
+    // Such a spawn waits here until its entry is within kSpawnMargin of the
+    // screen; one the camera leaves behind is reported gone off screen.
+    struct Pending {
+        uint8_t game, id;
+        int x, y;
+        uint32_t cookie;
+    };
+    static constexpr int kSpawnMargin = 0x10;
+    bool Near(const Pending& p, const HostView& view) const;
 
     Soup::Bus& hostBus_;
     Soup::PPU& ppu_;
     std::unique_ptr<Engine> engines_[kGameCount];
+    std::vector<Pending> pending_;
     bool presented_ = false;
 };
 
-// The GuGFX bank each guest game's graphics go in: 12-15, above the ones a
-// host's own enemy shuffle uses (SMB2U 1-7, SMB3 1-11).
+// The GuGFX banks guest games' graphics go in, above the ones a host's own
+// enemy shuffle uses (SMB2U 1-7, SMB3 1-11): SMB1's and The Lost Levels'
+// one each (12, 13), SMB3's one per home graphics setting its guests need
+// (16-47), and SMB2U's one per home world (48-54).
 constexpr uint8_t BankFor(uint8_t game) { return static_cast<uint8_t>(12 + game); }
+constexpr uint8_t kSmb3BankFirst = 16, kSmb3BankCount = 32;
+// SMB2U's one per home world its guests draw from (48-54).
+constexpr uint8_t kSmb2uBankFirst = 48;
 
-// The Engine for SMB1 or The Lost Levels (SmbEngine.cpp).
+// The Engine for SMB1 or The Lost Levels (SmbEngine.cpp), and for SMB3
+// (SMB3/GuestEngine.cpp).
 std::unique_ptr<Engine> MakeSmbEngine(uint8_t game, Soup::Bus& hostBus, Soup::PPU& ppu);
+std::unique_ptr<Engine> MakeSmb3Engine(Soup::Bus& hostBus, Soup::PPU& ppu);
+std::unique_ptr<Engine> MakeSmb2uEngine(Soup::Bus& hostBus, Soup::PPU& ppu); // SMB2U/GuestEngine.cpp
 
 } // namespace Games::Guest

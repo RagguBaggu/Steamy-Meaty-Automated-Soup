@@ -54,6 +54,7 @@ Guest::HostView Game::GuestHostView() {
     p.height = static_cast<uint8_t>(box[3] - box[1]);
     p.big = playerCurrentSize_ == 0;
     p.ducking = playerIsDuckingFlag_ != 0;
+    p.facingRight = playerFacingDirection_ == 0x01;
     p.ySpeed = static_cast<int8_t>(playerYSpeed_);
     p.onGround = playerCurrentPhysicsType_ == 0;
     p.star = timers0788_[kTimerStarPower] != 0;
@@ -121,6 +122,18 @@ void Game::GuestFrame() {
     }
     for (int i = 0; i < events.lives; ++i) {
         GiveExtraLife();
+    }
+    if (events.ride && playerCurrentState_ == 0x08 && (playerYSpeed_ & 0x80) == 0) {
+        // Standing on a guest: the player's feet (Y + $20) on its top,
+        // grounded, carried along -- the way a lift carries him.
+        const int y = events.rideTop - 0x20;
+        playerYPosHi_ = static_cast<uint8_t>(1 + (y >> 8));
+        playerYPosLo_ = static_cast<uint8_t>(y);
+        playerYSpeed_ = 0x00;
+        playerCurrentPhysicsType_ = 0x00;
+        const int x = ((playerXPosHi_ << 8) | playerXPosLo_) + events.rideDX;
+        playerXPosHi_ = static_cast<uint8_t>(x >> 8);
+        playerXPosLo_ = static_cast<uint8_t>(x);
     }
     for (int id : events.attacksUsed) {
         if (id >= 0 && id < 2) {

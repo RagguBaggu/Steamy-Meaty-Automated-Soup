@@ -489,6 +489,7 @@ void Game::SubspaceFrame_CODE_14DEBC() {
 }
 
 void Game::KillPlayer_CODE_14E39F() {
+    if (GuestReportsHurt()) return; // not in the cartridge: a guest's kill is the host's hit
     LevelFrameEngine(*this, bus_, &cpu_).KillPlayer();
 }
 

@@ -11,7 +11,7 @@
 //  - Each frame, after the level frame, the guests are stepped against the
 //    camera, the player (its box from the $1100 hitbox tables, entry =
 //    the ducking flag) and the terrain (CODE_13F900's tile read; a floor
-//    by solidity class 0's thresholds, a wall by class 2's -- the ones the
+//    by solidity class 1's thresholds, a wall by class 2's -- the ones the
 //    sprites' own foot and side probes use).
 //  - What they did: a hurt is SMB2U_DamagePlayer, a stomp a bounce, and a
 //    kill counts toward the next heart as SMB2U's own kills do. SMB2U has
@@ -36,7 +36,9 @@ constexpr uint32_t kDATA_119BB6 = 0x119BB6; // the level's bounds by orientation
 constexpr uint32_t kDATA_14CCBD = 0x14CCBD; // a flagged cell's tile remap
 constexpr uint32_t kDATA_11CDA8 = 0x11CDA8; // the solidity thresholds by class and page
 constexpr uint32_t kHitboxX = 0x1100, kHitboxY = 0x1114, kHitboxWidth = 0x1128, kHitboxHeight = 0x113C;
-constexpr uint8_t kClassFloor = 0x00, kClassWall = 0x08; // DATA_119B9C's bases for classes 0 and 2
+// DATA_119B9C's bases for classes 1 and 2: the sprites' own foot probes use
+// class 1 (top-solid), their head and side probes class 2 (DATA_11AB31).
+constexpr uint8_t kClassFloor = 0x04, kClassWall = 0x08;
 constexpr uint8_t kBounceYSpeed = 0xC0;
 
 } // namespace
@@ -102,6 +104,7 @@ Guest::HostView Game::GuestHostView() const {
     p.height = R8(kHitboxHeight + entry);
     p.big = R8(Ram::Player_CurrentHP) >= 0x10;
     p.ducking = entry != 0;
+    p.facingRight = R8(Ram::Player_FacingDirection) != 0; // the d-pad's right bit
     p.ySpeed = static_cast<int8_t>(R8(Ram::Player_YSpeed));
     p.onGround = R8(Ram::Player_InAirFlag) == 0;
     p.star = R8(Ram::Player_StarPowerTimer) != 0;

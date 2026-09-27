@@ -57,6 +57,13 @@ public:
     // in a vertical level), with the entry's ID offset in the list; true
     // means a guest took the entry, which is then marked spawned without a
     // slot. Null for every engine but the ones Game runs with guests on.
+    // Guest mode (GuestEngine.cpp): CODE_27A4C7's hurt and CODE_27A547's
+    // death are the host's, so with this set they only report.
+    struct GuestReport {
+        bool hurt = false;
+        bool killed = false;
+    };
+    void SetGuestReport(GuestReport* report) { guestReport_ = report; }
     using SpawnHook = bool (*)(void* context, uint16_t idOffset, bool vertical);
     void SetSpawnHook(SpawnHook hook, void* context) {
         spawnHook_ = hook;
@@ -64,6 +71,7 @@ public:
     }
 
 private:
+    GuestReport* guestReport_ = nullptr;
     SpawnHook spawnHook_ = nullptr;
     void* spawnContext_ = nullptr;
     bool SpawnHookCall(bool vertical) {

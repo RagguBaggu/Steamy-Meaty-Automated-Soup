@@ -215,6 +215,25 @@ public:
     // it stands in -- as if a list entry had named it.
     bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
 
+    // --- Guest mode (Games/Guest; SMB2U/Guest.cpp) ---
+    // This game's enemies in another game's level: a second Game on its own
+    // Bus runs only its sprite engine, against the scene GuestEngine.cpp
+    // writes into its RAM. The cartridge's own run never calls these.
+    void GuestInitialize();
+    void GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y); // Sprites.cpp
+    void GuestRunSprites();                                                // Sprites.cpp: one sprite frame
+    bool TakeGuestHurt() {
+        const bool hurt = guestHurt_;
+        guestHurt_ = false;
+        return hurt;
+    }
+    // The worlds an enemy appears in (bit n: world n+1; Randomizer.cpp's
+    // table), and a GuGFX bank of a world's sprite graphics: the global
+    // sets, the world's two enemy sets, the Albatoss, and the fixed, level
+    // and world sprite rows.
+    static uint8_t HomeWorlds(uint8_t id);
+    void GuestBankImage(uint8_t world, std::vector<uint8_t>& vram, std::vector<uint8_t>& objColors) const;
+
 private:
     // --- WRAM, through the bus (see point 2 above) ---
     uint8_t R8(uint32_t address) const;
@@ -570,6 +589,15 @@ private:
     Regs cpu_;
     // Guest enemies (GuestHost.cpp): port state, not WRAM.
     Guest::Director* guestDirector_ = nullptr;
+    // Guest mode (Guest.cpp): a hit on the host's player is reported, not
+    // taken (SpriteEngine::DamagePlayer, KillPlayer_CODE_14E39F).
+    bool guestMode_ = false;
+    bool guestHurt_ = false;
+    bool GuestReportsHurt() {
+        if (!guestMode_) return false;
+        guestHurt_ = true;
+        return true;
+    }
     struct GuestPending {
         bool pending = false;
         uint8_t game = 0, id = 0;

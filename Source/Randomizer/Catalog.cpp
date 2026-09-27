@@ -259,6 +259,14 @@ std::span<const uint8_t> WaterPool(uint8_t game) {
     return {};
 }
 
+// Enemies a level can need to finish, so an entry naming one is never
+// shuffled, whatever the pools say -- checked before them (EnemyClassOf).
+// SMB2U: the Trouters, which some waterfalls can only be crossed on; the
+// three Albatosses and Pidgit (and his carpet), ridden across gaps;
+// Autobomb, ridden; Birdo and her eggs, the egg a raft across 4-x's
+// gaps; the falling log, a platform.
+constexpr std::array<uint8_t, 10> kSmb2uProgression = {0x0A, 0x0B, 0x0C, 0x12, 0x13, 0x1C, 0x1E, 0x26, 0x3B, 0x41};
+
 bool Contains(std::span<const uint8_t> pool, uint8_t id) {
     for (uint8_t p : pool) {
         if (p == id) return true;
@@ -268,19 +276,25 @@ bool Contains(std::span<const uint8_t> pool, uint8_t id) {
 
 } // namespace
 
+std::span<const uint8_t> ProgressionEnemies(uint8_t game) {
+    if (game == 2) return kSmb2uProgression;
+    return {};
+}
+
 bool EnemyShuffleAvailable(uint8_t game) {
     return game < kGameCount;
 }
 
 EnemyClass EnemyClassOf(uint8_t game, uint8_t id) {
+    if (Contains(ProgressionEnemies(game), id)) return EnemyClass::Kept;
     if (Contains(LandPool(game), id)) return EnemyClass::Land;
     if (Contains(WaterPool(game), id)) return EnemyClass::Water;
     return EnemyClass::Kept;
 }
 
 bool GuestEnemiesAvailable(uint8_t game) {
-    // Games::Guest::Director::Available: SMB1 and The Lost Levels so far.
-    return game == 0 || game == 1;
+    // Games::Guest::Director::Available: every game.
+    return game < kGameCount;
 }
 
 uint8_t GuestEnemyGames() {

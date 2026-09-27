@@ -225,6 +225,7 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     playerCurrentPowerUp_ = p.big ? 0x01 : 0x00;
     playerIsDuckingFlag_ = (p.big && p.ducking) ? 0x01 : 0x00;
     playerHitboxSizeIndex_ = !p.big ? 0x01 : (p.ducking ? 0x02 : 0x00);
+    playerFacingDirection_ = p.facingRight ? 0x01 : 0x02;
     // StompOrHurtPlayer stomps on any downward speed.
     const uint8_t ySpeed = p.onGround ? 0x00 : (p.ySpeed > 0 ? 0x04 : (p.ySpeed < 0 ? 0xFC : 0x00));
     playerYSpeed_ = ySpeed;

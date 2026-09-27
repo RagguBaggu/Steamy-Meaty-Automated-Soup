@@ -59,11 +59,11 @@ constexpr uint8_t Worlds(std::initializer_list<int> worlds) {
     for (int w : worlds) mask = static_cast<uint8_t>(mask | (1u << (w - 1)));
     return mask;
 }
-struct HomeWorlds {
+struct HomeWorldEntry {
     uint8_t id;
     uint8_t worlds;
 };
-constexpr HomeWorlds kHomeWorlds[] = {
+constexpr HomeWorldEntry kHomeWorlds[] = {
     {0x01, Worlds({1, 2, 4, 5, 6, 7})}, // red Shy Guy
     {0x02, Worlds({1, 2, 3, 4, 7})},    // Tweeter
     {0x03, Worlds({1, 2, 3, 4, 5, 6, 7})}, // blue Shy Guy
@@ -165,9 +165,16 @@ uint8_t Game::RandoSpawnEnemy(uint8_t slot, uint8_t id, uint8_t listIndex) {
     return chosen;
 }
 
+uint8_t Game::HomeWorlds(uint8_t id) {
+    for (const HomeWorldEntry& h : kHomeWorlds) {
+        if (h.id == id) return h.worlds;
+    }
+    return 0;
+}
+
 uint8_t Game::RandoGuestBank(uint8_t id) {
     uint8_t home = 0;
-    for (const HomeWorlds& h : kHomeWorlds) {
+    for (const HomeWorldEntry& h : kHomeWorlds) {
         if (h.id == id) home = h.worlds;
     }
     const uint8_t world = static_cast<uint8_t>(R8(Ram::Level_CurrentWorld) & 0x07);

@@ -103,6 +103,10 @@ CODE_279CD6:
 // protects him, drop a power level (the Kuribo's shoe and the suits fly
 // off as a power-down sprite), or die when small.
 void LevelEngine::CODE_27A4C7() {
+    if (guestReport_ != nullptr) { // not in the cartridge: a guest's hurt is the host's
+        guestReport_->hurt = true;
+        return;
+    }
     Lda(Ram::Level_Player_HurtTimer);
     OraM(Ram::Level_Player_IsTanookiStatueTimer);
     OraM(Ram::Level_Player_StarPowerTimer);
@@ -180,6 +184,10 @@ void LevelEngine::CODE_27A545() {
 // CODE_27A547 ($27A546; line 66736): kill the player -- the death music,
 // every timer off, the hop up.
 void LevelEngine::CODE_27A547() {
+    if (guestReport_ != nullptr) { // not in the cartridge: a guest's kill is the host's
+        guestReport_->killed = true;
+        return;
+    }
     LdaImm(Def::LevelMusic_MarioDied);
     Sta(Ram::Global_MusicCh1);
     LdaImm(0x01);

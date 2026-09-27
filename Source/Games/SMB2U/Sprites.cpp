@@ -729,6 +729,11 @@ private:
         a = y;
         W8(Ram::NorSpr_SpriteListIndex + x, a);
         Inc(Ram::NorSpr_CurrentStatus + x);
+        InitFromTable();
+    }
+
+    // CODE_129EE3's tail: slot X's init routine from DATA_129EF2.
+    void InitFromTable() {
         a = R8(Ram::NorSpr_SpriteID + x);
         const uint32_t routine = ExecutePtr(kDATA_129EF2, a);
         switch (routine) {
@@ -2514,6 +2519,26 @@ private:
     }
 
 public:
+    // Not in the cartridge: guest mode (Games/Guest, SMB2U/Guest.cpp).
+    // Enemy `id` into slot `slot` at (x, y), as CODE_129E7D and CODE_129EE3
+    // put a list entry there, with no list entry behind it ($0441 = $FF, so
+    // SubOffScreen_EraseSprite leaves $1B00 alone).
+    void GuestSpawn(uint8_t slot, uint8_t id, uint16_t xPos, uint16_t yPos) {
+        W8(Ram::NorSpr_CurrentSlotID, slot);
+        x = slot;
+        W8(Ram::NorSpr_XPosLo + x, static_cast<uint8_t>(xPos));
+        W8(Ram::NorSpr_XPosHi + x, static_cast<uint8_t>(xPos >> 8));
+        W8(Ram::NorSpr_YPosLo + x, static_cast<uint8_t>(yPos));
+        W8(Ram::NorSpr_YPosHi + x, static_cast<uint8_t>(yPos >> 8));
+        for (uint32_t table : {0x0408u, 0x0412u, 0x005Bu, 0x04A4u}) W8(table + x, 0x00);
+        W8(Ram::NorSpr_IsABossFlag + x, 0x00);
+        W8(Ram::NorSpr_SpriteID + x, id);
+        W8(Ram::NorSpr_SpriteListIndex + x, 0xFF);
+        W8(Ram::NorSpr_CurrentStatus + x, 0x01);
+        c = false;
+        InitFromTable();
+    }
+
     // Not in the cartridge: a guest enemy's hit (Game::GuestDamagePlayer).
     // DamagePlayer pushes the player away from the sprite's screen X,
     // $0429: a guest is taken to be on the side he is moving toward.
@@ -2528,6 +2553,7 @@ private:
     // SMB2U_DamagePlayer ($12E2CD): a hit (HP down $10, the hurt timer,
     // pushed away while one heart or more is left); out of HP, death.
     void DamagePlayer() {
+        if (game_.GuestReportsHurt()) return; // not in the cartridge: a guest's hit is the host's
         a = R8(Ram::Player_HurtTimer);
         if (a != 0) return;
         a = R8(Ram::Player_CurrentHP);
@@ -5770,6 +5796,16 @@ void Game::Sprites_CODE_129B00() {
         std::snprintf(name, sizeof name, "sprite routine $%06X", routine);
         Stub(name, "M3 Unit 4b/5");
     }
+}
+
+void Game::GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y) {
+    SpriteEngine(*this, bus_, &cpu_).GuestSpawn(slot, id, x, y);
+}
+
+void Game::GuestRunSprites() {
+    guestMode_ = true;
+    Sprites_CODE_129B00();
+    guestMode_ = false;
 }
 
 void Game::GuestDamagePlayer() {

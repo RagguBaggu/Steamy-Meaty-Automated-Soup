@@ -1,0 +1,344 @@
+// SMB2U's enemies as guests in another game's level (Games/Guest/Guest.h).
+// Not in the cartridge.
+//
+// A second SMB2U on a machine of its own (Guest.cpp sets its RAM up), whose
+// sprite engine alone runs each frame (CODE_129C6B's slots) against the
+// host's scene, written in as a horizontal level:
+//  - a window of the level: X less a whole number of pages (the buffer has
+//    eleven 256-pixel screens), Y less a whole number of rows (a horizontal
+//    level is one 240-line screen tall; the sprite code takes any camera Y);
+//  - the level buffer ($7E2000, $F0 bytes a screen) for the pages around the
+//    camera, from the host's terrain: nothing $40, a floor only $22 (solid
+//    to the sprites' foot probes, class 1, not their sides, class 2), solid
+//    $2C;
+//  - the player: position, box (entry 0, or 1 ducking), speeds' signs, the
+//    in-air, ducking and facing bits, HP, the hurt and star timers, state 0
+//    (7 when he is not there), no controller -- so nothing is ever picked up
+//    (and the collision types that grab from below are off, Guest.cpp).
+// What comes back: a hit (SpriteEngine::DamagePlayer and KillPlayer report,
+// Game::GuestReportsHurt); standing on an enemy (CODE_12E169's $20 in the
+// slot's $5B), the host's ride: its top, and how far it moved. The host's
+// attacks knock an enemy dead (status 02) for 100 points -- SMB2U kills by
+// thrown things, and gives no score of its own.
+//
+// Graphics: each enemy draws from a bank of one of its home worlds (the
+// world's two enemy sets with the global sets and sprite rows,
+// Game::GuestBankImage), one bank per world (Guest::kSmb2uBankFirst on);
+// the engine draws every slot in one pass, so an entry takes the bank of
+// the enemy it is drawn beside.
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <memory>
+#include <vector>
+
+#include "Core/APU.h"
+#include "Core/Bus.h"
+#include "Core/IRQ.h"
+#include "Core/Input.h"
+#include "Core/PPU.h"
+#include "Games/Guest/Guest.h"
+#include "Games/SMB2U/Game.h"
+#include "Games/SMB2U/Generated/Defs.h"
+
+namespace Games::SMB2U {
+
+namespace {
+
+struct Machine {
+    Soup::Bus bus;
+    Soup::PPU ppu;
+    Soup::APU apu;
+    Soup::Input input;
+    Soup::IRQ irq;
+};
+
+constexpr uint8_t kTileEmpty = 0x40, kTileFloor = 0x22, kTileSolid = 0x2C;
+constexpr int kPages = 11;           // DATA_119BB6: a horizontal level's screens
+constexpr int kRows = 15;            // 240 lines
+constexpr uint8_t kSpawnSlots = 5;   // FreeSlot: 4 down to 0
+constexpr uint8_t kSlots = 9;        // MaxNormalSpriteSlot + 1
+constexpr uint8_t kObsel = 0x03;     // Game.cpp's OBSEL
+constexpr uint32_t kHitboxX = 0x1100, kHitboxY = 0x1114, kHitboxWidth = 0x1128, kHitboxHeight = 0x113C;
+constexpr uint32_t kSlotHitboxEntry = 0x0489;
+constexpr uint32_t kCollisionBits = 0x005B; // NorSpr's $5A, +1
+
+} // namespace
+
+class GuestEngine final : public Guest::Engine {
+public:
+    GuestEngine(Soup::Bus& hostBus, Soup::PPU& hostPpu) : machine_(std::make_unique<Machine>()), ppu_(hostPpu) {
+        machine_->bus.CopyRomFrom(hostBus);
+        game_ = std::make_unique<Game>(machine_->bus, machine_->ppu, machine_->apu, machine_->input, machine_->irq);
+        game_->GuestInitialize();
+        for (uint32_t i = 0; i < kPages * 0xF0; ++i) W8(0x7E2000 + i, kTileEmpty);
+    }
+
+    bool Spawn(uint8_t id, int x, int y, uint32_t cookie, const Guest::HostView& view) override {
+        const uint8_t homes = Game::HomeWorlds(id);
+        if (homes == 0) return false;
+        int world = 0;
+        while ((homes & (1u << world)) == 0) ++world;
+        if (!windowSet_) SetWindow(view);
+        const int gx = x - windowLeft_, gy = y - windowTop_;
+        if (gx < 0 || (gx >> 8) >= kPages || gy < 0 || gy >= kRows * 16) return false;
+        for (uint8_t slot = 0; slot < kSpawnSlots; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0) continue;
+            game_->GuestSpawnSlot(slot, id, static_cast<uint16_t>(gx), static_cast<uint16_t>(gy));
+            if (R8(Ram::NorSpr_CurrentStatus + slot) == 0) return false;
+            slotBank_[slot] = BankForWorld(world);
+            cookies_[slot] = cookie;
+            live_[slot] = true;
+            lastX_[slot] = x;
+            return true;
+        }
+        return false;
+    }
+
+    void Step(const Guest::HostView& view, Guest::Events& events) override {
+        // The window, moved by whole pages and rows.
+        const int oldLeft = windowLeft_, oldTop = windowTop_;
+        SetWindow(view);
+        if (windowLeft_ != oldLeft || windowTop_ != oldTop) Shift(oldLeft - windowLeft_, oldTop - windowTop_);
+        const int cameraX = view.cameraX - windowLeft_, cameraY = view.cameraY - windowTop_;
+        W8(Ram::Global_CameraXPosLo, static_cast<uint8_t>(cameraX));
+        W8(Ram::Global_CameraXPosHi, static_cast<uint8_t>(cameraX >> 8));
+        W8(Ram::Global_CameraYPosLo, static_cast<uint8_t>(cameraY));
+        W8(Ram::Global_CameraYPosHi, static_cast<uint8_t>(cameraY >> 8));
+
+        // The player: box entry 0 is +2 wide $0B, +$0B tall $16.
+        const Guest::PlayerView& p = view.player;
+        const int px = std::clamp(p.x + p.width / 2 - 7 - windowLeft_, 0, 0xFFFF);
+        const int py = std::clamp(p.y + p.height - 0x21 - windowTop_, -0x100, 0x2FF);
+        W8(Ram::Player_XPosLo, static_cast<uint8_t>(px));
+        W8(Ram::Player_XPosHi, static_cast<uint8_t>(px >> 8));
+        W8(Ram::Player_YPosLo, static_cast<uint8_t>(py));
+        W8(Ram::Player_YPosHi, static_cast<uint8_t>(py >> 8));
+        W8(Ram::Player_OnScreenPosXLo, static_cast<uint8_t>(px - cameraX));
+        W8(Ram::Player_OnScreenPosYLo, static_cast<uint8_t>(py - cameraY));
+        W8(Ram::Player_OnScreenPosYHi, static_cast<uint8_t>((py - cameraY) >> 8));
+        W8(Ram::Player_XSpeed, 0x00);
+        W8(Ram::Player_YSpeed, p.onGround ? 0x00 : (p.ySpeed > 0 ? 0x10 : (p.ySpeed < 0 ? 0xF0 : 0x00)));
+        W8(0x04CC, 0x00); // Player_XSpeedOffset
+        W8(0x04D6, 0x00); // Player_YSpeedOffset
+        W8(Ram::Player_InAirFlag, p.onGround ? 0x00 : 0x01);
+        W8(Ram::Player_DuckingFlag, (p.big && p.ducking) ? 0x01 : 0x00);
+        W8(Ram::Player_FacingDirection, p.facingRight ? 0x01 : 0x00);
+        W8(Ram::Player_CurrentHP, p.big ? 0x2F : 0x1F);
+        W8(Ram::Player_HurtTimer, p.invulnerable ? 0x7F : 0x00);
+        W8(Ram::Player_StarPowerTimer, p.star ? 0x20 : 0x00);
+        W8(Ram::Player_CurrentState, p.present ? 0x00 : Def::PlayerState07_Dead);
+        W8(Ram::Player_CarryingSomethingFlag, 0x00);
+        W8(Ram::Player_HideAndFreezePlayerFlag, 0x00);
+        W8(Ram::Player_PlayerLocked, 0x00);
+        W8(Ram::Global_ControllerPress1, 0x00);
+        W8(Ram::Global_ControllerHold1, 0x00);
+
+        FillTerrain(view, cameraX);
+
+        // The frame: OAM hidden (HideOam_CODE_14F9F0), the OAM rotation
+        // (CODE_14DEB1), the frame counter the VBlank steps.
+        for (uint32_t e = 0; e < 128; ++e) {
+            W8(0x0800 + e * 4 + 1, 0xF0);
+            W8(0x0A20 + e, 0x00);
+        }
+        W8(0x0400, R8(0x0400) == 0 ? 0x08 : static_cast<uint8_t>(R8(0x0400) - 1));
+        W8(0x10, static_cast<uint8_t>(R8(0x10) + 1));
+        std::array<int, kSlots> xBefore{};
+        for (uint8_t slot = 0; slot < kSlots; ++slot) xBefore[slot] = SlotX(slot);
+
+        if (!view.frozen) game_->GuestRunSprites();
+        events.hurt = events.hurt || game_->TakeGuestHurt();
+
+        // Stood on: CODE_12E169's mark in the slot's collision bits starts a
+        // ride. SMB2U keeps its rider a pixel into the sprite so the landing
+        // repeats every frame; the host puts its player exactly on top, so
+        // the ride holds while he is not rising, still over the enemy, and
+        // his feet are at its top.
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if ((R8(kCollisionBits + slot) & 0x20) == 0) continue;
+            W8(kCollisionBits + slot, static_cast<uint8_t>(R8(kCollisionBits + slot) & ~0x20));
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0 && ridingSlot_ < 0) ridingSlot_ = slot;
+        }
+        if (ridingSlot_ >= 0) {
+            const uint8_t slot = static_cast<uint8_t>(ridingSlot_);
+            const uint8_t entry = R8(kSlotHitboxEntry + slot);
+            const int left = SlotX(slot) + static_cast<int8_t>(R8(kHitboxX + entry)) + windowLeft_;
+            const int top = SlotY(slot) + static_cast<int8_t>(R8(kHitboxY + entry)) + windowTop_;
+            const int feet = p.y + p.height;
+            const bool over = p.x + p.width > left && p.x < left + R8(kHitboxWidth + entry);
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || p.ySpeed < 0 || !p.present || !over ||
+                feet < top - 6 || feet > top + 8) {
+                ridingSlot_ = -1;
+            } else {
+                events.ride = true;
+                events.rideTop = top;
+                events.rideDX = SlotX(slot) - xBefore[slot];
+            }
+        }
+
+        // The host's attacks: an enemy in the box is knocked dead.
+        for (const Guest::Attack& attack : view.attacks) {
+            for (uint8_t slot = 0; slot < kSlots; ++slot) {
+                if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01) continue;
+                const uint8_t entry = R8(kSlotHitboxEntry + slot);
+                const int left = SlotX(slot) + static_cast<int8_t>(R8(kHitboxX + entry)) + windowLeft_;
+                const int top = SlotY(slot) + static_cast<int8_t>(R8(kHitboxY + entry)) + windowTop_;
+                if (attack.x > left + R8(kHitboxWidth + entry) || attack.x + attack.width < left ||
+                    attack.y > top + R8(kHitboxHeight + entry) || attack.y + attack.height < top) {
+                    continue;
+                }
+                W8(Ram::NorSpr_CurrentStatus + slot, static_cast<uint8_t>(Def::NorSprStatus02_Dead));
+                W8(0x0047 + slot, 0xE0); // NorSpr's Y speed: the hop a dead sprite falls from
+                events.points += 100;
+                events.attacksUsed.push_back(attack.id);
+                if (attack.kind == Guest::Attack::Kind::Fireball) break;
+            }
+        }
+        for (uint32_t a = 0x1DE0; a <= 0x1DE3; ++a) W8(a, 0x00); // sounds: the host's own
+
+        for (uint8_t slot = 0; slot < kSpawnSlots; ++slot) {
+            if (!live_[slot]) continue;
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0) {
+                lastX_[slot] = SlotX(slot) + windowLeft_;
+                continue;
+            }
+            live_[slot] = false;
+            const bool offscreen = lastX_[slot] < view.cameraX - 0x30 || lastX_[slot] > view.cameraX + 0x100 + 0x30;
+            events.despawned.push_back({cookies_[slot], offscreen});
+        }
+    }
+
+    void Draw(std::vector<Soup::PPU::GuestObj>& out) override {
+        const int cameraX = (R8(Ram::Global_CameraXPosHi) << 8) | R8(Ram::Global_CameraXPosLo);
+        const int cameraY = (R8(Ram::Global_CameraYPosHi) << 8) | R8(Ram::Global_CameraYPosLo);
+        for (uint32_t e = 0; e < 128; ++e) {
+            const uint32_t entry = 0x0800 + e * 4;
+            const uint8_t y = R8(entry + 1);
+            if (y == 0xF0) continue;
+            const uint8_t size = R8(0x0A20 + e);
+            int x = R8(entry) | ((size & 0x01) != 0 ? 0x100 : 0);
+            if (x >= 256) x -= 512;
+            // The enemy it is drawn beside gives it its bank.
+            int best = 0x60;
+            uint8_t bank = 0;
+            for (uint8_t slot = 0; slot < kSlots; ++slot) {
+                if (R8(Ram::NorSpr_CurrentStatus + slot) == 0 || slotBank_[slot] == 0) continue;
+                const int d = std::abs(x - (SlotX(slot) - cameraX)) + std::abs(y - (SlotY(slot) - cameraY));
+                if (d < best) {
+                    best = d;
+                    bank = slotBank_[slot];
+                }
+            }
+            if (bank == 0) bank = firstBank_;
+            if (bank == 0) continue;
+            Soup::PPU::GuestObj o;
+            o.x = static_cast<int16_t>(x);
+            o.y = y;
+            o.tile = static_cast<uint16_t>(R8(entry + 2) | ((R8(entry + 3) & 0x01) << 8));
+            o.attr = R8(entry + 3);
+            o.large = (size & 0x02) != 0;
+            o.bank = bank;
+            o.obsel = kObsel;
+            out.push_back(o);
+        }
+    }
+
+    void Clear() override {
+        for (uint8_t slot = 0; slot < kSlots; ++slot) W8(Ram::NorSpr_CurrentStatus + slot, 0x00);
+        live_.fill(false);
+        windowSet_ = false;
+        ridingSlot_ = -1;
+    }
+
+    bool Empty() const override {
+        return std::none_of(live_.begin(), live_.end(), [](bool b) { return b; });
+    }
+
+private:
+    uint8_t R8(uint32_t a) const { return machine_->bus.Read8(a & 0xFFFFFF); }
+    void W8(uint32_t a, uint8_t v) { machine_->bus.Write8(a & 0xFFFFFF, v); }
+    int SlotX(uint8_t slot) const { return R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8); }
+    int SlotY(uint8_t slot) const {
+        return static_cast<int16_t>(static_cast<uint16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)));
+    }
+
+    void SetWindow(const Guest::HostView& view) {
+        // The camera in the window's second page; the rows the host's.
+        windowLeft_ = std::max(0, (view.cameraX >> 8) - 1) << 8;
+        windowTop_ = view.cameraY & ~0x0F;
+        windowSet_ = true;
+    }
+
+    void Shift(int dx, int dy) {
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) == 0) continue;
+            const int x = SlotX(slot) + dx, y = SlotY(slot) + dy;
+            if (x < 0 || (x >> 8) >= kPages) {
+                W8(Ram::NorSpr_CurrentStatus + slot, 0x00);
+                continue;
+            }
+            W8(Ram::NorSpr_XPosLo + slot, static_cast<uint8_t>(x));
+            W8(Ram::NorSpr_XPosHi + slot, static_cast<uint8_t>(x >> 8));
+            W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(y));
+            W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>(y >> 8));
+        }
+    }
+
+    void FillTerrain(const Guest::HostView& view, int cameraX) {
+        const int first = std::max(0, (cameraX >> 8) - 1), last = std::min(kPages - 1, (cameraX >> 8) + 2);
+        for (int page = first; page <= last; ++page) {
+            for (int row = 0; row < kRows; ++row) {
+                for (int column = 0; column < 16; ++column) {
+                    uint8_t tile = kTileEmpty;
+                    if (view.tileAt) {
+                        switch (view.tileAt(windowLeft_ + page * 256 + column * 16 + 8, windowTop_ + row * 16 + 8)) {
+                            case Guest::Tile::Solid: tile = kTileSolid; break;
+                            case Guest::Tile::Top: tile = kTileFloor; break;
+                            default: break;
+                        }
+                    }
+                    W8(0x7E2000 + static_cast<uint32_t>(page) * 0xF0 + static_cast<uint32_t>(row) * 16 +
+                           static_cast<uint32_t>(column),
+                       tile);
+                }
+            }
+        }
+    }
+
+    uint8_t BankForWorld(int world) {
+        const uint8_t bank = static_cast<uint8_t>(Guest::kSmb2uBankFirst + world);
+        if ((banksBuilt_ & (1u << world)) == 0) {
+            std::vector<uint8_t> vram, colors;
+            game_->GuestBankImage(static_cast<uint8_t>(world), vram, colors);
+            ppu_.SetGuestBank(bank, vram.data(), colors.data());
+            banksBuilt_ = static_cast<uint8_t>(banksBuilt_ | (1u << world));
+        }
+        if (firstBank_ == 0) firstBank_ = bank;
+        return bank;
+    }
+
+    std::unique_ptr<Machine> machine_;
+    std::unique_ptr<Game> game_;
+    Soup::PPU& ppu_;
+    uint8_t banksBuilt_ = 0;
+    uint8_t firstBank_ = 0;
+    std::array<uint8_t, kSlots> slotBank_{};
+    std::array<uint32_t, kSpawnSlots> cookies_{};
+    std::array<bool, kSpawnSlots> live_{};
+    std::array<int, kSpawnSlots> lastX_{};
+    int windowLeft_ = 0, windowTop_ = 0;
+    bool windowSet_ = false;
+    int ridingSlot_ = -1;
+};
+
+} // namespace Games::SMB2U
+
+namespace Games::Guest {
+
+std::unique_ptr<Engine> MakeSmb2uEngine(Soup::Bus& hostBus, Soup::PPU& ppu) {
+    return std::make_unique<SMB2U::GuestEngine>(hostBus, ppu);
+}
+
+} // namespace Games::Guest

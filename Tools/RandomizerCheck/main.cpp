@@ -379,6 +379,31 @@ void CheckEnemyShuffle() {
         crossed += Randomizer::EnemyClassOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x06, key)) == EnemyClass::Water;
     }
     Check((recWet.enemyMap[4] & 1) != 0 && crossed > 0, "water enemies anywhere: a Goomba's entry can roll a Cheep-Cheep");
+
+    // SMB2U's progression sprites -- the Trouters above all, which some
+    // waterfalls can only be crossed on -- are never shuffled and never
+    // shuffled in, with any enemy option.
+    const auto progression = Randomizer::ProgressionEnemies(2);
+    bool trouterListed = false, kept = true, neverPicked = true;
+    for (uint8_t id : progression) trouterListed = trouterListed || id == 0x13;
+    for (int mode = 0; mode < 3; ++mode) {
+        Randomizer::GameSettings st;
+        st.enemies = mode == 0 ? Randomizer::EnemyShuffle::OwnGame : Randomizer::EnemyShuffle::AllGames;
+        st.waterEnemiesAnywhere = mode == 2;
+        const auto rec2 = Randomizer::Generate(2, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(st), 11);
+        for (uint32_t key = 0; key < 3000; ++key) {
+            for (uint8_t id : progression) {
+                const auto pick = Randomizer::PickEnemyAcross(2, rec2.enemyMap, id, key);
+                kept = kept && pick.game == 2 && pick.id == id;
+            }
+            // A Shy Guy's entry never becomes one of them.
+            const auto pick = Randomizer::PickEnemyAcross(2, rec2.enemyMap, 0x01, key);
+            for (uint8_t id : progression) neverPicked = neverPicked && !(pick.game == 2 && pick.id == id);
+        }
+    }
+    Check(trouterListed && kept, "SMB2U: Trouters, Albatosses, Pidgit, Autobomb, Birdo and her eggs, the log and the carpet "
+                                 "stay themselves with every enemy option");
+    Check(neverPicked, "and none of them is ever another entry's pick");
 }
 
 // The pixels of this frame's tagged, on-screen OAM entries that their guest
@@ -1164,6 +1189,139 @@ void CheckSmb1Guests() {
     fs::remove_all(dir, ec);
 }
 
+// SMB1 in 1-1 with an all-games record, the player in control.
+bool EnterSmb1OneOne(Rig& r, const Randomizer::Record& rec, const fs::path& dir) {
+    if (!r.Boot(dir)) return false;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    return WaitInLevel(r, 1200);
+}
+
+void CheckSmb3GuestsInSmb1() {
+    std::printf("\n-- SMB3's enemies as guests in SMB1's 1-1 --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    Check(((rec.enemyMap[4] >> Randomizer::kEnemyFlagGuestShift) & 0x08) != 0, "an all-games record now names SMB3 too");
+    // SMB1's ground top is screen Y $D0 on 1-1's first screen: the cell an
+    // enemy stands in is $C0.
+    constexpr int kCellY = 0xC0;
+    auto marioX = [](Rig& r) { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+    {
+        Rig r;
+        bool died = false, drawn = false;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb3_in_smb1_hurt"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            Check(r.cart->Smb1().DebugSpawnGuest(3, 0x72, marioX(r) + 72, kCellY), "an SMB3 Goomba spawned beside Mario");
+            for (int f = 0; f < 300 && !died; ++f) {
+                r.Frame(0);
+                drawn = drawn || !r.ppu.GuestObjs().empty();
+                if (f == 20) r.Shot("smb3_goomba_in_smb1");
+                died = Wram(r, 0x000F) != 0x08;
+            }
+        }
+        Check(drawn && died, "it is drawn, walks into small Mario, and SMB1 hurts him");
+    }
+    {
+        Rig r;
+        bool bounced = false, hurt = false, wasFalling = false;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb3_in_smb1_stomp"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int x = marioX(r) + 72;
+            r.cart->Smb1().DebugSpawnGuest(3, 0x72, x, kCellY);
+            r.Frame(0);
+            r.bus.Write8(0x7E0078, static_cast<uint8_t>(x >> 8));
+            r.bus.Write8(0x7E0219, static_cast<uint8_t>(x));
+            r.bus.Write8(0x7E0237, 0x60);
+            r.bus.Write8(0x7E00A0, 0x04);
+            for (int f = 0; f < 120 && !bounced && !hurt; ++f) {
+                r.Frame(0);
+                const int8_t ySpeed = static_cast<int8_t>(Wram(r, 0x00A0));
+                wasFalling = wasFalling || ySpeed > 0;
+                bounced = wasFalling && ySpeed <= -3;
+                hurt = Wram(r, 0x000F) != 0x08;
+            }
+        }
+        Check(bounced && !hurt, "Mario dropped onto it bounces, unhurt (SMB3's own stomp test, CODE_27A322)");
+    }
+    {
+        Rig r;
+        int frames = 0;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb3_in_smb1_koopa"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            r.cart->Smb1().DebugSpawnGuest(3, 0x6D, marioX(r) + 120, kCellY); // a red Koopa
+            for (int f = 0; f < 90; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08);
+                r.Frame(0);
+                frames += !r.ppu.GuestObjs().empty();
+            }
+            r.Shot("smb3_koopa_in_smb1");
+        }
+        Check(frames > 60, "an SMB3 red Koopa walks 1-1 (drawn on most frames)");
+    }
+}
+
+void CheckSmb2uGuestsInSmb1() {
+    std::printf("\n-- SMB2U's enemies as guests in SMB1's 1-1 (ridden, not carried) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    Check(((rec.enemyMap[4] >> Randomizer::kEnemyFlagGuestShift) & 0x04) != 0, "an all-games record now names SMB2U too");
+    constexpr int kCellY = 0xC0; // the cell an enemy stands in on 1-1's ground
+    auto marioX = [](Rig& r) { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+    {
+        Rig r;
+        bool died = false, drawn = false;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb2u_in_smb1_hurt"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            Check(r.cart->Smb1().DebugSpawnGuest(2, 0x01, marioX(r) + 72, kCellY), "an SMB2 Shy Guy spawned beside Mario");
+            for (int f = 0; f < 400 && !died; ++f) {
+                r.Frame(0);
+                drawn = drawn || !r.ppu.GuestObjs().empty();
+                if (f == 30) r.Shot("smb2u_shyguy_in_smb1");
+                died = Wram(r, 0x000F) != 0x08;
+            }
+        }
+        Check(drawn && died, "it is drawn, walks into small Mario, and SMB1 hurts him");
+    }
+    {
+        Rig r;
+        int rodeFrames = 0, groundY = 0;
+        bool hurt = false;
+        int startX = 0, endX = 0;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb2u_in_smb1_ride"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            groundY = Wram(r, 0x0237); // standing on 1-1's ground
+            const int x = marioX(r) + 72;
+            r.cart->Smb1().DebugSpawnGuest(2, 0x01, x, kCellY);
+            r.Frame(0);
+            r.bus.Write8(0x7E0078, static_cast<uint8_t>(x >> 8));
+            r.bus.Write8(0x7E0219, static_cast<uint8_t>(x));
+            r.bus.Write8(0x7E0237, 0x80);
+            r.bus.Write8(0x7E00A0, 0x04);
+            for (int f = 0; f < 150; ++f) {
+                r.Frame(0);
+                hurt = hurt || Wram(r, 0x000F) != 0x08;
+                const int y = Wram(r, 0x0237);
+                if (f == 60) {
+                    startX = marioX(r);
+                    r.Shot("smb2u_ride_in_smb1");
+                }
+                if (f >= 60 && y <= groundY - 8 && Wram(r, 0x00BB) == 1) ++rodeFrames;
+            }
+            endX = marioX(r);
+        }
+        char what[200];
+        std::snprintf(what, sizeof what,
+                      "Mario dropped onto it stands on it: %d of 90 frames above the ground, carried %d px, unhurt (%s)",
+                      rodeFrames, endX - startX, hurt ? "HURT" : "yes");
+        Check(rodeFrames > 80 && endX != startX && !hurt, what);
+    }
+}
+
 void CheckSmb2uGuests() {
     std::printf("\n-- SMB2U: 1-1 with enemies from all games (SMB1's and The Lost Levels' as guests) --\n");
     Randomizer::GameSettings all;
@@ -1473,7 +1631,7 @@ void CheckSmb3Guests() {
         if (objs.empty()) continue;
         if (guestFrames == 30) r.Shot("smb3_guests_first");
         ++guestFrames;
-        for (const auto& o : objs) wrongBank += (o.bank != 12 && o.bank != 13);
+        for (const auto& o : objs) wrongBank += o.bank < 12; // a guest game's bank (Guest::BankFor on)
         int onScreen = 0;
         for (const auto& o : objs) onScreen += o.y < 192 && o.x > -16 && o.x < 256;
         if (onScreen > most) {
@@ -1483,7 +1641,7 @@ void CheckSmb3Guests() {
     }
     std::snprintf(what, sizeof what,
                   "walking 1-1: guests drawn on %d frames, at most %d of their sprites on screen at once, all "
-                  "from the SMB1/Lost Levels banks",
+                  "from guest games' banks",
                   guestFrames, most);
     Check(guestFrames > 0 && most > 0 && wrongBank == 0, what);
     std::error_code ec;
@@ -1669,6 +1827,8 @@ int main(int argc, char** argv) {
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();
+        CheckSmb3GuestsInSmb1();
+        CheckSmb2uGuestsInSmb1();
         CheckSmbllLevelShuffle();
         CheckSmb2uLevelShuffle();
         CheckSmb2uEnemies();
