@@ -3524,7 +3524,9 @@ void LevelEngine::SMB3_ProcessExtendedSprites_Main() {
     LdxImm(0x09);
 CODE_27C53D:
     Stx(0x9B);
+    SlotHookCall(1, false);
     CODE_27C546();
+    SlotHookCall(1, true);
     Dex();
     if (!N()) goto CODE_27C53D;
     CODE_27C545();

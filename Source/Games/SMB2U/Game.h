@@ -9,6 +9,7 @@
 #include <array>
 #include <vector>
 
+#include "Games/Guest/Guest.h"
 #include "Games/SMB2U/RegisterMachine.h"
 
 namespace Soup {
@@ -206,6 +207,13 @@ public:
     void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
     // Debug: the level frame's shared registers (the frame check dumps them).
     const Regs& DebugRegs() const { return cpu_; }
+    // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
+    // other games' enemies in this game's levels. Cartridge sets it; only
+    // an enemy shuffle with "enemies from all games" ever uses it.
+    void SetGuestDirector(Guest::Director* director);
+    // Debug: a guest `game`/`id` at world (x, y) -- the top-left of the cell
+    // it stands in -- as if a list entry had named it.
+    bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -560,6 +568,24 @@ private:
     // frame (RegisterMachine.h): what one leaves in A, X, Y and the carry,
     // the next reads.
     Regs cpu_;
+    // Guest enemies (GuestHost.cpp): port state, not WRAM.
+    Guest::Director* guestDirector_ = nullptr;
+    struct GuestPending {
+        bool pending = false;
+        uint8_t game = 0, id = 0;
+    } guestPending_; // RandoSpawnEnemy's pick from another game, for GuestTookEntry
+    uint8_t GuestLevelTile(int x, int y) const;
+    Guest::Tile GuestTileAt(int x, int y) const;
+    Guest::HostView GuestHostView() const;
+    void GuestDamagePlayer(); // SMB2U_DamagePlayer, from outside the sprite engine (Sprites.cpp)
+    void GuestFrame();   // after the level frame
+    void GuestPresent(); // with the OAM
+    void GuestForget();  // a new sublevel, or into or out of a vase or subspace
+public:
+    // CODE_129EE3: whether a guest took the list entry the slot was about
+    // to be filled from (the slot then stays empty).
+    bool GuestTookEntry(uint8_t slot, uint8_t listIndex);
+private:
 };
 
 } // namespace Games::SMB2U

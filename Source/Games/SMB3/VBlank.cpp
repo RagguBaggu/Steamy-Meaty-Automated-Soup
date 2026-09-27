@@ -818,6 +818,8 @@ void Game::CompressOamAndUpload_CODE_20F94C() {
     W16(Dma::SourceBank(0), 0x0000);
     W16(Dma::SizeLo(0), 0x0220);
     W8(Reg::DMAEnable, 0x01);
+    RandoSendGuestTags();
+    GuestPresent();
 }
 
 void Game::UploadLevelColumn_CODE_20FF07() {

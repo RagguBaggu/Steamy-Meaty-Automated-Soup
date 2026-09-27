@@ -56,6 +56,8 @@ add_library(smas_engine STATIC
     Source/Randomizer/Record.cpp
     Source/Randomizer/Generator.cpp
     Source/Randomizer/Catalog.cpp
+    Source/Games/Guest/Director.cpp
+    Source/Games/Guest/SmbEngine.cpp
     Source/Games/SMAS/Boot.cpp
     Source/Games/SMAS/Cartridge.cpp
     Source/Games/SMB2U/Game.cpp
@@ -74,6 +76,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/Sprites.cpp
     Source/Games/SMB2U/Ending.cpp
     Source/Games/SMB2U/Randomizer.cpp
+    Source/Games/SMB2U/GuestHost.cpp
     Source/Games/SMB1/Game.cpp
     Source/Games/SMB1/GameModes.cpp
     Source/Games/SMB1/LevelLoad.cpp
@@ -98,6 +101,8 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/Pause.cpp
     Source/Games/SMB1/RamMap.cpp
     Source/Games/SMB1/Randomizer.cpp
+    Source/Games/SMB1/Guest.cpp
+    Source/Games/SMB1/GuestHost.cpp
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
     Source/Games/SMBLL/LevelLoad.cpp
@@ -123,6 +128,8 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
     Source/Games/SMBLL/Randomizer.cpp
+    Source/Games/SMBLL/Guest.cpp
+    Source/Games/SMBLL/GuestHost.cpp
     Source/Games/SMB3/Game.cpp
     Source/Games/SMB3/VBlank.cpp
     Source/Games/SMB3/IRQ.cpp
@@ -183,6 +190,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelEngineM9Duel1.cpp
     Source/Games/SMB3/LevelEngineM9Duel2.cpp
     Source/Games/SMB3/Randomizer.cpp
+    Source/Games/SMB3/GuestHost.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

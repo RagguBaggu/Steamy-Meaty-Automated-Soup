@@ -30,7 +30,10 @@ namespace Randomizer {
 // enemy seed drawn after the levels: with enemies off, every table is what
 // version 5 made).
 // Version 7: SMB2U's enemies too (GuGFX guest banks for other worlds').
-inline constexpr uint16_t kGeneratorVersion = 7;
+// Version 8: SMB3's enemies too (guest banks for other levels' graphics).
+// Version 9: enemies from all games (R5): the same enemy seed, with the
+// all-games flag and the guest games in the enemy map's flags.
+inline constexpr uint16_t kGeneratorVersion = 9;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves

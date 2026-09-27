@@ -42,8 +42,39 @@ public:
     // can be entered again. Game sets it on the engines it runs; every
     // other LevelEngine keeps the cartridge's behaviour.
     bool enhancedSaveReentry = false;
+    // The randomizer's GuGFX (Game::EngineSlotHook): called before and after
+    // each normal (kind 0) and extended (kind 1) sprite slot's routines, so
+    // the OAM entries a slot writes can be told apart. Null for every
+    // engine but the ones Game runs with the enemy shuffle on.
+    using SlotHook = void (*)(void* context, uint8_t kind, uint8_t slot, bool after);
+    void SetSlotHook(SlotHook hook, void* context) {
+        slotHook_ = hook;
+        slotContext_ = context;
+    }
+
+    // Guest enemies (Game::EngineSpawnHook): asked where the spawner is about
+    // to put an ordinary list entry into a slot (CODE_299BB7, or CODE_299E3F
+    // in a vertical level), with the entry's ID offset in the list; true
+    // means a guest took the entry, which is then marked spawned without a
+    // slot. Null for every engine but the ones Game runs with guests on.
+    using SpawnHook = bool (*)(void* context, uint16_t idOffset, bool vertical);
+    void SetSpawnHook(SpawnHook hook, void* context) {
+        spawnHook_ = hook;
+        spawnContext_ = context;
+    }
 
 private:
+    SpawnHook spawnHook_ = nullptr;
+    void* spawnContext_ = nullptr;
+    bool SpawnHookCall(bool vertical) {
+        return spawnHook_ != nullptr && spawnHook_(spawnContext_, static_cast<uint16_t>(y - 1), vertical);
+    }
+    SlotHook slotHook_ = nullptr;
+    void* slotContext_ = nullptr;
+    void SlotHookCall(uint8_t kind, bool after) {
+        if (slotHook_ != nullptr) slotHook_(slotContext_, kind, static_cast<uint8_t>(x), after);
+    }
+
 #include "Games/SMB3/LevelEngineRoutines.inc"
 };
 

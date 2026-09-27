@@ -472,6 +472,7 @@ void Game::Level_State00_InitializeLevelPreview() {
 }
 
 void Game::Level_State02_EnterLevel() {
+    GuestForget(); // not in the cartridge: a new level's guests are its own
     // CODE_0D9E5A. Against SMB1's CODE_039ED8: SMBLL **turns the wind
     // off** on entering a level (`TSB $1601` with
     // Define_SMAS_Sound0061_TurnOffWind), zeroes $0F04/$0F02, stores

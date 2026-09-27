@@ -194,9 +194,11 @@ bool LevelShuffleAvailable(uint8_t game, LevelShuffle mode) {
 bool SettingsAvailable(uint8_t game, const GameSettings& settings) {
     // The same-game level shuffle (R2) and enemy shuffle (R3, where
     // EnemyShuffleAvailable); not the cross-game options (R4-R6).
+    const bool guestsOk = (GuestEnemyGames() & ~(1u << game)) != 0;
     const bool enemiesOk = settings.enemies == EnemyShuffle::Off ||
-                           (settings.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game));
-    const bool waterOk = !settings.waterEnemiesAnywhere || settings.enemies == EnemyShuffle::OwnGame;
+                           (settings.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game)) ||
+                           (settings.enemies == EnemyShuffle::AllGames && EnemyShuffleAvailable(game) && guestsOk);
+    const bool waterOk = !settings.waterEnemiesAnywhere || settings.enemies != EnemyShuffle::Off;
     return LevelShuffleAvailable(game, settings.levels) && !settings.matchThemes && enemiesOk && waterOk &&
            !settings.randomCharacter;
 }
@@ -224,15 +226,36 @@ constexpr std::array<uint8_t, 3> kSmb1Water = {0x07, 0x0A, 0x0B};
 constexpr std::array<uint8_t, 18> kSmb2uLand = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
                                                  0x0D, 0x0E, 0x0F, 0x10, 0x1A, 0x23, 0x24, 0x25, 0x29};
 
+// SMB3's (SMB3/Generated/Defs.h, SpriteID_NorSprXXX_*). Land: the Koopas
+// and Paratroopas, the Goombas and Paragoombas, the Buzzy Beetle and
+// Parabuzzy, the Spiny, the four Bros, Dry Bones, the Buster Beetle, the
+// Bob-omb, the Boo, both Hot Foots, the three Nippers, the giant Koopas,
+// Goomba and Paratroopa, the Chain Chomp and the Fire Chomp. Water: the
+// chasing, green and yellow Cheep-Cheeps, the Blooper and both Blooper
+// Nannies. Not the free Chain Chomp or the Spiny Cheep-Cheep: no level's
+// list has them (something else spawns them), so no level says which
+// graphics they need. Staying: bosses, Lakitu, every Piranha Plant, Thwomps, Podoboos,
+// the jumping Cheep-Cheeps (their spots are the level's), the Kuribo's shoe,
+// Rocky Wrench, the Angry Sun, the Fire Snake, the Stretches, items,
+// platforms and generators. A Hammer Bro battle's list (the mini chest's
+// generator) is left alone by the game (SMB3/Randomizer.cpp). An enemy away
+// from its graphics draws from a GuGFX guest bank.
+constexpr std::array<uint8_t, 30> kSmb3Land = {
+    0x2F, 0x30, 0x33, 0x39, 0x3D, 0x3F, 0x40, 0x45, 0x50, 0x58, 0x6C, 0x6D, 0x6E, 0x6F, 0x70,
+    0x71, 0x72, 0x73, 0x74, 0x7A, 0x7B, 0x7C, 0x7E, 0x80, 0x81, 0x82, 0x86, 0x87, 0x89, 0x9F};
+constexpr std::array<uint8_t, 6> kSmb3Water = {0x3B, 0x61, 0x62, 0x6A, 0x77, 0x88};
+
 std::span<const uint8_t> LandPool(uint8_t game) {
     if (game == 0) return kSmb1Land;
     if (game == 1) return kSmbllLand;
     if (game == 2) return kSmb2uLand;
+    if (game == 3) return kSmb3Land;
     return {};
 }
 
 std::span<const uint8_t> WaterPool(uint8_t game) {
     if (game == 0 || game == 1) return kSmb1Water;
+    if (game == 3) return kSmb3Water;
     return {};
 }
 
@@ -246,13 +269,58 @@ bool Contains(std::span<const uint8_t> pool, uint8_t id) {
 } // namespace
 
 bool EnemyShuffleAvailable(uint8_t game) {
-    return game == 0 || game == 1 || game == 2;
+    return game < kGameCount;
 }
 
 EnemyClass EnemyClassOf(uint8_t game, uint8_t id) {
     if (Contains(LandPool(game), id)) return EnemyClass::Land;
     if (Contains(WaterPool(game), id)) return EnemyClass::Water;
     return EnemyClass::Kept;
+}
+
+bool GuestEnemiesAvailable(uint8_t game) {
+    // Games::Guest::Director::Available: SMB1 and The Lost Levels so far.
+    return game == 0 || game == 1;
+}
+
+uint8_t GuestEnemyGames() {
+    uint8_t mask = 0;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (GuestEnemiesAvailable(g)) mask = static_cast<uint8_t>(mask | (1u << g));
+    }
+    return mask;
+}
+
+EnemyPick PickEnemyAcross(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
+    if (enemyMap.size() < kEnemyMapSize || enemyMap[5] != kEnemyPoolVersion ||
+        (enemyMap[4] & kEnemyFlagAllGames) == 0) {
+        return {game, PickEnemy(game, enemyMap, id, key)};
+    }
+    const EnemyClass cls = EnemyClassOf(game, id);
+    if (cls == EnemyClass::Kept) {
+        return {game, id};
+    }
+    const uint64_t seed = static_cast<uint64_t>(enemyMap[0]) | (static_cast<uint64_t>(enemyMap[1]) << 16) |
+                          (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
+    const bool waterAnywhere = (enemyMap[4] & kEnemyFlagWaterAnywhere) != 0;
+    // The host's pool first, then each guest game's in game order: the
+    // record's guest games, less any this build cannot run.
+    const uint8_t guests = static_cast<uint8_t>((enemyMap[4] >> kEnemyFlagGuestShift) & GuestEnemyGames());
+    std::vector<EnemyPick> pool;
+    for (int step = 0; step < kGameCount + 1; ++step) {
+        const uint8_t g = step == 0 ? game : static_cast<uint8_t>(step - 1);
+        if (step > 0 && (g == game || (guests & (1u << g)) == 0)) continue;
+        if (waterAnywhere || cls == EnemyClass::Land) {
+            for (uint8_t e : LandPool(g)) pool.push_back({g, e});
+        }
+        if (waterAnywhere || cls == EnemyClass::Water) {
+            for (uint8_t e : WaterPool(g)) pool.push_back({g, e});
+        }
+    }
+    if (pool.empty()) {
+        return {game, id};
+    }
+    return pool[static_cast<size_t>(HashU64(key, seed) % pool.size())];
 }
 
 uint8_t PickEnemy(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {

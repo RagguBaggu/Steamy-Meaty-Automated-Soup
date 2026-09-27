@@ -67,6 +67,9 @@ void ApplyGameOptions(UIContext& ctx) {
 
     Games::SMB3::Game::Options smb3;
     smb3.levelMap = ActiveLevelMap(ctx, 3); // the randomizer's level shuffle (UI/SaveModes.h)
+    if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) {
+        smb3.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other levels' enemies)
+    }
     smb3.enhancedSave = CVarGetBool(kCVarSmb3EnhancedSave, false);
     cart->Smb3().SetOptions(smb3);
 }

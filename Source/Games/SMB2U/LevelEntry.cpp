@@ -1100,6 +1100,7 @@ void Game::CharacterSelectScreen_CODE_14DA0A() {
 
 bool Game::LoadSublevel_CODE_1181B5() {
     RandoForgetGuestBanks(); // not in the cartridge: a new sublevel's graphics (GuGFX, Randomizer.cpp)
+    GuestForget();           // and its guest enemies (GuestHost.cpp)
     // CODE_1181B5 ($1181B5): the NMI mirror (Layer 1's X page -- or on a
     // vertical level its Y page -- in the name-table bits), NMI off.
     uint8_t mirror = static_cast<uint8_t>(0xB0 | R8(Ram::Global_Layer1XPosHi));
@@ -1322,6 +1323,7 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
                 HideOam_CODE_14F9F0();
                 if (debugFrameHook_) debugFrameHook_(false);
                 LevelFrameHorizontal_CODE_14DF1F();
+                GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 if (debugFrameHook_) debugFrameHook_(true);
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
             }
@@ -1352,6 +1354,7 @@ bool Game::MainLoopVertical_CODE_1183F9() {
                 HideOam_CODE_14F9F0();
                 if (debugFrameHook_) debugFrameHook_(false);
                 LevelFrameVertical_CODE_14DFCB();
+                GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
@@ -1394,6 +1397,7 @@ bool Game::VaseOrSubspaceFrames_CODE_1186D4() {
 }
 
 void Game::SubspaceEnter_CODE_1185F8() {
+    GuestForget(); // not in the cartridge: the room's enemies are its own (GuestHost.cpp)
     FadeOut_CODE_118B2E();
     // The USA build has no extra WaitForVBlank here (the E arm's).
     W8(Ram::Global_HDMAEnableMirror, 0x00);

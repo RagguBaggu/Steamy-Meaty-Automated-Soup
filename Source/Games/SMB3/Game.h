@@ -1,11 +1,14 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <set>
 #include <string>
 #include <vector>
+
+#include "Games/Guest/Guest.h"
 
 namespace Soup {
 class Bus;
@@ -202,8 +205,20 @@ public:
         // Randomizer.cpp): one entry per slot of Randomizer::Levels(3), slot
         // -> the level played there. Empty: every panel plays its own.
         std::vector<uint16_t> levelMap;
+        // The randomizer's enemy shuffle (Randomizer::Record::enemyMap):
+        // each sprite-list entry's enemy, picked from this. Empty: every
+        // enemy is itself.
+        std::vector<uint16_t> enemyMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
+    // other games' enemies in this game's levels. Cartridge sets it; only
+    // an enemy shuffle with "enemies from all games" ever uses it.
+    void SetGuestDirector(Guest::Director* director);
+    // Debug: a guest enemy `game`/`id` at world (x, y) (a list entry's tile
+    // top-left), as if a list entry had named it. False: no director, or no
+    // room.
+    bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
 
 private:
     // --- WRAM and registers, through the bus (see point 2 above) ---
@@ -555,6 +570,46 @@ private:
     void RandoLeaveLevel();
     // The world the status bar names: the slot's.
     uint8_t RandoShownWorld() const;
+    // The enemy shuffle, and GuGFX for its guests (Randomizer.cpp). An enemy
+    // needs the sprite graphics of a level it appears in (its home graphics
+    // settings, found by scanning every level); one away from them is drawn
+    // from a guest bank holding a home setting's six sprite regions and
+    // two sprite palette rows.
+    struct RandoGuestGfx {
+        bool homesBuilt = false;
+        std::array<uint64_t, 256> homes{};    // sprite ID -> its graphics settings (bit n: setting n)
+        std::array<uint8_t, 256> bankFor{};   // this sublevel: sprite ID -> its guest bank, 0 = VRAM
+        std::array<uint8_t, 16> bankHome{};   // guest bank -> its home setting + 1 (0: unused)
+        std::array<uint8_t, 128> tags{};      // this frame's OAM entries -> their guest bank
+        std::array<uint8_t, 0x200> oamBefore{};
+        bool live = false;                    // tags have been sent since the last clear
+    } randoGfx_;
+    // BufferSpriteListData has copied the level's list: each entry's enemy
+    // becomes its pick, and the guests' banks are decided.
+    void RandoShuffleSpriteList();
+    void RandoBuildHomes();
+    uint8_t RandoGuestBankFor(uint8_t id, uint8_t setting);
+    // The level engine's slot loop, around each normal (kind 0) or extended
+    // (kind 1) sprite slot's routines: the OAM entries it wrote take its bank.
+    static void EngineSlotHook(void* context, uint8_t kind, uint8_t slot, bool after);
+    // At the OAM DMA: the tags, and the banks they name, to the PPU.
+    void RandoSendGuestTags();
+    // The OAM buffer was reset (ResetSpriteOAM): no entry is a guest's.
+    void RandoClearGuestTags() { randoGfx_.tags.fill(0); }
+    void RandoForgetGuestBanks();
+    // Guest enemies (GuestHost.cpp): the list entries a guest takes (ID
+    // offset in the list -> (game + 1) << 8 | its ID; 0: none), the scene
+    // it is stepped against, and the hooks.
+    Guest::Director* guestDirector_ = nullptr;
+    std::array<uint16_t, 0x200> guestEntry_{};
+    bool guestEntries_ = false;
+    uint8_t GuestLevelTile(int x, int y) const;
+    Guest::Tile GuestTileAt(int x, int y) const;
+    Guest::HostView GuestHostView() const;
+    static bool EngineSpawnHook(void* context, uint16_t idOffset, bool vertical);
+    void GuestFrame();   // the level loop, after the sprite passes
+    void GuestPresent(); // with the OAM
+    void GuestForget();  // a new list, or the level is over
     uint8_t debugForceTileset_ = 0;
     std::string debugStopName_;
     std::set<std::string> stubsHit_;

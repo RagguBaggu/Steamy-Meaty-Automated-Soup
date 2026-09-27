@@ -135,6 +135,12 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave;
+    if (!options_.enemyMap.empty()) {
+        engine.SetSlotHook(&Game::EngineSlotHook, this);
+    }
+    if (guestEntries_) {
+        engine.SetSpawnHook(&Game::EngineSpawnHook, this);
+    }
     try {
         const bool known = engine.Run(address, a, x, y);
         lastEngineX_ = engine.RegX();
@@ -858,6 +864,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
             if (R8(Ram::Level_RunScrollSpritesFlag) != 0) {
                 RunLevelEngine(0x278500, 0x00, 0x00, 0x00);
             }
+            GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
         }
         if (debugFrameHook_) debugFrameHook_(true);
         // CODE_208F17.
@@ -1509,6 +1516,7 @@ void Game::BufferSpriteListData() {
         const uint8_t a = R8(list + y);
         W8(Ram::Level_SpriteListData + y, a);
         if (a == 0xFF) {
+            RandoShuffleSpriteList();
             return;
         }
         ++y;

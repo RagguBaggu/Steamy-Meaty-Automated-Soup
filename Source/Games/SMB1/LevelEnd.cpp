@@ -253,6 +253,7 @@ void Game::DarkenSpritePaletteStep() {
 // ---------------------------------------------------------------------------
 
 void Game::GiveExtraLife() {
+    if (GuestReportsExtraLife()) return; // not in the cartridge: a guest's 1UP is the host's (Games/Guest)
     ++playerCurrentLifeCount_;
     if (playerCurrentLifeCount_ >= 0x80) {
         playerCurrentLifeCount_ = 0x7F;

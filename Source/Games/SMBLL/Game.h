@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "Games/Guest/Guest.h"
 #include "Games/Common/WramView.h"
 
 namespace Soup {
@@ -128,6 +129,27 @@ public:
         std::vector<uint16_t> enemyMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
+
+    // --- Guest mode (Games/Guest/Guest.h, Games/Guest/SmbGuest.inc) ---
+    // This game's enemies in another game's level: a second Game on its own
+    // Bus runs only its sprite slots, against the scene the host describes
+    // each frame. The cartridge's own run never calls these.
+    void GuestInitialize();
+    void GuestGraphics(std::vector<uint8_t>& vram, std::vector<uint8_t>& objColors);
+    int GuestSpawn(uint8_t id, int x, int y, const Guest::HostView& view); // the slot, or -1
+    void GuestStep(const Guest::HostView& view, Guest::Events& events);
+    void GuestDraw(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
+    bool GuestSlotLive(uint8_t slot) const;
+    int GuestSlotX(uint8_t slot) const; // world X
+    void GuestClear();
+
+    // --- Guest enemies in this game's levels (Games/Guest/SmbHost.inc) ---
+    // The Director that runs other games' enemies here. Cartridge sets it;
+    // only an enemy shuffle with "enemies from all games" ever uses it.
+    void SetGuestDirector(Guest::Director* director);
+    // Debug: a guest `game`/`id` at world (x, y) -- the top-left of the cell
+    // it stands in -- as if a list entry had named it.
+    bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
     void DebugStageToadScene(uint8_t world);
     void DebugStepToadScene(uint8_t frame);
@@ -895,6 +917,27 @@ private:
     // RAM variable below is a view onto it (docs/WRAM_MIGRATION_PLAN.md),
     // so it must stay declared before all of them.
     uint8_t* const wram_;
+    // --- guest mode (SmbGuest.inc): port state, not WRAM ---
+    void GuestSeedOAMIndexTable();
+    static int GuestBandTop(const Guest::HostView& view);
+    void GuestFillTerrain(const Guest::HostView& view, int bandTop);
+    bool GuestReportsHurt();
+    bool GuestReportsScore();
+    bool GuestReportsExtraLife();
+    bool guestMode_ = false;
+    // --- as a host (SmbHost.inc): port state, not WRAM ---
+    Guest::Director* guestDirector_ = nullptr;
+    Guest::Tile GuestTileAt(int x, int y);
+    Guest::HostView GuestHostView();
+    bool GuestSpawnFromList(uint8_t game, uint8_t id, uint8_t slot);
+    void GuestFrame();   // Gameplay, after the sprite loop
+    void GuestPresent(); // with the OAM
+    void GuestForget();  // a level is entered
+    Guest::Events* guestEvents_ = nullptr;
+    int guestCameraY_ = 0;
+    bool guestCameraSet_ = false;
+    int guestDrawOffset_ = 0;
+
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions

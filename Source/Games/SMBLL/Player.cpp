@@ -206,6 +206,7 @@ void Game::Gameplay() {
             unknownRAM0E67_ = 0x7F;
         }
     }
+    GuestFrame(); // not in the cartridge: guest enemies (Games/Guest)
     // CODE_0DABDA
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
@@ -1639,6 +1640,7 @@ void Game::GivePlayerCoin() {
 // CODE_0DBB27: add the buffer to the score, then fall into CODE_0DBB2D's
 // status-bar stripe.
 void Game::AddScoreAndBufferStripe() {
+    if (GuestReportsScore()) return; // not in the cartridge: a guest's points are the host's (Games/Guest)
     AddToScore(kScoreDigitOffset);
     BufferScoreStripeForCharacter();
 }
@@ -1648,6 +1650,7 @@ void Game::AddScoreAndBufferStripe() {
 // the same $075A), so the port keeps its own copy rather than reach
 // across modules.
 void Game::GiveExtraLife() {
+    if (GuestReportsExtraLife()) return; // not in the cartridge: a guest's 1UP is the host's (Games/Guest)
     ++playerCurrentLifeCount_;
     if (playerCurrentLifeCount_ >= 0x80) {
         playerCurrentLifeCount_ = 0x7F;
@@ -1660,6 +1663,7 @@ void Game::GiveExtraLife() {
 // ---------------------------------------------------------------------------
 
 void Game::HurtOrKillPlayer() {
+    if (GuestReportsHurt()) return; // not in the cartridge: a guest's hurt is the host's (Games/Guest)
     if (playerCurrentPowerUp_ != 0) {
         // Not in the cartridge (Options::forgivingDamage): a fire player
         // who is hit keeps his size and loses only the flower -- the hurt

@@ -831,6 +831,7 @@ void Game::Level_State00_InitializeLevelPreview() {
 }
 
 void Game::Level_State02_EnterLevel() {
+    GuestForget(); // not in the cartridge: a new level's guests are its own
     // CODE_039ED8 (line 3899): fade in, clear the sprite tables, seed the
     // OAM slot table, and hand over to gameplay.
     fadeDirection_ = 0x02;

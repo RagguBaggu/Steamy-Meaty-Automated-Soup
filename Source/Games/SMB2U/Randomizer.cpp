@@ -152,7 +152,15 @@ uint8_t Game::RandoSpawnEnemy(uint8_t slot, uint8_t id, uint8_t listIndex) {
     const uint32_t key = (static_cast<uint32_t>(R8(Ram::Player_InsideGenericVaseOrSubspaceFlag)) << 24) |
                          (static_cast<uint32_t>(R8(Ram::Level_CurrentLevel)) << 16) |
                          (static_cast<uint32_t>(R8(Ram::Level_CurrentSublevelOfLevel)) << 8) | listIndex;
-    const uint8_t chosen = Randomizer::PickEnemy(2, options_.enemyMap, id, key);
+    const Randomizer::EnemyPick pick = Randomizer::PickEnemyAcross(2, options_.enemyMap, id, key);
+    if (pick.game != 2) {
+        // Another game's enemy (GuestHost.cpp): CODE_129EE3 asks
+        // GuestTookEntry next; if no guest can take it, the entry's own.
+        guestPending_ = {true, pick.game, pick.id};
+        randoGuests_[slot] = RandoGuest{};
+        return id;
+    }
+    const uint8_t chosen = pick.id;
     randoGuests_[slot] = {chosen, chosen != id ? RandoGuestBank(chosen) : uint8_t{0}};
     return chosen;
 }

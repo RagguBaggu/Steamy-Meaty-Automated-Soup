@@ -202,6 +202,7 @@ void Game::Gameplay() {
             unknownRAM0E67_ = 0x7F;
         }
     }
+    GuestFrame(); // not in the cartridge: guest enemies (Games/Guest)
     // CODE_03ADBD
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
@@ -1561,6 +1562,7 @@ void Game::GivePlayerCoin() {
 
 // CODE_03BD5D
 void Game::AddScoreAndBufferStripe() {
+    if (GuestReportsScore()) return; // not in the cartridge: a guest's points are the host's (Games/Guest)
     AddToScore(kScoreDigitOffset[currentCharacter_ & 0x01]);
     BufferScoreStripeForCharacter();
 }
@@ -1571,6 +1573,7 @@ void Game::AddScoreAndBufferStripe() {
 // ---------------------------------------------------------------------------
 
 void Game::HurtOrKillPlayer() {
+    if (GuestReportsHurt()) return; // not in the cartridge: a guest's hurt is the host's (Games/Guest)
     if (playerCurrentPowerUp_ != 0) {
         // Not in the cartridge (Options::forgivingDamage): a fire player
         // who is hit keeps his size and loses only the flower -- the hurt

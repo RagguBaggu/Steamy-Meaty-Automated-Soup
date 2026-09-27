@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Games/Guest/Guest.h"
 #include "Games/SMAS/Boot.h"
 #include "Games/SMB1/Game.h"
 #include "Games/SMBLL/Game.h"
@@ -109,6 +110,11 @@ private:
     Soup::Input& input_;
     Soup::IRQ& irq_;
     ShellAssets assets_;
+    // Guest enemies (Games/Guest): other games' enemies in a level, for the
+    // randomizer's "enemies from all games". Long-lived, like the bus: a
+    // guest game's machine is built once, on first use, and every subgame
+    // module is handed this one.
+    Guest::Director guestDirector_{bus_, ppu_};
 
     // Optional for the same reason Boot is: a subgame module's C++
     // members ARE that game's WRAM, and the shell's GameMode08 wipe

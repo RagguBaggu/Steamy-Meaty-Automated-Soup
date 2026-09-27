@@ -139,18 +139,24 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
                       "Worlds 1-D together: world 9 is always open, and every world shuffles as one.");
     }
 
-    // The enemy randomizer: this game's enemies where EnemyShuffleAvailable.
+    // The enemy randomizer: whatever SettingsAvailable says this build can do
+    // (this game's enemies; with "all games", the guest games' too).
     static const char* const kEnemies[] = {"Off", "Enemies from this game", "Enemies from all games"};
     const bool enemiesBuilt = Randomizer::EnemyShuffleAvailable(static_cast<uint8_t>(game));
+    auto enemyOptionAvailable = [&](int i) {
+        Randomizer::GameSettings probe;
+        probe.enemies = static_cast<Randomizer::EnemyShuffle>(i);
+        return Randomizer::SettingsAvailable(static_cast<uint8_t>(game), probe);
+    };
     const char* enemyCvar = UI::RandomizerCVar(game, "EnemyShuffle");
     int enemies = UI::CVarGetInt(enemyCvar, 0) % 3;
-    if (!enemiesBuilt || enemies == 2) {
+    if (!enemiesBuilt || !enemyOptionAvailable(enemies)) {
         enemies = 0;
     }
     ImGui::BeginDisabled(!enemiesBuilt);
     if (ImGui::BeginCombo("Enemy randomizer", kEnemies[enemies])) {
         for (int i = 0; i < 3; ++i) {
-            ImGui::BeginDisabled(i == 2);
+            ImGui::BeginDisabled(!enemyOptionAvailable(i));
             if (ImGui::Selectable(kEnemies[i], i == enemies)) {
                 UI::CVarSetInt(enemyCvar, i);
             }
@@ -162,11 +168,19 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
         UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. An "
                        "enemy from another world is drawn with its own world's graphics (GuGFX). Bosses, rides "
                        "(Albatoss, Pidgit), Phanto, Cobrats, Hoopsters, Trouters, Sparks and Autobombs stay as "
-                       "they are. Enemies from the other games come later.");
+                       "they are. With all games, SMB1's and The Lost Levels' enemies join in, running by their "
+                       "own rules.");
+    } else if (game == 3) {
+        UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. An "
+                       "enemy from another level is drawn with its own level's graphics (GuGFX). Bosses, Lakitu, "
+                       "Piranha Plants, Thwomps, Podoboos, Rocky Wrenches, the Kuribo's shoe and the Hammer Bro "
+                       "battles stay as they are. With all games, SMB1's and The Lost Levels' enemies join in, "
+                       "running by their own rules.");
     } else {
         UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. Bosses, "
                        "Lakitu, Piranha Plants, Podoboos, Bullet Bills, platforms and generators stay as they are. "
-                       "Enemies from the other games come later.");
+                       "With all games, the other of SMB1 and The Lost Levels joins in (SMB2's and SMB3's enemies "
+                       "come later).");
     }
     // SMB2 has no swimming enemies, so the water toggle would do nothing there.
     if (game != 2) {

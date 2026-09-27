@@ -721,6 +721,10 @@ private:
         // CODE_129EE3
         x = R8(Ram::NorSpr_CurrentSlotID);
         a = game_.RandoSpawnEnemy(x, a, y); // not in the cartridge: the randomizer's enemy shuffle
+        if (game_.GuestTookEntry(x, y)) {  // not in the cartridge: another game's enemy (Games/Guest)
+            x = R8(Ram::NorSpr_CurrentSlotID);
+            return;
+        }
         W8(Ram::NorSpr_SpriteID + x, a);
         a = y;
         W8(Ram::NorSpr_SpriteListIndex + x, a);
@@ -2508,6 +2512,18 @@ private:
         Asl();
         RorM(Ram::Player_XSpeed + x);
     }
+
+public:
+    // Not in the cartridge: a guest enemy's hit (Game::GuestDamagePlayer).
+    // DamagePlayer pushes the player away from the sprite's screen X,
+    // $0429: a guest is taken to be on the side he is moving toward.
+    void GuestDamagePlayer() {
+        const uint8_t screenX = R8(Ram::Player_OnScreenPosXLo);
+        W8(Ram::Level_SpriteTileXDispLo,
+           static_cast<uint8_t>(Neg(R8(Ram::Player_XSpeed)) ? screenX - 0x08 : screenX + 0x08));
+        DamagePlayer();
+    }
+private:
 
     // SMB2U_DamagePlayer ($12E2CD): a hit (HP down $10, the hurt timer,
     // pushed away while one heart or more is left); out of HP, death.
@@ -5754,6 +5770,10 @@ void Game::Sprites_CODE_129B00() {
         std::snprintf(name, sizeof name, "sprite routine $%06X", routine);
         Stub(name, "M3 Unit 4b/5");
     }
+}
+
+void Game::GuestDamagePlayer() {
+    SpriteEngine(*this, bus_, &cpu_).GuestDamagePlayer();
 }
 
 void Game::BufferSpriteListData() {

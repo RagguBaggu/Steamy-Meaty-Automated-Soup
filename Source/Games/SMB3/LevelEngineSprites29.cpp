@@ -1620,6 +1620,7 @@ CODE_299BB0:
     Sta(Ram::Level_GenSpr_SpriteID);
     return;
 CODE_299BB7:
+    if (SpawnHookCall(false)) { CODE_299B6B(); return; } // not in the cartridge: a guest enemy's entry
     Cmp(Def::SpriteID_NorSpr041_EndOfLevelCard);
     if (!Z()) goto CODE_299BBF;
     LdxImm(0x06);
@@ -1987,6 +1988,14 @@ CODE_299E13:
     Sta(Ram::Level_GenSpr_SpriteID);
     return;
 CODE_299E3F:
+    if (SpawnHookCall(true)) {
+        // Not in the cartridge: a guest enemy's entry, marked spawned.
+        Ldx(0x01);
+        Lda(0x1B10 + x);
+        Ora(0x80);
+        Sta(0x1B10 + x);
+        return;
+    }
     LdxImm(0x04);
 CODE_299E41:
     Lda(Ram::Level_NorSpr_CurrentStatus + x);

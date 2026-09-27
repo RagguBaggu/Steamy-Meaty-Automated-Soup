@@ -145,6 +145,34 @@ public:
     void SetObjGuestTags(const std::array<uint8_t, 128>& tags);
     void ClearObjGuestTags();
     const std::array<uint8_t, 128>& ObjGuestTags() const { return objGuestTags_; }
+    // For a harness: how many of OAM entry `index`'s pixels its guest bank
+    // draws differently (another colour, or shown where VRAM's is clear or
+    // the reverse) from VRAM and CGRAM. 0 for an untagged entry. Rendering
+    // the frame twice cannot answer this for a game whose raster IRQ runs
+    // inside RenderFrame.
+    int DebugGuestPixelsDiffer(int index) const;
+
+    // GuGFX guest sprites: sprites that are not in OAM at all -- another
+    // game's enemies, drawn from that game's own graphics. Each is an OAM
+    // entry's worth of fields in its own game's terms (`obsel` says how its
+    // tile and size read), drawn from its guest bank. They come after the
+    // 128 OAM entries in priority (behind any OAM sprite they overlap), obey
+    // BG priority, windows and colour math like any sprite, and are not
+    // counted against the 32-sprite and 34-slice line limits. Latched as a
+    // set, like the tags. An object whose bank is not set up is not drawn.
+    struct GuestObj {
+        int16_t x = 0;      // screen X, -256..255
+        uint8_t y = 0xF0;   // screen Y as OAM holds it (wraps at 256)
+        uint16_t tile = 0;  // 9-bit: the name bit (attribute bit 0) is bit 8
+        uint8_t attr = 0;   // vhoopp-- (bit 0 is ignored: see `tile`)
+        bool large = false;
+        uint8_t bank = 0;
+        uint8_t obsel = 0;  // the guest game's $2101
+    };
+    static constexpr int kMaxGuestObjs = 128;
+    void SetGuestObjs(const std::vector<GuestObj>& objs);
+    void ClearGuestObjs() { guestObjs_.clear(); }
+    const std::vector<GuestObj>& GuestObjs() const { return guestObjs_; }
 
     // The BG configuration the compositor is about to use. Paired with
     // DebugVRAM() this lets a harness decode a tilemap offline and name the
@@ -215,6 +243,7 @@ private:
     };
     std::array<GuestBank, kGuestBankCount + 1> guestBanks_{};
     std::array<uint8_t, 128> objGuestTags_{};
+    std::vector<GuestObj> guestObjs_;
     uint16_t oamAddress_ = 0; // word address, 0-271
     bool oamWriteHigh_ = false;
     bool oamReadHigh_ = false;
@@ -273,11 +302,15 @@ private:
     // sprite hidden behind BG or another sprite still counts; one entirely
     // off the left edge does not.
     //
-    // Writes accepted sprite indices into `outIndices` (must hold 32), in
-    // priority order, and returns how many; sets `rangeOver`/`timeOver` if
-    // either cap was hit this scanline (readable back via $213E).
-    int BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
+    // Writes accepted sprite indices into `outIndices` (must hold
+    // 32 + kMaxGuestObjs), in priority order, and returns how many; sets
+    // `rangeOver`/`timeOver` if either cap was hit this scanline (readable
+    // back via $213E). The `guestCount` GuGFX guest sprites at
+    // sprites[128...] follow, outside both caps.
+    int BuildScanlineSprites(const SpriteInfo* sprites, int guestCount, int y, int* outIndices,
         bool& rangeOver, bool& timeOver) const;
+    // Fills sprites[128...] from guestObjs_; returns how many.
+    int DecodeGuestObjs(SpriteInfo* sprites) const;
 
     mutable bool rangeOverFlag_ = false; // $213E bit6, latched for the whole frame
     mutable bool timeOverFlag_ = false;  // $213E bit7

@@ -984,8 +984,30 @@ here.
   enemy moved out of its home world gets a bank holding that world's two
   enemy sets and palette rows. The port finds the OAM entries a slot wrote
   by diffing the OAM buffer around each slot's routines, and tags them at
-  the OAM DMA. `Cartridge` clears the tags on every game switch. SMB3's
-  enemies are still to do.
+  the OAM DMA. `Cartridge` clears the tags on every game switch.
+  **SMB3 (same day), which completes R3:** the sprite list is rewritten as
+  `BufferSpriteListData` copies it, and Hammer Bro battles keep theirs. An
+  enemy away from its home graphics setting (found by walking every
+  panel's level and its alternate areas) draws from a bank holding that
+  setting's six OBJ regions and two palette rows. `LevelEngine::SetSlotHook`,
+  null in the faithful path, brackets each sprite slot so its OAM entries
+  can be tagged. `RandomizerCheck` measures a bank's effect with
+  `PPU::DebugGuestPixelsDiffer`, not by rendering twice: SMB3's raster IRQ
+  runs inside `RenderFrame`.
+  **R5, enemies from all games, has started (same day):**
+  `Source/Games/Guest/`. A guest enemy runs its own game's translated code:
+  a `Guest::Director` (owned by `Cartridge`, handed to every subgame) keeps
+  an Engine per guest game, a second copy of that game on its own
+  `Soup::Bus` (`Bus::CopyRomFrom`). Each frame the host describes a
+  `HostView` (camera, player hitbox and state, terrain, attacks), and the
+  engine steps its slots and returns `Events` (hurt, bounce, points,
+  despawns) that the host applies its own way. Guests are drawn as
+  `Soup::PPU` guest objects: sprites outside OAM, from their own game's
+  GuGFX bank (banks 12-15). SMB1 and The Lost Levels are guest engines
+  (`SmbGuest.inc`), and all four games are hosts (`SmbHost.inc`,
+  `SMB2U/GuestHost.cpp`, `SMB3/GuestHost.cpp`). SMB2U's and SMB3's enemies
+  as guests are next. `Randomizer::PickEnemyAcross` records the guest games
+  in the seed, so adding one later leaves older seeds alone.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

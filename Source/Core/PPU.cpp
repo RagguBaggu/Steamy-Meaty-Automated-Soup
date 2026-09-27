@@ -243,6 +243,72 @@ void PPU::SetObjGuestTags(const std::array<uint8_t, 128>& tags) {
     objGuestTags_ = tags;
 }
 
+int PPU::DebugGuestPixelsDiffer(int index) const {
+    const SpriteInfo s = DecodeSprite(index);
+    if (s.guestBank == 0) {
+        return 0;
+    }
+    const GuestBank& bank = guestBanks_[s.guestBank];
+    // One pixel of the sprite, from `tiles` and `colors` (CGRAM's OBJ half
+    // layout); -1 when it is clear.
+    auto pixel = [&](const uint8_t* tiles, const uint8_t* colors, int localX, int localY) {
+        const int effectiveTile = ((s.tileNumber + (localY / 8) * 16) & 0xF0) | ((s.tileNumber + localX / 8) & 0x0F);
+        const uint32_t charWordAddr = static_cast<uint32_t>(s.charBaseWords) + effectiveTile * 16;
+        int colorIndex = 0;
+        for (int planePair = 0; planePair < 2; ++planePair) {
+            const uint32_t rowByteAddr = (charWordAddr * 2 + planePair * 16 + (localY % 8) * 2) & 0xFFFF;
+            const int bit = 7 - localX % 8;
+            colorIndex |= (((tiles[rowByteAddr] >> bit) & 1) << (planePair * 2)) |
+                          (((tiles[rowByteAddr + 1] >> bit) & 1) << (planePair * 2 + 1));
+        }
+        if (colorIndex == 0) return -1;
+        const int i = (s.palette * 16 + colorIndex) * 2;
+        return colors[i] | (colors[i + 1] << 8);
+    };
+    const uint8_t* guestColors = bank.objColors.empty() ? cgram_.data() + 0x100 : bank.objColors.data();
+    int differ = 0;
+    for (int y = 0; y < s.height; ++y) {
+        for (int x = 0; x < s.width; ++x) {
+            differ += pixel(bank.vram.data(), guestColors, x, y) != pixel(vram_.data(), cgram_.data() + 0x100, x, y);
+        }
+    }
+    return differ;
+}
+
+void PPU::SetGuestObjs(const std::vector<GuestObj>& objs) {
+    guestObjs_.assign(objs.begin(), objs.begin() + std::min<size_t>(objs.size(), kMaxGuestObjs));
+}
+
+int PPU::DecodeGuestObjs(SpriteInfo* sprites) const {
+    static constexpr int kPairs[8][2][2] = {
+        {{8, 8}, {16, 16}}, {{8, 8}, {32, 32}}, {{8, 8}, {64, 64}}, {{16, 16}, {32, 32}},
+        {{16, 16}, {64, 64}}, {{32, 32}, {64, 64}}, {{16, 32}, {32, 64}}, {{16, 32}, {32, 32}},
+    };
+    int count = 0;
+    for (const GuestObj& o : guestObjs_) {
+        if (o.bank == 0 || o.bank > kGuestBankCount || guestBanks_[o.bank].vram.empty()) {
+            continue;
+        }
+        SpriteInfo& info = sprites[128 + count++];
+        info = SpriteInfo{};
+        info.x = o.x;
+        info.y = o.y;
+        const int pair = (o.obsel >> 5) & 0x07;
+        info.width = kPairs[pair][o.large ? 1 : 0][0];
+        info.height = kPairs[pair][o.large ? 1 : 0][1];
+        info.tileNumber = o.tile & 0xFF;
+        info.palette = (o.attr >> 1) & 0x07;
+        info.priority = (o.attr >> 4) & 0x03;
+        info.xflip = (o.attr & 0x40) != 0;
+        info.yflip = (o.attr & 0x80) != 0;
+        const uint16_t base = static_cast<uint16_t>((o.obsel & 0x07) * 0x2000);
+        const uint16_t secondBase = static_cast<uint16_t>(base + (((o.obsel >> 3) & 0x03) + 1) * 0x1000);
+        info.charBaseWords = (o.tile & 0x100) != 0 ? secondBase : base;
+        info.guestBank = o.bank;
+    }
+    return count;
+}
+
 void PPU::ClearObjGuestTags() {
     objGuestTags_.fill(0);
 }
@@ -317,7 +383,7 @@ bool PPU::SpriteTouchesScanline(const SpriteInfo& s, int y) {
     return ((y - s.y) & 0xFF) < s.height;
 }
 
-int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
+int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int guestCount, int y, int* outIndices,
         bool& rangeOver, bool& timeOver) const {
     rangeOver = false;
     timeOver = false;
@@ -376,6 +442,13 @@ int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int y, int* outIndices,
     int count = 0;
     for (int k = keepFrom; k < candidateCount; ++k) {
         outIndices[count++] = candidates[k];
+    }
+    // GuGFX guest sprites last, outside both limits.
+    for (int g = 0; g < guestCount; ++g) {
+        const SpriteInfo& s = sprites[128 + g];
+        if (SpriteTouchesScanline(s, y) && s.x + s.width > 0) {
+            outIndices[count++] = 128 + g;
+        }
     }
     return count;
 }
@@ -958,11 +1031,13 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
         bool bg1Needed = bg1MainActive || bg1SubActive;
         bool bg2Needed = bg2MainActive || bg2SubActive;
         bool spritesNeeded = objMainActive || objSubActive;
-        SpriteInfo sprites[128];
+        SpriteInfo sprites[128 + kMaxGuestObjs];
+        int guestCount = 0;
         if (spritesNeeded) {
             for (int i = 0; i < 128; ++i) {
                 sprites[i] = DecodeSprite(i);
             }
+            guestCount = DecodeGuestObjs(sprites);
         }
         for (int y = 0; y < kScreenHeight; ++y) {
             if (y > 0) {
@@ -973,11 +1048,11 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
             if (lineBlank[y]) {
                 continue; // applyBrightness blacks the line
             }
-            int activeIndices[32];
+            int activeIndices[32 + kMaxGuestObjs];
             int activeCount = 0;
             if (spritesNeeded) {
                 bool rangeOver, timeOver;
-                activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
+                activeCount = BuildScanlineSprites(sprites, guestCount, y, activeIndices, rangeOver, timeOver);
                 rangeOverFlag_ = rangeOverFlag_ || rangeOver;
                 timeOverFlag_ = timeOverFlag_ || timeOver;
             }
@@ -1060,7 +1135,8 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
     bool spritesNeeded = false;
     uint8_t layersForMode = 0xFF, layersForTm = 0, layersForTs = 0;
     bool haveLayers = false;
-    SpriteInfo sprites[128];
+    SpriteInfo sprites[128 + kMaxGuestObjs];
+    int guestCount = 0;
     bool spritesDecoded = false;
     auto refreshLayers = [&]() {
         if (haveLayers && layersForMode == bgMode_ && layersForTm == tm_ && layersForTs == ts_) {
@@ -1083,6 +1159,7 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
             for (int i = 0; i < 128; ++i) {
                 sprites[i] = DecodeSprite(i);
             }
+            guestCount = DecodeGuestObjs(sprites);
             spritesDecoded = true;
         }
     };
@@ -1097,11 +1174,11 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
             continue; // applyBrightness blacks the line
         }
         refreshLayers();
-        int activeIndices[32];
+        int activeIndices[32 + kMaxGuestObjs];
         int activeCount = 0;
         if (spritesNeeded) {
             bool rangeOver, timeOver;
-            activeCount = BuildScanlineSprites(sprites, y, activeIndices, rangeOver, timeOver);
+            activeCount = BuildScanlineSprites(sprites, guestCount, y, activeIndices, rangeOver, timeOver);
             rangeOverFlag_ = rangeOverFlag_ || rangeOver;
             timeOverFlag_ = timeOverFlag_ || timeOver;
         }

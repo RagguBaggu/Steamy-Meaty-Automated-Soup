@@ -95,8 +95,12 @@ Randomizer::GameSettings SettingsForNewFile(int game) {
         s.levels = Randomizer::LevelShuffle::Off;
     }
     s.matchThemes = false;                         // R4
-    if (s.enemies != Randomizer::EnemyShuffle::OwnGame || !Randomizer::EnemyShuffleAvailable(static_cast<uint8_t>(game))) {
-        s.enemies = Randomizer::EnemyShuffle::Off; // enemies from other games: R5
+    {
+        Randomizer::GameSettings probe;
+        probe.enemies = s.enemies;
+        if (!Randomizer::SettingsAvailable(static_cast<uint8_t>(game), probe)) {
+            s.enemies = Randomizer::EnemyShuffle::Off;
+        }
     }
     if (s.enemies == Randomizer::EnemyShuffle::Off) {
         s.waterEnemiesAnywhere = false;

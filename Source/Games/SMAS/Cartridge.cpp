@@ -19,6 +19,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets) {
     // GuGFX (Soup::PPU): no sprite starts out drawing from a guest bank.
     ppu_.ClearObjGuestTags();
+    guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
 }
@@ -28,9 +29,13 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
 // what makes each launch start from zeroed WRAM.
 void Cartridge::ConstructSubgames() {
     smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smb1_->SetGuestDirector(&guestDirector_);
     smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smbll_->SetGuestDirector(&guestDirector_);
     smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smb2u_->SetGuestDirector(&guestDirector_);
     smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
+    smb3_->SetGuestDirector(&guestDirector_);
 }
 
 void Cartridge::ConstructShell() {
@@ -125,12 +130,14 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     // GuGFX: a game that uses guest banks sets its tags with its own OAM;
     // one that does not must never see another game's.
     ppu_.ClearObjGuestTags();
+    guestDirector_.Clear();
     switch (gameX2) {
         case kGameX2SMB1:
             // A fresh module first: its members are the WRAM the shell's
             // GameMode08 wipe would have cleared on hardware, and that
             // wipe only reaches Soup::Bus here. See the member comment.
             smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb1_->SetGuestDirector(&guestDirector_);
             smb1_->Init(); // SMB1_InitAndMainLoop_Main -> SMASSMB1Reset
             break;
         case kGameX2SMBLL:
@@ -139,6 +146,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             // are real, every game-mode leaf is a stub, so this runs but
             // shows a black screen. See docs/SMBLL_PORT_PLAN.md.
             smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smbll_->SetGuestDirector(&guestDirector_);
             smbll_->Init();
             break;
         case kGameX2SMB2U:
@@ -147,6 +155,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             // the waits are real; the title screen is a stub that waits for
             // VBlank forever, so this runs but shows a black screen.
             smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb2u_->SetGuestDirector(&guestDirector_);
             smb2u_->Init();
             break;
         case kGameX2SMB3:
@@ -155,6 +164,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             // SMB3's own title screen, which leaves by itself (Start, or the
             // menu's idle timeout, with RunningDemoFlag set).
             smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
+            smb3_->SetGuestDirector(&guestDirector_);
             smb3_->Init();
             break;
         default:
@@ -177,6 +187,7 @@ void Cartridge::DebugLaunchSMB2U(uint8_t world, uint8_t level, bool skipTitleScr
         // Re-create it with the other fiber entry; nothing has run yet
         // (Init only creates the fiber), so this loses nothing.
         smb2u_.emplace(bus_, ppu_, apu_, input_, irq_);
+        smb2u_->SetGuestDirector(&guestDirector_);
         smb2u_->Init(SMB2U::Game::Entry::AfterTitleScreen);
     }
 }
@@ -185,6 +196,7 @@ void Cartridge::DebugLaunchSMB3(uint8_t world, uint8_t level, bool skipTitleScre
     DebugLaunchGame(kGameX2SMB3, world, level);
     if (skipTitleScreen) {
         smb3_.emplace(bus_, ppu_, apu_, input_, irq_);
+        smb3_->SetGuestDirector(&guestDirector_);
         smb3_->Init(SMB3::Game::Entry::AfterTitleScreen);
     }
 }
@@ -227,6 +239,7 @@ void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
+    guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
     boot_->ResetToTitleScreen();

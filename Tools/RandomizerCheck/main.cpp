@@ -340,9 +340,10 @@ void CheckEnemyShuffle() {
           "enemies off: no enemy map; on: a seed, the flags and the pool version");
     Check(recOff.levelMap == Gen(0, Randomizer::LevelShuffle::AnyWorld, 7).levelMap,
           "with enemies off, the level table is what version 5 made");
-    Check(Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), 7).enemyMap.empty() &&
-              !Randomizer::SettingsAvailable(3, on) && Randomizer::SettingsAvailable(1, on),
-          "SMB3's enemies are not built yet (graphics per level); The Lost Levels' are");
+    Check(Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), 7).enemyMap.size() ==
+                  Randomizer::kEnemyMapSize &&
+              Randomizer::SettingsAvailable(3, on) && Randomizer::SettingsAvailable(1, on),
+          "every game's own enemies can be shuffled (SMB3's since generator v8)");
 
     // PickEnemy over many entries.
     bool classesKept = true, deterministic = true, keptUnchanged = true;
@@ -378,6 +379,46 @@ void CheckEnemyShuffle() {
         crossed += Randomizer::EnemyClassOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x06, key)) == EnemyClass::Water;
     }
     Check((recWet.enemyMap[4] & 1) != 0 && crossed > 0, "water enemies anywhere: a Goomba's entry can roll a Cheep-Cheep");
+}
+
+// The pixels of this frame's tagged, on-screen OAM entries that their guest
+// banks draw differently from VRAM (PPU::DebugGuestPixelsDiffer): whether
+// GuGFX changes the picture, without rendering the frame twice (SMB3's
+// raster IRQ runs inside RenderFrame, so a second render is not the same).
+int GuestPixelsDiffer(const Soup::PPU& ppu) {
+    int differ = 0;
+    const uint8_t* oam = ppu.DebugOAM();
+    for (int e = 0; e < 128; ++e) {
+        if (ppu.ObjGuestTags()[static_cast<size_t>(e)] != 0 && oam[e * 4 + 1] < 224) {
+            differ += ppu.DebugGuestPixelsDiffer(e);
+        }
+    }
+    return differ;
+}
+
+// Both pictures of this frame, with the guest banks and from VRAM, for a
+// look (--shots only). Each render runs the game's raster IRQ again, so for
+// SMB3 only the first picture is this frame as the app shows it.
+void GuestShots(Soup::PPU& ppu, Soup::Bus& bus, Soup::HDMA& hdma, Soup::IRQ& irq, const std::string& name) {
+    if (g_shotDir.empty()) return;
+    const std::array<uint8_t, 128> tags = ppu.ObjGuestTags();
+    fs::create_directories(g_shotDir);
+    for (int which = 0; which < 2; ++which) {
+        std::vector<uint32_t> fb(256 * 224);
+        if (which == 1) ppu.ClearObjGuestTags();
+        ppu.RenderFrame(fb.data(), bus, hdma, irq);
+        const fs::path path = fs::path(g_shotDir) / (name + (which == 0 ? ".ppm" : "_vram.ppm"));
+        if (std::FILE* out = std::fopen(path.string().c_str(), "wb")) {
+            std::fprintf(out, "P6\n256 224\n255\n");
+            for (uint32_t px : fb) {
+                const unsigned char rgb[3] = {static_cast<unsigned char>(px), static_cast<unsigned char>(px >> 8),
+                                              static_cast<unsigned char>(px >> 16)};
+                std::fwrite(rgb, 1, 3, out);
+            }
+            std::fclose(out);
+        }
+    }
+    ppu.SetObjGuestTags(tags);
 }
 
 // --- GuGFX in the PPU ----------------------------------------------------------------
@@ -670,6 +711,7 @@ struct Rig {
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 1)) {
                 smbll.levelMap = rec->levelMap;
+                smbll.enemyMap = rec->enemyMap;
                 if (const auto st = rec->DecodedSettings(); st && rec->settingsVersion >= 2) {
                     smbll.worldsPlayed = static_cast<int8_t>(st->lostLevelsWorlds);
                 }
@@ -688,11 +730,15 @@ struct Rig {
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 3)) {
                 smb3.levelMap = rec->levelMap;
+                smb3.enemyMap = rec->enemyMap;
             }
         }
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
+        });
+        cart->Smb3().SetDebugFrameHook([this](bool after) {
+            if (after) ++smb3LevelFrames;
         });
         cart->RunFrame();
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
@@ -735,6 +781,7 @@ struct Rig {
     }
     int lastErased = -1;
     int smb2LevelFrames = 0;
+    int smb3LevelFrames = 0;
 };
 
 void CheckGameSelect() {
@@ -1014,34 +1061,14 @@ void CheckSmb2uEnemies() {
                 ++untaggedGuestFrames;
                 continue;
             }
-            std::vector<uint32_t> withTags(256 * 224), without(256 * 224);
-            r.ppu.RenderFrame(withTags.data(), r.bus, r.hdma, r.irq);
-            r.ppu.ClearObjGuestTags();
-            r.ppu.RenderFrame(without.data(), r.bus, r.hdma, r.irq);
-            r.ppu.SetObjGuestTags(tags);
-            if (withTags != without) {
+            if (const int changed = GuestPixelsDiffer(r.ppu); changed > 0) {
                 ++differingFrames;
-                int changed = 0;
-                for (size_t i = 0; i < withTags.size(); ++i) changed += withTags[i] != without[i];
-                if (changed > mostChanged && !g_shotDir.empty()) {
-                    // The frame the guest bank changes most, both ways, for a look.
-                    mostChanged = changed;
-                    for (int which = 0; which < 2; ++which) {
-                        const std::vector<uint32_t>& fb = which == 0 ? withTags : without;
-                        fs::create_directories(g_shotDir);
-                        const fs::path path = fs::path(g_shotDir) / (which == 0 ? "smb2u_guest.ppm" : "smb2u_guest_vram.ppm");
-                        if (std::FILE* out = std::fopen(path.string().c_str(), "wb")) {
-                            std::fprintf(out, "P6\n256 224\n255\n");
-                            for (uint32_t px : fb) {
-                                const unsigned char rgb[3] = {static_cast<unsigned char>(px), static_cast<unsigned char>(px >> 8),
-                                                              static_cast<unsigned char>(px >> 16)};
-                                std::fwrite(rgb, 1, 3, out);
-                            }
-                            std::fclose(out);
-                        }
-                    }
-                }
                 differingIdSet.insert(foreignId);
+                if (changed > mostChanged) {
+                    // The frame the guest banks change most, both ways, for a look.
+                    mostChanged = changed;
+                    GuestShots(r.ppu, r.bus, r.hdma, r.irq, "smb2u_guest");
+                }
             }
         }
         std::error_code ec;
@@ -1078,6 +1105,89 @@ void CheckSmb2uEnemies() {
         for (uint8_t t : r.ppu.ObjGuestTags()) anyTag = anyTag || t != 0;
     }
     Check(r.smb2LevelFrames >= 30 && !anyTag, "Normal mode: 600 frames of 1-1, no OAM entry ever tagged");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// Guests drawn over a walk: frames with any, the most on screen at once,
+// and any from a bank that is not a guest game's. `hold` runs before each
+// frame (keeping the player invulnerable), the shot is the busiest frame.
+struct GuestWalk {
+    int frames = 0, most = 0, wrongBank = 0;
+};
+template <class Hold>
+GuestWalk WalkWithGuests(Rig& r, int frames, uint16_t pad, int screenHeight, const std::string& shot, Hold hold) {
+    GuestWalk w;
+    for (int f = 0; f < frames; ++f) {
+        hold();
+        r.Frame(static_cast<uint16_t>(pad | ((f % 50) < 12 ? Input::kA : 0)));
+        const auto& objs = r.ppu.GuestObjs();
+        if (objs.empty()) continue;
+        ++w.frames;
+        int onScreen = 0;
+        for (const auto& o : objs) {
+            w.wrongBank += o.bank < 12;
+            onScreen += o.y < screenHeight && o.x > -16 && o.x < 256;
+        }
+        if (onScreen > w.most) {
+            w.most = onScreen;
+            r.Shot(shot);
+        }
+    }
+    return w;
+}
+
+void CheckSmb1Guests() {
+    std::printf("\n-- SMB1: 1-1 with enemies from all games (The Lost Levels' as guests) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    const fs::path dir = FreshDir("smas_randomizer_check_smb1_guests");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1200);
+    const GuestWalk w = WalkWithGuests(r, 1500, Input::kRight, 224, "smb1_guests",
+                                       [&] { r.bus.Write8(0x7E07AE, 0x08); }); // the hurt timer
+    char what[200];
+    std::snprintf(what, sizeof what, "walking 1-1: guests drawn on %d frames, at most %d sprites on screen, from guest banks",
+                  w.frames, w.most);
+    Check(w.frames > 0 && w.most > 0 && w.wrongBank == 0, what);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void CheckSmb2uGuests() {
+    std::printf("\n-- SMB2U: 1-1 with enemies from all games (SMB1's and The Lost Levels' as guests) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(2, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    const fs::path dir = FreshDir("smas_randomizer_check_smb2u_guests");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x03, 0x00); // 4-1: horizontal, and full of enemies
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+        r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    }
+    const GuestWalk w = WalkWithGuests(r, 1500, Input::kRight, 224, "smb2u_guests",
+                                       [&] { r.bus.Write8(0x7E0085, 0x20); }); // Player_HurtTimer
+    char what[200];
+    std::snprintf(what, sizeof what, "walking 4-1: guests drawn on %d frames, at most %d sprites on screen, from guest banks",
+                  w.frames, w.most);
+    Check(r.smb2LevelFrames >= 30 && w.frames > 0 && w.most > 0 && w.wrongBank == 0, what);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -1219,6 +1329,229 @@ void CheckSmb2uLevelShuffle() {
     fs::remove_all(dir, ec);
 }
 
+// SMB3's world 1 map, Mario walked onto 1-1's panel and A pressed: the
+// level is loading.
+bool EnterSmb3OneOne(Rig& r) {
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    if (!onMap) return false;
+    for (uint16_t pad : {Input::kRight, Input::kRight, Input::kUp, Input::kUp}) r.Tap(pad, 20, 4);
+    // A, then until the level loop runs (not long: 1-1's enemies walk in).
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 600 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+    return r.smb3LevelFrames >= before + 2;
+}
+
+void CheckSmb3Enemies() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: 1-1's enemies shuffled, the guests drawn with GuGFX --\n");
+    Randomizer::GameSettings on;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    bool listOk = true, anyChanged = false, drawn = false;
+    int taggedFrames = 0;
+    for (uint64_t seed = 1; seed <= 6 && !drawn; ++seed) {
+        const auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), seed);
+        const fs::path dir = FreshDir("smas_randomizer_check_smb3_enemies");
+        Rig r;
+        if (!r.Boot(dir)) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        if (!EnterSmb3OneOne(r)) {
+            Check(false, "world 1's map");
+            return;
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        // The buffered list is the ROM's with each entry its pick.
+        const uint32_t list = w8(Ram::Level_SpriteDataPtrLo) | (w8(Ram::Level_SpriteDataPtrLo + 1) << 8) |
+                              (static_cast<uint32_t>(w8(Ram::Level_SpriteDataPtrLo + 2)) << 16);
+        for (uint32_t y = 1; r.bus.Read8(list + y) != 0xFF && y < 0x300; y += 3) {
+            const uint8_t rom = r.bus.Read8(list + y);
+            const uint8_t want = Randomizer::PickEnemy(3, rec.enemyMap, rom, (list << 8) | y);
+            listOk = listOk && w8(Ram::Level_SpriteListData + y) == want;
+            anyChanged = anyChanged || want != rom;
+        }
+        // Walk right, hopping: a guest's OAM entries are tagged, and the
+        // picture differs from the same OAM drawn from VRAM. The frame where
+        // it differs most is the screenshot.
+        int best = 0, bestTagged = 0;
+        for (int f = 0; f < 900; ++f) {
+            r.Frame(static_cast<uint16_t>(Input::kRight | ((f % 50) < 12 ? Input::kA : 0)));
+            const std::array<uint8_t, 128> tags = r.ppu.ObjGuestTags();
+            int tagged = 0;
+            for (uint8_t t : tags) tagged += t != 0;
+            if (tagged == 0) continue;
+            ++taggedFrames;
+            const int differ = GuestPixelsDiffer(r.ppu);
+            if (differ > best) {
+                best = differ;
+                bestTagged = tagged;
+                GuestShots(r.ppu, r.bus, r.hdma, r.irq, "smb3_guest");
+            }
+        }
+        if (best > 0) {
+            drawn = true;
+            char what[200];
+            std::snprintf(what, sizeof what,
+                          "seed %llu: %d frames with guests' OAM entries tagged; at most %d on-screen pixels drawn "
+                          "differently from VRAM's tiles and colours (%d entries tagged then)",
+                          static_cast<unsigned long long>(seed), taggedFrames, best, bestTagged);
+            Check(true, what);
+        }
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    Check(listOk && anyChanged, "1-1's buffered sprite list holds each entry's pick, and some entries changed");
+    Check(drawn, "within six seeds, a guest in 1-1 draws differently from its bank than from VRAM");
+
+    // Normal mode: nothing tagged.
+    const fs::path dir = FreshDir("smas_randomizer_check_smb3_plain");
+    Rig r;
+    r.Boot(dir);
+    bool anyTag = false;
+    if (EnterSmb3OneOne(r)) {
+        for (int f = 0; f < 600; ++f) {
+            r.Frame(static_cast<uint16_t>(Input::kRight | ((f % 50) < 12 ? Input::kA : 0)));
+            for (uint8_t t : r.ppu.ObjGuestTags()) anyTag = anyTag || t != 0;
+        }
+    }
+    Check(!anyTag, "Normal mode: 600 frames of 1-1, no OAM entry ever tagged");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void CheckSmb3Guests() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: 1-1 with enemies from all games (SMB1 and The Lost Levels as guests) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 3);
+    Check(rec.enemyMap.size() == Randomizer::kEnemyMapSize && (rec.enemyMap[4] & Randomizer::kEnemyFlagAllGames) != 0 &&
+              ((rec.enemyMap[4] >> Randomizer::kEnemyFlagGuestShift) & 0x03) == 0x03,
+          "an all-games record names SMB1 and The Lost Levels as guest games");
+    const fs::path dir = FreshDir("smas_randomizer_check_smb3_guests");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    if (!EnterSmb3OneOne(r)) {
+        Check(false, "1-1");
+        return;
+    }
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    // Which of 1-1's entries went to a guest, from the ROM list.
+    const uint32_t list = w8(Ram::Level_SpriteDataPtrLo) | (w8(Ram::Level_SpriteDataPtrLo + 1) << 8) |
+                          (static_cast<uint32_t>(w8(Ram::Level_SpriteDataPtrLo + 2)) << 16);
+    int guestEntries = 0;
+    for (uint32_t y = 1; r.bus.Read8(list + y) != 0xFF && y < 0x300; y += 3) {
+        const auto pick = Randomizer::PickEnemyAcross(3, rec.enemyMap, r.bus.Read8(list + y), (list << 8) | y);
+        guestEntries += pick.game != 3;
+    }
+    char what[200];
+    std::snprintf(what, sizeof what, "1-1's list gives %d of its entries to guests", guestEntries);
+    Check(guestEntries > 0, what);
+    int guestFrames = 0, most = 0, wrongBank = 0;
+    for (int f = 0; f < 900; ++f) {
+        // Blinking the whole way (the hurt timer), so the walk reaches every
+        // guest: they leave an invulnerable player alone.
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_HurtTimer, 0x20);
+        r.Frame(static_cast<uint16_t>(Input::kRight | ((f % 50) < 12 ? Input::kA : 0)));
+        const auto& objs = r.ppu.GuestObjs();
+        if (objs.empty()) continue;
+        if (guestFrames == 30) r.Shot("smb3_guests_first");
+        ++guestFrames;
+        for (const auto& o : objs) wrongBank += (o.bank != 12 && o.bank != 13);
+        int onScreen = 0;
+        for (const auto& o : objs) onScreen += o.y < 192 && o.x > -16 && o.x < 256;
+        if (onScreen > most) {
+            most = onScreen;
+            r.Shot("smb3_guests");
+        }
+    }
+    std::snprintf(what, sizeof what,
+                  "walking 1-1: guests drawn on %d frames, at most %d of their sprites on screen at once, all "
+                  "from the SMB1/Lost Levels banks",
+                  guestFrames, most);
+    Check(guestFrames > 0 && most > 0 && wrongBank == 0, what);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+
+    // The guest's own contact rules, in SMB3's terms. An SMB1 Goomba
+    // spawned on 1-1's ground (tile row 400) to the right of a standing,
+    // small Mario walks into him: SMB1 calls that a hurt, SMB3 a death.
+    {
+        Rig h;
+        h.Boot(FreshDir("smas_randomizer_check_smb3_guest_hurt"));
+        h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+        h.save->Records().Put(0, rec);
+        auto v8 = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        bool died = false;
+        if (EnterSmb3OneOne(h)) {
+            for (int f = 0; f < 30; ++f) h.Frame(0);
+            const int mx = v8(Ram::Level_Player_XPosLo) | (v8(Ram::Level_Player_XPosHi) << 8);
+            Check(h.cart->Smb3().DebugSpawnGuest(0, 0x06, mx + 64, 400), "an SMB1 Goomba spawned beside Mario");
+            for (int f = 0; f < 300 && !died; ++f) {
+                h.Frame(0);
+                died = v8(Ram::Level_Player_DeathState) != 0;
+            }
+        }
+        Check(died, "it walks into small Mario, and SMB3 kills him (CODE_27A4C7)");
+    }
+    // Mario dropped onto one: SMB1 calls that a stomp -- SMB3's stomp
+    // bounce, and SMB1's 100 points.
+    {
+        Rig h;
+        h.Boot(FreshDir("smas_randomizer_check_smb3_guest_stomp"));
+        h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+        h.save->Records().Put(0, rec);
+        auto v8 = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        bool bounced = false, died = false, wasFalling = false;
+        int pointsSeen = 0;
+        if (EnterSmb3OneOne(h)) {
+            for (int f = 0; f < 30; ++f) h.Frame(0);
+            const int mx = v8(Ram::Level_Player_XPosLo) | (v8(Ram::Level_Player_XPosHi) << 8);
+            h.cart->Smb3().DebugSpawnGuest(0, 0x06, mx + 64, 400);
+            h.Frame(0);
+            // Mario above it, falling.
+            const int x = mx + 64, y = 330;
+            h.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, static_cast<uint8_t>(x));
+            h.bus.Write8(0x7E0000u | Ram::Level_Player_XPosHi, static_cast<uint8_t>(x >> 8));
+            h.bus.Write8(0x7E0000u | Ram::Level_Player_YPosLo, static_cast<uint8_t>(y));
+            h.bus.Write8(0x7E0000u | Ram::Level_Player_YPosHi, static_cast<uint8_t>(y >> 8));
+            h.bus.Write8(0x7E0000u | Ram::Level_Player_YSpeed, 0x20);
+            h.bus.Write8(0x7E00A6, 0x01);
+            for (int f = 0; f < 120 && !bounced && !died; ++f) {
+                h.Frame(0);
+                const int8_t ySpeed = static_cast<int8_t>(v8(Ram::Level_Player_YSpeed));
+                wasFalling = wasFalling || ySpeed > 0;
+                bounced = wasFalling && ySpeed <= -0x30;
+                died = v8(Ram::Level_Player_DeathState) != 0;
+            }
+            for (int f = 0; f < 60; ++f) h.Frame(0);
+            // The score, in tens (PointsToGive is paid into it at once).
+            pointsSeen = (v8(Ram::Level_Player_CurrentScoreHi) << 16) | (v8(Ram::Level_Player_CurrentScoreMid) << 8) |
+                         v8(Ram::Level_Player_CurrentScoreLo);
+        }
+        char text[160];
+        std::snprintf(text, sizeof text, "Mario falls onto it: he bounces (%s), is not hurt (%s), and SMB1's 100 points go to SMB3's score (%d x 10)",
+                      bounced ? "yes" : "no", died ? "he died" : "no", pointsSeen);
+        Check(bounced && !died && pointsSeen >= 10, text);
+    }
+}
+
 void CheckSmb3LevelShuffle() {
     namespace Ram = Games::SMB3::Ram;
     std::printf("\n-- SMB3: world 1's 1-1 panel plays 3-1 --\n");
@@ -1335,10 +1668,14 @@ int main(int argc, char** argv) {
         CheckGameSelect();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
+        CheckSmb1Guests();
         CheckSmbllLevelShuffle();
         CheckSmb2uLevelShuffle();
         CheckSmb2uEnemies();
+        CheckSmb2uGuests();
         CheckSmb3LevelShuffle();
+        CheckSmb3Enemies();
+        CheckSmb3Guests();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

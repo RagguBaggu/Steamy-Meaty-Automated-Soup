@@ -44,11 +44,17 @@ Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t
         // so a record with enemies off is exactly what it was before this
         // existed. Each sprite-list entry's enemy is picked from it at spawn
         // (Catalog.h, PickEnemy).
-        if (s.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game)) {
+        if (s.enemies != EnemyShuffle::Off && EnemyShuffleAvailable(game)) {
             const uint64_t enemySeed = rng.Next();
+            uint16_t flags = s.waterEnemiesAnywhere ? kEnemyFlagWaterAnywhere : 0x0000;
+            if (s.enemies == EnemyShuffle::AllGames) {
+                // R5: and which games' enemies can be guests, as of this build.
+                flags = static_cast<uint16_t>(flags | kEnemyFlagAllGames |
+                                              (GuestEnemyGames() << kEnemyFlagGuestShift));
+            }
             r.enemyMap = {static_cast<uint16_t>(enemySeed), static_cast<uint16_t>(enemySeed >> 16),
-                          static_cast<uint16_t>(enemySeed >> 32), static_cast<uint16_t>(enemySeed >> 48),
-                          static_cast<uint16_t>(s.waterEnemiesAnywhere ? 0x0001 : 0x0000), kEnemyPoolVersion};
+                          static_cast<uint16_t>(enemySeed >> 32), static_cast<uint16_t>(enemySeed >> 48), flags,
+                          kEnemyPoolVersion};
         }
     }
     return r;

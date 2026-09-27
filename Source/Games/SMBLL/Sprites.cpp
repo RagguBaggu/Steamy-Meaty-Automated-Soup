@@ -299,7 +299,18 @@ void Game::SpawnFromSpriteList(uint8_t slot) {
     // Not in the cartridge: the randomizer's enemy shuffle (Randomizer/Catalog.h)
     // -- this entry's enemy, the same one every time it spawns.
     if (!options_.enemyMap.empty()) {
-        id = Randomizer::PickEnemy(1, options_.enemyMap, id, (list << 8) | (y & 0xFF));
+        const Randomizer::EnemyPick pick =
+            Randomizer::PickEnemyAcross(1, options_.enemyMap, id, (list << 8) | (y & 0xFF));
+        if (pick.game != 1) {
+            // Another game's enemy (Games/Guest): a guest takes the entry and
+            // the slot stays empty. With no room for it, the entry's own.
+            if (GuestSpawnFromList(pick.game, pick.id, slot)) {
+                AdvanceSpriteListEntry();
+                return;
+            }
+        } else {
+            id = pick.id;
+        }
     }
     if (id == kSpriteID_Bowser) {
         // CODE_0DDB63: only the two final castles ($0EC4) touch $0201 and

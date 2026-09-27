@@ -2148,8 +2148,10 @@ CODE_27905A:
     Lda(kDATA_21AF6E + y);
     Sta(0xC6 + x);
     Sep(0x20);
+    SlotHookCall(0, false);
     SMB3_ProcessNormalSprites_Main();
     CODE_27A5BC();
+    SlotHookCall(0, true);
     Lda(Ram::Level_NorSpr_CurrentStatus + x);
     if (!Z()) goto CODE_27907A;
     LdaImm(0xFF);

@@ -396,6 +396,8 @@ real use of the atlas described in ARCHITECTURE.md.
 
 ### 5.3 Other games' enemies (R5)
 
+*Started 2026-09-27; see R5's status in §9.*
+
 These are guest enemies: the enemy's own translated code runs against a
 small guest memory through an adapter, as in ARCHITECTURE.md mode 1. Many
 enemies depend on their own engine, like SMB2U's carry-and-throw and SMB3's
@@ -763,11 +765,147 @@ several seeds:
 With the shuffle off, `wram_gate.py`, `EnhancementsCheck` and
 `Smb3Probe --check` pass.
 
-**SMB3's enemies are next.** SMB3 chooses its sprite graphics once per
-level: one 6-bit header setting (`$1EBF`) picks six of the eight 64-tile
-OBJ regions (VRAM `$6400`-`$7BFF`), plus palette rows `$0D`/`$0E`. No
-sprite switches them at runtime. An enemy moved between levels needs a
-guest bank holding its home setting's regions and rows.
+**R3 for SMB3 (2026-09-27), which completes R3 for all four games.**
+
+- **The pool:**
+  - Land: the Koopas and Paratroopas, the Goombas and Paragoombas, the
+    Buzzy Beetle and Parabuzzy, the Spiny, the four Bros, Dry Bones, the
+    Buster Beetle, the Bob-omb, the Boo, both Hot Foots, the three Nippers,
+    the giant enemies, the Chain Chomp and the Fire Chomp.
+  - Water: the chasing, green and yellow Cheep-Cheeps, the Blooper and
+    both Blooper Nannies.
+  - Kept as themselves: bosses, Lakitu, every Piranha Plant, Thwomps,
+    Podoboos, the jumping Cheep-Cheeps, the Kuribo's shoe, Rocky Wrench,
+    the Angry Sun, the Fire Snake, the Stretches, items, platforms and
+    generators.
+  - Left out: the free Chain Chomp and the Spiny Cheep-Cheep. No level's
+    list has them, so no level says which graphics they need.
+- **Where the pick happens:** the list is rewritten as `BufferSpriteListData`
+  copies it, keyed by the list's address and the entry's offset, so the
+  spawner and everything after it see the new enemy.
+- **Hammer Bro battles keep their own lists.** The mini chest appears once
+  every enemy is gone, and a Boo cannot be beaten. A battle list is marked
+  by the mini chest's generator (`$BA`) or its prize entry (`$D6`).
+- **The graphics.** SMB3 picks its sprite graphics once per level: the
+  header's setting (`$1EBF`) chooses six of the eight 64-tile OBJ regions
+  (VRAM `$6400`-`$7BFF`) and palette rows `$0D`/`$0E`. No sprite switches
+  them later.
+  - **Home settings:** at first use, the port walks every map panel's level
+    and its alternate areas (247 lists) and records which settings each
+    enemy appears under.
+  - **Native:** an enemy is drawn from VRAM when one of its home settings
+    has this level's regions and rows.
+  - **Guest bank:** otherwise it gets a bank built from its home setting
+    that shares the most regions with this level. The bank is rebuilt at
+    every OAM DMA from this frame's VRAM and colours, with the home
+    regions and rows laid over them, so animated tiles keep moving.
+  - **Extended sprites:** a guest's projectiles and children (a Hammer
+    Bro's hammers, a Boomerang Bro's boomerangs, a Fire Bro's, Nipper's or
+    Fire Chomp's fire, a Paragoomba's Micro-Goombas) take their owner's
+    bank.
+  - **Tagging:** the level engine calls a slot hook (`LevelEngine::SetSlotHook`,
+    null unless the shuffle is on) around each normal and extended slot's
+    routines. `ResetSpriteOAM` clears the tags.
+
+Generator v8. `RandomizerCheck` covers SMB3 in 1-1:
+- the buffered list holds every entry's pick;
+- guests' OAM entries are tagged, and their tiles and colours differ from
+  VRAM's (a Dry Bones drawn correctly in 1-1);
+- Normal mode never tags anything.
+
+The pixel test is new: `PPU::DebugGuestPixelsDiffer` counts the pixels a
+bank draws differently. The old check rendered each frame twice, which is
+wrong for SMB3: its raster IRQ runs inside `RenderFrame`, so a second
+render is not the same frame. The SMB2U test uses the new check too.
+`Smb3Probe --check` and `EnhancementsCheck` pass.
+
+**R5 (enemies from all games) has started, 2026-09-27: SMB1 and The Lost
+Levels are guest games, and all four games are hosts.** A guest enemy runs
+its own game's translated code, as §5.3 planned. The framework is in
+`Source/Games/Guest/`.
+
+- **The Director** (`Guest.h`): owned by `Cartridge`, handed to every
+  subgame, and cleared at every game switch. Its guest games each have an
+  Engine: a second copy of the game on a machine of its own (a `Soup::Bus`
+  with the host bus's ROM copied in, `Bus::CopyRomFrom`), built on first use.
+- **The host's side, each frame:**
+  - its sprite list consumes the entry, and the Director spawns the guest;
+  - after the host's sprites, it describes a `HostView` (the camera, the
+    player's hitbox and state, the terrain as `tileAt`, and its attacks);
+  - the Director steps every guest against the view and returns `Events`
+    (hurt, bounce, kick, points, lives, attacks used, despawns);
+  - the host applies those in its own terms, and `Present` sends the
+    guests' sprites with the OAM.
+- **Drawing:** a new `Soup::PPU` feature, *guest objects* (`SetGuestObjs`).
+  Each is an OAM entry's worth of fields in its own game's terms: its OBSEL
+  and its GuGFX bank (the guest game's whole VRAM and OBJ colours). They are
+  drawn after the 128 OAM entries, with BG priority, windows and colour math
+  like any sprite, and outside the per-line limits. That is the "extended
+  OBJ area" in its first form: no host OAM entry is used. Guest games use
+  banks 12-15, and the hosts' own shuffles 1-11.
+- **The SMB1/Lost Levels engine** (`SmbGuest.inc`, one text for both):
+  - only the enemy half of a frame runs: each slot's `RunSpriteMain`, the
+    score popups, the contact puffs and the hammers;
+  - the level is a band as tall as the screen, following the camera. Its top
+    is the camera's Y rounded down to a whole tile, so its rows are the
+    host's rows;
+  - the `$0500` metatiles are filled from `tileAt`: floors and walls become
+    solid, anything else nothing;
+  - the player is mirrored in: position, size, the speed sign the stomp test
+    reads, and the star and hurt timers;
+  - `HurtOrKillPlayer`, `AddScoreAndBufferStripe` and `GiveExtraLife` report
+    to the host instead of acting (`guestMode_`);
+  - the host's attacks kill through `KillSpriteWithFireball`.
+- **The picks** (`Randomizer::PickEnemyAcross`): the host's own pool of the
+  class, then each guest game's. The record's flags name the guest games
+  available when it was made (bits 4-7), so adding a guest game later leaves
+  older seeds' picks as they were. Generator v9.
+- **The hosts:**
+  - **SMB3** (`SMB3/GuestHost.cpp`):
+    - the entry keeps its ID and a guest takes it at `CODE_299BB7` /
+      `CODE_299E3F` (`LevelEngine::SetSpawnHook`);
+    - terrain is `CODE_209FA5`/`CODE_209F2E`'s tile read with the Map16
+      floor and wall thresholds;
+    - the player's box is `CODE_27A322`'s; attacks are the fireballs and the
+      tail;
+    - a hurt is `CODE_27A4C7`, a stomp the `$C0` bounce, points go to
+      `PointsToGive`;
+    - an off-screen despawn clears the entry's spawned bit.
+    - Found on the way: `$0542:$0543` is the world Y of screen line -16, so
+      the view's camera is 16 more.
+  - **SMB1 and The Lost Levels** (`SmbHost.inc`):
+    - the entry is consumed in `SpawnFromSpriteList`;
+    - terrain is `$0500`, the player's box `$0F9C`, the fireballs' `$0FC8`;
+    - a hurt is `HurtOrKillPlayer`, a stomp `$FB` (The Lost Levels `$FA`),
+      points go through the add-to-score buffer.
+  - **SMB2U** (`SMB2U/GuestHost.cpp`):
+    - the entry is taken at `CODE_129EE3`;
+    - terrain is `CODE_13F900`'s tile read: class 0's thresholds a floor,
+      class 2's a wall;
+    - the player's box comes from the `$1100` tables;
+    - a hurt is `SMB2U_DamagePlayer`, a stomp a bounce, a kill counts toward
+      the next heart;
+    - the main loop's registers are kept around the step.
+- **Positions:** a host hands the guest the cell the enemy stands in. An
+  SMB1 list row is the top of a 24-pixel enemy, so SMB1's host adds a row.
+
+`RandomizerCheck` covers:
+- The Lost Levels' enemies in SMB1's 1-1, drawn on 1,164 frames;
+- SMB1's and The Lost Levels' in SMB2U's 4-1, standing on its ice platforms
+  (739 frames);
+- SMB1's and The Lost Levels' in SMB3's 1-1, standing on its ground. There,
+  an SMB1 Goomba walking into small Mario kills him, and Mario dropped onto
+  one bounces and scores SMB1's 100 points in SMB3's score.
+
+With no guests, every hook returns at once. `wram_gate.py` (154 runs), the
+SMB3 check and `EnhancementsCheck` pass.
+
+**Still to do:**
+- **SMB2U's and SMB3's enemies as guests:** their engines are
+  register-level, so each needs its own Engine.
+- **Interactions not handled yet:** thrown SMB2U items and kicked SMB3
+  shells against guests, and guests against the host's own enemies. Guest
+  sound effects are dropped; a stomp or kick uses the host's own sound.
 
 ## 10. Verification
 

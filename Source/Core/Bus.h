@@ -63,6 +63,9 @@ public:
     static constexpr size_t kROMSize = 0x400000; // 4 MB LoROM: bank $7F's last byte lands at index 0x3FFFFF
     static size_t ROMIndex(uint32_t snesAddress); // LoROM address -> flat ROM-file/index offset
     void MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size);
+    // Everything `other` has mapped, for a second machine running the same
+    // cartridge (a guest game's engine, Games/Guest). A copy: 4 MB.
+    void CopyRomFrom(const Bus& other) { rom_ = other.rom_; }
 
     void AllocateSRAM(size_t sizeBytes);
 
