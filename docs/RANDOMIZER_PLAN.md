@@ -168,6 +168,7 @@ fileNexrand.sav:
   [000-0FF]  EX block (the SRAM $0800 + N*$100 image, as today)
   [100-...]  chunks: 'RHDR' file header (format version)
                      'RREC' x up to 4, one per randomized game
+                     'CHKD' the file's checked locations (AP0, §9)
                      'APST' Archipelago state (AP mode only)
 ```
 
@@ -498,7 +499,7 @@ feature is off in Normal mode:
 | **R1** | Records and seeds | R0 | `Randomizer::Store`, EX-file chunks, canonical settings, seed codes, the PRNG, the new-file modal, the erase hook, the Randomizer page. The generator emits identity tables. |
 | **R2** | Same-game level randomizer | R1 | The level catalogue, options 1-2 plus themes and the boss rule, the four hook sets in §4.3, the solver. Per game, in the order SMB1, SMBLL, SMB2U, SMB3. |
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
-| **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. |
+| **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Begun 2026-09-27: level clears, SMB3's Toad house chests and Hammer Bros.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
 | **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
@@ -992,9 +993,97 @@ class 1, as the sprites' own foot probes use.
 - Carrying SMB2 enemies (with guest players, R6).
 - A guest's shell against another guest game's enemies (each engine only
   sees the host's).
-- **Interactions not handled yet:** thrown SMB2U items and kicked SMB3
-  shells against guests, and guests against the host's own enemies. Guest
-  sound effects are dropped; a stomp or kick uses the host's own sound.
+
+**AP0 (the check catalogue) is begun, 2026-09-27.** It covers level clears in
+all four games, SMB3's Toad house chests and SMB3's Hammer Bros battles.
+Coins, ? blocks and the other checks in roadmap §5 come later.
+
+- **`Randomizer/Checks.h`:** a location ID is
+  `game << 24 | kind << 20 | sub << 16 | place`. It is keyed on the
+  *original* location: the content a shuffled slot played, never the slot.
+  The place is `world << 8 | level`, or SMB3's map panel. The catalogue
+  (`Locations(game)`, with names):
+  - SMB1: 32 level clears;
+  - The Lost Levels: 52 (worlds A-D are 9-12, named A-1 to D-4);
+  - SMB2U: 20;
+  - SMB3: 91 level clears, 66 chests and 15 Hammer Bros.
+    - The level clears are `Levels(3)`, plus world 5's tower and its exit
+      to the surface, and world 8's tanks, navy, air force, three hands
+      and Bowser's castle. (The hands can be entered on purpose, the user
+      pointed out.)
+    - The chests are 22 Toad houses (the panel tables' tileset-7 panels)
+      × 3.
+    - The Bros are `CheckKind::MapSprite`, placed at `world << 8 | slot`:
+      every Hammer, Boomerang, Sledge and Fire Bro in the map-sprite
+      tables `CODE_29A700` loads when a world starts. That covers worlds
+      1-6: one Bro in world 1, then 3, 2, 3, 3 and 3. The battle itself is
+      the "Hammer bro." panel under the Bro, found by position like any
+      level, so a check keyed on the tile would change as the Bro wanders.
+      The slot is the one `CODE_29B8F3` matched: the slot with this ID
+      standing where the player is.
+  - Not locations:
+    - the "Hammer bro." panels themselves;
+    - map pipes, spade games and start tiles;
+    - world 8's filler panels;
+    - the white Toad houses and 1-3's secret one, which are not panels;
+    - map sprites added after the world starts (the N-Spade, the coin
+      ship, the white Toad house).
+- **When a check fires:**
+  - SMB1 and The Lost Levels: the flagpole walk, the axe or a warp pipe,
+    each taken just before the slot is restored.
+  - SMB2U: `CODE_118B8D` with a clear (action 3) or a warp jar (4 and up).
+  - SMB3: `CODE_2086FB` notes the panel, or the Bro. `CODE_208F7C`
+    reports it when the level is left with `$0713` clear, meaning any exit
+    but a death: a goal, a wand, Bowser or a won battle. `CODE_23DD8F`
+    reports a chest (0-2, by the player's third of the room, which is what
+    decides the item's position).
+  - **An R2 bug came out of this.** `CODE_29C06F` keeps the positional
+    pick (`CODE_29C10B` is an empty routine) for every map sprite except
+    the airship, the N-Spade, the blue Toad house, the coin ship and the
+    unused fleet. `RandoPickLevel` only used the position for sprite 0,
+    so world 7's two Muncher-level slots, which are entered through their
+    Muncher map sprites, never played their shuffled content. They do now
+    (`LevelByPosition`). A positive control shows the old test playing the
+    Muncher level's own `$25C4CC`.
+  - Each game queues the IDs (`Game::TakeChecks`) only while
+    `Options::reportChecks` is on.
+- **When checks are kept:** the app turns reporting on in Archipelago mode,
+  and in Randomizer mode for a game the file has a record for. It is never
+  on during an attract demo. `UI::ServiceShellRequests` takes each frame's
+  checks into the running file.
+- **Where checks are kept:** each file's checked set lives in
+  `Randomizer::Store`, in a `CHKD` chunk (§3.1). It belongs to the file,
+  not to a record, because an Archipelago-mode file has no record. A new
+  record (`Put`) or an erase drops that game's checks. The Randomizer page
+  lists each file's checks.
+- **SMB3's Toad houses open every chest in Archipelago mode**
+  (`Game::Options::toadHouseAllChests`, `LevelEngine::ToadHouse`; decision
+  9 in §11).
+  - When the item's wait runs out and a closed chest remains, the item
+    goes, the box closes as `CODE_29DB11` closes it, and the player stays.
+    The last chest leaves the house as the cartridge does.
+  - A chest does not open while the last one's item is still out, and an
+    open chest does not open again. The player still stands on its tiles,
+    so `$0602` alone would let it reopen for endless items. A closed chest
+    is recognised by its lid tile, `$81`.
+- **Tested** (`RandomizerCheck`):
+  - the catalogue against the cartridge's panel tables;
+  - the store's chunk, round trip and erase;
+  - one clear per game through its shuffle test, each reporting the
+    content and not the slot, with a death reporting nothing;
+  - a Toad house with the option off (one chest, one check, out) and on
+    (three checks, the box closed between them, the refusals, three
+    items);
+  - the Bros against the map-sprite tables; world 1's Hammer Bro entered
+    from the map, beaten (his check) and lost to (nothing);
+  - world 7's first Muncher dealt 7-1, which plays 7-1 and checks 7-1.
+  - A positive control confirms the reopen guard: without it, the middle
+    chest opens twice.
+- **Next:**
+  - the JSON export of the catalogue for the APWorld;
+  - the white and secret Toad houses;
+  - coins and ? blocks (hooks at the pickup and bump routines, with
+    SMB1's respawning coins tracked port-side).
 
 ## 10. Verification
 
@@ -1034,5 +1123,8 @@ Settled by the user on 2026-09-27:
 8. **SMB2U's enemies as guests are ridden, not carried:** a player from
    another game who lands on one stands on it and rides it, as in SMB2, and
    cannot pick it up. Carrying waits for guest players (R6).
+9. **SMB3's Toad houses let every chest be opened in Archipelago mode**,
+   and each chest is a location. The house lets the player go after the
+   last chest (AP0, §9).
 
 Still open: the optional window tint for non-Normal modes (§2.3).

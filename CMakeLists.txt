@@ -56,6 +56,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Record.cpp
     Source/Randomizer/Generator.cpp
     Source/Randomizer/Catalog.cpp
+    Source/Randomizer/Checks.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
     Source/Games/SMAS/Boot.cpp

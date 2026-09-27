@@ -32,6 +32,8 @@
 
 #include "Core/Bus.h"
 #include "Games/SMB2U/Generated/Defs.h"
+#include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 
 namespace Games::SMB2U {
 
@@ -335,6 +337,15 @@ void Game::LeaveLevel_CODE_118B8D() {
     W8(Ram::Level_ExitLevelAction, 0x00);
     // Not in the cartridge: a clear or a game over moves the run on from the
     // randomizer's slot, not from the level played in it (Randomizer.cpp).
+    if (action >= 0x03 && options_.reportChecks) {
+        // Not in the cartridge: the check catalogue (Randomizer/Checks.h). A
+        // clear or a warp jar clears the level played -- the content's.
+        const auto levels = Randomizer::Levels(2);
+        const uint8_t level = R8(Ram::Level_CurrentLevel);
+        if (level < levels.size()) {
+            checks_.push_back(Randomizer::LevelClearLocation(2, levels[level].world, levels[level].level));
+        }
+    }
     if (action == 0x02 || action == 0x03) {
         RandoLeaveToSlot();
     }

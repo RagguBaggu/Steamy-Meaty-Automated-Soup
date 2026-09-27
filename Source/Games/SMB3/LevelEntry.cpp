@@ -9,6 +9,7 @@
 #include "Games/SMB3/LevelLoader.h"
 #include "Games/SMB3/LevelEngine.h"
 #include "Games/SMB3/LevelSetup.h"
+#include "Randomizer/Checks.h"
 
 // The level entry (M3 Unit 3): from the map's exits (CODE_2084A1, and
 // CODE_208516 into a level) through CODE_29BF84's level pick, the level
@@ -141,6 +142,22 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     if (guestEntries_) {
         engine.SetSpawnHook(&Game::EngineSpawnHook, this);
     }
+    LevelEngine::ToadHouse house; // not in the cartridge: the check catalogue (Randomizer.cpp)
+    if (options_.reportChecks || options_.toadHouseAllChests) {
+        house.allChests = options_.toadHouseAllChests;
+        house.chestClosed = &Game::ToadHouseChestClosed;
+        house.context = this;
+        engine.SetToadHouse(&house);
+    }
+    struct ReportChest {
+        Game* game;
+        LevelEngine::ToadHouse& house;
+        ~ReportChest() {
+            if (house.opened >= 0 && game->options_.reportChecks && game->checkPanel_ != 0) {
+                game->checks_.push_back(Randomizer::Smb3ChestLocation(game->checkPanel_, static_cast<uint8_t>(house.opened)));
+            }
+        }
+    } reportChest{this, house};
     try {
         const bool known = engine.Run(address, a, x, y);
         lastEngineX_ = engine.RegX();
@@ -366,6 +383,7 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
     // CODE_2086FB.
+    CheckEnterLevel(battle != 0); // not in the cartridge: the check catalogue (Randomizer.cpp)
     RandoPickLevel(battle != 0); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
@@ -912,6 +930,7 @@ Game::Next Game::LevelDone_CODE_208F76() {
 
 Game::Next Game::LevelDone_CODE_208F7C() {
     // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
+    CheckLeaveLevel(); // not in the cartridge: the check catalogue (Randomizer.cpp)
     RandoLeaveLevel(); // not in the cartridge: the randomizer's slot's world back (Randomizer.cpp)
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));

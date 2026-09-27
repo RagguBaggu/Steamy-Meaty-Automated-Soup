@@ -442,6 +442,7 @@ void Game::EnterPipeDownwards() {
         // CODE_0DE5D4. The `LDX.w DATA_0EC499,y` here reads bank $0D (the
         // DBR) and is overwritten by the TYX after it; it has no effect.
         const uint8_t world = static_cast<uint8_t>(kWarpZoneWorlds[x] - 1);
+        ReportLevelClear(); // not in the cartridge: a warp clears the level it leaves (Randomizer/Checks.h)
         currentWorld_ = world;
         const uint8_t relative = bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + world);
         sublevelIDAndTileset_ = bus_.Read8(kROM_LevelData_LevelIDsAndTileset + relative);
@@ -583,6 +584,7 @@ void Game::EraseCollidedTile() {
 
 // CODE_0DE429: the player walked into the axe at the end of a castle.
 void Game::ReachedCastleAxe() {
+    ReportLevelClear(); // not in the cartridge: the check catalogue (Randomizer/Checks.h)
     // Not in the cartridge: the cutscene is the randomizer's slot's -- Toad,
     // or Peach and an ending only in the 8-4 and D-4 slots.
     RandoLeaveToSlot(0);

@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
@@ -119,6 +121,29 @@ Randomizer::GameSettings SettingsForNewFile(int game) {
     return s;
 }
 
+// The running save file, outside Normal mode and the attract demos.
+static std::optional<int> RunningFile(UIContext& ctx) {
+    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() == SaveMode::Normal) {
+        return std::nullopt;
+    }
+    if (ctx.bus->Read8(0x701FF2) != 0) { // SRAM_SMAS_Global_RunningDemoFlag
+        return std::nullopt;
+    }
+    return ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+}
+
+bool ChecksActive(UIContext& ctx, int game) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file) {
+        return false;
+    }
+    return ctx.saveData->Mode() == SaveMode::Archipelago || ctx.saveData->Records().Find(*file, game) != nullptr;
+}
+
+bool ArchipelagoActive(UIContext& ctx) {
+    return RunningFile(ctx) && ctx.saveData->Mode() == SaveMode::Archipelago;
+}
+
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
     if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer) {
         return nullptr;
@@ -143,6 +168,20 @@ void ServiceShellRequests(UIContext& ctx) {
         return;
     }
     Games::SMAS::Boot& shell = cart->Shell();
+
+    // The frame's checks (Randomizer/Checks.h), into the running file. The
+    // games only report with Options::reportChecks, which ChecksActive set.
+    const std::vector<uint32_t> checks[Randomizer::kGameCount] = {
+        cart->Smb1().TakeChecks(), cart->Smbll().TakeChecks(), cart->Smb2u().TakeChecks(), cart->Smb3().TakeChecks()};
+    if (const std::optional<int> file = RunningFile(ctx)) {
+        for (const auto& list : checks) {
+            for (uint32_t id : list) {
+                if (Randomizer::IsLocation(id)) {
+                    ctx.saveData->Records().MarkChecked(*file, id);
+                }
+            }
+        }
+    }
 
     if (const int step = shell.TakeSaveModeStep(); step != 0) {
         const SaveMode next = Games::SMAS::StepSaveMode(ctx.saveData->Mode(), step);

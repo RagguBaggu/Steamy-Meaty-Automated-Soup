@@ -471,6 +471,7 @@ void Game::PlayerState05_LevelEndWalk() {
     if (unknownRAM0746_ != 0x05) {
         return;
     }
+    ReportLevelClear();  // not in the cartridge: the check catalogue (Randomizer/Checks.h)
     RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {

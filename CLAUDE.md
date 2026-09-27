@@ -1019,6 +1019,17 @@ here.
   game). SMB2U's Trouters and other ridable sprites are never
   shuffled (`Randomizer::ProgressionEnemies`). `Randomizer::PickEnemyAcross` records the guest games
   in the seed, so adding one later leaves older seeds alone.
+  **AP0, the check catalogue, has started (same day):** `Randomizer/Checks.h`
+  names every location by its original place, never the slot it was played
+  in: level clears in all four games, SMB3's 22 Toad houses x 3 chests,
+  and its 15 Hammer Bros (keyed on world and map-sprite slot, since the
+  battle's panel moves with the Bro). Map sprites 03-08 and 0D-0F keep
+  `CODE_29BF84`'s positional pick, so world 7's Muncher slots now take the
+  level shuffle's content (an R2 fix).
+  Each game queues its checks (`Game::TakeChecks`, only with
+  `Options::reportChecks`), and the app keeps them per file in the store's
+  `CHKD` chunk. In Archipelago mode SMB3's Toad houses open every chest
+  (`LevelEngine::ToadHouse`). See the plan's §9 AP0 entry.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

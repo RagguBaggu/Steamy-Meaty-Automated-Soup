@@ -70,7 +70,32 @@ public:
         spawnContext_ = context;
     }
 
+    // Not in the cartridge: a Toad house's chests (Game::Options::
+    // toadHouseAllChests and the check catalogue). CODE_23DD8F reports the
+    // chest it opens (0-2, left to right, by the player's third of the
+    // room, as SMB3_GetToadHouseChestItem_Main places the item). With
+    // allChests, it opens no chest while the last one's item is still out
+    // nor one already open (the player still stands on its tiles), and the
+    // item's wait (SMB3_NorSpr035_ToadHouseChestItem_Status02_Main) closes
+    // the item box and lets the player go on while a closed chest remains,
+    // where the cartridge leaves the house. `chestClosed` answers for chest
+    // 0-2, or -1 for any. Null for every engine but the ones Game runs with
+    // either on.
+    struct ToadHouse {
+        bool allChests = false;
+        int8_t opened = -1; // the chest just opened, for Game to report; -1: none
+        bool (*chestClosed)(void* context, int chest) = nullptr;
+        void* context = nullptr;
+    };
+    void SetToadHouse(ToadHouse* house) { toadHouse_ = house; }
+
 private:
+    ToadHouse* toadHouse_ = nullptr;
+    // SMB3_GetToadHouseChestItem_Main's pick: the player's third of the room.
+    int ToadHouseChestUnderPlayer() const {
+        const uint8_t playerX = R8(0x7E0000 | 0x005E); // Level_Player_XPosLo
+        return playerX < 0x60 ? 0 : playerX < 0x90 ? 1 : 2;
+    }
     GuestReport* guestReport_ = nullptr;
     SpawnHook spawnHook_ = nullptr;
     void* spawnContext_ = nullptr;

@@ -19,9 +19,9 @@ struct UIContext;
 // back into the mode it was left in.
 inline constexpr const char* kCVarSaveMode = "gSaveMode";
 
-// After every game frame: carries out the shell's save-mode step, drops an
-// erased file's record, and reads the pad for the new-file prompt (A or
-// Start: a random seed; B: back).
+// After every game frame: takes the frame's checks into the running file,
+// carries out the shell's save-mode step, drops an erased file's record, and
+// reads the pad for the new-file prompt (A or Start: a random seed; B: back).
 void ServiceShellRequests(UIContext& ctx);
 
 // Every host frame, inside the ImGui frame: the "new randomized game"
@@ -46,6 +46,14 @@ const Randomizer::Record* ActiveRecord(UIContext& ctx, int game);
 // or empty: outside Randomizer mode, during an attract demo, or when the
 // file has no record. UI::ApplyGameOptions hands it to the game.
 std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game);
+
+// The check catalogue (Randomizer/Checks.h): whether the running file keeps
+// `game`'s checks -- Archipelago mode, or Randomizer mode on a file with a
+// record for it; never during an attract demo.
+bool ChecksActive(UIContext& ctx, int game);
+// Archipelago mode, outside an attract demo: what turns on the play changes
+// that make more checks (SMB3's every-chest Toad houses).
+bool ArchipelagoActive(UIContext& ctx);
 
 // The Randomizer menu's CVar for one of `game`'s settings, e.g.
 // "gRandomizer.SMB1.LevelShuffle".

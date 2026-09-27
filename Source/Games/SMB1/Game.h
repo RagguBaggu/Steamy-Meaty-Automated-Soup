@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "Games/Guest/Guest.h"
@@ -143,8 +144,13 @@ public:
         // The enemy shuffle: Record::enemyMap (Randomizer/Catalog.h). Empty:
         // every enemy spawns as itself.
         std::vector<uint16_t> enemyMap;
+        // The check catalogue (Randomizer/Checks.h): keep each location
+        // checked -- a level left by any exit but death -- for TakeChecks.
+        bool reportChecks = false;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // The locations checked since the last call (Options::reportChecks).
+    std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
 
     // --- Guest mode (Games/Guest/Guest.h, Games/Guest/SmbGuest.inc) ---
     // This game's enemies in another game's level: a second Game on its own
@@ -379,6 +385,9 @@ private:
     // Player 0 (current) or 1 (other): counters back to the slot, at the
     // level's last area, as the game's own exits expect.
     void RandoLeaveToSlot(int player);
+    // The check catalogue: the level the counters name (the content's, in a
+    // shuffled level) was left by the flagpole, the axe or a warp pipe.
+    void ReportLevelClear();
     // What the "WORLD x-y" text shows for a player: the slot.
     uint8_t RandoShownWorld(int player) const;
     uint8_t RandoShownLevel(int player) const;
@@ -955,6 +964,7 @@ private:
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
+    std::vector<uint32_t> checks_;              // TakeChecks
     bool playerRelativeCarry_ = false;          // the carry SMB1_CheckPlayerPositionRelativeToSprite_X returns
     // The level shuffle (Randomizer.cpp): [0] the current player, [1] the
     // other, swapped along with the counters. Armed once a game starts, so

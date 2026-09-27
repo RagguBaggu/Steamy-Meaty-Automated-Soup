@@ -39,6 +39,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (const Randomizer::Record* record = ActiveRecord(ctx, 0)) {
         smb1.enemyMap = record->enemyMap; // and its enemy shuffle
     }
+    smb1.reportChecks = ChecksActive(ctx, 0); // the check catalogue (Randomizer/Checks.h)
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -55,6 +56,7 @@ void ApplyGameOptions(UIContext& ctx) {
             smbll.worldsPlayed = static_cast<int8_t>(settings->lostLevelsWorlds);
         }
     }
+    smbll.reportChecks = ChecksActive(ctx, 1);
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -63,6 +65,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (const Randomizer::Record* record = ActiveRecord(ctx, 2)) {
         smb2.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other worlds' enemies)
     }
+    smb2.reportChecks = ChecksActive(ctx, 2);
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -71,6 +74,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other levels' enemies)
     }
     smb3.enhancedSave = CVarGetBool(kCVarSmb3EnhancedSave, false);
+    smb3.reportChecks = ChecksActive(ctx, 3);
+    smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
     cart->Smb3().SetOptions(smb3);
 }
 

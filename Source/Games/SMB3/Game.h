@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Games/Guest/Guest.h"
@@ -209,8 +210,18 @@ public:
         // each sprite-list entry's enemy, picked from this. Empty: every
         // enemy is itself.
         std::vector<uint16_t> enemyMap;
+        // The check catalogue (Randomizer/Checks.h): keep each location
+        // checked -- a level panel cleared, a Toad house chest opened -- for
+        // TakeChecks.
+        bool reportChecks = false;
+        // Every chest of a Toad house opens before the house lets the
+        // player go (each one a check), where the cartridge leaves after the
+        // first (LevelEngine::ToadHouse).
+        bool toadHouseAllChests = false;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // The locations checked since the last call (Options::reportChecks).
+    std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
     // other games' enemies in this game's levels. Cartridge sets it; only
     // an enemy shuffle with "enemies from all games" ever uses it.
@@ -557,6 +568,15 @@ private:
     bool debugSkipBg_ = false;
     std::function<void(bool after)> debugFrameHook_; // SetDebugFrameHook
     Options options_;                                // SetOptions
+    // The check catalogue (Randomizer.cpp): the map panel the level being
+    // played comes from -- the content's, in a shuffled one; 0 for none (a
+    // Hammer Bros battle, the warp zone).
+    std::vector<uint32_t> checks_;                   // TakeChecks
+    uint16_t checkPanel_ = 0;
+    uint8_t checkMapSprite_ = 0; // a Hammer Bros battle: the Bro's map-sprite slot + 1
+    void CheckEnterLevel(bool battle);               // CODE_2086FB, before RandoPickLevel
+    void CheckLeaveLevel();                          // CODE_208F7C
+    static bool ToadHouseChestClosed(void* context, int chest); // LevelEngine::ToadHouse::chestClosed
     uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;
     // The randomizer's level shuffle (Randomizer.cpp): while a shuffled level
     // plays, Global_CurrentWorld is the content's, and this is the slot's.

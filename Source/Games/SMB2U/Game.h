@@ -133,8 +133,13 @@ public:
         // every enemy spawns as itself. An enemy from another world draws
         // from a GuGFX guest bank with that world's enemy graphics.
         std::vector<uint16_t> enemyMap;
+        // The check catalogue (Randomizer/Checks.h): keep each location
+        // checked -- a level left by a clear or a warp -- for TakeChecks.
+        bool reportChecks = false;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // The locations checked since the last call (Options::reportChecks).
+    std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // Options::keepExtraHearts: a subspace mushroom found with the meter
     // already at its four-heart most is a green 1-up mushroom instead --
     // drawn green from its spawn and paying a life (and a refill) when
@@ -559,6 +564,7 @@ private:
     bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
     Options options_;                      // SetOptions
+    std::vector<uint32_t> checks_;         // TakeChecks
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game
     // starts (the save buffer unpacked).

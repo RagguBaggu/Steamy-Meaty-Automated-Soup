@@ -1,5 +1,8 @@
 #include "Randomizer/Record.h"
 
+#include <algorithm>
+
+#include "Randomizer/Checks.h"
 #include "Randomizer/Rng.h"
 
 namespace Randomizer {
@@ -14,6 +17,8 @@ constexpr uint32_t Tag(const char (&s)[5]) {
 }
 constexpr uint32_t kTagHeader = Tag("RHDR");
 constexpr uint32_t kTagRecord = Tag("RREC");
+constexpr uint32_t kTagChecked = Tag("CHKD");
+constexpr uint8_t kCheckedLayout = 1;
 
 // Record payload layout, version 1 (little-endian throughout):
 //   u8 layout version (1), u8 game, u16 generatorVersion, u8 settingsVersion,
@@ -188,15 +193,51 @@ void Store::Put(int file, const Record& record) {
         return;
     }
     records_[static_cast<size_t>(file)][record.game] = record;
+    ClearChecks(file, record.game);
     dirty_ = true;
 }
 
 void Store::Erase(int file, int game) {
+    ClearChecks(file, game); // an Archipelago-mode file has checks and no record
     if (!Find(file, game)) {
         return;
     }
     records_[static_cast<size_t>(file)][static_cast<size_t>(game)].reset();
     dirty_ = true;
+}
+
+const std::vector<uint32_t>& Store::Checked(int file) const {
+    static const std::vector<uint32_t> none;
+    return file >= 0 && file < kFileCount ? checked_[static_cast<size_t>(file)] : none;
+}
+
+bool Store::IsChecked(int file, uint32_t location) const {
+    const std::vector<uint32_t>& c = Checked(file);
+    return std::binary_search(c.begin(), c.end(), location);
+}
+
+bool Store::MarkChecked(int file, uint32_t location) {
+    if (file < 0 || file >= kFileCount) {
+        return false;
+    }
+    std::vector<uint32_t>& c = checked_[static_cast<size_t>(file)];
+    const auto at = std::lower_bound(c.begin(), c.end(), location);
+    if (at != c.end() && *at == location) {
+        return false;
+    }
+    c.insert(at, location);
+    dirty_ = true;
+    return true;
+}
+
+void Store::ClearChecks(int file, int game) {
+    if (file < 0 || file >= kFileCount) {
+        return;
+    }
+    std::vector<uint32_t>& c = checked_[static_cast<size_t>(file)];
+    const size_t before = c.size();
+    std::erase_if(c, [game](uint32_t id) { return static_cast<int>(LocationGame(id)) == game; });
+    dirty_ = dirty_ || c.size() != before;
 }
 
 void Store::Clear() {
@@ -207,6 +248,9 @@ void Store::Clear() {
     }
     for (auto& u : unknown_) {
         u.clear();
+    }
+    for (auto& c : checked_) {
+        c.clear();
     }
     dirty_ = false;
 }
@@ -232,6 +276,8 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     }
     std::vector<Unknown>& unknown = unknown_[static_cast<size_t>(file)];
     unknown.clear();
+    std::vector<uint32_t>& checked = checked_[static_cast<size_t>(file)];
+    checked.clear();
 
     Reader rd(tail.data(), tail.size());
     while (!rd.AtEnd()) {
@@ -256,6 +302,20 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
+        if (tag == kTagChecked && !payload.empty() && payload[0] == kCheckedLayout) {
+            Reader cr(payload.data() + 1, payload.size() - 1);
+            const uint32_t count = cr.U32();
+            std::vector<uint32_t> ids;
+            for (uint32_t i = 0; i < count && cr.Ok(); ++i) {
+                ids.push_back(cr.U32());
+            }
+            if (cr.Ok()) {
+                std::sort(ids.begin(), ids.end());
+                ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+                checked = std::move(ids);
+                continue;
+            }
+        }
         unknown.push_back({tag, std::move(payload)});
     }
 }
@@ -264,7 +324,7 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
     if (file < 0 || file >= kFileCount) {
         return {};
     }
-    bool any = !unknown_[static_cast<size_t>(file)].empty();
+    bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty();
     for (const auto& r : records_[static_cast<size_t>(file)]) {
         any = any || r.has_value();
     }
@@ -279,6 +339,15 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
         if (r) {
             w.Chunk(kTagRecord, SerializeRecord(*r));
         }
+    }
+    if (const std::vector<uint32_t>& checked = checked_[static_cast<size_t>(file)]; !checked.empty()) {
+        Writer c;
+        c.U8(kCheckedLayout);
+        c.U32(static_cast<uint32_t>(checked.size()));
+        for (uint32_t id : checked) {
+            c.U32(id);
+        }
+        w.Chunk(kTagChecked, c.out);
     }
     for (const Unknown& u : unknown_[static_cast<size_t>(file)]) {
         w.Chunk(u.tag, u.bytes);

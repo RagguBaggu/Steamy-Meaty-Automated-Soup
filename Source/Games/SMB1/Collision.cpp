@@ -392,6 +392,7 @@ void Game::EnterPipeDownwards() {
             }
         }
         const uint8_t world = static_cast<uint8_t>(bus_.Read8(kROM_WarpZoneWorlds + index) - 1);
+        ReportLevelClear(); // not in the cartridge: a warp clears the level it leaves (Randomizer/Checks.h)
         currentWorld_ = world;
         const uint8_t relative = bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + world);
         sublevelIDAndTileset_ = bus_.Read8(kROM_LevelData_LevelIDsAndTileset + relative);
@@ -526,6 +527,7 @@ void Game::EraseCollidedTile() {
 
 // CODE_03E4D1: the player walked into the axe at the end of a castle.
 void Game::ReachedCastleAxe() {
+    ReportLevelClear(); // not in the cartridge: the check catalogue (Randomizer/Checks.h)
     // Not in the cartridge: the cutscene is the randomizer's slot's -- Toad,
     // or Peach and the ending only in the eighth world's castle slot.
     RandoLeaveToSlot(0);

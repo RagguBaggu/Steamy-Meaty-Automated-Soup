@@ -1986,9 +1986,19 @@ CODE_23DDA7:
     And(0x40);  // #!Joypad_X|(!Joypad_Y>>8)
     if (Z()) goto CODE_23DDBA;
 CODE_23DDAB:
+    if (toadHouse_ != nullptr && toadHouse_->allChests) {
+        // Not in the cartridge (LevelEngine::ToadHouse): one chest at a
+        // time, and each once.
+        const bool itemOut = R8(0x7E0000 | Ram::Level_NorSpr_CurrentStatus) != 0 &&
+                             R8(0x7E0000 | Ram::Level_NorSpr_SpriteID) == Def::SpriteID_NorSpr035_ToadHouseChestItem;
+        if (itemOut || !toadHouse_->chestClosed(toadHouse_->context, ToadHouseChestUnderPlayer())) goto CODE_23DDBA;
+    }
     SMB3_GetToadHouseChestItem_Main();
     Txa();
     if (Z()) goto CODE_23DDBA;
+    if (toadHouse_ != nullptr) {
+        toadHouse_->opened = static_cast<int8_t>(ToadHouseChestUnderPlayer()); // not in the cartridge: for the check
+    }
     Dex();
     Lda(0x0529);
     CODE_27A8D9();

@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -46,6 +47,7 @@
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
@@ -59,6 +61,7 @@ using Soup::Input;
 namespace fs = std::filesystem;
 
 int g_failures = 0;
+std::string g_only; // --only <name>: one test, for development
 std::string g_shotDir;
 
 void Check(bool ok, const std::string& what) {
@@ -170,6 +173,26 @@ void CheckStore() {
     // Records are written in game order, so the cut lands in game 3's.
     Check(truncated.Find(2, 1) != nullptr && truncated.Find(2, 3) == nullptr,
           "a truncated tail keeps the record before the cut and drops the cut one");
+
+    // Checked locations: per file, kept in their own chunk.
+    const uint32_t smb1OneOne = Randomizer::LevelClearLocation(0, 0, 0);
+    const uint32_t chest = Randomizer::Smb3ChestLocation(0x040C, 2);
+    Check(store.MarkChecked(2, chest) && store.MarkChecked(2, smb1OneOne) && !store.MarkChecked(2, chest),
+          "a check marks once");
+    Check(store.Checked(2) == std::vector<uint32_t>{smb1OneOne, chest} && store.Checked(1).empty(),
+          "a file's checks are sorted and its own");
+    Randomizer::Store back;
+    back.LoadFileTail(2, store.SaveFileTail(2));
+    Check(back.Checked(2) == store.Checked(2) && back.Find(2, 3) && *back.Find(2, 3) == r, "they load back with the records");
+    Randomizer::Store onlyChecks;
+    onlyChecks.MarkChecked(0, smb1OneOne);
+    Randomizer::Store back2;
+    back2.LoadFileTail(0, onlyChecks.SaveFileTail(0));
+    Check(back2.IsChecked(0, smb1OneOne), "a file with checks and no record (Archipelago mode) keeps them");
+    back.Put(2, Randomizer::Generate(3, 1, {0x02, 0x00}, 99));
+    Check(back.Checked(2) == std::vector<uint32_t>{smb1OneOne}, "a new SMB3 record drops SMB3's checks, not SMB1's");
+    back.Erase(2, 0);
+    Check(back.Checked(2).empty(), "and erasing SMB1's file drops its checks, record or not");
 }
 
 // --- the level shuffle's generator ------------------------------------------------
@@ -732,6 +755,7 @@ struct Rig {
                 smb1.enemyMap = rec->enemyMap;
             }
         }
+        smb1.reportChecks = reportChecks;
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -743,6 +767,7 @@ struct Rig {
                 }
             }
         }
+        smbll.reportChecks = reportChecks;
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -751,6 +776,7 @@ struct Rig {
                 smb2.enemyMap = rec->enemyMap;
             }
         }
+        smb2.reportChecks = reportChecks;
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -759,6 +785,8 @@ struct Rig {
                 smb3.enemyMap = rec->enemyMap;
             }
         }
+        smb3.reportChecks = reportChecks;
+        smb3.toadHouseAllChests = toadHouseAllChests;
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -767,6 +795,7 @@ struct Rig {
             if (after) ++smb3LevelFrames;
         });
         cart->RunFrame();
+        TakeChecks();
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
             save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step));
             cart->Shell().OnSaveModeSwitched();
@@ -805,6 +834,20 @@ struct Rig {
         cart->Shell().DebugForceGamemodeInit(1);
         for (int f = 0; f < 120; ++f) Frame(0);
     }
+    // The check catalogue, as UI::ServiceShellRequests takes it: every
+    // game's checks this frame, and the catalogue's into file A's store.
+    void TakeChecks() {
+        for (auto list : {cart->Smb1().TakeChecks(), cart->Smbll().TakeChecks(), cart->Smb2u().TakeChecks(),
+                          cart->Smb3().TakeChecks()}) {
+            for (uint32_t id : list) {
+                checks.push_back(id);
+                if (Randomizer::IsLocation(id)) save->Records().MarkChecked(bus.Read8(0x70000E) & 3, id);
+            }
+        }
+    }
+    bool reportChecks = false;
+    bool toadHouseAllChests = false;
+    std::vector<uint32_t> checks;
     int lastErased = -1;
     int smb2LevelFrames = 0;
     int smb3LevelFrames = 0;
@@ -947,6 +990,7 @@ void CheckSmb1LevelShuffle() {
     rec.levelMap[26] = 2;
     r.save->Records().Put(0, rec);
     r.bus.Write8(0x70000E, 0x00);
+    r.reportChecks = true;
     r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
     for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
     const bool in = WaitInLevel(r, 1200);
@@ -980,6 +1024,9 @@ void CheckSmb1LevelShuffle() {
     for (int f = 0; f < 5; ++f) r.Frame(0);
     Check(Wram(r, 0x0750) == 0x29 && Wram(r, 0x075F) == 0x01 && Wram(r, 0x0760) == 0x01,
           "the flagpole moves the run to slot 1-2, which starts 2-2 at its intro (area $29, world 2's area 1)");
+    Check(r.checks == std::vector<uint32_t>{Randomizer::LevelClearLocation(0, 2, 1)} &&
+              r.save->Records().IsChecked(0, Randomizer::LevelClearLocation(0, 2, 1)),
+          "the check is 3-2's clear (the content, not slot 1-1), once, in file A's store; the death checked nothing");
     const bool next = WaitInLevel(r, 2000);
     std::tie(w, l) = ShownWorldLevel(r);
     Check(next && w == 0x01 && l == 0x02, "the intro's status bar says WORLD 1-2: tiles " + std::to_string(w) + "-" + std::to_string(l));
@@ -1521,6 +1568,7 @@ void CheckSmbllLevelShuffle() {
     rec.levelMap[33] = 1;
     r.save->Records().Put(0, rec);
     r.bus.Write8(0x70000E, 0x00);
+    r.reportChecks = true;
     r.cart->DebugLaunchFromGameSelect(0x04, 0x00, 0x00);
     for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
     const bool in = WaitInLevel(r, 1500);
@@ -1542,6 +1590,9 @@ void CheckSmbllLevelShuffle() {
     for (int f = 0; f < 5; ++f) r.Frame(0);
     Check(Wram(r, 0x0750) == 0x06 && Wram(r, 0x075F) == 0x08 && Wram(r, 0x07FB) == 0x00,
           "the flagpole moves on to slot 1-2, which plays 9-2 with hard mode off again");
+    Check(r.checks == std::vector<uint32_t>{Randomizer::LevelClearLocation(1, 9, 0)} &&
+              Randomizer::LocationName(r.checks[0]) == "A-1",
+          "the check is A-1's clear (world 9 in the catalogue, named A-1)");
     const bool next = WaitInLevel(r, 2000);
     std::tie(w, l) = ShownWorldLevel(r);
     Check(next && w == 0x01 && l == 0x02, "whose status bar says WORLD 1-2: tiles " + std::to_string(w) + "-" + std::to_string(l));
@@ -1579,6 +1630,8 @@ void CheckSmb2uLevelShuffle() {
     auto r = Smb2uRig(dir, rec, 0);
     Check(r != nullptr, "SMB2U reaches its first level");
     if (!r) return;
+    r->reportChecks = true;
+    r->Frame(0); // Frame is what hands the game its options
     Check(w8(*r, Ram::Level_CurrentLevel) == 7 && w8(*r, Ram::Level_CurrentWorld) == 2 && w8(*r, 0x0629) == 1 &&
               w8(*r, Ram::Player_CheckpointLevel) == 7,
           "slot 1-1 plays 3-2: level, world, level-in-world and checkpoint all 3-2's");
@@ -1620,6 +1673,9 @@ void CheckSmb2uLevelShuffle() {
     Check(w8(*r, Ram::Level_CurrentLevel) == 1 && w8(*r, Ram::Level_CurrentWorld) == 0 &&
               w8(*r, Ram::Level_CurrentSublevelOfLevel) == 0,
           "clearing it moves the run to slot 1-2, not to 3-3");
+    r->TakeChecks(); // DebugLeaveLevel runs outside Frame
+    Check(r->checks == std::vector<uint32_t>{Randomizer::LevelClearLocation(2, 2, 1)},
+          "the death checked nothing; the clear checked 3-2 (the content), once");
 
     // Slot 1-2, started directly: 7-1.
     auto r2 = Smb2uRig(dir, rec, 1);
@@ -1929,6 +1985,7 @@ void CheckSmb3LevelShuffle() {
     r2.save->SwitchMode(r2.bus, SaveMode::Randomizer);
     r2.save->Records().Put(0, rec);
     r2.bus.Write8(0x70000E, 0x00);
+    r2.reportChecks = true;
     r2.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
     auto v8 = [&](uint32_t a) { return r2.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
     for (int f = 0; f < 2400 && v8(0x0103) == 0; ++f) r2.Frame((f % 40) < 3 ? Input::kStart : 0);
@@ -1956,8 +2013,325 @@ void CheckSmb3LevelShuffle() {
               Games::SMB3::EnhancedSaveMap::IsClearedPanel(tile),
           what);
     Check(!clearBefore && (v8(0x1D04) & 0x80) != 0, "and 1-1's cleared bit went from clear to set");
+    Check(r2.checks == std::vector<uint32_t>{Randomizer::Smb3LevelClearLocation(0x2404)},
+          "the check is 3-2's panel ($2404), not 1-1's: " + std::to_string(r2.checks.size()) + " reported");
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+// SMB3's world 1 map, Mario put on the panel at (row, column) and A
+// pressed, until the level loop runs.
+bool EnterSmb3Panel(Rig& r, uint8_t row, uint8_t column) {
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    if (!onMap) return false;
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(column << 4));
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(column >> 4));
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(row << 4));
+    r.Frame(0);
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 600 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+    return r.smb3LevelFrames >= before + 2;
+}
+
+void CheckCatalogue() {
+    std::printf("\n-- the check catalogue (AP0) --\n");
+    std::set<uint32_t> ids;
+    bool named = true, unique = true;
+    size_t counts[4] = {};
+    for (uint8_t g = 0; g < 4; ++g) {
+        for (const Randomizer::Location& l : Randomizer::Locations(g)) {
+            unique = ids.insert(l.id).second && unique;
+            named = named && !l.name.empty() && Randomizer::LocationGame(l.id) == g && Randomizer::IsLocation(l.id);
+            ++counts[g];
+        }
+    }
+    char what[200];
+    std::snprintf(what, sizeof what,
+                  "SMB1 %zu, The Lost Levels %zu, SMB2U %zu, SMB3 %zu locations (want 32, 52, 20, 91 + 66 + 15)",
+                  counts[0], counts[1], counts[2], counts[3]);
+    Check(counts[0] == 32 && counts[1] == 52 && counts[2] == 20 && counts[3] == 91 + 66 + 15, what);
+    Check(unique && named, "every ID is unique, names its game and has a name");
+    bool shuffleCovered = true;
+    for (uint8_t g = 0; g < 4; ++g) {
+        for (const Randomizer::LevelEntry& e : Randomizer::Levels(g)) {
+            const uint32_t id = g == 3 ? Randomizer::Smb3LevelClearLocation(e.id) : Randomizer::LevelClearLocation(g, e.world, e.level);
+            shuffleCovered = shuffleCovered && Randomizer::IsLocation(id);
+        }
+    }
+    Check(shuffleCovered, "every level the shuffle can move is a level-clear location");
+    Check(Randomizer::LocationName(Randomizer::LevelClearLocation(1, 12, 3)) == "D-4" &&
+              Randomizer::LocationName(Randomizer::Smb3ChestLocation(0x6912, 2)) == "World 7 Toad House 3, right chest",
+          "names: " + Randomizer::LocationName(Randomizer::LevelClearLocation(1, 12, 3)) + ", " +
+              Randomizer::LocationName(Randomizer::Smb3ChestLocation(0x6912, 2)));
+
+    // SMB3's panels against the cartridge's own tables (CODE_29BF84's).
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_catalogue"))) {
+        Check(false, "boot");
+        return;
+    }
+    auto r16 = [&](uint32_t a) { return r.bus.Read8(a) | (r.bus.Read8(a + 1) << 8); };
+    std::map<uint16_t, uint8_t> tileset;
+    std::vector<uint16_t> houses;
+    for (uint32_t w = 0; w < 8; ++w) {
+        const uint32_t yTable = 0x210000u | r16(0x21D87D + 2 * w), xTable = 0x210000u | r16(0x21D88F + 2 * w);
+        for (uint32_t i = 0; i < xTable - yTable; ++i) {
+            const uint8_t y = r.bus.Read8(yTable + i);
+            const uint16_t panel = static_cast<uint16_t>((w << 12) | ((y >> 4) << 8) | r.bus.Read8(xTable + i));
+            tileset[panel] = y & 0x0F;
+            if ((y & 0x0F) == 0x07) houses.push_back(panel);
+        }
+    }
+    Check(houses == Randomizer::Smb3ToadHouses(), "the Toad houses are exactly the tables' tileset-7 panels, in order (" +
+                                                      std::to_string(houses.size()) + ")");
+    bool levelsReal = true;
+    for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+        if (Randomizer::LocationKind(l.id) != Randomizer::CheckKind::LevelClear) continue;
+        const auto it = tileset.find(Randomizer::LocationPlace(l.id));
+        levelsReal = levelsReal && it != tileset.end() && it->second != 0x07 && it->second != 0x0F;
+    }
+    Check(levelsReal, "every SMB3 level-clear panel is in the tables, and is neither a Toad house nor a spade game");
+
+    // The Bros against the map-sprite tables CODE_29A700 loads: every Hammer,
+    // Boomerang, Sledge and Fire Bro of worlds 1-8, and nothing else.
+    std::set<uint32_t> bros;
+    for (uint32_t w = 0; w < 8; ++w) {
+        const uint32_t ids = 0x210000u | r16(0x21E3DD + 2 * w);
+        for (uint8_t slot = 0; slot < 9; ++slot) {
+            const uint8_t id = r.bus.Read8(ids + slot);
+            if (id >= 0x03 && id <= 0x06) bros.insert(Randomizer::Smb3BattleLocation(static_cast<uint8_t>(w), slot));
+        }
+    }
+    std::set<uint32_t> listed;
+    for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+        if (Randomizer::LocationKind(l.id) == Randomizer::CheckKind::MapSprite) listed.insert(l.id);
+    }
+    Check(bros == listed, "the Bros are exactly the map-sprite tables' Hammer/Boomerang/Sledge/Fire Bros (" +
+                              std::to_string(bros.size()) + ")");
+}
+
+// SMB3 from game select to `world`'s map (0-based), Mario under control.
+bool Smb3ToMap(Rig& r, uint8_t world) {
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, world, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    for (int f = 0; f < 600; ++f) {
+        r.Frame(0);
+        if (w8(Ram::Overworld_CurrentProcess) == 0x0D && w8(Ram::Global_CurrentWorld) == world) return true;
+    }
+    return false;
+}
+
+// Mario put where map sprite `slot` stands: CODE_29B8F3 enters it.
+bool Smb3EnterMapSprite(Rig& r, uint8_t slot) {
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, w8(Ram::Overworld_OWSpr_InitialYPosLo + slot));
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, w8(Ram::Overworld_OWSpr_InitialXPosHi + slot));
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, w8(Ram::Overworld_OWSpr_InitialXPosLo + slot));
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(0);
+    return r.smb3LevelFrames >= before + 2;
+}
+
+// Stage a level's end as the level-shuffle test does: $0713 clear (a win)
+// or set (a death), the loop's $14, and back to the map.
+void Smb3StageExit(Rig& r, bool won) {
+    namespace Ram = Games::SMB3::Ram;
+    r.bus.Write8(0x7E0713, won ? 0x00 : 0x01);
+    r.bus.Write8(0x7E0014, 0x01);
+    for (int f = 0; f < 1500; ++f) {
+        r.Frame(0);
+        if (r.bus.Read8(0x7E0000u | Ram::Overworld_CurrentProcess) == 0x0D) break;
+    }
+}
+
+void CheckSmb3MapSprites() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: a Hammer Bro's battle, and a level entered through its map sprite --\n");
+    auto names = [](const std::vector<uint32_t>& ids) {
+        std::string text;
+        for (uint32_t id : ids) text += " [" + Randomizer::LocationName(id) + "]";
+        return text;
+    };
+    {
+        // World 1's Hammer Bro (slot 2): the battle is his, not the tile's.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_bro"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        const bool map = Smb3ToMap(r, 0);
+        const bool in = map && w8(Ram::Overworld_OWSpr_SpriteID + 2) == 0x03 && Smb3EnterMapSprite(r, 2);
+        const bool battle = in && w8(Ram::Overworld_OWSprIDBeingEntered) == 0x03;
+        Smb3StageExit(r, true);
+        Check(battle && r.checks == std::vector<uint32_t>{Randomizer::Smb3BattleLocation(0, 2)},
+              std::string("world 1's Hammer Bro, entered from the map and beaten, is its own check:") + names(r.checks) +
+                  (battle ? "" : " (NOT entered)"));
+    }
+    {
+        // A death in the battle: nothing.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_bro2"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        const bool in = Smb3ToMap(r, 0) && Smb3EnterMapSprite(r, 2);
+        Smb3StageExit(r, false);
+        Check(in && r.checks.empty(), "losing to him checks nothing: " + std::to_string(r.checks.size()) + " reported");
+    }
+    {
+        // World 7's first Muncher stands on Muncher level 1's panel ($650D)
+        // and plays its level. Dealt 7-1 by the shuffle, it plays 7-1, and the
+        // check is 7-1's.
+        const auto levels = Randomizer::Levels(3);
+        auto indexOf = [&](uint16_t id) {
+            for (size_t i = 0; i < levels.size(); ++i) {
+                if (levels[i].id == id) return static_cast<uint16_t>(i);
+            }
+            return static_cast<uint16_t>(0xFFFF);
+        };
+        const uint16_t muncher = indexOf(0x650D), sevenOne = indexOf(0x6502);
+        Randomizer::Record rec = Gen(3, Randomizer::LevelShuffle::AnyWorld, 1);
+        for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+        rec.levelMap[muncher] = sevenOne;
+        rec.levelMap[sevenOne] = muncher;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_muncher"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        r.reportChecks = true;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        const bool map = Smb3ToMap(r, 6);
+        const bool isMuncher = map && w8(Ram::Overworld_OWSpr_SpriteID + 2) == 0x07;
+        const bool in = isMuncher && Smb3EnterMapSprite(r, 2);
+        const uint32_t level = w8(Ram::Level_PreviousLevelDataLo) | (w8(Ram::Level_PreviousLevelDataLo + 1) << 8) |
+                               (static_cast<uint32_t>(w8(Ram::Level_PreviousLevelDataLo + 2)) << 16);
+        char what[200];
+        std::snprintf(what, sizeof what, "world 7's Muncher (map sprite $07%s) dealt 7-1 plays 7-1: level $%06X (want $248F75)",
+                      isMuncher ? "" : ", NOT FOUND", level);
+        Check(in && level == 0x248F75, what);
+        Smb3StageExit(r, true);
+        Check(r.checks == std::vector<uint32_t>{Randomizer::Smb3LevelClearLocation(0x6502)},
+              "and clearing it checks 7-1:" + names(r.checks));
+    }
+}
+
+// One visit to world 1's first Toad house ($040C). `allChests`: the
+// Archipelago-mode house. Returns the checks it reported; `exited` says
+// whether the house let the player go, and `items` how many reserve slots
+// it filled.
+struct ToadVisit {
+    bool entered = false, exited = false, stayedBetween = true, boxClosed = true, refusedWhileOut = true;
+    bool refusedReopen = true;
+    int items = 0;
+    std::vector<uint32_t> checks;
+};
+
+ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const std::string& shot) {
+    namespace Ram = Games::SMB3::Ram;
+    ToadVisit v;
+    Rig r;
+    const fs::path dir = FreshDir("smas_randomizer_check_smb3_toad");
+    if (!r.Boot(dir)) return v;
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.reportChecks = true;
+    r.toadHouseAllChests = allChests;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    v.entered = EnterSmb3Panel(r, 0x4, 0x0C) && w8(Ram::Global_TilesetFromHeader) == 0x07;
+    if (!v.entered) return v;
+    constexpr uint8_t kChestX[3] = {0x48, 0x78, 0xA8};
+    auto itemOut = [&] {
+        return w8(Ram::Level_NorSpr_CurrentStatus) != 0 &&
+               w8(Ram::Level_NorSpr_SpriteID) == Games::SMB3::Def::SpriteID_NorSpr035_ToadHouseChestItem;
+    };
+    // Off the entrance ledge, onto the chests' lids.
+    // (Toad's message holds him still until it has typed out.)
+    for (int f = 0; f < 900 && w8(Ram::Level_Player_XPosLo) < 0x40; ++f) r.Frame(Input::kRight);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    for (size_t i = 0; i < order.size() && !v.exited; ++i) {
+        // Onto the chest, then Y.
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, kChestX[order[i]]);
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        r.Tap(Input::kY, 4, 2);
+        if (!itemOut()) break;
+        // A second chest while the item is out: nothing.
+        if (allChests && i + 1 < order.size()) {
+            r.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, kChestX[order[i + 1]]);
+            const size_t before = r.checks.size();
+            r.Tap(Input::kY, 4, 2);
+            v.refusedWhileOut = v.refusedWhileOut && r.checks.size() == before;
+        }
+        // The item's wait: the house either lets go or closes the box.
+        const int levelFrames = r.smb3LevelFrames;
+        bool done = false;
+        for (int f = 0; f < 900 && !done; ++f) {
+            r.Frame(0);
+            v.exited = w8(0x0014) != 0 || w8(Ram::Global_TilesetFromHeader) != 0x07;
+            done = v.exited || (!itemOut() && w8(Ram::Global_ReserveBoxState) == 0 && w8(Ram::Global_OpenReserveBoxFlag) == 0);
+        }
+        if (!v.exited) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            v.boxClosed = v.boxClosed && w8(Ram::Global_ReserveBoxState) == 0 && w8(Ram::Global_OpenReserveBoxFlag) == 0;
+            v.stayedBetween = v.stayedBetween && r.smb3LevelFrames > levelFrames + 100 && w8(0x0014) == 0;
+            if (i == 0) r.Shot(shot);
+            // The chest just opened, again: nothing.
+            r.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, kChestX[order[i]]);
+            for (int f = 0; f < 10; ++f) r.Frame(0);
+            const size_t before = r.checks.size();
+            r.Tap(Input::kY, 20, 2);
+            v.refusedReopen = v.refusedReopen && !itemOut() && r.checks.size() == before;
+        }
+    }
+    for (uint32_t s = 0; s < 27; ++s) v.items += w8(Games::SMB3::IndividualPlayerData::ReserveSlots(0) + s) != 0;
+    v.checks = r.checks;
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    return v;
+}
+
+void CheckSmb3ToadHouse() {
+    std::printf("\n-- SMB3: a Toad house's chests as checks, and all three opening (Archipelago mode) --\n");
+    constexpr uint16_t kHouse = 0x040C;
+    const auto name = [](const std::vector<uint32_t>& ids) {
+        std::string text;
+        for (uint32_t id : ids) text += " [" + Randomizer::LocationName(id) + "]";
+        return text;
+    };
+    // The cartridge's house: the first chest is the visit.
+    const ToadVisit one = VisitToadHouse(false, {1, 0}, "smb3_toad_vanilla");
+    Check(one.entered && one.exited && one.items == 1 &&
+              one.checks == std::vector<uint32_t>{Randomizer::Smb3ChestLocation(kHouse, 1)},
+          "without the option: the middle chest's item, its check, and out:" + name(one.checks));
+    // All three: the house stays until the last chest.
+    const ToadVisit all = VisitToadHouse(true, {1, 0, 2}, "smb3_toad_box_closed");
+    const std::vector<uint32_t> want = {Randomizer::Smb3ChestLocation(kHouse, 1), Randomizer::Smb3ChestLocation(kHouse, 0),
+                                        Randomizer::Smb3ChestLocation(kHouse, 2)};
+    Check(all.entered && all.checks == want, "with it: three checks, in the order opened:" + name(all.checks));
+    Check(all.stayedBetween && all.boxClosed, "after each of the first two the box closes and the house stays");
+    Check(all.refusedWhileOut, "a chest does not open while the last one's item is still out");
+    Check(all.refusedReopen, "nor does an open chest open again");
+    Check(all.exited && all.items == 3, "the third lets the player go, with three items in the box: " +
+                                            std::to_string(all.items));
 }
 
 } // namespace
@@ -1966,6 +2340,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
+        if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
     }
     CheckSeeds();
     CheckStore();
@@ -1975,7 +2350,13 @@ int main(int argc, char** argv) {
     const Blank blank = LoadBlank();
     if (!blank.ok) {
         Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
+    } else if (g_only == "toad") {
+        CheckSmb3ToadHouse();
+    } else if (g_only == "bros") {
+        CheckCatalogue();
+        CheckSmb3MapSprites();
     } else {
+        CheckCatalogue();
         CheckSaveModes(blank);
         CheckGameSelect();
         CheckSmb1LevelShuffle();
@@ -1993,6 +2374,8 @@ int main(int argc, char** argv) {
         CheckSmb3LevelShuffle();
         CheckSmb3Enemies();
         CheckSmb3Guests();
+        CheckSmb3ToadHouse();
+        CheckSmb3MapSprites();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

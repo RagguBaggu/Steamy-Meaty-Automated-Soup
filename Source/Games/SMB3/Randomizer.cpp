@@ -37,6 +37,7 @@
 #include "Games/SMB3/Generated/Defs.h"
 #include "Games/SMB3/SpriteHomes.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 
 namespace Games::SMB3 {
 
@@ -54,6 +55,20 @@ constexpr uint32_t kFleeingAirshipLevelPtrs = 0x21D7DD;
 constexpr uint32_t kFleeingAirshipSpritePtrs = 0x21D7F5;
 constexpr uint8_t kAirshipMapSprite = 0x02; // DATA_29C073's CODE_29C0E9 entry
 constexpr uint8_t kTilesetAirship = 0x0A;
+
+// Whether entering map sprite `id` plays the level of the panel it stands
+// on: CODE_29C06F leaves CODE_29BF84's positional pick alone (CODE_29C10B,
+// an empty routine) for every sprite but the airship, the N-Spade, the blue
+// Toad house, the coin ship and the unused fleet, which pick their own. 0 is
+// no sprite: a plain panel. So a Hammer Bro's battle is the "Hammer bro."
+// panel under it, and world 7's Munchers and world 8's tanks, navy and air
+// force play their own panels' levels.
+bool LevelByPosition(uint8_t id) {
+    return id != kAirshipMapSprite && (id < 0x09 || id > 0x0C);
+}
+// The map sprites whose battle is a check (Randomizer::CheckKind::MapSprite):
+// the Hammer, Boomerang, Sledge and Fire Bros.
+bool BattleMapSprite(uint8_t id) { return id >= 0x03 && id <= 0x06; }
 
 } // namespace
 
@@ -73,7 +88,7 @@ void Game::RandoPickLevel(bool battle) {
     }
     const uint8_t mapSprite = R8(Ram::Overworld_OWSprIDBeingEntered);
     int slot = -1;
-    if (mapSprite == 0) {
+    if (LevelByPosition(mapSprite)) {
         // The panel under the player, as CODE_29BF84 found it.
         const uint8_t row = static_cast<uint8_t>(R8(Ram::Overworld_Mario_YPosLo + player) >> 4);
         const uint8_t column = static_cast<uint8_t>((R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
@@ -153,6 +168,95 @@ void Game::RandoLeaveLevel() {
     }
     W8(Ram::Global_CurrentWorld, rando_.slotWorld);
     rando_.inContent = false;
+}
+
+// --- The check catalogue (Randomizer/Checks.h) --------------------------------
+//
+// A level's check is named by its own map panel, however it was reached: the
+// content's, in a shuffled slot. CODE_2086FB notes the panel before
+// RandoPickLevel moves anything, and CODE_208F7C reports a level panel left
+// with $0713 clear (not a death: a goal, a wand, Bowser, any exit). A Hammer
+// Bros battle is the Bro's: its world and map-sprite slot, which the world's
+// tables fix when the world starts (CODE_29A700), wherever it has wandered. A Toad
+// house's chests report as CODE_23DD8F opens them (LevelEngine::ToadHouse,
+// in RunLevelEngine).
+
+void Game::CheckEnterLevel(bool battle) {
+    checkPanel_ = 0;
+    checkMapSprite_ = 0;
+    if (battle || (!options_.reportChecks && !options_.toadHouseAllChests)) {
+        return;
+    }
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    if (world >= 0x08 || R8(0x073D + player) != 0) {
+        return; // the warp zone, or the throne room after a wand
+    }
+    const auto levels = Randomizer::Levels(3);
+    const uint8_t mapSprite = R8(Ram::Overworld_OWSprIDBeingEntered);
+    uint16_t panel = 0;
+    if (LevelByPosition(mapSprite)) {
+        const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + player);
+        const uint8_t xHi = R8(Ram::Overworld_Mario_XPosHi + player), xLo = R8(Ram::Overworld_Mario_XPosLo + player);
+        panel = static_cast<uint16_t>((world << 12) | ((yPos >> 4) << 8) | static_cast<uint8_t>((xHi << 4) | (xLo >> 4)));
+        if (BattleMapSprite(mapSprite)) {
+            // The Bro itself, by its slot: the slot CODE_29B8F3 matched, the
+            // one of this ID standing where the player is.
+            for (uint8_t s = 0; s < 9; ++s) {
+                if (R8(Ram::Overworld_OWSpr_SpriteID + s) == mapSprite && R8(Ram::Overworld_OWSpr_InitialYPosLo + s) == yPos &&
+                    R8(Ram::Overworld_OWSpr_InitialXPosHi + s) == xHi && R8(Ram::Overworld_OWSpr_InitialXPosLo + s) == xLo) {
+                    checkMapSprite_ = static_cast<uint8_t>(s + 1);
+                    break;
+                }
+            }
+        }
+    } else if (mapSprite == kAirshipMapSprite) {
+        for (const Randomizer::LevelEntry& e : levels) {
+            if (e.world == world && e.kind == Randomizer::LevelKind::WorldBoss) panel = e.id;
+        }
+    }
+    // A shuffled slot plays another panel's level: that panel is the check.
+    if (options_.levelMap.size() == levels.size()) {
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (levels[i].id == panel && options_.levelMap[i] < levels.size()) {
+                panel = levels[options_.levelMap[i]].id;
+                break;
+            }
+        }
+    }
+    checkPanel_ = panel;
+}
+
+void Game::CheckLeaveLevel() {
+    if (options_.reportChecks && R8(0x0713) == 0) {
+        if (checkMapSprite_ != 0) {
+            checks_.push_back(Randomizer::Smb3BattleLocation(static_cast<uint8_t>(checkPanel_ >> 12),
+                                                             static_cast<uint8_t>(checkMapSprite_ - 1)));
+        } else if (Randomizer::Smb3LevelPanel(checkPanel_)) {
+            checks_.push_back(Randomizer::Smb3LevelClearLocation(checkPanel_));
+        }
+    }
+    checkPanel_ = 0;
+    checkMapSprite_ = 0;
+}
+
+bool Game::ToadHouseChestClosed(void* context, int chest) {
+    // A closed chest keeps its lid's top-left tile, $81 (DATA_258F52's
+    // first); opening one changes the lid (CODE_20E81B's block change). The
+    // room's chests stand in its thirds as the chest pick reads them.
+    const Game& game = *static_cast<const Game*>(context);
+    if (game.R8(Ram::Global_TilesetFromHeader) != 0x07) {
+        return false;
+    }
+    static constexpr int kThirdStart[4] = {0x00, 0x60, 0x90, 0x100};
+    const int from = chest < 0 ? 0x00 : kThirdStart[chest];
+    const int to = chest < 0 ? 0x100 : kThirdStart[chest + 1];
+    for (int y = 0; y < 0x1B0; y += 0x10) {
+        for (int x = from & ~0x0F; x < to; x += 0x10) {
+            if (game.GuestLevelTile(x, y) == 0x81) return true;
+        }
+    }
+    return false;
 }
 
 // --- The enemy shuffle, and GuGFX for its guests ------------------------------

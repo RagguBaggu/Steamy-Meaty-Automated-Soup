@@ -32,6 +32,7 @@
 // there when the gap to the previous level's main area is two.
 
 #include "Core/Bus.h"
+#include "Randomizer/Checks.h"
 #include "Games/SMB1/Constants.h"
 #include "Games/SMB1/Game.h"
 
@@ -40,6 +41,13 @@ namespace Games::SMB1 {
 namespace {
 constexpr size_t kSlotCount = 32;
 } // namespace
+
+void Game::ReportLevelClear() {
+    if (options_.reportChecks) {
+        checks_.push_back(Randomizer::LevelClearLocation(0, static_cast<uint8_t>(currentWorld_ & 0x07),
+                                                         static_cast<uint8_t>(currentLevelNumberDisplay_ & 0x03)));
+    }
+}
 
 bool Game::RandoLevelShuffleOn() const {
     return randoArmed_ && options_.levelMap.size() == kSlotCount;

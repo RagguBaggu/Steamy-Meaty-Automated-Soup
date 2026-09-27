@@ -4004,6 +4004,16 @@ CODE_28C23E:
     Plx();
     Lda(Ram::NorSpr035_ToadHouseChestItem_WaitBeforeExitingLevelTimer + x);
     if (!Z()) goto CODE_28C256;
+    if (toadHouse_ != nullptr && toadHouse_->allChests && toadHouse_->chestClosed(toadHouse_->context, -1)) {
+        // Not in the cartridge (LevelEngine::ToadHouse): a chest is still
+        // closed, so the item goes, the box closes as CODE_29DB11 closes it,
+        // and the player stays in the house.
+        const uint16_t slot = x;
+        Sta(Ram::Level_NorSpr_CurrentStatus + x);
+        if (R8(0x7E0000 | Ram::Global_OpenReserveBoxFlag) != 0) CODE_29DB11();
+        x = slot;
+        return;
+    }
     Sta(0x0713);
     IncM(0x0014);
 CODE_28C256:

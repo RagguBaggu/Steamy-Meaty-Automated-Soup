@@ -11,10 +11,12 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <string>
 
 #include "Games/SMAS/SaveData.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 #include "Randomizer/Record.h"
 #include "UI/CVar.h"
 #include "UI/Menu.h"
@@ -46,7 +48,47 @@ void DrawSaveModes(UI::UIContext& ctx) {
     const Games::SMAS::SaveMode mode = ctx.saveData->Mode();
     ImGui::Text("Current mode: %s", Games::SMAS::SaveModeName(mode));
     if (mode == Games::SMAS::SaveMode::Archipelago) {
-        UI::Notice("Archipelago is not connected yet: files in this mode play the normal games for now.");
+        UI::Notice("Archipelago is not connected yet: files in this mode play the normal games for now, keeping a "
+                   "record of the locations checked below. SMB3's Toad houses let every chest be opened.");
+    }
+
+    if (mode != Games::SMAS::SaveMode::Normal) {
+        // The check catalogue (Randomizer/Checks.h): what each file has checked.
+        UI::SectionHeader("Locations checked");
+        const Randomizer::Store& checks = ctx.saveData->Records();
+        for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
+            const std::vector<uint32_t>& checked = checks.Checked(file);
+            if (checked.empty()) {
+                continue;
+            }
+            ImGui::PushID(1000 + file);
+            if (ImGui::TreeNode("file", "File %c: %zu", 'A' + file, checked.size())) {
+                for (int game = 0; game < Randomizer::kGameCount; ++game) {
+                    const auto& all = Randomizer::Locations(static_cast<uint8_t>(game));
+                    const size_t done = static_cast<size_t>(std::count_if(checked.begin(), checked.end(), [game](uint32_t id) {
+                        return Randomizer::LocationGame(id) == game;
+                    }));
+                    if (done == 0) {
+                        continue;
+                    }
+                    ImGui::PushID(game);
+                    if (ImGui::TreeNode("game", "%s: %zu of %zu", UI::GameTabName(UI::kAllGames[static_cast<size_t>(game)]),
+                                        done, all.size())) {
+                        for (const Randomizer::Location& l : all) {
+                            if (checks.IsChecked(file, l.id)) ImGui::BulletText("%s", l.name.c_str());
+                        }
+                        ImGui::TreePop();
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+        if (checks.Checked(0).empty() && checks.Checked(1).empty() && checks.Checked(2).empty() && checks.Checked(3).empty()) {
+            UI::Notice("None yet. Clearing a level, or opening an SMB3 Toad house chest, checks a location (in "
+                       "Randomizer mode, in a game the file has a seed for).");
+        }
     }
 
     UI::SectionHeader("This mode's randomized files");

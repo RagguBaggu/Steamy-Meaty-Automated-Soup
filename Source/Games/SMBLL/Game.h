@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "Games/Guest/Guest.h"
@@ -127,8 +128,13 @@ public:
         // The enemy shuffle: Record::enemyMap (Randomizer/Catalog.h). Empty:
         // every enemy spawns as itself.
         std::vector<uint16_t> enemyMap;
+        // The check catalogue (Randomizer/Checks.h): keep each location
+        // checked -- a level left by any exit but death -- for TakeChecks.
+        bool reportChecks = false;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // The locations checked since the last call (Options::reportChecks).
+    std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
 
     // --- Guest mode (Games/Guest/Guest.h, Games/Guest/SmbGuest.inc) ---
     // This game's enemies in another game's level: a second Game on its own
@@ -228,6 +234,9 @@ private:
     bool RandoLevelShuffleOn() const;
     bool RandoEnterSlot();
     void RandoLeaveToSlot(int player);
+    // The check catalogue: the level the counters name (the content's, in a
+    // shuffled level) was left by the flagpole, the axe or a warp pipe.
+    void ReportLevelClear();
     // The warp: its world is a slot. Drops the content without touching the
     // counters the warp has just written.
     void RandoAbandonContent();
@@ -942,6 +951,7 @@ private:
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
+    std::vector<uint32_t> checks_;              // TakeChecks
     bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
     // The randomizer (Randomizer.cpp): [0] the current player, [1] the other,
     // swapped along with the counters; armed once a game starts.

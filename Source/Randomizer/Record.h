@@ -17,6 +17,8 @@
 //
 //   'RHDR' u32 length, u16 format version
 //   'RREC' u32 length, one Record (below)             x0-4
+//   'CHKD' u32 length, u8 layout, u32 count, count x u32 location IDs: the
+//          file's checked locations (Randomizer/Checks.h), sorted
 //   anything else: kept byte for byte and written back, so a file written by
 //   a newer port (an Archipelago 'APST' chunk, say) survives an older one.
 //
@@ -61,9 +63,21 @@ public:
     static constexpr uint16_t kFormatVersion = 1;
 
     const Record* Find(int file, int game) const;
+    // A new record starts a new run: Put drops that game's checks too, as
+    // Erase does (with or without a record).
     void Put(int file, const Record& record);
     void Erase(int file, int game);
     void Clear();
+
+    // The file's checked locations (Randomizer/Checks.h), sorted. A check
+    // belongs to the file, not to a record: Archipelago-mode files check
+    // locations with no record at all.
+    const std::vector<uint32_t>& Checked(int file) const;
+    bool IsChecked(int file, uint32_t location) const;
+    // True if it was new (and so the store is now dirty).
+    bool MarkChecked(int file, uint32_t location);
+    // Drops every check of `game` from the file.
+    void ClearChecks(int file, int game);
 
     // Bit file * 4 + game set for every record present -- the shell's chunk
     // index, which is what Games::SMAS::Boot::Options takes.
@@ -84,6 +98,7 @@ private:
     };
     std::array<std::array<std::optional<Record>, kGameCount>, kFileCount> records_{};
     std::array<std::vector<Unknown>, kFileCount> unknown_{};
+    std::array<std::vector<uint32_t>, kFileCount> checked_{};
     bool dirty_ = false;
 };
 

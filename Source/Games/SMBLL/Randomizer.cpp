@@ -26,6 +26,7 @@
 // content flags.
 
 #include "Core/Bus.h"
+#include "Randomizer/Checks.h"
 #include "Games/SMBLL/Constants.h"
 #include "Games/SMBLL/Game.h"
 
@@ -36,6 +37,13 @@ constexpr size_t kSlotCount = 52;
 constexpr uint8_t kWorldCount = 13;
 constexpr uint8_t kFirstHardWorld = 9; // A
 } // namespace
+
+void Game::ReportLevelClear() {
+    if (options_.reportChecks && currentWorld_ < kWorldCount) {
+        checks_.push_back(Randomizer::LevelClearLocation(1, currentWorld_,
+                                                         static_cast<uint8_t>(currentLevelNumberDisplay_ & 0x03)));
+    }
+}
 
 bool Game::RandoLevelShuffleOn() const {
     return randoArmed_ && options_.levelMap.size() == kSlotCount;
