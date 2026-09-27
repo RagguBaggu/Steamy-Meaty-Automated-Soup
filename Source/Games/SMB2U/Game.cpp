@@ -227,6 +227,10 @@ void Game::Reset_CODE_11803C() {
         W8(Ram::Player_MariosContributionCount + x, R8(0x7FFB03 + x));
     }
     W8(Ram::Player_CheckpointLevel, R8(Ram::Level_CurrentLevel));
+    // Not in the cartridge: a game has started; the randomizer may act from
+    // its first level on (Randomizer.cpp).
+    rando_.armed = true;
+    rando_.inContent = false;
 
     CheckWhichControllersArePluggedIn(); // line 211, "Call to SMAS function"
 }

@@ -110,6 +110,7 @@ constexpr uint8_t kDATA_14D863[] = {0xF0, 0x00, 0x00, 0xF0, 0x00, 0x00, 0x00};
 
 void Game::LevelPreviewHoldAndExit_CODE_118921() {
     // CODE_118921 ($1188C5; line 1086).
+    RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     LoadCheckpointHP_CODE_14E098();
     const uint8_t level = R8(Ram::Level_CurrentLevel);
@@ -332,6 +333,11 @@ void Game::LeaveLevel_CODE_118B8D() {
     // and the level from its checkpoint.
     const uint8_t action = R8(Ram::Level_ExitLevelAction);
     W8(Ram::Level_ExitLevelAction, 0x00);
+    // Not in the cartridge: a clear or a game over moves the run on from the
+    // randomizer's slot, not from the level played in it (Randomizer.cpp).
+    if (action == 0x02 || action == 0x03) {
+        RandoLeaveToSlot();
+    }
     W8(Ram::Player_StarPowerTimer, 0x00);
     W8(Ram::Player_BigVeggiePluckedCounter, 0x00);
     W8(Ram::Player_CurrentCherryCount, 0x00);
@@ -402,6 +408,9 @@ void Game::LeaveLevel_CODE_118B8D() {
     AfterLevel next = AfterLevel::CharacterSelect_CODE_118192;
     if (action != 0x03) {
         WarpZone_CODE_118D1A(); // JMP CODE_118192
+        // Not in the cartridge: the warp found its world from the content's,
+        // as at home, and that world is a randomizer slot.
+        rando_.inContent = false;
     } else {
         next = LevelCleared_CODE_118DF9();
     }
@@ -742,6 +751,19 @@ void Game::DrawMenuCursor_CODE_14D2FA() {
 }
 
 void Game::SaveGame() {
+    // Not in the cartridge: the file records the randomizer's slot, not the
+    // level played in it; the checkpoint comes back on the way out.
+    struct RestoreCheckpoint {
+        Game* game;
+        bool active;
+        uint8_t level;
+        ~RestoreCheckpoint() {
+            if (active) game->W8(Ram::Player_CheckpointLevel, level);
+        }
+    } restoreCheckpoint{this, rando_.inContent, R8(Ram::Player_CheckpointLevel)};
+    if (rando_.inContent) {
+        W8(Ram::Player_CheckpointLevel, rando_.slot);
+    }
     // SMB2U_SaveGame_Main ($009152): the file's world and level, unless it
     // is already further on (from 7-2 always, saved as 7-1), the lives (5
     // for none) and the four contribution counts, then the 16-bit
@@ -990,9 +1012,11 @@ void Game::DrawPauseMenuSprites_CODE_14D269() {
         x = static_cast<uint16_t>(x + 4);
     }
     W16(0x0712, 0x022B); // the loop's end ($0713 keeps its $02)
-    const uint8_t world = R8(Ram::Level_CurrentWorld);
+    // The randomizer's slot, not the level played in it (Randomizer.cpp).
+    const uint8_t shownLevel = RandoShownLevel();
+    const uint8_t world = rando_.inContent ? RandoWorldOfLevel(shownLevel) : R8(Ram::Level_CurrentWorld);
     W8(OAMBuffer::Tile(0x08), static_cast<uint8_t>(world + 0x04));
-    W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) - R8(kDATA_11C9B4 + world) + 0x04));
+    W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(shownLevel - R8(kDATA_11C9B4 + world) + 0x04));
     // CODE_14D2E6: the lives in tens ($0712) and ones.
     W8(0x0712, 0x00);
     uint8_t ones = R8(Ram::Player_CurrentLifeCount);
@@ -1547,7 +1571,15 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     } else {
         // CODE_118E5F: the next level through the exit's entrance; its world
         // and its number in the world ($0629).
-        Destination_CODE_14E30F();
+        if (RandoLevelShuffleOn()) {
+            // Not in the cartridge: the randomizer's next slot. Every exit
+            // into a next level leads to its sublevel 0, page 0.
+            W8(Ram::Level_CurrentLevel, static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) + 1));
+            W8(Ram::Level_CurrentSublevelOfLevel, 0x00);
+            W8(0x0535, 0x00);
+        } else {
+            Destination_CODE_14E30F();
+        }
         const uint8_t level = R8(Ram::Level_CurrentLevel);
         uint8_t y = 0;
         do {

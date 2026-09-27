@@ -354,8 +354,10 @@ void Game::UploadLevelPreviewLevelTilemap() {
     // $12F9C3, shift -4): the current world's 20 x 10 tile preview, written
     // straight to VRAM $0566-$06A5 through the data port. "Called on the
     // title screen and when advancing to a new level."
-    const uint8_t world = static_cast<uint8_t>(R8(Ram::Level_CurrentWorld) & 0x0F);
-    W8(Ram::Level_CurrentWorld, world);
+    const uint8_t actualWorld = static_cast<uint8_t>(R8(Ram::Level_CurrentWorld) & 0x0F);
+    W8(Ram::Level_CurrentWorld, actualWorld);
+    // Not in the cartridge: the picture of the randomizer's slot's world.
+    const uint8_t world = rando_.inContent ? RandoWorldOfLevel(rando_.slot) : actualWorld;
     // ASL / CLC / ADC: the carry the loop's CLC-less ADC below starts with.
     const unsigned x3 = static_cast<unsigned>(world << 1) + world;
     bool carry = x3 > 0xFF;

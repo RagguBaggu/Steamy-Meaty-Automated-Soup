@@ -40,6 +40,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
+#include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
@@ -267,6 +268,26 @@ void CheckLevelGenerator() {
     Check(twoPoolsOk == 200 && nineMixed > 0,
           "1-9 then A-D: 1-9 and A-D shuffle apart, and world 9's levels reach worlds 1-8");
     Check(allMixed > 0, "1-D together: A-D levels reach worlds 1-8");
+    std::printf("\n-- the level shuffle's generator (SMB2U) --\n");
+    const auto s2 = Randomizer::Levels(2);
+    Check(Gen(2, LevelShuffle::AnyWorld, 12345).levelMap ==
+              std::vector<uint16_t>{7, 1, 14, 18, 15, 19, 0, 9, 17, 10, 12, 2, 6, 16, 5, 3, 13, 11, 4, 8},
+          "any world, seed 12345: the Python model's table");
+    Check(Gen(2, LevelShuffle::WithinWorld, 12345).levelMap ==
+              std::vector<uint16_t>{1, 0, 2, 4, 3, 5, 7, 6, 8, 9, 10, 11, 12, 13, 14, 16, 15, 17, 18, 19},
+          "within worlds, seed 12345: the Python model's table");
+    int smb2Ok = 0;
+    for (uint64_t seed = 1; seed <= 200; ++seed) {
+        const auto a = Gen(2, LevelShuffle::AnyWorld, seed).levelMap;
+        bool ok = IsPermutation(a, s2.size());
+        for (size_t i = 0; ok && i < a.size(); ++i) ok = s2[a[i]].boss == s2[i].boss;
+        smb2Ok += ok;
+    }
+    Check(smb2Ok == 200 && s2.size() == 20 && s2[2].boss && s2[19].boss && !s2[18].boss,
+          "200 seeds: permutations, x-3 and 7-2 only trade with each other (7-1 is an ordinary level)");
+    Check(Gen(0, LevelShuffle::AnyWorld, 12345).levelMap == any,
+          "SMB1's table did not move when SMB2U joined (each game's stream keeps its own version)");
+
     Check(Gen(1, LevelShuffle::AnyWorld, 7, LostLevelsWorlds::NineThenAToD).levelMap[35] < 36 &&
               !ll[8 * 4 + 2].boss,
           "9-3 is not a boss: it shuffles with the ordinary levels");
@@ -484,6 +505,16 @@ struct Rig {
             }
         }
         cart->Smbll().SetOptions(smbll);
+        Games::SMB2U::Game::Options smb2;
+        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+            if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 2)) {
+                smb2.levelMap = rec->levelMap;
+            }
+        }
+        cart->Smb2u().SetOptions(smb2);
+        cart->Smb2u().SetDebugFrameHook([this](bool after) {
+            if (after) ++smb2LevelFrames;
+        });
         cart->RunFrame();
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
             save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step));
@@ -524,6 +555,7 @@ struct Rig {
         for (int f = 0; f < 120; ++f) Frame(0);
     }
     int lastErased = -1;
+    int smb2LevelFrames = 0;
 };
 
 void CheckGameSelect() {
@@ -748,6 +780,98 @@ void CheckSmbllLevelShuffle() {
     fs::remove_all(dir, ec);
 }
 
+// SMB2U from game select into its first level frames, as EnhancementsCheck's
+// heart checks do: Start and A through the title, story and character select.
+std::unique_ptr<Rig> Smb2uRig(const fs::path& dir, const Randomizer::Record& rec, uint8_t level) {
+    auto r = std::make_unique<Rig>();
+    if (!r->Boot(dir)) return nullptr;
+    r->save->SwitchMode(r->bus, SaveMode::Randomizer);
+    r->save->Records().Put(0, rec);
+    r->bus.Write8(0x70000E, 0x00);
+    r->cart->DebugLaunchFromGameSelect(0x06, static_cast<uint8_t>(level / 3), static_cast<uint8_t>(level % 3));
+    for (int f = 0; f < 3000 && r->smb2LevelFrames < 30; ++f) {
+        r->Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    }
+    return r->smb2LevelFrames >= 30 ? std::move(r) : nullptr;
+}
+
+void CheckSmb2uLevelShuffle() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::printf("\n-- SMB2U: slot 1-1 plays 3-2, slot 1-2 plays 7-1 --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_smb2u");
+    Randomizer::Record rec = Gen(2, Randomizer::LevelShuffle::AnyWorld, 1);
+    for (uint16_t i = 0; i < 20; ++i) rec.levelMap[i] = i;
+    rec.levelMap[0] = 7;
+    rec.levelMap[7] = 0;
+    rec.levelMap[1] = 18;
+    rec.levelMap[18] = 1;
+    auto w8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+
+    auto r = Smb2uRig(dir, rec, 0);
+    Check(r != nullptr, "SMB2U reaches its first level");
+    if (!r) return;
+    Check(w8(*r, Ram::Level_CurrentLevel) == 7 && w8(*r, Ram::Level_CurrentWorld) == 2 && w8(*r, 0x0629) == 1 &&
+              w8(*r, Ram::Player_CheckpointLevel) == 7,
+          "slot 1-1 plays 3-2: level, world, level-in-world and checkpoint all 3-2's");
+
+    // Pause, SAVE & CONTINUE: the file records the slot.
+    r->cart->Smb2u().DebugPause([](unsigned n) -> uint16_t {
+        if (n == 40) return Input::kDown;
+        if (n == 46) return Input::kStart;
+        return 0;
+    });
+    Check(r->bus.Read8(0x700010 + 0x11) == 0x00 && r->bus.Read8(0x700010 + 0x12) == 0x00,
+          "SAVE & CONTINUE records 1-1, not 3-2");
+    Check(w8(*r, Ram::Player_CheckpointLevel) == 7, "and the checkpoint is 3-2's again");
+
+    // A death: the checkpoint brings 3-2 back. Character select and the
+    // preview are redrawn while the counters hold 3-2's; at every VBlank of
+    // the way back, note the world number the stripe buffer holds for them
+    // (the digit tiles are $81-$87).
+    std::vector<uint8_t> worldDigits;
+    r->cart->Smb2u().DebugSetWaitHook([&](unsigned) {
+        const uint8_t digit = r->bus.Read8(0x7E0000u | (Ram::LevelPreview_WorldNumberStripeImage + 0x14));
+        if (digit >= 0x81 && digit <= 0x87 &&
+            (worldDigits.empty() || worldDigits.back() != digit)) {
+            worldDigits.push_back(digit);
+        }
+    });
+    r->bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, 0x01);
+    r->cart->Smb2u().DebugLeaveLevel([](unsigned n) -> uint16_t { return (n % 24) == 1 ? Input::kA : 0; });
+    r->cart->Smb2u().DebugSetWaitHook(nullptr);
+    Check(w8(*r, Ram::Level_CurrentLevel) == 7 && w8(*r, Ram::Level_CurrentWorld) == 2, "a death restarts 3-2");
+    std::string seen;
+    for (uint8_t d : worldDigits) seen += " " + std::to_string(d - 0x80);
+    Check(!worldDigits.empty() && std::all_of(worldDigits.begin(), worldDigits.end(), [](uint8_t d) { return d == 0x81; }),
+          "and the screens on the way back name world 1 (the slot), never 3: world digits seen:" + seen);
+
+    // A clear: on to slot 1-2 (slot coordinates until its preview).
+    r->bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, 0x03);
+    r->cart->Smb2u().DebugLeaveLevel([](unsigned n) -> uint16_t { return (n % 24) == 1 ? Input::kA : 0; });
+    Check(w8(*r, Ram::Level_CurrentLevel) == 1 && w8(*r, Ram::Level_CurrentWorld) == 0 &&
+              w8(*r, Ram::Level_CurrentSublevelOfLevel) == 0,
+          "clearing it moves the run to slot 1-2, not to 3-3");
+
+    // Slot 1-2, started directly: 7-1.
+    auto r2 = Smb2uRig(dir, rec, 1);
+    Check(r2 && w8(*r2, Ram::Level_CurrentLevel) == 18 && w8(*r2, Ram::Level_CurrentWorld) == 6,
+          "slot 1-2 plays 7-1 in world 7's graphics");
+
+    // A game over in slot 1-1 (3-2): the continue restarts world 1, not 3.
+    auto r3 = Smb2uRig(dir, rec, 0);
+    if (r3) {
+        r3->bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, 0x02);
+        r3->cart->Smb2u().DebugLeaveLevel(
+            [](unsigned n) -> uint16_t { return (n % 24) == 1 ? static_cast<uint16_t>(Input::kStart) : 0; });
+        Check(w8(*r3, Ram::Level_CurrentLevel) == 0 && w8(*r3, Ram::Level_CurrentWorld) == 0,
+              "a game over continues from world 1 (the slot's), not world 3");
+    } else {
+        Check(false, "SMB2U reaches its first level (game over run)");
+    }
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -766,6 +890,7 @@ int main(int argc, char** argv) {
         CheckGameSelect();
         CheckSmb1LevelShuffle();
         CheckSmbllLevelShuffle();
+        CheckSmb2uLevelShuffle();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

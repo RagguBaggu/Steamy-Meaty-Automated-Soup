@@ -233,6 +233,11 @@ void Game::WorldAndLifeStripes_CODE_118812(uint8_t x, uint8_t y) {
     // CODE_118812 ($1187B6): the preview's world number, the life counter's
     // digits and the level-progress squares. X = world, Y = level on entry.
     (void)y; // Y is reloaded before use
+    // Not in the cartridge: the numbers and squares name the randomizer's
+    // slot; $0629 below stays the level played (Randomizer.cpp).
+    if (rando_.inContent) {
+        x = RandoWorldOfLevel(rando_.slot);
+    }
     const uint32_t world = Ram::LevelPreview_WorldNumberStripeImage;
     const uint32_t life = Ram::CharacterSelect_LifeCounterStripeImage;
     const uint32_t squares = Ram::LevelPreview_ProgressSquaresStripeImage;
@@ -253,14 +258,18 @@ void Game::WorldAndLifeStripes_CODE_118812(uint8_t x, uint8_t y) {
     const uint8_t w = R8(Ram::Level_CurrentWorld);
     const uint8_t levelInWorld = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) - R8(kDATA_11C9B4 + w));
     W8(0x0629, levelInWorld);
-    W8(world + 0x18, static_cast<uint8_t>(levelInWorld + 0x81));
+    const uint8_t shownWorld = rando_.inContent ? x : w;
+    const uint8_t shownInWorld =
+        rando_.inContent ? static_cast<uint8_t>(rando_.slot - R8(kDATA_11C9B4 + shownWorld)) : levelInWorld;
+    W8(world + 0x18, static_cast<uint8_t>(shownInWorld + 0x81));
     W8(world + 0x19, 0x0C);
-    W8(Ram::Global_ScratchRAM00 + 0x03, static_cast<uint8_t>(R8(kDATA_11C9B4 + w + 1) - R8(kDATA_11C9B4 + w)));
+    W8(Ram::Global_ScratchRAM00 + 0x03,
+       static_cast<uint8_t>(R8(kDATA_11C9B4 + shownWorld + 1) - R8(kDATA_11C9B4 + shownWorld)));
     uint8_t out = 0;
     for (uint8_t i = 0; i < R8(Ram::Global_ScratchRAM00 + 0x03); ++i, out = static_cast<uint8_t>(out + 4)) {
         // CODE_118871: a filled square for the current level, empty ones
         // for the rest of the world's levels.
-        W8(squares + 0x04 + out, i == R8(0x0629) ? 0xEC : 0xEB);
+        W8(squares + 0x04 + out, i == shownInWorld ? 0xEC : 0xEB);
         W8(squares + 0x05 + out, 0x1C);
     }
     W8(Ram::Global_StripeImageToUpload, 0x08);

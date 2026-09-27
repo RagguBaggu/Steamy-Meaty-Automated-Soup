@@ -55,6 +55,7 @@ void ApplyGameOptions(UIContext& ctx) {
 
     Games::SMB2U::Game::Options smb2;
     smb2.keepExtraHearts = CVarGetBool(kCVarSmb2KeepExtraHearts, false);
+    smb2.levelMap = ActiveLevelMap(ctx, 2); // the randomizer's level shuffle (UI/SaveModes.h)
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;

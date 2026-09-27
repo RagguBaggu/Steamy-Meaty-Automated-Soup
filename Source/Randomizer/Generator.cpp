@@ -16,6 +16,15 @@ uint64_t StreamSeed(uint16_t generatorVersion, uint8_t game, uint8_t settingsVer
     return HashU64(seed, h);
 }
 
+uint16_t GameStreamVersion(uint8_t game) {
+    switch (game) {
+        case 0: return 3; // SMB1's stream moved to 3 with The Lost Levels', before this existed
+        case 1: return 3;
+        case 2: return 4;
+        default: return 1;
+    }
+}
+
 Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed) {
     Record r;
     r.game = game;
@@ -26,7 +35,7 @@ Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t
 
     // Every shuffle draws from this, in a fixed order: levels, then (R3)
     // enemies, then (R4) characters.
-    Rng rng(StreamSeed(kGeneratorVersion, game, settingsVersion, settings, seed));
+    Rng rng(StreamSeed(GameStreamVersion(game), game, settingsVersion, settings, seed));
     GameSettings s;
     if (DecodeSettings(settingsVersion, settings, s)) {
         r.levelMap = ShuffleLevels(game, s, rng);

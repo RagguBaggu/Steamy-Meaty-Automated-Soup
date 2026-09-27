@@ -45,12 +45,28 @@ constexpr std::array<LevelEntry, 52> kSmbll = {{
     {12, 0, T::Overworld, false}, {12, 1, T::Overworld, false}, {12, 2, T::Overworld, false}, {12, 3, T::Castle, true},
 }};
 
+// SMB2U: seven worlds of three, world 7 of two -- 20 levels, slot =
+// Level_CurrentLevel (1-1 = 0 to 7-2 = 19). A world's last level (x-3, and
+// 7-2) is its boss level: clearing it moves the run to the next world
+// (LevelCleared_CODE_118DF9), and 7-2's clear is the ending. Themes are
+// rough until the cross-game shuffle (R4) needs them finer.
+constexpr std::array<LevelEntry, 20> kSmb2u = {{
+    {0, 0, T::Overworld, false}, {0, 1, T::Underground, false}, {0, 2, T::Castle, true},
+    {1, 0, T::Overworld, false}, {1, 1, T::Underground, false}, {1, 2, T::Castle, true},
+    {2, 0, T::Athletic, false},  {2, 1, T::Overworld, false},   {2, 2, T::Castle, true},
+    {3, 0, T::Overworld, false}, {3, 1, T::Overworld, false},   {3, 2, T::Castle, true},
+    {4, 0, T::Overworld, false}, {4, 1, T::Underground, false}, {4, 2, T::Castle, true},
+    {5, 0, T::Overworld, false}, {5, 1, T::Underground, false}, {5, 2, T::Castle, true},
+    {6, 0, T::Athletic, false},  {6, 1, T::Castle, true},
+}};
+
 } // namespace
 
 std::span<const LevelEntry> Levels(uint8_t game) {
     switch (game) {
         case 0: return kSmb1;
         case 1: return kSmbll;
+        case 2: return kSmb2u;
         default: return {};
     }
 }

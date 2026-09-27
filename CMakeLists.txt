@@ -73,6 +73,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/PlayerGraphics.cpp
     Source/Games/SMB2U/Sprites.cpp
     Source/Games/SMB2U/Ending.cpp
+    Source/Games/SMB2U/Randomizer.cpp
     Source/Games/SMB1/Game.cpp
     Source/Games/SMB1/GameModes.cpp
     Source/Games/SMB1/LevelLoad.cpp

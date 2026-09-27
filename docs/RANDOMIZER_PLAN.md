@@ -595,6 +595,47 @@ Generator v3 covers both games (the SMB1 goldens moved with the version).
 runs with the shuffle off. Not exercised at runtime: the 8-4 ending under
 "Worlds 1-8", and a warp with world 9 kept open.
 
+**R2 for SMB2U is done (2026-09-27).** `Source/Games/SMB2U/Randomizer.cpp`
+uses the same counter-swapping scheme. The counters are:
+
+- `Level_CurrentLevel` (0-19);
+- its world, which every graphics upload reads;
+- `$0629`, which the Hawkmouth reads to know a boss level;
+- the checkpoint, which a death reloads.
+
+Where the swap happens:
+
+- **In:** at the level preview (`CODE_118921`). Every way into a level
+  passes through it: a new game, the next level, a new world, a warp, a
+  continue.
+- **Out:** at `CODE_118B8D` for a clear or a game over.
+- **A clear** moves to slot + 1 rather than through the content's own exit.
+- **A warp** takes its world from the content's, as at home, and treats
+  that world as a slot.
+- **SaveGame** records the slot's checkpoint level.
+- **Shown:** the preview, character select and the pause menu name the
+  slot. `$0629` stays the content's.
+
+Two facts were checked rather than assumed:
+
+- **Every level-to-level exit leads to the next level's sublevel 0,
+  page 0.** The `$051F` entrance table was scanned over all 116
+  level/sublevel decodes. So a content level starts there.
+- **The boss levels are x-3 and 7-2.** Clearing one moves the run to the
+  next world, and 7-2's is the ending. 7-1 is an ordinary level.
+
+Generator v4 adds SMB2U. Each game's stream is now seeded with the
+version at which its own output last changed (`GameStreamVersion`), so
+adding a game no longer reshuffles the others' seed codes: SMB1's table is
+unchanged. `RandomizerCheck` covers:
+
+- 3-2 dealt into slot 1-1, with every counter 3-2's;
+- SAVE & CONTINUE records 1-1;
+- a death restarts 3-2, and the screens on the way back name world 1;
+- a clear moves to slot 1-2;
+- slot 1-2 started directly plays 7-1;
+- a game over continues from world 1.
+
 ## 10. Verification
 
 - **Normal mode is unchanged:** `wram_gate.py` (the 154-run whole-state

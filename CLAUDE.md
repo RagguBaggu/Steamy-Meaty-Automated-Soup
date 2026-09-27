@@ -963,6 +963,11 @@ here.
   mode. It adds a "Worlds played" setting: 1-8 (complete after 8-4), 1-9
   then A-D, or 1-D together, the last two keeping world 9 open.
   `wram_gate.py --probe` is IDENTICAL on all 154 runs.
+  **SMB2U (same day):** `Source/Games/SMB2U/Randomizer.cpp` uses the same
+  scheme, swapping the level, its world, `$0629` and the checkpoint. The
+  swap happens at the level preview, and the slot comes back at a clear, a
+  game over and a save. Every level-to-level exit leads to sublevel 0,
+  page 0, which the `$051F` entrance tables confirm for all levels.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

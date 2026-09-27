@@ -122,6 +122,11 @@ public:
         // from level to level (each level starting with the meter full),
         // and only a death takes them away.
         bool keepExtraHearts = false;
+        // The randomizer's level shuffle (docs/RANDOMIZER_PLAN.md,
+        // Randomizer.cpp): 20 entries, slot level -> the level played there
+        // (Level_CurrentLevel's numbering, 1-1 = 0 to 7-2 = 19). Empty: every
+        // slot plays its own.
+        std::vector<uint16_t> levelMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // Options::keepExtraHearts: a subspace mushroom found with the meter
@@ -269,6 +274,16 @@ private:
 
     // --- LevelEntry.cpp (M2 Unit 4): the preview's exit, the loader, the main loops ---
     void LevelPreviewHoldAndExit_CODE_118921();  // $1188C5
+
+    // --- The randomizer's level shuffle (Randomizer.cpp) ---
+    // Not in the cartridge. While a level plays, Level_CurrentLevel, its
+    // world, $0629 and the checkpoint hold the content's; the slot comes back
+    // at a clear, a game over and a save.
+    bool RandoLevelShuffleOn() const;
+    void RandoEnterSlot();        // top of CODE_118921: the slot -> its level
+    void RandoLeaveToSlot();      // a clear or a game over
+    uint8_t RandoShownLevel() const;  // the level the screens name: the slot
+    uint8_t RandoWorldOfLevel(uint8_t level) const;
     void LoadCheckpointHP_CODE_14E098();         // SMB2U_LoadCheckpointInformation's $14E098 entry
     void FadeOutAndDecodeTerrain_CODE_12F4D0();  // $12F4D0
     void FadeOutStep_CODE_14D1B2();              // $14D1B2
@@ -496,6 +511,14 @@ private:
     bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
     Options options_;                      // SetOptions
+    // The level shuffle (Randomizer.cpp): whether the level counters hold a
+    // content level's, and the slot they stand in for. Armed once a game
+    // starts (the save buffer unpacked).
+    struct RandoState {
+        bool armed = false;
+        bool inContent = false;
+        uint8_t slot = 0;
+    } rando_;
     std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
     std::function<void(unsigned)> debugWaitHook_;       // DebugSetWaitHook
     unsigned debugInstantVBlanks_ = 0;
