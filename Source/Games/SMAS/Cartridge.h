@@ -95,6 +95,8 @@ public:
     // DebugLaunch* calls above skip all that so the headless probes'
     // traces stay as verified.
     void DebugLaunchFromGameSelect(uint8_t gameX2, uint8_t world, uint8_t level);
+    // Debug: the guest enemies' Director (Games/Guest), for a harness.
+    Guest::Director& DebugGuestDirector() { return guestDirector_; }
 
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);

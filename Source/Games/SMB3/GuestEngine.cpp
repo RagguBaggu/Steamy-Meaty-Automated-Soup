@@ -204,6 +204,9 @@ public:
         }
         events.points += R16(Ram::Global_PointsToGiveLo) * 10;
         events.lives += std::max(0, R8(Ram::Level_Player_MariosLives) - kStartingLives);
+        if (R8(Ram::Global_SoundCh1) != 0) events.sound[0] = R8(Ram::Global_SoundCh1);
+        if (R8(Ram::Global_SoundCh2) != 0) events.sound[1] = R8(Ram::Global_SoundCh2);
+        if (R8(Ram::Global_SoundCh3) != 0) events.sound[2] = R8(Ram::Global_SoundCh3);
         for (uint32_t a : {Ram::Global_SoundCh1, Ram::Global_SoundCh2, Ram::Global_SoundCh3, Ram::Global_MusicCh1}) {
             W8(a, 0x00);
         }
@@ -256,6 +259,18 @@ public:
             o.obsel = kObsel;
             if (o.bank != 0) out.push_back(o);
         }
+    }
+
+    void Hazards(std::vector<Guest::Attack>& out) override {
+        // A kicked shell: CODE_27A5BC's 16x16 box, on-screen X $07B4, Y $07B3.
+        if (R8(0x07B3) == 0xFF) return;
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = cameraX_ + R8(0x07B4);
+        a.y = bandTop_ + kLevelCamera + R8(0x07B3);
+        a.width = 0x0F;
+        a.height = 0x0F;
+        out.push_back(a);
     }
 
     void Clear() override {

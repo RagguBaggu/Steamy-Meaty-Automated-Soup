@@ -1012,7 +1012,11 @@ here.
   can appear in every other game. Players from other games stand on and
   ride SMB2 enemies, as in SMB2 (`Events::ride`), and cannot carry them
   (the user's call). The Director holds a spawn until its entry is near
-  the screen. SMB2U's Trouters and other ridable sprites are never
+  the screen. Host attacks (fireballs, the tail, kicked shells, thrown
+  things) hit guests; a guest's kicked shell knocks over the host's own
+  enemies (`HostView::enemies`, `Events::enemiesHit`); guest sound effects
+  play on the host's free channels (SMAS numbers them the same in every
+  game). SMB2U's Trouters and other ridable sprites are never
   shuffled (`Randomizer::ProgressionEnemies`). `Randomizer::PickEnemyAcross` records the guest games
   in the seed, so adding one later leaves older seeds alone.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`

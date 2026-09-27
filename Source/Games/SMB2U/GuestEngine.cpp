@@ -196,7 +196,11 @@ public:
                 if (attack.kind == Guest::Attack::Kind::Fireball) break;
             }
         }
-        for (uint32_t a = 0x1DE0; a <= 0x1DE3; ++a) W8(a, 0x00); // sounds: the host's own
+        // Sounds ($1DE0-$1DE3: ports $2140-$2143), passed on; not the music.
+        if (R8(0x1DE0) != 0) events.sound[0] = R8(0x1DE0);
+        if (R8(0x1DE1) != 0) events.sound[1] = R8(0x1DE1);
+        if (R8(0x1DE3) != 0) events.sound[2] = R8(0x1DE3);
+        for (uint32_t a = 0x1DE0; a <= 0x1DE3; ++a) W8(a, 0x00);
 
         for (uint8_t slot = 0; slot < kSpawnSlots; ++slot) {
             if (!live_[slot]) continue;

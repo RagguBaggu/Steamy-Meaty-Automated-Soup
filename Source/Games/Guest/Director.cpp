@@ -2,6 +2,8 @@
 
 #include "Games/Guest/Guest.h"
 
+#include <algorithm>
+
 #include "Core/Bus.h"
 
 namespace Games::Guest {
@@ -60,9 +62,20 @@ void Director::Step(const HostView& view, Events& events) {
         }
         pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    std::vector<Attack> hazards;
     for (auto& engine : engines_) {
         if (engine && !engine->Empty()) {
             engine->Step(view, events);
+            engine->Hazards(hazards);
+        }
+    }
+    // A guest's shell against the host's own enemies.
+    for (const Attack& h : hazards) {
+        for (const HostEnemy& e : view.enemies) {
+            if (h.x > e.x + e.width || h.x + h.width < e.x || h.y > e.y + e.height || h.y + h.height < e.y) continue;
+            if (std::find(events.enemiesHit.begin(), events.enemiesHit.end(), e.id) == events.enemiesHit.end()) {
+                events.enemiesHit.push_back(e.id);
+            }
         }
     }
 }

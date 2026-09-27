@@ -38,6 +38,7 @@
 #include "Core/Input.h"
 #include "Core/PPU.h"
 #include "Core/SpcSongProvider.h"
+#include "Games/Guest/Guest.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
@@ -1322,6 +1323,159 @@ void CheckSmb2uGuestsInSmb1() {
     }
 }
 
+void CheckGuestAttacks() {
+    std::printf("\n-- The host's attacks against each guest game's enemies (in SMB1's 1-1) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    struct Case {
+        uint8_t game, id;
+        const char* name;
+    };
+    const Case cases[] = {{1, 0x06, "a Lost Levels Goomba"}, {2, 0x01, "an SMB2 Shy Guy"}, {3, 0x72, "an SMB3 Goomba"}};
+    for (const Case& c : cases) {
+        Rig r;
+        bool used = false;
+        int points = 0;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_guest_attack"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int camX = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+            r.cart->Smb1().DebugSpawnGuest(c.game, c.id, camX + 160, 0xC0);
+            for (int f = 0; f < 10; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08);
+                r.Frame(0);
+            }
+            // A fireball over the guest's first drawn sprite, stepped once.
+            const auto objs = r.ppu.GuestObjs();
+            if (!objs.empty()) {
+                Games::Guest::HostView view;
+                view.cameraX = camX;
+                view.player.x = camX + 8;
+                view.player.y = 0x60;
+                view.player.invulnerable = true;
+                Games::Guest::Attack a;
+                a.x = camX + objs[0].x;
+                a.y = objs[0].y;
+                a.width = 16;
+                a.height = 16;
+                a.id = 7;
+                view.attacks.push_back(a);
+                Games::Guest::Events events;
+                r.cart->DebugGuestDirector().Step(view, events);
+                used = std::find(events.attacksUsed.begin(), events.attacksUsed.end(), 7) != events.attacksUsed.end();
+                points = events.points;
+            }
+        }
+        char what[160];
+        std::snprintf(what, sizeof what, "a fireball on %s kills it (%s, %d points)", c.name, used ? "used up" : "NOT used",
+                      points);
+        Check(used, what);
+    }
+}
+
+void CheckGuestBuzzy() {
+    std::printf("\n-- A Lost Levels Buzzy Beetle as a guest: fireproof, but not hammer- or shell-proof --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    using Kind = Games::Guest::Attack::Kind;
+    struct Case {
+        Kind kind;
+        const char* name;
+        bool dies;
+    };
+    const Case cases[] = {{Kind::Fireball, "a fireball", false}, {Kind::Hammer, "an SMB3 hammer", true},
+                          {Kind::Shell, "a kicked shell", true}};
+    for (const Case& c : cases) {
+        Rig r;
+        bool gone = false, hit = false;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_guest_buzzy"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int camX = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+            r.cart->Smb1().DebugSpawnGuest(1, 0x02, camX + 160, 0xC0); // The Lost Levels' Buzzy Beetle
+            for (int f = 0; f < 10; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08);
+                r.Frame(0);
+            }
+            const auto objs = r.ppu.GuestObjs();
+            // The attack over the Buzzy, then 90 frames of the level going
+            // on: a Buzzy knocked over falls away (its slot despawns).
+            for (int f = 0; f < 91 && !objs.empty() && !gone; ++f) {
+                Games::Guest::HostView view;
+                view.cameraX = camX;
+                view.player.x = camX + 8;
+                view.player.y = 0x40;
+                view.player.invulnerable = true;
+                view.tileAt = [](int, int y) { return y >= 0xD0 ? Games::Guest::Tile::Solid : Games::Guest::Tile::Empty; };
+                if (f == 0) {
+                    Games::Guest::Attack a;
+                    a.kind = c.kind;
+                    a.x = camX + objs[0].x;
+                    a.y = objs[0].y;
+                    a.width = 16;
+                    a.height = 16;
+                    a.id = 7;
+                    view.attacks.push_back(a);
+                }
+                Games::Guest::Events events;
+                r.cart->DebugGuestDirector().Step(view, events);
+                hit = hit || !events.attacksUsed.empty();
+                gone = !events.despawned.empty();
+            }
+        }
+        char what[160];
+        std::snprintf(what, sizeof what, "%s on it: %s", c.name, gone ? "knocked over" : (hit ? "bounces off" : "missed"));
+        Check(hit && gone == c.dies, what);
+    }
+}
+
+void CheckGuestShellHitsHost() {
+    std::printf("\n-- A guest's kicked shell against the host's own enemies (SMB1's 1-1) --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    Rig r;
+    bool kicked = false, hit = false;
+    if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_guest_shell"))) {
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        const int x = ((Wram(r, 0x0078) << 8) | Wram(r, 0x0219)) + 48;
+        r.cart->Smb1().DebugSpawnGuest(1, 0x00, x, 0xC0); // a Lost Levels green Koopa
+        r.Frame(0);
+        // Dropped onto it: a shell.
+        r.bus.Write8(0x7E0078, static_cast<uint8_t>(x >> 8));
+        r.bus.Write8(0x7E0219, static_cast<uint8_t>(x));
+        r.bus.Write8(0x7E0237, 0x80);
+        r.bus.Write8(0x7E00A0, 0x04);
+        // Back on the ground, then just left of the shell: a walk into it
+        // kicks it. Each frame the Director is also stepped with a stand-in
+        // host enemy across the screen, where a kicked shell must hit it.
+        for (int f = 0; f < 120 && !(Wram(r, 0x0028) == 0 && Wram(r, 0x0237) >= 0xA0); ++f) r.Frame(0);
+        r.bus.Write8(0x7E0219, static_cast<uint8_t>(x - 40));
+        const int camX = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+        for (int f = 0; f < 60 && !hit; ++f) {
+            r.Frame(Input::kRight);
+            Games::Guest::HostView view;
+            view.cameraX = camX;
+            view.player.x = camX + 8;
+            view.player.y = 0x40;
+            view.player.invulnerable = true;
+            Games::Guest::HostEnemy e;
+            e.x = camX;
+            e.y = 0x80;
+            e.width = 256;
+            e.height = 0x60;
+            e.id = 42;
+            view.enemies.push_back(e);
+            view.tileAt = [](int, int y) { return y >= 0xD0 ? Games::Guest::Tile::Solid : Games::Guest::Tile::Empty; };
+            Games::Guest::Events events;
+            r.cart->DebugGuestDirector().Step(view, events);
+            kicked = kicked || events.kick;
+            hit = std::find(events.enemiesHit.begin(), events.enemiesHit.end(), 42) != events.enemiesHit.end();
+        }
+    }
+    Check(hit, "the kicked Koopa shell knocks over the host enemy in its path (Events::enemiesHit)");
+}
+
 void CheckSmb2uGuests() {
     std::printf("\n-- SMB2U: 1-1 with enemies from all games (SMB1's and The Lost Levels' as guests) --\n");
     Randomizer::GameSettings all;
@@ -1829,6 +1983,9 @@ int main(int argc, char** argv) {
         CheckSmb1Guests();
         CheckSmb3GuestsInSmb1();
         CheckSmb2uGuestsInSmb1();
+        CheckGuestAttacks();
+        CheckGuestShellHitsHost();
+        CheckGuestBuzzy();
         CheckSmbllLevelShuffle();
         CheckSmb2uLevelShuffle();
         CheckSmb2uEnemies();

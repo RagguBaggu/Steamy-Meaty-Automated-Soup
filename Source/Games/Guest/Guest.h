@@ -68,6 +68,12 @@ struct Attack {
     int id = 0;                              // the host's own handle, handed back in Events::attacksUsed
 };
 
+// One of the host's own enemies, which a guest's kicked shell can knock over.
+struct HostEnemy {
+    int x = 0, y = 0, width = 16, height = 16; // world pixels
+    int id = 0;                                // the host's handle (its slot)
+};
+
 struct HostView {
     GameId host = kSmb1;
     int cameraX = 0, cameraY = 0; // the screen's top-left, world pixels
@@ -76,6 +82,7 @@ struct HostView {
     bool frozen = false;          // the host's enemies are frozen this frame (a size change, a pause)
     bool water = false;           // the whole level is underwater
     std::vector<Attack> attacks;
+    std::vector<HostEnemy> enemies;
     // The host's terrain at a world pixel. Called a few hundred times a
     // frame, only for points near the camera.
     std::function<Tile(int x, int y)> tileAt;
@@ -100,8 +107,14 @@ struct Events {
     bool ride = false;
     int rideTop = 0;
     int rideDX = 0;
+    // The guests' sound-effect requests for ports $2140, $2141 and $2143.
+    // SMAS numbers its effects the same in all four games (Contact $02,
+    // KickShell $03...), so a host plays them as its own -- on a channel
+    // it has not used this frame. Music is never passed on.
+    uint8_t sound[3] = {0, 0, 0};
     std::vector<int> attacksUsed;      // Attack::id of each attack a guest absorbed
     std::vector<Despawn> despawned;
+    std::vector<int> enemiesHit; // HostEnemy::id of each host enemy a guest's shell hit
 };
 
 // One guest game's copy of itself.
@@ -119,6 +132,9 @@ public:
     virtual void Draw(std::vector<Soup::PPU::GuestObj>& out) = 0;
     virtual void Clear() = 0;
     virtual bool Empty() const = 0;
+    // This frame's kicked shells and the like, host world pixels: what
+    // knocks over the host's own enemies.
+    virtual void Hazards(std::vector<Attack>&) {}
 };
 
 // The guests of the level being played: every guest game's Engine, made on

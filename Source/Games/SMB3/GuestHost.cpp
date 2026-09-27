@@ -147,6 +147,28 @@ Guest::HostView Game::GuestHostView() const {
         a.id = 2;
         v.attacks.push_back(a);
     }
+    // The enemies a guest's shell can knock over: slots 0-4 in their normal
+    // status, 16x16 at their position.
+    for (uint8_t slot = 0; slot < 5; ++slot) {
+        if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02) continue;
+        Guest::HostEnemy e;
+        e.x = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+        e.y = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+        e.id = slot;
+        v.enemies.push_back(e);
+    }
+    // A kicked shell: CODE_27A5BC's 16x16 box, its on-screen X at $07B4
+    // and Y at $07B3 ($FF: none this frame).
+    if (R8(0x07B3) != 0xFF) {
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = v.cameraX + R8(0x07B4);
+        a.y = levelCameraY + R8(0x07B3);
+        a.width = 0x0F;
+        a.height = 0x0F;
+        a.id = 3;
+        v.attacks.push_back(a);
+    }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
     return v;
 }
@@ -182,6 +204,11 @@ void Game::GuestFrame() {
     const Guest::HostView view = GuestHostView();
     Guest::Events events;
     guestDirector_->Step(view, events);
+    // The guests' sounds, on channels this frame left free.
+    const uint32_t channels[3] = {Ram::Global_SoundCh1, Ram::Global_SoundCh2, Ram::Global_SoundCh3};
+    for (int i = 0; i < 3; ++i) {
+        if (events.sound[i] != 0 && R8(channels[i]) == 0) W8(channels[i], events.sound[i]);
+    }
     if (events.hurt) {
         RunLevelEngine(0x27A4C6, 0x00, 0x00, 0x00); // CODE_27A4C7
     }
@@ -215,6 +242,16 @@ void Game::GuestFrame() {
         if (id < 2 && R8(Ram::Level_FireSpr_CurrentState + static_cast<uint32_t>(id)) == 1) {
             W8(Ram::Level_FireSpr_CurrentState + static_cast<uint32_t>(id), 0x03); // CODE_27B6A8: it bursts
         }
+    }
+    for (int slot : events.enemiesHit) {
+        // CODE_27A615, the tail's knock-over, with the enemy's own box.
+        const int levelCameraY = R8(0x0543) | (R8(0x0542) << 8);
+        const int cameraX = R8(0x0210) | (R8(0x12) << 8);
+        W8(0x02, static_cast<uint8_t>((R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8)) - cameraX));
+        W8(0x03, 0x10);
+        W8(0x06, static_cast<uint8_t>((R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8)) - levelCameraY));
+        W8(0x07, 0x10);
+        RunLevelEngine(0x27A614, 0x00, static_cast<uint8_t>(slot), 0x00);
     }
     for (const Guest::Despawn& d : events.despawned) {
         // Gone off screen: its entry may spawn again, as a culled sprite's

@@ -27,7 +27,8 @@
 // AddScoreAndBufferStripe and GiveExtraLife report instead of acting while
 // guestMode_ is set (their own code, not this file), a stomp is the player's
 // Y speed turned upward, a kick is the kick sound. The host's attacks are
-// tested against each slot's hitbox and kill as a fireball does.
+// tested against each slot's hitbox: a fireball kills as SMB1's fireballs
+// do, anything else (a hammer, a tail, a shell) as a shell does.
 
 namespace {
 
@@ -279,7 +280,13 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
             if (left > wram_[box + 2] || right < wram_[box] || top > wram_[box + 3] || bottom < wram_[box + 1]) {
                 continue;
             }
-            KillSpriteWithFireball(slot);
+            // A fireball kills as SMB1's own (the Buzzy Beetle is fireproof); a
+            // hammer, a tail or a shell as a shell or a star does (KillSprite).
+            if (attack.kind == Guest::Attack::Kind::Fireball) {
+                KillSpriteWithFireball(slot);
+            } else {
+                KillSprite(slot);
+            }
             events.attacksUsed.push_back(attack.id);
             if (attack.kind == Guest::Attack::Kind::Fireball) {
                 break; // a fireball bursts on the first
@@ -294,6 +301,9 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     if (soundCh1_ == kSound0060_KickShell) {
         events.kick = true;
     }
+    if (soundCh1_ != 0) events.sound[0] = soundCh1_;
+    if (soundCh2_ != 0) events.sound[1] = soundCh2_;
+    if (soundCh3_ != 0) events.sound[2] = soundCh3_;
     soundCh1_ = 0;
     soundCh2_ = 0;
     soundCh3_ = 0;
@@ -301,6 +311,25 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
 
     guestEvents_ = nullptr;
     guestMode_ = false;
+}
+
+void Game::GuestHazards(std::vector<Guest::Attack>& out) const {
+    // Kicked shells (status bit 7): their hitboxes, band screen space.
+    for (uint8_t slot = 0; slot < kGuestSlots; ++slot) {
+        const uint8_t id = wram_[kRAM_NorSpr_SpriteID + slot];
+        if (wram_[kRAM_NorSpr_SpriteSlotExistsFlag + slot] == 0 || (wram_[kRAM_NorSpr_SpriteStatusFlags + slot] & 0x80) == 0 ||
+            (id != kSpriteID_GreenKoopa && id != kSpriteID_RedKoopa && id != kSpriteID_BuzzyBeetle)) {
+            continue;
+        }
+        const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = scratch0042_ + box[0];
+        a.y = guestCameraY_ + box[1];
+        a.width = static_cast<uint8_t>(box[2] - box[0]);
+        a.height = static_cast<uint8_t>(box[3] - box[1]);
+        out.push_back(a);
+    }
 }
 
 void Game::GuestDraw(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const {

@@ -959,11 +959,39 @@ $30 past the right edge, and SMB3's cull erased them at once.
 The SMB2U host's floor test was class 0 (the mushroom block's); it is now
 class 1, as the sprites' own foot probes use.
 
+**Interactions and sounds (same day):**
+- **The host's attacks on guests:**
+  - SMB1 and The Lost Levels: fireballs and kicked shells;
+  - SMB3: fireballs, the tail and `CODE_27A5BC`'s kicked-shell box;
+  - SMB2U: anything thrown, a slot with its tossed timer running.
+- **A guest's kicked shell against the host's own enemies:** each host
+  lists its enemies (`HostView::enemies`), and each guest engine reports
+  its shells (`Engine::Hazards`). The Director returns the hits
+  (`Events::enemiesHit`), and the host knocks each one over its own way:
+  - SMB1 and The Lost Levels: `KillSpriteWithFireball`;
+  - SMB3: `CODE_27A615`;
+  - SMB2U: status 02 with a hop.
+- **Sounds:** SMAS numbers its sound effects the same in all four games, so
+  a guest's requests for ports `$2140`/`$2141`/`$2143` play on the host's
+  channels when the host left them free that frame. Music is never passed
+  on.
+- **How each attack kills an SMB1 or Lost Levels guest:**
+  - a fireball kills as SMB1's own do (`KillSpriteWithFireball`), so the
+    Buzzy Beetle is fireproof;
+  - a hammer (SMB3's hammer suit, which pierces, as in SMB3), a tail or a
+    shell kills as a shell or a star does (`KillSprite`).
+- **Tested:**
+  - a fireball kills a Lost Levels Goomba, an SMB2 Shy Guy and an SMB3
+    Goomba;
+  - a fireball bounces off a guest Buzzy Beetle, while a hammer and a
+    shell knock it over;
+  - a Lost Levels Koopa stomped and kicked in SMB1's 1-1 knocks over an
+    enemy in its path.
+
 **Still to do:**
 - Carrying SMB2 enemies (with guest players, R6).
-- Guests against the host's own enemies, and thrown SMB2U items and kicked
-  SMB3 shells against guests. Guest sound effects (a stomp or kick uses the
-  host's own sound).
+- A guest's shell against another guest game's enemies (each engine only
+  sees the host's).
 - **Interactions not handled yet:** thrown SMB2U items and kicked SMB3
   shells against guests, and guests against the host's own enemies. Guest
   sound effects are dropped; a stomp or kick uses the host's own sound.

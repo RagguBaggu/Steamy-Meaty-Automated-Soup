@@ -75,6 +75,41 @@ Guest::HostView Game::GuestHostView() {
         a.id = static_cast<int>(i);
         v.attacks.push_back(a);
     }
+    // The enemies a guest's shell can knock over: every live slot not
+    // already dying, by its hitbox.
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 || wram_[0x03D9 + slot] != 0 ||
+            SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_BowserFireGenerator) {
+            continue;
+        }
+        const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        Guest::HostEnemy e;
+        e.x = v.cameraX + box[0];
+        e.y = box[1];
+        e.width = static_cast<uint8_t>(box[2] - box[0]);
+        e.height = static_cast<uint8_t>(box[3] - box[1]);
+        e.id = slot;
+        v.enemies.push_back(e);
+    }
+    // Kicked shells (a kick sets status bit 7): their hitboxes, screen space.
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x80) == 0 ||
+            (id != kSpriteID_GreenKoopa && id != kSpriteID_RedKoopa && id != kSpriteID_BuzzyBeetle)) {
+            continue;
+        }
+        const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = v.cameraX + box[0];
+        a.y = box[1];
+        a.width = static_cast<uint8_t>(box[2] - box[0]);
+        a.height = static_cast<uint8_t>(box[3] - box[1]);
+        a.id = 0x100 + slot; // not used up
+        v.attacks.push_back(a);
+    }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
     return v;
 }
@@ -101,6 +136,10 @@ void Game::GuestFrame() {
     const Guest::HostView view = GuestHostView();
     Guest::Events events;
     guestDirector_->Step(view, events);
+    // The guests' sounds, on channels this frame left free.
+    if (soundCh1_ == 0) soundCh1_ = events.sound[0];
+    if (soundCh2_ == 0) soundCh2_ = events.sound[1];
+    if (soundCh3_ == 0) soundCh3_ = events.sound[2];
     if (events.hurt && playerCurrentState_ == 0x08 && timers0788_[kTimerHurt] == 0) {
         HurtOrKillPlayer();
     }
@@ -139,6 +178,9 @@ void Game::GuestFrame() {
         if (id >= 0 && id < 2) {
             fireballState_[static_cast<size_t>(id)] = 0x80;
         }
+    }
+    for (int slot : events.enemiesHit) {
+        KillSpriteWithFireball(static_cast<uint8_t>(slot)); // knocked over, with its points
     }
 }
 

@@ -112,6 +112,34 @@ Guest::HostView Game::GuestHostView() const {
     const uint8_t state = R8(Ram::Player_CurrentState);
     p.present = state <= Def::PlayerState02_PickupSomething && R8(Ram::Player_HideAndFreezePlayerFlag) == 0 &&
                 R8(Ram::Player_PlayerLocked) == 0;
+    // The enemies a guest's shell can knock over: slots in their normal
+    // status, by their boxes.
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0) continue;
+        const uint8_t e = R8(0x0489 + slot);
+        Guest::HostEnemy enemy;
+        enemy.x = (R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8)) + static_cast<int8_t>(R8(kHitboxX + e));
+        enemy.y = (R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)) + static_cast<int8_t>(R8(kHitboxY + e));
+        enemy.width = R8(kHitboxWidth + e);
+        enemy.height = R8(kHitboxHeight + e);
+        enemy.id = slot;
+        v.enemies.push_back(enemy);
+    }
+    // Thrown things: a slot with its tossed timer running is a vegetable, a
+    // shell or an enemy on its way, and hits what it meets (its box from
+    // the $1100 tables, entry $0489 + slot).
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) == 0) continue;
+        const uint8_t e = R8(0x0489 + slot);
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = (R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8)) + static_cast<int8_t>(R8(kHitboxX + e));
+        a.y = (R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)) + static_cast<int8_t>(R8(kHitboxY + e));
+        a.width = R8(kHitboxWidth + e);
+        a.height = R8(kHitboxHeight + e);
+        a.id = 0x100 + slot; // not used up
+        v.attacks.push_back(a);
+    }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
     return v;
 }
@@ -143,6 +171,12 @@ void Game::GuestFrame() {
     const Guest::HostView view = GuestHostView();
     Guest::Events events;
     guestDirector_->Step(view, events);
+    // The guests' sounds ($1DE0/$1DE1/$1DE3: ports $2140, $2141, $2143), on
+    // channels this frame left free.
+    const uint32_t channels[3] = {0x1DE0, 0x1DE1, 0x1DE3};
+    for (int i = 0; i < 3; ++i) {
+        if (events.sound[i] != 0 && R8(channels[i]) == 0) W8(channels[i], events.sound[i]);
+    }
     if (events.hurt) {
         // SMB2U_DamagePlayer pushes the player away from the sprite's
         // screen X: from the side he faces.
@@ -154,6 +188,12 @@ void Game::GuestFrame() {
     }
     if (events.points > 0) {
         W8(Ram::NorSpr_EnemiesKilledCounter, static_cast<uint8_t>(R8(Ram::NorSpr_EnemiesKilledCounter) + 1));
+    }
+    for (int slot : events.enemiesHit) {
+        // Knocked dead, as a thrown thing leaves it: status 02, a hop.
+        if (R8(Ram::NorSpr_CurrentStatus + static_cast<uint32_t>(slot)) != 0x01) continue;
+        W8(Ram::NorSpr_CurrentStatus + static_cast<uint32_t>(slot), static_cast<uint8_t>(Def::NorSprStatus02_Dead));
+        W8(0x0047 + static_cast<uint32_t>(slot), 0xE0);
     }
     for (const Guest::Despawn& d : events.despawned) {
         if (d.offscreen && d.cookie >= 1) {

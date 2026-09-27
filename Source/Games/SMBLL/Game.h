@@ -139,6 +139,7 @@ public:
     int GuestSpawn(uint8_t id, int x, int y, const Guest::HostView& view); // the slot, or -1
     void GuestStep(const Guest::HostView& view, Guest::Events& events);
     void GuestDraw(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
+    void GuestHazards(std::vector<Guest::Attack>& out) const; // kicked shells, host world pixels
     bool GuestSlotLive(uint8_t slot) const;
     int GuestSlotX(uint8_t slot) const; // world X
     void GuestClear();
