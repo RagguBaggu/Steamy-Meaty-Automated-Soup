@@ -23,12 +23,15 @@ namespace Randomizer {
 // keeps the identity table.
 // Version 3: The Lost Levels too, pooled by its worlds-played setting.
 // Version 4: SMB2U too.
-inline constexpr uint16_t kGeneratorVersion = 4;
+// Version 5: SMB3 too, and levels pooled by kind (normal, mid-boss, world
+// boss) rather than boss or not, which leaves the other games' tables as
+// they were.
+inline constexpr uint16_t kGeneratorVersion = 5;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves
 // every earlier game's seed codes meaning what they did: SMB1 and The Lost
-// Levels 3, SMB2U 4 (SMB3 has no shuffle yet: 1).
+// Levels 3, SMB2U 4, SMB3 5.
 uint16_t GameStreamVersion(uint8_t game);
 
 // The seed of `game`'s stream: the generator version, the game, the

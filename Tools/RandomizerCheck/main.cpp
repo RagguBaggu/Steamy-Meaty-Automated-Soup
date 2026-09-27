@@ -41,6 +41,8 @@
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
 #include "Games/SMB2U/Generated/Defs.h"
+#include "Games/SMB3/EnhancedSaveMap.h"
+#include "Games/SMB3/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
@@ -212,24 +214,23 @@ void CheckLevelGenerator() {
         const auto w = Gen(0, LevelShuffle::WithinWorld, seed).levelMap;
         bool ok = IsPermutation(w, levels.size());
         for (size_t i = 0; ok && i < w.size(); ++i) {
-            ok = levels[w[i]].world == levels[i].world && levels[w[i]].boss == levels[i].boss;
+            ok = levels[w[i]].world == levels[i].world && levels[w[i]].kind == levels[i].kind;
         }
         withinOk += ok;
         const auto a = Gen(0, LevelShuffle::AnyWorld, seed).levelMap;
         ok = IsPermutation(a, levels.size());
         for (size_t i = 0; ok && i < a.size(); ++i) {
-            ok = levels[a[i]].boss == levels[i].boss;
+            ok = levels[a[i]].kind == levels[i].kind;
             crossed += levels[a[i]].world != levels[i].world;
-            bossesMoved += levels[i].boss && a[i] != i;
+            bossesMoved += levels[i].Boss() && a[i] != i;
         }
         anyOk += ok;
     }
     Check(withinOk == 200, "200 seeds within worlds: permutations, every level stays in its world, castles stay castles");
     Check(anyOk == 200, "200 seeds from any world: permutations, castles only trade with castles");
     Check(crossed > 0 && bossesMoved > 0, "and from any world, levels and castles do change worlds");
-    Check(Gen(0, LevelShuffle::Off, 1).levelMap.empty() && Gen(0, LevelShuffle::OtherGames, 1).levelMap.empty() &&
-              Gen(3, LevelShuffle::AnyWorld, 1).levelMap.empty(),
-          "off, other games (not built) and a game with no catalogue yet: no table");
+    Check(Gen(0, LevelShuffle::Off, 1).levelMap.empty() && Gen(0, LevelShuffle::OtherGames, 1).levelMap.empty(),
+          "off, and other games (not built): no table");
     Randomizer::GameSettings enemies;
     enemies.enemies = Randomizer::EnemyShuffle::OwnGame;
     Randomizer::GameSettings anyWorld;
@@ -251,13 +252,13 @@ void CheckLevelGenerator() {
         const auto e = Gen(1, LevelShuffle::AnyWorld, seed, LostLevelsWorlds::OneToEight).levelMap;
         bool ok = IsPermutation(e, ll.size());
         for (size_t i = 0; ok && i < e.size(); ++i) {
-            ok = ll[i].world >= 8 ? e[i] == i : (ll[e[i]].world < 8 && ll[e[i]].boss == ll[i].boss);
+            ok = ll[i].world >= 8 ? e[i] == i : (ll[e[i]].world < 8 && ll[e[i]].kind == ll[i].kind);
         }
         eightOk += ok;
         const auto t = Gen(1, LevelShuffle::AnyWorld, seed, LostLevelsWorlds::NineThenAToD).levelMap;
         ok = IsPermutation(t, ll.size());
         for (size_t i = 0; ok && i < t.size(); ++i) {
-            ok = (ll[t[i]].world <= 8) == (ll[i].world <= 8) && ll[t[i]].boss == ll[i].boss;
+            ok = (ll[t[i]].world <= 8) == (ll[i].world <= 8) && ll[t[i]].kind == ll[i].kind;
             nineMixed += ll[i].world < 8 && ll[t[i]].world == 8;
         }
         twoPoolsOk += ok;
@@ -280,16 +281,45 @@ void CheckLevelGenerator() {
     for (uint64_t seed = 1; seed <= 200; ++seed) {
         const auto a = Gen(2, LevelShuffle::AnyWorld, seed).levelMap;
         bool ok = IsPermutation(a, s2.size());
-        for (size_t i = 0; ok && i < a.size(); ++i) ok = s2[a[i]].boss == s2[i].boss;
+        for (size_t i = 0; ok && i < a.size(); ++i) ok = s2[a[i]].kind == s2[i].kind;
         smb2Ok += ok;
     }
-    Check(smb2Ok == 200 && s2.size() == 20 && s2[2].boss && s2[19].boss && !s2[18].boss,
+    Check(smb2Ok == 200 && s2.size() == 20 && s2[2].Boss() && s2[19].Boss() && !s2[18].Boss(),
           "200 seeds: permutations, x-3 and 7-2 only trade with each other (7-1 is an ordinary level)");
     Check(Gen(0, LevelShuffle::AnyWorld, 12345).levelMap == any,
           "SMB1's table did not move when SMB2U joined (each game's stream keeps its own version)");
 
+    std::printf("\n-- the level shuffle's generator (SMB3) --\n");
+    using Randomizer::LevelKind;
+    const auto s3 = Randomizer::Levels(3);
+    int normal = 0, mid = 0, worldBoss = 0;
+    for (const auto& e : s3) {
+        normal += e.kind == LevelKind::Normal;
+        mid += e.kind == LevelKind::MidBoss;
+        worldBoss += e.kind == LevelKind::WorldBoss;
+    }
+    Check(s3.size() == 81 && normal == 60 && mid == 14 && worldBoss == 7,
+          "81 panels: 60 levels, 14 fortresses, 7 airships");
+    Check(Gen(3, LevelShuffle::AnyWorld, 12345).levelMap ==
+              std::vector<uint16_t>{25, 69, 13, 72, 31, 5,  40, 59, 50, 67, 56, 41, 7,  29, 62, 71, 1,  2,  36, 39, 61,
+                                    70, 66, 74, 58, 45, 26, 22, 14, 49, 30, 20, 57, 33, 3,  60, 15, 10, 19, 54, 16, 52,
+                                    21, 17, 55, 53, 46, 77, 63, 18, 34, 12, 64, 51, 32, 75, 38, 9,  80, 47, 8,  11, 76,
+                                    6,  79, 35, 27, 42, 0,  23, 65, 43, 48, 37, 68, 4,  28, 24, 78, 44, 73},
+          "any world, seed 12345: the Python model's table");
+    int smb3Ok = 0;
+    for (uint64_t seed = 1; seed <= 200; ++seed) {
+        const auto a = Gen(3, LevelShuffle::AnyWorld, seed).levelMap;
+        const auto w = Gen(3, LevelShuffle::WithinWorld, seed).levelMap;
+        bool ok = IsPermutation(a, s3.size()) && IsPermutation(w, s3.size());
+        for (size_t i = 0; ok && i < a.size(); ++i) {
+            ok = s3[a[i]].kind == s3[i].kind && s3[w[i]].kind == s3[i].kind && s3[w[i]].world == s3[i].world;
+        }
+        smb3Ok += ok;
+    }
+    Check(smb3Ok == 200, "200 seeds: levels, fortresses and airships each only trade among themselves");
+
     Check(Gen(1, LevelShuffle::AnyWorld, 7, LostLevelsWorlds::NineThenAToD).levelMap[35] < 36 &&
-              !ll[8 * 4 + 2].boss,
+              !ll[8 * 4 + 2].Boss(),
           "9-3 is not a boss: it shuffles with the ordinary levels");
 }
 
@@ -512,6 +542,13 @@ struct Rig {
             }
         }
         cart->Smb2u().SetOptions(smb2);
+        Games::SMB3::Game::Options smb3;
+        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+            if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 3)) {
+                smb3.levelMap = rec->levelMap;
+            }
+        }
+        cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
         });
@@ -872,6 +909,102 @@ void CheckSmb2uLevelShuffle() {
     fs::remove_all(dir, ec);
 }
 
+void CheckSmb3LevelShuffle() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: world 1's 1-1 panel plays 3-1 --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_smb3");
+    const auto levels = Randomizer::Levels(3);
+    auto indexOf = [&](uint16_t id) {
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (levels[i].id == id) return static_cast<uint16_t>(i);
+        }
+        return static_cast<uint16_t>(0xFFFF);
+    };
+    const uint16_t oneOne = indexOf(0x0204);   // world 1, row 2, column 4
+    const uint16_t threeOne = indexOf(0x2804); // world 3, row 8, column 4
+    Check(oneOne != 0xFFFF && threeOne != 0xFFFF, "the catalogue has 1-1 and 3-1 by their map positions");
+    Randomizer::Record rec = Gen(3, Randomizer::LevelShuffle::AnyWorld, 1);
+    for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+    rec.levelMap[oneOne] = threeOne;
+    rec.levelMap[threeOne] = oneOne;
+
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    // The title: Start until the save buffer is unpacked ($0103), then the map.
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    Check(onMap, "world 1's map, Mario under control");
+    for (uint16_t pad : {Input::kRight, Input::kRight, Input::kUp, Input::kUp}) r.Tap(pad, 20, 4);
+    Check(w8(Ram::Overworld_Mario_XPosLo) == 0x40 && w8(Ram::Overworld_Mario_YPosLo) == 0x20, "Mario walks onto 1-1's panel");
+    for (int f = 0; f < 400; ++f) r.Frame(f < 4 ? Input::kA : 0);
+    const uint32_t previous = w8(Ram::Level_PreviousLevelDataLo) | (w8(Ram::Level_PreviousLevelDataLo + 1) << 8) |
+                              (static_cast<uint32_t>(w8(Ram::Level_PreviousLevelDataLo + 2)) << 16);
+    char what[160];
+    std::snprintf(what, sizeof what, "1-1's panel plays 3-1: level $%06X (3-1 is $259789), tileset %u (water, 6), world %u",
+                  previous, w8(Ram::Global_TilesetFromHeader), w8(Ram::Global_CurrentWorld) + 1);
+    Check(previous == 0x259789 && w8(Ram::Global_TilesetFromHeader) == 0x06 && w8(Ram::Global_CurrentWorld) == 0x02, what);
+
+    std::error_code ec0;
+    fs::remove_all(dir, ec0);
+
+    // A second run, 1-1's panel dealt 3-2, which is then cleared (the level
+    // loop's $14, with $0713 clear: not a death). The map gets world 1 back
+    // and marks the slot's panel, 1-1's, as cleared.
+    const uint16_t threeTwo = indexOf(0x2404);
+    rec.levelMap[threeOne] = threeOne;
+    rec.levelMap[oneOne] = threeTwo;
+    rec.levelMap[threeTwo] = oneOne;
+    Rig r2;
+    if (!r2.Boot(FreshDir("smas_randomizer_check_smb3b"))) {
+        Check(false, "boot");
+        return;
+    }
+    r2.save->SwitchMode(r2.bus, SaveMode::Randomizer);
+    r2.save->Records().Put(0, rec);
+    r2.bus.Write8(0x70000E, 0x00);
+    r2.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    auto v8 = [&](uint32_t a) { return r2.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    for (int f = 0; f < 2400 && v8(0x0103) == 0; ++f) r2.Frame((f % 40) < 3 ? Input::kStart : 0);
+    for (int f = 0; f < 600 && v8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r2.Frame(0);
+    for (uint16_t pad : {Input::kRight, Input::kRight, Input::kUp, Input::kUp}) r2.Tap(pad, 20, 4);
+    for (int f = 0; f < 400; ++f) r2.Frame(f < 4 ? Input::kA : 0);
+    const bool inThreeTwo = v8(Ram::Global_CurrentWorld) == 0x02 && v8(Ram::Global_TilesetFromHeader) == 0x04;
+    // 1-1's bit in the cleared-level bitmap ($7E1D00: screen << 4 | column,
+    // bit $80 >> row), clear on the way in.
+    const bool clearBefore = (v8(0x1D04) & 0x80) != 0;
+    r2.bus.Write8(0x7E0713, 0x00);
+    r2.bus.Write8(0x7E0014, 0x01);
+    bool back = false;
+    for (int f = 0; f < 1500 && !back; ++f) {
+        r2.Frame(0);
+        back = v8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    for (int f = 0; f < 120; ++f) r2.Frame(0);
+    const uint8_t tile = v8(Ram::Global_CurrentlyProcessedMap16TileLo);
+    std::snprintf(what, sizeof what,
+                  "1-1's panel dealt 3-2 (%s) and cleared: %s, world %u current (want 1), 1-1's panel now tile $%02X",
+                  inThreeTwo ? "entered" : "NOT entered", back ? "back on the map" : "NOT back on the map",
+                  v8(Ram::Global_CurrentWorld) + 1, tile);
+    Check(inThreeTwo && back && v8(Ram::Global_CurrentWorld) == 0x00 &&
+              Games::SMB3::EnhancedSaveMap::IsClearedPanel(tile),
+          what);
+    Check(!clearBefore && (v8(0x1D04) & 0x80) != 0, "and 1-1's cleared bit went from clear to set");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -891,6 +1024,7 @@ int main(int argc, char** argv) {
         CheckSmb1LevelShuffle();
         CheckSmbllLevelShuffle();
         CheckSmb2uLevelShuffle();
+        CheckSmb3LevelShuffle();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

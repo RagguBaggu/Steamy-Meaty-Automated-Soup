@@ -198,6 +198,10 @@ public:
         // entered again, and each player's power-up is saved and restored
         // (in the file's port-only block, Games/SMAS/EnhancedSave.h).
         bool enhancedSave = false;
+        // The randomizer's level shuffle (docs/RANDOMIZER_PLAN.md,
+        // Randomizer.cpp): one entry per slot of Randomizer::Levels(3), slot
+        // -> the level played there. Empty: every panel plays its own.
+        std::vector<uint16_t> levelMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -539,6 +543,18 @@ private:
     std::function<void(bool after)> debugFrameHook_; // SetDebugFrameHook
     Options options_;                                // SetOptions
     uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;
+    // The randomizer's level shuffle (Randomizer.cpp): while a shuffled level
+    // plays, Global_CurrentWorld is the content's, and this is the slot's.
+    struct RandoState {
+        bool inContent = false;
+        uint8_t slotWorld = 0;
+    } rando_;
+    // CODE_29BF84 has picked the panel's level: the slot's content instead.
+    void RandoPickLevel(bool battle);
+    // The level is over (CODE_208F7C): the slot's world back.
+    void RandoLeaveLevel();
+    // The world the status bar names: the slot's.
+    uint8_t RandoShownWorld() const;
     uint8_t debugForceTileset_ = 0;
     std::string debugStopName_;
     std::set<std::string> stubsHit_;

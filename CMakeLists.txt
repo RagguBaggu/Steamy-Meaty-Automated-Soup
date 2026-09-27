@@ -182,6 +182,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelLoadBattle.cpp
     Source/Games/SMB3/LevelEngineM9Duel1.cpp
     Source/Games/SMB3/LevelEngineM9Duel2.cpp
+    Source/Games/SMB3/Randomizer.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

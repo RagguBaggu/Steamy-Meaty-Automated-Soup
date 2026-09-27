@@ -329,7 +329,7 @@ void Game::DrawWorldNumberOnStatusBar() {
     // SMB3_DrawWorldNumberOnStatusBar_Main ($29E730; listing line 105575):
     // one digit at VRAM $260F.
     const uint8_t y = R8(Ram::Global_StripeImageUploadIndexLo);
-    W8(StripeImageUploadTable::LowByte(2) + y, static_cast<uint8_t>((R8(Ram::Global_CurrentWorld) + 1) | 0x90));
+    W8(StripeImageUploadTable::LowByte(2) + y, static_cast<uint8_t>((RandoShownWorld() + 1) | 0x90)); // (the randomizer's slot)
     W8(StripeImageUploadTable::HighByte(2) + y, 0x22);
     W8(StripeImageUploadTable::LowByte(3) + y, 0xFF);
     W8(StripeImageUploadTable::LowByte(0) + y, 0x0F);

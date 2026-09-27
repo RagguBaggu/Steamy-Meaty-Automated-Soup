@@ -19,13 +19,25 @@ enum class Theme : uint8_t {
     Castle,   // castles, fortresses, airships: a boss at the end
 };
 
+// What a level does to the run when it is cleared. Levels only ever trade
+// with levels of the same kind (plan §4.1, the boss rule).
+enum class LevelKind : uint8_t {
+    Normal,
+    MidBoss,   // SMB3's fortresses: Boom Boom, and a lock off the map
+    WorldBoss, // ends the world: a castle, SMB2U's x-3 and 7-2, an airship
+};
+
 struct LevelEntry {
     uint8_t world; // 0-based
     uint8_t level; // 0-based, as the game counts them on screen
     Theme theme;
-    // Ends in a boss and moves the run to the next world. Boss levels only
-    // ever trade with each other (plan §4.1, the boss rule).
-    bool boss;
+    LevelKind kind;
+    // The game's own name for the slot, where it needs one: SMB3's map
+    // position, world << 12 | row << 8 | column (what CODE_29BF84 looks
+    // the level up by). 0 elsewhere.
+    uint16_t id = 0;
+
+    bool Boss() const { return kind == LevelKind::WorldBoss; }
 };
 
 // A game's levels; empty until that game's level shuffle is built.

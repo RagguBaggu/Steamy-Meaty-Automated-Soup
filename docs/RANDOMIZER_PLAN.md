@@ -636,6 +636,45 @@ unchanged. `RandomizerCheck` covers:
 - slot 1-2 started directly plays 7-1;
 - a game over continues from world 1.
 
+**R2 for SMB3 is done (2026-09-27), so R2 is complete for all four
+games.** SMB3's slots are map panels of three kinds, each trading only
+among itself:
+
+- 60 numbered levels (plus Angry Sun, Pyramid, the two Muncher levels, and
+  8-1 and 8-2);
+- 14 fortresses;
+- 7 airships (the castle tile's boarding level, and the fleeing airship
+  map sprite).
+
+They are named from the disassembly's `Level Coordinates.txt` against the
+ROM's panel tables, and keyed by map position (`LevelEntry::id`). The
+catalogue now pools by `LevelKind` (normal, mid-boss, world boss) instead
+of a boss flag, which leaves the other games' tables exactly as they were.
+
+Staying where they are: toad houses, spades, Hammer Bros, map pipes,
+World 5's tower and its exit to the surface, world 8's tanks, boat, air
+force, hands and Bowser's castle, and the warp zone.
+
+`Source/Games/SMB3/Randomizer.cpp`:
+
+- **In:** after `CODE_29BF84`'s pick, it puts the content's level, sprite
+  list and tileset in place (found by the content's own position in its
+  own world's tables) and makes `Global_CurrentWorld` the content's. That
+  gives each airship its own Koopaling, and each level its own palettes.
+- **Out:** `CODE_208F7C`, which every way out of a level passes through,
+  puts the slot's world back. The map then marks, unlocks and breaks by
+  the panel under the player, so all of that is the slot's.
+- **Shown:** the status bar names the slot's world.
+
+Generator v5. `RandomizerCheck` covers:
+- 1-1's panel plays 3-1, with its level, tileset and world 3;
+- 1-1's panel dealt 3-2 and cleared: back to world 1's map, with 1-1's own
+  cleared bit set.
+
+`Smb3Probe --check` and `EnhancementsCheck` pass with the shuffle off. Not
+exercised at runtime: a fortress or airship swap, and the fleeing airship
+map sprite.
+
 ## 10. Verification
 
 - **Normal mode is unchanged:** `wram_gate.py` (the 154-run whole-state

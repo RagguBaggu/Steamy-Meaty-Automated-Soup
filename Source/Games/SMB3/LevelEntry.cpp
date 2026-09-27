@@ -360,6 +360,7 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
     // CODE_2086FB.
+    RandoPickLevel(battle != 0); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
         const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;
@@ -904,6 +905,7 @@ Game::Next Game::LevelDone_CODE_208F76() {
 
 Game::Next Game::LevelDone_CODE_208F7C() {
     // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
+    RandoLeaveLevel(); // not in the cartridge: the randomizer's slot's world back (Randomizer.cpp)
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
         return Next::Level_208691;

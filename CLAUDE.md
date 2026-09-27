@@ -968,6 +968,11 @@ here.
   swap happens at the level preview, and the slot comes back at a clear, a
   game over and a save. Every level-to-level exit leads to sublevel 0,
   page 0, which the `$051F` entrance tables confirm for all levels.
+  **SMB3 (same day), which completes R2 for all four games:** map panels
+  shuffle within three kinds (levels, fortresses, airships), keyed by map
+  position and named by the disassembly's `Level Coordinates.txt`. The
+  content's pointers and world go in after `CODE_29BF84`'s pick, and
+  `CODE_208F7C` restores the slot's world.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

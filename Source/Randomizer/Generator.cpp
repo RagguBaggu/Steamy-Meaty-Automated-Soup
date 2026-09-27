@@ -21,6 +21,7 @@ uint16_t GameStreamVersion(uint8_t game) {
         case 0: return 3; // SMB1's stream moved to 3 with The Lost Levels', before this existed
         case 1: return 3;
         case 2: return 4;
+        case 3: return 5;
         default: return 1;
     }
 }
@@ -54,7 +55,9 @@ std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, 
         map[i] = static_cast<uint16_t>(i);
     }
     // One pool at a time: its slots, in catalogue order, get its contents in
-    // shuffled order. Bosses are always a pool of their own.
+    // shuffled order. Each kind (Catalog.h) is a pool of its own; a pool of
+    // one or none draws nothing, so a game without mid-bosses shuffles as it
+    // did before they existed.
     auto shufflePool = [&](auto&& inPool) {
         std::vector<uint16_t> slots;
         for (size_t i = 0; i < levels.size(); ++i) {
@@ -75,8 +78,11 @@ std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, 
         }
         for (uint8_t w = 0; w < worlds; ++w) {
             // A world the run never plays (group -1) stays as it is.
-            shufflePool([&, w](const LevelEntry& e) { return e.world == w && ShuffleGroup(game, settings, e) >= 0 && !e.boss; });
-            shufflePool([&, w](const LevelEntry& e) { return e.world == w && ShuffleGroup(game, settings, e) >= 0 && e.boss; });
+            for (LevelKind kind : {LevelKind::Normal, LevelKind::MidBoss, LevelKind::WorldBoss}) {
+                shufflePool([&, w, kind](const LevelEntry& e) {
+                    return e.world == w && ShuffleGroup(game, settings, e) >= 0 && e.kind == kind;
+                });
+            }
         }
     } else {
         // Group by group, in order; bosses and the rest apart within each.
@@ -85,8 +91,9 @@ std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, 
             groups = std::max(groups, ShuffleGroup(game, settings, e) + 1);
         }
         for (int g = 0; g < groups; ++g) {
-            shufflePool([&](const LevelEntry& e) { return ShuffleGroup(game, settings, e) == g && !e.boss; });
-            shufflePool([&](const LevelEntry& e) { return ShuffleGroup(game, settings, e) == g && e.boss; });
+            for (LevelKind kind : {LevelKind::Normal, LevelKind::MidBoss, LevelKind::WorldBoss}) {
+                shufflePool([&, kind](const LevelEntry& e) { return ShuffleGroup(game, settings, e) == g && e.kind == kind; });
+            }
         }
     }
     return map;
