@@ -508,6 +508,10 @@ void Game::Level_State03_Gameplay() {
 }
 
 void Game::LoadSaveBufferIntoPlayerRAM() {
+    // Not in the cartridge: a game has started, so the randomizer may act
+    // from here on, both players in their slots.
+    randoArmed_ = true;
+    rando_ = {};
     // CODE_0FD051: the shell's $7FFB00 save chunk into player RAM, then
     // the top score. **$0F03 picks a different routine entirely**, not an
     // early exit: CODE_0FD096 starts a fresh game from the game-select
@@ -1126,12 +1130,12 @@ void Game::Loader03_WorldNumber() {
     const uint32_t t = kStripeImageUploadTable + x;
     bus_.Write16(t + 0x00, 0x7358); // -> bytes $58 $73: VRAM $5873
     bus_.Write16(t + 0x02, 0x0500); // -> flags $00, size $05: six data bytes
-    bus_.Write8(t + 0x04, static_cast<uint8_t>(currentWorld_ + 1));
+    bus_.Write8(t + 0x04, static_cast<uint8_t>(RandoShownWorld(0) + 1)); // the randomizer's slot
     bus_.Write8(t + 0x05, 0x20);
     bus_.Write8(t + 0x07, 0x20);
     bus_.Write8(t + 0x09, 0x20);
     bus_.Write8(t + 0x06, 0x24); // the '-'
-    bus_.Write8(t + 0x08, static_cast<uint8_t>(currentLevelNumberDisplay_ + 1));
+    bus_.Write8(t + 0x08, static_cast<uint8_t>(RandoShownLevel(0) + 1));
     bus_.Write8(t + 0x0A, 0xFF);
     // On the title screen proper -- not in a level, not in the shell's
     // attract demo, and only while the menu-options index is
@@ -1292,8 +1296,8 @@ void Game::BufferStatusBarText(uint8_t which) {
         }
         // CODE_0D8E56
         bus_.Write8(0x1712, lives);
-        bus_.Write8(0x172C, static_cast<uint8_t>(currentWorld_ + 1));
-        bus_.Write8(0x1730, static_cast<uint8_t>(currentLevelNumberDisplay_ + 1));
+        bus_.Write8(0x172C, static_cast<uint8_t>(RandoShownWorld(0) + 1)); // the randomizer's slot
+        bus_.Write8(0x1730, static_cast<uint8_t>(RandoShownLevel(0) + 1));
         return;
     }
     // CODE_0D8E68: the name, for `which` of 2 or 3.
@@ -1568,6 +1572,7 @@ uint8_t Game::ReadLevelIDByte() {
 
 void Game::LoadLevelID() {
     // CODE_0EC34C.
+    RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     sublevelIDAndTileset_ = ReadLevelIDByte();
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
     unknownRAM00BA_ = currentLevelType_;

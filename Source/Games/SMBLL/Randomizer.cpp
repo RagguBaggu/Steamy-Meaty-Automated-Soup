@@ -1,0 +1,151 @@
+// The randomizer for The Lost Levels (docs/RANDOMIZER_PLAN.md §4.3). Not in
+// the cartridge: none of this runs unless Options::levelMap or
+// Options::worldsPlayed is set, which only the app does, for a
+// Randomizer-mode file.
+//
+// SMB1's Randomizer.cpp is the model, and its comment explains the slot and
+// content scheme: while a level plays the counters ($075F world, $075C the
+// level shown, $0760 the area) hold the content's coordinates, and the slot
+// goes back into them wherever the run moves on -- the flagpole walk, the
+// axe, a warp, a game over, a save. SMBLL's deltas:
+//
+//  - thirteen worlds, 1-8, 9 and A-D (0-12), so 52 slots;
+//  - hard mode is content too: A-D reuse areas of worlds 1-4, and $07FB
+//    is what turns them into A-D (their objects, their sublevel entries,
+//    their enemies). So a content level brings its own $07FB/$076A -- on
+//    for A-D, off otherwise -- and the run's come back at each exit. The
+//    game only ever sets them for the run itself (the roll-over into A),
+//    which happens after the exit;
+//  - Options::worldsPlayed: worlds 1-8 only, where the 8-4 ending closes the
+//    game the way D-4's does ($1680 stays 1, so the ending's menu hands back
+//    to the shell), or world 9 always open (a warp no longer sets
+//    NoWorld9Flag).
+//
+// The two-player swap exchanges the counters but not the hard-mode flags,
+// which the game keeps once for the run; the swap applies the new player's
+// content flags.
+
+#include "Core/Bus.h"
+#include "Games/SMBLL/Constants.h"
+#include "Games/SMBLL/Game.h"
+
+namespace Games::SMBLL {
+
+namespace {
+constexpr size_t kSlotCount = 52;
+constexpr uint8_t kWorldCount = 13;
+constexpr uint8_t kFirstHardWorld = 9; // A
+} // namespace
+
+bool Game::RandoLevelShuffleOn() const {
+    return randoArmed_ && options_.levelMap.size() == kSlotCount;
+}
+
+uint8_t Game::RandoMainArea(uint8_t world, uint8_t display) const {
+    return bus_.Read8(kROM_WorldLevelIndexTable + static_cast<uint32_t>((world << 2) | (display & 0x03)));
+}
+
+uint8_t Game::RandoFirstArea(uint8_t world, uint8_t display) const {
+    const uint8_t main = RandoMainArea(world, display);
+    if ((display & 0x03) == 0) {
+        return main;
+    }
+    const uint8_t previous = RandoMainArea(world, static_cast<uint8_t>(display - 1));
+    return static_cast<uint8_t>(main - previous == 2 ? main - 1 : main);
+}
+
+bool Game::RandoEnterSlot() {
+    if (!RandoLevelShuffleOn() || rando_[0].inContent || currentWorld_ >= kWorldCount) {
+        return false;
+    }
+    const uint8_t world = currentWorld_;
+    const uint8_t display = static_cast<uint8_t>(currentLevelNumberDisplay_ & 0x03);
+    const uint16_t content = options_.levelMap[static_cast<size_t>((world << 2) | display)];
+    if (content >= kSlotCount) {
+        return false;
+    }
+    rando_[0] = {true, world, display, hardModeActiveFlag_, useHardModeEnemyBehaviorFlag_};
+    currentWorld_ = static_cast<uint8_t>(content >> 2);
+    currentLevelNumberDisplay_ = static_cast<uint8_t>(content & 0x03);
+    currentLevel_ = RandoFirstArea(currentWorld_, currentLevelNumberDisplay_);
+    const uint8_t hard = currentWorld_ >= kFirstHardWorld ? 0x01 : 0x00;
+    hardModeActiveFlag_ = hard;
+    useHardModeEnemyBehaviorFlag_ = hard;
+    return true;
+}
+
+void Game::RandoLeaveToSlot(int player) {
+    RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (!slot.inContent) {
+        return;
+    }
+    uint8_t& world = player == 0 ? currentWorld_ : otherPlayersWorld_;
+    uint8_t& display = player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+    uint8_t& area = player == 0 ? currentLevel_ : otherPlayersLevel_;
+    world = slot.world;
+    display = slot.display;
+    area = RandoMainArea(slot.world, slot.display);
+    if (player == 0) {
+        hardModeActiveFlag_ = slot.runHardMode;
+        useHardModeEnemyBehaviorFlag_ = slot.runHardEnemies;
+    }
+    slot.inContent = false;
+}
+
+void Game::RandoAbandonContent() {
+    RandoSlot& slot = rando_[0];
+    if (!slot.inContent) {
+        return;
+    }
+    hardModeActiveFlag_ = slot.runHardMode;
+    useHardModeEnemyBehaviorFlag_ = slot.runHardEnemies;
+    slot.inContent = false;
+}
+
+uint8_t Game::RandoShownWorld(int player) const {
+    const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (slot.inContent) {
+        return slot.world;
+    }
+    return player == 0 ? currentWorld_ : otherPlayersWorld_;
+}
+
+uint8_t Game::RandoShownLevel(int player) const {
+    const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (slot.inContent) {
+        return slot.display;
+    }
+    return player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+}
+
+void Game::RandoSlotCountersForSave() {
+    for (int player = 0; player < 2; ++player) {
+        const size_t p = static_cast<size_t>(player);
+        randoSaveStashed_[p] = rando_[p].inContent;
+        if (!rando_[p].inContent) {
+            continue;
+        }
+        uint8_t& world = player == 0 ? currentWorld_ : otherPlayersWorld_;
+        uint8_t& display = player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+        uint8_t& area = player == 0 ? currentLevel_ : otherPlayersLevel_;
+        randoSaveStash_[p] = {world, display, area};
+        world = rando_[p].world;
+        display = rando_[p].display;
+        area = RandoMainArea(rando_[p].world, rando_[p].display);
+    }
+}
+
+void Game::RandoRestoreAfterSave() {
+    for (int player = 0; player < 2; ++player) {
+        const size_t p = static_cast<size_t>(player);
+        if (!randoSaveStashed_[p]) {
+            continue;
+        }
+        randoSaveStashed_[p] = false;
+        (player == 0 ? currentWorld_ : otherPlayersWorld_) = randoSaveStash_[p][0];
+        (player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_) = randoSaveStash_[p][1];
+        (player == 0 ? currentLevel_ : otherPlayersLevel_) = randoSaveStash_[p][2];
+    }
+}
+
+} // namespace Games::SMBLL

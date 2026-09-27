@@ -436,8 +436,8 @@ void Game::EnterPipeDownwards() {
         // The warp-zone flag indexes the world table directly -- SMB1 works
         // out which of three pipes this is from the player's X.
         const uint8_t x = static_cast<uint8_t>(warpZoneActiveFlag_ & 0x0F);
-        if (currentWorld_ < 0x08) {
-            noWorld9Flag_ = 0x01; // warping from worlds 1-8 forfeits world 9
+        if (currentWorld_ < 0x08 && !RandoWorld9AlwaysOpen()) {
+            noWorld9Flag_ = 0x01; // warping from worlds 1-8 forfeits world 9 (unless the randomizer keeps it open)
         }
         // CODE_0DE5D4. The `LDX.w DATA_0EC499,y` here reads bank $0D (the
         // DBR) and is overwritten by the TYX after it; it has no effect.
@@ -449,6 +449,12 @@ void Game::EnterPipeDownwards() {
         sublevelStartingScreen_ = 0x00;
         currentLevel_ = 0x00;
         currentLevelNumberDisplay_ = 0x00;
+        // Not in the cartridge: the warp's world is a randomizer slot, so
+        // load the level that plays there.
+        RandoAbandonContent();
+        if (RandoEnterSlot()) {
+            sublevelIDAndTileset_ = ReadLevelIDByte();
+        }
         triggeredScreenExitFlag_ = 0x00;
         ++canFindHidden1upFlag_;
         ++unknownRAM0757_;
@@ -577,6 +583,9 @@ void Game::EraseCollidedTile() {
 
 // CODE_0DE429: the player walked into the axe at the end of a castle.
 void Game::ReachedCastleAxe() {
+    // Not in the cartridge: the cutscene is the randomizer's slot's -- Toad,
+    // or Peach and an ending only in the 8-4 and D-4 slots.
+    RandoLeaveToSlot(0);
     currentState_ = 0x00;
     gameMode_ = 0x02; // the cutscene
     if (bus_.Read8(0x2142) != kLevelMusic_PassedBoss) {

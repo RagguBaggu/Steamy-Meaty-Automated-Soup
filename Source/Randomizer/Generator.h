@@ -16,9 +16,13 @@ namespace Randomizer {
 // keeps the version that made it; its seed code reproduces it only on that
 // version, and the saved tables stay authoritative either way.
 //
-// Version 1 (R1): no shuffle is implemented yet, so every table is left
-// empty (identity) whatever the settings say.
-inline constexpr uint16_t kGeneratorVersion = 1;
+// Version 1 (R1): no shuffle; every table empty (identity).
+// Version 2 (R2): the same-game level shuffle (levels within their worlds,
+// or from any world), for SMB1. Boss levels only trade with boss levels.
+// Levels from other games (R4) are not built: a record asking for them
+// keeps the identity table.
+// Version 3: The Lost Levels too, pooled by its worlds-played setting.
+inline constexpr uint16_t kGeneratorVersion = 3;
 
 // The seed of `game`'s stream: the generator version, the game, the
 // canonical settings blob and the seed, hashed together.
@@ -26,5 +30,10 @@ uint64_t StreamSeed(uint16_t generatorVersion, uint8_t game, uint8_t settingsVer
                     const std::vector<uint8_t>& settings, uint64_t seed);
 
 Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed);
+
+class Rng;
+// The level table for `game` (Catalog.h's numbering), drawn from `rng`;
+// empty when the level shuffle is off or not built for the game.
+std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, Rng& rng);
 
 } // namespace Randomizer

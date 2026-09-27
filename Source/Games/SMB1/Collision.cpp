@@ -399,6 +399,12 @@ void Game::EnterPipeDownwards() {
         sublevelStartingScreen_ = 0x00;
         currentLevel_ = 0x00;
         currentLevelNumberDisplay_ = 0x00;
+        // Not in the cartridge: the warp's world is a randomizer slot, so
+        // load the level that plays there.
+        rando_[0].inContent = false;
+        if (RandoEnterSlot()) {
+            sublevelIDAndTileset_ = ReadLevelIDByte();
+        }
         triggeredScreenExitFlag_ = 0x00;
         ++canFindHidden1upFlag_;
         ++unknownRAM0757_;
@@ -520,6 +526,9 @@ void Game::EraseCollidedTile() {
 
 // CODE_03E4D1: the player walked into the axe at the end of a castle.
 void Game::ReachedCastleAxe() {
+    // Not in the cartridge: the cutscene is the randomizer's slot's -- Toad,
+    // or Peach and the ending only in the eighth world's castle slot.
+    RandoLeaveToSlot(0);
     currentState_ = 0x00;
     gameMode_ = 0x02; // the cutscene
     if (bus_.Read8(0x2142) != kLevelMusic_PassedBoss) {

@@ -134,6 +134,11 @@ public:
         // Forgiving Damage: a hit on fire Mario takes the flower and leaves
         // him super, as in later Mario games, instead of making him small.
         bool forgivingDamage = false;
+        // The randomizer's level shuffle (docs/RANDOMIZER_PLAN.md §4): 32
+        // entries, slot world * 4 + level -> the level played there, same
+        // numbering. Empty: every slot plays its own level. See
+        // Randomizer.cpp.
+        std::vector<uint16_t> levelMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -330,6 +335,32 @@ private:
     void Gameplay();                             // CODE_03AD74 (line 6203): the per-frame level engine
     uint8_t ReadLevelIDByte();                   // CODE_04C01F (line 23327)
     void LoadLevelID();                          // CODE_04C00B (line 23312)
+
+    // --- The randomizer's level shuffle (Randomizer.cpp) ---
+    // Not in the cartridge. While a level plays, the world/level counters
+    // hold the *content's* coordinates, so every world check inside it
+    // (maze loops, Bowser, the bonus rooms' exits, checkpoints) behaves as it
+    // does at home; the slot is kept here and put back at each exit.
+    struct RandoSlot {
+        bool inContent = false; // the counters hold the content's coordinates
+        uint8_t world = 0;      // the slot, while they do
+        uint8_t display = 0;
+    };
+    bool RandoLevelShuffleOn() const;
+    // Counters in slot coordinates -> the content's first area. True if it
+    // translated (the caller reloads the level ID).
+    bool RandoEnterSlot();
+    // Player 0 (current) or 1 (other): counters back to the slot, at the
+    // level's last area, as the game's own exits expect.
+    void RandoLeaveToSlot(int player);
+    // What the "WORLD x-y" text shows for a player: the slot.
+    uint8_t RandoShownWorld(int player) const;
+    uint8_t RandoShownLevel(int player) const;
+    // SaveGame: both players' slots into the counters, and back.
+    void RandoSlotCountersForSave();
+    void RandoRestoreAfterSave();
+    uint8_t RandoFirstArea(uint8_t world, uint8_t display) const;
+    uint8_t RandoMainArea(uint8_t world, uint8_t display) const;
     void LoadLevelHeader();                      // CODE_04C041 (line 23349)
     void SetGrowVineAtLevelEntranceFlag();       // CODE_04C10B
     uint8_t ComputeRightEdgeScreen();            // CODE_03AF0F (line 6421)
@@ -878,6 +909,13 @@ private:
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
     bool playerRelativeCarry_ = false;          // the carry SMB1_CheckPlayerPositionRelativeToSprite_X returns
+    // The level shuffle (Randomizer.cpp): [0] the current player, [1] the
+    // other, swapped along with the counters. Armed once a game starts, so
+    // the title screen's 1-1 is never shuffled.
+    std::array<RandoSlot, 2> rando_{};
+    bool randoArmed_ = false;
+    std::array<std::array<uint8_t, 3>, 2> randoSaveStash_{}; // RandoSlotCountersForSave
+    std::array<bool, 2> randoSaveStashed_{};
 
     // ---- Direct page / low WRAM ($0000-$00FF) ----
     uint8_t& frameCounter_ = wram_[0x0009];     // RAM_SMB1_Global_FrameCounter $0009

@@ -55,6 +55,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Settings.cpp
     Source/Randomizer/Record.cpp
     Source/Randomizer/Generator.cpp
+    Source/Randomizer/Catalog.cpp
     Source/Games/SMAS/Boot.cpp
     Source/Games/SMAS/Cartridge.cpp
     Source/Games/SMB2U/Game.cpp
@@ -95,6 +96,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/CutsceneToad.cpp
     Source/Games/SMB1/Pause.cpp
     Source/Games/SMB1/RamMap.cpp
+    Source/Games/SMB1/Randomizer.cpp
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
     Source/Games/SMBLL/LevelLoad.cpp
@@ -119,6 +121,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Layer2.cpp
     Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
+    Source/Games/SMBLL/Randomizer.cpp
     Source/Games/SMB3/Game.cpp
     Source/Games/SMB3/VBlank.cpp
     Source/Games/SMB3/IRQ.cpp

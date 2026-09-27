@@ -451,7 +451,7 @@ void Game::LoadLevelPreviewGraphics() {
     uint16_t y = StripeIndex();
     // (The PAL/JP-only $16F6 patch is skipped in the USA build.)
     if (twoPlayerGameFlag_ != 0 && !(otherPlayersLifeCount_ & 0x80)) {
-        BufferWorldNumberStripe(y, currentWorld_, currentLevelNumberDisplay_, hardModeActiveFlag_);
+        BufferWorldNumberStripe(y, RandoShownWorld(0), RandoShownLevel(0), hardModeActiveFlag_);
     }
     // CODE_0493B4
     stripeImageToUpload_ = 0x06;

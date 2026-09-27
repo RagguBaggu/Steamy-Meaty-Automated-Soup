@@ -25,6 +25,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "Assets/AssetStore.h"
@@ -39,6 +40,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
@@ -89,6 +91,7 @@ void CheckSeeds() {
           "StreamSeed(generator 1, SMB2U, settings v1 05 01, seed) matches the model");
 
     Randomizer::SeedCode code;
+    code.settingsVersion = 1;
     code.settings = {0x05, 0x01};
     code.seed = 0xDEADBEEFCAFEF00Dull;
     const std::string text = Randomizer::FormatSeedCode(code);
@@ -162,6 +165,111 @@ void CheckStore() {
     // Records are written in game order, so the cut lands in game 3's.
     Check(truncated.Find(2, 1) != nullptr && truncated.Find(2, 3) == nullptr,
           "a truncated tail keeps the record before the cut and drops the cut one");
+}
+
+// --- the level shuffle's generator ------------------------------------------------
+
+std::vector<uint8_t> Settings(Randomizer::LevelShuffle levels,
+                              Randomizer::LostLevelsWorlds worlds = Randomizer::LostLevelsWorlds::OneToEight) {
+    Randomizer::GameSettings s;
+    s.levels = levels;
+    s.lostLevelsWorlds = worlds;
+    return Randomizer::EncodeSettings(s);
+}
+
+Randomizer::Record Gen(uint8_t game, Randomizer::LevelShuffle levels, uint64_t seed,
+                       Randomizer::LostLevelsWorlds worlds = Randomizer::LostLevelsWorlds::OneToEight) {
+    return Randomizer::Generate(game, Randomizer::kSettingsVersion, Settings(levels, worlds), seed);
+}
+
+bool IsPermutation(const std::vector<uint16_t>& map, size_t n) {
+    if (map.size() != n) return false;
+    std::vector<bool> seen(n, false);
+    for (uint16_t c : map) {
+        if (c >= n || seen[c]) return false;
+        seen[c] = true;
+    }
+    return true;
+}
+
+void CheckLevelGenerator() {
+    std::printf("\n-- the level shuffle's generator (SMB1) --\n");
+    using Randomizer::LevelShuffle;
+    const auto levels = Randomizer::Levels(0);
+    // Golden tables from the Python model of generator v3 (settings v2), seed 12345.
+    const std::vector<uint16_t> within = {2,  1,  0,  3,  5,  4,  6,  7,  9,  10, 8,  11, 13, 12, 14, 15,
+                                          18, 16, 17, 19, 20, 21, 22, 23, 26, 24, 25, 27, 29, 30, 28, 31};
+    const std::vector<uint16_t> any = {2,  12, 24, 27, 1,  25, 13, 31, 9,  29, 4,  15, 18, 8,  10, 19,
+                                       28, 0,  16, 11, 17, 21, 30, 23, 5,  6,  14, 7,  26, 22, 20, 3};
+    Check(Gen(0, LevelShuffle::WithinWorld, 12345).levelMap == within,
+          "levels within their worlds, seed 12345: the Python model's table");
+    Check(Gen(0, LevelShuffle::AnyWorld, 12345).levelMap == any,
+          "levels from any world, seed 12345: the Python model's table");
+
+    int withinOk = 0, anyOk = 0, crossed = 0, bossesMoved = 0;
+    for (uint64_t seed = 1; seed <= 200; ++seed) {
+        const auto w = Gen(0, LevelShuffle::WithinWorld, seed).levelMap;
+        bool ok = IsPermutation(w, levels.size());
+        for (size_t i = 0; ok && i < w.size(); ++i) {
+            ok = levels[w[i]].world == levels[i].world && levels[w[i]].boss == levels[i].boss;
+        }
+        withinOk += ok;
+        const auto a = Gen(0, LevelShuffle::AnyWorld, seed).levelMap;
+        ok = IsPermutation(a, levels.size());
+        for (size_t i = 0; ok && i < a.size(); ++i) {
+            ok = levels[a[i]].boss == levels[i].boss;
+            crossed += levels[a[i]].world != levels[i].world;
+            bossesMoved += levels[i].boss && a[i] != i;
+        }
+        anyOk += ok;
+    }
+    Check(withinOk == 200, "200 seeds within worlds: permutations, every level stays in its world, castles stay castles");
+    Check(anyOk == 200, "200 seeds from any world: permutations, castles only trade with castles");
+    Check(crossed > 0 && bossesMoved > 0, "and from any world, levels and castles do change worlds");
+    Check(Gen(0, LevelShuffle::Off, 1).levelMap.empty() && Gen(0, LevelShuffle::OtherGames, 1).levelMap.empty() &&
+              Gen(3, LevelShuffle::AnyWorld, 1).levelMap.empty(),
+          "off, other games (not built) and a game with no catalogue yet: no table");
+    Randomizer::GameSettings enemies;
+    enemies.enemies = Randomizer::EnemyShuffle::OwnGame;
+    Randomizer::GameSettings anyWorld;
+    anyWorld.levels = LevelShuffle::AnyWorld;
+    Check(!Randomizer::SettingsAvailable(0, enemies) && Randomizer::SettingsAvailable(0, anyWorld),
+          "SettingsAvailable: SMB1's level shuffle yes, the enemy shuffle not yet");
+
+    // The Lost Levels: 52 slots, pooled by the worlds-played setting.
+    std::printf("\n-- the level shuffle's generator (The Lost Levels) --\n");
+    using Randomizer::LostLevelsWorlds;
+    const auto ll = Randomizer::Levels(1);
+    const std::vector<uint16_t> llAny = {18, 6,  34, 19, 0,  26, 14, 23, 24, 32, 20, 27, 16, 35, 9,  31, 10, 17,
+                                         22, 15, 28, 21, 29, 11, 4,  2,  25, 7,  33, 5,  1,  3,  30, 8,  12, 13,
+                                         41, 45, 38, 51, 37, 48, 46, 43, 42, 40, 49, 39, 50, 36, 44, 47};
+    Check(Gen(1, LevelShuffle::AnyWorld, 12345, LostLevelsWorlds::NineThenAToD).levelMap == llAny,
+          "any world, 1-9 then A-D, seed 12345: the Python model's table");
+    int eightOk = 0, twoPoolsOk = 0, nineMixed = 0, allMixed = 0;
+    for (uint64_t seed = 1; seed <= 200; ++seed) {
+        const auto e = Gen(1, LevelShuffle::AnyWorld, seed, LostLevelsWorlds::OneToEight).levelMap;
+        bool ok = IsPermutation(e, ll.size());
+        for (size_t i = 0; ok && i < e.size(); ++i) {
+            ok = ll[i].world >= 8 ? e[i] == i : (ll[e[i]].world < 8 && ll[e[i]].boss == ll[i].boss);
+        }
+        eightOk += ok;
+        const auto t = Gen(1, LevelShuffle::AnyWorld, seed, LostLevelsWorlds::NineThenAToD).levelMap;
+        ok = IsPermutation(t, ll.size());
+        for (size_t i = 0; ok && i < t.size(); ++i) {
+            ok = (ll[t[i]].world <= 8) == (ll[i].world <= 8) && ll[t[i]].boss == ll[i].boss;
+            nineMixed += ll[i].world < 8 && ll[t[i]].world == 8;
+        }
+        twoPoolsOk += ok;
+        const auto a = Gen(1, LevelShuffle::AnyWorld, seed, LostLevelsWorlds::AllTogether).levelMap;
+        for (size_t i = 0; i < a.size(); ++i) allMixed += ll[i].world < 8 && ll[a[i]].world >= 9;
+    }
+    Check(eightOk == 200, "worlds 1-8: 200 seeds shuffle only 1-8 (castles with castles); 9-D stay");
+    Check(twoPoolsOk == 200 && nineMixed > 0,
+          "1-9 then A-D: 1-9 and A-D shuffle apart, and world 9's levels reach worlds 1-8");
+    Check(allMixed > 0, "1-D together: A-D levels reach worlds 1-8");
+    Check(Gen(1, LevelShuffle::AnyWorld, 7, LostLevelsWorlds::NineThenAToD).levelMap[35] < 36 &&
+              !ll[8 * 4 + 2].boss,
+          "9-3 is not a boss: it shuffles with the ordinary levels");
 }
 
 // --- SaveData's modes ---------------------------------------------------------------
@@ -356,6 +464,26 @@ struct Rig {
         shell.saveMode = static_cast<uint8_t>(save->Mode());
         shell.randomizerRecordMask = save->Records().PresenceMask();
         cart->Shell().SetOptions(shell);
+        // What UI::ActiveLevelMap hands SMB1: the running file's record, never
+        // during an attract demo.
+        Games::SMB1::Game::Options smb1;
+        smb1.enhancedSave = true;
+        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+            if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 0)) {
+                smb1.levelMap = rec->levelMap;
+            }
+        }
+        cart->Smb1().SetOptions(smb1);
+        Games::SMBLL::Game::Options smbll;
+        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+            if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 1)) {
+                smbll.levelMap = rec->levelMap;
+                if (const auto st = rec->DecodedSettings(); st && rec->settingsVersion >= 2) {
+                    smbll.worldsPlayed = static_cast<int8_t>(st->lostLevelsWorlds);
+                }
+            }
+        }
+        cart->Smbll().SetOptions(smbll);
         cart->RunFrame();
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
             save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step));
@@ -495,6 +623,131 @@ void CheckGameSelect() {
     fs::remove_all(dir, ec);
 }
 
+// --- SMB1 at runtime ----------------------------------------------------------------
+
+uint8_t Wram(Rig& r, uint16_t address) { return r.bus.Read8(0x7E0000u + address); }
+
+// Frames until SMB1 is in a level with the player in control ($0770 = 1,
+// $0772 = 3, $000F = 8), up to `limit`; false if never.
+bool WaitInLevel(Rig& r, int limit) {
+    for (int f = 0; f < limit; ++f) {
+        if (Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03 && Wram(r, 0x000F) == 0x08) return true;
+        r.Frame(0);
+    }
+    return false;
+}
+
+// The status bar's "WORLD w-l" digits: BG3's stripe at VRAM $5872 (blank,
+// world+1, '-', level+1), as the tile numbers the font gives digits.
+std::pair<int, int> ShownWorldLevel(Rig& r) {
+    const uint8_t* vram = r.ppu.DebugVRAM();
+    return {vram[0x5873 * 2], vram[0x5875 * 2]};
+}
+
+void CheckSmb1LevelShuffle() {
+    std::printf("\n-- SMB1: a shuffled run (slot 1-1 plays 3-2, 1-2 plays 2-2, 1-3 plays 7-3) --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_smb1");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    Randomizer::Record rec = Gen(0, Randomizer::LevelShuffle::AnyWorld, 1);
+    for (uint16_t i = 0; i < 32; ++i) rec.levelMap[i] = i;
+    rec.levelMap[0] = 9;   // 1-1 plays 3-2 (area $35)
+    rec.levelMap[1] = 5;   // 1-2 plays 2-2 (intro $29, then water $01)
+    rec.levelMap[2] = 26;  // 1-3 plays 7-3 (area $27)
+    rec.levelMap[9] = 0;
+    rec.levelMap[5] = 1;
+    rec.levelMap[26] = 2;
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    const bool in = WaitInLevel(r, 1200);
+    Check(in && Wram(r, 0x0750) == 0x35 && Wram(r, 0x075F) == 0x02 && Wram(r, 0x075C) == 0x01,
+          "slot 1-1 loads 3-2: area $35, the counters say world 3 level 2 while it plays");
+    auto [w, l] = ShownWorldLevel(r);
+    Check(w == 0x01 && l == 0x01, "the status bar still says WORLD 1-1 (the slot): tiles " + std::to_string(w) + "-" + std::to_string(l));
+
+    // A pit: the level restarts as itself.
+    const uint8_t lives = Wram(r, 0x075A);
+    r.cart->Smb1().DebugPokeRam(0x00BB, 0x02); // below the screen
+    for (int f = 0; f < 400 && Wram(r, 0x075A) == lives; ++f) r.Frame(0);
+    const bool back = WaitInLevel(r, 1200);
+    Check(back && Wram(r, 0x075A) == static_cast<uint8_t>(lives - 1) && Wram(r, 0x0750) == 0x35 && Wram(r, 0x075F) == 0x02,
+          "a death costs a life and restarts 3-2, not 1-1");
+
+    // Pause, SAVE: the file records the slot, and play goes on in 3-2.
+    r.Tap(0, 30);
+    r.Tap(Input::kStart, 90);
+    r.Tap(Input::kDown, 20);
+    r.Tap(Input::kStart, 90);
+    const uint32_t exBlock = 0x700800;
+    Check(r.bus.Read8(0x700010) == 0x00 && r.bus.Read8(exBlock + 0x11) == 0x00 && r.bus.Read8(exBlock + 0x12) == 0x00,
+          "SAVE records world 1 (the vanilla byte) and 1-1 (Enhanced Save), not 3-2");
+    Check(Wram(r, 0x075F) == 0x02 && Wram(r, 0x075C) == 0x01, "and the counters are 3-2's again afterwards");
+
+    // The flagpole: stage the end of the walk into the castle.
+    WaitInLevel(r, 600);
+    r.cart->Smb1().DebugPokeRam(0x000F, 0x05);
+    r.cart->Smb1().DebugPokeRam(0x0746, 0x05);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(Wram(r, 0x0750) == 0x29 && Wram(r, 0x075F) == 0x01 && Wram(r, 0x0760) == 0x01,
+          "the flagpole moves the run to slot 1-2, which starts 2-2 at its intro (area $29, world 2's area 1)");
+    const bool next = WaitInLevel(r, 2000);
+    std::tie(w, l) = ShownWorldLevel(r);
+    Check(next && w == 0x01 && l == 0x02, "the intro's status bar says WORLD 1-2: tiles " + std::to_string(w) + "-" + std::to_string(l));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void CheckSmbllLevelShuffle() {
+    std::printf("\n-- The Lost Levels: slot 1-1 plays A-1 (hard mode), 1-2 plays 9-2 --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_smbll");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    Randomizer::Record rec = Gen(1, Randomizer::LevelShuffle::AnyWorld, 1, Randomizer::LostLevelsWorlds::AllTogether);
+    for (uint16_t i = 0; i < 52; ++i) rec.levelMap[i] = i;
+    rec.levelMap[0] = 36;  // 1-1 plays A-1 (area $20, as 1-1's, but in hard mode)
+    rec.levelMap[36] = 0;
+    rec.levelMap[1] = 33;  // 1-2 plays 9-2 (water, area $06)
+    rec.levelMap[33] = 1;
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x04, 0x00, 0x00);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    const bool in = WaitInLevel(r, 1500);
+    Check(in && Wram(r, 0x0750) == 0x20 && Wram(r, 0x075F) == 0x09 && Wram(r, 0x07FB) == 0x01 && Wram(r, 0x076A) == 0x01,
+          "slot 1-1 loads A-1: area $20 with world A's counters and hard mode on");
+    auto [w, l] = ShownWorldLevel(r);
+    Check(w == 0x01 && l == 0x01, "the status bar says WORLD 1-1: tiles " + std::to_string(w) + "-" + std::to_string(l));
+
+    r.Tap(0, 30);
+    r.Tap(Input::kStart, 90);
+    r.Tap(Input::kDown, 20);
+    r.Tap(Input::kStart, 90);
+    Check(r.bus.Read8(0x700010 + 0x09) == 0x00, "SAVE records world 1, not A");
+    Check(Wram(r, 0x075F) == 0x09 && Wram(r, 0x07FB) == 0x01, "and A-1 carries on in hard mode");
+
+    WaitInLevel(r, 600);
+    r.cart->Smbll().DebugPokeRam(0x000F, 0x05);
+    r.cart->Smbll().DebugPokeRam(0x0746, 0x05);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(Wram(r, 0x0750) == 0x06 && Wram(r, 0x075F) == 0x08 && Wram(r, 0x07FB) == 0x00,
+          "the flagpole moves on to slot 1-2, which plays 9-2 with hard mode off again");
+    const bool next = WaitInLevel(r, 2000);
+    std::tie(w, l) = ShownWorldLevel(r);
+    Check(next && w == 0x01 && l == 0x02, "whose status bar says WORLD 1-2: tiles " + std::to_string(w) + "-" + std::to_string(l));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -504,12 +757,15 @@ int main(int argc, char** argv) {
     }
     CheckSeeds();
     CheckStore();
+    CheckLevelGenerator();
     const Blank blank = LoadBlank();
     if (!blank.ok) {
         Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
     } else {
         CheckSaveModes(blank);
         CheckGameSelect();
+        CheckSmb1LevelShuffle();
+        CheckSmbllLevelShuffle();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

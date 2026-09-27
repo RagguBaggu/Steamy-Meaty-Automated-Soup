@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
+#include "Randomizer/Record.h"
 #include "Randomizer/Settings.h"
 
 // The app's half of the save modes and the randomizer's records
@@ -35,6 +37,15 @@ void DrawFrameOverlay(UIContext& ctx, uint32_t* framebuffer);
 // Lost Levels, 2 SMB2U, 3 SMB3), with the logic-relevant Enhancements
 // snapshotted in (plan §2.4).
 Randomizer::GameSettings SettingsForNewFile(int game);
+
+// The running file's record for `game`, or nullptr: outside Randomizer
+// mode, during an attract demo, or when the file has none.
+const Randomizer::Record* ActiveRecord(UIContext& ctx, int game);
+
+// The level table the running file's record gives `game` (Record::levelMap),
+// or empty: outside Randomizer mode, during an attract demo, or when the
+// file has no record. UI::ApplyGameOptions hands it to the game.
+std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game);
 
 // The Randomizer menu's CVar for one of `game`'s settings, e.g.
 // "gRandomizer.SMB1.LevelShuffle".

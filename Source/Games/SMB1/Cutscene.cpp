@@ -1031,6 +1031,8 @@ void Game::GameOver_Confirm() {
         return;
     }
     // CODE_03A18D
+    RandoLeaveToSlot(0); // not in the cartridge: both players continue from their randomizer slots
+    RandoLeaveToSlot(1);
     unknownRAM0B78_ = 0x00;
     playerCurrentLifeCount_ = 0x04;
     unknownRAM0F03_ = 0x00;

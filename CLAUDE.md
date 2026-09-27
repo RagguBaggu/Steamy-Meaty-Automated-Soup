@@ -950,6 +950,19 @@ here.
   which only the app sets, so the headless probes see the cartridge
   unchanged. `Tools/RandomizerCheck` checks it all (`--shots` renders game
   select per mode).
+  **R2 for SMB1 (2026-09-27):** the level shuffle (within worlds, or from
+  any world, with castles only trading with castles) runs through
+  `Source/Games/SMB1/Randomizer.cpp`. While a level plays, the counters
+  hold the content's coordinates; the slot is restored at the flagpole,
+  the axe, a warp, a game over and a save. It is off unless
+  `Options::levelMap` is set, and the SMB1 whole-state gate stays
+  IDENTICAL.
+  **The Lost Levels (same day)** follows the same scheme in
+  `Source/Games/SMBLL/Randomizer.cpp`, and hard mode (`$07FB`/`$076A`)
+  travels with the content, because A-D are worlds 1-4's areas in hard
+  mode. It adds a "Worlds played" setting: 1-8 (complete after 8-4), 1-9
+  then A-D, or 1-D together, the last two keeping world 9 open.
+  `wram_gate.py --probe` is IDENTICAL on all 154 runs.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

@@ -1,5 +1,8 @@
 #include "Randomizer/Generator.h"
 
+#include <algorithm>
+
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Rng.h"
 
 namespace Randomizer {
@@ -21,12 +24,63 @@ Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t
     r.settings = settings;
     r.seed = seed;
 
-    // Every shuffle draws from this, in a fixed order, once the catalogues
-    // exist (R2: levels, then R3: enemies, then R4: characters). Version 1
-    // draws nothing.
+    // Every shuffle draws from this, in a fixed order: levels, then (R3)
+    // enemies, then (R4) characters.
     Rng rng(StreamSeed(kGeneratorVersion, game, settingsVersion, settings, seed));
-    (void)rng;
+    GameSettings s;
+    if (DecodeSettings(settingsVersion, settings, s)) {
+        r.levelMap = ShuffleLevels(game, s, rng);
+    }
     return r;
+}
+
+std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, Rng& rng) {
+    const LevelShuffle mode = settings.levels;
+    const std::span<const LevelEntry> levels = Levels(game);
+    if (levels.empty() || (mode != LevelShuffle::WithinWorld && mode != LevelShuffle::AnyWorld)) {
+        return {};
+    }
+    std::vector<uint16_t> map(levels.size());
+    for (size_t i = 0; i < map.size(); ++i) {
+        map[i] = static_cast<uint16_t>(i);
+    }
+    // One pool at a time: its slots, in catalogue order, get its contents in
+    // shuffled order. Bosses are always a pool of their own.
+    auto shufflePool = [&](auto&& inPool) {
+        std::vector<uint16_t> slots;
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (inPool(levels[i])) {
+                slots.push_back(static_cast<uint16_t>(i));
+            }
+        }
+        std::vector<uint16_t> contents = slots;
+        rng.Shuffle(contents);
+        for (size_t k = 0; k < slots.size(); ++k) {
+            map[slots[k]] = contents[k];
+        }
+    };
+    if (mode == LevelShuffle::WithinWorld) {
+        uint8_t worlds = 0;
+        for (const LevelEntry& e : levels) {
+            worlds = static_cast<uint8_t>(std::max<int>(worlds, e.world + 1));
+        }
+        for (uint8_t w = 0; w < worlds; ++w) {
+            // A world the run never plays (group -1) stays as it is.
+            shufflePool([&, w](const LevelEntry& e) { return e.world == w && ShuffleGroup(game, settings, e) >= 0 && !e.boss; });
+            shufflePool([&, w](const LevelEntry& e) { return e.world == w && ShuffleGroup(game, settings, e) >= 0 && e.boss; });
+        }
+    } else {
+        // Group by group, in order; bosses and the rest apart within each.
+        int groups = 0;
+        for (const LevelEntry& e : levels) {
+            groups = std::max(groups, ShuffleGroup(game, settings, e) + 1);
+        }
+        for (int g = 0; g < groups; ++g) {
+            shufflePool([&](const LevelEntry& e) { return ShuffleGroup(game, settings, e) == g && !e.boss; });
+            shufflePool([&](const LevelEntry& e) { return ShuffleGroup(game, settings, e) == g && e.boss; });
+        }
+    }
+    return map;
 }
 
 } // namespace Randomizer

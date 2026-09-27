@@ -107,6 +107,10 @@ void Game::LoadSaveBufferIntoPlayerRAM() {
     otherPlayersLifeCount_ = bus_.Read8(kSaveBuffer + 4);
     uint8_t hardMode = bus_.Read8(kSaveBuffer + 5);
     hardModeActiveFlag_ = hardMode;
+    // Not in the cartridge: a game has started, so the randomizer's level
+    // shuffle may act from here on, both players starting in their slot.
+    randoArmed_ = true;
+    rando_ = {};
     unknownRAM0781_ = hardMode;
     CopyTopScoreFromSRAM();
 }
@@ -688,6 +692,7 @@ uint8_t Game::ReadLevelIDByte() {
 
 void Game::LoadLevelID() {
     // CODE_04C00B (line 23312).
+    RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     sublevelIDAndTileset_ = ReadLevelIDByte();
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
 }
@@ -962,13 +967,13 @@ void Game::LevelLoader_Sub03_WorldNumber() {
     // CODE_038C98 (line 2054).
     BufferScoreStripeForCharacter(); // CODE_03BD66
     uint16_t x = StripeIndex();
-    uint8_t world = currentWorld_;
+    uint8_t world = RandoShownWorld(0); // the randomizer's slot, not its level (the counters otherwise)
     // On the title screen (outside the shell's demo) the save file's world
     // shows unless it is a fresh ($FF) file.
     if (gameMode_ == 0 && bus_.Read8(kSRAM_RunningDemoFlag) == 0 && !(bus_.Read8(kSaveBuffer + 6) & 0x80)) {
         world = bus_.Read8(kSaveBuffer + 0);
     }
-    BufferWorldNumberStripe(x, world, currentLevelNumberDisplay_, hardModeActiveFlag_);
+    BufferWorldNumberStripe(x, world, RandoShownLevel(0), hardModeActiveFlag_);
     ++unknownRAM073C_; // CODE_038F1A
 }
 
@@ -985,7 +990,7 @@ void Game::LevelLoader_Sub04_PreviewText() {
     unknownRAM0ED6_ = 0x01;
     LevelLoader_InitializePreviewText(2);
     if (twoPlayerGameFlag_ != 0 && !(otherPlayersLifeCount_ & 0x80)) {
-        BufferWorldNumberStripe(StripeIndex(), otherPlayersWorld_, otherPlayersLevelNumberDisplay_, unknownRAM0781_);
+        BufferWorldNumberStripe(StripeIndex(), RandoShownWorld(1), RandoShownLevel(1), unknownRAM0781_);
     }
 }
 

@@ -38,11 +38,11 @@ std::vector<uint8_t> EncodeSettings(const GameSettings& s) {
     b0 |= static_cast<uint8_t>((static_cast<uint8_t>(s.enemies) & 0x03) << 3);
     b0 |= static_cast<uint8_t>(s.waterEnemiesAnywhere ? 0x20 : 0);
     b0 |= static_cast<uint8_t>(s.randomCharacter ? 0x40 : 0);
-    return {b0, s.logicEnhancements};
+    return {b0, s.logicEnhancements, static_cast<uint8_t>(static_cast<uint8_t>(s.lostLevelsWorlds) & 0x03)};
 }
 
 bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSettings& out) {
-    if (version != 1 || blob.size() < 2) {
+    if (version < 1 || version > 2 || blob.size() < (version == 1 ? 2u : 3u)) {
         return false;
     }
     const uint8_t b0 = blob[0];
@@ -57,11 +57,18 @@ bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSetti
     s.waterEnemiesAnywhere = (b0 & 0x20) != 0;
     s.randomCharacter = (b0 & 0x40) != 0;
     s.logicEnhancements = blob[1];
+    if (version >= 2) {
+        const uint8_t worlds = blob[2];
+        if (worlds > 2) {
+            return false;
+        }
+        s.lostLevelsWorlds = static_cast<LostLevelsWorlds>(worlds);
+    }
     out = s;
     return true;
 }
 
-std::string DescribeSettings(const GameSettings& s) {
+std::string DescribeSettings(const GameSettings& s, uint8_t game) {
     static const char* kLevels[] = {"off", "within worlds", "any world", "other games"};
     static const char* kEnemies[] = {"off", "this game", "all games"};
     std::string text = "Levels: ";
@@ -76,6 +83,11 @@ std::string DescribeSettings(const GameSettings& s) {
     }
     text += " | Character: ";
     text += s.randomCharacter ? "random" : "normal";
+    if (game == 1) {
+        static const char* kWorlds[] = {"worlds 1-8", "worlds 1-9 then A-D", "worlds 1-D together"};
+        text += " | Worlds: ";
+        text += kWorlds[static_cast<int>(s.lostLevelsWorlds) % 3];
+    }
     if (s.logicEnhancements & 0x01) {
         text += " | NES brick bounce";
     }

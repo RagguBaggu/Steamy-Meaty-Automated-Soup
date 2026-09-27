@@ -470,6 +470,7 @@ void Game::PlayerState05_LevelEndWalk() {
     if (unknownRAM0746_ != 0x05) {
         return;
     }
+    RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {
         if (unknownRAM0748_ >= kHidden1upCoinThreshold[currentWorld_ & 0x07]) {
@@ -498,6 +499,7 @@ void Game::PlayerState06_ShowLevelIntro() {
     copyOfDisableSpriteOAMResetFlag_ = 0x00;
     --playerCurrentLifeCount_;
     if (IsNegative(playerCurrentLifeCount_)) {
+        RandoLeaveToSlot(0); // not in the cartridge: a continue restarts the slot's world
         currentState_ = 0x00;
         gameMode_ = 0x03;
         return;
@@ -560,6 +562,7 @@ bool Game::SwapToOtherPlayer() {
     std::swap(playerCurrentCoinCount_, otherPlayersCoinCount_);
     std::swap(currentWorld_, otherPlayersWorld_);
     std::swap(currentLevel_, otherPlayersLevel_);
+    std::swap(rando_[0], rando_[1]); // not in the cartridge: each player's randomizer slot
     return false;
 }
 

@@ -4,16 +4,18 @@
 // A file's record never changes after it is made, so these settings only
 // matter for files started after they change.
 //
-// No shuffle is built yet (plan R2 onward): the options are shown, greyed
-// out, so the page says what is coming without offering switches that do
-// nothing.
+// Only what is built can be picked (the same-game level shuffle, for the
+// games Randomizer/Catalog.h lists); the rest is shown greyed, so the page
+// says what is coming without offering switches that do nothing.
 
 #include <imgui.h>
 
 #include <string>
 
 #include "Games/SMAS/SaveData.h"
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Record.h"
+#include "UI/CVar.h"
 #include "UI/Menu.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
@@ -84,7 +86,7 @@ void DrawSaveModes(UI::UIContext& ctx) {
                 ImGui::TextDisabled("hash %s, generator v%u", r->Hash().c_str(), r->generatorVersion);
                 ImGui::TableNextColumn();
                 const auto settings = r->DecodedSettings();
-                ImGui::TextWrapped("%s", settings ? Randomizer::DescribeSettings(*settings).c_str()
+                ImGui::TextWrapped("%s", settings ? Randomizer::DescribeSettings(*settings, r->game).c_str()
                                                   : "(made by a newer version of the port)");
                 ImGui::PopID();
             }
@@ -98,14 +100,46 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
     UI::SectionHeader("Settings for new files");
     ImGui::TextWrapped("A NEW file started in Randomizer mode is generated with these. The file keeps them: changing "
                        "them later affects only files started afterwards.");
-    UI::Notice("Not built yet: the level shuffle comes first, then enemies, then levels, enemies and characters "
-               "from the other games. Until then every seed plays the normal layout.");
+    const bool levelsBuilt = !Randomizer::Levels(static_cast<uint8_t>(game)).empty();
+    if (!levelsBuilt) {
+        UI::Notice("Not built yet for this game: its seeds play the normal layout for now.");
+    }
 
-    ImGui::BeginDisabled(true);
+    // The level randomizer: the options this build can do for this game are
+    // selectable, the rest shown greyed.
     static const char* const kLevels[] = {"Off", "Levels match their worlds", "Levels from any world",
                                           "Levels from other games"};
-    UI::CVarCombo("Level randomizer", UI::RandomizerCVar(game, "LevelShuffle"), 0, kLevels, 4,
-                  "Which level a slot loads. Castles, fortresses and airships only trade with each other.");
+    const char* cvar = UI::RandomizerCVar(game, "LevelShuffle");
+    int current = UI::CVarGetInt(cvar, 0) & 3;
+    if (!Randomizer::LevelShuffleAvailable(static_cast<uint8_t>(game), static_cast<Randomizer::LevelShuffle>(current))) {
+        current = 0;
+    }
+    if (ImGui::BeginCombo("Level randomizer", kLevels[current])) {
+        for (int i = 0; i < 4; ++i) {
+            const bool available =
+                Randomizer::LevelShuffleAvailable(static_cast<uint8_t>(game), static_cast<Randomizer::LevelShuffle>(i));
+            ImGui::BeginDisabled(!available);
+            if (ImGui::Selectable(kLevels[i], i == current)) {
+                UI::CVarSetInt(cvar, i);
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::EndCombo();
+    }
+    UI::HelpMarker("Which level each slot plays. Castles, fortresses and airships only trade with each other. "
+                   "Levels from other games come later.");
+
+    if (game == 1) {
+        static const char* const kWorlds[] = {"Worlds 1-8", "Worlds 1-9, then A-D", "Worlds 1-D together"};
+        UI::CVarCombo("Worlds played", UI::RandomizerCVar(game, "Worlds"), 0, kWorlds, 3,
+                      "Worlds 1-8: the game is complete after 8-4's ending.\n"
+                      "Worlds 1-9, then A-D: world 9 is always open (warping no longer locks it); levels from any "
+                      "world shuffle among 1-9 and among A-D.\n"
+                      "Worlds 1-D together: world 9 is always open, and every world shuffles as one.");
+    }
+
+    UI::Notice("Coming later: the enemy randomizer, then levels, enemies and characters from the other games.");
+    ImGui::BeginDisabled(true);
     UI::CVarCheckbox("Match themes", UI::RandomizerCVar(game, "MatchThemes"), false,
                      "With levels from other games: an underground slot gets an underground level, a castle a castle.");
     static const char* const kEnemies[] = {"Off", "Enemies from this game", "Enemies from all games"};

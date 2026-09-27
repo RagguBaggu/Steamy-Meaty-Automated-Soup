@@ -3,6 +3,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "UI/CVar.h"
+#include "UI/SaveModes.h"
 #include "UI/UIContext.h"
 
 namespace UI {
@@ -34,11 +35,22 @@ void ApplyGameOptions(UIContext& ctx) {
     smb1.nesBrickBounce = CVarGetBool(kCVarSmb1NesBrickBounce, false);
     smb1.enhancedSave = smb1EnhancedSave;
     smb1.forgivingDamage = CVarGetBool(kCVarSmb1ForgivingDamage, false);
+    smb1.levelMap = ActiveLevelMap(ctx, 0); // the randomizer's level shuffle (UI/SaveModes.h)
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
     smbll.nesBrickBounce = CVarGetBool(kCVarSmbllNesBrickBounce, false);
     smbll.forgivingDamage = CVarGetBool(kCVarSmbllForgivingDamage, false);
+    // The randomizer (UI/SaveModes.h): the file's level shuffle, and which
+    // worlds it plays -- a record from before that setting existed (settings
+    // version 1) keeps the cartridge's own rules.
+    if (const Randomizer::Record* record = ActiveRecord(ctx, 1)) {
+        smbll.levelMap = record->levelMap;
+        const auto settings = record->DecodedSettings();
+        if (settings && record->settingsVersion >= 2) {
+            smbll.worldsPlayed = static_cast<int8_t>(settings->lostLevelsWorlds);
+        }
+    }
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;

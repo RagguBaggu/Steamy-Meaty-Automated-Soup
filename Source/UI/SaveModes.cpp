@@ -11,6 +11,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Generator.h"
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
@@ -61,6 +62,10 @@ void AcceptSeedCode(UIContext& ctx) {
         g_prompt.error = "That seed code was made by a newer version of the port.";
         return;
     }
+    if (!Randomizer::SettingsAvailable(static_cast<uint8_t>(g_prompt.chunk & 3), decoded)) {
+        g_prompt.error = "That seed code asks for options this version cannot do for this game yet.";
+        return;
+    }
     GenerateAndProceed(ctx, code->settingsVersion, code->settings, code->seed);
 }
 
@@ -84,6 +89,19 @@ Randomizer::GameSettings SettingsForNewFile(int game) {
     s.enemies = static_cast<Randomizer::EnemyShuffle>(CVarGetInt(RandomizerCVar(game, "EnemyShuffle"), 0) % 3);
     s.waterEnemiesAnywhere = CVarGetBool(RandomizerCVar(game, "WaterEnemiesAnywhere"), false);
     s.randomCharacter = CVarGetBool(RandomizerCVar(game, "RandomCharacter"), false);
+    // Only what this build can do for this game goes into a seed; the menu
+    // greys out the rest, and a value left in settings.ini is not trusted.
+    if (!Randomizer::LevelShuffleAvailable(static_cast<uint8_t>(game), s.levels)) {
+        s.levels = Randomizer::LevelShuffle::Off;
+    }
+    s.matchThemes = false;                         // R4
+    s.enemies = Randomizer::EnemyShuffle::Off;     // R3
+    s.waterEnemiesAnywhere = false;                // R3
+    s.randomCharacter = false;                     // R4
+    if (game == 1) {
+        s.lostLevelsWorlds =
+            static_cast<Randomizer::LostLevelsWorlds>(CVarGetInt(RandomizerCVar(game, "Worlds"), 0) % 3);
+    }
     // NES brick bounce changes which bricks a small player can break through
     // from below, so it is part of what a seed means.
     if ((game == 0 && CVarGetBool(kCVarSmb1NesBrickBounce, false)) ||
@@ -91,6 +109,24 @@ Randomizer::GameSettings SettingsForNewFile(int game) {
         s.logicEnhancements |= 0x01;
     }
     return s;
+}
+
+const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
+    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer) {
+        return nullptr;
+    }
+    // SRAM_SMAS_Global_RunningDemoFlag: the attract demos play their own
+    // canned inputs on the vanilla levels.
+    if (ctx.bus->Read8(0x701FF2) != 0) {
+        return nullptr;
+    }
+    const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+    return ctx.saveData->Records().Find(file, game);
+}
+
+std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game) {
+    const Randomizer::Record* record = ActiveRecord(ctx, game);
+    return record ? record->levelMap : std::vector<uint16_t>{};
 }
 
 void ServiceShellRequests(UIContext& ctx) {
@@ -153,8 +189,10 @@ void DrawRandomizerPrompt(UIContext& ctx) {
     ImGui::TextUnformatted("This file has no seed yet. Its seed and settings are fixed now,");
     ImGui::TextUnformatted("and later changes to the Randomizer menu will not affect it.");
     ImGui::Spacing();
-    ImGui::Text("Settings: %s", Randomizer::DescribeSettings(SettingsForNewFile(game)).c_str());
-    ImGui::TextDisabled("No shuffle is built yet: every seed plays the normal layout for now.");
+    ImGui::Text("Settings: %s", Randomizer::DescribeSettings(SettingsForNewFile(game), static_cast<uint8_t>(game)).c_str());
+    if (Randomizer::Levels(static_cast<uint8_t>(game)).empty()) {
+        ImGui::TextDisabled("No shuffle is built for this game yet: its seeds play the normal layout for now.");
+    }
     ImGui::Separator();
 
     if (ImGui::Button("Random seed  (A)")) {

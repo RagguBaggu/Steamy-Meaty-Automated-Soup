@@ -138,8 +138,8 @@ void Game::BufferStatusBarText(uint8_t which) {
             bus_.Write8(kStripeImageUploadTable + 0x0E + base, scratch00E5_);     // [$07]
         }
         bus_.Write8(kStripeImageUploadTable + 0x10 + base, a);                                        // [$08]
-        bus_.Write8(kStripeImageUploadTable + 0x2C + base, static_cast<uint8_t>(currentWorld_ + 1));  // [$16]
-        bus_.Write8(kStripeImageUploadTable + 0x30 + base, static_cast<uint8_t>(currentLevelNumberDisplay_ + 1)); // [$18]
+        bus_.Write8(kStripeImageUploadTable + 0x2C + base, static_cast<uint8_t>(RandoShownWorld(0) + 1));  // [$16] (the randomizer's slot)
+        bus_.Write8(kStripeImageUploadTable + 0x30 + base, static_cast<uint8_t>(RandoShownLevel(0) + 1)); // [$18]
         if (hardModeActiveFlag_ != 0) {
             bus_.Write8(kStripeImageUploadTable + 0x2A + base, 0x2A); // [$15]
         }

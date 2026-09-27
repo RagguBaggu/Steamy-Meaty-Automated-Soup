@@ -114,6 +114,15 @@ public:
         bool nesBrickBounce = false;
         // As SMB1's: a hit on fire Mario only takes the flower.
         bool forgivingDamage = false;
+        // The randomizer (docs/RANDOMIZER_PLAN.md, Randomizer.cpp). The level
+        // shuffle: 52 entries, slot world * 4 + level -> the level played
+        // there (worlds 1-8, 9, A-D as 0-12). Empty: every slot plays its own.
+        std::vector<uint16_t> levelMap;
+        // Which worlds the run plays (Randomizer::LostLevelsWorlds): 0 worlds
+        // 1-8, the 8-4 ending ending the game as D-4's does; 1 and 2 world 9
+        // always open (a warp no longer locks it away). -1: the cartridge's
+        // own rules.
+        int8_t worldsPlayed = -1;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
@@ -177,6 +186,34 @@ private:
     void LevelLoader();                      // CODE_0D89BD -> DATA_0D89C5
     uint8_t ReadLevelIDByte();               // CODE_0EC374
     void LoadLevelID();                      // CODE_0EC34C
+
+    // --- The randomizer (Randomizer.cpp) ---
+    // Not in the cartridge. As SMB1's: while a level plays the counters hold
+    // the content's coordinates, and hard mode ($07FB/$076A) is the
+    // content's too -- on for A-D, off otherwise -- so it plays as at home.
+    // The slot and the run's own flags come back at each exit.
+    struct RandoSlot {
+        bool inContent = false;
+        uint8_t world = 0;
+        uint8_t display = 0;
+        uint8_t runHardMode = 0;  // $07FB and $076A while the content's are in
+        uint8_t runHardEnemies = 0;
+    };
+    bool RandoLevelShuffleOn() const;
+    bool RandoEnterSlot();
+    void RandoLeaveToSlot(int player);
+    // The warp: its world is a slot. Drops the content without touching the
+    // counters the warp has just written.
+    void RandoAbandonContent();
+    uint8_t RandoShownWorld(int player) const;
+    uint8_t RandoShownLevel(int player) const;
+    void RandoSlotCountersForSave();
+    void RandoRestoreAfterSave();
+    uint8_t RandoFirstArea(uint8_t world, uint8_t display) const;
+    uint8_t RandoMainArea(uint8_t world, uint8_t display) const;
+    // Options::worldsPlayed.
+    bool RandoWorld9AlwaysOpen() const { return options_.worldsPlayed == 1 || options_.worldsPlayed == 2; }
+    bool RandoEndsAfterWorld8() const { return options_.worldsPlayed == 0; }
     void LoadLevelHeader();                  // CODE_0EC3BD
     uint8_t LoadWorldAToDOverworldLevelHack(uint8_t a); // SMBLL_LoadWorldAToDOverworldLevelHack ($0EC396)
     void SetGrowVineAtLevelEntranceFlag();   // CODE_0EC47E
@@ -859,6 +896,12 @@ private:
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
     bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
+    // The randomizer (Randomizer.cpp): [0] the current player, [1] the other,
+    // swapped along with the counters; armed once a game starts.
+    std::array<RandoSlot, 2> rando_{};
+    bool randoArmed_ = false;
+    std::array<std::array<uint8_t, 3>, 2> randoSaveStash_{};
+    std::array<bool, 2> randoSaveStashed_{};
     // The carry CODE_0D85FE's `ASL` tests, threaded from its caller the
     // way the port threads every other carry.
     bool startGameCarry_ = false;

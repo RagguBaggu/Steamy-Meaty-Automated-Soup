@@ -502,6 +502,14 @@ void Game::StoreSaveByte(uint16_t& index, uint16_t& checksum, uint8_t value) {
 }
 
 void Game::SaveGame() {
+    // Not in the cartridge: the file records each player's randomizer slot,
+    // not the level being played in it; the level's coordinates come back
+    // on the way out, whichever return this takes.
+    RandoSlotCountersForSave();
+    struct RestoreCounters {
+        Game* game;
+        ~RestoreCounters() { game->RandoRestoreAfterSave(); }
+    } restoreCounters{this};
     uint16_t checksum = 0x0000; // $00/$01
     uint16_t index = bus_.Read16(kSRAM_SaveFileIndex);
     const uint16_t base = index;

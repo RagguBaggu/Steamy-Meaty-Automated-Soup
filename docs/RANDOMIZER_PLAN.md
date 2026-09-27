@@ -538,6 +538,63 @@ Details that differ from §2:
   hand-deleted `fileN.sav`, which used to come back as a started world-1
   file.
 
+**R2 for SMB1 is done (2026-09-27).** `Randomizer/Catalog` lists SMB1's 32
+levels (theme, boss). Generator v2 shuffles levels within their worlds or
+from any world, and castles only trade with castles. The shuffle's golden
+tables come from the Python model. `Source/Games/SMB1/Randomizer.cpp`
+implements §4.2 by swapping the counters:
+
+- While a level plays, `$075F`/`$075C`/`$0760` hold the content's own
+  coordinates, so every world check inside it behaves as it does at home:
+  the maze loops, Bowser, the bonus rooms' exits, the checkpoints and the
+  5-3-onward enemies.
+- The slot goes back into the counters at the flagpole, the axe, a warp,
+  a game over and a save.
+- `LoadLevelID` translates a slot into its content. It only arms once a
+  game starts, so the title's 1-1 is never shuffled.
+- The "WORLD x-y" text shows the slot.
+- In a two-player game, each player's slot swaps along with the counters.
+
+`RandomizerCheck` runs a shuffled SMB1 start. The status bar shows the
+slot. A death restarts the content, SAVE records the slot, and the
+flagpole moves to the next slot, which begins at its content's intro. The
+whole-state gate (`wram_gate.py --probe <current> --only smb1`) is
+IDENTICAL on all 60 runs with the shuffle off. Not exercised at runtime:
+the axe and warp hooks (read against the code only).
+
+**R2 for The Lost Levels is done (2026-09-27)**, with a setting of its own,
+**Worlds played** (the user's three options):
+
+- **Worlds 1-8:** the 8-4 ending closes the game the way D-4's does
+  (`EndingPauseMenuInitialize` skips its move to world 9, so `$1680` stays
+  1 and the ending's menu hands back to the shell). Only 1-8 shuffle.
+- **Worlds 1-9, then A-D:** world 9 is always open, because the two readers
+  of `NoWorld9Flag` ignore it. Levels from any world shuffle as two pools,
+  1-9 and A-D.
+- **Worlds 1-D together:** world 9 is always open, and there is one pool.
+
+The setting applies with or without the shuffle. It lives in settings
+version 2 (a third byte); version-1 records keep the cartridge's rules.
+
+`Source/Games/SMBLL/Randomizer.cpp` is SMB1's scheme plus one addition:
+hard mode (`$07FB`/`$076A`) travels with the content. Worlds A-D reuse
+worlds 1-4's areas, and the flag is what makes them A-D: their objects,
+their sublevel entries and their enemies. The run's own flags come back
+at each exit.
+
+9-3 is not a boss, although its area is a castle. World 9 only rolls over
+to A after 9-4's flag (`CODE_0DB0B0`), so 9-3 cannot end at an axe.
+
+Generator v3 covers both games (the SMB1 goldens moved with the version).
+`RandomizerCheck` covers:
+- A-1 dealt into slot 1-1: world A's counters, hard mode on, "WORLD 1-1"
+  shown, SAVE records world 1;
+- the flagpole into 9-2, with hard mode off again.
+
+`wram_gate.py --probe <current>` is IDENTICAL on all 154 SMB1 and SMBLL
+runs with the shuffle off. Not exercised at runtime: the 8-4 ending under
+"Worlds 1-8", and a warp with world 9 kept open.
+
 ## 10. Verification
 
 - **Normal mode is unchanged:** `wram_gate.py` (the 154-run whole-state

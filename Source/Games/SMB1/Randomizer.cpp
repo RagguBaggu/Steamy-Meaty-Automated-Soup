@@ -1,0 +1,138 @@
+// The randomizer's level shuffle for SMB1 (docs/RANDOMIZER_PLAN.md §4.3).
+// Not in the cartridge: none of this runs unless Options::levelMap is set,
+// which only the app does, for a Randomizer-mode file.
+//
+// A *slot* is a place in the run -- world 3, level 2 -- and the *content*
+// is the level that plays there. SMB1 reads its world and level counters
+// ($075F world, $075C the level shown, $0760 the area) all through a level:
+// 7-4's and 8-4's maze loops, Bowser's fire and hammers, the bonus rooms'
+// exits (each picks its return pipe by world), the checkpoint table, the
+// world-5-3-onward enemy behaviour. So while a level plays the counters
+// hold the content's own coordinates, and the level behaves exactly as it
+// does at home. The slot is kept here and goes back into the counters at
+// every point where the game moves the run on:
+//
+//  - the flagpole walk (PlayerState05_LevelEndWalk), before it counts on;
+//  - the axe (ReachedCastleAxe), so the cutscene is the slot's: Toad in
+//    world 1-7, Peach and the ending only in the eighth world's castle;
+//  - a warp pipe (EnterPipeDownwards), whose destination world is a slot;
+//  - a game over (PlayerState06_ShowLevelIntro), so a continue restarts the
+//    slot's world, and GameOver_Confirm for the other player;
+//  - a save (SaveGame), which records slots, then puts the content back.
+//
+// Loading a level (LoadLevelID, from the start of a game, the flagpole, a
+// death, the castle) translates the other way. A death keeps the content:
+// the counters already say where it restarts. The "WORLD x-y" text shows
+// the slot throughout. In a two-player game each player's slot swaps along
+// with the counters (SwapToOtherPlayer).
+//
+// A content level starts at its first area, which is the intro walk into a
+// pipe where its home world has one (1-2, 2-2, 4-2, 7-2), so it plays as it
+// does at home too. UNK_05D272 gives each level's main area; the intro is
+// there when the gap to the previous level's main area is two.
+
+#include "Core/Bus.h"
+#include "Games/SMB1/Constants.h"
+#include "Games/SMB1/Game.h"
+
+namespace Games::SMB1 {
+
+namespace {
+constexpr size_t kSlotCount = 32;
+} // namespace
+
+bool Game::RandoLevelShuffleOn() const {
+    return randoArmed_ && options_.levelMap.size() == kSlotCount;
+}
+
+uint8_t Game::RandoMainArea(uint8_t world, uint8_t display) const {
+    return bus_.Read8(kROM_WorldLevelIndexTable + static_cast<uint32_t>(((world & 0x07) << 2) | (display & 0x03)));
+}
+
+uint8_t Game::RandoFirstArea(uint8_t world, uint8_t display) const {
+    const uint8_t main = RandoMainArea(world, display);
+    if ((display & 0x03) == 0) {
+        return main;
+    }
+    const uint8_t previous = RandoMainArea(world, static_cast<uint8_t>(display - 1));
+    return static_cast<uint8_t>(main - previous == 2 ? main - 1 : main);
+}
+
+bool Game::RandoEnterSlot() {
+    if (!RandoLevelShuffleOn() || rando_[0].inContent || currentWorld_ >= 8) {
+        return false;
+    }
+    const uint8_t world = static_cast<uint8_t>(currentWorld_ & 0x07);
+    const uint8_t display = static_cast<uint8_t>(currentLevelNumberDisplay_ & 0x03);
+    const uint16_t content = options_.levelMap[static_cast<size_t>((world << 2) | display)];
+    if (content >= kSlotCount) {
+        return false;
+    }
+    rando_[0] = {true, world, display};
+    currentWorld_ = static_cast<uint8_t>(content >> 2);
+    currentLevelNumberDisplay_ = static_cast<uint8_t>(content & 0x03);
+    currentLevel_ = RandoFirstArea(currentWorld_, currentLevelNumberDisplay_);
+    return true;
+}
+
+void Game::RandoLeaveToSlot(int player) {
+    RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (!slot.inContent) {
+        return;
+    }
+    uint8_t& world = player == 0 ? currentWorld_ : otherPlayersWorld_;
+    uint8_t& display = player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+    uint8_t& area = player == 0 ? currentLevel_ : otherPlayersLevel_;
+    world = slot.world;
+    display = slot.display;
+    area = RandoMainArea(slot.world, slot.display);
+    slot.inContent = false;
+}
+
+uint8_t Game::RandoShownWorld(int player) const {
+    const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (slot.inContent) {
+        return slot.world;
+    }
+    return player == 0 ? currentWorld_ : otherPlayersWorld_;
+}
+
+uint8_t Game::RandoShownLevel(int player) const {
+    const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
+    if (slot.inContent) {
+        return slot.display;
+    }
+    return player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+}
+
+void Game::RandoSlotCountersForSave() {
+    for (int player = 0; player < 2; ++player) {
+        const size_t p = static_cast<size_t>(player);
+        randoSaveStashed_[p] = rando_[p].inContent;
+        if (!rando_[p].inContent) {
+            continue;
+        }
+        uint8_t& world = player == 0 ? currentWorld_ : otherPlayersWorld_;
+        uint8_t& display = player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_;
+        uint8_t& area = player == 0 ? currentLevel_ : otherPlayersLevel_;
+        randoSaveStash_[p] = {world, display, area};
+        world = rando_[p].world;
+        display = rando_[p].display;
+        area = RandoMainArea(rando_[p].world, rando_[p].display);
+    }
+}
+
+void Game::RandoRestoreAfterSave() {
+    for (int player = 0; player < 2; ++player) {
+        const size_t p = static_cast<size_t>(player);
+        if (!randoSaveStashed_[p]) {
+            continue;
+        }
+        randoSaveStashed_[p] = false;
+        (player == 0 ? currentWorld_ : otherPlayersWorld_) = randoSaveStash_[p][0];
+        (player == 0 ? currentLevelNumberDisplay_ : otherPlayersLevelNumberDisplay_) = randoSaveStash_[p][1];
+        (player == 0 ? currentLevel_ : otherPlayersLevel_) = randoSaveStash_[p][2];
+    }
+}
+
+} // namespace Games::SMB1

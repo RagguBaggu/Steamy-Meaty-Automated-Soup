@@ -497,6 +497,7 @@ void Game::PlayerState05_LevelEndWalk() {
     if (unknownRAM0746_ != 0x05) {
         return;
     }
+    RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {
         // `LDY $075F` is left over from SMB1's per-world table and nothing
@@ -541,6 +542,7 @@ void Game::PlayerState06_ShowLevelIntro() {
     copyOfDisableSpriteOAMResetFlag_ = 0x00;
     --playerCurrentLifeCount_;
     if (IsNegative(playerCurrentLifeCount_)) {
+        RandoLeaveToSlot(0); // not in the cartridge: a continue restarts the slot's world
         currentState_ = 0x00;
         gameMode_ = 0x03;
         return;
@@ -599,6 +601,17 @@ bool Game::SwapToOtherPlayer() {
         const uint8_t mine = ReadRam(static_cast<uint16_t>(0x075A + x));
         WriteRam(static_cast<uint16_t>(0x075A + x), ReadRam(static_cast<uint16_t>(0x0761 + x)));
         WriteRam(static_cast<uint16_t>(0x0761 + x), mine);
+    }
+    // Not in the cartridge: each player's randomizer slot goes with their
+    // counters, and hard mode -- kept once for the run -- is the new
+    // player's level's, or the run's own again.
+    std::swap(rando_[0], rando_[1]);
+    if (rando_[0].inContent) {
+        hardModeActiveFlag_ = currentWorld_ >= 0x09 ? 0x01 : 0x00;
+        useHardModeEnemyBehaviorFlag_ = hardModeActiveFlag_;
+    } else if (rando_[1].inContent) {
+        hardModeActiveFlag_ = rando_[1].runHardMode;
+        useHardModeEnemyBehaviorFlag_ = rando_[1].runHardEnemies;
     }
     return false;
 }
