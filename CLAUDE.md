@@ -938,6 +938,18 @@ here.
   saves did not survive closing the app -- see
   `smas_sram_save_layout`.)
 - `Source/UI/` — ImGui overlay, CVar config system. Not started yet.
+- `Source/Randomizer/` — the randomizer (plan: `docs/RANDOMIZER_PLAN.md`).
+  **R0 and R1 are done (2026-09-27):** game select's L/R switch between the
+  Normal, Randomizer and Archipelago save sets (`Games::SMAS::SaveData`
+  modes, per-mode files `fileNrand.sav`/`fileNexrand.sav`/`globalrand.sav`
+  and `...ap.sav`; Normal's files are unchanged). A NEW Randomizer-mode
+  file gets a record: seed, frozen settings and generated tables, kept after
+  the EX block. The seed code format and the generator stream are pinned by
+  a Python model. No shuffle exists yet: generator v1 emits identity
+  tables. Everything in `Boot` is gated on `Options::saveModeSwitcher`,
+  which only the app sets, so the headless probes see the cartridge
+  unchanged. `Tools/RandomizerCheck` checks it all (`--shots` renders game
+  select per mode).
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

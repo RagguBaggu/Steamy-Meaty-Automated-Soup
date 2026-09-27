@@ -1,0 +1,116 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "UI/GameID.h"
+
+struct SDL_Window;
+
+namespace Soup {
+class Bus;
+class PPU;
+class APU;
+class Input;
+} // namespace Soup
+
+namespace Games::SMAS {
+class Cartridge;
+class SaveData;
+} // namespace Games::SMAS
+
+namespace UI {
+
+// Numbers the platform measures every host frame, for the pages and
+// windows that show them. Written by Source/Platform/main.cpp only.
+struct AppStats {
+    float hostFps = 0.0f;
+    bool vsync = false;
+    double measuredGameHz = 0.0;
+    double targetGameHz = 0.0;
+    int gameFramesThisHostFrame = 0;
+    uint64_t totalGameFrames = 0;
+    bool audioDeviceOpen = false;
+    double audioQueuedFrames = 0.0;
+    double audioTargetQueuedFrames = 0.0;
+    float audioPlaybackRatio = 1.0f;
+    bool haveSpcEngine = false;
+    bool haveAudioSampleData = false;
+};
+
+// Where the asset import stands (Source/Assets): the game does not start
+// until every manifest entry is on disk.
+struct AssetStatus {
+    bool ready = false;
+    size_t missing = 0;
+    size_t total = 0;
+    std::string error;
+    std::string importLog;
+};
+
+// The synthetic PPU test pattern's register toggles; the platform applies
+// them every frame while that pattern is on screen (see
+// Source/Platform/SyntheticPattern.h).
+struct SyntheticPatternToggles {
+    bool bg3PriorityOnTop = false;
+    bool mode7 = false;
+    bool hdma = false;
+    bool mosaic = false;
+    bool window = false;
+    bool colorMath = false;
+    bool extBG = false;
+};
+
+// Emulation control the Dev Tools own and the platform's game clock
+// obeys. Not persisted: a paused game must never survive a restart.
+struct EmulationControl {
+    bool paused = false;
+    int stepFrames = 0; // frames still to run while paused
+};
+
+// Everything a menu page or a dev window can see and do. One instance,
+// owned by the platform and handed to every draw call, so the UI never
+// reaches for globals and the platform never reaches into the UI.
+struct UIContext {
+    Soup::Bus* bus = nullptr;
+    Soup::PPU* ppu = nullptr;
+    Soup::APU* apu = nullptr;
+    Soup::Input* input = nullptr;
+    SDL_Window* window = nullptr;
+    std::optional<Games::SMAS::Cartridge>* cart = nullptr;
+    // Save/ and the active save mode (Normal, Randomizer, Archipelago) with
+    // its randomizer records; see UI/SaveModes.h.
+    Games::SMAS::SaveData* saveData = nullptr;
+    // An imported asset by manifest name, or nullptr (before the import).
+    std::function<const std::vector<uint8_t>*(const char* name)> findAsset;
+    // The last rendered picture: 256x224 pixels, byte order R G B A.
+    const uint32_t* framebuffer = nullptr;
+
+    AppStats stats;
+    AssetStatus assets;
+    bool syntheticPatternActive = false;
+    SyntheticPatternToggles synthetic;
+    EmulationControl emulation;
+
+    // Actions only the platform can take.
+    std::function<void()> restartAtTitle;
+    std::function<void()> restartAtGameSelect;
+    std::function<void()> showSyntheticPattern;
+    std::function<void()> requestQuit;
+    // Imports assets from the ROM at romPath; the result lands in `assets`.
+    std::function<void()> importRom;
+    // Opens the native file dialog; the chosen path lands in romPath.
+    std::function<void()> browseForRom;
+    char romPath[1024] = {};
+
+    // The cartridge, or nullptr before the assets are imported.
+    Games::SMAS::Cartridge* Cart() const;
+    // What $7FFF00 says is running (None for the shell or no cartridge).
+    GameID ActiveGame() const;
+};
+
+} // namespace UI

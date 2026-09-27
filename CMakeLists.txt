@@ -51,6 +51,10 @@ add_library(smas_engine STATIC
     Source/Core/SilentSongProvider.cpp
     Source/Core/SpcSongProvider.cpp
     Source/Games/SMAS/SaveData.cpp
+    Source/Games/SMAS/SaveModeOverlay.cpp
+    Source/Randomizer/Settings.cpp
+    Source/Randomizer/Record.cpp
+    Source/Randomizer/Generator.cpp
     Source/Games/SMAS/Boot.cpp
     Source/Games/SMAS/Cartridge.cpp
     Source/Games/SMB2U/Game.cpp
@@ -184,8 +188,28 @@ target_link_libraries(smas_engine PUBLIC
     smas_assets
 )
 
+# The app: the platform layer plus the UI (Source/UI). The UI is compiled
+# into the executable rather than a library because its menu pages and dev
+# windows register themselves from static initialisers (UI_REGISTER), and
+# a static library's unreferenced objects would be dropped by the linker.
 add_executable(SMASPort
     Source/Platform/main.cpp
+    Source/Platform/SyntheticPattern.cpp
+    Source/UI/CVar.cpp
+    Source/UI/UIContext.cpp
+    Source/UI/Menu.cpp
+    Source/UI/Widgets.cpp
+    Source/UI/GameTools.cpp
+    Source/UI/GameOptions.cpp
+    Source/UI/FrameCapture.cpp
+    Source/UI/InputBindings.cpp
+    Source/UI/SaveModes.cpp
+    Source/UI/Sections/Settings.cpp
+    Source/UI/Sections/Controls.cpp
+    Source/UI/Sections/Enhancements.cpp
+    Source/UI/Sections/Randomizer.cpp
+    Source/UI/Sections/DevTools.cpp
+    Source/UI/Sections/DevWindows.cpp
 )
 # The port's version (project() above), shown in the window title.
 target_compile_definitions(SMASPort PRIVATE SMASPORT_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
@@ -268,5 +292,32 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:Smb1PlayerProbe>
+    )
+endif()
+
+# The Enhancements menu's headless check: Enhanced Save (game select's level
+# choice, SMB1's furthest-level record, SMB3's cleared levels, power-up and
+# re-entry), Forgiving Damage and Keep Extra Hearts, each option off and on.
+add_executable(EnhancementsCheck Tools/EnhancementsCheck/main.cpp)
+target_link_libraries(EnhancementsCheck PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET EnhancementsCheck POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:EnhancementsCheck>
+    )
+endif()
+
+# The save modes and the randomizer's records (docs/RANDOMIZER_PLAN.md, R0
+# and R1): seed codes and the generator's stream against a Python model,
+# the record store's format, SaveData's three modes (Normal's files
+# untouched) and game select's L/R switcher and record request.
+add_executable(RandomizerCheck Tools/RandomizerCheck/main.cpp)
+target_link_libraries(RandomizerCheck PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET RandomizerCheck POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:RandomizerCheck>
     )
 endif()

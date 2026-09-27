@@ -30,6 +30,7 @@
 
 #include "Core/Bus.h"
 #include "Games/SMB1/Constants.h"
+#include "Games/SMAS/EnhancedSave.h"
 
 namespace Games::SMB1 {
 namespace {
@@ -505,6 +506,10 @@ void Game::SaveGame() {
     uint16_t index = bus_.Read16(kSRAM_SaveFileIndex);
     const uint16_t base = index;
     uint8_t hardModeByte = 0; // $02
+    // Options::enhancedSave: the position this save is for. Saving out of
+    // the ending means the game was beaten, so every level is reached.
+    uint8_t progressWorld = 0x07;
+    uint8_t progressLevel = 0x03;
 
     if (bus_.Read8(kSRAM_CopyOfHardModeActiveFlag) != 0) {
         // CODE_008FCA: saving out of the ending, where CODE_05EBAB has
@@ -532,6 +537,8 @@ void Game::SaveGame() {
         const uint8_t level = useOtherPlayer ? otherPlayersLevel_ : currentLevel_;
         hardModeByte = useOtherPlayer ? unknownRAM0781_ : hardModeActiveFlag_;
         scratch02_ = hardModeByte; // `STA $02`
+        progressWorld = world;
+        progressLevel = levelDisplay;
 
         // CODE_008EF6 / CODE_008F35: keep the saved position when it is
         // already ahead of this one. A saved world with bit 7 set is an
@@ -593,6 +600,9 @@ void Game::SaveGame() {
 
     // CODE_008FBA: the checksum is what makes the nine bytes sum to 0.
     bus_.Write16(kSRAM_SaveFileBase + index, static_cast<uint16_t>(0x0000 - checksum));
+    if (options_.enhancedSave) {
+        RecordEnhancedSaveProgress(progressWorld, progressLevel);
+    }
     scratch00_ = static_cast<uint8_t>(checksum & 0xFF); // the running sum in $00/$01
     scratch01_ = static_cast<uint8_t>(checksum >> 8);
 
@@ -619,6 +629,24 @@ void Game::StoreTopScoreToSRAM() {
     for (uint8_t x = 0; x < 6; ++x) {
         bus_.Write8(kSRAM_SMB1_TopScoreDigits + x, topScoreDigits_[x]);
     }
+}
+
+// Options::enhancedSave: keep the furthest world and level ever saved in
+// the file's Enhanced Save block, the way the file's own world byte only
+// ever moves forward. Port-only SRAM (Games/SMAS/EnhancedSave.h); nothing
+// here runs with the option off.
+void Game::RecordEnhancedSaveProgress(uint8_t world, uint8_t level) {
+    namespace Ex = Games::SMAS::EnhancedSave;
+    const uint32_t block = Ex::Block(bus_.Read8(kSRAM_CurrentSaveFile));
+    const bool have = bus_.Read8(block + Ex::kSmb1Valid) == 0x01;
+    const uint8_t savedWorld = bus_.Read8(block + Ex::kSmb1World);
+    const uint8_t savedLevel = bus_.Read8(block + Ex::kSmb1Level);
+    if (have && (savedWorld > world || (savedWorld == world && savedLevel >= level))) {
+        return;
+    }
+    bus_.Write8(block + Ex::kSmb1Valid, 0x01);
+    bus_.Write8(block + Ex::kSmb1World, world);
+    bus_.Write8(block + Ex::kSmb1Level, level);
 }
 
 } // namespace Games::SMB1

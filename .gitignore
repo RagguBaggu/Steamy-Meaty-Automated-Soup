@@ -19,8 +19,10 @@ imgui.ini
 # User-supplied ROM dump used for verification
 /rom/
 
-# Runtime save files
+# Runtime save files, settings and frame captures
 /Save/
+/settings.ini
+/Captures/
 
 # SNES development reference material -- not ours to redistribute;
 # fork authors can find these on their own.

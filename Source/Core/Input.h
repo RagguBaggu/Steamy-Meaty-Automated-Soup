@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <vector>
 
 struct SDL_Gamepad;
 
@@ -39,12 +41,55 @@ public:
         kA      = 1u << 7,
     };
 
+    // The twelve buttons in the order binding tables use: the high byte's
+    // bits from the top (B Y Select Start Up Down Left Right), then the low
+    // byte's (A X L R).
+    static constexpr int kButtonCount = 12;
+    static constexpr std::array<Button, kButtonCount> kAllButtons = {
+        kB, kY, kSelect, kStart, kUp, kDown, kLeft, kRight, kA, kX, kL, kR,
+    };
+
+    // One physical input that presses a SNES button. Codes are SDL3's
+    // (SDL_Scancode, SDL_GamepadButton, SDL_GamepadAxis), so a binding
+    // table survives a restart unchanged. Keyboard bindings are read for
+    // either player; gamepad bindings read that player's own gamepad.
+    struct Binding {
+        enum class Kind : uint8_t { Key, GamepadButton, GamepadAxis };
+        Kind kind = Kind::Key;
+        int16_t code = 0;
+        int8_t direction = 0; // GamepadAxis only: +1 or -1
+
+        bool operator==(const Binding&) const = default;
+    };
+    // Per button, in kAllButtons order: every input that presses it.
+    using BindingSet = std::array<std::vector<Binding>, kButtonCount>;
+    // An axis past this (of 32767) counts as pressed: half-way, so a stick
+    // resting slightly off centre never holds a direction down.
+    static constexpr int16_t kAxisThreshold = 16384;
+
     Input();
     ~Input();
 
-    // Samples the keyboard and any connected gamepads. Call once per frame,
-    // matching the original hardware's once-per-frame auto-joypad-read.
+    // Samples the keyboard and any connected gamepads through each
+    // player's bindings. Call once per frame, matching the original
+    // hardware's once-per-frame auto-joypad-read.
     void Poll();
+
+    // The mapping Poll() uses. Defaults to DefaultBindings(player).
+    void SetBindings(int player, const BindingSet& bindings);
+    const BindingSet& Bindings(int player) const;
+    // Player 1: arrows, Enter, Right Shift, Z X A S Q W, plus the first
+    // gamepad's buttons and left stick. Player 2: the second gamepad only.
+    static BindingSet DefaultBindings(int player);
+    // Whether one binding is held right now (live, not the last latch) --
+    // for a bindings screen to light up what the player is pressing.
+    bool IsBindingHeld(int player, const Binding& binding) const;
+    // The gamepad a player reads, or nullptr (for a bindings screen's
+    // capture, and its device line).
+    SDL_Gamepad* Gamepad(int player) const;
+    // Opens newly connected gamepads and drops unplugged ones. Poll()
+    // already does this; a bindings screen calls it while the game is paused.
+    void RefreshGamepads();
 
     // Debug/testing: forces what ControllerState()/$4218 report for one
     // player, without touching the keyboard or a gamepad. Headless
@@ -65,8 +110,7 @@ public:
 private:
     SDL_Gamepad* gamepads_[2] = {nullptr, nullptr};
     uint16_t state_[2] = {0, 0};
-
-    void RefreshGamepads();
+    BindingSet bindings_[2] = {DefaultBindings(0), DefaultBindings(1)};
 };
 
 } // namespace Soup

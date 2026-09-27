@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Soup {
@@ -202,6 +203,75 @@ public:
     // than through this method.
     void DebugForceGamemodeInit(uint8_t mode);
 
+    // Debug, for the app's Level Select: what game select does to launch
+    // `game` (0 SMB1, 1 SMBLL, 2 SMB2U, 3 SMB3) at `world`/`level`
+    // (0-based) from the save file SRAM says is current -- the choices
+    // GameMode02 would have written to SRAM, GameMode01's main samples,
+    // then the real GameMode07 (the game's music bank) and GameMode08 (the
+    // SRAM commit, the WRAM wipes, $7FFF00 and the $7FFB00 save buffer the
+    // games read their starting world, lives and options from). Call on a
+    // freshly reset shell (after ResetToTitleScreen), as the real path is;
+    // Cartridge then starts the module $7FFF00 names.
+    void DebugLaunchFromGameSelect(uint8_t game, uint8_t world, uint8_t level);
+
+    // Opt-in changes from the cartridge's behaviour (the app's Enhancements
+    // menu), as the subgames' Options: faithful defaults, set by the app
+    // before each frame, never read from a setting by the shell itself.
+    struct Options {
+        // Enhanced Save: game select offers SMB1's and SMB2U's files a level
+        // as well as a world, up to the furthest reached, the way it does
+        // The Lost Levels'. SMB1's furthest level comes from the file's
+        // Enhanced Save block (Games/SMAS/EnhancedSave.h); SMB2U already
+        // saves its level in the vanilla file and the shell ignored it.
+        bool enhancedSaveSmb1 = false;
+        bool enhancedSaveSmb2 = false;
+
+        // Save modes (docs/RANDOMIZER_PLAN.md §2): L and R on game select
+        // ask the app to switch between the Normal, Randomizer and
+        // Archipelago save sets (TakeSaveModeStep). Off, L and R do nothing
+        // there, as on the cartridge; the headless tools leave it off.
+        bool saveModeSwitcher = false;
+        // The active save mode (Games::SMAS::SaveMode's value).
+        uint8_t saveMode = 0;
+        // Randomizer mode: which (file, game) chunks already have a
+        // randomizer record, bit file * 4 + game. Starting one without asks
+        // the app for one first (PendingRecordRequest).
+        uint16_t randomizerRecordMask = 0;
+    };
+    void SetOptions(const Options& options) { options_ = options; }
+
+    // --- The save-mode switcher and the randomizer's requests ------------
+    // Port state, not the cartridge's: nothing here runs unless
+    // Options::saveModeSwitcher is on.
+
+    // A NEW file's $120-byte stripe: SMAS_PremadeSaveFileData's four chunks
+    // with their checksums, exactly what VerifySaveDataIsValid's repair
+    // writes. Games::SMAS::SaveData fills a missing file with it.
+    static std::array<uint8_t, 0x120> BlankFileStripe(const std::array<uint8_t, 288>& premade);
+
+    // +1 (R) or -1 (L) once, when the player asked to change save mode on
+    // game select; 0 otherwise. The app switches SaveData, then calls
+    // OnSaveModeSwitched.
+    int TakeSaveModeStep();
+    // Re-reads game select's tables from the new mode's SRAM.
+    void OnSaveModeSwitched();
+    // Game select is up and settled (wiped in, no file chosen yet): the
+    // mode label belongs on screen.
+    bool GameSelectOverlayVisible() const;
+    // ...and L/R would switch right now: no file window open or moving, no
+    // cartridge sliding, no request pending. The L/R hints show only then.
+    bool SaveModeSwitchAvailable() const;
+
+    // The chunk (file * 4 + game) whose start is waiting for a randomizer
+    // record, if any. Game select holds still until AnswerRecordRequest.
+    std::optional<uint8_t> PendingRecordRequest() const;
+    // true: the record exists now, start the file. false: back to the file
+    // window. Acted on in the next frame, like a button press.
+    void AnswerRecordRequest(bool proceed);
+    // The chunk the erase menu just erased, once, so the app can drop its
+    // record.
+    std::optional<uint8_t> TakeErasedChunk();
+
 private:
     Soup::Bus& bus_;
     Soup::PPU& ppu_;
@@ -288,6 +358,21 @@ private:
     // Set via SetAudioSampleData; see UploadMainSampleData.
     AudioSampleData audioSampleData_{};
     bool hasAudioSampleData_ = false;
+
+    Options options_; // SetOptions
+    // Options::enhancedSave*: whether `subgame`'s file window offers a level.
+    bool EnhancedLevelSelect(int subgame) const;
+
+    // The save-mode switcher and the randomizer's requests (port state, see
+    // the public half above).
+    int8_t saveModeStep_ = 0;
+    uint8_t pendingRecordChunk_ = 0xFF;  // 0xFF: none
+    uint8_t recordAnswer_ = 0;           // 0 none, 1 proceed, 2 back
+    uint8_t erasedChunk_ = 0xFF;         // 0xFF: none
+    // Randomizer mode, and `x` has no record: its start waits for one.
+    bool NeedsRandomizerRecord(int x) const;
+    // GameSelectConfirmFile, unless a record is needed first.
+    void ConfirmFileOrRequestRecord(int x);
 
     // DATATABLE_SMAS_GameModeSettings (Routine_Macros_SMAS.asm line 9372,
     // ROM $00883D in the USA ROM). InitializeCurrentGamemode is only ever
@@ -1137,6 +1222,9 @@ private:
     // (D-pad L/R decrements/increments the level, rolling over into the
     // world once the level wraps, with its own hard-mode/world-9 handling).
     void GameSelectAdjustWorldAndLevel(int x);
+    // Options::enhancedSave*: the same cascade for SMB1 and SMB2U, with each
+    // game's own levels per world and SMB1's hard-mode loop.
+    void GameSelectAdjustWorldAndLevelEnhanced(int x);
 
     // CODE_00A527/CODE_00A577: Start pressed on the currently highlighted
     // file (or A pressed on an empty one) -- arms selectedAFileFlag_/
@@ -1158,7 +1246,9 @@ private:
     // QueueStripeUpload calls (see Boot.cpp).
     void UpdateFileSelectCursorPosition();
     void UpdateStartingAreaDisplayWorld();
-    void UpdateStartingAreaDisplayLevel();
+    // `subgame` is the Lost Levels' (1) unless Enhanced Save gives SMB1 (0)
+    // or SMB2U (2) a level digit too.
+    void UpdateStartingAreaDisplayLevel(int subgame = 1);
     void UpdateControllerTypeDisplay();
 
     // SMAS_InitializeFileSelectMenuWindowBuffer_Main (Routine_Macros_SMAS.asm

@@ -4,9 +4,11 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Games/SMAS/EnhancedSave.h"
 
 namespace Games::SMAS {
 
@@ -61,6 +63,30 @@ constexpr size_t TotalLength(const ByteRange* ranges, size_t count) {
 
 constexpr size_t kGlobalBytesSize = TotalLength(kGlobalRanges.data(), kGlobalRanges.size());
 
+// The parts of the global ranges each save mode keeps for itself
+// (docs/RANDOMIZER_PLAN.md §2.2), all inside kGlobalRanges:
+//  - $000E/$000F SRAM_SMAS_Global_CurrentSaveFile / _LastPlayedGame, so a
+//    mode reopens on its own file ($000F doubles as SMB1's heart-eyes flag);
+//  - $0490-$049F SRAM_SMAS_GameSelect_CanSelectHardModeWorldTable, one
+//    byte per file and game;
+//  - $1FE0-$1FEF the SMB1 ($1FE0) and SMBLL ($1FE8) top scores;
+//  - $1FF8/$1FF9 SMB1's hard-mode and world carry-over (CODE_05EBAB).
+constexpr std::array<ByteRange, 4> kModeOwnedRanges = {{
+    {0x000E, 0x0002},
+    {0x0490, 0x0010},
+    {0x1FE0, 0x0010},
+    {0x1FF8, 0x0002},
+}};
+constexpr size_t kModeOwnedSize = TotalLength(kModeOwnedRanges.data(), kModeOwnedRanges.size());
+
+const char* ModeSuffix(SaveMode mode) {
+    switch (mode) {
+        case SaveMode::Randomizer: return "rand";
+        case SaveMode::Archipelago: return "ap";
+        default: return "";
+    }
+}
+
 ByteRange FileRange(int fileIndex) {
     return {kFileStripeStart + static_cast<size_t>(fileIndex) * kFileStripeSize, kFileStripeSize};
 }
@@ -97,43 +123,176 @@ void ReadFile(const std::filesystem::path& path, std::vector<uint8_t>& bytes) {
     in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 }
 
-std::filesystem::path FileSavePath(const std::filesystem::path& dir, int fileIndex) {
-    return dir / ("file" + std::to_string(fileIndex + 1) + ".sav");
+// The whole file, whatever its length; false if it does not exist.
+bool ReadWholeFile(const std::filesystem::path& path, std::vector<uint8_t>& bytes) {
+    bytes.clear();
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+bool FileExists(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+}
+
+std::filesystem::path FileSavePath(const std::filesystem::path& dir, int fileIndex, SaveMode mode) {
+    return dir / ("file" + std::to_string(fileIndex + 1) + ModeSuffix(mode) + ".sav");
+}
+
+std::filesystem::path GlobalModePath(const std::filesystem::path& dir, SaveMode mode) {
+    return dir / (std::string("global") + ModeSuffix(mode) + ".sav");
+}
+
+// Enhanced Save's per-file block (Games/SMAS/EnhancedSave.h), as an SRAM
+// offset, and the file it goes to beside the vanilla one.
+ByteRange ExRange(int fileIndex) {
+    return {(EnhancedSave::Block(static_cast<uint8_t>(fileIndex)) - 0x700000), EnhancedSave::kBlockSize};
+}
+
+std::filesystem::path ExSavePath(const std::filesystem::path& dir, int fileIndex, SaveMode mode) {
+    return dir / ("file" + std::to_string(fileIndex + 1) + "ex" + ModeSuffix(mode) + ".sav");
 }
 
 } // namespace
 
+const char* SaveModeName(SaveMode mode) {
+    switch (mode) {
+        case SaveMode::Randomizer: return "RANDOMIZER";
+        case SaveMode::Archipelago: return "ARCHIPELAGO";
+        default: return "NORMAL";
+    }
+}
+
+SaveMode StepSaveMode(SaveMode mode, int step) {
+    const int n = (static_cast<int>(mode) + step % kSaveModeCount + kSaveModeCount) % kSaveModeCount;
+    return static_cast<SaveMode>(n);
+}
+
 SaveData::SaveData(std::filesystem::path saveDirectory) : saveDirectory_(std::move(saveDirectory)) {}
 
-void SaveData::LoadInto(Soup::Bus& bus) const {
+void SaveData::LoadInto(Soup::Bus& bus) {
     bus.AllocateSRAM(kSRAMSize); // zeroes the whole image first
     uint8_t* image = bus.SRAMData();
 
     std::vector<uint8_t> bytes(kGlobalBytesSize, 0);
     ReadFile(saveDirectory_ / "global.sav", bytes);
     ScatterRanges(image, kGlobalRanges.data(), kGlobalRanges.size(), bytes);
+    ExtractRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), normalOwned_);
+
+    LoadModeFiles(image);
+}
+
+void SaveData::LoadModeFiles(uint8_t* image) {
+    records_.Clear();
+    std::vector<uint8_t> bytes;
+
+    // The mode-owned header bytes: Normal's live in global.sav (already
+    // loaded, or kept aside while another mode ran); the others' in their
+    // own global file, zero while there is none.
+    if (mode_ == SaveMode::Normal) {
+        ScatterRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), normalOwned_);
+    } else {
+        bytes.assign(kModeOwnedSize, 0);
+        ReadFile(GlobalModePath(saveDirectory_, mode_), bytes);
+        ScatterRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), bytes);
+    }
 
     for (int i = 0; i < kFileCount; ++i) {
         ByteRange range = FileRange(i);
-        bytes.assign(range.length, 0);
-        ReadFile(FileSavePath(saveDirectory_, i), bytes);
+        const std::filesystem::path path = FileSavePath(saveDirectory_, i, mode_);
+        if (!FileExists(path) && blankStripe_) {
+            bytes.assign(blankStripe_->begin(), blankStripe_->end());
+        } else {
+            bytes.assign(range.length, 0);
+            ReadFile(path, bytes);
+        }
         ScatterRanges(image, &range, 1, bytes);
+
+        // The EX file: its first 256 bytes are the SRAM block; anything
+        // after them is the mode's randomizer records (never in Normal).
+        range = ExRange(i);
+        std::vector<uint8_t> whole;
+        ReadWholeFile(ExSavePath(saveDirectory_, i, mode_), whole);
+        bytes.assign(range.length, 0);
+        std::copy_n(whole.begin(), std::min(whole.size(), range.length), bytes.begin());
+        ScatterRanges(image, &range, 1, bytes);
+        if (mode_ != SaveMode::Normal && whole.size() > range.length) {
+            records_.LoadFileTail(i, std::vector<uint8_t>(whole.begin() + static_cast<ptrdiff_t>(range.length), whole.end()));
+        }
     }
+    records_.ClearDirty();
 }
 
-void SaveData::SaveFrom(const Soup::Bus& bus) const {
+void SaveData::SaveFrom(const Soup::Bus& bus) {
     std::filesystem::create_directories(saveDirectory_);
     const uint8_t* image = bus.SRAMData();
+    const bool normal = mode_ == SaveMode::Normal;
 
+    // global.sav always carries Normal's copy of the mode-owned ranges.
     std::vector<uint8_t> bytes;
-    ExtractRanges(image, kGlobalRanges.data(), kGlobalRanges.size(), bytes);
+    if (normal) {
+        ExtractRanges(image, kGlobalRanges.data(), kGlobalRanges.size(), bytes);
+    } else {
+        std::vector<uint8_t> scratch(image, image + kSRAMSize);
+        ScatterRanges(scratch.data(), kModeOwnedRanges.data(), kModeOwnedRanges.size(), normalOwned_);
+        ExtractRanges(scratch.data(), kGlobalRanges.data(), kGlobalRanges.size(), bytes);
+    }
     WriteFile(saveDirectory_ / "global.sav", bytes);
+
+    auto anyNonZero = [](const std::vector<uint8_t>& v) {
+        return std::any_of(v.begin(), v.end(), [](uint8_t b) { return b != 0; });
+    };
+
+    if (!normal) {
+        ExtractRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), bytes);
+        const std::filesystem::path path = GlobalModePath(saveDirectory_, mode_);
+        if (anyNonZero(bytes) || FileExists(path)) {
+            WriteFile(path, bytes);
+        }
+    }
 
     for (int i = 0; i < kFileCount; ++i) {
         ByteRange range = FileRange(i);
         ExtractRanges(image, &range, 1, bytes);
-        WriteFile(FileSavePath(saveDirectory_, i), bytes);
+        const std::filesystem::path path = FileSavePath(saveDirectory_, i, mode_);
+        // Normal writes its files every time, as it always has. The other
+        // modes skip a file that is still NEW and was never written.
+        const bool blank = blankStripe_ && std::equal(bytes.begin(), bytes.end(), blankStripe_->begin());
+        if (normal || !blank || FileExists(path)) {
+            WriteFile(path, bytes);
+        }
+
+        // The EX file only once Enhanced Save has put something in the
+        // block (or it exists already, so an erase still reaches it):
+        // nobody who never turns the option on gets extra files. Outside
+        // Normal the mode's records follow the block.
+        range = ExRange(i);
+        ExtractRanges(image, &range, 1, bytes);
+        const std::vector<uint8_t> tail = normal ? std::vector<uint8_t>{} : records_.SaveFileTail(i);
+        const std::filesystem::path exPath = ExSavePath(saveDirectory_, i, mode_);
+        if (anyNonZero(bytes) || !tail.empty() || FileExists(exPath)) {
+            bytes.insert(bytes.end(), tail.begin(), tail.end());
+            WriteFile(exPath, bytes);
+        }
     }
+    records_.ClearDirty();
+}
+
+void SaveData::SwitchMode(Soup::Bus& bus, SaveMode mode) {
+    if (mode == mode_) {
+        return;
+    }
+    SaveFrom(bus);
+    uint8_t* image = bus.SRAMData();
+    if (mode_ == SaveMode::Normal) {
+        ExtractRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), normalOwned_);
+    }
+    mode_ = mode;
+    LoadModeFiles(image);
 }
 
 } // namespace Games::SMAS

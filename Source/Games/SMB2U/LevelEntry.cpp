@@ -337,6 +337,15 @@ void Game::LeaveLevel_CODE_118B8D() {
     W8(Ram::Player_CurrentCherryCount, 0x00);
     W8(Ram::NorSpr_StopWatchTimer, 0x00);
     if (action == 0x01) {
+        if (options_.keepExtraHearts) {
+            // Not in the cartridge (Options::keepExtraHearts): a death is what
+            // takes the extra hearts, and the level's mushrooms can be
+            // collected again. The cartridge keeps both for a retry, since
+            // its hearts never outlive the level anyway.
+            W8(Ram::Player_NumberOfHealthUpgrades, 0x00);
+            W8(Ram::NorSpr3F_Mushroom_CollectedMushroom1, 0x00);
+            W8(Ram::NorSpr3F_Mushroom_CollectedMushroom2, 0x00);
+        }
         W8(0x06C2, 0x00); // STY: the DEY left 0
         LoadCheckpointInformation();
         W8(0x0547, 0xFF);
@@ -363,11 +372,19 @@ void Game::LeaveLevel_CODE_118B8D() {
         return; // JMP CODE_1181A8
     }
     // CODE_118BED: the level's collectibles reset.
+    const uint8_t healthUpgrades = R8(Ram::Player_NumberOfHealthUpgrades);
     W8(Ram::Player_CurrentHP, 0x1F);
     for (uint32_t addr : {Ram::Player_NumberOfHealthUpgrades, Ram::Player_HasUnlockedDoor, Ram::Player_HasCollected1UpMushroom,
                           Ram::NorSpr3F_Mushroom_CollectedMushroom1, Ram::NorSpr3F_Mushroom_CollectedMushroom2,
                           Ram::Level_HasCollectedCoinDuringSubspaceTripCounter, Ram::NorSpr_EnemiesKilledCounter}) {
         W8(addr, 0x00);
+    }
+    if (options_.keepExtraHearts && action != 0x02) {
+        // Not in the cartridge (Options::keepExtraHearts): out of a cleared
+        // level or a warp zone the upgrades stay, and the next level starts
+        // with the meter full. A game over (2) still clears them.
+        W8(Ram::Player_NumberOfHealthUpgrades, healthUpgrades);
+        W8(Ram::Player_CurrentHP, R8(kDATA_11CBEE + healthUpgrades));
     }
     if (action == 0x02) {
         GameOver_CODE_118C0F();

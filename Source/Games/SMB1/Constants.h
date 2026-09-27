@@ -202,6 +202,7 @@ inline constexpr uint32_t kSRAM_SMB1_TopScoreDigits = 0x701FE0;   // SRAM_SMB1_G
 // SRAM_SMAS_Global_SaveFileIndexLo/Hi: the byte offset of the save file
 // the shell handed this game, and the base every file is measured from.
 inline constexpr uint32_t kSRAM_SaveFileIndex = 0x700004;
+inline constexpr uint32_t kSRAM_CurrentSaveFile = 0x70000E; // SRAM_SMAS_Global_CurrentSaveFile
 inline constexpr uint32_t kSRAM_SaveFileBase = 0x700010;
 // SRAM_SMB1_Global_CopyOfHardModeActiveFlag/CopyOfCurrentWorld: where
 // CODE_05EBAB parks the finished game's progress while the ending's

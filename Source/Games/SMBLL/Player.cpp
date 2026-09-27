@@ -1648,6 +1648,17 @@ void Game::GiveExtraLife() {
 
 void Game::HurtOrKillPlayer() {
     if (playerCurrentPowerUp_ != 0) {
+        // Not in the cartridge (Options::forgivingDamage): a fire player
+        // who is hit keeps his size and loses only the flower -- the hurt
+        // sound, the palette rebuilt for super, and the hurt timer's usual
+        // blinking invulnerability. No shrink, so no size-change freeze.
+        if (options_.forgivingDamage && playerCurrentPowerUp_ == 0x02) {
+            playerCurrentPowerUp_ = 0x01;
+            timers0788_[0x26] = 0x08; // HurtTimer
+            soundCh1_ = kSound0060_IntoPipe;
+            SetLevelPalette();
+            return;
+        }
         playerCurrentPowerUp_ = 0x00;
         timers0788_[0x26] = 0x08; // HurtTimer
         soundCh1_ = kSound0060_IntoPipe;
@@ -1696,6 +1707,14 @@ void Game::HurtOrKillPlayer() {
 // reads two bytes past the pair -- the first two bytes of the next
 // routine, $48 $8B (PHA / PHB), reproduced here rather than clamped.
 constexpr uint8_t kFreeMovementSteps[6] = {0x03, 0xFD, 0x00, 0xFF, 0x48, 0x8B};
+
+void Game::DebugSetPowerUp(uint8_t powerUp) {
+    // As SMB1's: CODE_0FDEFE's A/X arm writes the pair, its B arm follows
+    // a size change with CODE_0E98C3.
+    playerCurrentPowerUp_ = powerUp;
+    playerCurrentSize_ = powerUp == 0 ? 0x01 : 0x00;
+    SetLevelPalette(); // CODE_0E98C3
+}
 
 bool Game::RunDebugMovement() {
     const uint8_t abxy = controllerPress2_[unknownRAM0EC3_ & 0x01];

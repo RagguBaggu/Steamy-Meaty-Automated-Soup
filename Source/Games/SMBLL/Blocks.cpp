@@ -294,9 +294,10 @@ void Game::BreakBrick(uint8_t slot) {
     }
     StartBrickShatter(slot);
     // Retail glitch, flagged in the disassembly: this should be #$01. #$FE
-    // makes the player rise slightly when they break a brick. Candidate for
-    // the authentic-vs-fixed CVar.
-    playerYSpeed_ = 0xFE;
+    // leaves the player rising slowly into the gap the brick left, where the
+    // side probes catch the blocks either side and kill his horizontal
+    // speed. Options::nesBrickBounce uses the #$01 instead, as SMB1's does.
+    playerYSpeed_ = options_.nesBrickBounce ? 0x01 : 0xFE;
     WriteRam(0x014A, 0x05);
     AddScoreAndBufferStripe(); // CODE_0DBB27
 }

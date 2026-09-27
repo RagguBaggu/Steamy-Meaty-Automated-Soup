@@ -1569,6 +1569,17 @@ void Game::AddScoreAndBufferStripe() {
 
 void Game::HurtOrKillPlayer() {
     if (playerCurrentPowerUp_ != 0) {
+        // Not in the cartridge (Options::forgivingDamage): a fire player
+        // who is hit keeps his size and loses only the flower -- the hurt
+        // sound, the palette rebuilt for super, and the hurt timer's usual
+        // blinking invulnerability. No shrink, so no size-change freeze.
+        if (options_.forgivingDamage && playerCurrentPowerUp_ == 0x02) {
+            playerCurrentPowerUp_ = 0x01;
+            timers0788_[0x26] = 0x08; // HurtTimer
+            soundCh1_ = kSound0060_IntoPipe;
+            SetLevelPalette();
+            return;
+        }
         playerCurrentPowerUp_ = 0x00;
         timers0788_[0x26] = 0x08; // HurtTimer
         soundCh1_ = kSound0060_IntoPipe;
@@ -1608,6 +1619,14 @@ void Game::HurtOrKillPlayer() {
 // from `DATA_03AFE6-$01,y`, so holding left and right at once (y = 3)
 // reads two bytes past the pair -- reproduced here rather than clamped.
 constexpr uint8_t kFreeMovementSteps[6] = {0x03, 0xFD, 0x00, 0xFF, 0x8D, 0xF4};
+
+void Game::DebugSetPowerUp(uint8_t powerUp) {
+    // CODE_03B03E's A/X arm writes the pair, and its B arm follows a size
+    // change with CODE_049A88; together they are a clean switch.
+    playerCurrentPowerUp_ = powerUp;
+    playerCurrentSize_ = powerUp == 0 ? 0x01 : 0x00;
+    SetLevelPalette(); // CODE_049A88
+}
 
 void Game::RunDebugMovement() {
     // CODE_03B03E: A makes the player small-with-mushroom, X small-with-

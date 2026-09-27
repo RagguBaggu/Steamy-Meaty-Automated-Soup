@@ -1420,6 +1420,16 @@ private:
         const uint8_t attr = a; // PHA
         a = static_cast<uint8_t>((a & 0x0F) | R8(0x0249));
         if (Cmp(x, Def::SpriteID_NorSpr17_Phanto) == 0) a |= 0x10;
+        // Not in the cartridge (Game::Options::keepExtraHearts): the 1-up
+        // mushroom the meter's four-heart most makes of a subspace mushroom
+        // draws in OBJ palette 4 instead of DATA_15EBA5's 1. The cap's
+        // colour slots 3-5 are the reds in palette 1 and greens in palette 4,
+        // and every other slot the mushroom's tiles use is the same colour
+        // in both, so only the cap changes. A plain comparison, not Cmp:
+        // with the option off, the flags are exactly the cartridge's.
+        if (x == Def::SpriteID_NorSpr3F_Mushroom && game_.GreenOneUpMushroom()) {
+            a = static_cast<uint8_t>((a & 0xF1) | 0x08);
+        }
         W8(0x0213, a); // CODE_12BE38
         W8(0x0218, 0x00);
         a = attr;
@@ -4379,6 +4389,21 @@ private:
             x = R8(0x79); // LDX.b $79 (slot 0's byte, as the cartridge does)
             Inc(Ram::NorSpr3F_Mushroom_CollectedMushroom1 + x);
             x = R8(Ram::NorSpr_CurrentSlotID);
+            // Game::Options::keepExtraHearts carries the upgrades across
+            // levels, so a mushroom can arrive at the most there is (2, four
+            // hearts; DATA_11CBEE has three entries). It is then a 1-up
+            // mushroom (green, see Game::GreenOneUpMushroom): it refills the
+            // meter and pays a life, with the 1-up's own sound and cap of 99
+            // (OneUp_Status01) instead of the heart's fanfare. The cartridge
+            // never gets there -- a level has two mushrooms.
+            if (game_.GreenOneUpMushroom()) {
+                game_.LoadCheckpointHP_CODE_14E098();
+                a = static_cast<uint8_t>(R8(Ram::Player_CurrentLifeCount) + 1);
+                if ((Cmp(a, 0x64), c)) a = 0x63;
+                W8(Ram::Player_CurrentLifeCount, a);
+                W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_1up));
+                return;
+            }
             Inc(Ram::Player_NumberOfHealthUpgrades);
             game_.LoadCheckpointHP_CODE_14E098();
             y = R8(Ram::Player_NumberOfHealthUpgrades);

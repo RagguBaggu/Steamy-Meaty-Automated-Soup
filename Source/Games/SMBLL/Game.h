@@ -102,6 +102,20 @@ public:
     // Reads a byte of WRAM, the way a memory dump would show it.
     uint8_t DebugPeekRam(uint16_t address) const;
     void DebugPokeRam(uint16_t address, uint8_t value);
+    // Debug: as SMB1's -- power-up 0 small, 1 super, 2 fire, with the size
+    // and the palette rebuilt the way CODE_0FDEFE's debug keys do it.
+    void DebugSetPowerUp(uint8_t powerUp);
+
+    // Opt-in changes from the cartridge's behaviour, as SMB1's Options:
+    // every field defaults to the faithful behaviour, the app sets them
+    // before each frame, and the game never reads a setting itself.
+    struct Options {
+        // As SMB1's: big Mario falls straight away after breaking a brick.
+        bool nesBrickBounce = false;
+        // As SMB1's: a hit on fire Mario only takes the flower.
+        bool forgivingDamage = false;
+    };
+    void SetOptions(const Options& options) { options_ = options; }
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
     void DebugStageToadScene(uint8_t world);
     void DebugStepToadScene(uint8_t frame);
@@ -843,6 +857,7 @@ private:
     uint8_t* const wram_;
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
+    Options options_;                           // SetOptions
     bool playerRelativeCarry_ = false;          // the carry CODE_0DE828 returns
     // The carry CODE_0D85FE's `ASL` tests, threaded from its caller the
     // way the port threads every other carry.

@@ -1,0 +1,201 @@
+#include "UI/SaveModes.h"
+
+#include <imgui.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "Core/Bus.h"
+#include "Core/Input.h"
+#include "Games/SMAS/Cartridge.h"
+#include "Games/SMAS/SaveData.h"
+#include "Games/SMAS/SaveModeOverlay.h"
+#include "Randomizer/Generator.h"
+#include "UI/CVar.h"
+#include "UI/GameOptions.h"
+#include "UI/UIContext.h"
+
+namespace UI {
+
+namespace {
+
+using Games::SMAS::SaveMode;
+
+const char* const kGameKeys[Randomizer::kGameCount] = {"SMB1", "SMBLL", "SMB2U", "SMB3"};
+const char* const kGameNames[Randomizer::kGameCount] = {"Super Mario Bros.", "The Lost Levels",
+                                                        "Super Mario Bros. 2", "Super Mario Bros. 3"};
+
+// --- The new-file prompt ------------------------------------------------------
+
+struct Prompt {
+    bool open = false;
+    uint8_t chunk = 0;           // file * 4 + game
+    uint64_t openedAtFrame = 0;  // pad answers count from the frame after
+    char code[96] = {};
+    std::string error;
+};
+Prompt g_prompt;
+
+void GenerateAndProceed(UIContext& ctx, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed) {
+    const int file = g_prompt.chunk >> 2;
+    const uint8_t game = static_cast<uint8_t>(g_prompt.chunk & 3);
+    ctx.saveData->Records().Put(file, Randomizer::Generate(game, settingsVersion, settings, seed));
+    ctx.Cart()->Shell().AnswerRecordRequest(true);
+    g_prompt.open = false;
+}
+
+void AcceptRandomSeed(UIContext& ctx) {
+    const Randomizer::GameSettings settings = SettingsForNewFile(g_prompt.chunk & 3);
+    GenerateAndProceed(ctx, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(settings), Randomizer::RandomSeed());
+}
+
+void AcceptSeedCode(UIContext& ctx) {
+    const std::optional<Randomizer::SeedCode> code = Randomizer::ParseSeedCode(g_prompt.code);
+    if (!code) {
+        g_prompt.error = "That is not a seed code (a letter may be mistyped).";
+        return;
+    }
+    Randomizer::GameSettings decoded;
+    if (!Randomizer::DecodeSettings(code->settingsVersion, code->settings, decoded)) {
+        g_prompt.error = "That seed code was made by a newer version of the port.";
+        return;
+    }
+    GenerateAndProceed(ctx, code->settingsVersion, code->settings, code->seed);
+}
+
+void Cancel(UIContext& ctx) {
+    ctx.Cart()->Shell().AnswerRecordRequest(false);
+    g_prompt.open = false;
+}
+
+} // namespace
+
+const char* RandomizerCVar(int game, const char* setting) {
+    static std::map<std::string, std::string> names;
+    std::string key = std::string("gRandomizer.") + kGameKeys[game & 3] + "." + setting;
+    return names.emplace(key, key).first->second.c_str();
+}
+
+Randomizer::GameSettings SettingsForNewFile(int game) {
+    Randomizer::GameSettings s;
+    s.levels = static_cast<Randomizer::LevelShuffle>(CVarGetInt(RandomizerCVar(game, "LevelShuffle"), 0) & 3);
+    s.matchThemes = CVarGetBool(RandomizerCVar(game, "MatchThemes"), false);
+    s.enemies = static_cast<Randomizer::EnemyShuffle>(CVarGetInt(RandomizerCVar(game, "EnemyShuffle"), 0) % 3);
+    s.waterEnemiesAnywhere = CVarGetBool(RandomizerCVar(game, "WaterEnemiesAnywhere"), false);
+    s.randomCharacter = CVarGetBool(RandomizerCVar(game, "RandomCharacter"), false);
+    // NES brick bounce changes which bricks a small player can break through
+    // from below, so it is part of what a seed means.
+    if ((game == 0 && CVarGetBool(kCVarSmb1NesBrickBounce, false)) ||
+        (game == 1 && CVarGetBool(kCVarSmbllNesBrickBounce, false))) {
+        s.logicEnhancements |= 0x01;
+    }
+    return s;
+}
+
+void ServiceShellRequests(UIContext& ctx) {
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    if (!cart || !ctx.saveData) {
+        return;
+    }
+    Games::SMAS::Boot& shell = cart->Shell();
+
+    if (const int step = shell.TakeSaveModeStep(); step != 0) {
+        const SaveMode next = Games::SMAS::StepSaveMode(ctx.saveData->Mode(), step);
+        ctx.saveData->SwitchMode(*ctx.bus, next);
+        CVarSetInt(kCVarSaveMode, static_cast<int32_t>(next));
+        shell.OnSaveModeSwitched();
+    }
+
+    if (const std::optional<uint8_t> erased = shell.TakeErasedChunk()) {
+        ctx.saveData->Records().Erase(*erased >> 2, *erased & 3);
+    }
+
+    const std::optional<uint8_t> pending = shell.PendingRecordRequest();
+    if (!pending) {
+        g_prompt.open = false;
+        return;
+    }
+    if (!g_prompt.open || g_prompt.chunk != *pending) {
+        g_prompt = Prompt{};
+        g_prompt.open = true;
+        g_prompt.chunk = *pending;
+        g_prompt.openedAtFrame = ctx.stats.totalGameFrames;
+        return; // the Start that asked is still this frame's press
+    }
+    if (ctx.stats.totalGameFrames <= g_prompt.openedAtFrame) {
+        return;
+    }
+    const uint16_t pressed = static_cast<uint16_t>(shell.PressedP1() | shell.PressedP2());
+    if (pressed & (Soup::Input::kA | Soup::Input::kStart)) {
+        AcceptRandomSeed(ctx);
+    } else if (pressed & Soup::Input::kB) {
+        Cancel(ctx);
+    }
+}
+
+void DrawRandomizerPrompt(UIContext& ctx) {
+    constexpr const char* kTitle = "New randomized game";
+    if (!g_prompt.open || !ctx.Cart() || !ctx.saveData) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    const int file = g_prompt.chunk >> 2;
+    const int game = g_prompt.chunk & 3;
+    ImGui::Text("%s, file %c", kGameNames[game], 'A' + file);
+    ImGui::Spacing();
+    ImGui::TextUnformatted("This file has no seed yet. Its seed and settings are fixed now,");
+    ImGui::TextUnformatted("and later changes to the Randomizer menu will not affect it.");
+    ImGui::Spacing();
+    ImGui::Text("Settings: %s", Randomizer::DescribeSettings(SettingsForNewFile(game)).c_str());
+    ImGui::TextDisabled("No shuffle is built yet: every seed plays the normal layout for now.");
+    ImGui::Separator();
+
+    if (ImGui::Button("Random seed  (A)")) {
+        AcceptRandomSeed(ctx);
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Or enter a seed code (its settings come with it):");
+    ImGui::SetNextItemWidth(360.0f);
+    const bool enter = ImGui::InputText("##seedcode", g_prompt.code, sizeof(g_prompt.code),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Use seed code") || enter) {
+        AcceptSeedCode(ctx);
+    }
+    if (!g_prompt.error.empty()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", g_prompt.error.c_str());
+    }
+    ImGui::Separator();
+    if (ImGui::Button("Back  (B)")) {
+        Cancel(ctx);
+    }
+    if (!g_prompt.open) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void DrawFrameOverlay(UIContext& ctx, uint32_t* framebuffer) {
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    if (!cart || !ctx.saveData || !ctx.findAsset || ctx.syntheticPatternActive || ctx.ActiveGame() != GameID::None) {
+        return;
+    }
+    Games::SMAS::Boot& shell = cart->Shell();
+    if (!shell.GameSelectOverlayVisible()) {
+        return;
+    }
+    const std::vector<uint8_t>* tiles = ctx.findAsset("SMB1_GFX_FG_SMB1_GlobalTiles");
+    if (!tiles) {
+        return;
+    }
+    Games::SMAS::DrawSaveModeOverlay(framebuffer, *tiles, ctx.saveData->Mode(), shell.SaveModeSwitchAvailable());
+}
+
+} // namespace UI

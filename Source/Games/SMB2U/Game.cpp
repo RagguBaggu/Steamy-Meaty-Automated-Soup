@@ -98,6 +98,10 @@ void Game::RunFrame() {
     }
 }
 
+bool Game::GreenOneUpMushroom() const {
+    return options_.keepExtraHearts && R8(Ram::Player_NumberOfHealthUpgrades) >= 0x02;
+}
+
 bool Game::TakeExitToShellRequest() {
     bool requested = exitToShellRequested_;
     exitToShellRequested_ = false;

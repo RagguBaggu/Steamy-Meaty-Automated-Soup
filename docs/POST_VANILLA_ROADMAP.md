@@ -15,6 +15,12 @@ same-game and cross-game pools, Archipelago, music replacement, and ExGFX
 with a remapping tool. Where the two documents overlap, reconcile them
 during the review rather than keeping both.
 
+**2026-09-27: the randomizer work has started.** `docs/RANDOMIZER_PLAN.md`
+merges §1, §2, §3's character half, §5 and F3 with the user's spec (three
+save modes, per-file seeds, the level/enemy/character options) and
+supersedes them where they differ. F3 is decided: port-side, in each save
+mode's own files, with SRAM left byte-exact.
+
 ## Principles
 
 1. **The faithful path stays the default and stays byte-exact.** Every

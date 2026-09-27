@@ -1,0 +1,184 @@
+#include "Randomizer/Settings.h"
+
+#include <chrono>
+#include <random>
+
+#include "Randomizer/Rng.h"
+
+namespace Randomizer {
+
+namespace {
+
+constexpr char kCrockford[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+int CrockfordValue(char c) {
+    if (c >= 'a' && c <= 'z') {
+        c = static_cast<char>(c - 'a' + 'A');
+    }
+    if (c == 'O') return 0;
+    if (c == 'I' || c == 'L') return 1;
+    for (int i = 0; i < 32; ++i) {
+        if (kCrockford[i] == c) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+uint8_t CheckByte(const std::vector<uint8_t>& bytes) {
+    return static_cast<uint8_t>(HashBytes(bytes.data(), bytes.size()) & 0xFF);
+}
+
+} // namespace
+
+std::vector<uint8_t> EncodeSettings(const GameSettings& s) {
+    uint8_t b0 = 0;
+    b0 |= static_cast<uint8_t>(static_cast<uint8_t>(s.levels) & 0x03);
+    b0 |= static_cast<uint8_t>(s.matchThemes ? 0x04 : 0);
+    b0 |= static_cast<uint8_t>((static_cast<uint8_t>(s.enemies) & 0x03) << 3);
+    b0 |= static_cast<uint8_t>(s.waterEnemiesAnywhere ? 0x20 : 0);
+    b0 |= static_cast<uint8_t>(s.randomCharacter ? 0x40 : 0);
+    return {b0, s.logicEnhancements};
+}
+
+bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSettings& out) {
+    if (version != 1 || blob.size() < 2) {
+        return false;
+    }
+    const uint8_t b0 = blob[0];
+    const uint8_t enemies = static_cast<uint8_t>((b0 >> 3) & 0x03);
+    if (enemies > 2 || (b0 & 0x80) != 0) {
+        return false;
+    }
+    GameSettings s;
+    s.levels = static_cast<LevelShuffle>(b0 & 0x03);
+    s.matchThemes = (b0 & 0x04) != 0;
+    s.enemies = static_cast<EnemyShuffle>(enemies);
+    s.waterEnemiesAnywhere = (b0 & 0x20) != 0;
+    s.randomCharacter = (b0 & 0x40) != 0;
+    s.logicEnhancements = blob[1];
+    out = s;
+    return true;
+}
+
+std::string DescribeSettings(const GameSettings& s) {
+    static const char* kLevels[] = {"off", "within worlds", "any world", "other games"};
+    static const char* kEnemies[] = {"off", "this game", "all games"};
+    std::string text = "Levels: ";
+    text += kLevels[static_cast<int>(s.levels) & 3];
+    if (s.levels != LevelShuffle::Off && s.matchThemes) {
+        text += ", matched themes";
+    }
+    text += " | Enemies: ";
+    text += kEnemies[static_cast<int>(s.enemies) % 3];
+    if (s.enemies != EnemyShuffle::Off && s.waterEnemiesAnywhere) {
+        text += ", water anywhere";
+    }
+    text += " | Character: ";
+    text += s.randomCharacter ? "random" : "normal";
+    if (s.logicEnhancements & 0x01) {
+        text += " | NES brick bounce";
+    }
+    return text;
+}
+
+std::string FormatSeedCode(const SeedCode& code) {
+    std::vector<uint8_t> bytes;
+    bytes.push_back(code.settingsVersion);
+    bytes.push_back(static_cast<uint8_t>(code.settings.size()));
+    bytes.insert(bytes.end(), code.settings.begin(), code.settings.end());
+    for (int i = 0; i < 8; ++i) {
+        bytes.push_back(static_cast<uint8_t>(code.seed >> (8 * i)));
+    }
+    bytes.push_back(CheckByte(bytes));
+
+    // Five bits at a time, most significant first.
+    std::string digits;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (uint8_t b : bytes) {
+        acc = (acc << 8) | b;
+        bits += 8;
+        while (bits >= 5) {
+            bits -= 5;
+            digits += kCrockford[(acc >> bits) & 0x1F];
+        }
+    }
+    if (bits > 0) {
+        digits += kCrockford[(acc << (5 - bits)) & 0x1F];
+    }
+
+    std::string text = "SMAS";
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i % 4 == 0) {
+            text += '-';
+        }
+        text += digits[i];
+    }
+    return text;
+}
+
+std::optional<SeedCode> ParseSeedCode(std::string_view text) {
+    std::string digits;
+    for (char c : text) {
+        if (c == '-' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            continue;
+        }
+        digits += c;
+    }
+    if (digits.size() >= 4) {
+        std::string head = digits.substr(0, 4);
+        for (char& c : head) {
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        }
+        if (head == "SMAS") {
+            digits.erase(0, 4);
+        }
+    }
+
+    std::vector<uint8_t> bytes;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (char c : digits) {
+        const int v = CrockfordValue(c);
+        if (v < 0) {
+            return std::nullopt;
+        }
+        acc = (acc << 5) | static_cast<uint32_t>(v);
+        bits += 5;
+        if (bits >= 8) {
+            bits -= 8;
+            bytes.push_back(static_cast<uint8_t>(acc >> bits));
+        }
+    }
+    // version, length, settings, 8 seed bytes, check byte
+    if (bytes.size() < 11) {
+        return std::nullopt;
+    }
+    const size_t settingsSize = bytes[1];
+    const size_t total = 2 + settingsSize + 8 + 1;
+    if (bytes.size() < total) {
+        return std::nullopt;
+    }
+    bytes.resize(total); // drop the padding digit's partial byte, if any
+    const std::vector<uint8_t> body(bytes.begin(), bytes.end() - 1);
+    if (CheckByte(body) != bytes.back()) {
+        return std::nullopt;
+    }
+    SeedCode code;
+    code.settingsVersion = bytes[0];
+    code.settings.assign(bytes.begin() + 2, bytes.begin() + 2 + static_cast<ptrdiff_t>(settingsSize));
+    for (int i = 0; i < 8; ++i) {
+        code.seed |= static_cast<uint64_t>(bytes[2 + settingsSize + static_cast<size_t>(i)]) << (8 * i);
+    }
+    return code;
+}
+
+uint64_t RandomSeed() {
+    std::random_device device;
+    uint64_t state = (static_cast<uint64_t>(device()) << 32) ^ device();
+    state ^= static_cast<uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+    return SplitMix64(state);
+}
+
+} // namespace Randomizer

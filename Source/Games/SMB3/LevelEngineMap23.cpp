@@ -19,6 +19,7 @@
 #include "Games/SMB3/LevelEngine.h"
 
 #include "Core/Bus.h"
+#include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 namespace Games::SMB3 {
@@ -1265,6 +1266,30 @@ CODE_238BB8:
     Lda(Ram::Global_CurrentlyProcessedMap16TileLo);
     CmpM(Ram::Global_Map16WallTileAttributeTable + y);
     if (C()) { CODE_238B89(); return; }
+    // Not in the cartridge (Game::Options::enhancedSave): an M/L panel that
+    // was a level before it was cleared can be entered again. The tile the
+    // world's ROM layout has at the player's cell tells a level from a toad
+    // house or spade panel, which stay closed as in the cartridge, and
+    // CODE_29BF84 finds the level from the position alone, as for any
+    // panel. CODE_238B89 sets its own registers, so these reads (which
+    // leave A/X/Y and the flags alone) are all it needs.
+    if (enhancedSaveReentry) {
+        namespace Map = EnhancedSaveMap;
+        const uint8_t tile = R8(Ram::Global_CurrentlyProcessedMap16TileLo);
+        const uint8_t who = R8(Ram::Level_Player_CurrentCharacter);
+        const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + who);
+        if (Map::IsClearedPanel(tile) && yPos >= 0x20 && yPos < 0xA0) {
+            auto read8 = [this](uint32_t address) { return R8(address); };
+            const uint8_t original = Map::OriginalTile(read8, R8(Ram::Global_CurrentWorld),
+                                                       R8(Ram::Overworld_Mario_XPosHi + who),
+                                                       static_cast<uint8_t>((yPos - 0x20) >> 4),
+                                                       static_cast<uint8_t>(R8(Ram::Overworld_Mario_XPosLo + who) >> 4));
+            if (original != tile && !Map::IsClearedPanel(original) && !Map::IsBonusPanel(original)) {
+                CODE_238B89();
+                return;
+            }
+        }
+    }
     CODE_238BD0();
 }
 

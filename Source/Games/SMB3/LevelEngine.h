@@ -38,6 +38,10 @@ public:
     bool Run(uint32_t address, uint8_t entryA, uint8_t entryX, uint8_t entryY);
     // The X Run() left: the spade intro's glitched JSR reads it.
     uint16_t RegX() const { return x; }
+    // Game::Options::enhancedSave, for CODE_238BA7: a cleared level panel
+    // can be entered again. Game sets it on the engines it runs; every
+    // other LevelEngine keeps the cartridge's behaviour.
+    bool enhancedSaveReentry = false;
 
 private:
 #include "Games/SMB3/LevelEngineRoutines.inc"

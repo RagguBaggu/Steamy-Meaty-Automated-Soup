@@ -1,0 +1,53 @@
+#include "UI/GameOptions.h"
+
+#include "Games/SMAS/Cartridge.h"
+#include "Games/SMAS/SaveData.h"
+#include "UI/CVar.h"
+#include "UI/UIContext.h"
+
+namespace UI {
+
+void ApplyGameOptions(UIContext& ctx) {
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    if (!cart) {
+        return;
+    }
+    // Every frame, not on change: Cartridge constructs a fresh module per
+    // launch, which starts with the faithful defaults.
+    const bool smb1EnhancedSave = CVarGetBool(kCVarSmb1EnhancedSave, false);
+    const bool smb2EnhancedSave = CVarGetBool(kCVarSmb2EnhancedSave, false);
+
+    // The shell's half of Enhanced Save: game select's level choice.
+    Games::SMAS::Boot::Options shell;
+    shell.enhancedSaveSmb1 = smb1EnhancedSave;
+    shell.enhancedSaveSmb2 = smb2EnhancedSave;
+    // The save-mode switcher (UI/SaveModes.h): on in the app, which is the
+    // one place that can carry out a switch.
+    if (ctx.saveData) {
+        shell.saveModeSwitcher = true;
+        shell.saveMode = static_cast<uint8_t>(ctx.saveData->Mode());
+        shell.randomizerRecordMask = ctx.saveData->Records().PresenceMask();
+    }
+    cart->Shell().SetOptions(shell);
+
+    Games::SMB1::Game::Options smb1;
+    smb1.nesBrickBounce = CVarGetBool(kCVarSmb1NesBrickBounce, false);
+    smb1.enhancedSave = smb1EnhancedSave;
+    smb1.forgivingDamage = CVarGetBool(kCVarSmb1ForgivingDamage, false);
+    cart->Smb1().SetOptions(smb1);
+
+    Games::SMBLL::Game::Options smbll;
+    smbll.nesBrickBounce = CVarGetBool(kCVarSmbllNesBrickBounce, false);
+    smbll.forgivingDamage = CVarGetBool(kCVarSmbllForgivingDamage, false);
+    cart->Smbll().SetOptions(smbll);
+
+    Games::SMB2U::Game::Options smb2;
+    smb2.keepExtraHearts = CVarGetBool(kCVarSmb2KeepExtraHearts, false);
+    cart->Smb2u().SetOptions(smb2);
+
+    Games::SMB3::Game::Options smb3;
+    smb3.enhancedSave = CVarGetBool(kCVarSmb3EnhancedSave, false);
+    cart->Smb3().SetOptions(smb3);
+}
+
+} // namespace UI

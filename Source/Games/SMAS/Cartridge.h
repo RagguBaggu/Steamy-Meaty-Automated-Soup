@@ -86,8 +86,18 @@ public:
     // way into the map and level code without playing through the title.
     void DebugLaunchSMB3(uint8_t world, uint8_t level, bool skipTitleScreen);
 
+    // Debug, for the app's Level Select: launch `gameX2`'s game at a world
+    // and level (0-based) through the shell's own game-select path -- a
+    // reset to the title screen, then GameMode01's samples, GameMode07's
+    // music bank and GameMode08's SRAM commit and $7FFB00 save buffer
+    // (Boot::DebugLaunchFromGameSelect), from the current save file. The
+    // DebugLaunch* calls above skip all that so the headless probes'
+    // traces stay as verified.
+    void DebugLaunchFromGameSelect(uint8_t gameX2, uint8_t world, uint8_t level);
+
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
+    void WriteControllerPluggedFlags();
     void ConstructShell();
     void ConstructSubgames();
     void LaunchGame(uint8_t gameX2);

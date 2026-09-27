@@ -7,6 +7,7 @@
 #include "Core/Bus.h"
 #include "Core/Fiber.h"
 #include "Core/PPU.h"
+#include "Games/SMAS/EnhancedSave.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 // Line numbers are Routine_Macros_SMB3.asm's. Addresses in `$xxxxxx` form
@@ -164,6 +165,16 @@ void Game::SaveGame_CODE_00922D() {
     for (uint32_t i = 0; i < 0x104; ++i) sum = static_cast<uint16_t>(sum + R8(file + i));
     W16(Ram::Global_ScratchRAM00, sum);
     W16(file + 0x104, static_cast<uint16_t>(0x0000 - sum));
+    if (options_.enhancedSave) {
+        // Not in the cartridge (Options::enhancedSave): both players'
+        // power-ups, in the file's port-only block rather than the vanilla
+        // slot, for UnpackSaveBuffer_CODE_2081B5 to put back.
+        namespace Ex = Games::SMAS::EnhancedSave;
+        const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+        W8(block + Ex::kSmb3Valid, 0x01);
+        W8(block + Ex::kSmb3PowerUp + 0, R8(0x0747));
+        W8(block + Ex::kSmb3PowerUp + 1, R8(0x0748));
+    }
     W8(0x7FFF03, 0x00);
     W8(Ram::Global_ScratchRAM01, saved00);
     W8(Ram::Global_ScratchRAM00, saved01);

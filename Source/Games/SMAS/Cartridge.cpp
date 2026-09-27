@@ -183,9 +183,22 @@ void Cartridge::DebugLaunchSMB3(uint8_t world, uint8_t level, bool skipTitleScre
     }
 }
 
-void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
-    bus_.Write8(0x700008, world); // SRAM_SMAS_InitialSelectedWorld
-    bus_.Write8(0x700009, level); // SRAM_SMAS_InitialSelectedLevel
+void Cartridge::DebugLaunchFromGameSelect(uint8_t gameX2, uint8_t world, uint8_t level) {
+    // A game is only ever entered from game select, so take the path that
+    // implies: back through SMAS_ResetToSMASTitleScreen (a fresh shell and
+    // subgame modules, WRAM wiped, the SPC engine power-cycled), the
+    // controller check game select runs, then the shell's own launch --
+    // main samples, GameMode07's music bank, GameMode08's SRAM commit and
+    // $7FFB00 save buffer. Skipping it left SMB2U and SMB3 reading a zeroed
+    // save buffer: always world 1, no lives, SMB3's title menu with no
+    // options, and the music on the wrong bank.
+    ReturnToShell();
+    WriteControllerPluggedFlags();
+    boot_->DebugLaunchFromGameSelect(static_cast<uint8_t>(gameX2 / 2 - 1), world, level);
+    LaunchGame(ActiveGameX2()); // GameMode08 wrote $7FFF00
+}
+
+void Cartridge::WriteControllerPluggedFlags() {
     // SMAS_CheckWhichControllersArePluggedIn (SMAS, line 2555). Reaching
     // game select the normal way always runs this, and every subgame's
     // joypad poll uses the two flags it writes as the $4218-relative
@@ -194,6 +207,12 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
     // subgame would poll a DMA register instead of a controller.
     bus_.Write8(0x701FF4, static_cast<uint8_t>(((bus_.Read8(0x4016) & 0x01) ^ 0x01) << 1));
     bus_.Write8(0x701FF6, static_cast<uint8_t>((bus_.Read8(0x4017) & 0x01) << 1));
+}
+
+void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
+    bus_.Write8(0x700008, world); // SRAM_SMAS_InitialSelectedWorld
+    bus_.Write8(0x700009, level); // SRAM_SMAS_InitialSelectedLevel
+    WriteControllerPluggedFlags();
     bus_.Write8(0x7FFF00, gameX2);
     LaunchGame(gameX2);
 }

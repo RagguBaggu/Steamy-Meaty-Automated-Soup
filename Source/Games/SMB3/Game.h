@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -181,6 +182,24 @@ public:
         debugForceSprites_ = sprites;
         debugForceTileset_ = tileset;
     }
+    // Debug: called with false just before and true just after the level
+    // loop's per-frame engine work (CODE_208CE5: the player and the sprite
+    // passes), as SMB2U's is. The app's Dev Tools use it to know a level
+    // frame ran (NoClip, the cheats); nothing in the game reads it.
+    void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
+
+    // Opt-in changes from the cartridge's behaviour (the app's Enhancements
+    // menu): faithful defaults, set by the app before each frame, never read
+    // from a setting by the game itself.
+    struct Options {
+        // Enhanced Save: a reloaded file keeps its cleared levels (not just
+        // the fortresses and locks DATA_218000 lets through; toad houses and
+        // spade panels still come back), a cleared level panel can be
+        // entered again, and each player's power-up is saved and restored
+        // (in the file's port-only block, Games/SMAS/EnhancedSave.h).
+        bool enhancedSave = false;
+    };
+    void SetOptions(const Options& options) { options_ = options; }
 
 private:
     // --- WRAM and registers, through the bus (see point 2 above) ---
@@ -517,6 +536,8 @@ private:
     struct DebugHostStop {};
     bool debugHostCall_ = false;
     bool debugSkipBg_ = false;
+    std::function<void(bool after)> debugFrameHook_; // SetDebugFrameHook
+    Options options_;                                // SetOptions
     uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;
     uint8_t debugForceTileset_ = 0;
     std::string debugStopName_;

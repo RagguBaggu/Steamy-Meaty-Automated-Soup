@@ -7,6 +7,7 @@
 #include "Core/IRQ.h"
 #include "Core/Input.h"
 #include "Core/PPU.h"
+#include "Games/SMAS/EnhancedSave.h"
 
 namespace Games::SMAS {
 
@@ -1466,6 +1467,37 @@ void Boot::ReadGameSelectSaveTables() {
             selectedLevelTable_[chunk] = 0xFF;
         }
 
+        // Options::enhancedSave*: SMB1 and SMB2U get a level select too, up
+        // to the furthest level saved, for any file that is not empty.
+        if (EnhancedLevelSelect(subgame) && (worldByte & 0x80) == 0) {
+            uint8_t maxLevel = 1;
+            if (subgame == 2) {
+                // SMB2U_SaveGame_Main already keeps the furthest level in the
+                // world, 0-based, in the byte after the world.
+                const int levels = world == 7 ? 2 : 3;
+                maxLevel = static_cast<uint8_t>(bus_.Read8(chunkOffset + 1) + 1);
+                if (maxLevel < 1 || maxLevel > levels) {
+                    maxLevel = 1;
+                }
+            } else {
+                // SMB1's comes from its Enhanced Save block, as long as that
+                // is at least as far on as the file's own world.
+                namespace Ex = EnhancedSave;
+                const uint32_t block = Ex::Block(static_cast<uint8_t>(file));
+                if (bus_.Read8(block + Ex::kSmb1Valid) == 0x01) {
+                    const uint8_t exWorld = static_cast<uint8_t>(bus_.Read8(block + Ex::kSmb1World) + 1);
+                    const uint8_t exLevel = static_cast<uint8_t>(bus_.Read8(block + Ex::kSmb1Level) + 1);
+                    if (exWorld >= world && exWorld <= 8 && exLevel >= 1 && exLevel <= 4) {
+                        maxWorldTable_[chunk] = exWorld;
+                        selectedWorldTable_[chunk] = exWorld;
+                        maxLevel = exLevel;
+                    }
+                }
+            }
+            maxLevelTable_[chunk] = maxLevel;
+            selectedLevelTable_[chunk] = maxLevel;
+        }
+
         noWorld9Table_[chunk] = bus_.Read8(chunkOffset + 4);
         uint8_t hardModeSelected = bus_.Read8(chunkOffset + 5);
         hardModeWorldSelectedTable_[chunk] = hardModeSelected;
@@ -1506,6 +1538,25 @@ void Boot::GameMode02_GameSelectScreen() {
         return;
     }
 
+    // Not in the cartridge: a Randomizer-mode start is waiting for the app
+    // to make its record (ConfirmFileOrRequestRecord). Game select holds
+    // still until the answer, then acts on it as the Start press would have.
+    if (pendingRecordChunk_ != 0xFF) {
+        if (recordAnswer_ == 0) {
+            return;
+        }
+        const int x = pendingRecordChunk_;
+        const bool proceed = recordAnswer_ == 1;
+        pendingRecordChunk_ = 0xFF;
+        recordAnswer_ = 0;
+        if (proceed) {
+            GameSelectConfirmFile(x);
+        } else {
+            soundCh3_ = 0x22; // Define_SMAS_Sound0063_MessageBox
+        }
+        return;
+    }
+
     // --- 2. Top-level cartridge-cursor slide (CODE_00A1E0-CODE_00A26A) ---
     if (moveCursorRightTimer_ != 0) {
         --moveCursorRightTimer_;
@@ -1518,6 +1569,17 @@ void Boot::GameMode02_GameSelectScreen() {
             layer1XPosBelowCursor_ = static_cast<uint16_t>((layer1XPosBelowCursor_ - 4) & 0x01FF);
         }
     } else if (activeFileSelectTransitionFlag_ == 0 && fileSelectMenuActiveFlag_ == 0) {
+        // Not in the cartridge (Options::saveModeSwitcher): the shoulders,
+        // which game select never reads, step the save mode -- R forward,
+        // L back. The app does the switch between frames.
+        if (options_.saveModeSwitcher && selectedAFileFlag_ == 0) {
+            const uint16_t shoulders = static_cast<uint16_t>(pressed & (Soup::Input::kL | Soup::Input::kR));
+            if (shoulders != 0) {
+                saveModeStep_ = (shoulders & Soup::Input::kR) != 0 ? 1 : -1;
+                soundCh3_ = 0x01; // Define_SMAS_Sound0063_Coin, as the cartridges' slide
+                return;
+            }
+        }
         uint16_t lr = static_cast<uint16_t>(pressed & (Soup::Input::kLeft | Soup::Input::kRight));
         if (lr & Soup::Input::kRight) {
             uint8_t idx = static_cast<uint8_t>(cursorPosIndex_ & 3);
@@ -1630,7 +1692,7 @@ perFileEditingGate:
         // wrong-input buzz; anything else is silently ignored.
         uint16_t start = static_cast<uint16_t>(pressed & Soup::Input::kStart);
         if (start != 0) {
-            GameSelectConfirmFile(x);
+            ConfirmFileOrRequestRecord(x);
             return;
         }
         uint16_t wrong = static_cast<uint16_t>(
@@ -1643,6 +1705,8 @@ perFileEditingGate:
 
     if ((x & 3) == 1) {
         GameSelectAdjustWorldAndLevel(x); // Lost Levels: world+level cycling.
+    } else if (EnhancedLevelSelect(x & 3) && maxLevelTable_[x] != 0xFF) {
+        GameSelectAdjustWorldAndLevelEnhanced(x); // Options::enhancedSave*
     } else {
         GameSelectAdjustWorld(x); // SMB1/SMB2U/SMB3: world-only.
     }
@@ -1658,7 +1722,7 @@ perFileEditingGate:
         if (start == 0) {
             return;
         }
-        GameSelectConfirmFile(x);
+        ConfirmFileOrRequestRecord(x);
     }
 }
 
@@ -1777,6 +1841,145 @@ void Boot::GameSelectAdjustWorldAndLevel(int x) {
     UpdateStartingAreaDisplayLevel();
 }
 
+bool Boot::EnhancedLevelSelect(int subgame) const {
+    return (subgame == 0 && options_.enhancedSaveSmb1) || (subgame == 2 && options_.enhancedSaveSmb2);
+}
+
+// --- The save-mode switcher and the randomizer's requests --------------------
+// Not in the cartridge; see Boot.h and docs/RANDOMIZER_PLAN.md §2-§3.
+
+std::array<uint8_t, 0x120> Boot::BlankFileStripe(const std::array<uint8_t, 288>& premade) {
+    // RepairSaveFileChunk's loop, for all four chunks of one file.
+    std::array<uint8_t, 0x120> stripe{};
+    for (int subgame = 0; subgame < 4; ++subgame) {
+        const uint16_t offset = kSaveChunkOffsets[subgame];
+        const uint16_t dataSize = static_cast<uint16_t>(kSaveChunkSizes[subgame] - 2);
+        uint16_t sum = 0;
+        for (uint16_t i = 0; i < dataSize; ++i) {
+            const uint8_t b = premade[offset + i];
+            stripe[offset + i] = b;
+            sum = static_cast<uint16_t>(sum + b);
+        }
+        const uint16_t checksum = static_cast<uint16_t>(0 - sum);
+        stripe[offset + dataSize] = static_cast<uint8_t>(checksum & 0xFF);
+        stripe[offset + dataSize + 1] = static_cast<uint8_t>(checksum >> 8);
+    }
+    return stripe;
+}
+
+int Boot::TakeSaveModeStep() {
+    const int step = saveModeStep_;
+    saveModeStep_ = 0;
+    return step;
+}
+
+void Boot::OnSaveModeSwitched() {
+    // What GameMode01 reads on the way in, from the new mode's SRAM. The
+    // carousel stays on the cartridge it is showing.
+    currentlySelectedSaveFile_ = static_cast<uint8_t>(bus_.Read8(0x70000E) & 0x03); // SRAM_SMAS_Global_CurrentSaveFile
+    ReadGameSelectSaveTables();
+}
+
+bool Boot::GameSelectOverlayVisible() const {
+    return options_.saveModeSwitcher && gameMode_ >= 2 && gameMode_ <= 5 && gameSelectUnknownRAM0000E1_ != 0 &&
+           selectedAFileFlag_ == 0;
+}
+
+bool Boot::SaveModeSwitchAvailable() const {
+    return GameSelectOverlayVisible() && gameMode_ == 2 && moveCursorRightTimer_ == 0 && moveCursorLeftTimer_ == 0 &&
+           activeFileSelectTransitionFlag_ == 0 && fileSelectMenuActiveFlag_ == 0 && pendingRecordChunk_ == 0xFF;
+}
+
+std::optional<uint8_t> Boot::PendingRecordRequest() const {
+    if (pendingRecordChunk_ == 0xFF) {
+        return std::nullopt;
+    }
+    return pendingRecordChunk_;
+}
+
+void Boot::AnswerRecordRequest(bool proceed) {
+    if (pendingRecordChunk_ != 0xFF) {
+        recordAnswer_ = proceed ? 1 : 2;
+    }
+}
+
+std::optional<uint8_t> Boot::TakeErasedChunk() {
+    if (erasedChunk_ == 0xFF) {
+        return std::nullopt;
+    }
+    const uint8_t x = erasedChunk_;
+    erasedChunk_ = 0xFF;
+    return x;
+}
+
+bool Boot::NeedsRandomizerRecord(int x) const {
+    return options_.saveModeSwitcher && options_.saveMode == 1 &&
+           ((options_.randomizerRecordMask >> (x & 0x0F)) & 1) == 0;
+}
+
+void Boot::ConfirmFileOrRequestRecord(int x) {
+    if (NeedsRandomizerRecord(x)) {
+        pendingRecordChunk_ = static_cast<uint8_t>(x);
+        recordAnswer_ = 0;
+        soundCh3_ = 0x22; // Define_SMAS_Sound0063_MessageBox
+        return;
+    }
+    GameSelectConfirmFile(x);
+}
+
+void Boot::GameSelectAdjustWorldAndLevelEnhanced(int x) {
+    // Options::enhancedSave*, not in the cartridge: GameSelectAdjustWorldAndLevel's
+    // cascade for SMB1 and SMB2U. Every level of the worlds before the
+    // furthest one, and the furthest one up to the furthest level. SMB1's
+    // hard-mode loop is GameSelectAdjustWorld's: once the file is eligible,
+    // wrapping past either end switches between the normal and hard runs.
+    uint16_t dpad = static_cast<uint16_t>((pressedP1_ | pressedP2_) &
+        (Soup::Input::kLeft | Soup::Input::kRight | Soup::Input::kB));
+    if (dpad == 0) {
+        return;
+    }
+    const int subgame = x & 3;
+    auto levelsIn = [subgame](int world) { return subgame == 2 ? (world == 7 ? 2 : 3) : 4; };
+    const bool hardModeRelevant = subgame == 0 && bus_.Read8(0x700490 + x) != 0;
+    if (!hardModeRelevant && maxWorldTable_[x] == 1 && maxLevelTable_[x] == 1) {
+        soundCh3_ = 0x2A; // Wrong: there is only 1-1
+        return;
+    }
+    soundCh3_ = 0x4C; // FinishAddTimerToScore
+    auto wrap = [&]() {
+        if (hardModeRelevant) {
+            hardModeWorldSelectedTable_[x] = hardModeWorldSelectedTable_[x] != 0 ? 0 : 1;
+        }
+    };
+    int world = selectedWorldTable_[x];
+    int level = selectedLevelTable_[x];
+    if (dpad & (Soup::Input::kB | Soup::Input::kRight)) {
+        ++level;
+        const int limit = world == maxWorldTable_[x] ? maxLevelTable_[x] : levelsIn(world);
+        if (level > limit) {
+            level = 1;
+            if (++world > maxWorldTable_[x]) {
+                world = 1;
+                wrap();
+            }
+        }
+    } else {
+        if (--level == 0) {
+            if (--world == 0) {
+                world = maxWorldTable_[x];
+                level = maxLevelTable_[x];
+                wrap();
+            } else {
+                level = levelsIn(world);
+            }
+        }
+    }
+    selectedWorldTable_[x] = static_cast<uint8_t>(world);
+    selectedLevelTable_[x] = static_cast<uint8_t>(level);
+    UpdateStartingAreaDisplayWorld();
+    UpdateStartingAreaDisplayLevel(subgame);
+}
+
 void Boot::GameSelectConfirmFile(int x) {
     soundCh3_ = 0x29; // Define_SMAS_Sound0063_Correct
     selectedAFileFlag_ = 1;
@@ -1893,14 +2096,20 @@ void Boot::UpdateStartingAreaDisplayWorld() {
     }
 }
 
-void Boot::UpdateStartingAreaDisplayLevel() {
+void Boot::UpdateStartingAreaDisplayLevel(int subgame) {
     // SMAS_UpdateStartingAreaDisplay_Level (Routine_Macros_SMAS.asm line
     // 5869), USA/E branch: same 2-tile digit pattern as World, but always
     // targets Lost Levels' own chunk (file*4+1) regardless of which window
     // is actually open -- callers only invoke this when window==1 anyway
     // (see GameSelectAdjustWorld/AndLevel).
-    uint16_t addr = static_cast<uint16_t>(0x7D62 + currentlySelectedSaveFile_ * 64);
-    int x = (currentlySelectedSaveFile_ & 3) * 4 + 1;
+    //
+    // Options::enhancedSave* adds SMB1's and SMB2U's windows: their level
+    // digit sits two tiles right of their world digit (DATA_00B29F's
+    // $7971 / $7D70), in the fourth column BufferSaveFileDisplayInformation
+    // fills for them.
+    static constexpr uint16_t kLevelDigitAddr[4] = {0x7973, 0x7D62, 0x7D72, 0x7D62};
+    uint16_t addr = static_cast<uint16_t>(kLevelDigitAddr[subgame & 3] + currentlySelectedSaveFile_ * 64);
+    int x = (currentlySelectedSaveFile_ & 3) * 4 + (subgame & 3);
     uint16_t digit = static_cast<uint16_t>((selectedLevelTable_[x] & 0xFF) + 0x0341);
     uint16_t bottom = static_cast<uint16_t>(digit | 0x0010);
     uint8_t payload[4] = {
@@ -2154,6 +2363,16 @@ void Boot::BufferSaveFileDisplayInformation(int subgame) {
             put(static_cast<uint16_t>(0xBE + x), 0x02FF);
             put(static_cast<uint16_t>(0xC2 + x), 0x02FF);
             put(static_cast<uint16_t>(0xC4 + x), 0x02FF);
+            // Options::enhancedSave*: "WORLD n-m", with the dash and the
+            // level digit in the columns the Lost Levels' window uses for
+            // them ($02FE, and the digit in the fourth).
+            const uint8_t rawLevel = selectedLevelTable_[file * 4 + subgame];
+            if (EnhancedLevelSelect(subgame) && rawLevel != 0xFF) {
+                const uint16_t levelTile = static_cast<uint16_t>((rawLevel + 1) | 0x0340);
+                put(static_cast<uint16_t>(0xEC + x), 0x02FE);
+                put(static_cast<uint16_t>(0xC4 + x), levelTile);
+                put(static_cast<uint16_t>(0xEE + x), static_cast<uint16_t>(levelTile | 0x0010));
+            }
         }
         // CODE_00AE19: hard-mode "A" indicator -- only ever meaningful when
         // this call is SMB1's own (SMB2U/SMB3 always mask to 2/3), reading
@@ -2572,8 +2791,29 @@ void Boot::GameMode04_ShowEraseFileMenu() {
     uint32_t chunkOffset = 0x700010 + static_cast<uint32_t>(x >> 2) * 0x120 + kSaveChunkOffsets[x & 3];
     bus_.Write8(chunkOffset, 0xFF);
     bus_.Write8(chunkOffset + 1, 0xFF);
+    // Not in the cartridge: the file's Enhanced Save section for this game
+    // (Games/SMAS/EnhancedSave.h) goes with it, so a new file never
+    // inherits the erased one's progress. Port-only SRAM, all zero unless
+    // Enhanced Save was ever used, so this changes nothing otherwise.
+    {
+        namespace Ex = EnhancedSave;
+        const uint32_t block = Ex::Block(static_cast<uint8_t>(x >> 2));
+        uint32_t start = 0;
+        uint32_t size = 0;
+        if ((x & 3) == 0) {
+            start = Ex::kSmb1Section;
+            size = Ex::kSmb1SectionSize;
+        } else if ((x & 3) == 3) {
+            start = Ex::kSmb3Section;
+            size = Ex::kSmb3SectionSize;
+        }
+        for (uint32_t i = 0; i < size; ++i) {
+            bus_.Write8(block + start + i, 0x00);
+        }
+    }
     VerifySaveDataIsValid();
     RedrawErasedFileStats();
+    erasedChunk_ = static_cast<uint8_t>(x); // TakeErasedChunk: the app drops its randomizer record
 }
 
 void Boot::GameMode05_CloseEraseFileMenu() {
@@ -2617,6 +2857,44 @@ void Boot::HandleIRQ(Soup::Bus& bus) {
     // scroll independently of whatever's above the split.
     bus.Write8(0x210D, static_cast<uint8_t>(layer1XPosBelowCursor_ & 0xFF));
     bus.Write8(0x210D, static_cast<uint8_t>(layer1XPosBelowCursor_ >> 8));
+}
+
+void Boot::DebugLaunchFromGameSelect(uint8_t game, uint8_t world, uint8_t level) {
+    // The state GameMode01-06 leave behind for the chosen game. The file is
+    // whichever SRAM_SMAS_Global_CurrentSaveFile names; the hard-mode table
+    // comes back from SRAM because GameMode08 writes it out again.
+    currentlySelectedSaveFile_ = static_cast<uint8_t>(bus_.Read8(0x70000E) & 0x03);
+    currentlyOpenedFileSelectWindow_ = static_cast<uint8_t>(game & 0x03);
+    for (uint32_t x = 0; x < 16; ++x) {
+        hardModeWorldSelectedTable_[x] = bus_.Read8(0x700490 + x);
+    }
+    // GameSelectConfirmFile's SRAM writes: the picked world and level, and
+    // SRAM_SMAS_Global_SaveFileIndex for the chosen file's chunk.
+    bus_.Write8(0x700008, world);
+    bus_.Write8(0x700009, level);
+    const uint16_t relativeOffset =
+        static_cast<uint16_t>(currentlySelectedSaveFile_ * 0x120 + kSaveChunkOffsets[currentlyOpenedFileSelectWindow_]);
+    bus_.Write8(0x700004, static_cast<uint8_t>(relativeOffset & 0xFF));
+    bus_.Write8(0x700005, static_cast<uint8_t>(relativeOffset >> 8));
+
+    // The real path spends seconds on the title screen between the engine's
+    // power-cycle and GameMode01's upload, and more on game select before
+    // GameMode07's. The engine answers an upload trigger only once it has
+    // booted (or finished the previous upload) and sees port 1 change, so
+    // back-to-back uploads time out and leave the APU without its samples
+    // or its music. Half a second of APU time passes before each one -- 30
+    // frames of audio, rendered and dropped, standing in for those frames.
+    auto letApuRun = [this]() {
+        std::vector<int16_t> scratch(532 * 2);
+        for (int frame = 0; frame < 30; ++frame) {
+            apu_.SongProvider().RenderAudio(scratch.data(), 532, 32000);
+        }
+    };
+    letApuRun();
+    UploadMainSampleData(); // GameMode01
+    letApuRun();
+    GameMode07_InitializeSelectedGame();
+    GameMode08_LoadSelectedGame();
 }
 
 void Boot::GameMode07_InitializeSelectedGame() {

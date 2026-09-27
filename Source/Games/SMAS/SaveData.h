@@ -1,12 +1,30 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <vector>
+
+#include "Randomizer/Record.h"
 
 namespace Soup {
 class Bus;
 }
 
 namespace Games::SMAS {
+
+// The three save sets game select switches between with L and R
+// (docs/RANDOMIZER_PLAN.md §2). Each has its own files; SRAM holds exactly
+// one mode's at a time. Normal is the cartridge's own and keeps today's
+// file names and bytes.
+enum class SaveMode : uint8_t { Normal = 0, Randomizer = 1, Archipelago = 2 };
+inline constexpr int kSaveModeCount = 3;
+
+// "NORMAL", "RANDOMIZER", "ARCHIPELAGO": the game-select label's text.
+const char* SaveModeName(SaveMode mode);
+// The next mode round the cycle (step +1, R) or the previous one (-1, L).
+SaveMode StepSaveMode(SaveMode mode, int step);
 
 // SMAS's cartridge SRAM ($700000-$701FFF, 8KB -- see SRAM_Map_SMAS.asm in
 // the disassembly) is one flat battery-backed image holding all 4 of the
@@ -26,22 +44,71 @@ namespace Games::SMAS {
 // or global.sav -- mostly padding) are left zeroed on load, matching
 // factory-fresh SRAM, and stay available as free space for this port's
 // planned randomizer/Archipelago support.
+//
+// One exception: Enhanced Save's per-file blocks (Games/SMAS/EnhancedSave.h,
+// $0800-$0BFF) round-trip too, each through its own file1ex.sav-file4ex.sav
+// beside the vanilla file, written only once there is something in it.
+//
+// Save modes (docs/RANDOMIZER_PLAN.md §2): the Randomizer and Archipelago
+// modes keep the same pieces in their own files -- fileNrand.sav,
+// fileNexrand.sav, globalrand.sav, and fileNap.sav, fileNexap.sav,
+// globalap.sav. Their EX files also carry the mode's randomizer records
+// after the 256-byte block (Randomizer/Record.h). A mode owns the file
+// stripes, the EX blocks and four ranges of the cartridge-wide header
+// (kModeOwnedRanges in SaveData.cpp: the current file and game, the
+// hard-mode table, the top scores and SMB1's hard-mode carry-over);
+// everything else in global.sav is shared. global.sav always holds
+// Normal's copy of the mode-owned ranges, whatever mode is active.
 class SaveData {
 public:
     explicit SaveData(std::filesystem::path saveDirectory);
 
-    // Reads file1.sav-file4.sav and global.sav from `saveDirectory` (a
-    // missing or short file leaves the rest of its region zeroed) and
-    // writes the reassembled 8KB image into `bus`'s SRAM.
-    void LoadInto(Soup::Bus& bus) const;
+    // The mode LoadInto loads. Set it before LoadInto; afterwards use
+    // SwitchMode.
+    void SetMode(SaveMode mode) { mode_ = mode; }
+    SaveMode Mode() const { return mode_; }
 
-    // Reads `bus`'s current SRAM image and splits it into
-    // file1.sav-file4.sav and global.sav under `saveDirectory`, creating
-    // the directory if needed.
-    void SaveFrom(const Soup::Bus& bus) const;
+    // A NEW file's stripe (Boot::BlankFileStripe). With it set, a mode's
+    // missing file loads as NEW; without it, as zeros -- which the
+    // checksum passes and game select reads as a started world-1 file.
+    void SetBlankFileStripe(const std::array<uint8_t, 0x120>& stripe) { blankStripe_ = stripe; }
+
+    // Reads global.sav and the active mode's files from `saveDirectory` (a
+    // missing or short file leaves the rest of its region zeroed, or NEW,
+    // above) and writes the reassembled 8KB image into `bus`'s SRAM.
+    void LoadInto(Soup::Bus& bus);
+
+    // Reads `bus`'s current SRAM image and splits it into the active mode's
+    // files and global.sav under `saveDirectory`, creating the directory if
+    // needed. In the Randomizer and Archipelago modes a file is only
+    // written once it exists or holds more than a NEW file, so looking at a
+    // mode leaves nothing on disk.
+    void SaveFrom(const Soup::Bus& bus);
+
+    // Saves the active mode, then loads `mode`'s files into SRAM in its
+    // place (the stripes, the EX blocks, the mode-owned header ranges and
+    // the records). The shared header is untouched. The shell must then
+    // re-read its tables (Boot::OnSaveModeSwitched).
+    void SwitchMode(Soup::Bus& bus, SaveMode mode);
+
+    // The active mode's randomizer records. Always empty in Normal mode.
+    Randomizer::Store& Records() { return records_; }
+    const Randomizer::Store& Records() const { return records_; }
+    // A record changed since the last save; SRAM's own changes are the
+    // caller's to notice (main.cpp compares a mirror).
+    bool RecordsDirty() const { return records_.Dirty(); }
 
 private:
+    // The active mode's stripes, EX blocks, owned ranges and records into
+    // `image`.
+    void LoadModeFiles(uint8_t* image);
+
     std::filesystem::path saveDirectory_;
+    SaveMode mode_ = SaveMode::Normal;
+    std::optional<std::array<uint8_t, 0x120>> blankStripe_;
+    // Normal's mode-owned header bytes while another mode is active.
+    std::vector<uint8_t> normalOwned_;
+    Randomizer::Store records_;
 };
 
 } // namespace Games::SMAS

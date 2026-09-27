@@ -4,6 +4,8 @@
 
 #include "Core/APU.h"
 #include "Core/Bus.h"
+#include "Games/SMAS/EnhancedSave.h"
+#include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 // The map (M2): from CODE_2080B9, the new-game path out of the title
@@ -242,13 +244,34 @@ void Game::UnpackSaveBuffer_CODE_2081B5() {
         for (int x = 0x7E; x >= 0; x -= 2) {
             W16(Ram::Overworld_LevelsClearedBits + static_cast<uint32_t>(x), R16(0x7FFB3C + static_cast<uint32_t>(x)));
         }
-        // Only this world's bits survive, in both players' halves.
-        uint16_t y = static_cast<uint16_t>((((R8(Ram::Global_CurrentWorld) + 1) << 6) - 2) & 0xFFFF);
-        for (int x = 0x3E; x >= 0; x -= 2, y = static_cast<uint16_t>(y - 2)) {
-            const uint32_t xx = static_cast<uint32_t>(x);
-            const uint16_t bits = static_cast<uint16_t>(R16(Ram::Overworld_LevelsClearedBits + xx) & R16(kDATA_218000 + y));
-            W16(Ram::Overworld_LevelsClearedBits + xx, bits);
-            W16(Ram::Overworld_LevelsClearedBits + 0x40 + xx, bits);
+        if (options_.enhancedSave) {
+            // Not in the cartridge (Options::enhancedSave): every saved clear
+            // stays, in each player's own half, except the toad houses and
+            // spade panels, which come back as they always have.
+            namespace Map = EnhancedSaveMap;
+            auto read8 = [this](uint32_t address) { return R8(address); };
+            const uint8_t world = R8(Ram::Global_CurrentWorld);
+            for (uint32_t x = 0; x < 0x80; ++x) {
+                uint8_t bits = R8(Ram::Overworld_LevelsClearedBits + x);
+                for (uint8_t row = 0; row < 8; ++row) {
+                    const uint8_t bit = static_cast<uint8_t>(0x80 >> row);
+                    if ((bits & bit) != 0 &&
+                        Map::IsBonusPanel(Map::OriginalTile(read8, world, static_cast<uint8_t>((x & 0x3F) >> 4), row,
+                                                            static_cast<uint8_t>(x & 0x0F)))) {
+                        bits = static_cast<uint8_t>(bits & ~bit);
+                    }
+                }
+                W8(Ram::Overworld_LevelsClearedBits + x, bits);
+            }
+        } else {
+            // Only this world's bits survive, in both players' halves.
+            uint16_t y = static_cast<uint16_t>((((R8(Ram::Global_CurrentWorld) + 1) << 6) - 2) & 0xFFFF);
+            for (int x = 0x3E; x >= 0; x -= 2, y = static_cast<uint16_t>(y - 2)) {
+                const uint32_t xx = static_cast<uint32_t>(x);
+                const uint16_t bits = static_cast<uint16_t>(R16(Ram::Overworld_LevelsClearedBits + xx) & R16(kDATA_218000 + y));
+                W16(Ram::Overworld_LevelsClearedBits + xx, bits);
+                W16(Ram::Overworld_LevelsClearedBits + 0x40 + xx, bits);
+            }
         }
         // "Some code that resets the position of the canoe sprite", which
         // the game assumes is in slot 4.
@@ -256,6 +279,21 @@ void Game::UnpackSaveBuffer_CODE_2081B5() {
             W8(Ram::Overworld_OWSpr_InitialYPosLo + 4, 0x80);
             W8(Ram::Overworld_OWSpr_InitialXPosLo + 4, 0x50);
             W8(Ram::Overworld_OWSpr_InitialXPosHi + 4, 0x01);
+        }
+    }
+    // Not in the cartridge (Options::enhancedSave): each player's power-up
+    // as the file last saved it (SaveGame_CODE_00922D), which the title
+    // screen has just zeroed. The map pose, the palette and the next level
+    // all start from $0747/$0748. The cloud and P-wing poses (7, 8) never
+    // get here: their $0747 value is the suit they give.
+    if (options_.enhancedSave) {
+        namespace Ex = Games::SMAS::EnhancedSave;
+        const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+        if (R8(block + Ex::kSmb3Valid) == 0x01) {
+            for (uint32_t who = 0; who < 2; ++who) {
+                const uint8_t powerUp = R8(block + Ex::kSmb3PowerUp + who);
+                W8(0x0747 + who, powerUp <= 0x06 ? powerUp : 0x00);
+            }
         }
     }
     // CODE_20824E.

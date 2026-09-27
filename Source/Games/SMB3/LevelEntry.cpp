@@ -134,6 +134,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetIoHook(&Game::TraceIo, this);
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
+    engine.enhancedSaveReentry = options_.enhancedSave;
     try {
         const bool known = engine.Run(address, a, x, y);
         lastEngineX_ = engine.RegX();
@@ -846,6 +847,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         ScrollColumns_CODE_209D1F();
         W8(0x0781, 0x00);
         W8(0x0780, 0x00);
+        if (debugFrameHook_) debugFrameHook_(false);
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
         if (R8(Ram::Level_Player_DeathState) != 0x03) {
             RunLevelEngine(0x278FC1, 0x00, 0x00, 0x00);
@@ -856,6 +858,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
                 RunLevelEngine(0x278500, 0x00, 0x00, 0x00);
             }
         }
+        if (debugFrameHook_) debugFrameHook_(true);
         // CODE_208F17.
         if (R8(0x14) != 0) {
             W8(0x0747 + R8(Ram::Level_Player_CurrentCharacter), R8(Ram::Level_Player_CurrentPowerUp));

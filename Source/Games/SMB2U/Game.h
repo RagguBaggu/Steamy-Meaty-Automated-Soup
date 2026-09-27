@@ -114,6 +114,22 @@ public:
     // Set by ExitToShell(); Cartridge consumes it after the frame.
     bool TakeExitToShellRequest();
 
+    // Opt-in changes from the cartridge's behaviour (the app's Enhancements
+    // menu): faithful defaults, set by the app before each frame, never read
+    // from a setting by the game itself.
+    struct Options {
+        // Keep Extra Hearts: the health upgrades from subspace mushrooms stay
+        // from level to level (each level starting with the meter full),
+        // and only a death takes them away.
+        bool keepExtraHearts = false;
+    };
+    void SetOptions(const Options& options) { options_ = options; }
+    // Options::keepExtraHearts: a subspace mushroom found with the meter
+    // already at its four-heart most is a green 1-up mushroom instead --
+    // drawn green from its spawn and paying a life (and a refill) when
+    // collected. Always false with the option off.
+    bool GreenOneUpMushroom() const;
+
     // --- debug / headless verification ---
     bool NmiEnabled() const { return nmiEnabled_; }
     unsigned long long VBlankCount() const { return vblankCount_; }
@@ -479,6 +495,7 @@ private:
     bool debugStopAtMainLoop_ = false;
     bool debugStopInSubspace_ = false; // return from CODE_1185F8 once its load is done
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
+    Options options_;                      // SetOptions
     std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
     std::function<void(unsigned)> debugWaitHook_;       // DebugSetWaitHook
     unsigned debugInstantVBlanks_ = 0;

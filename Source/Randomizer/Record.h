@@ -1,0 +1,90 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Randomizer/Settings.h"
+
+// A randomized game's save record, one per (save file, game), and the store
+// that holds a save mode's sixteen of them (docs/RANDOMIZER_PLAN.md §3).
+//
+// Records are port state, never SRAM or WRAM: Games::SMAS::SaveData writes
+// them into the Randomizer and Archipelago modes' EX files, after the
+// 256-byte Enhanced Save block, as tagged chunks:
+//
+//   'RHDR' u32 length, u16 format version
+//   'RREC' u32 length, one Record (below)             x0-4
+//   anything else: kept byte for byte and written back, so a file written by
+//   a newer port (an Archipelago 'APST' chunk, say) survives an older one.
+//
+// A record is authoritative for its file: it holds the tables the generator
+// produced, not just the seed, so a later port version whose generator
+// shuffles differently never reshuffles a run in progress. Game code reads
+// the record, never the Randomizer menu, so changing the menu later only
+// affects files generated after the change.
+namespace Randomizer {
+
+struct Record {
+    uint8_t game = 0;             // 0 SMB1, 1 SMBLL, 2 SMB2U, 3 SMB3
+    uint16_t generatorVersion = 0;
+    uint8_t settingsVersion = 0;
+    std::vector<uint8_t> settings; // EncodeSettings's blob, as generated
+    uint64_t seed = 0;
+
+    // The generated tables. Empty means identity: nothing moved. Their
+    // meaning is each game's catalogue (R2/R3/R4); version 1 generators
+    // leave them empty.
+    std::vector<uint16_t> levelMap;
+    std::vector<uint16_t> enemyMap;
+    std::vector<uint8_t> characterMap;
+    // Every character's carried state in a cross-game run (plan §6), opaque
+    // until R4 defines it.
+    std::vector<uint8_t> profiles;
+
+    // The seed code that reproduces this record on the same generator.
+    std::string Code() const;
+    // A short fingerprint of the generated tables, for two players to
+    // compare: equal hashes mean equal games.
+    std::string Hash() const;
+    // The settings, decoded; nullopt if this build cannot read them.
+    std::optional<GameSettings> DecodedSettings() const;
+
+    bool operator==(const Record&) const = default;
+};
+
+class Store {
+public:
+    static constexpr int kFileCount = 4;
+    static constexpr uint16_t kFormatVersion = 1;
+
+    const Record* Find(int file, int game) const;
+    void Put(int file, const Record& record);
+    void Erase(int file, int game);
+    void Clear();
+
+    // Bit file * 4 + game set for every record present -- the shell's chunk
+    // index, which is what Games::SMAS::Boot::Options takes.
+    uint16_t PresenceMask() const;
+
+    bool Dirty() const { return dirty_; }
+    void ClearDirty() { dirty_ = false; }
+
+    // One file's chunks, as stored after its EX block. Load replaces that
+    // file's records; an unreadable chunk is kept as unknown, not dropped.
+    void LoadFileTail(int file, const std::vector<uint8_t>& tail);
+    std::vector<uint8_t> SaveFileTail(int file) const;
+
+private:
+    struct Unknown {
+        uint32_t tag;
+        std::vector<uint8_t> bytes;
+    };
+    std::array<std::array<std::optional<Record>, kGameCount>, kFileCount> records_{};
+    std::array<std::vector<Unknown>, kFileCount> unknown_{};
+    bool dirty_ = false;
+};
+
+} // namespace Randomizer

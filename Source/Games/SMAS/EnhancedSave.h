@@ -1,0 +1,41 @@
+#pragma once
+
+#include <cstdint>
+
+// "Enhanced Save" (the app's Enhancements > Quality of Life option): the
+// extra progress the port keeps for a save file beyond what the cartridge
+// saves. It lives in SRAM the cartridge never uses -- one 256-byte block
+// per file at $700800-$700BFF, clear of the shell's tables (to $04A1) and
+// of SMW's $1000 region, which the randomizer is to use -- and
+// Games::SMAS::SaveData splits each block out to Save/fileNex.sav, so the
+// vanilla file1-4.sav keep their exact size and bytes.
+//
+// Only code gated on an Enhanced Save option reads or writes these bytes,
+// so with the option off nothing here is touched and SRAM stays as the
+// cartridge leaves it. A block's game section is cleared when the shell
+// erases that game's file, and ignored while the vanilla file is empty.
+namespace Games::SMAS::EnhancedSave {
+
+inline constexpr uint32_t kBase = 0x700800;
+inline constexpr uint32_t kBlockSize = 0x100;
+inline constexpr int kFileCount = 4;
+
+// The block for save file `file` (0-3), as a bus address.
+inline constexpr uint32_t Block(uint8_t file) {
+    return kBase + static_cast<uint32_t>(file & 0x03) * kBlockSize;
+}
+
+// Per-game sections within a block. Each starts with a flag byte that is
+// $01 once that game has written the section.
+inline constexpr uint32_t kSmb1Section = 0x10;
+inline constexpr uint32_t kSmb1Valid = kSmb1Section + 0; // $01 once SMB1 saved with the option on
+inline constexpr uint32_t kSmb1World = kSmb1Section + 1; // furthest world reached, 0-based
+inline constexpr uint32_t kSmb1Level = kSmb1Section + 2; // furthest level in it, 0-based (the display level)
+inline constexpr uint32_t kSmb1SectionSize = 0x10;
+
+inline constexpr uint32_t kSmb3Section = 0x40;       // to the end of the block
+inline constexpr uint32_t kSmb3Valid = kSmb3Section + 0;   // $01 once SMB3 saved with the option on
+inline constexpr uint32_t kSmb3PowerUp = kSmb3Section + 1; // +0 Mario's, +1 Luigi's ($0747/$0748)
+inline constexpr uint32_t kSmb3SectionSize = 0xC0;
+
+} // namespace Games::SMAS::EnhancedSave
