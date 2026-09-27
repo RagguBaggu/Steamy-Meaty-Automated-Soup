@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <array>
 #include <vector>
 
 #include "Games/SMB2U/RegisterMachine.h"
@@ -127,6 +128,10 @@ public:
         // (Level_CurrentLevel's numbering, 1-1 = 0 to 7-2 = 19). Empty: every
         // slot plays its own.
         std::vector<uint16_t> levelMap;
+        // The enemy shuffle: Record::enemyMap (Randomizer/Catalog.h). Empty:
+        // every enemy spawns as itself. An enemy from another world draws
+        // from a GuGFX guest bank with that world's enemy graphics.
+        std::vector<uint16_t> enemyMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // Options::keepExtraHearts: a subspace mushroom found with the meter
@@ -284,6 +289,22 @@ private:
     void RandoLeaveToSlot();      // a clear or a game over
     uint8_t RandoShownLevel() const;  // the level the screens name: the slot
     uint8_t RandoWorldOfLevel(uint8_t level) const;
+
+    // --- The enemy shuffle, and GuGFX for its guests (Randomizer.cpp) ---
+    // CODE_129EE3: slot `slot`'s new enemy from list entry `listIndex`.
+    uint8_t RandoSpawnEnemy(uint8_t slot, uint8_t id, uint8_t listIndex);
+    // The sprite engine's frame (CODE_129C6B): tags cleared, then each
+    // slot's OAM entries noted before and after it runs.
+    void RandoBeginSpriteFrame();
+    void RandoBeforeSlot();
+    void RandoAfterSlot(uint8_t slot);
+    // CODE_11937D's OAM DMA: the tags go to the PPU with the OAM.
+    void RandoSendGuestTags();
+    // A new sublevel: its VRAM and palettes change, so the banks are rebuilt.
+    void RandoForgetGuestBanks();
+    // The guest bank an enemy draws from here: 0 when this world's enemy
+    // graphics already hold it, else its home world's bank (built on need).
+    uint8_t RandoGuestBank(uint8_t id);
     void LoadCheckpointHP_CODE_14E098();         // SMB2U_LoadCheckpointInformation's $14E098 entry
     void FadeOutAndDecodeTerrain_CODE_12F4D0();  // $12F4D0
     void FadeOutStep_CODE_14D1B2();              // $14D1B2
@@ -519,6 +540,18 @@ private:
         bool inContent = false;
         uint8_t slot = 0;
     } rando_;
+    // The enemy shuffle's guests (Randomizer.cpp): per sprite slot, the ID
+    // it was given and its bank; the OAM entries' banks for the PPU; the OAM
+    // buffer before the slot now running; which worlds' banks are built.
+    struct RandoGuest {
+        uint8_t id = 0;
+        uint8_t bank = 0;
+    };
+    std::array<RandoGuest, 9> randoGuests_{};
+    std::array<uint8_t, 128> guestTags_{};
+    std::array<uint8_t, 0x200> oamBefore_{};
+    uint8_t guestBanksBuilt_ = 0; // bit per world
+    bool guestTagsLive_ = false;
     std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
     std::function<void(unsigned)> debugWaitHook_;       // DebugSetWaitHook
     unsigned debugInstantVBlanks_ = 0;

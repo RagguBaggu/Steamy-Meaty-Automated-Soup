@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "Randomizer/Rng.h"
+
 namespace Randomizer {
 
 namespace {
@@ -190,10 +192,90 @@ bool LevelShuffleAvailable(uint8_t game, LevelShuffle mode) {
 }
 
 bool SettingsAvailable(uint8_t game, const GameSettings& settings) {
-    // Only the same-game level shuffle is built so far (plan R2); the
-    // enemies (R3) and the cross-game options (R4-R6) are not.
-    return LevelShuffleAvailable(game, settings.levels) && !settings.matchThemes &&
-           settings.enemies == EnemyShuffle::Off && !settings.waterEnemiesAnywhere && !settings.randomCharacter;
+    // The same-game level shuffle (R2) and enemy shuffle (R3, where
+    // EnemyShuffleAvailable); not the cross-game options (R4-R6).
+    const bool enemiesOk = settings.enemies == EnemyShuffle::Off ||
+                           (settings.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game));
+    const bool waterOk = !settings.waterEnemiesAnywhere || settings.enemies == EnemyShuffle::OwnGame;
+    return LevelShuffleAvailable(game, settings.levels) && !settings.matchThemes && enemiesOk && waterOk &&
+           !settings.randomCharacter;
+}
+
+// --- Enemies -----------------------------------------------------------------
+
+namespace {
+
+// SMB1's and The Lost Levels' sprite IDs (SMB1/Constants.h, kSpriteID_*).
+// Land: the Koopas, the Buzzy Beetle, the Hammer Bro, the Goomba and the
+// Parakoopas; water: the Blooper and both swimming Cheep-Cheeps. $04 is a
+// Koopa that stands still in SMB1 but the upside-down red Piranha Plant in
+// The Lost Levels, which stays with its pipe.
+constexpr std::array<uint8_t, 11> kSmb1Land = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x09, 0x0E, 0x0F, 0x10};
+constexpr std::array<uint8_t, 10> kSmbllLand = {0x00, 0x01, 0x02, 0x03, 0x05, 0x06, 0x09, 0x0E, 0x0F, 0x10};
+constexpr std::array<uint8_t, 3> kSmb1Water = {0x07, 0x0A, 0x0B};
+// SMB2U's (SMB2U/Generated/Defs.h, SpriteID_NorSprXX_*): the Shy Guys,
+// Tweeter, Porcupo, the Snifits, Ostro, the Bob-omb, the Ninjis, the
+// Beezos, Pokey, the Pansers and Flurry. Staying: hearts, the Albatosses and
+// Pidgit (rides a level can need), Phanto, the Cobrats (vases, sand),
+// Hoopster (vines), Trouter (waterfalls), the Sparks (walls), Autobomb, the
+// vase spawners, bosses and what they throw, items and generators. SMB2U has
+// no swimming enemies. An enemy from another world draws from a GuGFX guest
+// bank (SMB2U/Randomizer.cpp).
+constexpr std::array<uint8_t, 18> kSmb2uLand = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                                                 0x0D, 0x0E, 0x0F, 0x10, 0x1A, 0x23, 0x24, 0x25, 0x29};
+
+std::span<const uint8_t> LandPool(uint8_t game) {
+    if (game == 0) return kSmb1Land;
+    if (game == 1) return kSmbllLand;
+    if (game == 2) return kSmb2uLand;
+    return {};
+}
+
+std::span<const uint8_t> WaterPool(uint8_t game) {
+    if (game == 0 || game == 1) return kSmb1Water;
+    return {};
+}
+
+bool Contains(std::span<const uint8_t> pool, uint8_t id) {
+    for (uint8_t p : pool) {
+        if (p == id) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool EnemyShuffleAvailable(uint8_t game) {
+    return game == 0 || game == 1 || game == 2;
+}
+
+EnemyClass EnemyClassOf(uint8_t game, uint8_t id) {
+    if (Contains(LandPool(game), id)) return EnemyClass::Land;
+    if (Contains(WaterPool(game), id)) return EnemyClass::Water;
+    return EnemyClass::Kept;
+}
+
+uint8_t PickEnemy(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
+    if (enemyMap.size() < kEnemyMapSize || enemyMap[5] != kEnemyPoolVersion) {
+        return id;
+    }
+    const EnemyClass cls = EnemyClassOf(game, id);
+    if (cls == EnemyClass::Kept) {
+        return id;
+    }
+    const uint64_t seed = static_cast<uint64_t>(enemyMap[0]) | (static_cast<uint64_t>(enemyMap[1]) << 16) |
+                          (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
+    const bool waterAnywhere = (enemyMap[4] & 0x01) != 0;
+    const std::span<const uint8_t> land = LandPool(game), water = WaterPool(game);
+    const size_t count = waterAnywhere ? land.size() + water.size() : (cls == EnemyClass::Land ? land.size() : water.size());
+    if (count == 0) {
+        return id;
+    }
+    size_t pick = static_cast<size_t>(HashU64(key, seed) % count);
+    if (waterAnywhere) {
+        return pick < land.size() ? land[pick] : water[pick - land.size()];
+    }
+    return cls == EnemyClass::Land ? land[pick] : water[pick];
 }
 
 } // namespace Randomizer

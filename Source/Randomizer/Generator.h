@@ -26,7 +26,11 @@ namespace Randomizer {
 // Version 5: SMB3 too, and levels pooled by kind (normal, mid-boss, world
 // boss) rather than boss or not, which leaves the other games' tables as
 // they were.
-inline constexpr uint16_t kGeneratorVersion = 5;
+// Version 6: the same-game enemy shuffle for SMB1 and The Lost Levels (an
+// enemy seed drawn after the levels: with enemies off, every table is what
+// version 5 made).
+// Version 7: SMB2U's enemies too (GuGFX guest banks for other worlds').
+inline constexpr uint16_t kGeneratorVersion = 7;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves

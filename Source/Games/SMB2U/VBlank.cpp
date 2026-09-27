@@ -195,6 +195,7 @@ void Game::UploadOamMode2AndPalette_CODE_11937D() {
     W16(Dma::SourceBank(0), 0x0000); // STZ.b under REP #$20: SourceBank and SizeLo
     W16(Dma::SizeLo(0), 0x0220);
     W8(Reg::DMAEnable, 0x01); // LDY #$01 / STY
+    RandoSendGuestTags(); // not in the cartridge: GuGFX's tags travel with the OAM (Randomizer.cpp)
     if (R8(Ram::Level_UseVaseInteriorWindowHDMAFlag) != 0) {
         W16(Hdma::SourceLo(7), static_cast<uint16_t>(Ram::Level_VaseInteriorWindowHDMATable & 0xFFFF));
     }

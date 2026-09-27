@@ -139,6 +139,9 @@ public:
         // numbering. Empty: every slot plays its own level. See
         // Randomizer.cpp.
         std::vector<uint16_t> levelMap;
+        // The enemy shuffle: Record::enemyMap (Randomizer/Catalog.h). Empty:
+        // every enemy spawns as itself.
+        std::vector<uint16_t> enemyMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
 

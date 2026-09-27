@@ -478,6 +478,8 @@ feature is off in Normal mode:
 1. **The port overlay layer** (R0): glyph stamping into the finished frame.
 2. **An extended OBJ area** (R3): extra OBJ tile banks beyond the 9-bit
    index, and extra OBJ palettes, fed by per-enemy assets from the manifest.
+   *Built 2026-09-27 as GuGFX's guest banks* (R3's status in §9): a whole
+   VRAM image and OBJ colours per bank, chosen per OAM entry by a tag.
    It is addressed through the atlas, where the faithful path is the
    identity mapping. The house rule that every tile and palette literal
    lives in a named table is what makes this a remap rather than a rewrite.
@@ -674,6 +676,98 @@ Generator v5. `RandomizerCheck` covers:
 `Smb3Probe --check` and `EnhancementsCheck` pass with the shuffle off. Not
 exercised at runtime: a fortress or airship swap, and the fleeing airship
 map sprite.
+
+**R3 (the enemy shuffle) is done for SMB1 and The Lost Levels
+(2026-09-27).** Enemies can move freely in those two games because every
+enemy's tiles are in one global sprite set, which is always loaded.
+
+- **Classes** (`Randomizer::EnemyClassOf`):
+  - Land: the Koopas, the Buzzy Beetle, the Hammer Bro, the Goomba and
+    the Parakoopas.
+  - Water: the Blooper and the swimming Cheep-Cheeps.
+  - Everything else spawns as itself: bosses, Lakitu (and the Spiny it
+    throws), Piranha Plants, Podoboos, Bullet Bills, generators, firebars,
+    platforms, scenery, and the multi-enemy group entries. `$04` stays in
+    The Lost Levels (its upside-down Piranha) but shuffles in SMB1 (a
+    standing Koopa).
+  - "Water enemies anywhere" merges the two classes.
+- **Per entry, not per ID:** each sprite-list entry's enemy is
+  `PickEnemy`'s hash of the record's enemy seed and the entry's key (the
+  list's address and the entry's offset). The same entry always gives the
+  same enemy, so a death brings the same one back, but two Goombas in one
+  level can become different enemies.
+- **The record** (`enemyMap`) holds the seed, the flags and a pool version,
+  so a later change to the pools cannot reshuffle an existing file.
+- **Where:** the substitution is in `SpawnFromSpriteList`, after the
+  cartridge's own hard-mode Goomba-to-Buzzy swap.
+
+Generator v6. `RandomizerCheck` covers:
+- the generator, and that a record with enemies off is unchanged;
+- 4000 entries: classes kept, deterministic, every pool member appears,
+  kept IDs untouched, and water mixing with the toggle;
+- 1-1's first Goomba spawning as its roll (a red Koopa, `$03`).
+
+`wram_gate.py --probe` is IDENTICAL on all 154 runs with the shuffle off.
+
+**R3 for SMB2U, with GuGFX (2026-09-27).** SMB2U loads its enemy tiles
+per world: two 2KB enemy sets (pointers at `$138000`/`$13800E` and
+`$138015`/`$138023`) and the enemy rows of the world's OBJ palette. An enemy
+moved from another world would draw with the wrong tiles, so the port loads
+the missing graphics as needed. The user named this system **GuGFX (Guest
+Graphics)**.
+
+- **The PPU half** (`Soup::PPU`, general, off unless used):
+  - *Guest banks* 1-15 (`SetGuestBank`): a whole 64KB VRAM image and,
+    optionally, 256 bytes of OBJ colours.
+  - *A tag per OAM entry* (`SetObjGuestTags`, 0 = plain VRAM). A tagged
+    sprite reads its tile rows from the bank's VRAM, and its colours from
+    the bank's colours when it has some. Everything else is unchanged:
+    priority, colour math, windows and the per-line limits.
+  - A tag naming a bank never set up draws from VRAM.
+  - `Cartridge` clears the tags on every game switch.
+- **The SMB2U half** (`SMB2U/Randomizer.cpp`):
+  - The pool: the Shy Guys, Tweeter, Porcupo, the Snifits, Ostro, the
+    Bob-omb, the Ninjis, the Beezos, Pokey, the Pansers and Flurry.
+  - Kept as themselves, because a level can depend on them: the
+    Albatosses, Pidgit, Phanto, the Cobrats, Hoopster, Trouter, the
+    Sparks, Autobomb and the vase spawners. Bosses, items and generators
+    are kept too.
+  - The pick happens at spawn (`CODE_129EE3`), once per list entry. Its
+    key is the level, sublevel, entry index and vase flag.
+  - Each enemy's home worlds (`kHomeWorlds`) come from a scan of every
+    sprite list in the ROM.
+  - An enemy is native when one of its home worlds has the current world's
+    set pointers. Worlds 1, 3 and 5 share their sets, as do 2 and 6.
+  - For a non-native enemy, a bank is built once per sublevel from the
+    current VRAM:
+    - the home world's two sets are copied over bytes `$E800` and `$F000`;
+    - OBJ colour bytes `$C0-$FF` are copied from the home world's palette
+      (`$148007`/`$148015`).
+  - Tagging:
+    - the sprite loop diffs the OAM buffer (`$0800`) around each slot's
+      routines;
+    - the entries a slot wrote get its bank, if the slot still holds its
+      guest and is alive;
+    - the tags go to the PPU at the OAM DMA.
+  - `LoadSublevel` forgets the banks.
+
+Generator v7. `RandomizerCheck` walks 4-1 (world 4's sets are its own) over
+several seeds:
+- every frame with a foreign enemy on screen (4,639 of 4,639) has that
+  enemy's entries tagged;
+- 348 frames render differently with the tags than without, for the Pokey
+  (`$1A`) and the Panser (`$24`). The screenshot shows the Pokey drawn
+  correctly, where VRAM alone gives Autobomb's tiles;
+- Normal mode never tags anything.
+
+With the shuffle off, `wram_gate.py`, `EnhancementsCheck` and
+`Smb3Probe --check` pass.
+
+**SMB3's enemies are next.** SMB3 chooses its sprite graphics once per
+level: one 6-bit header setting (`$1EBF`) picks six of the eight 64-tile
+OBJ regions (VRAM `$6400`-`$7BFF`), plus palette rows `$0D`/`$0E`. No
+sprite switches them at runtime. An enemy moved between levels needs a
+guest bank holding its home setting's regions and rows.
 
 ## 10. Verification
 

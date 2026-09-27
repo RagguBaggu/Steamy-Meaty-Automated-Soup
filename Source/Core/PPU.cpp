@@ -219,6 +219,34 @@ void PPU::GetSpriteSize(bool large, int& width, int& height) const {
     height = kPairs[pair][large ? 1 : 0][1];
 }
 
+void PPU::SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors) {
+    if (bank <= 0 || bank > kGuestBankCount || vram == nullptr) {
+        return;
+    }
+    GuestBank& b = guestBanks_[static_cast<size_t>(bank)];
+    b.vram.assign(vram, vram + 0x10000);
+    if (objColors != nullptr) {
+        b.objColors.assign(objColors, objColors + 256);
+    } else {
+        b.objColors.clear();
+    }
+}
+
+void PPU::ClearGuestBank(int bank) {
+    if (bank <= 0 || bank > kGuestBankCount) {
+        return;
+    }
+    guestBanks_[static_cast<size_t>(bank)] = GuestBank{};
+}
+
+void PPU::SetObjGuestTags(const std::array<uint8_t, 128>& tags) {
+    objGuestTags_ = tags;
+}
+
+void PPU::ClearObjGuestTags() {
+    objGuestTags_.fill(0);
+}
+
 PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     uint8_t byte0 = oam_[index * 4];
     uint8_t byte1 = oam_[index * 4 + 1];
@@ -257,6 +285,10 @@ PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     uint16_t base = static_cast<uint16_t>((obsel_ & 0x07) * 0x2000);
     uint16_t secondBase = static_cast<uint16_t>(base + (((obsel_ >> 3) & 0x03) + 1) * 0x1000);
     info.charBaseWords = (byte3 & 0x01) ? secondBase : base;
+    // GuGFX: the bank this entry draws from; one that is not set up draws
+    // from VRAM, as an untagged entry does.
+    const uint8_t bank = objGuestTags_[static_cast<size_t>(index)];
+    info.guestBank = (bank != 0 && bank <= kGuestBankCount && !guestBanks_[bank].vram.empty()) ? bank : 0;
     // charBaseWords carries the name bit, and tileNumber deliberately does
     // not: the two OBJ name tables are not always contiguous (secondBase is
     // base + (nameSelect+1)*$1000, not base + $1000*nameBit), so the table
@@ -377,11 +409,14 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
                             ((s.tileNumber + subCol) & 0x0F);
         uint32_t charWordAddr = static_cast<uint32_t>(s.charBaseWords) + effectiveTile * 16; // 4bpp = 16 words/tile
 
+        // GuGFX: a guest sprite's tiles come from its bank, read at the same
+        // address; everything else about it is the OAM entry's.
+        const uint8_t* tiles = s.guestBank != 0 ? guestBanks_[s.guestBank].vram.data() : vram_.data();
         int colorIndex = 0;
         for (int planePair = 0; planePair < 2; ++planePair) {
-            uint32_t rowByteAddr = charWordAddr * 2 + planePair * 16 + sub8Y * 2;
-            uint8_t low = vram_[rowByteAddr];
-            uint8_t high = vram_[rowByteAddr + 1];
+            uint32_t rowByteAddr = (charWordAddr * 2 + planePair * 16 + sub8Y * 2) & 0xFFFF;
+            uint8_t low = tiles[rowByteAddr];
+            uint8_t high = tiles[rowByteAddr + 1];
             int bit = 7 - sub8X;
             int p0 = (low >> bit) & 1;
             int p1 = (high >> bit) & 1;
@@ -394,6 +429,11 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
 
         int cgramIndex = 128 + s.palette * 16 + colorIndex; // OBJ palettes live in CGRAM's upper half
         uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
+        if (s.guestBank != 0 && !guestBanks_[s.guestBank].objColors.empty()) {
+            const std::vector<uint8_t>& colors = guestBanks_[s.guestBank].objColors;
+            const int i = (cgramIndex - 128) * 2;
+            colorWord = static_cast<uint16_t>(colors[static_cast<size_t>(i)] | (colors[static_cast<size_t>(i) + 1] << 8));
+        }
         return {true, s.priority, DecodeColor(colorWord), s.palette};
     }
     return {false, 0, 0, 0};

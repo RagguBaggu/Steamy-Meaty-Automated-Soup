@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -235,8 +236,8 @@ void CheckLevelGenerator() {
     enemies.enemies = Randomizer::EnemyShuffle::OwnGame;
     Randomizer::GameSettings anyWorld;
     anyWorld.levels = LevelShuffle::AnyWorld;
-    Check(!Randomizer::SettingsAvailable(0, enemies) && Randomizer::SettingsAvailable(0, anyWorld),
-          "SettingsAvailable: SMB1's level shuffle yes, the enemy shuffle not yet");
+    Check(Randomizer::SettingsAvailable(0, enemies) && Randomizer::SettingsAvailable(0, anyWorld),
+          "SettingsAvailable: SMB1's level shuffle and enemy shuffle both");
 
     // The Lost Levels: 52 slots, pooled by the worlds-played setting.
     std::printf("\n-- the level shuffle's generator (The Lost Levels) --\n");
@@ -321,6 +322,145 @@ void CheckLevelGenerator() {
     Check(Gen(1, LevelShuffle::AnyWorld, 7, LostLevelsWorlds::NineThenAToD).levelMap[35] < 36 &&
               !ll[8 * 4 + 2].Boss(),
           "9-3 is not a boss: it shuffles with the ordinary levels");
+}
+
+// --- the enemy shuffle --------------------------------------------------------------
+
+void CheckEnemyShuffle() {
+    std::printf("\n-- the enemy shuffle: the generator and PickEnemy (SMB1, The Lost Levels) --\n");
+    using Randomizer::EnemyClass;
+    Randomizer::GameSettings off;
+    off.levels = Randomizer::LevelShuffle::AnyWorld;
+    Randomizer::GameSettings on = off;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    const auto recOff = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(off), 7);
+    const auto recOn = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), 7);
+    Check(recOff.enemyMap.empty() && recOn.enemyMap.size() == Randomizer::kEnemyMapSize &&
+              recOn.enemyMap[5] == Randomizer::kEnemyPoolVersion && (recOn.enemyMap[4] & 1) == 0,
+          "enemies off: no enemy map; on: a seed, the flags and the pool version");
+    Check(recOff.levelMap == Gen(0, Randomizer::LevelShuffle::AnyWorld, 7).levelMap,
+          "with enemies off, the level table is what version 5 made");
+    Check(Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), 7).enemyMap.empty() &&
+              !Randomizer::SettingsAvailable(3, on) && Randomizer::SettingsAvailable(1, on),
+          "SMB3's enemies are not built yet (graphics per level); The Lost Levels' are");
+
+    // PickEnemy over many entries.
+    bool classesKept = true, deterministic = true, keptUnchanged = true;
+    std::vector<int> landSeen(64, 0), waterSeen(64, 0);
+    for (uint32_t key = 0; key < 4000; ++key) {
+        const uint8_t goomba = Randomizer::PickEnemy(0, recOn.enemyMap, 0x06, key);
+        const uint8_t cheep = Randomizer::PickEnemy(0, recOn.enemyMap, 0x0A, key);
+        classesKept = classesKept && Randomizer::EnemyClassOf(0, goomba) == EnemyClass::Land &&
+                      Randomizer::EnemyClassOf(0, cheep) == EnemyClass::Water;
+        deterministic = deterministic && goomba == Randomizer::PickEnemy(0, recOn.enemyMap, 0x06, key);
+        keptUnchanged = keptUnchanged && Randomizer::PickEnemy(0, recOn.enemyMap, 0x2D, key) == 0x2D &&
+                        Randomizer::PickEnemy(0, recOn.enemyMap, 0x11, key) == 0x11 &&
+                        Randomizer::PickEnemy(0, recOn.enemyMap, 0x0D, key) == 0x0D;
+        ++landSeen[goomba];
+        ++waterSeen[cheep];
+    }
+    int landKinds = 0, waterKinds = 0;
+    for (int id = 0; id < 64; ++id) {
+        landKinds += landSeen[id] > 0;
+        waterKinds += waterSeen[id] > 0;
+    }
+    Check(classesKept && deterministic, "a land enemy becomes a land enemy, a water one a water one, the same every time");
+    Check(landKinds == 11 && waterKinds == 3, "over 4000 entries every one of SMB1's 11 land and 3 water enemies turns up");
+    Check(keptUnchanged, "Bowser, Lakitu and the Piranha Plant stay themselves");
+    Check(Randomizer::EnemyClassOf(1, 0x04) == EnemyClass::Kept && Randomizer::EnemyClassOf(0, 0x04) == EnemyClass::Land,
+          "$04: SMB1's standing Koopa shuffles; The Lost Levels' upside-down Piranha does not");
+
+    Randomizer::GameSettings wet = on;
+    wet.waterEnemiesAnywhere = true;
+    const auto recWet = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(wet), 7);
+    int crossed = 0;
+    for (uint32_t key = 0; key < 1000; ++key) {
+        crossed += Randomizer::EnemyClassOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x06, key)) == EnemyClass::Water;
+    }
+    Check((recWet.enemyMap[4] & 1) != 0 && crossed > 0, "water enemies anywhere: a Goomba's entry can roll a Cheep-Cheep");
+}
+
+// --- GuGFX in the PPU ----------------------------------------------------------------
+
+void CheckGuGfxPpu() {
+    std::printf("\n-- GuGFX: a sprite drawn from a guest bank (Soup::PPU) --\n");
+    Soup::Bus bus;
+    Soup::PPU ppu;
+    Soup::IRQ irq;
+    Soup::HDMA hdma;
+    ppu.AttachToBus(bus);
+    irq.AttachToBus(bus);
+    hdma.AttachToBus(bus);
+    bus.Write8(0x2100, 0x0F); // full brightness
+    bus.Write8(0x2101, 0x00); // OBJ 8x8/16x16, name base $0000
+    bus.Write8(0x212C, 0x10); // OBJ on the main screen
+    // Tile 1 (VRAM word $0010): every pixel colour 1.
+    bus.Write8(0x2115, 0x80);
+    bus.Write8(0x2116, 0x10);
+    bus.Write8(0x2117, 0x00);
+    for (int row = 0; row < 8; ++row) {
+        bus.Write8(0x2118, 0xFF); // plane 0
+        bus.Write8(0x2119, 0x00); // plane 1
+    }
+    for (int row = 0; row < 8; ++row) {
+        bus.Write8(0x2118, 0x00); // planes 2-3
+        bus.Write8(0x2119, 0x00);
+    }
+    // OBJ colour 1 of palette 0 (CGRAM $81): red. Colour 2 ($82): blue.
+    bus.Write8(0x2121, 0x81);
+    bus.Write8(0x2122, 0x1F);
+    bus.Write8(0x2122, 0x00);
+    bus.Write8(0x2122, 0x00);
+    bus.Write8(0x2122, 0x7C);
+    // OAM entry 0 at (40, 40), tile 1, palette 0; every other entry off screen.
+    bus.Write8(0x2102, 0x00);
+    bus.Write8(0x2103, 0x00);
+    for (int i = 0; i < 128; ++i) {
+        bus.Write8(0x2104, i == 0 ? 40 : 0x00);
+        bus.Write8(0x2104, i == 0 ? 40 : 0xF0);
+        bus.Write8(0x2104, i == 0 ? 0x01 : 0x00);
+        bus.Write8(0x2104, 0x00);
+    }
+    for (int i = 0; i < 32; ++i) bus.Write8(0x2104, 0x00);
+
+    std::vector<uint32_t> before(256 * 224), plain(256 * 224), guest(256 * 224), noBank(256 * 224), noColors(256 * 224);
+    auto render = [&](std::vector<uint32_t>& fb) { ppu.RenderFrame(fb.data(), bus, hdma, irq); };
+    render(before);
+    // A guest bank whose tile 1 is colour 2 everywhere, with its own colours:
+    // colour 2 of palette 0 green.
+    std::vector<uint8_t> vram(ppu.DebugVRAM(), ppu.DebugVRAM() + 0x10000);
+    for (int row = 0; row < 8; ++row) {
+        vram[0x20 + row * 2] = 0x00;
+        vram[0x20 + row * 2 + 1] = 0xFF;
+    }
+    std::vector<uint8_t> colors(ppu.DebugCGRAM() + 0x100, ppu.DebugCGRAM() + 0x200);
+    colors[4] = 0xE0;
+    colors[5] = 0x03;
+    ppu.SetGuestBank(3, vram.data(), colors.data());
+    render(plain);
+    std::array<uint8_t, 128> tags{};
+    tags[0] = 3;
+    ppu.SetObjGuestTags(tags);
+    render(guest);
+    ppu.SetGuestBank(4, vram.data(), nullptr);
+    tags[0] = 4;
+    ppu.SetObjGuestTags(tags);
+    render(noColors);
+    tags[0] = 9; // a bank never set up
+    ppu.SetObjGuestTags(tags);
+    render(noBank);
+    ppu.ClearObjGuestTags();
+
+    const uint32_t at = 44 * 256 + 44; // inside the sprite (it shows a line lower than its Y)
+    auto rgb = [](uint32_t px) { return px & 0x00FFFFFFu; };
+    Check(before == plain, "a guest bank set up but no sprite tagged: the frame is unchanged");
+    Check(rgb(before[at]) == 0x0000F8 || rgb(before[at]) == 0x0000FF,
+          "untagged, the sprite draws VRAM's tile in CGRAM's red");
+    Check((rgb(guest[at]) & 0x00FF00) != 0 && (rgb(guest[at]) & 0x0000FF) == 0,
+          "tagged, it draws the bank's tile in the bank's own green");
+    Check((rgb(noColors[at]) & 0xFF0000) != 0 && (rgb(noColors[at]) & 0x00FF00) == 0,
+          "a bank without colours: the bank's tile (colour 2) in CGRAM's blue");
+    Check(noBank == before, "a tag naming a bank that was never set up draws from VRAM");
 }
 
 // --- SaveData's modes ---------------------------------------------------------------
@@ -522,6 +662,7 @@ struct Rig {
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 0)) {
                 smb1.levelMap = rec->levelMap;
+                smb1.enemyMap = rec->enemyMap;
             }
         }
         cart->Smb1().SetOptions(smb1);
@@ -539,6 +680,7 @@ struct Rig {
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 2)) {
                 smb2.levelMap = rec->levelMap;
+                smb2.enemyMap = rec->enemyMap;
             }
         }
         cart->Smb2u().SetOptions(smb2);
@@ -768,6 +910,174 @@ void CheckSmb1LevelShuffle() {
     const bool next = WaitInLevel(r, 2000);
     std::tie(w, l) = ShownWorldLevel(r);
     Check(next && w == 0x01 && l == 0x02, "the intro's status bar says WORLD 1-2: tiles " + std::to_string(w) + "-" + std::to_string(l));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void CheckSmb1EnemyShuffle() {
+    std::printf("\n-- SMB1: 1-1's first Goomba, with the enemy shuffle on --\n");
+    Randomizer::GameSettings on;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    const Randomizer::Record rec =
+        Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), 1);
+    const fs::path dir = FreshDir("smas_randomizer_check_smb1_enemies");
+    Rig r;
+    if (!r.Boot(dir)) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1200);
+    const uint32_t list = Wram(r, 0x00FD) | (Wram(r, 0x00FE) << 8) | (static_cast<uint32_t>(Wram(r, 0x00FF)) << 16);
+    // Walk right until slot 0 holds the first spawn, noting the list index
+    // ($0739) the entry was read at: the key is the list and the entry's
+    // second byte.
+    bool spawned = false;
+    uint8_t index = 0;
+    for (int f = 0; f < 900 && !spawned; ++f) {
+        index = Wram(r, 0x0739);
+        r.Frame(Input::kRight);
+        spawned = Wram(r, 0x0010) != 0;
+    }
+    const uint8_t original = r.bus.Read8(list + index + 1) & 0x3F;
+    const uint8_t expected = Randomizer::PickEnemy(0, rec.enemyMap, original, (list << 8) | ((index + 1) & 0xFF));
+    char what[160];
+    std::snprintf(what, sizeof what,
+                  "the first entry (list $%06X + %u, originally $%02X) spawns as $%02X, its roll (want $%02X)", list,
+                  index, original, Wram(r, 0x001C), expected);
+    Check(spawned && original == 0x06 && Wram(r, 0x001C) == expected, what);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void CheckSmb2uEnemies() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::printf("\n-- SMB2U: an enemy from another world in 4-1, drawn with GuGFX --\n");
+    // Over a few seeds, walking right through 4-1: world 4's enemy graphics
+    // are its own (worlds 1, 3 and 5 share theirs, as do 2 and 6), so most of
+    // the pool -- the grey and red Snifits, Ostro, the Bob-omb, the Ninjis,
+    // the yellow Beezo, Pokey, the Pansers -- cannot draw from its VRAM. A
+    // shuffled-in
+    // enemy from another world, when drawn, has its OAM entries carry its
+    // home world's bank; and at least once such a sprite must
+    // change the picture against the same OAM drawn from VRAM. Many guests
+    // look the same either way -- the red Beezo shares the yellow Beezo's
+    // tiles, and its colour is in the fixed palette rows -- but an enemy
+    // whose tiles are in its world's own sets (Pokey, Flurry, Porcupo...)
+    // cannot draw from world 1's.
+    namespace Ram = Games::SMB2U::Ram;
+    Randomizer::GameSettings on;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    int guestFrames = 0, untaggedGuestFrames = 0, differingFrames = 0;
+    std::set<uint8_t> differingIdSet;
+    int mostChanged = 0;
+    for (uint64_t seed = 1; seed <= 6; ++seed) {
+        const auto rec = Randomizer::Generate(2, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), seed);
+        const fs::path dir = FreshDir("smas_randomizer_check_smb2u_enemies");
+        Rig r;
+        if (!r.Boot(dir)) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x03, 0x00); // 4-1
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+            r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        for (int f = 0; f < 1200 && r.smb2LevelFrames >= 30; ++f) {
+            r.Frame((f % 90) < 60 ? Input::kRight : 0);
+            const std::array<uint8_t, 128> tags = r.ppu.ObjGuestTags();
+            int tagged = 0;
+            for (uint8_t t : tags) tagged += t != 0;
+            // A foreign enemy (not in world 1's graphics) alive on screen.
+            bool foreignAlive = false;
+            uint8_t foreignId = 0;
+            for (uint8_t slot = 0; slot < 9; ++slot) {
+                const uint8_t id = w8(Ram::NorSpr_SpriteID + slot);
+                const bool foreign = id == 0x05 || id == 0x06 || id == 0x08 || id == 0x09 || id == 0x0D ||
+                                     id == 0x0E || id == 0x0F || id == 0x1A || id == 0x23 || id == 0x24 || id == 0x25;
+                if (foreign && w8(Ram::NorSpr_CurrentStatus + slot) == 0x01) {
+                    foreignAlive = true;
+                    foreignId = id;
+                }
+            }
+            if (!foreignAlive) continue;
+            ++guestFrames;
+            if (tagged == 0) {
+                ++untaggedGuestFrames;
+                continue;
+            }
+            std::vector<uint32_t> withTags(256 * 224), without(256 * 224);
+            r.ppu.RenderFrame(withTags.data(), r.bus, r.hdma, r.irq);
+            r.ppu.ClearObjGuestTags();
+            r.ppu.RenderFrame(without.data(), r.bus, r.hdma, r.irq);
+            r.ppu.SetObjGuestTags(tags);
+            if (withTags != without) {
+                ++differingFrames;
+                int changed = 0;
+                for (size_t i = 0; i < withTags.size(); ++i) changed += withTags[i] != without[i];
+                if (changed > mostChanged && !g_shotDir.empty()) {
+                    // The frame the guest bank changes most, both ways, for a look.
+                    mostChanged = changed;
+                    for (int which = 0; which < 2; ++which) {
+                        const std::vector<uint32_t>& fb = which == 0 ? withTags : without;
+                        fs::create_directories(g_shotDir);
+                        const fs::path path = fs::path(g_shotDir) / (which == 0 ? "smb2u_guest.ppm" : "smb2u_guest_vram.ppm");
+                        if (std::FILE* out = std::fopen(path.string().c_str(), "wb")) {
+                            std::fprintf(out, "P6\n256 224\n255\n");
+                            for (uint32_t px : fb) {
+                                const unsigned char rgb[3] = {static_cast<unsigned char>(px), static_cast<unsigned char>(px >> 8),
+                                                              static_cast<unsigned char>(px >> 16)};
+                                std::fwrite(rgb, 1, 3, out);
+                            }
+                            std::fclose(out);
+                        }
+                    }
+                }
+                differingIdSet.insert(foreignId);
+            }
+        }
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    char what[220];
+    std::snprintf(what, sizeof what,
+                  "%d frames with an enemy from another world alive; on %d its OAM entries carried a guest bank "
+                  "(the rest: it was off screen, so not drawn)",
+                  guestFrames, guestFrames - untaggedGuestFrames);
+    Check(guestFrames > 0 && guestFrames - untaggedGuestFrames > 0, what);
+    std::string differingIds;
+    for (uint8_t id : differingIdSet) {
+        char text[8];
+        std::snprintf(text, sizeof text, " $%02X", id);
+        differingIds += text;
+    }
+    std::snprintf(what, sizeof what,
+                  "on %d frames a guest bank changed the picture (world-specific tiles drawn right; enemies:%s)",
+                  differingFrames, differingIds.c_str());
+    Check(differingFrames > 0, what);
+
+    // And with the enemy shuffle off, nothing is ever tagged.
+    const fs::path dir = FreshDir("smas_randomizer_check_smb2u_plain");
+    Rig r;
+    r.Boot(dir);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+        r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    }
+    bool anyTag = false;
+    for (int f = 0; f < 600; ++f) {
+        r.Frame(Input::kRight);
+        for (uint8_t t : r.ppu.ObjGuestTags()) anyTag = anyTag || t != 0;
+    }
+    Check(r.smb2LevelFrames >= 30 && !anyTag, "Normal mode: 600 frames of 1-1, no OAM entry ever tagged");
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -1015,6 +1325,8 @@ int main(int argc, char** argv) {
     CheckSeeds();
     CheckStore();
     CheckLevelGenerator();
+    CheckEnemyShuffle();
+    CheckGuGfxPpu();
     const Blank blank = LoadBlank();
     if (!blank.ok) {
         Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
@@ -1022,8 +1334,10 @@ int main(int argc, char** argv) {
         CheckSaveModes(blank);
         CheckGameSelect();
         CheckSmb1LevelShuffle();
+        CheckSmb1EnemyShuffle();
         CheckSmbllLevelShuffle();
         CheckSmb2uLevelShuffle();
+        CheckSmb2uEnemies();
         CheckSmb3LevelShuffle();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,

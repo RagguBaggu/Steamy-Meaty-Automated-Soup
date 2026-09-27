@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -121,6 +122,30 @@ public:
     using HVCounterSource = std::function<void(uint16_t& h, uint16_t& v)>;
     void SetHVCounterSource(HVCounterSource source);
 
+    // --- GuGFX (Guest Graphics): sprites drawn from outside VRAM ---------
+    // Not the SNES's: an enhancement a game turns on for sprites whose tiles
+    // are not in VRAM (docs/RANDOMIZER_PLAN.md §8 -- an enemy from another
+    // world, a guest character). A guest bank is a whole 64KB VRAM image,
+    // read with the same addresses real VRAM is, plus optionally its own
+    // 128 OBJ colours (CGRAM $80-$FF). Each OAM entry carries a bank number:
+    // 0 is the real VRAM and CGRAM, as always; 1..kGuestBankCount picks a
+    // bank for that sprite's tiles (and colours). Position, size, flipping,
+    // priority, the per-line limits and colour math are the OAM entry's own,
+    // so a guest sprite still walks behind a pipe. With every tag 0 -- the
+    // default, and all a faithful game ever uses -- rendering is exactly as
+    // before. libSoup is meant to ship on its own one day, so this knows
+    // nothing about any game.
+    static constexpr int kGuestBankCount = 15;
+    // `vram` is 0x10000 bytes; `objColors` 256 bytes (128 BGR555 colours,
+    // CGRAM $80-$FF) or nullptr to keep using CGRAM's.
+    void SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors);
+    void ClearGuestBank(int bank);
+    // One bank number per OAM entry (0-127), latched as a set: a game sets
+    // them where it sends its OAM, so they always match the OAM on screen.
+    void SetObjGuestTags(const std::array<uint8_t, 128>& tags);
+    void ClearObjGuestTags();
+    const std::array<uint8_t, 128>& ObjGuestTags() const { return objGuestTags_; }
+
     // The BG configuration the compositor is about to use. Paired with
     // DebugVRAM() this lets a harness decode a tilemap offline and name the
     // tile that drew a bad pixel, instead of guessing from the picture.
@@ -183,6 +208,13 @@ private:
 
     // --- OAM (sprites) ---
     std::array<uint8_t, 544> oam_{};
+    // GuGFX (see the public half): the banks, and each OAM entry's.
+    struct GuestBank {
+        std::vector<uint8_t> vram;      // 0x10000 bytes, or empty: no bank
+        std::vector<uint8_t> objColors; // 256 bytes, or empty: CGRAM's
+    };
+    std::array<GuestBank, kGuestBankCount + 1> guestBanks_{};
+    std::array<uint8_t, 128> objGuestTags_{};
     uint16_t oamAddress_ = 0; // word address, 0-271
     bool oamWriteHigh_ = false;
     bool oamReadHigh_ = false;
@@ -202,6 +234,7 @@ private:
         int palette;        // 0-7
         int priority;       // 0-3
         bool xflip, yflip;
+        uint8_t guestBank;  // GuGFX: 0 = VRAM/CGRAM, else the guest bank drawn from
     };
 
     SpriteInfo DecodeSprite(int index) const;

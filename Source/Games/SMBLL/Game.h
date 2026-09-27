@@ -123,6 +123,9 @@ public:
         // always open (a warp no longer locks it away). -1: the cartridge's
         // own rules.
         int8_t worldsPlayed = -1;
+        // The enemy shuffle: Record::enemyMap (Randomizer/Catalog.h). Empty:
+        // every enemy spawns as itself.
+        std::vector<uint16_t> enemyMap;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.

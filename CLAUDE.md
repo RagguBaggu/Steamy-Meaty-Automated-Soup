@@ -973,6 +973,19 @@ here.
   position and named by the disassembly's `Level Coordinates.txt`. The
   content's pointers and world go in after `CODE_29BF84`'s pick, and
   `CODE_208F7C` restores the slot's world.
+  **R3, the enemy shuffle, for SMB1 and The Lost Levels (same day):**
+  `Randomizer::PickEnemy` replaces a land or water enemy at spawn in
+  `SpawnFromSpriteList` with one of its class, picked per list entry from
+  the record's enemy seed.
+  **R3 for SMB2U, with GuGFX (Guest Graphics), same day.** `Soup::PPU`
+  has guest banks (`SetGuestBank`, 1-15: a whole VRAM image, optionally
+  with OBJ colours) and a bank tag per OAM entry (`SetObjGuestTags`). Tag
+  0 is plain VRAM, so the faithful path never sees any of it. An SMB2U
+  enemy moved out of its home world gets a bank holding that world's two
+  enemy sets and palette rows. The port finds the OAM entries a slot wrote
+  by diffing the OAM buffer around each slot's routines, and tags them at
+  the OAM DMA. `Cartridge` clears the tags on every game switch. SMB3's
+  enemies are still to do.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

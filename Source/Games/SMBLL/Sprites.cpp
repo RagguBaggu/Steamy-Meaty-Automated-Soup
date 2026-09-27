@@ -24,6 +24,7 @@
 // The per-enemy halves of both dispatch tables are later M3 units.
 
 #include "Games/SMBLL/Game.h"
+#include "Randomizer/Catalog.h"
 
 #include <cstdint>
 
@@ -294,6 +295,11 @@ void Game::SpawnFromSpriteList(uint8_t slot) {
     }
     if (id == kSpriteID_Goomba && useHardModeEnemyBehaviorFlag_ != 0) {
         id = kSpriteID_BuzzyBeetle;
+    }
+    // Not in the cartridge: the randomizer's enemy shuffle (Randomizer/Catalog.h)
+    // -- this entry's enemy, the same one every time it spawns.
+    if (!options_.enemyMap.empty()) {
+        id = Randomizer::PickEnemy(1, options_.enemyMap, id, (list << 8) | (y & 0xFF));
     }
     if (id == kSpriteID_Bowser) {
         // CODE_0DDB63: only the two final castles ($0EC4) touch $0201 and

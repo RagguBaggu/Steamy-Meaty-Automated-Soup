@@ -36,6 +36,9 @@ void ApplyGameOptions(UIContext& ctx) {
     smb1.enhancedSave = smb1EnhancedSave;
     smb1.forgivingDamage = CVarGetBool(kCVarSmb1ForgivingDamage, false);
     smb1.levelMap = ActiveLevelMap(ctx, 0); // the randomizer's level shuffle (UI/SaveModes.h)
+    if (const Randomizer::Record* record = ActiveRecord(ctx, 0)) {
+        smb1.enemyMap = record->enemyMap; // and its enemy shuffle
+    }
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -46,6 +49,7 @@ void ApplyGameOptions(UIContext& ctx) {
     // version 1) keeps the cartridge's own rules.
     if (const Randomizer::Record* record = ActiveRecord(ctx, 1)) {
         smbll.levelMap = record->levelMap;
+        smbll.enemyMap = record->enemyMap;
         const auto settings = record->DecodedSettings();
         if (settings && record->settingsVersion >= 2) {
             smbll.worldsPlayed = static_cast<int8_t>(settings->lostLevelsWorlds);
@@ -56,6 +60,9 @@ void ApplyGameOptions(UIContext& ctx) {
     Games::SMB2U::Game::Options smb2;
     smb2.keepExtraHearts = CVarGetBool(kCVarSmb2KeepExtraHearts, false);
     smb2.levelMap = ActiveLevelMap(ctx, 2); // the randomizer's level shuffle (UI/SaveModes.h)
+    if (const Randomizer::Record* record = ActiveRecord(ctx, 2)) {
+        smb2.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other worlds' enemies)
+    }
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "Randomizer/Settings.h"
 
@@ -49,6 +50,34 @@ std::span<const LevelEntry> Levels(uint8_t game);
 // Levels, whose GameSettings::lostLevelsWorlds decides: 1-8 alone (9-D
 // stay), 1-9 and A-D apart, or all together.
 int ShuffleGroup(uint8_t game, const GameSettings& settings, const LevelEntry& entry);
+
+// --- Enemies (plan §5) ---
+
+// What a sprite ID is to the enemy shuffle: an enemy of the land or the
+// water, which trades with others of its class (or with both, with water
+// enemies anywhere), or anything else -- bosses, Lakitu, Piranha Plants,
+// generators, platforms, scenery -- which spawns as itself.
+enum class EnemyClass : uint8_t { Kept, Land, Water };
+
+// Whether this build can shuffle `game`'s enemies. SMB1 and The Lost Levels:
+// every enemy's tiles are in one global sprite set, always loaded. SMB2U:
+// its enemy graphics load per world, so an enemy from another world draws
+// from a GuGFX guest bank (Soup::PPU) holding its home world's. SMB3 loads
+// its enemy graphics per level, and is not done yet.
+bool EnemyShuffleAvailable(uint8_t game);
+EnemyClass EnemyClassOf(uint8_t game, uint8_t id);
+
+// Record::enemyMap for an enemy shuffle: the enemy seed (four 16-bit words,
+// low first), the flags (bit 0: water enemies anywhere) and the version of
+// the pools below it was made for. Empty: enemies spawn as themselves.
+inline constexpr size_t kEnemyMapSize = 6;
+inline constexpr uint16_t kEnemyPoolVersion = 1;
+
+// The enemy that spawns in place of `id` from the sprite-list entry `key`
+// (anything that tells the game's entries apart for good: SMB1 uses the
+// list's address and the entry's offset). The same entry always gives the
+// same enemy, so a restart brings the same one back.
+uint8_t PickEnemy(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key);
 
 // Whether this build can shuffle `game`'s levels the way `mode` asks.
 bool LevelShuffleAvailable(uint8_t game, LevelShuffle mode);

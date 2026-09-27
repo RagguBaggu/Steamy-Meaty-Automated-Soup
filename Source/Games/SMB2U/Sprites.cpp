@@ -298,6 +298,7 @@ private:
     // =====================================================================
 
     void CODE_129C6B() {
+        game_.RandoBeginSpriteFrame(); // not in the cartridge: GuGFX's OAM tags (Randomizer.cpp)
         CODE_129D71();
         a = R8(Ram::NorSpr_StopWatchTimer);
         if (a != 0) {
@@ -375,9 +376,11 @@ private:
                 if (c) Dec(Ram::NorSpr_DecrementingTable7E0438 + x);
             }
             // CODE_129CFB
+            game_.RandoBeforeSlot(); // not in the cartridge: which OAM entries this slot draws (GuGFX)
             CODE_129D28();
             CODE_12BB66();
             CODE_129D57();
+            game_.RandoAfterSlot(R8(Ram::NorSpr_CurrentSlotID));
             if (unwindSpriteFrame_) { // the Hawkmouth boss's PLA x4: to CODE_129B00's RTL
                 unwindSpriteFrame_ = false;
                 return;
@@ -717,6 +720,7 @@ private:
         }
         // CODE_129EE3
         x = R8(Ram::NorSpr_CurrentSlotID);
+        a = game_.RandoSpawnEnemy(x, a, y); // not in the cartridge: the randomizer's enemy shuffle
         W8(Ram::NorSpr_SpriteID + x, a);
         a = y;
         W8(Ram::NorSpr_SpriteListIndex + x, a);

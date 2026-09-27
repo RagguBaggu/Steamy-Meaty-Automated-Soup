@@ -2,6 +2,7 @@
 
 #include "Core/Bus.h"
 #include "Core/IRQ.h"
+#include "Core/PPU.h"
 
 namespace Games::SMAS {
 
@@ -16,6 +17,8 @@ constexpr uint8_t kGameX2SMB3 = 8;
 Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
                      const ShellAssets& assets)
     : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets) {
+    // GuGFX (Soup::PPU): no sprite starts out drawing from a guest bank.
+    ppu_.ClearObjGuestTags();
     ConstructSubgames();
     ConstructShell();
 }
@@ -119,6 +122,9 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     // (docs/SMB3_PORT_PLAN.md section 3), so it runs on Soup::IRQ's fiber;
     // every other program's handler runs as a plain call, as before.
     irq_.SetHandlerMayWaitForHBlank(gameX2 == kGameX2SMB3);
+    // GuGFX: a game that uses guest banks sets its tags with its own OAM;
+    // one that does not must never see another game's.
+    ppu_.ClearObjGuestTags();
     switch (gameX2) {
         case kGameX2SMB1:
             // A fresh module first: its members are the WRAM the shell's
@@ -220,6 +226,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     irq_.SetHandlerMayWaitForHBlank(false);
+    ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ConstructSubgames();
     ConstructShell();
     boot_->ResetToTitleScreen();

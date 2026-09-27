@@ -40,6 +40,16 @@ Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t
     GameSettings s;
     if (DecodeSettings(settingsVersion, settings, s)) {
         r.levelMap = ShuffleLevels(game, s, rng);
+        // The enemy shuffle (R3): a seed of its own, drawn after the levels,
+        // so a record with enemies off is exactly what it was before this
+        // existed. Each sprite-list entry's enemy is picked from it at spawn
+        // (Catalog.h, PickEnemy).
+        if (s.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game)) {
+            const uint64_t enemySeed = rng.Next();
+            r.enemyMap = {static_cast<uint16_t>(enemySeed), static_cast<uint16_t>(enemySeed >> 16),
+                          static_cast<uint16_t>(enemySeed >> 32), static_cast<uint16_t>(enemySeed >> 48),
+                          static_cast<uint16_t>(s.waterEnemiesAnywhere ? 0x0001 : 0x0000), kEnemyPoolVersion};
+        }
     }
     return r;
 }

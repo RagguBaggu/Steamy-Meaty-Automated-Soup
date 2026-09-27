@@ -14,6 +14,7 @@
 // player+sprite layout the movement primitives depend on still holds.
 
 #include "Games/SMB1/Game.h"
+#include "Randomizer/Catalog.h"
 
 #include <cstdint>
 
@@ -307,6 +308,11 @@ void Game::SpawnFromSpriteList(uint8_t slot) {
     }
     if (id == kSpriteID_Goomba && useHardModeEnemyBehaviorFlag_ != 0) {
         id = kSpriteID_BuzzyBeetle;
+    }
+    // Not in the cartridge: the randomizer's enemy shuffle (Randomizer/Catalog.h)
+    // -- this entry's enemy, the same one every time it spawns.
+    if (!options_.enemyMap.empty()) {
+        id = Randomizer::PickEnemy(0, options_.enemyMap, id, (list << 8) | (y & 0xFF));
     }
     SlotWrite(kRAM_NorSpr_SpriteID, slot, id);
     if (id == kSpriteID_Bowser) {

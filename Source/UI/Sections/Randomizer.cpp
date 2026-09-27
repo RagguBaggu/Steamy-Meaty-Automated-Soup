@@ -4,8 +4,9 @@
 // A file's record never changes after it is made, so these settings only
 // matter for files started after they change.
 //
-// Only what is built can be picked (the same-game level shuffle, for the
-// games Randomizer/Catalog.h lists); the rest is shown greyed, so the page
+// Only what is built can be picked (the same-game level shuffle, and the
+// same-game enemy shuffle where Randomizer/Catalog.h says each is built);
+// the rest is shown greyed, so the page
 // says what is coming without offering switches that do nothing.
 
 #include <imgui.h>
@@ -138,15 +139,52 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
                       "Worlds 1-D together: world 9 is always open, and every world shuffles as one.");
     }
 
-    UI::Notice("Coming later: the enemy randomizer, then levels, enemies and characters from the other games.");
+    // The enemy randomizer: this game's enemies where EnemyShuffleAvailable.
+    static const char* const kEnemies[] = {"Off", "Enemies from this game", "Enemies from all games"};
+    const bool enemiesBuilt = Randomizer::EnemyShuffleAvailable(static_cast<uint8_t>(game));
+    const char* enemyCvar = UI::RandomizerCVar(game, "EnemyShuffle");
+    int enemies = UI::CVarGetInt(enemyCvar, 0) % 3;
+    if (!enemiesBuilt || enemies == 2) {
+        enemies = 0;
+    }
+    ImGui::BeginDisabled(!enemiesBuilt);
+    if (ImGui::BeginCombo("Enemy randomizer", kEnemies[enemies])) {
+        for (int i = 0; i < 3; ++i) {
+            ImGui::BeginDisabled(i == 2);
+            if (ImGui::Selectable(kEnemies[i], i == enemies)) {
+                UI::CVarSetInt(enemyCvar, i);
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::EndCombo();
+    }
+    if (game == 2) {
+        UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. An "
+                       "enemy from another world is drawn with its own world's graphics (GuGFX). Bosses, rides "
+                       "(Albatoss, Pidgit), Phanto, Cobrats, Hoopsters, Trouters, Sparks and Autobombs stay as "
+                       "they are. Enemies from the other games come later.");
+    } else {
+        UI::HelpMarker("Each enemy in a level's list becomes another of its kind, the same one every time. Bosses, "
+                       "Lakitu, Piranha Plants, Podoboos, Bullet Bills, platforms and generators stay as they are. "
+                       "Enemies from the other games come later.");
+    }
+    // SMB2 has no swimming enemies, so the water toggle would do nothing there.
+    if (game != 2) {
+        ImGui::BeginDisabled(enemies == 0);
+        UI::CVarCheckbox("Water enemies anywhere", UI::RandomizerCVar(game, "WaterEnemiesAnywhere"), false,
+                         "Swimming enemies (Bloopers, Cheep-Cheeps) can turn up on land, and land enemies in water.");
+        ImGui::EndDisabled();
+    }
+    ImGui::EndDisabled();
+    if (!enemiesBuilt) {
+        UI::Notice("Enemies for this game come later: its enemy graphics load per world or level, so an enemy "
+                   "from elsewhere needs its tiles loaded too.");
+    }
+
+    UI::Notice("Coming later: levels, enemies and characters from the other games.");
     ImGui::BeginDisabled(true);
     UI::CVarCheckbox("Match themes", UI::RandomizerCVar(game, "MatchThemes"), false,
                      "With levels from other games: an underground slot gets an underground level, a castle a castle.");
-    static const char* const kEnemies[] = {"Off", "Enemies from this game", "Enemies from all games"};
-    UI::CVarCombo("Enemy randomizer", UI::RandomizerCVar(game, "EnemyShuffle"), 0, kEnemies, 3,
-                  "Bosses, and enemies a level cannot be finished without, stay where they are.");
-    UI::CVarCheckbox("Water enemies anywhere", UI::RandomizerCVar(game, "WaterEnemiesAnywhere"), false,
-                     "Let swimming enemies appear on land and land enemies in water.");
     UI::CVarCheckbox("Random character", UI::RandomizerCVar(game, "RandomCharacter"), false,
                      "In levels from other games, play as one of that game's characters.");
     ImGui::EndDisabled();

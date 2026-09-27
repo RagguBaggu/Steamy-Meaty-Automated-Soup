@@ -1099,6 +1099,7 @@ void Game::CharacterSelectScreen_CODE_14DA0A() {
 }
 
 bool Game::LoadSublevel_CODE_1181B5() {
+    RandoForgetGuestBanks(); // not in the cartridge: a new sublevel's graphics (GuGFX, Randomizer.cpp)
     // CODE_1181B5 ($1181B5): the NMI mirror (Layer 1's X page -- or on a
     // vertical level its Y page -- in the name-table bits), NMI off.
     uint8_t mirror = static_cast<uint8_t>(0xB0 | R8(Ram::Global_Layer1XPosHi));
