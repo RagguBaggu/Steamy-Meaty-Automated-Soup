@@ -248,6 +248,23 @@ A single choice:
 
 Plus a toggle, **Match themes**, which applies to option 3.
 
+**Games in the run** (the user's plan, stated 2026-09-27). A randomized file
+chooses which of the four games take part, for example SMB1, SMB2 and SMB3
+without The Lost Levels. An excluded game is out of the run entirely:
+- its levels are in no game's pool;
+- its own slots are not shuffled;
+- its Archipelago checks are not locations: the APWorld leaves them out,
+  and the port does not report them.
+
+Because the choice is file-wide, option 3 is one shuffle for the whole file,
+not one per game. The chosen games' records are generated together from one
+seed, over one pool of all their levels, so each level appears exactly once
+across the run. The boss rule and Match themes apply within that pool.
+Options 1 and 2 stay per game, among the chosen games.
+
+Open: what an excluded game does if it is launched from that file. It could
+play unrandomized with no checks, or be refused on game select.
+
 **The boss rule** (decided 2026-09-27, "at least for now"): in every option,
 boss-ending levels trade only with other boss-ending levels. The toggle
 adds theme matching for everything else. The reason is that each game
@@ -428,11 +445,16 @@ SMB2U/SMB3, its fiber) is simply left alone.
    `cleared` runs the host's own end-of-level flow for the slot,
    `cleared-boss` its end-of-world flow, and `died` its life loss and
    restart.
-5. **The generator's option 3**, with Match themes:
-   - `levelMap` entries naming another game's level (`0x8000 | game << 12
-     | index`), the boss rule kept, and the Randomizer page's option
-     enabled;
-   - checks for a foreign level keyed on its content, as already;
+5. **The generator's option 3**, with Match themes and the games in the
+   run:
+   - a file-wide "Games in the run" setting, with the chosen games'
+     records generated together over one shared pool (each level once),
+     and `levelMap` entries naming another game's level (`0x8000 | game <<
+     12 | index`);
+   - the boss rule kept, and the Randomizer page's option enabled;
+   - checks for a foreign level keyed on its content, as already. An
+     excluded game's checks are neither reported nor exported to the
+     APWorld's run;
    - a solver pass so the host's progression still completes.
 6. **Native characters and profiles** (§6).
 
