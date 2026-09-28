@@ -35,7 +35,10 @@ namespace Randomizer {
 // all-games flag and the guest games in the enemy map's flags.
 // Version 10: runs (settings version 3, GenerateRun) and levels from other
 // games (R4): version 1-2 settings generate what version 9 did.
-inline constexpr uint16_t kGeneratorVersion = 10;
+// Version 11: enemy pool version 2 (Catalog.h's EnemyKind: ground, tall,
+// flier, swimmer and stationary enemies trade only within their kind). The
+// tables are version 10's; only the enemy map's pool version differs.
+inline constexpr uint16_t kGeneratorVersion = 11;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves

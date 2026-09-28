@@ -63,6 +63,9 @@ constexpr uint8_t kObsel = 0x03;     // Game.cpp's OBSEL
 constexpr uint32_t kHitboxX = 0x1100, kHitboxY = 0x1114, kHitboxWidth = 0x1128, kHitboxHeight = 0x113C;
 constexpr uint32_t kSlotHitboxEntry = 0x0489;
 constexpr uint32_t kCollisionBits = 0x005B; // NorSpr's $5A, +1
+// CODE_12DDAD's probe points: DATA_11CAFD by a sprite's $0492 collision set
+// indexes DATA_11CB56's Y offsets, the second of the pair the one below.
+constexpr uint32_t kProbeSets = 0x11CAFD, kProbeY = 0x11CB56;
 
 } // namespace
 
@@ -87,6 +90,14 @@ public:
             if (R8(Ram::NorSpr_CurrentStatus + slot) != 0) continue;
             game_->GuestSpawnSlot(slot, id, static_cast<uint16_t>(gx), static_cast<uint16_t>(gy));
             if (R8(Ram::NorSpr_CurrentStatus + slot) == 0) return false;
+            // (x, y) is the cell a 16-pixel enemy stands in; a taller one
+            // (Ostro) starts as far above it as its feet are further down,
+            // or it would land with its lower half in the floor.
+            if (const int taller = FeetOffset(slot) - 0x10; taller > 0) {
+                const int top = gy - taller;
+                W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(top));
+                W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>(top >> 8));
+            }
             slotBank_[slot] = BankForWorld(world);
             cookies_[slot] = cookie;
             live_[slot] = true;
@@ -273,6 +284,12 @@ private:
     int SlotY(uint8_t slot) const {
         return static_cast<int16_t>(static_cast<uint16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)));
     }
+    // Where the slot's feet are below its Y: its floor probe ($10 for a Shy
+    // Guy, $20 for Ostro, two tiles tall).
+    int FeetOffset(uint8_t slot) const {
+        const uint8_t probe = static_cast<uint8_t>(R8(kProbeSets + R8(Ram::NorSpr_PropertyBits0492 + slot)) + 1);
+        return static_cast<int8_t>(R8(kProbeY + probe));
+    }
 
     void SetWindow(const Guest::HostView& view) {
         // The camera in the window's second page; the rows the host's.
@@ -299,9 +316,9 @@ private:
     void FollowSlopes(const Guest::HostView& view) {
         // Not in SMB2U: the host's slopes (Guest::SlopeFloor). A walker --
         // the land pool but the Beezos, which fly -- alive, not thrown, whose
-        // feet (Y + $10, where SMB2U stands a sprite on a tile) are in or
-        // just above a slope's cell stands on its floor: moved there, its
-        // fall stopped, and the OAM entries it drew this frame moved with it.
+        // feet (its floor probe, FeetOffset) are in or just above a slope's
+        // cell stands on its floor: moved there, its fall stopped, and the
+        // OAM entries it drew this frame moved with it.
         static constexpr uint8_t kWalkers[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
                                                0x09, 0x0D, 0x0E, 0x1A, 0x23, 0x24, 0x25, 0x29};
         const auto& owners = game_->GuestOamOwners();
@@ -312,7 +329,7 @@ private:
                 continue;
             }
             const int y = SlotY(slot);
-            const int feet = y + 0x10 + windowTop_;
+            const int feet = y + FeetOffset(slot) + windowTop_;
             const int x = SlotX(slot) + 8 + windowLeft_;
             int floor = -1;
             for (int probe : {feet, feet - 0x10, feet + 0x08}) {

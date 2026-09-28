@@ -224,6 +224,35 @@ std::optional<SeedCode> ParseSeedCode(std::string_view text) {
     return code;
 }
 
+std::string FormatSeed(uint64_t seed) {
+    std::string digits;
+    for (int i = 12; i >= 0; --i) {
+        digits += kCrockford[(seed >> (5 * i)) & 0x1F];
+    }
+    std::string text;
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && i % 4 == 0) text += '-';
+        text += digits[i];
+    }
+    return text;
+}
+
+std::optional<uint64_t> ParseSeed(std::string_view text) {
+    uint64_t seed = 0;
+    int count = 0;
+    for (char c : text) {
+        if (c == '-' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            continue;
+        }
+        const int v = CrockfordValue(c);
+        if (v < 0 || (count == 0 && v > 0x0F) || ++count > 13) {
+            return std::nullopt;
+        }
+        seed = (seed << 5) | static_cast<uint64_t>(v);
+    }
+    return count == 13 ? std::optional<uint64_t>(seed) : std::nullopt;
+}
+
 uint64_t RandomSeed() {
     std::random_device device;
     uint64_t state = (static_cast<uint64_t>(device()) << 32) ^ device();

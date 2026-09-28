@@ -102,6 +102,12 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
     if (!request) {
         return std::nullopt;
     }
+    // Blank the screen before Cartridge takes the snapshot. The loading
+    // screen ("MARIO START!") is up here, and the restored machine would show
+    // it again until the map's first NMI, through the map's whole music
+    // upload. A native level's exit fades to black first.
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    W8(Reg::ScreenDisplayRegister, 0x80);
     hostResult_ = ForeignResult::None;
     hostRequest_ = request;
     while (hostResult_ == ForeignResult::None) {
@@ -118,7 +124,8 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
         W8(0x073D + player, 0x01); // the airship's wand: the throne room next
     }
     // CODE_208F57's end of a level (its VBlank wait left out: the NMI is
-    // still off here, as CODE_208680 left it before the level's load).
+    // still off here, as CODE_208680 left it before the level's load; the
+    // register itself was blanked before the snapshot).
     W8(0x074A + player, 0x01);
     W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));

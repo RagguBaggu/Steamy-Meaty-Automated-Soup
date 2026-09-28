@@ -3,11 +3,12 @@
 // game with StartForeignLevel.
 //
 // The way in is the reset (which unpacks the save buffer's world, level and
-// lives: Boot::PrepareDetourLaunch put the content's there), then what the
-// character select leaves behind for the level without the screen itself:
-// the character's data (CODE_12FA39), CODE_1189EC's set-up with the level
-// preview's graphics streamed one chunk a VBlank as they are behind the
-// select screen, and Mode 1. Then the path the select returns to: the fresh
+// lives: Boot::PrepareDetourLaunch put the content's there), then the
+// character select as a death's return rebuilds it, but never shown: its
+// screen built blank (the title's VRAM clear, then CODE_14DA0A, whose tilemap
+// holds the level preview's picture), CODE_1189EC's set-up with the preview's
+// graphics streamed one chunk a VBlank, and the curtain closing, which leaves
+// the preview showing, lit. Then the path the select returns to: the fresh
 // sublevel state, the preview and the level (CODE_11817F onwards).
 //
 // The way out is CODE_118B8D, which every level exit reaches: a death, a
@@ -44,15 +45,34 @@ void Game::StartForeignLevel(const ForeignStart& start) {
 
 void Game::ForeignEnterLevel() {
     W8(Ram::Player_CurrentLifeCount, foreignStart_.lives);
+    // None of the calls below is the path into a level: the registers they
+    // leave (ClearVram's A = X = $80, say) must not reach the level load,
+    // which indexes tables with them.
+    const Regs saved = cpu_;
     // AfterTitleScreen_CODE_11815B's writes, up to the character select.
     W8(0x06BF, static_cast<uint8_t>(R8(0x06BF) + 1));
     W8(0x059E, 0x02);
     W8(0x02E6, 0xFF);
     W8(0x0217, 0x00);
-    // The character select's leavings. The character is Mario until the
-    // character profiles (plan §6) choose one.
+    // The character is Mario until the character profiles (plan §6) choose
+    // one. Then what a death's return (CODE_118B8D) finds in RAM from the
+    // first character select: the character's data and the stripe templates
+    // (CODE_12FA39; CODE_14DA0A loads them again, but only after uploading the
+    // preview's progress squares from them, which from zeroed RAM wrote a
+    // seam down BG2), and the life counter's header and last stripe.
     W8(Ram::Player_CharacterGFXSet, 0x00);
     LoadCharacterData_CODE_12FA39();
+    W8(Ram::CharacterSelect_LifeCounterStripeImage, 0x69);
+    W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x01, 0x48);
+    W8(Ram::CharacterSelect_BufferGlitchedStripeImageIndex, 0x15);
+    EnableNmi_CODE_11913B();
+    // The select screen, blank. The title's VRAM clear matters beyond it: the
+    // level load never writes every BG1/BG2 tilemap cell, and the ones it
+    // skips would keep the host's tilemaps from the machine snapshot.
+    ClearVram_CODE_14F953();
+    CharacterSelectScreen_CODE_14DA0A();
+    // CODE_1189EC's set-up: the preview's graphics, streamed one chunk a
+    // VBlank, and its palette.
     W8(Ram::Global_UploadLevelPreviewGraphicsIndex, 0x10);
     W8(0x0217, static_cast<uint8_t>(R8(0x0217) + 1));
     BufferLevelPreviewPaletteData();
@@ -61,12 +81,29 @@ void Game::ForeignEnterLevel() {
     W8(0x0636, 0xA5);
     W8(0x0404, R8(Ram::Player_CharacterGFXSet));
     W8(0x0405, R8(Ram::Level_CurrentWorld));
-    EnableNmi_CODE_11913B();
     while ((R16(Ram::Global_UploadLevelPreviewGraphicsIndex) & 0x00FF) != 0) {
         WaitForVBlank_Global(FBlank::Keep);
     }
+    // CODE_118AB9: a choice closes the curtain over the select screen, which
+    // leaves the preview showing. Still blank, so the select screen is never
+    // seen.
+    InitializeMode2ScreenScrolling(0x02);
+    W8(Ram::Global_Layer1XPosHi, 0x01);
+    do {
+        WaitForVBlank_Global(FBlank::Keep);
+        UpdateMode2ScreenScrollingData();
+        W8(Ram::TitleScreen_Mode2ScreenScrollFrameIndexLo,
+           static_cast<uint8_t>(R8(Ram::TitleScreen_Mode2ScreenScrollFrameIndexLo) - 1));
+    } while (!(R8(Ram::TitleScreen_Mode2ScreenScrollFrameIndexLo) & 0x80));
     WaitForVBlank_Global(FBlank::Keep);
+    W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo, 0x00);
+    W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo + 1, 0x00);
     W8(Ram::Global_BGModeAndTileSizeSetting, static_cast<uint8_t>(Hw::BGModeAndTileSizeSetting_Mode01Enable));
+    // The character select leaves the screen lit ($0F), and the preview's
+    // fade-out steps down from there, clearing a quarter of the level buffer
+    // (to $40, empty) on each of its first steps: from 0 it would skip them.
+    W8(Ram::Global_ScreenDisplayRegisteMirror, 0x0F);
+    cpu_ = saved;
     // CODE_11817F's path on from the character select.
     ResetSublevelState_CODE_118896();
     LevelPreviewHoldAndExit_CODE_118921();

@@ -105,6 +105,7 @@ public:
     const uint8_t* DebugVRAM() const { return vram_.data(); }    // 0x10000, byte-addressed
     const uint8_t* DebugCGRAM() const { return cgram_.data(); }  // 512
     const uint8_t* DebugOAM() const { return oam_.data(); }      // 544
+    uint8_t DebugINIDISP() const { return inidisp_; }            // $2100 as last written
 
     // The live layer-enable masks. A harness can read these, mask a layer
     // out and write $212C/$212D back through the bus before RenderFrame,

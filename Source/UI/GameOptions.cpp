@@ -29,8 +29,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (ctx.saveData) {
         shell.saveModeSwitcher = true;
         shell.saveMode = static_cast<uint8_t>(ctx.saveData->Mode());
-        shell.randomizerRecordMask = ctx.saveData->Records().PresenceMask();
-        shell.randomizerBlockedMask = RandomizerBlockedMask(ctx); // runs that leave a game out
+        shell.randomizerRecordMask = ctx.saveData->Records().PresenceMask(); // which files have seeds
     }
     cart->Shell().SetOptions(shell);
 

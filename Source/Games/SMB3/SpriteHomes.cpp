@@ -60,7 +60,7 @@ std::array<uint64_t, 256> Scan(const Reader& read) {
     // -- Toad houses, spades -- point outside the level banks), then each
     // level's alternate area, its header's first six bytes.
     std::vector<std::pair<uint32_t, uint32_t>> work;
-    for (uint32_t world = 0; world < 9; ++world) {
+    for (uint32_t world = 0; world < 8; ++world) {
         const uint32_t yTable = 0x210000u | R16(read, kPanelYAndTilesetPtrs + world * 2);
         const uint32_t xTable = 0x210000u | R16(read, kPanelXPtrs + world * 2);
         const uint32_t spriteTable = 0x210000u | R16(read, kPanelSpritePtrs + world * 2);

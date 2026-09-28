@@ -40,6 +40,12 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
     foreignResult_ = ForeignResult::None;
     TitleScreen_State00_Initialize();
+    // TitleScreen_State02_StartTitleMusic's new-game bytes (not its music or
+    // its level entry): without them the player starts with a small status
+    // and a big body ($0754 = 0), and every power-up flips the size wrongly.
+    unknownRAM0757_ = 0x01;
+    playerCurrentSize_ = 0x01;
+    unknownRAM077F_ = 0x01;
     timers0788_[0x2A] = 0x01; // TitleScreen_StartGame's own wait, over
     TitleScreen_StartGame();
     playerCurrentLifeCount_ = start.lives;

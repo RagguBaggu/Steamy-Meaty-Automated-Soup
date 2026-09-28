@@ -48,6 +48,7 @@
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
+#include "Games/SMB3/SpriteHomes.h"
 #include "Randomizer/ApIcon.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/CatalogJson.h"
@@ -55,6 +56,7 @@
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
+#include "Randomizer/Seeds.h"
 #include "Randomizer/Settings.h"
 
 namespace {
@@ -392,18 +394,21 @@ void CheckEnemyShuffle() {
               Randomizer::SettingsAvailable(3, on) && Randomizer::SettingsAvailable(1, on),
           "every game's own enemies can be shuffled (SMB3's since generator v8)");
 
-    // PickEnemy over many entries.
+    // PickEnemy over many entries, as a record made with the first pools
+    // (version 1: land and water) picks -- such a record keeps them.
+    std::vector<uint16_t> v1 = recOn.enemyMap;
+    v1[5] = 1;
     bool classesKept = true, deterministic = true, keptUnchanged = true;
     std::vector<int> landSeen(64, 0), waterSeen(64, 0);
     for (uint32_t key = 0; key < 4000; ++key) {
-        const uint8_t goomba = Randomizer::PickEnemy(0, recOn.enemyMap, 0x06, key);
-        const uint8_t cheep = Randomizer::PickEnemy(0, recOn.enemyMap, 0x0A, key);
+        const uint8_t goomba = Randomizer::PickEnemy(0, v1, 0x06, key);
+        const uint8_t cheep = Randomizer::PickEnemy(0, v1, 0x0A, key);
         classesKept = classesKept && Randomizer::EnemyClassOf(0, goomba) == EnemyClass::Land &&
                       Randomizer::EnemyClassOf(0, cheep) == EnemyClass::Water;
-        deterministic = deterministic && goomba == Randomizer::PickEnemy(0, recOn.enemyMap, 0x06, key);
-        keptUnchanged = keptUnchanged && Randomizer::PickEnemy(0, recOn.enemyMap, 0x2D, key) == 0x2D &&
-                        Randomizer::PickEnemy(0, recOn.enemyMap, 0x11, key) == 0x11 &&
-                        Randomizer::PickEnemy(0, recOn.enemyMap, 0x0D, key) == 0x0D;
+        deterministic = deterministic && goomba == Randomizer::PickEnemy(0, v1, 0x06, key);
+        keptUnchanged = keptUnchanged && Randomizer::PickEnemy(0, v1, 0x2D, key) == 0x2D &&
+                        Randomizer::PickEnemy(0, v1, 0x11, key) == 0x11 &&
+                        Randomizer::PickEnemy(0, v1, 0x0D, key) == 0x0D;
         ++landSeen[goomba];
         ++waterSeen[cheep];
     }
@@ -412,8 +417,10 @@ void CheckEnemyShuffle() {
         landKinds += landSeen[id] > 0;
         waterKinds += waterSeen[id] > 0;
     }
-    Check(classesKept && deterministic, "a land enemy becomes a land enemy, a water one a water one, the same every time");
-    Check(landKinds == 11 && waterKinds == 3, "over 4000 entries every one of SMB1's 11 land and 3 water enemies turns up");
+    Check(classesKept && deterministic,
+          "pool version 1: a land enemy becomes a land enemy, a water one a water one, the same every time");
+    Check(landKinds == 11 && waterKinds == 3,
+          "pool version 1: over 4000 entries every one of SMB1's 11 land and 3 water enemies turns up");
     Check(keptUnchanged, "Bowser, Lakitu and the Piranha Plant stay themselves");
     Check(Randomizer::EnemyClassOf(1, 0x04) == EnemyClass::Kept && Randomizer::EnemyClassOf(0, 0x04) == EnemyClass::Land,
           "$04: SMB1's standing Koopa shuffles; The Lost Levels' upside-down Piranha does not");
@@ -421,11 +428,72 @@ void CheckEnemyShuffle() {
     Randomizer::GameSettings wet = on;
     wet.waterEnemiesAnywhere = true;
     const auto recWet = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(wet), 7);
+    std::vector<uint16_t> wetV1 = recWet.enemyMap;
+    wetV1[5] = 1;
     int crossed = 0;
     for (uint32_t key = 0; key < 1000; ++key) {
-        crossed += Randomizer::EnemyClassOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x06, key)) == EnemyClass::Water;
+        crossed += Randomizer::EnemyClassOf(0, Randomizer::PickEnemy(0, wetV1, 0x06, key)) == EnemyClass::Water;
     }
-    Check((recWet.enemyMap[4] & 1) != 0 && crossed > 0, "water enemies anywhere: a Goomba's entry can roll a Cheep-Cheep");
+    Check((recWet.enemyMap[4] & 1) != 0 && crossed > 0,
+          "pool version 1, water enemies anywhere: a Goomba's entry can roll a Cheep-Cheep");
+
+    // Pool version 2, what new records use: each enemy keeps to its kind.
+    using Randomizer::EnemyKind;
+    Check(recOn.enemyMap[5] == 2, "new records use pool version 2 (the enemies' kinds)");
+    bool subset = true;
+    for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+        for (int id = 0; id < 0x100; ++id) {
+            if (Randomizer::EnemyKindOf(g, static_cast<uint8_t>(id)) != EnemyKind::Kept) {
+                subset = subset && Randomizer::EnemyClassOf(g, static_cast<uint8_t>(id)) != EnemyClass::Kept;
+            }
+        }
+    }
+    Check(subset, "every enemy version 2 shuffles, version 1 did too");
+    {
+        // SMB1's own: a Goomba's entry gets a ground enemy, a Paratroopa's a
+        // flier, a Cheep-Cheep's a swimmer, and the Hammer Bro, SMB1's only
+        // tall enemy, stays; with water enemies anywhere only ground and
+        // swimming enemies trade.
+        bool kinds = true, bro = true, dryWet = false, fliersApart = true;
+        std::set<uint8_t> grounds;
+        for (uint32_t key = 0; key < 4000; ++key) {
+            const uint8_t goomba = Randomizer::PickEnemy(0, recOn.enemyMap, 0x06, key);
+            grounds.insert(goomba);
+            kinds = kinds && Randomizer::EnemyKindOf(0, goomba) == EnemyKind::Ground &&
+                    Randomizer::EnemyKindOf(0, Randomizer::PickEnemy(0, recOn.enemyMap, 0x0F, key)) == EnemyKind::Flier &&
+                    Randomizer::EnemyKindOf(0, Randomizer::PickEnemy(0, recOn.enemyMap, 0x0A, key)) == EnemyKind::Swimmer;
+            bro = bro && Randomizer::PickEnemy(0, recOn.enemyMap, 0x05, key) == 0x05;
+            const EnemyKind wetGoomba = Randomizer::EnemyKindOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x06, key));
+            dryWet = dryWet || wetGoomba == EnemyKind::Swimmer;
+            fliersApart = fliersApart && Randomizer::EnemyKindOf(0, Randomizer::PickEnemy(0, recWet.enemyMap, 0x0F, key)) ==
+                                             EnemyKind::Flier;
+        }
+        Check(kinds && grounds.size() == 7, "SMB1: a Goomba's entry gets one of its 7 ground enemies, a Paratroopa's a "
+                                            "flier, a Cheep-Cheep's a swimmer (" + std::to_string(grounds.size()) +
+                                                " ground enemies seen)");
+        Check(bro, "SMB1's Hammer Bro, its only tall enemy, stays a Hammer Bro");
+        Check(dryWet && fliersApart, "water enemies anywhere: a Goomba's entry can roll a swimmer; a flier's stays a flier");
+    }
+    {
+        // Every game's enemies, from SMB3's lists: each pick is its entry's
+        // kind, whichever game it comes from, and every game turns up.
+        Randomizer::GameSettings all = on;
+        all.enemies = Randomizer::EnemyShuffle::AllGames;
+        const auto rec3 = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 7);
+        bool kindKept = true;
+        uint8_t games = 0;
+        for (int id = 0; id < 0x100; ++id) {
+            const EnemyKind kind = Randomizer::EnemyKindOf(3, static_cast<uint8_t>(id));
+            if (kind == EnemyKind::Kept) continue;
+            for (uint32_t key = 0; key < 200; ++key) {
+                const auto pick = Randomizer::PickEnemyAcross(3, rec3.enemyMap, static_cast<uint8_t>(id), key);
+                kindKept = kindKept && Randomizer::EnemyKindOf(pick.game, pick.id) == kind;
+                games = static_cast<uint8_t>(games | (1u << pick.game));
+            }
+        }
+        Check(kindKept && games == 0x0F,
+              "enemies from all games, in SMB3's lists: every pick is its entry's kind, from all four games");
+    }
 
     // SMB2U's progression sprites -- the Trouters above all, which some
     // waterfalls can only be crossed on -- are never shuffled and never
@@ -813,7 +881,6 @@ struct Rig {
         shell.saveModeSwitcher = switcher;
         shell.saveMode = static_cast<uint8_t>(save->Mode());
         shell.randomizerRecordMask = save->Records().PresenceMask();
-        shell.randomizerBlockedMask = blockedMask;
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
@@ -889,8 +956,16 @@ struct Rig {
         std::vector<uint32_t> fb(256 * 224);
         ppu.RenderFrame(fb.data(), bus, hdma, irq);
         if (cart->Shell().GameSelectOverlayVisible()) {
+            // As UI::DrawFrameOverlay: "MULTI" on the open window's rows of a
+            // multi-game seed.
+            uint8_t multiRows = 0;
+            if (const std::optional<int> game = cart->Shell().FileWindowGame()) {
+                for (int file = 0; file < 4; ++file) {
+                    if (save->Records().MultiGames(file) & (1u << *game)) multiRows = static_cast<uint8_t>(multiRows | (1u << file));
+                }
+            }
             Games::SMAS::DrawSaveModeOverlay(fb.data(), *assets.Find("SMB1_GFX_FG_SMB1_GlobalTiles"), save->Mode(),
-                                             cart->Shell().SaveModeSwitchAvailable());
+                                             cart->Shell().SaveModeSwitchAvailable(), multiRows);
         }
         fs::create_directories(g_shotDir);
         std::FILE* out = std::fopen((fs::path(g_shotDir) / (name + ".ppm")).string().c_str(), "wb");
@@ -925,7 +1000,6 @@ struct Rig {
     bool toadHouseAllChests = false;
     bool toadHouseApItems = false;
     bool levelReentry = false;
-    uint16_t blockedMask = 0; // Boot::Options::randomizerBlockedMask
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
@@ -1808,9 +1882,9 @@ void CheckSmb3Enemies() {
     std::printf("\n-- SMB3: 1-1's enemies shuffled, the guests drawn with GuGFX --\n");
     Randomizer::GameSettings on;
     on.enemies = Randomizer::EnemyShuffle::OwnGame;
-    bool listOk = true, anyChanged = false, drawn = false;
-    int taggedFrames = 0;
-    for (uint64_t seed = 1; seed <= 6 && !drawn; ++seed) {
+    bool listOk = true, rowsOk = true, anyChanged = false, drawn = false;
+    int taggedFrames = 0, rowsMoved = 0;
+    for (uint64_t seed = 1; seed <= 20 && !drawn; ++seed) {
         const auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), seed);
         const fs::path dir = FreshDir("smas_randomizer_check_smb3_enemies");
         Rig r;
@@ -1833,6 +1907,14 @@ void CheckSmb3Enemies() {
             const uint8_t want = Randomizer::PickEnemy(3, rec.enemyMap, rom, (list << 8) | y);
             listOk = listOk && w8(Ram::Level_SpriteListData + y) == want;
             anyChanged = anyChanged || want != rom;
+            // A 32-pixel-tall pick (DATA_21B0FB set 2) in a 16-pixel enemy's
+            // entry spawns a row higher, and the other way round a row lower.
+            auto tall = [&](uint8_t e) { return (r.bus.Read8(0x21B0FB + e) >> 4) == 0x2 ? 1 : 0; };
+            const uint8_t romRow = r.bus.Read8(list + y + 2);
+            const int rows = tall(want) - tall(rom);
+            const uint8_t wantRow = rows == 0 ? romRow : static_cast<uint8_t>(romRow - rows);
+            rowsOk = rowsOk && w8(Ram::Level_SpriteListData + y + 2) == wantRow;
+            rowsMoved += rows != 0;
         }
         // Walk right, hopping: a guest's OAM entries are tagged, and the
         // picture differs from the same OAM drawn from VRAM. The frame where
@@ -1865,7 +1947,10 @@ void CheckSmb3Enemies() {
         fs::remove_all(dir, ec);
     }
     Check(listOk && anyChanged, "1-1's buffered sprite list holds each entry's pick, and some entries changed");
-    Check(drawn, "within six seeds, a guest in 1-1 draws differently from its bank than from VRAM");
+    // (Pool version 2 keeps tall and 16-pixel enemies apart, so a new
+    // record moves no row: CheckSmb3TallPick has a version 1 record's.)
+    Check(rowsOk, "and each entry's row is its enemy's (" + std::to_string(rowsMoved) + " moved)");
+    Check(drawn, "within 20 seeds, a guest in 1-1 draws differently from its bank than from VRAM");
 
     // Normal mode: nothing tagged.
     const fs::path dir = FreshDir("smas_randomizer_check_smb3_plain");
@@ -1881,6 +1966,115 @@ void CheckSmb3Enemies() {
     Check(!anyTag, "Normal mode: 600 frames of 1-1, no OAM entry ever tagged");
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+// A Bro or giant dealt a 16-pixel enemy's entry in 1-1 must stand on the
+// floor: its feet (Y + 32) on a solid cell's top, not a tile into it, which is
+// where it landed while the list kept the short enemy's row.
+void CheckSmb3TallPick() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: a Bro dealt a Goomba's place stands on the floor --\n");
+    // The pool's Bob-omb is a level's wind-up one ($55), not the lit one the
+    // cannons fire ($50), whose fuse is burning from its first frame.
+    Check(Randomizer::EnemyClassOf(3, 0x55) == Randomizer::EnemyClass::Land &&
+              Randomizer::EnemyClassOf(3, 0x50) == Randomizer::EnemyClass::Kept,
+          "the land pool's Bob-omb is $55, the wind-up one; $50, the cannons' lit one, stays out");
+    Randomizer::GameSettings on;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    auto tallId = [](Rig& r, uint8_t e) { return (r.bus.Read8(0x21B0FB + e) >> 4) == 0x2; };
+    // 1-1's list, from a first run, then a seed that deals a tall enemy to one
+    // of its Goombas ($72).
+    uint32_t list = 0;
+    {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_tall")) || !EnterSmb3OneOne(r)) {
+            Check(false, "SMB3 1-1");
+            return;
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        list = w8(Ram::Level_SpriteDataPtrLo) | (w8(Ram::Level_SpriteDataPtrLo + 1) << 8) |
+               (static_cast<uint32_t>(w8(Ram::Level_SpriteDataPtrLo + 2)) << 16);
+        // The graphics scan reads worlds 1-8 only: the warp zone's panel
+        // tables are not level pointers, and one of its entries once passed
+        // for a level with graphics setting 13, giving the lit Bob-omb, the
+        // Sledge and Fire Bros and others a false home there.
+        const auto homes = Games::SMB3::SpriteHomes::Scan([&](uint32_t a) { return r.bus.Read8(a); });
+        char what[160];
+        std::snprintf(what, sizeof what, "the lit Bob-omb's only home is world 8's tanks (setting 21): homes $%llX",
+                      static_cast<unsigned long long>(homes[0x50]));
+        Check(homes[0x50] == (uint64_t{1} << 21), what);
+        std::string homeless;
+        for (int id = 0; id < 0x100; ++id) {
+            if (Randomizer::EnemyKindOf(3, static_cast<uint8_t>(id)) != Randomizer::EnemyKind::Kept && homes[id] == 0) {
+                homeless += " $" + std::to_string(id);
+            }
+        }
+        Check(homeless.empty(), "every SMB3 enemy pool version 2 shuffles has a home level (its graphics)" +
+                                    (homeless.empty() ? std::string() : ": not" + homeless));
+    }
+    Rig probe;
+    probe.Boot(FreshDir("smas_randomizer_check_smb3_tall"));
+    uint64_t seed = 0;
+    uint8_t pick = 0;
+    // The first Goomba in the list (the list is in X order): the one Mario
+    // reaches first.
+    uint32_t goomba = 0;
+    for (uint32_t y = 1; probe.bus.Read8(list + y) != 0xFF && y < 0x300 && goomba == 0; y += 3) {
+        if (probe.bus.Read8(list + y) == 0x72) goomba = y;
+    }
+    // A record made with pool version 1 (land and water), where a Goomba's
+    // entry can get a Bro: version 2 keeps them apart.
+    auto recordV1 = [&](uint64_t s) {
+        auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(on), s);
+        rec.enemyMap[5] = 1;
+        return rec;
+    };
+    for (uint64_t s = 1; s <= 400 && seed == 0 && goomba != 0; ++s) {
+        const auto rec = recordV1(s);
+        const uint8_t p = Randomizer::PickEnemy(3, rec.enemyMap, 0x72, (list << 8) | goomba);
+        if (tallId(probe, p)) {
+            seed = s;
+            pick = p;
+        }
+    }
+    if (seed == 0) {
+        Check(false, "a seed dealing a tall enemy to one of 1-1's Goombas");
+        return;
+    }
+    Rig r;
+    r.Boot(FreshDir("smas_randomizer_check_smb3_tall"));
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, recordV1(seed));
+    if (!EnterSmb3OneOne(r)) {
+        Check(false, "SMB3 1-1 with the seed");
+        return;
+    }
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    int resting = 0, sunk = 0, spawned = -1;
+    for (int f = 0; f < 1500 && resting < 30; ++f) {
+        // Right until it is out (starred, so nothing on the way kills him),
+        // then still, unstarred so he does not kill it.
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_StarPowerTimer, spawned < 0 ? 0xFF : 0x00);
+        r.Frame(spawned < 0 ? Input::kRight : 0);
+        for (uint32_t slot = 0; slot < 5; ++slot) {
+            if (w8(Ram::Level_NorSpr_SpriteID + slot) != pick || w8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02) continue;
+            if (spawned < 0) spawned = f;
+            if (f < spawned + 10 || w8(Ram::Level_NorSpr_YSpeed + slot) != 0) continue;
+            const int x = w8(Ram::Level_NorSpr_XPosLo + slot) | (w8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+            const int y = w8(Ram::Level_NorSpr_YPosLo + slot) | (w8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+            const Games::Guest::HostView v = r.cart->Smb3().DebugGuestHostView();
+            const bool floor = v.tileAt(x + 8, y + 32) != Games::Guest::Tile::Empty;
+            const bool inFloor = v.tileAt(x + 8, y + 31) != Games::Guest::Tile::Empty;
+            ++resting;
+            sunk += !floor || inFloor;
+        }
+    }
+    char what[200];
+    std::snprintf(what, sizeof what,
+                  "seed %llu deals $%02X to 1-1's first Goomba (out on frame %d): on %d resting frames its feet are on "
+                  "the floor's top, %d frames not",
+                  static_cast<unsigned long long>(seed), pick, spawned, resting, sunk);
+    Check(resting >= 10 && sunk == 0, what);
 }
 
 void CheckSmb3Guests() {
@@ -2424,13 +2618,22 @@ SlopeWalk WalkGuestOverSlopes(uint8_t guestGame, uint8_t guestId, int marioX, in
         h.Frame(0);
         const auto& objs = h.ppu.GuestObjs();
         if (objs.empty()) break; // gone off the screen
+        // Its feet: the middle of the tiles along the drawing's bottom edge
+        // (Ostro's head and neck reach ahead of them, and flip with it).
         int left = 9999, bottom = -9999;
         for (const auto& o : objs) {
             left = std::min<int>(left, o.x < -128 ? o.x + 512 : o.x); // a tile past the right edge wraps
             bottom = std::max<int>(bottom, o.y + (o.large ? 16 : 8));
         }
+        int feetLeft = 9999, feetRight = -9999;
+        for (const auto& o : objs) {
+            const int size = o.large ? 16 : 8, ox = o.x < -128 ? o.x + 512 : o.x;
+            if (o.y + size != bottom) continue;
+            feetLeft = std::min(feetLeft, ox);
+            feetRight = std::max(feetRight, ox + size);
+        }
         v = h.cart->Smb3().DebugGuestHostView();
-        const int x = left + v.cameraX + 8, feet = bottom + v.cameraY;
+        const int x = (feetLeft + feetRight) / 2 + v.cameraX, feet = bottom + v.cameraY;
         if (f < 20) continue; // it lands first
         if (left > 240) break; // at the screen's right edge
         ++w.frames;
@@ -2456,20 +2659,35 @@ SlopeWalk WalkGuestOverSlopes(uint8_t guestGame, uint8_t guestId, int marioX, in
 
 void CheckSmbGuestOnSlopes() {
     std::printf("\n-- SMB3 as host: SMB1, Lost Levels and SMB2 enemies on 1-2's slopes --\n");
-    for (uint8_t guestGame : {uint8_t{0}, uint8_t{1}, uint8_t{2}}) {
-        const char* who = guestGame == 0 ? "SMB1 Goomba" : guestGame == 1 ? "Lost Levels Goomba" : "SMB2 Shy Guy";
-        const uint8_t id = guestGame == 2 ? 0x01 : 0x06;
+    struct Walker {
+        uint8_t game, id;
+        const char *who, *name;
+        int slack; // how far its drawn feet may be from the ground
+    };
+    // Ostro (with its Shy Guy) is two tiles tall: its feet are 32 pixels
+    // down, not 16, which once left it half (16 px) in the ground and walking
+    // through pipes. Its drawing is not flush with its feet: on flat ground,
+    // where SMB2U's own collision places it, the drawn feet are 4 px up.
+    const Walker walkers[] = {{0, 0x06, "SMB1 Goomba", "smb1", 1},
+                              {1, 0x06, "Lost Levels Goomba", "smbll", 1},
+                              {2, 0x01, "SMB2 Shy Guy", "smb2", 1},
+                              {2, 0x08, "SMB2 Ostro", "smb2_ostro", 5}};
+    for (const Walker& walker : walkers) {
+        const uint8_t guestGame = walker.game, id = walker.id;
+        const char* who = walker.who;
         char what[300];
         // The second hill's 45-degree side (x 416-511, 320 down to 399), with
         // Mario stopped on the near side by the pipe on its top (the camera
         // at 196): up to the pipe, a turn, and back down to the screen's edge.
-        const std::string name = guestGame == 0 ? "smb1" : guestGame == 1 ? "smbll" : "smb2";
+        const std::string name = walker.name;
         const SlopeWalk up = WalkGuestOverSlopes(guestGame, id, 0x1C0, 440, 320, 600, (name + "_on_slope").c_str());
         std::snprintf(what, sizeof what,
                       "%s on the 45-degree side: up from feet 344 to %d (the pipe turns it back), %d turn, down to %d "
                       "at x %d; its drawn feet within %d px of the ground on all %d frames",
                       who, up.minFeet, up.flips, up.lastFeet, up.maxX, up.worst, up.frames);
-        Check(up.ok && up.minFeet <= 332 && up.flips == 1 && up.maxX >= 440 && up.lastFeet >= 344 && up.worst <= 1, what);
+        Check(up.ok && up.minFeet <= 332 && up.flips == 1 && up.maxX >= 440 && up.lastFeet >= 344 &&
+                  up.worst <= walker.slack,
+              what);
         // The first hill's 22.5-degree side (x 128-191, 368 down to 399),
         // from the flat top between them, with the camera at the start.
         const SlopeWalk down = WalkGuestOverSlopes(guestGame, id, 0x10, 232, 352, 400, (name + "_down_slope").c_str());
@@ -2477,7 +2695,9 @@ void CheckSmbGuestOnSlopes() {
                       "%s down the 22.5-degree side: from x 232 to %d, its feet from 368 to %d, "
                       "%d turns, within %d px of the ground on all %d frames",
                       who, down.minX, down.lastFeet, down.flips, down.worst, down.frames);
-        Check(down.ok && down.minX <= 100 && down.lastFeet == 400 && down.flips == 0 && down.worst <= 1, what);
+        Check(down.ok && down.minX <= 100 && std::abs(down.lastFeet - 400) <= walker.slack - 1 && down.flips == 0 &&
+                  down.worst <= walker.slack,
+              what);
     }
     // A red Koopa ($03) turns at a ledge -- SMB1's grid shows a slope as
     // open, so in guest mode a host slope under its feet is not one.
@@ -3771,6 +3991,7 @@ void CheckDetourPair(bool smb3Host) {
 struct Smb1GuestRun {
     bool entered = false, direct = true, host = false;
     int framesToLevel = -1;
+    int size = -1, status = -1; // $0754 and $0756 as the level starts
     Games::ForeignResult result = Games::ForeignResult::None;
 };
 
@@ -3787,6 +4008,8 @@ Smb1GuestRun RunSmb1Guest(uint8_t guestX2, const std::function<void(Rig&)>& stag
     }
     g.entered = g.framesToLevel > 0 && r.cart->InDetour();
     if (!g.entered) return g;
+    g.size = Wram(r, 0x0754);
+    g.status = Wram(r, 0x0756);
     for (int f = 0; f < 30; ++f) r.Frame(0);
     stage(r);
     for (int f = 0; f < 900 && r.cart->InDetour(); ++f) r.Frame(pad(f));
@@ -3827,6 +4050,10 @@ void CheckSmbGuest(uint8_t guestX2) {
             Check(g.entered && g.direct && g.framesToLevel < 300,
                   "the guest reaches " + who + " 1-1 in " + std::to_string(g.framesToLevel) + " frames, through its preview, " +
                       (g.direct ? "the title never running" : "BUT the title ran"));
+            // A new game's player is small in both bytes: a big body with a
+            // small status made every power-up flip the size the wrong way.
+            Check(g.size == 1 && g.status == 0, who + " starts small: size $0754 = " + std::to_string(g.size) +
+                                                    " (want 1), status $0756 = " + std::to_string(g.status) + " (want 0)");
             first = false;
         }
         Check(g.entered && g.result == c.want && g.host,
@@ -3842,8 +4069,12 @@ void CheckSmbGuest(uint8_t guestX2) {
 struct Smb2uGuestRun {
     bool entered = false, host = false;
     int framesToLevel = -1;
+    int hostCells = -1; // VRAM words $0000-$1FFF still holding the host's marker
+    int previewBrightness = -1; // $FE during the level preview's hold
+    int previewBg2Cells = -1;   // BG2 map words that are not the blank $00BF then
     Games::ForeignResult result = Games::ForeignResult::None;
 };
+
 
 Smb2uGuestRun RunSmb2uGuest(uint8_t world, uint8_t level, uint8_t exitAction, const std::string& shot) {
     namespace Ram = Games::SMB2U::Ram;
@@ -3851,14 +4082,41 @@ Smb2uGuestRun RunSmb2uGuest(uint8_t world, uint8_t level, uint8_t exitAction, co
     Rig r;
     if (!r.Boot(FreshDir("smas_randomizer_check_smb2u_guest")) || !EnterSmb3Panel(r, 0x2, 0x04)) return g;
     for (int f = 0; f < 60; ++f) r.Frame(0);
+    // Mark the host's BG1/BG2 tilemap area (SMB2U's maps are at $0000 and
+    // $1000), so a cell the guest's level never writes shows up.
+    constexpr uint16_t kMarker = 0x1234;
+    r.bus.Write8(0x2115, 0x80);
+    r.bus.Write8(0x2116, 0x00);
+    r.bus.Write8(0x2117, 0x00);
+    for (int i = 0; i < 0x2000; ++i) {
+        r.bus.Write8(0x2118, kMarker & 0xFF);
+        r.bus.Write8(0x2119, kMarker >> 8);
+    }
     const int before = r.smb2LevelFrames;
     r.cart->BeginDetour(0x06, Games::ForeignStart{world, level, 4});
     for (int f = 0; f < 1200 && g.framesToLevel < 0; ++f) {
         r.Frame(0);
+        if (g.previewBrightness < 0 && r.bus.Read8(0x7E0000u | Ram::LevelPreview_WaitBeforeFadeOut) == 0x7C) {
+            // Four frames into the preview's hold: what the player sees.
+            g.previewBrightness = r.bus.Read8(0x7E0000u | Ram::Global_ScreenDisplayRegisteMirror);
+            const uint8_t* vram = r.ppu.DebugVRAM();
+            g.previewBg2Cells = 0;
+            for (int i = 0x2000; i < 0x4000; i += 2) {
+                if ((vram[i] | (vram[i + 1] << 8)) != 0x00BF) ++g.previewBg2Cells;
+            }
+            if (!shot.empty()) r.Shot(shot + "_preview");
+        }
         if (r.smb2LevelFrames >= before + 30) g.framesToLevel = f + 1;
     }
     g.entered = g.framesToLevel > 0 && r.cart->InDetour() &&
                 r.bus.Read8(0x7E0000u | Ram::Level_CurrentLevel) == static_cast<uint8_t>(world * 3 + level);
+    {
+        const uint8_t* vram = r.ppu.DebugVRAM();
+        g.hostCells = 0;
+        for (int i = 0; i < 0x4000; i += 2) {
+            if ((vram[i] | (vram[i + 1] << 8)) == kMarker) ++g.hostCells;
+        }
+    }
     if (!shot.empty()) r.Shot(shot);
     if (!g.entered) return g;
     r.bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, exitAction);
@@ -3890,6 +4148,14 @@ void CheckSmb2uGuest() {
         if (first) {
             Check(g.entered && g.framesToLevel < 900, "the guest reaches SMB2U 1-1 in " + std::to_string(g.framesToLevel) +
                                                           " frames, through its preview, with no title or character select");
+            Check(g.hostCells == 0, "no tilemap word of the host's is left in VRAM $0000-$1FFF (" +
+                                        std::to_string(g.hostCells) + " left)");
+            // SMB2U's own preview: lit, and nothing on BG2 (its map all $00BF).
+            // The select screen's stripe templates were once missing, and the
+            // progress squares' stripe wrote a seam down BG2.
+            Check(g.previewBrightness == 0x0F && g.previewBg2Cells == 0,
+                  "the level preview shows, lit ($FE = " + std::to_string(g.previewBrightness) +
+                      ", want 15), with BG2 blank as SMB2U's own (" + std::to_string(g.previewBg2Cells) + " cells not)");
             first = false;
         }
         Check(g.entered && g.result == c.want && g.host,
@@ -4127,6 +4393,7 @@ void CheckSmb2uHost() {
 // died: the map again, a life lost.
 struct Smb3HostRun {
     bool asked = false, back = false, onMap = false;
+    int inidispAsked = -1, inidispBack = -1; // $2100 in the detour's first frame, and on the host's return
     uint8_t livesBefore = 0, livesAfter = 0;
 };
 
@@ -4161,6 +4428,7 @@ Smb3HostRun RunSmb3Host(bool died) {
     for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
     h.asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x02;
     if (!h.asked) return h;
+    h.inidispAsked = r.ppu.DebugINIDISP();
     for (int f = 0; f < 600 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
     if (died) {
         r.bus.Write8(0x7E00BB, 0x02);
@@ -4171,6 +4439,7 @@ Smb3HostRun RunSmb3Host(bool died) {
     for (int f = 0; f < 600 && r.cart->InDetour(); ++f) r.Frame(0);
     h.back = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
     if (!h.back) return h;
+    h.inidispBack = r.ppu.DebugINIDISP();
     for (int f = 0; f < 900 && !h.onMap; ++f) {
         r.Frame(0);
         h.onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D && !r.cart->InDetour();
@@ -4193,6 +4462,12 @@ void CheckSmb3Host() {
     Check(cleared.back && cleared.onMap && cleared.livesAfter == cleared.livesBefore,
           "SMB1 cleared: SMB3's map again, no life lost (" + std::to_string(cleared.livesBefore) + " -> " +
               std::to_string(cleared.livesAfter) + ")");
+    char blank[96];
+    std::snprintf(blank, sizeof blank, "(INIDISP $%02X going, $%02X back)", cleared.inidispAsked & 0xFF,
+                  cleared.inidispBack & 0xFF);
+    Check(cleared.inidispAsked >= 0 && (cleared.inidispAsked & 0x80) && cleared.inidispBack >= 0 &&
+              (cleared.inidispBack & 0x80),
+          std::string("the screen is blank leaving for SMB1 and coming back: no \"MARIO START!\" on the way back ") + blank);
     const Smb3HostRun died = RunSmb3Host(true);
     Check(died.back && died.onMap && died.livesAfter + 1 == died.livesBefore,
           "a death in SMB1: SMB3's map again, a life lost (" + std::to_string(died.livesBefore) + " -> " +
@@ -4342,22 +4617,153 @@ void CheckRunInPlay() {
           "seed " + std::to_string(seed) + ": SMB1's slot 1-1 holds " + Randomizer::LocationName(Randomizer::LevelClearLocation(0, 0, 0)) +
               "'s replacement from game " + std::to_string(guestGame) + ", and starting SMB1 plays it there");
 
-    // A locked file: the start is refused and reported, and nothing launches.
-    Rig g;
-    g.Boot(FreshDir("smas_randomizer_check_locked"));
-    g.ToGameSelect(0);
-    g.Tap(Input::kR, 20); // Randomizer mode
-    g.blockedMask = 0x0001; // file A's SMB1
-    g.Tap(Input::kStart, 60);
-    g.Tap(Input::kStart, 10);
-    const auto blocked = g.cart->Shell().TakeBlockedChunk();
-    bool launched = false;
-    for (int f = 0; f < 120; ++f) {
-        g.Frame(0);
-        launched = launched || g.bus.Read8(0x7FFF00) != 0;
+}
+
+// --- The seed panel: slots, single- and multi-game seeds (plan §9) ------------
+
+// A file's `game` chunk marked as played at world `world` (0-based), with its
+// checksum, as a game's own save would leave it.
+void MarkPlayed(Rig& r, int file, int game, uint8_t world) {
+    static constexpr uint16_t kOffsets[4] = {0x0000, 0x0009, 0x0011, 0x001A};
+    static constexpr uint16_t kSizes[4] = {0x0009, 0x0008, 0x0009, 0x0106};
+    const uint32_t chunk = 0x700010 + static_cast<uint32_t>(file) * 0x120 + kOffsets[game];
+    r.bus.Write8(chunk, world);
+    uint16_t sum = 0;
+    for (uint32_t i = 0; i + 2u < kSizes[game]; ++i) sum = static_cast<uint16_t>(sum + r.bus.Read8(chunk + i));
+    const uint16_t checksum = static_cast<uint16_t>(0 - sum);
+    r.bus.Write8(chunk + kSizes[game] - 2u, static_cast<uint8_t>(checksum));
+    r.bus.Write8(chunk + kSizes[game] - 1u, static_cast<uint8_t>(checksum >> 8));
+}
+
+void CheckSeedSlots() {
+    std::printf("\n-- the seed panel: file slots, single- and multi-game seeds --\n");
+    Randomizer::GameSettings on;
+    on.levels = Randomizer::LevelShuffle::OtherGames;
+    on.enemies = Randomizer::EnemyShuffle::OwnGame;
+    on.waterEnemiesAnywhere = true;
+    on.lostLevelsWorlds = Randomizer::LostLevelsWorlds::AllTogether;
+
+    // The settings one set of options makes for each game.
+    {
+        const auto single = Randomizer::SeedSettings(0x02, false, on, 0x03);
+        const auto multi = Randomizer::SeedSettings(0x0F, true, on, 0x01);
+        Randomizer::GameSettings ll, smb1, smb2, smb3;
+        const bool decoded = Randomizer::DecodeSettingsForGame(3, single, 1, ll) &&
+                             Randomizer::DecodeSettingsForGame(3, multi, 0, smb1) &&
+                             Randomizer::DecodeSettingsForGame(3, multi, 2, smb2) &&
+                             Randomizer::DecodeSettingsForGame(3, multi, 3, smb3);
+        Check(decoded && Randomizer::RunGames(3, single) == 0x02 && Randomizer::RunGames(3, multi) == 0x0F,
+              "a single-game seed is a run of one game, a multi-game seed a run of its games");
+        Check(ll.levels == Randomizer::LevelShuffle::Off && smb1.levels == Randomizer::LevelShuffle::OtherGames &&
+                  smb3.levels == Randomizer::LevelShuffle::OtherGames,
+              "levels from other games only in a multi-game seed");
+        Check(ll.lostLevelsWorlds == Randomizer::LostLevelsWorlds::AllTogether &&
+                  smb1.lostLevelsWorlds == Randomizer::LostLevelsWorlds::OneToEight && !smb2.waterEnemiesAnywhere &&
+                  smb3.waterEnemiesAnywhere && ll.logicEnhancements == 0x01 && smb1.logicEnhancements == 0x01 &&
+                  smb3.logicEnhancements == 0,
+              "The Lost Levels' worlds only for it, no water switch for SMB2, NES brick bounce only where it is on");
     }
-    Check(blocked && *blocked == 0 && !g.cart->Shell().PendingRecordRequest() && !launched,
-          "a locked file: Start is refused (chunk reported for the notice), no record asked for, nothing launched");
+
+    // The slot rules, on a store: file A has a multi-game seed of SMB1, SMB2U
+    // and SMB3, and a single-game seed for The Lost Levels.
+    Randomizer::Store store;
+    for (const auto& rec : Randomizer::GenerateRun(Randomizer::SeedSettings(0x0D, true, on, 0), 5)) store.Put(0, rec);
+    for (const auto& rec : Randomizer::GenerateRun(Randomizer::SeedSettings(0x02, false, on, 0), 6)) store.Put(0, rec);
+    Check(store.MultiGames(0) == 0x0D && store.MultiGames(1) == 0, "file A's multi-game seed is SMB1, SMB2U and SMB3's");
+    const auto another = Randomizer::PlanSeed(store, 0, 0x03, true, 0);
+    Check(another.multiExists, "a second multi-game seed on file A is refused");
+    const auto lostLevels = Randomizer::PlanSeed(store, 0, 0x02, false, 0);
+    Check(!lostLevels.multiExists && lostLevels.overwrites == 0x02 && lostLevels.alsoErases == 0,
+          "a single-game seed over The Lost Levels' own overwrites that one alone");
+    const auto intoMulti = Randomizer::PlanSeed(store, 0, 0x01, false, 0);
+    Check(intoMulti.overwrites == 0x01 && intoMulti.alsoErases == 0x0C,
+          "a single-game seed for SMB1 takes the multi-game seed's SMB2U and SMB3 with it");
+    const auto fresh = Randomizer::PlanSeed(store, 1, 0x0F, true, 0x04);
+    Check(!fresh.multiExists && fresh.overwrites == 0x04 && fresh.alsoErases == 0,
+          "a multi-game seed on file B, whose SMB2U file has been played: that file is overwritten");
+    Check(Randomizer::ErasedWith(store, 0, 2) == 0x0D && Randomizer::ErasedWith(store, 0, 1) == 0x02 &&
+              Randomizer::ErasedWith(store, 1, 3) == 0x08,
+          "erasing a multi-game seed's game erases all of its games; a single-game seed's, that one");
+    Randomizer::Store legacy;
+    for (int game = 1; game < 4; ++game) {
+        legacy.Put(0, Randomizer::Generate(static_cast<uint8_t>(game), 2, Randomizer::EncodeSettings(on), 3));
+    }
+    Check(legacy.MultiGames(0) == 0, "seeds from before runs are single-game seeds");
+
+    // Game select: a seeded file shows at its first level and starts; one
+    // without a seed asks; nothing is locked.
+    // (On the heap: a Rig is a whole machine, and four overflow the stack.)
+    auto gHeap = std::make_unique<Rig>();
+    Rig& g = *gHeap;
+    g.Boot(FreshDir("smas_randomizer_check_slots"));
+    g.save->SwitchMode(g.bus, SaveMode::Randomizer);
+    for (int game = 0; game < 4; ++game) {
+        if (const Randomizer::Record* rec = store.Find(0, game)) g.save->Records().Put(0, *rec);
+    }
+    g.ToGameSelect(1);
+    const auto& shell = g.cart->Shell();
+    Check(shell.DebugSelectedWorld(0) == 1 && shell.DebugSelectedWorld(1) == 1 && shell.DebugSelectedLevel(1) == 1 &&
+              shell.DebugSelectedWorld(3) == 1 && shell.DebugSelectedWorld(4) == 0xFF,
+          "game select shows file A's seeded games at world 1 (The Lost Levels 1-1), file B's SMB1 NEW");
+    g.Tap(Input::kStart, 60); // The Lost Levels' file window
+    Check(shell.FileWindowGame() == 1, "the open file window is The Lost Levels'");
+    std::vector<uint32_t> fb(256 * 224, 0);
+    const std::vector<uint8_t>& font = *g.assets.Find("SMB1_GFX_FG_SMB1_GlobalTiles");
+    Games::SMAS::DrawSaveModeOverlay(fb.data(), font, SaveMode::Randomizer, false, 0x01);
+    int marked = 0, elsewhere = 0;
+    for (int y = 0; y < 224; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            if (fb[static_cast<size_t>(y * 256 + x)] == 0) continue;
+            const bool rowA = x >= 164 && x < 204 && y >= 93 && y < 101;
+            (rowA ? marked : elsewhere) += y < 216; // (the mode label is on the bottom line)
+        }
+    }
+    Check(marked > 40 && elsewhere == 0, "\"MULTI\" is drawn at the right of file A's row, and nowhere else");
+    g.Shot("seed_slots_window");
+    g.Tap(Input::kStart, 10);
+    for (int f = 0; f < 200 && g.bus.Read8(0x7FFF00) == 0; ++f) g.Frame(0);
+    Check(!shell.PendingRecordRequest() && g.bus.Read8(0x7FFF00) == 0x04,
+          "Start on it plays The Lost Levels, a single-game seed beside the multi-game one: nothing is locked");
+
+    {
+        // SMB1's window, for the eye: file A at world 1 with "MULTI".
+        auto mHeap = std::make_unique<Rig>();
+        Rig& m = *mHeap;
+        m.Boot(FreshDir("smas_randomizer_check_slots_m"));
+        m.save->SwitchMode(m.bus, SaveMode::Randomizer);
+        for (int game = 0; game < 4; ++game) {
+            if (const Randomizer::Record* rec = store.Find(0, game)) m.save->Records().Put(0, *rec);
+        }
+        m.ToGameSelect(0);
+        m.Tap(Input::kStart, 60);
+        m.Shot("seed_slots_multi");
+    }
+
+    auto bHeap = std::make_unique<Rig>();
+    Rig& b = *bHeap;
+    b.Boot(FreshDir("smas_randomizer_check_slots_b"));
+    b.save->SwitchMode(b.bus, SaveMode::Randomizer);
+    b.ToGameSelect(0);
+    b.bus.Write8(0x70000E, 0x01);
+    b.cart->Shell().DebugForceGamemodeInit(1);
+    for (int f = 0; f < 120; ++f) b.Frame(0);
+    b.Tap(Input::kStart, 60);
+    b.Tap(Input::kStart, 10);
+    const auto asked = b.cart->Shell().PendingRecordRequest();
+    Check(asked && *asked == 4, "Start on file B's NEW SMB1 file, with no seed, waits (the app's no-seed notice)");
+
+    // Erasing: the shell's EraseChunk puts a played file back to NEW.
+    auto eHeap = std::make_unique<Rig>();
+    Rig& e = *eHeap;
+    e.Boot(FreshDir("smas_randomizer_check_slots_e"));
+    e.save->SwitchMode(e.bus, SaveMode::Randomizer);
+    MarkPlayed(e, 0, 2, 0x03);
+    e.ToGameSelect(2);
+    const bool played = e.cart->Shell().DebugSelectedWorld(2) == 4;
+    e.cart->Shell().EraseChunk(2);
+    e.cart->Shell().RefreshSaveTables();
+    Check(played && (e.bus.Read8(0x700010 + 0x11) & 0x80) != 0 && e.cart->Shell().DebugSelectedWorld(2) == 0xFF,
+          "EraseChunk: file A's played SMB2U file (world 4) is NEW again, and game select says so");
 }
 
 void CheckDetour() {
@@ -4374,6 +4780,7 @@ void CheckDetour() {
     CheckSmb3Host();
     CheckRunGenerator();
     CheckRunInPlay();
+    CheckSeedSlots();
 }
 
 void CheckSmb3ToadHouse() {
@@ -4450,9 +4857,24 @@ int main(int argc, char** argv) {
         CheckPickupCatalogue();
     } else if (g_only == "detour") {
         CheckDetour();
+    } else if (g_only == "smb2uguest") {
+        CheckSmb2uGuest();
+    } else if (g_only == "smb3enemies") {
+        CheckSmb3Enemies();
+        CheckSmb3TallPick();
+        CheckSmbGuestOnSlopes();
+    } else if (g_only == "gameselect") {
+        CheckGameSelect();
+    } else if (g_only == "tall") {
+        CheckSmb3TallPick();
+    } else if (g_only == "smb3host") {
+        CheckSmb3Host();
     } else if (g_only == "run") {
         CheckRunGenerator();
         CheckRunInPlay();
+        CheckSeedSlots();
+    } else if (g_only == "slots") {
+        CheckSeedSlots();
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {
@@ -4487,6 +4909,7 @@ int main(int argc, char** argv) {
         CheckSmb2uGuests();
         CheckSmb3LevelShuffle();
         CheckSmb3Enemies();
+        CheckSmb3TallPick();
         CheckSmb3Guests();
         CheckSmb3ToadHouse();
         CheckSmb3ToadHouseMessage();

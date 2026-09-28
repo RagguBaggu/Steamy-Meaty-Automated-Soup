@@ -1449,6 +1449,14 @@ void Boot::ReadGameSelectSaveTables() {
         uint32_t chunkOffset = 0x700010 + static_cast<uint32_t>(file) * 0x120 + kSaveChunkOffsets[subgame];
 
         uint8_t worldByte = bus_.Read8(chunkOffset);
+        // Not in the cartridge: in Randomizer mode a file with a seed that
+        // has not been played yet is shown at the first level (world 0, level
+        // 0 saved), and starts as a NEW file does, there.
+        const bool seededNew = options_.saveModeSwitcher && options_.saveMode == 1 &&
+                               ((options_.randomizerRecordMask >> chunk) & 1) != 0 && (worldByte & 0x80) != 0;
+        if (seededNew) {
+            worldByte = 0x00;
+        }
         uint8_t world = (worldByte & 0x80) ? worldByte : static_cast<uint8_t>(worldByte + 1);
         maxWorldTable_[chunk] = world;
         selectedWorldTable_[chunk] = world;
@@ -1458,7 +1466,7 @@ void Boot::ReadGameSelectSaveTables() {
         // directly from CODE_00A13C's AND #$01/#$02 bit tests on the chunk
         // index, not assumed from real-game behavior.
         if (subgame == 1) {
-            uint8_t levelByte = bus_.Read8(chunkOffset + 1);
+            uint8_t levelByte = seededNew ? 0x00 : bus_.Read8(chunkOffset + 1);
             uint8_t level = (levelByte & 0x80) ? levelByte : static_cast<uint8_t>(levelByte + 1);
             maxLevelTable_[chunk] = level;
             selectedLevelTable_[chunk] = level;
@@ -1475,7 +1483,7 @@ void Boot::ReadGameSelectSaveTables() {
                 // SMB2U_SaveGame_Main already keeps the furthest level in the
                 // world, 0-based, in the byte after the world.
                 const int levels = world == 7 ? 2 : 3;
-                maxLevel = static_cast<uint8_t>(bus_.Read8(chunkOffset + 1) + 1);
+                maxLevel = static_cast<uint8_t>((seededNew ? 0x00 : bus_.Read8(chunkOffset + 1)) + 1);
                 if (maxLevel < 1 || maxLevel > levels) {
                     maxLevel = 1;
                 }
@@ -1880,6 +1888,14 @@ void Boot::OnSaveModeSwitched() {
     ReadGameSelectSaveTables();
 }
 
+std::optional<int> Boot::FileWindowGame() const {
+    if (!options_.saveModeSwitcher || gameMode_ != 2 || fileSelectMenuActiveFlag_ == 0 ||
+        activeFileSelectTransitionFlag_ != 0 || selectedAFileFlag_ != 0) {
+        return std::nullopt;
+    }
+    return cursorPosIndex_ & 3;
+}
+
 bool Boot::GameSelectOverlayVisible() const {
     return options_.saveModeSwitcher && gameMode_ >= 2 && gameMode_ <= 5 && gameSelectUnknownRAM0000E1_ != 0 &&
            selectedAFileFlag_ == 0;
@@ -1918,12 +1934,6 @@ bool Boot::NeedsRandomizerRecord(int x) const {
 }
 
 void Boot::ConfirmFileOrRequestRecord(int x) {
-    // Not in the cartridge: a file a randomized run has locked for this game.
-    if (options_.saveModeSwitcher && ((options_.randomizerBlockedMask >> (x & 0x0F)) & 1) != 0) {
-        soundCh3_ = 0x2A; // Define_SMAS_Sound0063_Wrong
-        blockedChunk_ = static_cast<uint8_t>(x);
-        return;
-    }
     if (NeedsRandomizerRecord(x)) {
         pendingRecordChunk_ = static_cast<uint8_t>(x);
         recordAnswer_ = 0;
@@ -2787,10 +2797,21 @@ void Boot::GameMode04_ShowEraseFileMenu() {
         soundCh3_ = 0x22; // Define_SMAS_Sound0063_MessageBox
         return;
     }
-    // YES selected: SMAS_ClearSaveData_Main's own body, inlined here (its
-    // tail call into SMAS_VerifySaveDataIsValid_Main is
-    // VerifySaveDataIsValid() below).
+    // YES selected: SMAS_ClearSaveData_Main's own body (ClearSaveChunk), its
+    // tail call into SMAS_VerifySaveDataIsValid_Main, and the redraw.
     int x = ((currentlySelectedSaveFile_ & 3) << 2) | (cursorPosIndex_ & 3);
+    ClearSaveChunk(x);
+    VerifySaveDataIsValid();
+    RedrawErasedFileStats();
+    erasedChunk_ = static_cast<uint8_t>(x); // TakeErasedChunk: the app drops its randomizer record
+}
+
+void Boot::EraseChunk(int x) {
+    ClearSaveChunk(x & 0x0F);
+    VerifySaveDataIsValid();
+}
+
+void Boot::ClearSaveChunk(int x) {
     selectedWorldTable_[x] = 0xFF;
     selectedLevelTable_[x] = 0xFF;
     hardModeWorldSelectedTable_[x] = 0;
@@ -2817,9 +2838,6 @@ void Boot::GameMode04_ShowEraseFileMenu() {
             bus_.Write8(block + start + i, 0x00);
         }
     }
-    VerifySaveDataIsValid();
-    RedrawErasedFileStats();
-    erasedChunk_ = static_cast<uint8_t>(x); // TakeErasedChunk: the app drops its randomizer record
 }
 
 void Boot::GameMode05_CloseEraseFileMenu() {

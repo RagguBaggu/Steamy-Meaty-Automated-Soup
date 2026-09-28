@@ -230,7 +230,9 @@ constexpr std::array<uint8_t, 18> kSmb2uLand = {0x01, 0x02, 0x03, 0x04, 0x05, 0x
 // SMB3's (SMB3/Generated/Defs.h, SpriteID_NorSprXXX_*). Land: the Koopas
 // and Paratroopas, the Goombas and Paragoombas, the Buzzy Beetle and
 // Parabuzzy, the Spiny, the four Bros, Dry Bones, the Buster Beetle, the
-// Bob-omb, the Boo, both Hot Foots, the three Nippers, the giant Koopas,
+// wind-up Bob-omb ($55, a level's; $50 is the lit one the cannons fire, and
+// took its place until 2026-09-28 -- same index, so seeds pick the same
+// entries), the Boo, both Hot Foots, the three Nippers, the giant Koopas,
 // Goomba and Paratroopa, the Chain Chomp and the Fire Chomp. Water: the
 // chasing, green and yellow Cheep-Cheeps, the Blooper and both Blooper
 // Nannies. Not the free Chain Chomp or the Spiny Cheep-Cheep: no level's
@@ -242,7 +244,7 @@ constexpr std::array<uint8_t, 18> kSmb2uLand = {0x01, 0x02, 0x03, 0x04, 0x05, 0x
 // generator) is left alone by the game (SMB3/Randomizer.cpp). An enemy away
 // from its graphics draws from a GuGFX guest bank.
 constexpr std::array<uint8_t, 30> kSmb3Land = {
-    0x2F, 0x30, 0x33, 0x39, 0x3D, 0x3F, 0x40, 0x45, 0x50, 0x58, 0x6C, 0x6D, 0x6E, 0x6F, 0x70,
+    0x2F, 0x30, 0x33, 0x39, 0x3D, 0x3F, 0x40, 0x45, 0x55, 0x58, 0x6C, 0x6D, 0x6E, 0x6F, 0x70,
     0x71, 0x72, 0x73, 0x74, 0x7A, 0x7B, 0x7C, 0x7E, 0x80, 0x81, 0x82, 0x86, 0x87, 0x89, 0x9F};
 constexpr std::array<uint8_t, 6> kSmb3Water = {0x3B, 0x61, 0x62, 0x6A, 0x77, 0x88};
 
@@ -258,6 +260,60 @@ std::span<const uint8_t> WaterPool(uint8_t game) {
     if (game == 0 || game == 1) return kSmb1Water;
     if (game == 3) return kSmb3Water;
     return {};
+}
+
+// Pool version 2's kinds (EnemyKind), by sprite ID. The same enemies as
+// version 1's pools, but for two of SMB3's that no level's list names (the
+// wandering Hot Foot, $45, and the yellow Cheep-Cheep, $88): no level says
+// which graphics they need, so away from a level that happens to have them
+// loaded they drew as garbage.
+struct KindEntry {
+    uint8_t id;
+    EnemyKind kind;
+};
+constexpr EnemyKind kG = EnemyKind::Ground, kT = EnemyKind::Tall, kF = EnemyKind::Flier,
+                    kS = EnemyKind::Swimmer, kP = EnemyKind::Stationary;
+// SMB1: the Koopas, the Buzzy Beetle, the standing Koopa, the Goomba and the
+// bouncing Paratroopa walk or hop; the Hammer Bro is tall; the hovering,
+// vertical and horizontal Paratroopas fly; the Blooper and the Cheep-Cheeps
+// swim. The Lost Levels: the same, less $04 (its upside-down Piranha Plant).
+constexpr KindEntry kSmb1Kinds[] = {{0x00, kG}, {0x01, kG}, {0x02, kG}, {0x03, kG}, {0x04, kG}, {0x05, kT},
+                                    {0x06, kG}, {0x07, kS}, {0x09, kF}, {0x0A, kS}, {0x0B, kS}, {0x0E, kG},
+                                    {0x0F, kF}, {0x10, kF}};
+constexpr KindEntry kSmbllKinds[] = {{0x00, kG}, {0x01, kG}, {0x02, kG}, {0x03, kG}, {0x05, kT}, {0x06, kG}, {0x07, kS},
+                                     {0x09, kF}, {0x0A, kS}, {0x0B, kS}, {0x0E, kG}, {0x0F, kF}, {0x10, kF}};
+// SMB2U: the Shy Guys, Tweeter, Porcupo, the Snifits, the Bob-omb, the
+// Ninjis, the walking Pansers and Flurry on the ground; Ostro (with its
+// rider) and Pokey tall; the Beezos fly; the red Panser stands and fires.
+constexpr KindEntry kSmb2uKinds[] = {{0x01, kG}, {0x02, kG}, {0x03, kG}, {0x04, kG}, {0x05, kG}, {0x06, kG},
+                                     {0x07, kG}, {0x08, kT}, {0x09, kG}, {0x0D, kG}, {0x0E, kG}, {0x0F, kF},
+                                     {0x10, kF}, {0x1A, kT}, {0x23, kP}, {0x24, kG}, {0x25, kG}, {0x29, kG}};
+// SMB3: the Hot Foot, Dry Bones, the Buster Beetle, the wind-up Bob-omb,
+// the Koopas, the bouncing Paratroopa, the Buzzy Beetle, the Spiny, the
+// Goombas and the hopping Nipper on the ground; the giants and the Bros tall;
+// the Boo, the Fire Chomp, the other Paratroopas, the Paragoomba and the
+// Para-Beetle fly; the Nipper Plant, the fire-breathing Nipper and the Chain
+// Chomp stay put; the Cheep-Cheeps, the Blooper and the Blooper Nannies swim.
+constexpr KindEntry kSmb3Kinds[] = {
+    {0x2F, kF}, {0x30, kG}, {0x33, kP}, {0x39, kG}, {0x3D, kP}, {0x3F, kG}, {0x40, kG}, {0x55, kG}, {0x58, kF},
+    {0x6C, kG}, {0x6D, kG}, {0x6E, kG}, {0x6F, kF}, {0x70, kG}, {0x71, kG}, {0x72, kG}, {0x73, kG}, {0x74, kF},
+    {0x7A, kT}, {0x7B, kT}, {0x7C, kT}, {0x7E, kT}, {0x80, kF}, {0x81, kT}, {0x82, kT}, {0x86, kT}, {0x87, kT},
+    {0x89, kP}, {0x9F, kF}, {0x3B, kS}, {0x61, kS}, {0x62, kS}, {0x6A, kS}, {0x77, kS}};
+
+std::span<const KindEntry> KindTable(uint8_t game) {
+    if (game == 0) return kSmb1Kinds;
+    if (game == 1) return kSmbllKinds;
+    if (game == 2) return kSmb2uKinds;
+    if (game == 3) return kSmb3Kinds;
+    return {};
+}
+
+// Whether a `pick` of kind `k` may take an entry of kind `entry`.
+bool KindsTrade(EnemyKind entry, EnemyKind k, bool waterAnywhere) {
+    if (entry == k) return true;
+    const bool wetOrDry = (entry == EnemyKind::Ground || entry == EnemyKind::Swimmer) &&
+                          (k == EnemyKind::Ground || k == EnemyKind::Swimmer);
+    return waterAnywhere && wetOrDry;
 }
 
 // Enemies a level can need to finish, so an entry naming one is never
@@ -293,6 +349,26 @@ EnemyClass EnemyClassOf(uint8_t game, uint8_t id) {
     return EnemyClass::Kept;
 }
 
+EnemyKind EnemyKindOf(uint8_t game, uint8_t id) {
+    if (Contains(ProgressionEnemies(game), id)) return EnemyKind::Kept;
+    for (const KindEntry& e : KindTable(game)) {
+        if (e.id == id) return e.kind;
+    }
+    return EnemyKind::Kept;
+}
+
+const char* EnemyKindName(EnemyKind kind) {
+    switch (kind) {
+        case EnemyKind::Ground: return "ground";
+        case EnemyKind::Tall: return "tall";
+        case EnemyKind::Flier: return "flier";
+        case EnemyKind::Swimmer: return "swimmer";
+        case EnemyKind::Stationary: return "stationary";
+        case EnemyKind::Kept: break;
+    }
+    return "kept";
+}
+
 bool GuestEnemiesAvailable(uint8_t game) {
     // Games::Guest::Director::Available: every game.
     return game < kGameCount;
@@ -306,21 +382,54 @@ uint8_t GuestEnemyGames() {
     return mask;
 }
 
+namespace {
+
+uint64_t EnemySeed(const std::vector<uint16_t>& enemyMap) {
+    return static_cast<uint64_t>(enemyMap[0]) | (static_cast<uint64_t>(enemyMap[1]) << 16) |
+           (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
+}
+
+// Pool version 2: every enemy of a kind that may take `id`'s entry, from
+// `game` and then each game in `guests` in game order.
+EnemyPick PickByKind(uint8_t game, uint8_t guests, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
+    const EnemyKind kind = EnemyKindOf(game, id);
+    if (kind == EnemyKind::Kept) {
+        return {game, id};
+    }
+    const bool waterAnywhere = (enemyMap[4] & kEnemyFlagWaterAnywhere) != 0;
+    std::vector<EnemyPick> pool;
+    for (int step = 0; step < kGameCount + 1; ++step) {
+        const uint8_t g = step == 0 ? game : static_cast<uint8_t>(step - 1);
+        if (step > 0 && (g == game || (guests & (1u << g)) == 0)) continue;
+        for (const KindEntry& e : KindTable(g)) {
+            if (KindsTrade(kind, e.kind, waterAnywhere)) pool.push_back({g, e.id});
+        }
+    }
+    if (pool.empty()) {
+        return {game, id};
+    }
+    return pool[static_cast<size_t>(HashU64(key, EnemySeed(enemyMap)) % pool.size())];
+}
+
+} // namespace
+
 EnemyPick PickEnemyAcross(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
-    if (enemyMap.size() < kEnemyMapSize || enemyMap[5] != kEnemyPoolVersion ||
-        (enemyMap[4] & kEnemyFlagAllGames) == 0) {
+    if (enemyMap.size() < kEnemyMapSize || (enemyMap[4] & kEnemyFlagAllGames) == 0 ||
+        (enemyMap[5] != 1 && enemyMap[5] != 2)) {
         return {game, PickEnemy(game, enemyMap, id, key)};
+    }
+    // The record's guest games, less any this build cannot run.
+    const uint8_t guests = static_cast<uint8_t>((enemyMap[4] >> kEnemyFlagGuestShift) & GuestEnemyGames());
+    if (enemyMap[5] == 2) {
+        return PickByKind(game, guests, enemyMap, id, key);
     }
     const EnemyClass cls = EnemyClassOf(game, id);
     if (cls == EnemyClass::Kept) {
         return {game, id};
     }
-    const uint64_t seed = static_cast<uint64_t>(enemyMap[0]) | (static_cast<uint64_t>(enemyMap[1]) << 16) |
-                          (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
+    const uint64_t seed = EnemySeed(enemyMap);
     const bool waterAnywhere = (enemyMap[4] & kEnemyFlagWaterAnywhere) != 0;
-    // The host's pool first, then each guest game's in game order: the
-    // record's guest games, less any this build cannot run.
-    const uint8_t guests = static_cast<uint8_t>((enemyMap[4] >> kEnemyFlagGuestShift) & GuestEnemyGames());
+    // The host's pool first, then each guest game's in game order.
     std::vector<EnemyPick> pool;
     for (int step = 0; step < kGameCount + 1; ++step) {
         const uint8_t g = step == 0 ? game : static_cast<uint8_t>(step - 1);
@@ -339,15 +448,18 @@ EnemyPick PickEnemyAcross(uint8_t game, const std::vector<uint16_t>& enemyMap, u
 }
 
 uint8_t PickEnemy(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
-    if (enemyMap.size() < kEnemyMapSize || enemyMap[5] != kEnemyPoolVersion) {
+    if (enemyMap.size() < kEnemyMapSize || (enemyMap[5] != 1 && enemyMap[5] != 2)) {
         return id;
     }
+    if (enemyMap[5] == 2) {
+        return PickByKind(game, 0, enemyMap, id, key).id;
+    }
+    // Pool version 1: land and water.
     const EnemyClass cls = EnemyClassOf(game, id);
     if (cls == EnemyClass::Kept) {
         return id;
     }
-    const uint64_t seed = static_cast<uint64_t>(enemyMap[0]) | (static_cast<uint64_t>(enemyMap[1]) << 16) |
-                          (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
+    const uint64_t seed = EnemySeed(enemyMap);
     const bool waterAnywhere = (enemyMap[4] & 0x01) != 0;
     const std::span<const uint8_t> land = LandPool(game), water = WaterPool(game);
     const size_t count = waterAnywhere ? land.size() + water.size() : (cls == EnemyClass::Land ? land.size() : water.size());

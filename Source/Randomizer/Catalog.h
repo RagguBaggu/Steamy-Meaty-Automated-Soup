@@ -63,11 +63,26 @@ int ShuffleGroup(uint8_t game, const GameSettings& settings, const LevelEntry& e
 
 // --- Enemies (plan §5) ---
 
-// What a sprite ID is to the enemy shuffle: an enemy of the land or the
-// water, which trades with others of its class (or with both, with water
-// enemies anywhere), or anything else -- bosses, Lakitu, Piranha Plants,
-// generators, platforms, scenery -- which spawns as itself.
+// What a sprite ID is to the enemy shuffle's first pools (enemy pool version
+// 1, records made before 2026-09-28): an enemy of the land or the water,
+// which trades with others of its class (or with both, with water enemies
+// anywhere), or anything else -- bosses, Lakitu, Piranha Plants, generators,
+// platforms, scenery -- which spawns as itself.
 enum class EnemyClass : uint8_t { Kept, Land, Water };
+
+// What it is to the pools records have been made with since (version 2): the
+// kind of place its list entry puts it, which a pick must suit.
+//  - Ground: walks or hops along the ground, 16 pixels tall.
+//  - Tall: the same, 32 pixels tall (the Bros, the giants, Ostro, Pokey): a
+//    short enemy's entry would put one a tile into the floor, and a low
+//    ceiling would pin it.
+//  - Flier: flies (its entry may be high in the air).
+//  - Swimmer: swims (its entry is under water).
+//  - Stationary: stays where it is put, on a pipe or a spot of its own (the
+//    Nipper Plants, the Chain Chomp on its post, the standing Panser).
+// With water enemies anywhere, ground and swimming enemies trade with each
+// other; the other kinds stay apart. Kept, as for EnemyClass.
+enum class EnemyKind : uint8_t { Kept, Ground, Tall, Flier, Swimmer, Stationary };
 
 // Whether this build can shuffle `game`'s enemies. SMB1 and The Lost Levels:
 // every enemy's tiles are in one global sprite set, always loaded. SMB2U:
@@ -79,19 +94,25 @@ bool EnemyShuffleAvailable(uint8_t game);
 // Albatosses, Pidgit and his carpet, Autobomb, Birdo and her eggs, the
 // falling log), checked before the pools, so no pool change can shuffle one.
 EnemyClass EnemyClassOf(uint8_t game, uint8_t id);
+// The same for pool version 2. Every ID it shuffles, version 1 did too.
+EnemyKind EnemyKindOf(uint8_t game, uint8_t id);
+// The kinds' names, for the catalogue export ("ground", ...).
+const char* EnemyKindName(EnemyKind kind);
 // The IDs that rule keeps, for a test to sweep.
 std::span<const uint8_t> ProgressionEnemies(uint8_t game);
 
 // Record::enemyMap for an enemy shuffle: the enemy seed (four 16-bit words,
-// low first), the flags and the version of the pools below it was made
-// for. Empty: enemies spawn as themselves. Flags:
+// low first), the flags and the version of the pools it was made for (1:
+// EnemyClass's land and water; 2: EnemyKind's). A record keeps its version,
+// so its enemies never change under it. Empty: enemies spawn as themselves.
+// Flags:
 //  - bit 0: water enemies anywhere;
 //  - bit 1: enemies from all games (R5);
 //  - bits 4-7: with bit 1, the games whose enemies could be guests when
 //    the record was made (bit 4 + game). A later build that adds a guest
 //    game leaves an older record's picks as they were.
 inline constexpr size_t kEnemyMapSize = 6;
-inline constexpr uint16_t kEnemyPoolVersion = 1;
+inline constexpr uint16_t kEnemyPoolVersion = 2;
 inline constexpr uint16_t kEnemyFlagWaterAnywhere = 0x0001;
 inline constexpr uint16_t kEnemyFlagAllGames = 0x0002;
 inline constexpr int kEnemyFlagGuestShift = 4;

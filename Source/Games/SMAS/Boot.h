@@ -213,6 +213,10 @@ public:
     // freshly reset shell (after ResetToTitleScreen), as the real path is;
     // Cartridge then starts the module $7FFF00 names.
     void DebugLaunchFromGameSelect(uint8_t game, uint8_t world, uint8_t level);
+    // Game select's world and level for chunk file * 4 + game ($FF: NEW), as
+    // its file window shows them.
+    uint8_t DebugSelectedWorld(int chunk) const { return selectedWorldTable_[chunk & 0x0F]; }
+    uint8_t DebugSelectedLevel(int chunk) const { return selectedLevelTable_[chunk & 0x0F]; }
     // Not in the cartridge: the randomizer's levels from other games
     // (Cartridge::BeginDetour). While another game is frozen, what game
     // select does for `game` (0-3) from the current save file: its music
@@ -241,13 +245,11 @@ public:
         // The active save mode (Games::SMAS::SaveMode's value).
         uint8_t saveMode = 0;
         // Randomizer mode: which (file, game) chunks already have a
-        // randomizer record, bit file * 4 + game. Starting one without asks
-        // the app for one first (PendingRecordRequest).
+        // randomizer record (a seed), bit file * 4 + game. Starting one
+        // without asks the app for one first (PendingRecordRequest). One
+        // with a seed whose file is still NEW shows as world 1 (1-1 in The
+        // Lost Levels) and starts as a NEW file does, at the first level.
         uint16_t randomizerRecordMask = 0;
-        // The same numbering: chunks a randomized run has locked -- the file
-        // belongs to a run that leaves that game out (plan §4.1). Starting
-        // one plays the Wrong sound and reports it (TakeBlockedChunk).
-        uint16_t randomizerBlockedMask = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -266,6 +268,17 @@ public:
     int TakeSaveModeStep();
     // Re-reads game select's tables from the new mode's SRAM.
     void OnSaveModeSwitched();
+    // Re-reads them after the app changed which files have seeds, or erased
+    // a file (EraseChunk). A file window already open shows its rows as they
+    // were until it is opened again.
+    void RefreshSaveTables() { ReadGameSelectSaveTables(); }
+    // Erases chunk `x` (file * 4 + game) as the erase menu's YES does --
+    // the file back to NEW, its Enhanced Save section cleared -- without the
+    // menu: the other games of a multi-game seed go with the one erased.
+    void EraseChunk(int x);
+    // Which cartridge's file window is open and still (its four rows on
+    // screen, none being chosen): its game, 0-3. nullopt otherwise.
+    std::optional<int> FileWindowGame() const;
     // Game select is up and settled (wiped in, no file chosen yet): the
     // mode label belongs on screen.
     bool GameSelectOverlayVisible() const;
@@ -282,12 +295,6 @@ public:
     // The chunk the erase menu just erased, once, so the app can drop its
     // record.
     std::optional<uint8_t> TakeErasedChunk();
-    // A start refused by randomizerBlockedMask (file * 4 + game), once.
-    std::optional<uint8_t> TakeBlockedChunk() {
-        const uint8_t x = blockedChunk_;
-        blockedChunk_ = 0xFF;
-        return x == 0xFF ? std::nullopt : std::optional<uint8_t>(x);
-    }
 
 private:
     Soup::Bus& bus_;
@@ -386,11 +393,13 @@ private:
     uint8_t pendingRecordChunk_ = 0xFF;  // 0xFF: none
     uint8_t recordAnswer_ = 0;           // 0 none, 1 proceed, 2 back
     uint8_t erasedChunk_ = 0xFF;         // 0xFF: none
-    uint8_t blockedChunk_ = 0xFF;        // TakeBlockedChunk; 0xFF: none
     // Randomizer mode, and `x` has no record: its start waits for one.
     bool NeedsRandomizerRecord(int x) const;
     // GameSelectConfirmFile, unless a record is needed first.
     void ConfirmFileOrRequestRecord(int x);
+    // SMAS_ClearSaveData_Main's writes for chunk x (the erase menu's YES and
+    // EraseChunk), before VerifySaveDataIsValid restores it as NEW.
+    void ClearSaveChunk(int x);
 
     // DATATABLE_SMAS_GameModeSettings (Routine_Macros_SMAS.asm line 9372,
     // ROM $00883D in the USA ROM). InitializeCurrentGamemode is only ever

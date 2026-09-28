@@ -217,6 +217,11 @@ alongside the SRAM mirror.
 
 ### 3.4 Starting a new randomized file
 
+*Superseded 2026-09-28 by the seed panel (§9, "The seed panel"): seeds are
+made in the Randomizer menu, for a chosen file slot, and a Randomizer-mode
+start with no seed shows a notice pointing there. The original design, kept
+for the record:*
+
 Press Start on a NEW file in Randomizer mode. Before
 `GameSelectConfirmFile`, a modal over the paused game offers:
 
@@ -262,9 +267,10 @@ seed, over one pool of all their levels, so each level appears exactly once
 across the run. The boss rule and Match themes apply within that pool.
 Options 1 and 2 stay per game, among the chosen games.
 
-A game left out is **refused on game select** (decided 2026-09-27). The shell
-plays its Wrong sound, and an ImGui notice says the file slot is locked
-because a randomized run that does not include that game is using it.
+A game left out was **refused on game select** (decided 2026-09-27): the
+shell played its Wrong sound, and an ImGui notice said the file slot was
+locked. *Superseded 2026-09-28 (§9, "The seed panel"): nothing is locked; a
+slot's games outside its multi-game seed can each have a single-game seed.*
 
 **The boss rule** (decided 2026-09-27, "at least for now"): in every option,
 boss-ending levels trade only with other boss-ending levels. The toggle
@@ -493,10 +499,10 @@ SMB2U/SMB3, its fiber) is simply left alone.
      file with records from before runs keeps them, and a new game there
      gets its own record. Erasing any game of a run erases the whole run.
      Match themes is enabled with levels from other games.
-   - **The lock:** `Boot::Options::randomizerBlockedMask` marks the games a
-     file's run leaves out, or that the menu's run would on a file with no
-     run yet. Starting one plays Wrong (`$2A`) and is reported
-     (`TakeBlockedChunk`) for the "File locked" notice.
+   - **The lock:** `Boot::Options::randomizerBlockedMask` marked the games a
+     file's run left out. Starting one played Wrong (`$2A`) and was reported
+     (`TakeBlockedChunk`) for the "File locked" notice. *Removed 2026-09-28
+     with the seed panel (§9).*
    - **Tested** (`RandomizerCheck --only run`):
      - all 185 levels are dealt exactly once, 120 of them to another game's
        slot, with kinds kept and themes kept when asked;
@@ -1521,6 +1527,151 @@ grass in SMB2U.
 - **AP0 is complete.** Next is AP1: the client, the APWorld and the items,
   including the Progressive Powerup that will gate some pickups.
 
+### The seed panel and the first play-test fixes (done 2026-09-28)
+
+Play-testing R4 and the enemy shuffles in SMB3 found the Randomizer page
+hard to follow and seven gameplay bugs. The user asked for a plan; the
+pieces below landed in this order, 3, 4, 5, 1, 2. What was done, where it
+differs from the plan:
+
+- **Part 3.** SMB1/SMBLL's foreign start sets `$0757`/`$0754` (and SMB1's
+  `$077F`). SMB3's `HostForeignLevel` blanks INIDISP (register and mirror)
+  *before* asking, so the snapshot itself is blank and the loading screen
+  never comes back. SMB2U needed more than the VRAM clear: the select
+  screen is now built blank as a death's return builds it (`CODE_12FA39`'s
+  stripe templates first -- `CODE_14DA0A` uploads the progress squares from
+  them before loading them, and from zeroed RAM that stripe wrote a seam
+  down BG2), the curtain closes, and the preview shows lit (`$FE` = `$0F`),
+  which also makes the fade-out clear the level buffer to `$40` as it does
+  from a real start. The registers the inserted calls leave are restored
+  before the level load, which indexes tables with them.
+  `RandomizerCheck --only detour`: guests start small; no host tilemap word
+  survives in SMB2U's VRAM (4672 did); the preview is lit with BG2 blank, as
+  SMB2U's own death-path preview (whose VRAM it matches but for the life
+  digit); INIDISP is `$80` leaving SMB3 and coming back.
+- **Part 4.** The Bob-omb swap is in place (`$55` takes `$50`'s index, so
+  pool version 1 picks the same entries). A picked enemy's stomp form
+  (`DATA_288438`, flags `$08`), the Chain Chomp's free form and the Fire
+  Chomp's explosion get banks too. The row shift is on both the list rewrite
+  and SMB3's guest engine (a Bro dealt to another game). SMB2U's guest
+  engine uses each slot's floor probe (`DATA_11CAFD`/`DATA_11CB56`) for the
+  spawn and the slopes. `RandomizerCheck --only smb3enemies` (a pool version
+  1 record dealing a giant Koopa to 1-1's first Goomba rests on the floor;
+  it never did with the shift off) and `--only slopes` (Ostro walks the
+  45-degree side, is turned by the pipe and comes back down, within 5 px:
+  its drawing sits 4 px above its feet on flat ground, where SMB2U's own
+  collision places it).
+- **Part 5.** Pool version 2 (`EnemyKind`: ground, tall, flier, swimmer,
+  stationary; water anywhere trades ground with swimmer only), generator
+  version 11, catalogue JSON format 3 (a `kinds` object beside land and
+  water). A record keeps its pool version, so version 1 files pick as they
+  did. SMB3's `$45` and `$88` are left out of version 2: with the warp zone
+  out of the scan no level names them, so nothing says which graphics they
+  need.
+- **Part 1.** `Randomizer/Seeds.h` holds the rules (the slot plan, what an
+  erase takes, one set of options fitted to each game); `UI/SaveModes`
+  applies them. **The pre-fill is on game select, not in SRAM:** a file
+  with a seed whose SRAM chunk is still NEW is *shown* at world 1 (1-1 in
+  The Lost Levels; `Boot::ReadGameSelectSaveTables`), and starting it takes
+  the NEW start (initial world and level 0), so the game's own new-game
+  path runs and its first save writes real data. Writing each game's bytes
+  was the plan, but SMB3's $106 bytes carry world 1's map sprite positions
+  and both players' inventories, which only the game should produce.
+  `Boot::EraseChunk` erases another game's file as the erase menu's YES
+  does; `Boot::FileWindowGame` places "MULTI". `RandomizerCheck --only
+  slots`.
+- **Part 2.** `UI/Sections/Randomizer.cpp`: Randomizer > Seeds, and Network
+  > Main with the Archipelago section. The panel's choices are
+  `gRandomizer.Seed.*` CVars; the old per-game `gRandomizer.<game>.*` ones
+  are no longer read.
+
+The plan as it was written:
+
+**Part 3, the detour (first).**
+1. *SMB1/SMBLL guests start with the power-up inverted.* The foreign start
+   skips `TitleScreen_State02_StartTitleMusic`, the only new-game code that
+   sets `$0754` = 1 (small), so the player starts with status 0 and a big
+   body, and every power-up toggles the size the wrong way. Set the size
+   bytes in both games' `StartForeignLevel`. Carrying the host's power-up
+   over is R4 unit 6 (character profiles).
+2. *SMB3's map shows "MARIO START!" for a few frames after a detour.* The
+   snapshot is taken with the loading screen up (INIDISP `$0F`), and
+   `HostForeignLevel` writes only the mirror, so the restored register shows
+   the old screen while the map's music bank uploads. Blank the register
+   (and hide OAM) before the map reloads, as a native level's fade does.
+3. *SMB2U levels as guests show corrupted graphics.* The foreign start skips
+   the title screen's `ClearVram_CODE_14F953`, so any BG1/BG2 cell the level
+   never writes keeps the host's tilemap from the snapshot. Run the clear in
+   `ForeignEnterLevel`; check the preview's brightness while there.
+
+**Part 4, SMB3's enemy shuffle.**
+1. The SMB3 land pool holds `$50`, the lit Bob-omb the cannons fire (its
+   init lights the fuse), not `$55`, the walking one. Swap them.
+2. `SpriteHomes::Scan` reads world index 8 (the warp zone), whose panel
+   table is not level pointers, and gives `$50`, `$86`, `$87`, `$89`, `$45`
+   and `$88` a false home in graphics setting 13. Scan worlds 1-8 only, and
+   give banks to the IDs a chosen enemy turns into (the Fire Chomp's `$55`).
+3. The Bros and the giants are 32 px tall (tile-detect set 2 in
+   `DATA_21B0FB`) and the lists place them a row above 16 px enemies, so one
+   dealt into a Goomba's row spawns and lands a tile into the floor. Shift
+   the spawn row by the height difference.
+4. SMB2U guests: `FollowSlopes` assumes feet at Y+16 for every walker, and
+   Ostro's are at Y+32; it also spawns a tile deep. Use each guest's own
+   floor offset for the spawn and the slope follow. Check which SMB3 tiles
+   reach guests as floor-only (`Top`, no sides), which lets them walk
+   through pipe bodies.
+
+**Part 5, enemy categories.** Land/Water becomes ground (16 px), tall
+ground (32 px), flier, swimmer, hopper/plant and tethered/stationary, across
+all four games and the guests, with the §5.2 height rule. Enemies trade only
+within a category. `kEnemyPoolVersion` goes up; files keep their stored
+tables.
+
+**Part 1, seeds and slots.**
+- A slot holds at most one **multi-game** seed (2-4 games). A game outside
+  it can have its own **single-game** seed. Both are run records (settings
+  version 3); a single-game seed is a run of one. Records from before runs
+  (version 2) are single-game seeds. This replaces the uncommitted
+  "only a run counts" change of 2026-09-28, and the lock (Wrong sound, "File
+  locked") goes: a slot's unused games stay free for single-game seeds.
+- Generating a multi-game seed on a slot that has one is refused: the
+  message says one exists, and that deleting the save of one of its games
+  removes it.
+- Generating onto a game that already has a file on that slot (a seed or
+  plain progress) asks first, saying that the save and its seed will be
+  lost. For a game in a multi-game seed, that deletes the whole seed.
+- Deleting any game of a multi-game seed deletes every game in it (the SRAM
+  saves and the records). Deleting a single-game seed's game deletes that
+  one.
+- Game select draws "MULTI" at the right of a file row that belongs to a
+  multi-game seed (the save-mode overlay's font, outside the cartridge's
+  screen).
+
+**Part 2, the panel.** The per-game tabs go. One panel, top to bottom:
+1. Seed type: Single game / Multi-game (radio buttons).
+2. Games: four radio buttons for single (the multi list greyed), four tick
+   boxes for multi (at least two).
+3. One shared set of options for the chosen games: level rando (off, within
+   worlds, any world; multi adds levels from other games and match themes),
+   enemy rando (off, this game's, all games') with water enemies anywhere,
+   and Mario rando (greyed until R4 unit 6). The Lost Levels' worlds played
+   shows when it is chosen.
+4. File slot: A-D, showing what each already holds and why one is refused.
+5. Seed: Auto, or Manual, with the expected format shown. Manual takes a
+   bare seed (`XXXX-XXXX-XXXX-X`, Crockford base 32) used with the options
+   above, or a full seed code, which fills the options in.
+6. Generate: writes the records and **pre-fills** each chosen game's save on
+   that slot at world 1-1, as its own save routine would, so game select
+   shows the world instead of NEW. A check launches each pre-filled game and
+   compares it with a NEW start.
+7. The mode's files: seed code, hash and settings per file.
+
+Starting a NEW Randomizer-mode file without a seed no longer asks on game
+select: a notice points at the panel, opened with that slot and game
+chosen. Everything Archipelago-specific (the slot name, the check-colour
+preview, the checked locations, the mode notice, the server placeholder)
+moves to the Network tab's Main page, under Archipelago.
+
 ## 10. Verification
 
 - **Normal mode is unchanged:** `wram_gate.py` (the 154-run whole-state
@@ -1562,5 +1713,14 @@ Settled by the user on 2026-09-27:
 9. **SMB3's Toad houses let every chest be opened in Archipelago mode**,
    and each chest is a location. The house lets the player go after the
    last chest (AP0, §9).
+
+Settled by the user on 2026-09-28 (the seed panel, §9):
+
+10. **A multi-game seed has one set of options**, shared by every game in
+    it.
+11. **A manual seed is a bare seed or a seed code**; a seed code fills the
+    options in.
+12. **Generating onto a slot with a save asks to overwrite**, saying that
+    the save and its seed will be lost.
 
 Still open: the optional window tint for non-Normal modes (§2.3).

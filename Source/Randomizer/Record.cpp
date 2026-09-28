@@ -306,6 +306,16 @@ uint16_t Store::PresenceMask() const {
     return mask;
 }
 
+uint8_t Store::MultiGames(int file) const {
+    for (int g = 0; g < kGameCount; ++g) {
+        if (const Record* r = Find(file, g)) {
+            const uint8_t games = Randomizer::RunGames(r->settingsVersion, r->settings);
+            if ((games & (games - 1)) != 0) return games; // two or more
+        }
+    }
+    return 0;
+}
+
 void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     if (file < 0 || file >= kFileCount) {
         return;

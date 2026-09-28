@@ -20,6 +20,9 @@ namespace Games::SMAS {
 //    below the cartridge titles and years.
 //  - With `hints`: the L and R hints in the strip above the "SELECT GAME"
 //    banner, "L=<previous mode>" flush left, "R=<next mode>" flush right.
-void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints);
+//  - "MULTI" at the right of each open file window row in `multiRows` (bit
+//    n: file n), a file whose seed was made for several games at once.
+void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints,
+                         uint8_t multiRows = 0);
 
 } // namespace Games::SMAS

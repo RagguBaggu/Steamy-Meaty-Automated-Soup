@@ -95,6 +95,12 @@ public:
     // index, which is what Games::SMAS::Boot::Options takes.
     uint16_t PresenceMask() const;
 
+    // The games of the file's multi-game seed (bit n: game n): records
+    // generated together as one run of two or more games (settings version
+    // 3). 0 if it has none. Its other games may each have a single-game seed
+    // (a run of one, or a record from before runs).
+    uint8_t MultiGames(int file) const;
+
     bool Dirty() const { return dirty_; }
     void ClearDirty() { dirty_ = false; }
 

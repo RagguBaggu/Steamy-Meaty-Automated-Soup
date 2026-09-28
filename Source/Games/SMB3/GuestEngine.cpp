@@ -56,6 +56,7 @@ constexpr uint32_t kDATA_21821E = 0x21821E; // and its $7E4000 flag rows
 constexpr uint32_t kDATA_209607 = 0x209642; // the Map16 floor attributes per tileset, `dl`
 constexpr uint8_t kGuestTileset = 0x01;     // the plains
 constexpr int kLevelRows = 27;              // a horizontal level, $1B0 lines
+constexpr uint32_t kDATA_21B0FB = 0x21B0FB; // a sprite ID's tile-detect set, high nibble
 // The screen's top in the band: rows 9 on, so there are nine rows above it
 // and the 12-row screen fits below.
 constexpr int kScreenTopRow = 9;
@@ -83,7 +84,10 @@ public:
         if (!bandSet_) {
             SetBand(view);
         }
-        const int guestY = y - bandTop_;
+        // (x, y) is the cell a 16-pixel enemy stands in. A 32-pixel one (the
+        // Bros, the giants: tile-detect set 2 in DATA_21B0FB) stands a row
+        // higher, as SMB3's own lists place it, or it lands half in the floor.
+        const int guestY = y - bandTop_ - ((R8(kDATA_21B0FB + id) >> 4) == 0x2 ? 0x10 : 0);
         if (guestY < 0 || guestY >= kLevelRows * 16) {
             return false;
         }

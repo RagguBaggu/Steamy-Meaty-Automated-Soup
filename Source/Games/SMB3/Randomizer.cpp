@@ -316,6 +316,20 @@ constexpr uint8_t kMiniChestGenerator = 0xBA;
 constexpr uint8_t kMiniChestPrize = 0xD6;
 constexpr uint8_t kTilesetBattleMode = 0x12;
 
+// What a sprite can turn into, which needs its tiles as much as it does: a
+// stomped Paratroopa or Paragoomba (DATA_288438, the ID when its flags byte is
+// $08: CODE_27994C), the Chain Chomp breaking free ($4F, CODE_22CD16) and the
+// Fire Chomp's end (CODE_28E86A: it explodes as the wind-up Bob-omb, $55).
+constexpr uint32_t kDATA_288438 = 0x288438;
+constexpr uint8_t kChainChomp = 0x89, kFreeChainChomp = 0x4F;
+constexpr uint8_t kFireChomp = 0x58, kWindupBobOmb = 0x55;
+
+// DATA_21B0FB: a sprite's tile-detect set in its high nibble. Set 2 is a
+// 32-pixel-tall sprite (the Bros, the giant Koopas and Goomba), which a
+// level's list places a row higher than a 16-pixel one on the same ground:
+// its floor probe is 32 pixels down, not 16.
+constexpr uint32_t kDATA_21B0FB = 0x21B0FB;
+
 } // namespace
 
 void Game::RandoBuildHomes() {
@@ -358,8 +372,29 @@ void Game::RandoShuffleSpriteList() {
         }
         const uint8_t chosen = pick.id;
         W8(Ram::Level_SpriteListData + y, chosen);
+        // A tall enemy dealt a short one's entry would spawn a tile into the
+        // floor and land there (CODE_278B67 keeps the row it lands in); a
+        // short one in a tall one's entry would drop a row. The entry's third
+        // byte is the row.
+        auto tall = [this](uint8_t e) { return (R8(kDATA_21B0FB + e) >> 4) == 0x2; };
+        const int rows = static_cast<int>(tall(chosen)) - static_cast<int>(tall(id));
+        const uint8_t row = R8(Ram::Level_SpriteListData + y + 2);
+        if ((rows > 0 && row > 0) || (rows < 0 && row < 0xFF)) {
+            W8(Ram::Level_SpriteListData + y + 2, static_cast<uint8_t>(row - rows));
+        }
         if (Randomizer::EnemyClassOf(3, chosen) != Randomizer::EnemyClass::Kept) {
             randoGfx_.bankFor[chosen] = RandoGuestBankFor(chosen, setting);
+            // What it can turn into needs its tiles too. An ID no level's
+            // list names (the free Chain Chomp) has no home of its own: it
+            // takes the bank of the sprite it came from.
+            uint8_t becomes = 0;
+            if ((R8(kDATA_288438 + 3u * chosen + 1) & 0xF8) == 0x08) becomes = R8(kDATA_288438 + 3u * chosen);
+            if (chosen == kChainChomp) becomes = kFreeChainChomp;
+            if (chosen == kFireChomp) becomes = kWindupBobOmb;
+            if (becomes != 0 && randoGfx_.bankFor[becomes] == 0) {
+                randoGfx_.bankFor[becomes] =
+                    randoGfx_.homes[becomes] != 0 ? RandoGuestBankFor(becomes, setting) : randoGfx_.bankFor[chosen];
+            }
         }
     }
 }

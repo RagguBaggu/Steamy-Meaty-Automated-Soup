@@ -1064,8 +1064,14 @@ here.
   the games ticked under "Games in the run", generated together
   (`Randomizer::GenerateRun`, settings version 3 = the run's blob), with the
   games set to "levels from other games" sharing one pool, each level once,
-  kinds kept. A game left out of a file's run is refused on game select
-  (Wrong sound, a "File locked" notice). Next: native characters.
+  kinds kept. **Seeds are made in the Randomizer menu (2026-09-28, the seed
+  panel):** one game or several with one set of options, a file slot (a
+  slot holds one multi-game seed and a single-game seed for each game
+  outside it; erasing any game of a multi-game seed erases them all; game
+  select marks its rows "MULTI"), and a seed or a seed code; a seeded file
+  shows at its first level. The rules are `Randomizer/Seeds.h`. Enemies
+  trade within kinds since then (enemy pool version 2: ground, tall, flier,
+  swimmer, stationary). Next: native characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

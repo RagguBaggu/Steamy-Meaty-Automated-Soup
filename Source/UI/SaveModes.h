@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Randomizer/Record.h"
@@ -10,8 +12,9 @@
 // The app's half of the save modes and the randomizer's records
 // (docs/RANDOMIZER_PLAN.md §2-§3). The shell (Games::SMAS::Boot) only asks:
 // L/R on game select, a Randomizer-mode start with no record, an erase.
-// This file answers -- it switches Games::SMAS::SaveData, makes records,
-// and draws the mode text and the new-file prompt.
+// This file answers -- it switches Games::SMAS::SaveData, makes records (for
+// the Randomizer menu's seed panel), and draws the mode text, the "MULTI"
+// marks and the no-seed notice.
 namespace UI {
 
 struct UIContext;
@@ -31,32 +34,62 @@ bool SwitchArchipelagoSlot(UIContext& ctx, const std::string& slot);
 bool CanSwitchArchipelagoSlot(UIContext& ctx);
 
 // After every game frame: takes the frame's checks into the running file,
-// carries out the shell's save-mode step, drops an erased file's record, and
-// reads the pad for the new-file prompt (A or Start: a random seed; B: back).
+// carries out the shell's save-mode step, drops an erased file's record (a
+// multi-game seed's other games with it), and reads the pad for the no-seed
+// notice (A or Start: the Randomizer menu; B: back).
 void ServiceShellRequests(UIContext& ctx);
 
-// Every host frame, inside the ImGui frame: the "new randomized game"
-// prompt while the shell is waiting for a record.
+// Every host frame, inside the ImGui frame: the no-seed notice while the
+// shell is waiting on a Randomizer-mode start with no seed.
 void DrawRandomizerPrompt(UIContext& ctx);
 
 // After the PPU renders a frame, before it is shown: on game select, the
-// save mode's name and the L/R hints, drawn in SMB1's own font straight
-// into the 256x224 picture. Nothing in VRAM, CGRAM or OAM changes.
+// save mode's name and the L/R hints, and "MULTI" beside a file that belongs
+// to a multi-game seed, drawn in SMB1's own font straight into the 256x224
+// picture. Nothing in VRAM, CGRAM or OAM changes.
 void DrawFrameOverlay(UIContext& ctx, uint32_t* framebuffer);
 
-// The games a NEW randomized file's run plays (bit n: game n; plan §4.1
-// "Games in the run"), for runs started from the Randomizer menu.
-inline constexpr const char* kCVarRunGames = "gRandomizer.RunGames";
-uint8_t RunGamesForNewFile();
-// Randomizer mode's locked starts (Boot::Options::randomizerBlockedMask):
-// file * 4 + game for each game a file's run leaves out -- or, on a file
-// with no run yet, that the menu's run would leave out.
-uint16_t RandomizerBlockedMask(UIContext& ctx);
+// --- The seed panel (Randomizer > Seeds, UI/Sections/Randomizer.cpp) --------
 
-// The Randomizer menu's settings for a new file of `game` (0 SMB1, 1 The
-// Lost Levels, 2 SMB2U, 3 SMB3), with the logic-relevant Enhancements
-// snapshotted in (plan §2.4).
-Randomizer::GameSettings SettingsForNewFile(int game);
+// A seed to make: one game or several, with one set of options for all of
+// them (plan §9, "the seed panel"), on one file slot.
+struct SeedRequest {
+    bool multi = false;
+    uint8_t games = 0;                // bit n: game n (0 SMB1, 1 The Lost Levels, 2 SMB2U, 3 SMB3)
+    Randomizer::GameSettings options; // every game's; RequestSettings fits them to each
+    int file = 0;                     // 0-3: A-D
+    std::optional<uint64_t> seed;     // nullopt: a random one
+    // A pasted seed code's exact settings (Randomizer::SeedCode): generated as
+    // they are, so the code reproduces its seed. nullopt: `options`.
+    std::optional<std::pair<uint8_t, std::vector<uint8_t>>> codeSettings;
+};
+
+// What generating a request on its slot would do.
+struct SlotCheck {
+    bool allowed = false;      // Randomizer mode, and the shell (not a game) is running
+    bool multiExists = false;  // refused: a multi-game seed on a slot that has one
+    uint8_t overwrites = 0;    // the request's games whose file on the slot has a seed or progress
+    uint8_t alsoErases = 0;    // other games that go with them (the rest of a multi-game seed)
+    std::string reason;        // why not allowed, or what the overwrite loses
+};
+SlotCheck CheckSeedSlot(UIContext& ctx, const SeedRequest& request);
+// The settings blob a request generates (settings version 3, a run of its
+// games): `options` for each game, less what that game cannot do or what
+// only means something for another (The Lost Levels' worlds, SMB2's water),
+// with the logic-relevant Enhancements snapshotted in (plan §2.4).
+std::vector<uint8_t> RequestSettings(const SeedRequest& request);
+// Erases what CheckSeedSlot listed, then makes the records: game select shows
+// each game's file on the slot at its first level. False (and `error`) if the
+// check refuses it or a setting is not built.
+bool GenerateSeed(UIContext& ctx, const SeedRequest& request, std::string& error);
+
+// The no-seed notice's way into the panel: the file and game to preselect,
+// taken once by the panel's next draw.
+struct SeedPanelTarget {
+    int file = 0;
+    int game = 0;
+};
+std::optional<SeedPanelTarget> TakeSeedPanelTarget();
 
 // The running file's record for `game`, or nullptr: outside Randomizer
 // mode, during an attract demo, or when the file has none.
@@ -91,8 +124,5 @@ bool EnhancedSaveForced(UIContext& ctx);
 // always be entered again.
 bool RandomizedRun(UIContext& ctx, int game);
 
-// The Randomizer menu's CVar for one of `game`'s settings, e.g.
-// "gRandomizer.SMB1.LevelShuffle".
-const char* RandomizerCVar(int game, const char* setting);
 
 } // namespace UI

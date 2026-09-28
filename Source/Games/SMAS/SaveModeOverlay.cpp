@@ -84,7 +84,8 @@ void DrawText(uint32_t* fb, const std::vector<uint8_t>& tiles, const std::string
 
 } // namespace
 
-void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints) {
+void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints,
+                         uint8_t multiRows) {
     if (hints) {
         const std::string left = std::string("L=") + SaveModeName(StepSaveMode(mode, -1));
         const std::string right = std::string("R=") + SaveModeName(StepSaveMode(mode, 1));
@@ -93,6 +94,14 @@ void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& font
     }
     const std::string label = std::string(SaveModeName(mode)) + " MODE";
     DrawText(framebuffer, fontTiles, label, kWidth / 2 - static_cast<int>(label.size()) * 4, kHeight - 8, ModeColour(mode));
+    // The open file window's rows: "FILE A" to "FILE D", 16 lines apart, the
+    // first's text on lines 90-100 and its world ending by x 160, the window's
+    // inside by x 207 -- the same in all four cartridges' windows.
+    for (int file = 0; file < 4; ++file) {
+        if (multiRows & (1u << file)) {
+            DrawText(framebuffer, fontTiles, "MULTI", 164, 93 + 16 * file, ModeColour(mode));
+        }
+    }
 }
 
 } // namespace Games::SMAS

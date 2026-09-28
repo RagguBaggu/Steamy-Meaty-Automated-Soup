@@ -111,7 +111,7 @@ std::string CatalogJson() {
         }
         j += locations.empty() ? "],\n" : "\n      ],\n";
 
-        // The enemy shuffle's classes, by sprite ID.
+        // The enemy shuffle's classes by sprite ID (pool version 1).
         std::string land, water;
         for (int id = 0; id < 0x100; ++id) {
             const EnemyClass c = EnemyClassOf(g, static_cast<uint8_t>(id));
@@ -123,8 +123,19 @@ std::string CatalogJson() {
         for (uint8_t id : ProgressionEnemies(g)) {
             progression += (progression.empty() ? "" : ", ") + Hex(id, 2);
         }
+        // And the kinds records have been made with since (pool version 2).
+        std::string kinds;
+        for (EnemyKind k : {EnemyKind::Ground, EnemyKind::Tall, EnemyKind::Flier, EnemyKind::Swimmer,
+                            EnemyKind::Stationary}) {
+            std::string list;
+            for (int id = 0; id < 0x100; ++id) {
+                if (EnemyKindOf(g, static_cast<uint8_t>(id)) != k) continue;
+                list += (list.empty() ? "" : ", ") + Hex(static_cast<uint32_t>(id), 2);
+            }
+            kinds += std::string(kinds.empty() ? "" : ", ") + Quoted(EnemyKindName(k)) + ": [" + list + "]";
+        }
         j += "      \"enemies\": {\"land\": [" + land + "], \"water\": [" + water + "], \"progression\": [" +
-             progression + "]}\n";
+             progression + "], \"kinds\": {" + kinds + "}}\n";
         j += std::string("    }") + (g + 1 < kGameCount ? ",\n" : "\n");
     }
     j += "  ]\n}\n";

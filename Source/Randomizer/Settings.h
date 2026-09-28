@@ -90,6 +90,14 @@ std::string FormatSeedCode(const SeedCode& code);
 // look-alikes (I/L for 1, O for 0). Nothing for a bad check byte.
 std::optional<SeedCode> ParseSeedCode(std::string_view text);
 
+// A bare seed, to type in beside settings chosen in the menu: the 64 bits
+// as 13 Crockford base-32 digits, most significant first (the first carries
+// only four bits, so it is 0-F), grouped by four: "XXXX-XXXX-XXXX-X".
+std::string FormatSeed(uint64_t seed);
+// As tolerant as ParseSeedCode: case, spaces, dashes and the look-alikes.
+// Exactly 13 digits, the first 0-F.
+std::optional<uint64_t> ParseSeed(std::string_view text);
+
 // A fresh 64-bit seed from the platform's entropy.
 uint64_t RandomSeed();
 
