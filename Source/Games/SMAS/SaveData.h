@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "Randomizer/Record.h"
@@ -59,6 +60,12 @@ SaveMode StepSaveMode(SaveMode mode, int step);
 // hard-mode table, the top scores and SMB1's hard-mode carry-over);
 // everything else in global.sav is shared. global.sav always holds
 // Normal's copy of the mode-owned ranges, whatever mode is active.
+//
+// Archipelago mode keeps a save set per player slot: with a slot name set,
+// its files live in Save/ap/<slot>/ (ArchipelagoSlotDirectory), so one
+// player with several of this game's slots in a room never loads the wrong
+// slot's progress. With none, they stay directly in Save/, where they were
+// before slots existed.
 class SaveData {
 public:
     explicit SaveData(std::filesystem::path saveDirectory);
@@ -91,6 +98,21 @@ public:
     // re-read its tables (Boot::OnSaveModeSwitched).
     void SwitchMode(Soup::Bus& bus, SaveMode mode);
 
+    // The Archipelago slot whose save set Archipelago mode uses ("" for
+    // none). Set it before LoadInto; afterwards use SwitchArchipelagoSlot,
+    // which in Archipelago mode saves the old slot's files and loads the
+    // new slot's (the shell must then re-read its tables, as after
+    // SwitchMode). In the other modes it only takes effect when Archipelago
+    // mode is next switched to.
+    void SetArchipelagoSlot(std::string slot) { apSlot_ = std::move(slot); }
+    const std::string& ArchipelagoSlot() const { return apSlot_; }
+    void SwitchArchipelagoSlot(Soup::Bus& bus, const std::string& slot);
+    // The folder a slot's files live in, under the save directory: the
+    // name with anything but letters, digits, '-' and '_' made '_', then
+    // a hash of the name as given, so names that tidy to the same text
+    // stay apart ("ap/Mario_Fan-1c2b3a4d").
+    static std::filesystem::path ArchipelagoSlotDirectory(const std::string& slot);
+
     // The active mode's randomizer records. Always empty in Normal mode.
     Randomizer::Store& Records() { return records_; }
     const Randomizer::Store& Records() const { return records_; }
@@ -102,8 +124,12 @@ private:
     // The active mode's stripes, EX blocks, owned ranges and records into
     // `image`.
     void LoadModeFiles(uint8_t* image);
+    // Where the active mode's files are: the save directory, or an
+    // Archipelago slot's folder under it.
+    std::filesystem::path ModeDirectory() const;
 
     std::filesystem::path saveDirectory_;
+    std::string apSlot_;
     SaveMode mode_ = SaveMode::Normal;
     std::optional<std::array<uint8_t, 0x120>> blankStripe_;
     // Normal's mode-owned header bytes while another mode is active.

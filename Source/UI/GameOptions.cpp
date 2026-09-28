@@ -15,8 +15,10 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     // Every frame, not on change: Cartridge constructs a fresh module per
     // launch, which starts with the faithful defaults.
-    const bool smb1EnhancedSave = CVarGetBool(kCVarSmb1EnhancedSave, false);
-    const bool smb2EnhancedSave = CVarGetBool(kCVarSmb2EnhancedSave, false);
+    // Archipelago mode's files always use it (UI/SaveModes.h).
+    const bool forced = EnhancedSaveForced(ctx);
+    const bool smb1EnhancedSave = forced || CVarGetBool(kCVarSmb1EnhancedSave, false);
+    const bool smb2EnhancedSave = forced || CVarGetBool(kCVarSmb2EnhancedSave, false);
 
     // The shell's half of Enhanced Save: game select's level choice.
     Games::SMAS::Boot::Options shell;
@@ -31,6 +33,9 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     cart->Shell().SetOptions(shell);
 
+    // Archipelago's item-class colours on the checks (Randomizer/CheckTints.h).
+    const Randomizer::ItemClassLookup itemClasses = ItemClasses(ctx);
+
     Games::SMB1::Game::Options smb1;
     smb1.nesBrickBounce = CVarGetBool(kCVarSmb1NesBrickBounce, false);
     smb1.enhancedSave = smb1EnhancedSave;
@@ -40,6 +45,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.enemyMap = record->enemyMap; // and its enemy shuffle
     }
     smb1.reportChecks = ChecksActive(ctx, 0); // the check catalogue (Randomizer/Checks.h)
+    smb1.itemClasses = itemClasses;
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -57,6 +63,7 @@ void ApplyGameOptions(UIContext& ctx) {
         }
     }
     smbll.reportChecks = ChecksActive(ctx, 1);
+    smbll.itemClasses = itemClasses;
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -66,6 +73,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb2.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other worlds' enemies)
     }
     smb2.reportChecks = ChecksActive(ctx, 2);
+    smb2.itemClasses = itemClasses;
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -73,8 +81,10 @@ void ApplyGameOptions(UIContext& ctx) {
     if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) {
         smb3.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other levels' enemies)
     }
-    smb3.enhancedSave = CVarGetBool(kCVarSmb3EnhancedSave, false);
+    smb3.enhancedSave = forced || CVarGetBool(kCVarSmb3EnhancedSave, false);
+    smb3.levelReentry = RandomizedRun(ctx, 3); // a randomized run's levels can always be played again
     smb3.reportChecks = ChecksActive(ctx, 3);
+    smb3.itemClasses = itemClasses;
     smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
     cart->Smb3().SetOptions(smb3);
 }

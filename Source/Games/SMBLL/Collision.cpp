@@ -37,6 +37,7 @@
 #include <cstdint>
 
 #include "Core/Bus.h"
+#include "Randomizer/Checks.h"
 #include "Games/SMBLL/Constants.h"
 
 namespace Games::SMBLL {
@@ -170,6 +171,8 @@ uint8_t Game::ProbeLevelTile(uint8_t probe, uint8_t horizontal, uint8_t slot) {
     const uint8_t row = static_cast<uint8_t>(
         ((yPosLo + kProbeYDisplacement[probe % 28]) & 0xF0) - 0x20);
     scratch02_ = row;
+    lastProbeColumn_ = (xHigh << 4) | (xLow >> 4); // not in the cartridge: the check catalogue's key
+    lastProbeRow_ = row >> 4;
     const uint8_t tile = ReadRam(static_cast<uint16_t>(pointer + row));
     scratch03_ = tile;
 
@@ -569,6 +572,7 @@ void Game::GrabFlagpole(uint8_t tile) {
 
 // CODE_0DE420: a coin was touched -- erase it and score it.
 void Game::CollectCoinTile() {
+    ReportPickup(Randomizer::CheckKind::Coin, lastProbeColumn_, lastProbeRow_); // not in the cartridge
     EraseCollidedTile();
     ++unknownRAM0748_;
     GivePlayerCoin(); // JMP CODE_0DBAFF

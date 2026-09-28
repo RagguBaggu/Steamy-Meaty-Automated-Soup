@@ -11,6 +11,7 @@
 
 #include "Games/Guest/Guest.h"
 #include "Games/SMB2U/RegisterMachine.h"
+#include "Randomizer/CheckTints.h"
 
 namespace Soup {
 class Bus;
@@ -136,10 +137,16 @@ public:
         // The check catalogue (Randomizer/Checks.h): keep each location
         // checked -- a level left by a clear or a warp -- for TakeChecks.
         bool reportChecks = false;
+        // Archipelago: what each location shows until it is checked
+        // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
+        Randomizer::ItemClassLookup itemClasses;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // After each frame (Cartridge): tint the tilemap entries of the checks on
+    // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
+    void UpdateCheckTints();
     // Options::keepExtraHearts: a subspace mushroom found with the meter
     // already at its four-heart most is a green 1-up mushroom instead --
     // drawn green from its spawn and paying a life (and a refill) when
@@ -227,6 +234,8 @@ public:
     void GuestInitialize();
     void GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y); // Sprites.cpp
     void GuestRunSprites();                                                // Sprites.cpp: one sprite frame
+    // After GuestRunSprites: the slot that drew each OAM entry ($FF: none).
+    const std::array<uint8_t, 128>& GuestOamOwners() const { return guestOamOwner_; }
     bool TakeGuestHurt() {
         const bool hurt = guestHurt_;
         guestHurt_ = false;
@@ -565,6 +574,8 @@ private:
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
     Options options_;                      // SetOptions
     std::vector<uint32_t> checks_;         // TakeChecks
+    Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game
     // starts (the save buffer unpacked).
@@ -599,6 +610,7 @@ private:
     // taken (SpriteEngine::DamagePlayer, KillPlayer_CODE_14E39F).
     bool guestMode_ = false;
     bool guestHurt_ = false;
+    std::array<uint8_t, 128> guestOamOwner_{}; // GuestOamOwners
     bool GuestReportsHurt() {
         if (!guestMode_) return false;
         guestHurt_ = true;

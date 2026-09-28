@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 
 #include "Games/SMAS/SaveData.h"
@@ -49,8 +50,48 @@ void DrawSaveModes(UI::UIContext& ctx) {
     ImGui::Text("Current mode: %s", Games::SMAS::SaveModeName(mode));
     if (mode == Games::SMAS::SaveMode::Archipelago) {
         UI::Notice("Archipelago is not connected yet: files in this mode play the normal games for now, keeping a "
-                   "record of the locations checked below. SMB3's Toad houses let every chest be opened.");
+                   "record of the locations checked below. SMB3's Toad houses let every chest be opened, and "
+                   "Enhanced Save is always on.");
     }
+
+    // Archipelago mode's save set is the slot's (Games::SMAS::SaveData).
+    UI::SectionHeader("Archipelago slot");
+    ImGui::TextWrapped("Each Archipelago slot name has its own save files, so several slots played from this "
+                       "copy never share progress. Connecting will set this; for now, type it here.");
+    static char slotBuffer[64] = {};
+    static bool slotBufferLoaded = false;
+    if (!slotBufferLoaded) {
+        const std::string current = ctx.saveData->ArchipelagoSlot();
+        std::snprintf(slotBuffer, sizeof slotBuffer, "%s", current.c_str());
+        slotBufferLoaded = true;
+    }
+    ImGui::InputText("Slot name", slotBuffer, sizeof slotBuffer);
+    const bool canSwitch = UI::CanSwitchArchipelagoSlot(ctx);
+    const bool changed = std::string(slotBuffer) != ctx.saveData->ArchipelagoSlot();
+    ImGui::BeginDisabled(!canSwitch || !changed);
+    if (ImGui::Button("Use this slot's saves")) {
+        UI::SwitchArchipelagoSlot(ctx, slotBuffer);
+    }
+    ImGui::EndDisabled();
+    if (!canSwitch && changed) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(return to the SMAS title or game select first)");
+    }
+    const std::string slot = ctx.saveData->ArchipelagoSlot();
+    ImGui::TextDisabled("Using: %s", slot.empty() ? "no slot (Save/)"
+                                                   : ("\"" + slot + "\" (Save/" +
+                                                      Games::SMAS::SaveData::ArchipelagoSlotDirectory(slot).generic_string() +
+                                                      "/)").c_str());
+
+    // Archipelago's item-class colours on the world's checks (Randomizer/CheckTints.h).
+    UI::SectionHeader("Check colours");
+    ImGui::TextWrapped("In Archipelago mode, coins, item blocks, SMB2 grass and SMB3 Toad house chests take the "
+                       "colour of the item they hold until they are collected: progression (purple), useful (blue) "
+                       "or filler (cyan). A trap shows as progression or useful. Connecting will tell the port what "
+                       "each location holds.");
+    UI::CVarCheckbox("Preview check colours", UI::kCVarArchipelagoPreviewClasses, false,
+                     "Until Archipelago is connected: give every unchecked location a colour picked from its ID, "
+                     "to see the tints in play.");
 
     if (mode != Games::SMAS::SaveMode::Normal) {
         // The check catalogue (Randomizer/Checks.h): what each file has checked.

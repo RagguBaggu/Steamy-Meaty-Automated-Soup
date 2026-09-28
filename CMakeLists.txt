@@ -57,6 +57,8 @@ add_library(smas_engine STATIC
     Source/Randomizer/Generator.cpp
     Source/Randomizer/Catalog.cpp
     Source/Randomizer/Checks.cpp
+    Source/Randomizer/CheckTints.cpp
+    Source/Randomizer/CatalogJson.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
     Source/Games/SMAS/Boot.cpp
@@ -337,5 +339,17 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:RandomizerCheck>
+    )
+endif()
+
+# The randomizer's catalogue as JSON for the APWorld (Randomizer/CatalogJson.h):
+# writes Source/Randomizer/Catalog.json, which RandomizerCheck keeps honest.
+add_executable(CatalogExport Tools/CatalogExport/main.cpp)
+target_link_libraries(CatalogExport PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET CatalogExport POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:CatalogExport>
     )
 endif()

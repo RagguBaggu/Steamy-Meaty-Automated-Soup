@@ -119,4 +119,18 @@ bool Director::Empty() const {
     return true;
 }
 
+int SlopeFloor(const HostView& view, int x, int y) {
+    if (!view.slopeAt) return -1;
+    const int slope = view.slopeAt(x, y);
+    if (slope >= 0) return slope;
+    auto solid = [&view](int px, int py) {
+        const Tile t = view.tileAt(px, py);
+        return t == Tile::Solid || t == Tile::Top;
+    };
+    if (solid(x, y) && !solid(x, y - 0x10) && (view.slopeAt(x - 0x10, y) >= 0 || view.slopeAt(x + 0x10, y) >= 0)) {
+        return y & ~0x0F;
+    }
+    return -1;
+}
+
 } // namespace Games::Guest

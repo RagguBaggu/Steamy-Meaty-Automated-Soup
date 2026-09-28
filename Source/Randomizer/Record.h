@@ -6,6 +6,9 @@
 #include <string>
 #include <vector>
 
+#include <map>
+
+#include "Randomizer/Checks.h"
 #include "Randomizer/Settings.h"
 
 // A randomized game's save record, one per (save file, game), and the store
@@ -19,6 +22,9 @@
 //   'RREC' u32 length, one Record (below)             x0-4
 //   'CHKD' u32 length, u8 layout, u32 count, count x u32 location IDs: the
 //          file's checked locations (Randomizer/Checks.h), sorted
+//   'SCOU' u32 length, u8 layout, u32 count, count x (u32 location ID, u8
+//          ItemClass): what the file's Archipelago locations hold, as
+//          shown (Randomizer/Checks.h), sorted by ID
 //   anything else: kept byte for byte and written back, so a file written by
 //   a newer port (an Archipelago 'APST' chunk, say) survives an older one.
 //
@@ -76,8 +82,14 @@ public:
     bool IsChecked(int file, uint32_t location) const;
     // True if it was new (and so the store is now dirty).
     bool MarkChecked(int file, uint32_t location);
-    // Drops every check of `game` from the file.
+    // Drops every check of `game` from the file (and its item classes).
     void ClearChecks(int file, int game);
+
+    // What each location holds, as shown until it is checked (ItemClass;
+    // the Archipelago client sets them when it scouts). None erases.
+    ItemClass LocationClass(int file, uint32_t location) const;
+    void SetLocationClass(int file, uint32_t location, ItemClass itemClass);
+    const std::map<uint32_t, ItemClass>& LocationClasses(int file) const;
 
     // Bit file * 4 + game set for every record present -- the shell's chunk
     // index, which is what Games::SMAS::Boot::Options takes.
@@ -99,6 +111,7 @@ private:
     std::array<std::array<std::optional<Record>, kGameCount>, kFileCount> records_{};
     std::array<std::vector<Unknown>, kFileCount> unknown_{};
     std::array<std::vector<uint32_t>, kFileCount> checked_{};
+    std::array<std::map<uint32_t, ItemClass>, kFileCount> classes_{};
     bool dirty_ = false;
 };
 

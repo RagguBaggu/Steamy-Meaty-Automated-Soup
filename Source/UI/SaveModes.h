@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "Randomizer/Record.h"
@@ -18,6 +19,16 @@ struct UIContext;
 // The active save mode (Games::SMAS::SaveMode's value), so the app boots
 // back into the mode it was left in.
 inline constexpr const char* kCVarSaveMode = "gSaveMode";
+// The Archipelago slot whose save set Archipelago mode uses
+// (Games::SMAS::SaveData::SetArchipelagoSlot); "" for the unnamed set.
+inline constexpr const char* kCVarArchipelagoSlot = "gArchipelago.SlotName";
+
+// Switches Archipelago mode's save set to `slot`'s and remembers it. Only
+// while the SMAS shell is running (title or game select), never under a
+// game; false if refused.
+bool SwitchArchipelagoSlot(UIContext& ctx, const std::string& slot);
+// Whether that is allowed now: the shell, not a game, is running.
+bool CanSwitchArchipelagoSlot(UIContext& ctx);
 
 // After every game frame: takes the frame's checks into the running file,
 // carries out the shell's save-mode step, drops an erased file's record, and
@@ -51,9 +62,25 @@ std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game);
 // `game`'s checks -- Archipelago mode, or Randomizer mode on a file with a
 // record for it; never during an attract demo.
 bool ChecksActive(UIContext& ctx, int game);
+// Debug, until the Archipelago client scouts locations: every unchecked
+// location with no class of its own shows one picked from its ID, so the
+// tints can be seen (Randomizer::ItemClass).
+inline constexpr const char* kCVarArchipelagoPreviewClasses = "gArchipelago.PreviewItemClasses";
+// What each of the running file's locations shows until it is checked
+// (Randomizer::ItemClass, from the file's scouted classes): empty outside
+// Archipelago mode, so the games tint nothing.
+Randomizer::ItemClassLookup ItemClasses(UIContext& ctx);
+
 // Archipelago mode, outside an attract demo: what turns on the play changes
 // that make more checks (SMB3's every-chest Toad houses).
 bool ArchipelagoActive(UIContext& ctx);
+// Archipelago mode's files always use Enhanced Save, for every game that
+// has it; the Enhancements page shows it ticked and locked.
+bool EnhancedSaveForced(UIContext& ctx);
+// A randomized run (Randomizer mode with a record for `game`, or
+// Archipelago mode; never an attract demo): SMB3's cleared level panels can
+// always be entered again.
+bool RandomizedRun(UIContext& ctx, int game);
 
 // The Randomizer menu's CVar for one of `game`'s settings, e.g.
 // "gRandomizer.SMB1.LevelShuffle".

@@ -12,6 +12,7 @@
 #include "UI/GameOptions.h"
 #include "UI/GameTools.h"
 #include "UI/Menu.h"
+#include "UI/SaveModes.h"
 #include "UI/UIContext.h"
 #include "UI/Widgets.h"
 
@@ -34,20 +35,35 @@ void ForgivingDamageCheckbox(const char* cvar) {
                      "instead of shrinking him straight to small. Super Mario still shrinks as usual.");
 }
 
-void DrawSmb1QualityOfLife(UI::UIContext&) {
+// Enhanced Save's checkbox: ticked and locked in Archipelago mode, whose
+// files always use it (UI/SaveModes.h).
+void EnhancedSaveCheckbox(UI::UIContext& ctx, const char* cvar, const char* tooltip) {
+    if (!UI::EnhancedSaveForced(ctx)) {
+        UI::CVarCheckbox("Enhanced Save", cvar, false, tooltip);
+        return;
+    }
+    bool on = true;
+    ImGui::BeginDisabled();
+    ImGui::Checkbox("Enhanced Save", &on);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("(always on in Archipelago mode)");
+}
+
+void DrawSmb1QualityOfLife(UI::UIContext& ctx) {
     UI::SectionHeader("Physics");
     BrickBounceCheckbox(UI::kCVarSmb1NesBrickBounce);
     UI::SectionHeader("Damage");
     ForgivingDamageCheckbox(UI::kCVarSmb1ForgivingDamage);
     UI::SectionHeader("Saving");
-    UI::CVarCheckbox("Enhanced Save", UI::kCVarSmb1EnhancedSave, false,
+    EnhancedSaveCheckbox(ctx, UI::kCVarSmb1EnhancedSave,
                      "Game select lets you start from any level you have reached, not just the start of a "
                      "world, the way The Lost Levels does. Each save records the furthest world and level in "
                      "a separate fileNex.sav beside the file, so the vanilla save stays as it is. Progress "
                      "counts from the first save made with this on.");
 }
 
-void DrawSmb2QualityOfLife(UI::UIContext&) {
+void DrawSmb2QualityOfLife(UI::UIContext& ctx) {
     UI::SectionHeader("Health");
     UI::CVarCheckbox("Keep Extra Hearts", UI::kCVarSmb2KeepExtraHearts, false,
                      "The extra hearts from subspace mushrooms stay with you from level to level, and each level "
@@ -56,15 +72,15 @@ void DrawSmb2QualityOfLife(UI::UIContext&) {
                      "heals you and gives an extra life. Hearts are not saved to the file, so they start over "
                      "when you load it.");
     UI::SectionHeader("Saving");
-    UI::CVarCheckbox("Enhanced Save", UI::kCVarSmb2EnhancedSave, false,
+    EnhancedSaveCheckbox(ctx, UI::kCVarSmb2EnhancedSave,
                      "Game select lets you start from any level you have reached, not just the start of a "
                      "world, the way The Lost Levels does. SMB2 already saves the furthest level; the SMAS "
                      "menu just never offered it.");
 }
 
-void DrawSmb3QualityOfLife(UI::UIContext&) {
+void DrawSmb3QualityOfLife(UI::UIContext& ctx) {
     UI::SectionHeader("Saving");
-    UI::CVarCheckbox("Enhanced Save", UI::kCVarSmb3EnhancedSave, false,
+    EnhancedSaveCheckbox(ctx, UI::kCVarSmb3EnhancedSave,
                      "Reloading a file keeps the levels you cleared on its furthest world (they show as your M "
                      "or L panels), not only the fortresses and locks, and a cleared level can be entered "
                      "again. Toad houses and spade panels come back as they always have. Your power-up is "

@@ -148,7 +148,10 @@ public:
         std::array<int, kSlots> xBefore{};
         for (uint8_t slot = 0; slot < kSlots; ++slot) xBefore[slot] = SlotX(slot);
 
-        if (!view.frozen) game_->GuestRunSprites();
+        if (!view.frozen) {
+            game_->GuestRunSprites();
+            if (view.slopeAt) FollowSlopes(view);
+        }
         events.hurt = events.hurt || game_->TakeGuestHurt();
 
         // Stood on: CODE_12E169's mark in the slot's collision bits starts a
@@ -239,7 +242,10 @@ public:
             if (bank == 0) continue;
             Soup::PPU::GuestObj o;
             o.x = static_cast<int16_t>(x);
-            o.y = y;
+            // SMB2U writes its OAM a line above SMB1's and SMB3's for the
+            // same world Y (its own background scroll matches): on SMB1's and
+            // SMB3's ground a Shy Guy stood a pixel high.
+            o.y = static_cast<uint8_t>(y + 1);
             o.tile = static_cast<uint16_t>(R8(entry + 2) | ((R8(entry + 3) & 0x01) << 8));
             o.attr = R8(entry + 3);
             o.large = (size & 0x02) != 0;
@@ -290,18 +296,65 @@ private:
         }
     }
 
+    void FollowSlopes(const Guest::HostView& view) {
+        // Not in SMB2U: the host's slopes (Guest::SlopeFloor). A walker --
+        // the land pool but the Beezos, which fly -- alive, not thrown, whose
+        // feet (Y + $10, where SMB2U stands a sprite on a tile) are in or
+        // just above a slope's cell stands on its floor: moved there, its
+        // fall stopped, and the OAM entries it drew this frame moved with it.
+        static constexpr uint8_t kWalkers[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                                               0x09, 0x0D, 0x0E, 0x1A, 0x23, 0x24, 0x25, 0x29};
+        const auto& owners = game_->GuestOamOwners();
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            const uint8_t id = R8(Ram::NorSpr_SpriteID + slot);
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0 ||
+                std::find(std::begin(kWalkers), std::end(kWalkers), id) == std::end(kWalkers)) {
+                continue;
+            }
+            const int y = SlotY(slot);
+            const int feet = y + 0x10 + windowTop_;
+            const int x = SlotX(slot) + 8 + windowLeft_;
+            int floor = -1;
+            for (int probe : {feet, feet - 0x10, feet + 0x08}) {
+                floor = Guest::SlopeFloor(view, x, probe);
+                if (floor >= 0) break;
+            }
+            if (floor < 0) continue;
+            const int8_t ySpeed = static_cast<int8_t>(R8(Ram::NorSpr_YSpeed + slot));
+            const int delta = floor - feet;
+            if (delta > 0 && (ySpeed < 0 || delta > 4)) continue; // above it: rising, or falling onto it
+            if (delta < -0x10) continue;                          // well under it: in a wall
+            W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(y + delta));
+            W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>((y + delta) >> 8));
+            W8(Ram::NorSpr_YSpeed + slot, 0x00);
+            for (uint32_t e = 0; e < 128; ++e) {
+                if (owners[e] != slot) continue;
+                const uint32_t entryY = 0x0800 + e * 4 + 1;
+                if (R8(entryY) != 0xF0) W8(entryY, static_cast<uint8_t>(R8(entryY) + delta));
+            }
+        }
+    }
+
     void FillTerrain(const Guest::HostView& view, int cameraX) {
         const int first = std::max(0, (cameraX >> 8) - 1), last = std::min(kPages - 1, (cameraX >> 8) + 2);
         for (int page = first; page <= last; ++page) {
             for (int row = 0; row < kRows; ++row) {
                 for (int column = 0; column < 16; ++column) {
                     uint8_t tile = kTileEmpty;
+                    const int wx = windowLeft_ + page * 256 + column * 16 + 8, wy = windowTop_ + row * 16 + 8;
                     if (view.tileAt) {
-                        switch (view.tileAt(windowLeft_ + page * 256 + column * 16 + 8, windowTop_ + row * 16 + 8)) {
+                        switch (view.tileAt(wx, wy)) {
                             case Guest::Tile::Solid: tile = kTileSolid; break;
                             case Guest::Tile::Top: tile = kTileFloor; break;
                             default: break;
                         }
+                    }
+                    // A slope, the flat cell at its top and the ground under
+                    // a slope are open (Guest::SlopeFloor): FollowSlopes puts
+                    // a walker on their floor instead.
+                    if (tile != kTileEmpty && view.slopeAt &&
+                        (Guest::SlopeFloor(view, wx, wy) >= 0 || view.slopeAt(wx, wy - 0x10) >= 0)) {
+                        tile = kTileEmpty;
                     }
                     W8(0x7E2000 + static_cast<uint32_t>(page) * 0xF0 + static_cast<uint32_t>(row) * 16 +
                            static_cast<uint32_t>(column),

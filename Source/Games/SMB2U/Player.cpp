@@ -30,6 +30,7 @@
 #include "Core/Bus.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB2U/SpriteSlots.h"
+#include "Randomizer/Checks.h"
 
 namespace Games::SMB2U {
 
@@ -58,6 +59,12 @@ public:
 
     // Routines this unit reaches but does not translate (logged by Game).
     std::vector<const char*> stubs;
+    // Not in the cartridge: the grass cells pulled this frame, outside a
+    // vase or subspace, for the check catalogue (Game::ReportPlucks).
+    struct Pluck {
+        uint8_t screen, cell, tile;
+    };
+    std::vector<Pluck> plucks;
 
 private:
     // =====================================================================
@@ -1181,7 +1188,15 @@ private:
             CODE_128896();
             return;
         }
+        // Not in the cartridge: the cell ($E9 its buffer screen, $E7 its
+        // row and column) and the grass tile, kept for the check catalogue
+        // if the pull finds a free slot. In subspace ($E9 is the room's own
+        // screen) the grass is a copy of the level's, and is no check.
+        const Pluck pluck{R8(0xE9), R8(0xE7), R8(0x00)};
+        const bool inLevel = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0;
+        const uint8_t carrying = R8(Ram::Player_CarryingSomethingFlag);
         CODE_1286CF();
+        if (inLevel && R8(Ram::Player_CarryingSomethingFlag) != carrying) plucks.push_back(pluck);
     }
 
     // CODE_128896: a door (Y = its index in DATA_119BAE): Up, centred
@@ -1929,6 +1944,15 @@ void Game::Player_CODE_128008() {
     PlayerEngine engine(bus_, &cpu_);
     engine.Player();
     for (const char* name : engine.stubs) Stub(name, "M4");
+    // Not in the cartridge: a pulled patch of grass is a check (Randomizer/
+    // Checks.h), keyed by the level and sublevel it is in and its cell.
+    if (options_.reportChecks) {
+        const uint8_t area = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) * 10 + R8(Ram::Level_CurrentSublevelOfLevel));
+        for (const auto& p : engine.plucks) {
+            checks_.push_back(Randomizer::PickupLocation(2, Randomizer::CheckKind::Grass, area,
+                                                         static_cast<uint16_t>(p.screen << 8 | p.cell), false));
+        }
+    }
 }
 
 void Game::PlayerNoInput_CODE_128000() {

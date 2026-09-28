@@ -1624,6 +1624,8 @@ void Game::SetGrowVineAtLevelEntranceFlag() {
 void Game::LoadLevelHeader() {
     // CODE_0EC3BD: resolve the sprite and object streams for the
     // sublevel and parse the two header bytes.
+    pickupArea_ = sublevelIDAndTileset_; // not in the cartridge: the check catalogue's area (SmbPickups.inc)
+    pickupVariant_ = hardModeActiveFlag_ != 0;
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
     unknownRAM00BA_ = currentLevelType_;
     const uint8_t tilesetIndex = currentLevelType_;

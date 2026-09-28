@@ -149,7 +149,10 @@ void Game::GuestClear() {
 }
 
 int Game::GuestBandTop(const Guest::HostView& view) {
-    return view.cameraY & ~0x0F;
+    // The band's 13 terrain rows (Y $20-$EF) end a row below the host's
+    // playfield: SMB1's and The Lost Levels' own rows exactly (camera 0,
+    // 224 lines), and all of SMB3's shorter one.
+    return (view.cameraY + view.screenHeight + 0x10 - 0xF0) & ~0x0F;
 }
 
 void Game::GuestFillTerrain(const Guest::HostView& view, int bandTop) {
@@ -171,6 +174,13 @@ void Game::GuestFillTerrain(const Guest::HostView& view, int bandTop) {
                         metatile = kGuestSolidMetatile;
                     }
                 }
+                // A slope, the flat cell at its top end and the ground under
+                // a slope are open to the grid: GuestFollowSlopes puts a
+                // walker on their floor instead, so none of them is a wall.
+                if (metatile != 0x00 && view.slopeAt &&
+                    (Guest::SlopeFloor(view, worldX, worldY) >= 0 || view.slopeAt(worldX, worldY - 16) >= 0)) {
+                    metatile = 0x00;
+                }
                 wram_[0x0500 + half + static_cast<uint32_t>(row) * 16 + static_cast<uint32_t>(column)] = metatile;
             }
         }
@@ -180,6 +190,7 @@ void Game::GuestFillTerrain(const Guest::HostView& view, int bandTop) {
 void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     guestMode_ = true;
     guestEvents_ = &events;
+    guestView_ = &view;
 
     // The band follows the camera: a vertical scroll moves every sprite the
     // other way.
@@ -264,6 +275,9 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     }
     ProcessContactSprites();
     ProcessCoinAndHammerSprites();
+    if (view.slopeAt) {
+        GuestFollowSlopes(view, bandTop);
+    }
 
     // The host's attacks, against each live slot's hitbox (screen space,
     // CODE_03E9CC's), as a fireball would kill.
@@ -310,7 +324,62 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     musicCh1_ = 0;
 
     guestEvents_ = nullptr;
+    guestView_ = nullptr;
     guestMode_ = false;
+}
+
+bool Game::GuestSlopeUnderFoot(uint8_t slot) const {
+    // In guest mode, whether a host slope's floor (Guest::SlopeFloor) is
+    // within a tile of the sprite's feet: the open cell SMB1's grid shows
+    // there is a slope, not a ledge. False outside guest mode.
+    if (!guestMode_ || guestView_ == nullptr || !guestView_->slopeAt) return false;
+    const int bandY = (wram_[kRAM_NorSpr_YPosHi + slot] << 8) | wram_[kRAM_NorSpr_YPosLo + slot];
+    const int feet = guestCameraY_ + (bandY - 0x100) + 0x18;
+    const int x = GuestSlotX(slot) + 8;
+    for (int probe : {feet, feet + 0x08, feet - 0x10}) {
+        const int floor = Guest::SlopeFloor(*guestView_, x, probe);
+        if (floor >= 0 && floor >= feet - 0x10 && floor <= feet + 0x10) return true;
+    }
+    return false;
+}
+
+void Game::GuestFollowSlopes(const Guest::HostView& view, int bandTop) {
+    // Not in SMB1: the host's slopes. A walker (the Koopas, the Buzzy
+    // Beetle, the Goomba, the bouncing Parakoopa, the Spiny, the Hammer Bro)
+    // whose feet (Y + $18, where SMB1 lands it on a tile) are in or just
+    // above a slope's cell (or the flat cell at its top) stands on its floor: moved there, its fall
+    // stopped, and this frame's OAM entries (six from its $0B45 index)
+    // moved with it. One rising or well above the floor is left to fall.
+    static constexpr uint8_t kWalkers[] = {0x00, 0x01, 0x02, 0x03, 0x05, 0x06, 0x0E, 0x12};
+    for (uint8_t slot = 0; slot < kGuestSlots - 1; ++slot) {
+        const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
+        if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 ||
+            std::find(std::begin(kWalkers), std::end(kWalkers), id) == std::end(kWalkers)) {
+            continue;
+        }
+        const int bandY = (SlotRead(kRAM_NorSpr_YPosHi, slot) << 8) | SlotRead(kRAM_NorSpr_YPosLo, slot);
+        const int feet = bandTop + (bandY - 0x100) + 0x18;
+        const int x = GuestSlotX(slot) + 8;
+        int floor = -1;
+        for (int probe : {feet, feet - 0x10, feet + 0x08}) {
+            floor = Guest::SlopeFloor(view, x, probe);
+            if (floor >= 0) break;
+        }
+        if (floor < 0) continue;
+        const int8_t ySpeed = static_cast<int8_t>(SlotRead(kRAM_NorSpr_YSpeed, slot));
+        const int delta = floor - feet;
+        if (delta > 0 && (ySpeed < 0 || delta > 4)) continue; // above it: rising, or falling onto it
+        if (delta < -0x10) continue;                          // well under it: in a wall, not on a slope
+        SlotWrite(kRAM_NorSpr_YPosHi, slot, static_cast<uint8_t>((bandY + delta) >> 8));
+        SlotWrite(kRAM_NorSpr_YPosLo, slot, static_cast<uint8_t>(bandY + delta));
+        SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
+        const uint32_t oam = kOAMBuffer + wram_[kSpriteOAMIndexTable + slot];
+        for (uint32_t e = 0; e < 6; ++e) {
+            uint8_t& entryY = wram_[oam + e * 4 + 1];
+            if (entryY != 0xF0) entryY = static_cast<uint8_t>(entryY + delta);
+        }
+    }
 }
 
 void Game::GuestHazards(std::vector<Guest::Attack>& out) const {

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Randomizer/CheckTints.h"
 
 namespace Soup {
 class Bus;
@@ -214,14 +215,24 @@ public:
         // checked -- a level panel cleared, a Toad house chest opened -- for
         // TakeChecks.
         bool reportChecks = false;
+        // Archipelago: what each location shows until it is checked
+        // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
+        Randomizer::ItemClassLookup itemClasses;
         // Every chest of a Toad house opens before the house lets the
         // player go (each one a check), where the cartridge leaves after the
         // first (LevelEngine::ToadHouse).
         bool toadHouseAllChests = false;
+        // A randomized run: a cleared level panel can be entered again, as
+        // with Enhanced Save, whatever that option says (CODE_238BA7's
+        // re-entry; the cleared bits themselves are Enhanced Save's).
+        bool levelReentry = false;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // After each frame (Cartridge): tint the tilemap entries of the checks on
+    // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
+    void UpdateCheckTints();
     // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
     // other games' enemies in this game's levels. Cartridge sets it; only
     // an enemy shuffle with "enemies from all games" ever uses it.
@@ -230,6 +241,16 @@ public:
     // top-left), as if a list entry had named it. False: no director, or no
     // room.
     bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
+    // Debug: the scene this game hands its guests (GuestHost.cpp).
+    Guest::HostView DebugGuestHostView() const { return GuestHostView(); }
+    // Debug, for the pickup scanner: the level's tile at world (x, y), its
+    // cell (tile memory address less $2000), and the loaded area's data.
+    uint8_t DebugLevelTile(int x, int y) const { return GuestLevelTile(x, y); }
+    uint16_t DebugLevelTilePosition(int x, int y) const {
+        return static_cast<uint16_t>((GuestLevelTileAddress(x, y) - 0x2000) & 0x7FFF);
+    }
+    bool DebugVerticalLevel() const;
+    uint32_t DebugAreaData() const { return pickupAreaData_; }
 
 private:
     // --- WRAM and registers, through the bus (see point 2 above) ---
@@ -572,8 +593,14 @@ private:
     // played comes from -- the content's, in a shuffled one; 0 for none (a
     // Hammer Bros battle, the warp zone).
     std::vector<uint32_t> checks_;                   // TakeChecks
+    Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    bool tintInLevel_ = false;                  // a level's frames run, until it is left
     uint16_t checkPanel_ = 0;
     uint8_t checkMapSprite_ = 0; // a Hammer Bros battle: the Bro's map-sprite slot + 1
+    uint16_t checkWhiteHouse_ = 0;    // a white Toad house: the panel of the level that earned it
+    uint16_t whiteHouseEarnedBy_ = 0; // the last level cleared with its $D4 controller set to the house
+    uint32_t pickupAreaData_ = 0;     // the level data the loaded area came from (LoadLevelScreen_CODE_208753)
+    void ReportPickupHits(const std::vector<uint32_t>& hits);
     void CheckEnterLevel(bool battle);               // CODE_2086FB, before RandoPickLevel
     void CheckLeaveLevel();                          // CODE_208F7C
     static bool ToadHouseChestClosed(void* context, int chest); // LevelEngine::ToadHouse::chestClosed
@@ -624,7 +651,9 @@ private:
     std::array<uint16_t, 0x200> guestEntry_{};
     bool guestEntries_ = false;
     uint8_t GuestLevelTile(int x, int y) const;
+    uint16_t GuestLevelTileAddress(int x, int y, uint16_t* flags = nullptr) const; // its cell in tile memory
     Guest::Tile GuestTileAt(int x, int y) const;
+    int GuestSlopeAt(int x, int y) const; // HostView::slopeAt
     Guest::HostView GuestHostView() const;
     static bool EngineSpawnHook(void* context, uint16_t idOffset, bool vertical);
     void GuestFrame();   // the level loop, after the sprite passes

@@ -378,6 +378,7 @@ int main(int argc, char** argv) {
     if (havePremadeSaveFileData) {
         saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
     }
+    saveData.SetArchipelagoSlot(UI::CVarGetString(UI::kCVarArchipelagoSlot, "")); // Archipelago mode's save set
     saveData.LoadInto(bus);
 
     // ...and write it back out again when it changes. LoadInto alone was

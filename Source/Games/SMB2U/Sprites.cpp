@@ -5803,6 +5803,7 @@ void Game::GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y) {
 }
 
 void Game::GuestRunSprites() {
+    guestOamOwner_.fill(0xFF);
     guestMode_ = true;
     Sprites_CODE_129B00();
     guestMode_ = false;

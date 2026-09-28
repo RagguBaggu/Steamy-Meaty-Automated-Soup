@@ -135,7 +135,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetIoHook(&Game::TraceIo, this);
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
-    engine.enhancedSaveReentry = options_.enhancedSave;
+    engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
     if (!options_.enemyMap.empty()) {
         engine.SetSlotHook(&Game::EngineSlotHook, this);
     }
@@ -153,11 +153,23 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         Game* game;
         LevelEngine::ToadHouse& house;
         ~ReportChest() {
-            if (house.opened >= 0 && game->options_.reportChecks && game->checkPanel_ != 0) {
+            if (house.opened < 0 || !game->options_.reportChecks) return;
+            if (game->checkWhiteHouse_ != 0) {
+                game->checks_.push_back(Randomizer::Smb3WhiteHouseLocation(game->checkWhiteHouse_));
+            } else if (game->checkPanel_ != 0) {
                 game->checks_.push_back(Randomizer::Smb3ChestLocation(game->checkPanel_, static_cast<uint8_t>(house.opened)));
             }
         }
     } reportChest{this, house};
+    std::vector<uint32_t> pickupHits; // not in the cartridge: the check catalogue (Randomizer.cpp)
+    if (options_.reportChecks) engine.SetPickupHits(&pickupHits);
+    struct ReportPickups {
+        Game* game;
+        std::vector<uint32_t>& hits;
+        ~ReportPickups() {
+            if (!hits.empty()) game->ReportPickupHits(hits);
+        }
+    } reportPickups{this, pickupHits};
     try {
         const bool known = engine.Run(address, a, x, y);
         lastEngineX_ = engine.RegX();
@@ -452,6 +464,7 @@ Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
     if (tileset != 0x10 && tileset != 0x11) {
         // Y is 0 from CODE_20873C's loop; X is not read before the
         // initialisers set it.
+        pickupAreaData_ = R24(Ram::Level_LevelDataPtrLo); // not in the cartridge: the check catalogue's area
         RunLevelLoader(tileset, 0x00, 0x00);
         ResetSpriteOAM();
         SetMap16TileAttributeDataTable();
@@ -873,6 +886,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         W8(0x0781, 0x00);
         W8(0x0780, 0x00);
         if (debugFrameHook_) debugFrameHook_(false);
+        tintInLevel_ = true; // not in the cartridge: Archipelago's check colours
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
         if (R8(Ram::Level_Player_DeathState) != 0x03) {
             RunLevelEngine(0x278FC1, 0x00, 0x00, 0x00);
@@ -931,6 +945,7 @@ Game::Next Game::LevelDone_CODE_208F76() {
 Game::Next Game::LevelDone_CODE_208F7C() {
     // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
     CheckLeaveLevel(); // not in the cartridge: the check catalogue (Randomizer.cpp)
+    tintInLevel_ = false;
     RandoLeaveLevel(); // not in the cartridge: the randomizer's slot's world back (Randomizer.cpp)
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));

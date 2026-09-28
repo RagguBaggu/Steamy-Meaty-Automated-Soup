@@ -55,6 +55,7 @@ constexpr uint32_t kFleeingAirshipLevelPtrs = 0x21D7DD;
 constexpr uint32_t kFleeingAirshipSpritePtrs = 0x21D7F5;
 constexpr uint8_t kAirshipMapSprite = 0x02; // DATA_29C073's CODE_29C0E9 entry
 constexpr uint8_t kTilesetAirship = 0x0A;
+constexpr uint8_t kWhiteHouseMapSprite = 0x0A; // SpriteID_OWSpr0A_BlueToadHouse (CODE_29C138)
 
 // Whether entering map sprite `id` plays the level of the panel it stands
 // on: CODE_29C06F leaves CODE_29BF84's positional pick alone (CODE_29C10B,
@@ -184,6 +185,7 @@ void Game::RandoLeaveLevel() {
 void Game::CheckEnterLevel(bool battle) {
     checkPanel_ = 0;
     checkMapSprite_ = 0;
+    checkWhiteHouse_ = 0;
     if (battle || (!options_.reportChecks && !options_.toadHouseAllChests)) {
         return;
     }
@@ -214,6 +216,10 @@ void Game::CheckEnterLevel(bool battle) {
         for (const Randomizer::LevelEntry& e : levels) {
             if (e.world == world && e.kind == Randomizer::LevelKind::WorldBoss) panel = e.id;
         }
+    } else if (mapSprite == kWhiteHouseMapSprite) {
+        // The white Toad house: the level whose coins raised it (CheckLeaveLevel).
+        checkWhiteHouse_ = whiteHouseEarnedBy_;
+        return;
     }
     // A shuffled slot plays another panel's level: that panel is the check.
     if (options_.levelMap.size() == levels.size()) {
@@ -228,6 +234,12 @@ void Game::CheckEnterLevel(bool battle) {
 }
 
 void Game::CheckLeaveLevel() {
+    // A clear of a level whose $D4 controller asked for the white Toad house
+    // ($7E3964 = 1, reset at every level's start): the house the map may now
+    // raise is this level's.
+    if (R8(0x0713) == 0 && R8(0x7E3964) == 0x01 && checkPanel_ != 0) {
+        whiteHouseEarnedBy_ = checkPanel_;
+    }
     if (options_.reportChecks && R8(0x0713) == 0) {
         if (checkMapSprite_ != 0) {
             checks_.push_back(Randomizer::Smb3BattleLocation(static_cast<uint8_t>(checkPanel_ >> 12),
@@ -238,6 +250,19 @@ void Game::CheckLeaveLevel() {
     }
     checkPanel_ = 0;
     checkMapSprite_ = 0;
+}
+
+void Game::ReportPickupHits(const std::vector<uint32_t>& hits) {
+    // The engine's hits (LevelEngine::SetPickupHits): each tile's cell in
+    // the area it is in, the area by its level data's scanned number.
+    const int area = Randomizer::Smb3AreaIndex(pickupAreaData_);
+    if (area < 0) return;
+    for (uint32_t hit : hits) {
+        const int x = static_cast<int>(hit & 0xFFF) << 4, y = static_cast<int>((hit >> 12) & 0xFFF) << 4;
+        const auto kind = static_cast<Randomizer::CheckKind>(hit >> 28);
+        const uint16_t position = static_cast<uint16_t>((GuestLevelTileAddress(x, y) - 0x2000) & 0x7FFF);
+        checks_.push_back(Randomizer::PickupLocation(3, kind, static_cast<uint8_t>(area), position, false));
+    }
 }
 
 bool Game::ToadHouseChestClosed(void* context, int chest) {
@@ -409,6 +434,56 @@ void Game::RandoSendGuestTags() {
 void Game::RandoForgetGuestBanks() {
     randoGfx_.bankFor.fill(0);
     randoGfx_.bankHome.fill(0);
+}
+
+// Archipelago's item-class colours (Randomizer/CheckTints.h) on the coins
+// and blocks of the area being played, and on a Toad house's closed
+// chests, from a level's first frame until it is left. BG1 is a 64x64 map at
+// VRAM $0000 (BG1SC $03) that holds level pixel (x, y) at map pixel
+// (x mod 512, y mod 512) in horizontal and vertical levels alike. A pickup
+// is tinted while it is on screen and its cell still holds the tile the
+// scan found (a coin taken or a block hit changes it).
+void Game::UpdateCheckTints() {
+    if (options_.itemClasses && tintInLevel_) {
+        const int cameraX = R8(0x0211) * 256 + R8(0x0210), cameraY = R8(0x0217) * 256 + R8(0x0216);
+        const bool vertical = R8(Ram::Level_IsVerticalLevelFlag) != 0;
+        auto onScreen = [&](int x, int y) {
+            return x - cameraX >= -16 && x - cameraX < 256 && y - cameraY >= -16 && y - cameraY < 240;
+        };
+        auto add = [&](int x, int y, Randomizer::ItemClass c) {
+            checkTints_.AddMetatile(ppu_, 0, (x & 0x1FF) >> 3, (y & 0x1FF) >> 3, c);
+        };
+        if (const int area = Randomizer::Smb3AreaIndex(pickupAreaData_); area >= 0) {
+            for (const Randomizer::Pickup& pk : Randomizer::PickupsInArea(3, static_cast<uint8_t>(area), false)) {
+                const int k = pk.position;
+                const int x = vertical ? (k & 0x0F) * 16 : (k / 0x1B0) * 256 + ((k % 0x1B0) & 0x0F) * 16;
+                const int y = vertical ? (k >> 4) * 16 : ((k % 0x1B0) >> 4) * 16;
+                if (!onScreen(x, y) || GuestLevelTile(x, y) != pk.tile) {
+                    continue;
+                }
+                add(x, y, options_.itemClasses(pk.Id()));
+            }
+        }
+        // A Toad house's chests: each closed one is its lid's $81 $82 over
+        // $83 $84 (DATA_258F52), in the third of the room the chest pick
+        // reads (ToadHouseChestClosed).
+        if (R8(Ram::Global_TilesetFromHeader) == 0x07 && (checkWhiteHouse_ != 0 || checkPanel_ != 0)) {
+            for (int y = 0; y < 0x1B0; y += 0x10) {
+                for (int x = 0; x < 0x100; x += 0x10) {
+                    if (GuestLevelTile(x, y) != 0x81) continue;
+                    const uint8_t chest = static_cast<uint8_t>(x < 0x60 ? 0 : x < 0x90 ? 1 : 2);
+                    const uint32_t id = checkWhiteHouse_ != 0 ? Randomizer::Smb3WhiteHouseLocation(checkWhiteHouse_)
+                                                              : Randomizer::Smb3ChestLocation(checkPanel_, chest);
+                    const Randomizer::ItemClass c = options_.itemClasses(id);
+                    add(x, y, c);
+                    add(x + 16, y, c);
+                    add(x, y + 16, c);
+                    add(x + 16, y + 16, c);
+                }
+            }
+        }
+    }
+    checkTints_.Commit(ppu_);
 }
 
 } // namespace Games::SMB3

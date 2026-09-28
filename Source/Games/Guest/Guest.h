@@ -86,7 +86,21 @@ struct HostView {
     // The host's terrain at a world pixel. Called a few hundred times a
     // frame, only for points near the camera.
     std::function<Tile(int x, int y)> tileAt;
+    // The host's slopes, which a guest's 16-pixel grid cannot hold: for the
+    // cell holding (x, y), the world Y of its floor at column x if that cell
+    // is a slope, else -1. tileAt still answers Solid or Top for the cell.
+    // Empty: the host has no slopes (SMB3 is the only one).
+    std::function<int(int x, int y)> slopeAt;
 };
+
+// For a guest whose ground is a 16-pixel grid: the floor's world Y at column
+// x in the cell holding (x, y), if that cell is a slope (HostView::slopeAt)
+// or the flat cell a slope rises to -- a solid cell with open air above and
+// a slope beside it, whose top is level with the slope's end, where the
+// grid would see a wall. -1: neither, or the host has no slopes. A guest
+// opens these cells (and the ground under a slope) in its grid and sets its
+// walkers onto the floor itself.
+int SlopeFloor(const HostView& view, int x, int y);
 
 // A guest gone for good: its Spawn cookie, and whether it left the screen
 // (its entry may spawn again, as a culled sprite's does) or was killed.

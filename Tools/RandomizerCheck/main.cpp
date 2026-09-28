@@ -43,10 +43,13 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
+#include "Games/SMB1/Constants.h"
+#include "Games/SMBLL/Constants.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Record.h"
@@ -193,7 +196,26 @@ void CheckStore() {
     Check(back.Checked(2) == std::vector<uint32_t>{smb1OneOne}, "a new SMB3 record drops SMB3's checks, not SMB1's");
     back.Erase(2, 0);
     Check(back.Checked(2).empty(), "and erasing SMB1's file drops its checks, record or not");
+
+    // Item classes (what a location shows until checked): per file, in the
+    // 'SCOU' chunk, dropped with the game's checks.
+    Randomizer::Store classes;
+    classes.SetLocationClass(1, smb1OneOne, Randomizer::ItemClass::Useful);
+    classes.SetLocationClass(1, chest, Randomizer::ItemClass::Progression);
+    classes.SetLocationClass(1, Randomizer::LevelClearLocation(1, 0, 0), Randomizer::ItemClass::Filler);
+    classes.SetLocationClass(1, Randomizer::LevelClearLocation(1, 0, 0), Randomizer::ItemClass::None);
+    Randomizer::Store classesBack;
+    classesBack.LoadFileTail(1, classes.SaveFileTail(1));
+    Check(classesBack.LocationClasses(1) == classes.LocationClasses(1) && classesBack.LocationClasses(1).size() == 2 &&
+              classesBack.LocationClass(1, chest) == Randomizer::ItemClass::Progression &&
+              classesBack.LocationClass(0, chest) == Randomizer::ItemClass::None,
+          "item classes load back per file (None erases)");
+    classesBack.Erase(1, 3);
+    Check(classesBack.LocationClass(1, chest) == Randomizer::ItemClass::None &&
+              classesBack.LocationClass(1, smb1OneOne) == Randomizer::ItemClass::Useful,
+          "erasing SMB3's file drops SMB3's item classes, not SMB1's");
 }
+
 
 // --- the level shuffle's generator ------------------------------------------------
 
@@ -574,6 +596,52 @@ Blank LoadBlank() {
     return blank;
 }
 
+void CheckArchipelagoSlots(const Blank& blank) {
+    std::printf("\n-- SaveData: an Archipelago save set per slot name --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_apslots");
+    SaveData save(dir);
+    save.SetBlankFileStripe(blank.stripe);
+    save.SetMode(SaveMode::Archipelago);
+    save.SetArchipelagoSlot("Mario Fan");
+    Soup::Bus bus;
+    save.LoadInto(bus);
+    // Slot "Mario Fan": file 1 saved, a check and a top score.
+    bus.Write8(0x700010, 0x03);
+    bus.Write8(0x701FE0, 0x05);
+    save.Records().MarkChecked(0, Randomizer::LevelClearLocation(0, 0, 0));
+    save.SaveFrom(bus);
+    const fs::path fan = dir / SaveData::ArchipelagoSlotDirectory("Mario Fan");
+    Check(fs::exists(fan / "file1ap.sav") && fs::exists(fan / "globalap.sav") && fs::exists(fan / "file1exap.sav") &&
+              !fs::exists(dir / "file1ap.sav"),
+          "slot \"Mario Fan\" saves into its own folder, " + SaveData::ArchipelagoSlotDirectory("Mario Fan").generic_string() +
+              ", not Save/");
+    // Another slot: a fresh set.
+    save.SwitchArchipelagoSlot(bus, "Luigi Fan");
+    Check(std::equal(blank.stripe.begin(), blank.stripe.end(), bus.SRAMData() + 0x10) && bus.Read8(0x701FE0) == 0 &&
+              save.Records().Checked(0).empty(),
+          "switching to slot \"Luigi Fan\" loads a fresh set: file 1 NEW, no top score, no checks");
+    bus.Write8(0x700010, 0x06);
+    save.SaveFrom(bus);
+    // And back.
+    save.SwitchArchipelagoSlot(bus, "Mario Fan");
+    Check(bus.Read8(0x700010) == 0x03 && bus.Read8(0x701FE0) == 0x05 &&
+              save.Records().IsChecked(0, Randomizer::LevelClearLocation(0, 0, 0)),
+          "switching back brings \"Mario Fan\"'s file, top score and checks back");
+    Check(SaveData::ArchipelagoSlotDirectory("a/b") != SaveData::ArchipelagoSlotDirectory("a_b"),
+          "names that tidy to the same folder text still get their own folders");
+    // Without a slot the set is Save/'s, as before slots existed; outside
+    // Archipelago mode a slot change only waits for the next switch.
+    save.SwitchArchipelagoSlot(bus, "");
+    save.SaveFrom(bus);
+    Check(!fs::exists(dir / "file1ap.sav") && bus.Read8(0x700010) != 0x03, "no slot: the unnamed set in Save/, still NEW");
+    save.SwitchMode(bus, SaveMode::Normal);
+    save.SwitchArchipelagoSlot(bus, "Luigi Fan");
+    save.SwitchMode(bus, SaveMode::Archipelago);
+    Check(bus.Read8(0x700010) == 0x06, "a slot set in Normal mode is the one Archipelago mode then loads");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 void CheckSaveModes(const Blank& blank) {
     std::printf("\n-- SaveData: three modes, Normal untouched --\n");
     const fs::path dir = FreshDir("smas_randomizer_check");
@@ -756,6 +824,7 @@ struct Rig {
             }
         }
         smb1.reportChecks = reportChecks;
+        smb1.itemClasses = itemClasses;
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -768,6 +837,7 @@ struct Rig {
             }
         }
         smbll.reportChecks = reportChecks;
+        smbll.itemClasses = itemClasses;
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -777,6 +847,7 @@ struct Rig {
             }
         }
         smb2.reportChecks = reportChecks;
+        smb2.itemClasses = itemClasses;
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -786,7 +857,9 @@ struct Rig {
             }
         }
         smb3.reportChecks = reportChecks;
+        smb3.itemClasses = itemClasses;
         smb3.toadHouseAllChests = toadHouseAllChests;
+        smb3.levelReentry = levelReentry;
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -847,6 +920,8 @@ struct Rig {
     }
     bool reportChecks = false;
     bool toadHouseAllChests = false;
+    bool levelReentry = false;
+    Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
     int smb2LevelFrames = 0;
@@ -1323,6 +1398,7 @@ void CheckSmb2uGuestsInSmb1() {
     {
         Rig r;
         bool died = false, drawn = false;
+        int standsAt = 0;
         if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb2u_in_smb1_hurt"))) {
             for (int f = 0; f < 20; ++f) r.Frame(0);
             Check(r.cart->Smb1().DebugSpawnGuest(2, 0x01, marioX(r) + 72, kCellY), "an SMB2 Shy Guy spawned beside Mario");
@@ -1330,10 +1406,14 @@ void CheckSmb2uGuestsInSmb1() {
                 r.Frame(0);
                 drawn = drawn || !r.ppu.GuestObjs().empty();
                 if (f == 30) r.Shot("smb2u_shyguy_in_smb1");
+                if (f == 30) {
+                    for (const auto& o : r.ppu.GuestObjs()) standsAt = std::max<int>(standsAt, o.y + (o.large ? 16 : 8));
+                }
                 died = Wram(r, 0x000F) != 0x08;
             }
         }
         Check(drawn && died, "it is drawn, walks into small Mario, and SMB1 hurts him");
+        Check(standsAt == 208, "standing on 1-1's ground, its feet are drawn on line " + std::to_string(standsAt) + " (the ground's 208)");
     }
     {
         Rig r;
@@ -2051,14 +2131,15 @@ void CheckCatalogue() {
         for (const Randomizer::Location& l : Randomizer::Locations(g)) {
             unique = ids.insert(l.id).second && unique;
             named = named && !l.name.empty() && Randomizer::LocationGame(l.id) == g && Randomizer::IsLocation(l.id);
-            ++counts[g];
+            if (!Randomizer::IsPickupKind(Randomizer::LocationKind(l.id))) ++counts[g]; // pickups: CheckPickupCatalogue
         }
     }
     char what[200];
     std::snprintf(what, sizeof what,
-                  "SMB1 %zu, The Lost Levels %zu, SMB2U %zu, SMB3 %zu locations (want 32, 52, 20, 91 + 66 + 15)",
+                  "SMB1 %zu, The Lost Levels %zu, SMB2U %zu, SMB3 %zu locations besides the pickups (want 32, 52, 20, "
+                  "91 + 66 + 15 + 1 + 7)",
                   counts[0], counts[1], counts[2], counts[3]);
-    Check(counts[0] == 32 && counts[1] == 52 && counts[2] == 20 && counts[3] == 91 + 66 + 15, what);
+    Check(counts[0] == 32 && counts[1] == 52 && counts[2] == 20 && counts[3] == 91 + 66 + 15 + 1 + 7, what);
     Check(unique && named, "every ID is unique, names its game and has a name");
     bool shuffleCovered = true;
     for (uint8_t g = 0; g < 4; ++g) {
@@ -2117,6 +2198,47 @@ void CheckCatalogue() {
     }
     Check(bros == listed, "the Bros are exactly the map-sprite tables' Hammer/Boomerang/Sledge/Fire Bros (" +
                               std::to_string(bros.size()) + ")");
+
+    // The white Toad houses' trigger levels and the secret house's: every
+    // panel level's sprite list (three bytes an entry from its second), for
+    // the $D4 controller with bit 0 of its parameter clear, and sprite $07.
+    std::set<uint32_t> special, listedSpecial;
+    std::set<uint32_t> listsSeen;
+    for (uint32_t w = 0; w < 8; ++w) {
+        const uint32_t yTable = 0x210000u | r16(0x21D87D + 2 * w), xTable = 0x210000u | r16(0x21D88F + 2 * w);
+        const uint32_t sTable = 0x210000u | r16(0x21D8A1 + 2 * w);
+        for (uint32_t i = 0; i < xTable - yTable; ++i) {
+            const uint8_t y = r.bus.Read8(yTable + i);
+            const uint16_t panel = static_cast<uint16_t>((w << 12) | ((y >> 4) << 8) | r.bus.Read8(xTable + i));
+            const uint32_t list = r.bus.Read8(sTable + 3 * i) | (r.bus.Read8(sTable + 3 * i + 1) << 8) |
+                                  (static_cast<uint32_t>(r.bus.Read8(sTable + 3 * i + 2)) << 16);
+            if ((y & 0x0F) == 0x07 || (y & 0x0F) == 0x0F || (list >> 16) == 0 || !listsSeen.insert(list).second) continue;
+            for (uint32_t e = 1; r.bus.Read8(list + e) != 0xFF && e < 0x300; e += 3) {
+                const uint8_t id = r.bus.Read8(list + e);
+                if (id == 0xD4 && (r.bus.Read8(list + e + 2) & 0x01) == 0) special.insert(Randomizer::Smb3WhiteHouseLocation(panel));
+                if (id == 0x07) special.insert(Randomizer::Smb3ChestLocation(panel, 1));
+            }
+        }
+    }
+    for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+        if (Randomizer::LocationKind(l.id) == Randomizer::CheckKind::WhiteToadHouse ||
+            (Randomizer::LocationKind(l.id) == Randomizer::CheckKind::ToadHouseChest &&
+             std::find(Randomizer::Smb3ToadHouses().begin(), Randomizer::Smb3ToadHouses().end(), Randomizer::LocationPlace(l.id)) ==
+                 Randomizer::Smb3ToadHouses().end())) {
+            listedSpecial.insert(l.id);
+        }
+    }
+    Check(special == listedSpecial, "the white Toad houses and the secret one are exactly the levels whose sprite lists "
+                                  "earn or hold one (" + std::to_string(special.size()) + ")");
+
+    // The JSON the APWorld reads is these tables (Tools/CatalogExport).
+    std::string committed;
+    if (std::ifstream in{"Source/Randomizer/Catalog.json", std::ios::binary}) {
+        committed.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::erase(committed, '\r');
+    Check(!committed.empty() && committed == Randomizer::CatalogJson(),
+          "Source/Randomizer/Catalog.json is current (else: CatalogExport Source/Randomizer/Catalog.json)");
 }
 
 // SMB3 from game select to `world`'s map (0-based), Mario under control.
@@ -2236,6 +2358,1148 @@ void CheckSmb3MapSprites() {
     }
 }
 
+
+
+
+
+
+// One walk of a guest Goomba over SMB3 1-2's terrain, with Mario walked to
+// x `marioX` (the camera follows him, starred on the way past 1-2's own
+// enemies), then kept behind the scenery so the Goomba leaves him alone,
+// with 1-2's own sprites cleared every frame. Every frame from the 20th: its drawn feet against
+// the ground's top at its centre (a slope's floor, else the first solid or
+// platform cell), and each change of direction.
+struct SlopeWalk {
+    bool ok = false;
+    int worst = 0, frames = 0, flips = 0, minX = 99999, maxX = -99999, minFeet = 9999, lastFeet = 0;
+};
+
+SlopeWalk WalkGuestOverSlopes(uint8_t guestGame, uint8_t guestId, int marioX, int spawnX, int spawnCellY, int frames, const char* shot) {
+    namespace Ram = Games::SMB3::Ram;
+    SlopeWalk w;
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_guest_slope"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    if (!EnterSmb3Panel(h, 0x2, 0x08)) return w;
+    for (int f = 0; f < 30; ++f) h.Frame(0);
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto px = [&] {
+        return h.bus.Read8(0x7E0000u | Ram::Level_Player_XPosLo) | (h.bus.Read8(0x7E0000u | Ram::Level_Player_XPosHi) << 8);
+    };
+    // (Starred throughout, so 1-2's own enemies never kill him.)
+    for (int f = 0; f < 300 && px() < marioX; ++f) {
+        put(Ram::Level_Player_StarPowerTimer, 0xFF);
+        h.Frame(Input::kRight);
+    }
+    for (int f = 0; f < 60; ++f) {
+        put(Ram::Level_Player_BehindLayer1Flag, 0x01);
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00); // 1-2's own enemies
+        h.Frame(0);
+    }
+    Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+    auto ground = [&](int x) {
+        for (int y = 240; y < 432; ++y) {
+            const int slope = v.slopeAt ? v.slopeAt(x, y) : -1;
+            if (slope >= 0) {
+                if (y >= slope) return slope;
+                continue;
+            }
+            const auto t = v.tileAt(x, y);
+            if (t == Games::Guest::Tile::Solid || t == Games::Guest::Tile::Top) return y;
+        }
+        return -1;
+    };
+    if (!h.cart->Smb3().DebugSpawnGuest(guestGame, guestId, spawnX, spawnCellY)) return w;
+    int lastX = -1, dir = 0;
+    bool shotTaken = false;
+    for (int f = 0; f < frames; ++f) {
+        put(Ram::Level_Player_BehindLayer1Flag, 0x01);
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00); // 1-2's own enemies
+        h.Frame(0);
+        const auto& objs = h.ppu.GuestObjs();
+        if (objs.empty()) break; // gone off the screen
+        int left = 9999, bottom = -9999;
+        for (const auto& o : objs) {
+            left = std::min<int>(left, o.x < -128 ? o.x + 512 : o.x); // a tile past the right edge wraps
+            bottom = std::max<int>(bottom, o.y + (o.large ? 16 : 8));
+        }
+        v = h.cart->Smb3().DebugGuestHostView();
+        const int x = left + v.cameraX + 8, feet = bottom + v.cameraY;
+        if (f < 20) continue; // it lands first
+        if (left > 240) break; // at the screen's right edge
+        ++w.frames;
+        w.worst = std::max(w.worst, std::abs(feet - ground(x)));
+        w.minFeet = std::min(w.minFeet, feet);
+        w.lastFeet = feet;
+        w.minX = std::min(w.minX, x);
+        w.maxX = std::max(w.maxX, x);
+        if (lastX >= 0 && x != lastX) {
+            const int d = x > lastX ? 1 : -1;
+            if (dir != 0 && d != dir) ++w.flips;
+            dir = d;
+        }
+        lastX = x;
+        if (!shotTaken && f == 60) {
+            h.Shot(shot);
+            shotTaken = true;
+        }
+    }
+    w.ok = true;
+    return w;
+}
+
+void CheckSmbGuestOnSlopes() {
+    std::printf("\n-- SMB3 as host: SMB1, Lost Levels and SMB2 enemies on 1-2's slopes --\n");
+    for (uint8_t guestGame : {uint8_t{0}, uint8_t{1}, uint8_t{2}}) {
+        const char* who = guestGame == 0 ? "SMB1 Goomba" : guestGame == 1 ? "Lost Levels Goomba" : "SMB2 Shy Guy";
+        const uint8_t id = guestGame == 2 ? 0x01 : 0x06;
+        char what[300];
+        // The second hill's 45-degree side (x 416-511, 320 down to 399), with
+        // Mario stopped on the near side by the pipe on its top (the camera
+        // at 196): up to the pipe, a turn, and back down to the screen's edge.
+        const std::string name = guestGame == 0 ? "smb1" : guestGame == 1 ? "smbll" : "smb2";
+        const SlopeWalk up = WalkGuestOverSlopes(guestGame, id, 0x1C0, 440, 320, 600, (name + "_on_slope").c_str());
+        std::snprintf(what, sizeof what,
+                      "%s on the 45-degree side: up from feet 344 to %d (the pipe turns it back), %d turn, down to %d "
+                      "at x %d; its drawn feet within %d px of the ground on all %d frames",
+                      who, up.minFeet, up.flips, up.lastFeet, up.maxX, up.worst, up.frames);
+        Check(up.ok && up.minFeet <= 332 && up.flips == 1 && up.maxX >= 440 && up.lastFeet >= 344 && up.worst <= 1, what);
+        // The first hill's 22.5-degree side (x 128-191, 368 down to 399),
+        // from the flat top between them, with the camera at the start.
+        const SlopeWalk down = WalkGuestOverSlopes(guestGame, id, 0x10, 232, 352, 400, (name + "_down_slope").c_str());
+        std::snprintf(what, sizeof what,
+                      "%s down the 22.5-degree side: from x 232 to %d, its feet from 368 to %d, "
+                      "%d turns, within %d px of the ground on all %d frames",
+                      who, down.minX, down.lastFeet, down.flips, down.worst, down.frames);
+        Check(down.ok && down.minX <= 100 && down.lastFeet == 400 && down.flips == 0 && down.worst <= 1, what);
+    }
+    // A red Koopa ($03) turns at a ledge -- SMB1's grid shows a slope as
+    // open, so in guest mode a host slope under its feet is not one.
+    for (uint8_t guestGame : {uint8_t{0}, uint8_t{1}}) {
+        const SlopeWalk koopa = WalkGuestOverSlopes(guestGame, 0x03, 0x10, 232, 352, 400,
+                                                    guestGame == 0 ? "smb1_red_koopa_down_slope" : "smbll_red_koopa_down_slope");
+        char what[240];
+        std::snprintf(what, sizeof what,
+                      "%s red Koopa down the 22.5-degree side, not turning at its top: from x 232 to %d, feet to %d, "
+                      "%d turns, within %d px of the ground on all %d frames",
+                      guestGame == 0 ? "SMB1" : "Lost Levels", koopa.minX, koopa.lastFeet, koopa.flips, koopa.worst,
+                      koopa.frames);
+        Check(koopa.ok && koopa.minX <= 100 && koopa.lastFeet == 400 && koopa.flips == 0 && koopa.worst <= 1, what);
+    }
+}
+
+
+
+
+// Into the one-chest house (SMB3_LevelData_SpecialToadHouse) and open its
+// chest: walk off the ledge once Toad's message lets Mario go, stand on the
+// middle chest, Y. True if the chest's item came out.
+bool OpenSpecialHouseChest(Rig& r) {
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    for (int f = 0; f < 900 && w8(Ram::Level_Player_XPosLo) < 0x40; ++f) r.Frame(Input::kRight);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    r.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, 0x78);
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    r.Tap(Input::kY, 4, 2);
+    return w8(Ram::Level_NorSpr_CurrentStatus) != 0 &&
+           w8(Ram::Level_NorSpr_SpriteID) == Games::SMB3::Def::SpriteID_NorSpr035_ToadHouseChestItem;
+}
+
+void CheckSmb3SpecialHouses() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: a white Toad house earned by 1-4's coins, and 1-3's secret house --\n");
+    auto names = [](const std::vector<uint32_t>& ids) {
+        std::string text;
+        for (uint32_t id : ids) text += " [" + Randomizer::LocationName(id) + "]";
+        return text;
+    };
+    {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_white"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        r.toadHouseAllChests = true;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        // 1-4, cleared with its 44 coins: the $D4 controller's goal met.
+        const bool in = EnterSmb3Panel(r, 0x4, 0x0A);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        const bool controller = w8(0x7E3964) == 0x01 && w8(0x7E3965) == 0x2C;
+        r.bus.Write8(0x7E3966, 0x2C);
+        Smb3StageExit(r, true);
+        int house = -1;
+        for (int f = 0; f < 300 && house < 0; ++f) {
+            r.Frame(0);
+            for (uint8_t slot = 0; slot < 9 && house < 0; ++slot) {
+                if (w8(Ram::Overworld_OWSpr_SpriteID + slot) == 0x0A) house = slot;
+            }
+        }
+        const bool entered = house >= 0 && Smb3EnterMapSprite(r, static_cast<uint8_t>(house)) &&
+                             w8(Ram::Global_TilesetFromHeader) == 0x07;
+        const bool opened = entered && OpenSpecialHouseChest(r);
+        for (int f = 0; f < 600 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r.Frame(0);
+        char what[240];
+        std::snprintf(what, sizeof what, "1-4 %s (its controller %s), the white house %s on the map, %s, chest %s:",
+                      in ? "entered" : "NOT entered", controller ? "armed for 44 coins" : "NOT armed",
+                      house >= 0 ? "raised" : "NOT raised", entered ? "entered" : "NOT entered", opened ? "opened" : "NOT opened");
+        Check(opened && r.checks == std::vector<uint32_t>{Randomizer::Smb3LevelClearLocation(0x040A),
+                                                          Randomizer::Smb3WhiteHouseLocation(0x040A)},
+              what + names(r.checks));
+    }
+    {
+        // 1-3's secret house: 1-3's panel entered, with the room sprite $07's
+        // warp leads to (SMB3_LevelData_SpecialToadHouse, chest item 1) loaded
+        // in its place, so the check context is 1-3's, as in the warp.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_secret"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        r.toadHouseAllChests = true;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        bool house = Smb3ToMap(r, 0);
+        r.cart->Smb3().DebugForceLevel(0x25968D, 0x000100, 0x07);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0xA0);
+        r.Frame(0);
+        const int before = r.smb3LevelFrames;
+        for (int f = 0; f < 600 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+        house = house && r.smb3LevelFrames >= before + 2 && w8(Ram::Global_TilesetFromHeader) == 0x07;
+        const bool opened = house && OpenSpecialHouseChest(r);
+        for (int f = 0; f < 600 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r.Frame(0);
+        const bool reported = std::find(r.checks.begin(), r.checks.end(), Randomizer::Smb3ChestLocation(0x020A, 1)) != r.checks.end();
+        Check(opened && reported, std::string("1-3's secret house: ") + (house ? "entered from 1-3's panel" : "NOT entered") +
+                                      ", its chest " + (opened ? "opened" : "NOT opened") + ":" + names(r.checks));
+    }
+}
+
+
+// SMB3 1-1 entered from the map and cleared (staged), then A on its panel
+// again: whether the level loads a second time.
+bool Smb3ReenterOneOne(bool reentry) {
+    namespace Ram = Games::SMB3::Ram;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb3_reentry"))) return false;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.levelReentry = reentry;
+    if (!EnterSmb3Panel(r, 0x2, 0x04)) return false;
+    for (int f = 0; f < 30; ++f) r.Frame(0);
+    Smb3StageExit(r, true);
+    for (int f = 0; f < 120; ++f) r.Frame(0);
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 400 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+    return r.smb3LevelFrames >= before + 2;
+}
+
+void CheckSmb3Reentry() {
+    std::printf("\n-- SMB3: a randomized run's cleared levels can be played again --\n");
+    Check(!Smb3ReenterOneOne(false), "the cartridge: A on cleared 1-1's panel does nothing");
+    Check(Smb3ReenterOneOne(true), "Options::levelReentry: A on it plays 1-1 again");
+}
+
+
+// --- the check catalogue's pickups: the scanner ------------------------------
+//
+// Every reachable area of each game, loaded by the game's own loader, and
+// every coin, block and grass patch in it (Randomizer/Checks.h, Pickup).
+// --scan-pickups writes the result as Source/Randomizer/Generated/Pickups.inc;
+// the full run re-scans and fails when the file is stale.
+
+// SMB1 and The Lost Levels: the level table's areas, and the areas their
+// sprite lists' $xE entries lead to; each scrolled through with the column
+// pipeline, its two-screen ring read at every step.
+struct SmbScanGame {
+    uint8_t game;
+    uint8_t gameX2; // Cartridge's launch code
+    int worlds;
+    int firstHardWorld; // -1: none
+    uint32_t levelRelPtrs, levelIds, worldLevelIndex, spriteRel, spriteLo, spriteHi;
+    std::vector<uint8_t> coins, blocks;
+};
+
+template <typename GameT>
+std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanGame& g) {
+    struct Visit {
+        uint8_t area, world, level, display, catalogue;
+        bool hard, bonus;
+    };
+    std::vector<Visit> queue;
+    std::set<uint32_t> queued; // area << 1 | hard
+    auto read8 = [&](uint32_t a) { return r.bus.Read8(a); };
+    auto enqueue = [&](const Visit& v) {
+        // Bit 7 of an area byte is not part of the area (LoadLevelHeader
+        // reads bits 0-6), so $C2 and $42 are one room.
+        if (queued.insert((static_cast<uint32_t>(v.area & 0x7F) << 1) | (v.hard ? 1u : 0u)).second) queue.push_back(v);
+    };
+    for (int w = 0; w < g.worlds; ++w) {
+        const uint8_t base = read8(g.levelRelPtrs + static_cast<uint32_t>(w));
+        const uint8_t last = read8(g.worldLevelIndex + static_cast<uint32_t>(w * 4 + 3));
+        for (uint8_t j = 0; j <= last; ++j) {
+            uint8_t display = 0;
+            while (display < 3 && read8(g.worldLevelIndex + static_cast<uint32_t>(w * 4 + display)) < j) ++display;
+            const bool main = read8(g.worldLevelIndex + static_cast<uint32_t>(w * 4 + display)) == j;
+            const bool hard = g.firstHardWorld >= 0 && w >= g.firstHardWorld;
+            enqueue({read8(g.levelIds + base + j), static_cast<uint8_t>(w), j, display,
+                     static_cast<uint8_t>(w * 4 + display), hard, !main});
+        }
+    }
+    std::map<uint32_t, Randomizer::Pickup> found; // by ID: the first area to hold it names it
+    for (size_t q = 0; q < queue.size(); ++q) {
+        const Visit v = queue[q];
+        game.DebugEnterArea(v.area, v.world, v.level, v.display, v.hard);
+        bool in = false;
+        for (int f = 0; f < 900 && !in; ++f) {
+            r.Frame(0);
+            in = game.GameMode() == 0x01 && game.CurrentState() == 0x03;
+        }
+        if (!in) {
+            std::printf("  scan: game %u area $%02X did not load\n", g.game, v.area);
+            continue;
+        }
+        if (std::getenv("SCAN_PROGRESS")) {
+            std::printf("  scan: game %u area $%02X (world %u, level %u%s)\n", g.game, v.area, v.world + 1u,
+                        v.display + 1u, v.bonus ? ", bonus" : "");
+            std::fflush(stdout);
+        }
+        // Scroll it through, reading the ring each step; a column's tiles
+        // are the ones it was built with.
+        std::map<uint32_t, uint8_t> tiles; // column << 4 | row
+        for (int step = 0; step < 40 * 16; ++step) {
+            const int next = game.DebugPipelineColumn();
+            const uint8_t slotNext = game.DebugPipelineRingSlot();
+            for (int back = 1; back <= 32; ++back) {
+                const int column = next - back;
+                if (column < 0) break;
+                const uint8_t slot = static_cast<uint8_t>((slotNext - back) & 0x1F);
+                const uint16_t offset = static_cast<uint16_t>((slot < 16 ? slot : 0xD0 + (slot - 16)));
+                for (uint8_t row = 0; row < 13; ++row) {
+                    const uint32_t key = (static_cast<uint32_t>(column) << 4) | row;
+                    if (!tiles.count(key)) tiles[key] = game.DebugPeekRam(static_cast<uint16_t>(0x0500 + offset + row * 16));
+                }
+            }
+            game.DebugScrollOneMetatile();
+            game.DebugRunVBlank(); // the stripes and layer queues drained, as between frames
+        }
+        for (const auto& [key, tile] : tiles) {
+            const bool coin = std::find(g.coins.begin(), g.coins.end(), tile) != g.coins.end();
+            const bool block = std::find(g.blocks.begin(), g.blocks.end(), tile) != g.blocks.end();
+            if (!coin && !block) continue;
+            Randomizer::Pickup p{g.game, coin ? Randomizer::CheckKind::Coin : Randomizer::CheckKind::Block,
+                                 static_cast<uint8_t>(v.area & 0x7F),
+                                 static_cast<uint16_t>(key), v.hard, tile, v.catalogue, v.bonus};
+            found.emplace(p.Id(), p);
+        }
+        // The areas its sprite list's $xE entries lead to, in this world.
+        const uint8_t type = static_cast<uint8_t>((v.area & 0x60) >> 5);
+        const uint8_t index = static_cast<uint8_t>(read8(g.spriteRel + type) + (v.area & 0x1F));
+        const uint32_t list = read8(g.spriteLo + index) | (read8(g.spriteHi + index) << 8) | (g.spriteLo & 0xFF0000);
+        for (uint32_t y = 0; y < 0x400 && read8(list + y) != 0xFF;) {
+            const uint8_t first = read8(list + y);
+            if ((first & 0x0F) != 0x0E) {
+                y += 2;
+                continue;
+            }
+            const uint8_t target = read8(list + y + 1);
+            uint8_t world = static_cast<uint8_t>(read8(list + y + 2) >> 5);
+            bool applies;
+            if (g.game == 1) {
+                applies = v.world == 8 || static_cast<uint8_t>(world + (v.hard ? 9 : 0)) == v.world;
+            } else {
+                applies = world == v.world;
+            }
+            if (applies) enqueue({target, v.world, v.level, v.display, v.catalogue, v.hard, true});
+            y += 3;
+        }
+    }
+    std::vector<Randomizer::Pickup> out;
+    for (const auto& [id, p] : found) out.push_back(p);
+    std::printf("  scan: %s, %zu areas, %zu pickups\n", g.game == 0 ? "SMB1" : "The Lost Levels", queue.size(), out.size());
+    return out;
+}
+
+std::vector<Randomizer::Pickup> ScanSmb1Pickups() {
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_scan_smb1"))) return {};
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1200);
+    namespace S = Games::SMB1;
+    const SmbScanGame g{0, 0x02, 8, -1, S::kROM_LevelData_LevelIDRelativePtrs, S::kROM_LevelData_LevelIDsAndTileset,
+                        S::kROM_WorldLevelIndexTable, S::kROM_LevelData_SpriteDataRelativePtrs,
+                        S::kROM_LevelData_SpriteDataPtrs_Lo, S::kROM_LevelData_SpriteDataPtrs_Hi,
+                        {0xE9, 0xEA},
+                        {0xE8, 0xE7, 0x62, 0x63, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61}};
+    return ScanSmbAreas(r, r.cart->Smb1(), g);
+}
+
+std::vector<Randomizer::Pickup> ScanSmbllPickups() {
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_scan_smbll"))) return {};
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x04, 0x00, 0x00);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1500);
+    namespace S = Games::SMBLL;
+    const SmbScanGame g{1, 0x04, 13, 9, S::kROM_LevelData_LevelIDRelativePtrs, S::kROM_LevelData_LevelIDsAndTileset,
+                        S::kROM_WorldLevelIndexTable, S::kROM_LevelData_SpriteDataRelativePtrs,
+                        S::kROM_LevelData_SpriteDataPtrs_Lo, S::kROM_LevelData_SpriteDataPtrs_Hi,
+                        {0xEA, 0xEB},
+                        {0xE8, 0xE9, 0xE7, 0x5C, 0x5D, 0x5E, 0x5F, 0x50, 0x51, 0x52, 0x53,
+                         0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x60, 0x61}};
+    return ScanSmbAreas(r, r.cart->Smbll(), g);
+}
+
+
+// SMB3: every level panel's area and the areas its header's sublevel
+// pointer leads to, each world's generic bonus room, end-of-level pipe room,
+// coin ship and fleeing airship. Each is loaded whole by the level loader
+// (entered through 1-1's panel with Game::DebugForceLevel), its tile memory
+// read cell by cell, and left by a staged clear (Options::levelReentry lets
+// 1-1's panel be entered again).
+struct Smb3ScanResult {
+    std::vector<Randomizer::Pickup> pickups;
+    std::vector<uint32_t> areas; // the committed order, new ones appended
+};
+
+Smb3ScanResult ScanSmb3Pickups() {
+    Smb3ScanResult result;
+    result.areas = Randomizer::Smb3AreaPointers();
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_scan_smb3"))) return result;
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.levelReentry = true;
+    if (!Smb3ToMap(r, 0)) {
+        std::printf("  scan: SMB3's map not reached\n");
+        return result;
+    }
+    auto r8 = [&](uint32_t a) { return r.bus.Read8(a); };
+    auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1) << 8)); };
+    auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(r8(a + 2)) << 16); };
+    auto valid = [](uint32_t p) { return p >= 0x208000 && p < 0x400000 && (p & 0x8000); };
+
+    // The places, by the catalogue's level-clear panels.
+    std::map<uint16_t, uint8_t> placeOf;
+    {
+        uint8_t index = 0;
+        for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+            if (Randomizer::LocationKind(l.id) != Randomizer::CheckKind::LevelClear) continue;
+            placeOf[Randomizer::LocationPlace(l.id)] = index++;
+        }
+    }
+    struct Area {
+        uint32_t level, sprites;
+        uint8_t tileset, place;
+        bool bonus;
+    };
+    std::vector<Area> todo;
+    const uint32_t oneOneSprites = [&] {
+        const uint32_t y0 = 0x210000 | r16(0x21D87D), x0 = 0x210000 | r16(0x21D88F), sp = 0x210000 | r16(0x21D8A1);
+        for (uint32_t i = 0; i < x0 - y0; ++i) {
+            if ((r8(y0 + i) >> 4) == 0x2 && r8(x0 + i) == 0x04) return r24(sp + 3 * i);
+        }
+        return 0u;
+    }();
+    for (uint8_t w = 0; w < 8; ++w) {
+        const uint32_t y0 = 0x210000 | r16(0x21D87D + 2 * w), x0 = 0x210000 | r16(0x21D88F + 2 * w);
+        const uint32_t sp = 0x210000 | r16(0x21D8A1 + 2 * w), lv = 0x210000 | r16(0x21D8B3 + 2 * w);
+        for (uint32_t i = 0; i < x0 - y0; ++i) {
+            const uint8_t yb = r8(y0 + i), t = yb & 0x0F;
+            const uint16_t panel = static_cast<uint16_t>((w << 12) | ((yb >> 4) << 8) | r8(x0 + i));
+            const auto named = placeOf.find(panel);
+            if (named == placeOf.end() || t == 0 || t == 0x0F || (w == 2 && i == 41)) continue;
+            const uint32_t level = r24(lv + 3 * i);
+            if (valid(level)) todo.push_back({level, r24(sp + 3 * i), t, named->second, false});
+        }
+    }
+    for (uint8_t w = 0; w < 8; ++w) {
+        auto room = [&](uint32_t levels, uint32_t tilesets, uint8_t place) {
+            const uint32_t level = r24(levels + 3u * w);
+            const uint8_t t = tilesets != 0 ? r8(tilesets + w) : 0x0A;
+            if (valid(level) && t != 0 && t <= 0x0E) todo.push_back({level, oneOneSprites, t, place, false});
+        };
+        room(0x21EF56, 0x21EF86, static_cast<uint8_t>(0xE0 + w)); // generic bonus room
+        room(0x21EF9E, 0x21EFCE, static_cast<uint8_t>(0xE8 + w)); // end-of-level pipe room
+        room(0x21D835, 0, static_cast<uint8_t>(0xF0 + w));        // coin ship
+        room(0x21D7DD, 0, static_cast<uint8_t>(0xF8 + w));        // fleeing airship
+    }
+
+    // The tile classes: a coin ($40, and the ice tileset's frozen coin $56,
+    // which a fireball melts into one in the same cell), or a block that
+    // gives something (CODE_23D567's ranges into DATA_21EBC3's rewards:
+    // not 0, nothing; 6, a plain brick; $0B, a brick with a coin on top).
+    auto blockReward = [&](uint8_t tile) -> int {
+        for (uint32_t y = 0; y < 8; ++y) {
+            const uint8_t base = r8(0x21EC13 + y), count = r8(0x21EC03 + y), off = r8(0x21EC0B + y);
+            if (static_cast<uint8_t>(tile - base) < count) return r8(0x21EBC3 + static_cast<uint8_t>(tile - base + off));
+        }
+        return -1;
+    };
+
+    std::set<uint32_t> seen;
+    std::map<uint32_t, Randomizer::Pickup> found;
+    int scanned = 0;
+    for (size_t k = 0; k < todo.size(); ++k) {
+        const Area a = todo[k];
+        if (!seen.insert(a.level).second) continue;
+        // Its sublevel (header bytes 0-2, sprites 3-5, tileset in byte 8).
+        const uint32_t sub = r24(a.level);
+        const uint8_t subT = r8(a.level + 8) & 0x0F;
+        if (valid(sub) && subT != 0 && subT <= 0x0E) todo.push_back({sub, r24(a.level + 3), subT, a.place, true});
+        if (a.tileset == 0x07) continue; // the Toad-house rooms: chests, not pickups
+
+        r.cart->Smb3().DebugForceLevel(a.level, a.sprites, a.tileset);
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo, 0x20);
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo, 0x40);
+        r.Frame(0);
+        const int before = r.smb3LevelFrames;
+        for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+        Games::SMB3::Game& g = r.cart->Smb3();
+        if (r.smb3LevelFrames < before + 2 || g.DebugAreaData() != a.level) {
+            std::printf("  scan: SMB3 area $%06X did not load\n", a.level);
+            Smb3StageExit(r, true);
+            continue;
+        }
+        ++scanned;
+        uint8_t index = 0;
+        const auto at = std::find(result.areas.begin(), result.areas.end(), a.level);
+        if (at == result.areas.end()) {
+            result.areas.push_back(a.level);
+            index = static_cast<uint8_t>(result.areas.size() - 1);
+        } else {
+            index = static_cast<uint8_t>(at - result.areas.begin());
+        }
+        const bool vertical = g.DebugVerticalLevel();
+        const int width = vertical ? 0x100 : 0xF00, height = vertical ? 0x1000 : 0x1B0;
+        for (int y = 0; y < height; y += 16) {
+            for (int x = 0; x < width; x += 16) {
+                const uint8_t tile = g.DebugLevelTile(x, y);
+                const bool coin = tile == 0x40 || (a.tileset == 0x0C && tile == 0x56);
+                int reward = coin ? -1 : blockReward(tile);
+                const bool block = reward > 0 && reward != 0x06 && reward != 0x0B;
+                if (!coin && !block) continue;
+                Randomizer::Pickup p{3, coin ? Randomizer::CheckKind::Coin : Randomizer::CheckKind::Block, index,
+                                     g.DebugLevelTilePosition(x, y), false, tile, a.place, a.bonus};
+                found.emplace(p.Id(), p);
+            }
+        }
+        Smb3StageExit(r, true);
+    }
+    for (const auto& [id, p] : found) result.pickups.push_back(p);
+    std::printf("  scan: SMB3, %d areas, %zu pickups\n", scanned, result.pickups.size());
+    return result;
+}
+
+std::string Smb3AreasInc(const std::vector<uint32_t>& areas) {
+    std::string text =
+        "// Generated by Tools/RandomizerCheck --scan-pickups: SMB3's pickup areas (their level-data\n"
+        "// pointers), in the order first found; new ones are only ever appended. Do not edit by hand.\n";
+    for (uint32_t a : areas) {
+        char line[24];
+        std::snprintf(line, sizeof line, "0x%06X,\n", a);
+        text += line;
+    }
+    return text;
+}
+
+// SMB2U: every sublevel of every level, decoded whole by the game's own
+// level decoder (Game::DebugDecodeLevel, the three steps the loader runs),
+// from one WRAM snapshot taken in 1-1. Each sublevel has its own region of
+// the level buffer at $7E2000 (DATA_11AB11: $0B00 apart, ten $F0-byte
+// screens, DATA_11AAF0/DATA_11AAFB), its flag layer $7000 above; a grass
+// cell is a tile $43-$4C as CODE_1287F5 sees it (a flagged cell's tile
+// through DATA_14CCBD, but $2A/$2B).
+constexpr uint8_t kSmb2uFirstGrass = 0x43, kSmb2uLastGrass = 0x4C;
+
+uint32_t Smb2uCellAddress(Rig& r, uint8_t sublevel, uint8_t screen, uint8_t cell) {
+    const uint8_t lo = r.bus.Read8(0x11AAF0 + screen);
+    const uint8_t hi = static_cast<uint8_t>(r.bus.Read8(0x11AB11 + sublevel) + r.bus.Read8(0x11AAFB + screen));
+    return 0x7E0000u | static_cast<uint32_t>(((hi << 8) | lo) + cell);
+}
+
+std::vector<Randomizer::Pickup> ScanSmb2uPickups() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::vector<Randomizer::Pickup> out;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_scan_smb2u"))) return out;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+        r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    }
+    if (r.smb2LevelFrames < 30) {
+        std::printf("  scan: SMB2U's 1-1 not reached\n");
+        return out;
+    }
+    std::vector<uint8_t> base;
+    for (uint32_t a = 0x7E0000; a <= 0x7FFFFF; ++a) base.push_back(r.bus.Read8(a));
+    int areas = 0;
+    for (uint8_t level = 0; level < 20; ++level) {
+        const uint8_t lastSublevel = r.bus.Read8(0x11CF30 + level);
+        for (uint8_t sub = 0; sub <= lastSublevel; ++sub) {
+            size_t k = 0;
+            for (uint32_t a = 0x7E0000; a <= 0x7FFFFF; ++a) r.bus.Write8(a, base[k++]);
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentLevel, level);
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentWorld, static_cast<uint8_t>(level < 18 ? level / 3 : 6));
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentSublevelOfLevel, sub);
+            r.cart->Smb2u().DebugDecodeLevel();
+            ++areas;
+            for (uint8_t screen = 0; screen < 10; ++screen) {
+                for (int cell = 0; cell < 0xF0; ++cell) {
+                    const uint32_t address = Smb2uCellAddress(r, sub, screen, static_cast<uint8_t>(cell));
+                    uint8_t tile = r.bus.Read8(address);
+                    if (r.bus.Read8(address + 0x7000) != 0 && tile != 0x2A && tile != 0x2B) tile = r.bus.Read8(0x14CCBD + tile);
+                    if (tile < kSmb2uFirstGrass || tile > kSmb2uLastGrass) continue;
+                    out.push_back({2, Randomizer::CheckKind::Grass, static_cast<uint8_t>(level * 10 + sub),
+                                   static_cast<uint16_t>(screen << 8 | cell), false, tile, level, sub != 0});
+                }
+            }
+        }
+    }
+    std::printf("  scan: SMB2U, %d sublevels, %zu grass\n", areas, out.size());
+    return out;
+}
+
+// SMB2U at runtime: 1-2 (whose first area is horizontal), the player
+// dropped onto the scanned patch of grass nearest it and pulling it -- the
+// report is the scan's ID, and the cell is empty afterwards.
+void CheckSmb2uPickupReports() {
+    namespace Ram = Games::SMB2U::Ram;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb2u_pickups"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.reportChecks = true;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x01);
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+        r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    }
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    for (int f = 0; f < 300 && w8(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+    const uint8_t sublevel = w8(Ram::Level_CurrentSublevelOfLevel);
+    const uint8_t area = static_cast<uint8_t>(w8(Ram::Level_CurrentLevel) * 10 + sublevel);
+    const int playerX = w8(Ram::Player_XPosHi) * 256 + w8(Ram::Player_XPosLo);
+    const Randomizer::Pickup* grass = nullptr;
+    int best = 1 << 30;
+    for (const auto& pk : Randomizer::Pickups(2)) {
+        const int x = (pk.position >> 8) * 256 + (pk.position & 0x0F) * 16;
+        if (pk.area == area && std::abs(x - playerX) < best) {
+            best = std::abs(x - playerX);
+            grass = &pk;
+        }
+    }
+    bool pulled = false, emptied = false;
+    if (grass != nullptr && w8(Ram::Level_IsHorizontalLevelFlag) != 0) {
+        const uint8_t screen = static_cast<uint8_t>(grass->position >> 8), cell = static_cast<uint8_t>(grass->position);
+        const int x = screen * 256 + (cell & 0x0F) * 16, y = (cell >> 4) * 16 - 32;
+        r.checks.clear();
+        put(Ram::Player_XPosLo, static_cast<uint8_t>(x));
+        put(Ram::Player_XPosHi, static_cast<uint8_t>(x >> 8));
+        put(Ram::Player_YPosLo, static_cast<uint8_t>(y));
+        put(Ram::Player_YPosHi, 0x00);
+        put(Ram::Player_XSpeed, 0x00);
+        r.Frame(0);
+        for (int f = 0; f < 90 && w8(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+        for (int f = 0; f < 10 && !pulled; ++f) {
+            r.Frame(f == 0 ? Input::kY : 0);
+            pulled = std::find(r.checks.begin(), r.checks.end(), grass->Id()) != r.checks.end();
+        }
+        const uint8_t tile = r.bus.Read8(Smb2uCellAddress(r, sublevel, screen, cell));
+        emptied = tile < kSmb2uFirstGrass || tile > kSmb2uLastGrass;
+    }
+    std::string got;
+    for (uint32_t id : r.checks) got += " [" + Randomizer::LocationName(id) + "]";
+    Check(grass != nullptr && pulled && emptied && r.checks.size() == 1,
+          "SMB2U: pulling a patch of grass the scan lists reports it, once: " +
+              (grass ? Randomizer::LocationName(grass->Id()) : std::string("(none found)")) +
+              (pulled ? "" : " -- got" + got));
+}
+
+// Archipelago's item-class colours (Randomizer/CheckTints.h). The games place
+// a tint through their own tilemap layouts (the Map16 ring's columns, Layer
+// 1's position, BG1 mod 512); this checks the result the other way round,
+// from the screen: every screen pixel whose BG1 entry is tinted (through the
+// PPU's scroll registers) must lie in a check cell of the running area
+// (through the camera), in that check's class, and every check cell on
+// screen whose tile is still there must be tinted.
+Randomizer::ItemClass TestItemClass(uint32_t id) {
+    switch (Randomizer::LocationKind(id)) {
+        case Randomizer::CheckKind::Coin: return Randomizer::ItemClass::Progression;
+        case Randomizer::CheckKind::Block: return Randomizer::ItemClass::Useful;
+        case Randomizer::CheckKind::Grass: return Randomizer::ItemClass::Filler;
+        case Randomizer::CheckKind::ToadHouseChest:
+            return static_cast<Randomizer::ItemClass>(1 + Randomizer::LocationSub(id) % 3);
+        default: return Randomizer::ItemClass::None;
+    }
+}
+
+struct TintCell {
+    int x, y;     // level pixel, top-left of the 16x16 cell
+    uint32_t id;
+    bool present; // the cell still holds the check's tile
+};
+
+struct TintMeasure {
+    int stray = 0, wrongClass = 0, tinted = 0, missed = 0;
+    std::string Text() const {
+        char t[160];
+        std::snprintf(t, sizeof t, "%d cells tinted, %d on screen untinted, %d stray pixels, %d in the wrong class",
+                      tinted, missed, stray, wrongClass);
+        return t;
+    }
+    bool Ok() const { return tinted > 0 && missed == 0 && stray == 0 && wrongClass == 0; }
+    void Add(const TintMeasure& m) {
+        stray += m.stray;
+        wrongClass += m.wrongClass;
+        tinted += m.tinted;
+        missed += m.missed;
+    }
+};
+
+// Screen pixel (x, y) shows BG row y + 1 under the scroll, so its level pixel
+// is (x + cameraX, y + 1 + cameraY).
+TintMeasure MeasureTints(const Soup::PPU& ppu, const std::vector<TintCell>& cells, int cameraX, int cameraY, int maxY) {
+    TintMeasure m;
+    std::map<std::pair<int, int>, const TintCell*> at;
+    for (const TintCell& c : cells) at[{c.x >> 4, c.y >> 4}] = &c;
+    for (int y = 0; y < maxY; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            const uint8_t t = ppu.DebugBgTintAtScreen(0, x, y);
+            if (t == 0) continue;
+            const auto it = at.find({(x + cameraX) >> 4, (y + 1 + cameraY) >> 4});
+            if (it == at.end()) {
+                ++m.stray;
+            } else if (t != static_cast<uint8_t>(TestItemClass(it->second->id))) {
+                ++m.wrongClass;
+            }
+        }
+    }
+    for (const TintCell& c : cells) {
+        const int sx = c.x + 8 - cameraX, sy = c.y + 8 - 1 - cameraY;
+        if (!c.present || sx < 0 || sx >= 256 || sy < 0 || sy >= maxY) continue;
+        (ppu.DebugBgTintAtScreen(0, sx, sy) == static_cast<uint8_t>(TestItemClass(c.id)) ? m.tinted : m.missed)++;
+    }
+    return m;
+}
+
+template <typename GameT>
+TintMeasure MeasureSmbTints(Rig& r, uint8_t gameIndex, GameT& game) {
+    const int left = r.bus.Read8(0x7E071A) * 256 + r.bus.Read8(0x7E071C);
+    std::vector<TintCell> cells;
+    for (const auto& pk : Randomizer::PickupsInArea(gameIndex, game.DebugPickupArea(), game.DebugPickupVariant())) {
+        const int column = pk.position >> 4, row = pk.position & 0x0F;
+        const uint8_t tile = r.bus.Read8(0x7E0500 + ((column >> 4) & 1) * 0xD0 + (column & 0x0F) + row * 0x10);
+        cells.push_back({column * 16, 0x20 + row * 16, pk.Id(), tile == pk.tile});
+    }
+    return MeasureTints(r.ppu, cells, left, 0, 224);
+}
+
+void CheckItemClassTints() {
+    std::printf("\n-- Archipelago's item-class colours on the checks (Randomizer/CheckTints.h) --\n");
+    // SMB1 and The Lost Levels: 1-1, walked into.
+    for (uint8_t gameIndex = 0; gameIndex < 2; ++gameIndex) {
+        const char* who = gameIndex == 0 ? "SMB1" : "The Lost Levels";
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_tints"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.itemClasses = TestItemClass;
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(gameIndex == 0 ? 0x02 : 0x04, 0x00, 0x00);
+        for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        WaitInLevel(r, 1500);
+        TintMeasure total;
+        for (int f = 0; f < 300; ++f) {
+            r.Frame(Input::kRight);
+            if (f % 10 == 9) {
+                total.Add(gameIndex == 0 ? MeasureSmbTints(r, 0, r.cart->Smb1()) : MeasureSmbTints(r, 1, r.cart->Smbll()));
+            }
+        }
+        r.Shot(gameIndex == 0 ? "tints_smb1" : "tints_smbll");
+        Check(total.Ok(), std::string(who) + ": walking into 1-1, " + total.Text());
+    }
+
+    // SMB2U: 1-3's first area (horizontal), run through to its patches, and
+    // 1-1's (vertical), the player walking off the pillar and falling to its
+    // patch. (The camera only ever scrolls with the player, so no teleport.)
+    for (uint8_t level = 2; level != 0xFF; level = level == 2 ? 0 : 0xFF) {
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_tints"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.itemClasses = TestItemClass;
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, level);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+            r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        TintMeasure total;
+        int mostTinted = 0;
+        for (int f = 0; f < 600; ++f) {
+            const uint16_t pad = level == 2 ? static_cast<uint16_t>(Input::kRight | Input::kY | ((f % 60) < 12 ? Input::kA : 0))
+                                            : (f < 24 ? Input::kRight : 0);
+            r.Frame(pad);
+            if (f % 4 != 3) continue;
+            const uint8_t sub = w8(Ram::Level_CurrentSublevelOfLevel);
+            const bool horizontal = w8(Ram::Level_IsHorizontalLevelFlag) != 0;
+            const int cameraX = w8(Ram::Global_CameraXPosHi) * 256 + w8(Ram::Global_CameraXPosLo);
+            const int cameraY = horizontal ? 0 : w8(Ram::Global_CameraYPosHi) * 256 + w8(Ram::Global_CameraYPosLo);
+            std::vector<TintCell> cells;
+            for (const auto& pk : Randomizer::PickupsInArea(2, static_cast<uint8_t>(w8(Ram::Level_CurrentLevel) * 10 + sub), false)) {
+                const uint8_t screen = static_cast<uint8_t>(pk.position >> 8), cell = static_cast<uint8_t>(pk.position);
+                const int x = horizontal ? screen * 256 + (cell & 0x0F) * 16 : (cell & 0x0F) * 16;
+                const int y = horizontal ? (cell >> 4) * 16 : screen * 240 + (cell >> 4) * 16;
+                const uint8_t t = r.bus.Read8(Smb2uCellAddress(r, sub, screen, cell));
+                cells.push_back({x, y, pk.Id(), t == pk.tile});
+            }
+            const TintMeasure m = MeasureTints(r.ppu, cells, cameraX, cameraY, 224);
+            if (std::getenv("SOUP_TINT_DEBUG")) {
+                std::printf("  [tint] f%d cam %d,%d player %d,%d cells %zu tinted %d missed %d words %d\n", f, cameraX, cameraY,
+                            w8(Ram::Player_XPosHi) * 256 + w8(Ram::Player_XPosLo), w8(Ram::Player_YPosHi) * 256 + w8(Ram::Player_YPosLo),
+                            cells.size(), m.tinted, m.missed, r.ppu.BgTintedWords());
+            }
+            total.Add(m);
+            if (m.tinted > mostTinted) {
+                mostTinted = m.tinted;
+                r.Shot(level == 2 ? "tints_smb2u_13" : "tints_smb2u_11");
+            }
+        }
+        Check(total.Ok(), std::string("SMB2U: ") + (level == 2 ? "1-3's first area" : "1-1's first area (vertical)") + ", " +
+                              total.Text());
+    }
+
+    // SMB3: 1-1, walked into, and world 1's Toad house with its three chests
+    // (the playfield only: the status bar's rows are another scroll).
+    for (int house = 0; house < 2; ++house) {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_tints"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        r.toadHouseAllChests = true;
+        r.itemClasses = TestItemClass;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        const bool in = house ? EnterSmb3Panel(r, 0x4, 0x0C) : EnterSmb3Panel(r, 0x2, 0x04);
+        TintMeasure total;
+        for (int f = 0; f < 300 && in; ++f) {
+            r.Frame(house == 0 && f > 120 ? Input::kRight : 0);
+            if (f < 120 || f % 10 != 9) continue;
+            const int cameraX = w8(0x0211) * 256 + w8(0x0210), cameraY = w8(0x0217) * 256 + w8(0x0216);
+            std::vector<TintCell> cells;
+            auto& g = r.cart->Smb3();
+            const bool vertical = w8(Ram::Level_IsVerticalLevelFlag) != 0;
+            if (const int area = Randomizer::Smb3AreaIndex(g.DebugAreaData()); area >= 0) {
+                for (const auto& pk : Randomizer::PickupsInArea(3, static_cast<uint8_t>(area), false)) {
+                    const int k = pk.position;
+                    const int x = vertical ? (k & 0x0F) * 16 : (k / 0x1B0) * 256 + ((k % 0x1B0) & 0x0F) * 16;
+                    const int y = vertical ? (k >> 4) * 16 : ((k % 0x1B0) >> 4) * 16;
+                    cells.push_back({x, y, pk.Id(), g.DebugLevelTile(x, y) == pk.tile});
+                }
+            }
+            if (house) {
+                constexpr int kLidX[3] = {0x40, 0x70, 0xA0};
+                for (int chest = 0; chest < 3; ++chest) {
+                    const uint32_t id = Randomizer::Smb3ChestLocation(0x040C, static_cast<uint8_t>(chest));
+                    const bool closed = g.DebugLevelTile(kLidX[chest], 0x180) == 0x81;
+                    for (int dy = 0; dy < 32; dy += 16) {
+                        for (int dx = 0; dx < 32; dx += 16) cells.push_back({kLidX[chest] + dx, 0x180 + dy, id, closed});
+                    }
+                }
+            }
+            total.Add(MeasureTints(r.ppu, cells, cameraX, cameraY, 192));
+        }
+        r.Shot(house ? "tints_smb3_house" : "tints_smb3_11");
+        Check(in && total.Ok(), std::string("SMB3: ") + (house ? "world 1's Toad house, its three chests" : "1-1, walked into") +
+                                    ", " + total.Text());
+    }
+
+    // The faithful path: no lookup, no tints.
+    {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_tints"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        WaitInLevel(r, 1500);
+        int words = 0;
+        for (int f = 0; f < 110; ++f) {
+            r.Frame(Input::kRight);
+            words += r.ppu.BgTintedWords();
+        }
+        Check(words == 0, "Normal mode: 110 frames of 1-1, no BG word ever tinted");
+    }
+}
+
+struct PickupScan {
+    std::vector<Randomizer::Pickup> pickups;
+    std::vector<uint32_t> smb3Areas;
+};
+
+PickupScan ScanAllPickups() {
+    PickupScan scan;
+    scan.pickups = ScanSmb1Pickups();
+    const auto smbll = ScanSmbllPickups();
+    scan.pickups.insert(scan.pickups.end(), smbll.begin(), smbll.end());
+    const auto smb2u = ScanSmb2uPickups();
+    scan.pickups.insert(scan.pickups.end(), smb2u.begin(), smb2u.end());
+    const Smb3ScanResult smb3 = ScanSmb3Pickups();
+    scan.pickups.insert(scan.pickups.end(), smb3.pickups.begin(), smb3.pickups.end());
+    scan.smb3Areas = smb3.areas;
+    return scan;
+}
+
+std::string PickupsInc(const std::vector<Randomizer::Pickup>& pickups) {
+    std::string text =
+        "// Generated by Tools/RandomizerCheck --scan-pickups: the coins, blocks and grass every\n"
+        "// reachable area holds, from each game's own level loader. Do not edit by hand.\n"
+        "// {game, kind, area, position, variant, tile, level, bonus}\n";
+    for (const Randomizer::Pickup& p : pickups) {
+        const char* kind = p.kind == Randomizer::CheckKind::Coin ? "Coin" : p.kind == Randomizer::CheckKind::Grass ? "Grass" : "Block";
+        char line[160];
+        std::snprintf(line, sizeof line, "{%u, CheckKind::%s, 0x%02X, 0x%04X, %s, 0x%02X, %u, %s},\n", p.game, kind, p.area,
+                      p.position, p.variant ? "true" : "false", p.tile, p.level, p.bonus ? "true" : "false");
+        text += line;
+    }
+    return text;
+}
+
+
+// SMB1 and The Lost Levels at runtime: the pickups the scan lists are the
+// ones a real bump and a real coin report. Mario is put under a ? block and
+// jumps; then an area with coins is entered and Mario is put on one.
+template <typename GameT>
+void CheckSmbPickupReports(uint8_t gameIndex, uint8_t gameX2, GameT& (Games::SMAS::Cartridge::*module)()) {
+    const char* who = gameIndex == 0 ? "SMB1" : "The Lost Levels";
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_pickups"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.reportChecks = true;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(gameX2, 0x00, 0x00);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1500);
+    GameT& game = ((*r.cart).*module)();
+    const auto pickups = Randomizer::Pickups(gameIndex);
+    auto mario = [&](int x, int y) {
+        r.bus.Write8(0x7E0078, static_cast<uint8_t>(x >> 8));
+        r.bus.Write8(0x7E0219, static_cast<uint8_t>(x));
+        r.bus.Write8(0x7E00BB, 0x01);
+        r.bus.Write8(0x7E0237, static_cast<uint8_t>(y));
+    };
+    // 1-1's first ? block: run most of the way, let him stop, put him
+    // under it (his speed would otherwise carry him past), a standing jump.
+    const uint8_t oneOne = static_cast<uint8_t>(r.bus.Read8(gameIndex == 0 ? Games::SMB1::kROM_LevelData_LevelIDsAndTileset
+                                                                         : Games::SMBLL::kROM_LevelData_LevelIDsAndTileset) & 0x7F);
+    const Randomizer::Pickup* block = nullptr;
+    for (const auto& pk : pickups) {
+        if (pk.area == oneOne && pk.kind == Randomizer::CheckKind::Block && !pk.variant &&
+            (block == nullptr || pk.position < block->position)) {
+            block = &pk;
+        }
+    }
+    bool bumped = false;
+    if (block != nullptr) {
+        const int target = (block->position >> 4) * 16;
+        auto x = [&] { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+        for (int f = 0; f < 600 && x() < target - 48; ++f) r.Frame(Input::kRight);
+        for (int f = 0; f < 90; ++f) r.Frame(0); // he slides to a stop; the camera has followed
+        mario(target, Wram(r, 0x0237));
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        for (int f = 0; f < 60 && !bumped; ++f) {
+            r.Frame(f < 25 ? Input::kA : 0);
+            bumped = std::find(r.checks.begin(), r.checks.end(), block->Id()) != r.checks.end();
+        }
+    }
+    if (!bumped) {
+        std::printf("  reported instead:");
+        for (uint32_t id : r.checks) {
+            std::printf(" [%08X %s]", id, Randomizer::LocationName(id).c_str());
+        }
+        std::printf(" mario x %d y %d\n", (Wram(r, 0x0078) << 8) | Wram(r, 0x0219), Wram(r, 0x0237));
+    }
+    Check(block != nullptr && bumped, std::string(who) + ": jumping into 1-1's first ? block reports the scan's " +
+                                          (block ? Randomizer::LocationName(block->Id()) : std::string("(none found)")));
+    // A coin: the first coin of the first area the scan found any in.
+    const Randomizer::Pickup* coin = nullptr;
+    for (const auto& pk : pickups) {
+        // One on the area's first screen, where Mario can be put.
+        if (pk.kind == Randomizer::CheckKind::Coin && !pk.variant && (pk.position >> 4) >= 3 && (pk.position >> 4) <= 12) {
+            coin = &pk;
+            break;
+        }
+    }
+    bool collected = false;
+    if (coin != nullptr) {
+        const auto levels = Randomizer::Levels(gameIndex);
+        const auto& lv = levels[coin->level];
+        game.DebugEnterArea(coin->area, lv.world, 0x00, lv.level, false);
+        for (int f = 0; f < 900 && !(game.GameMode() == 0x01 && game.CurrentState() == 0x03); ++f) r.Frame(0);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        r.checks.clear();
+        // Mario's box over the coin's cell (row 0 is Y $20; small Mario's
+        // body is the 16 lines from Y + $10).
+        const int column = coin->position >> 4, row = coin->position & 0x0F;
+        for (int f = 0; f < 20 && !collected; ++f) {
+            mario(column * 16, 0x20 + row * 16 - 0x10);
+            r.Frame(0);
+            collected = std::find(r.checks.begin(), r.checks.end(), coin->Id()) != r.checks.end();
+        }
+    }
+    Check(coin != nullptr && collected, std::string(who) + ": Mario on a coin the scan lists reports it: " +
+                                            (coin ? Randomizer::LocationName(coin->Id()) : std::string("(none found)")));
+    std::error_code ec;
+    fs::remove_all(FreshDir("smas_randomizer_check_pickups"), ec);
+}
+
+
+// SMB3 at runtime: a jump into 1-1's first ? blocks, and Mario put on a
+// scanned coin in the first screen of its area, report the scan's IDs.
+void CheckSmb3PickupReports() {
+    namespace Ram = Games::SMB3::Ram;
+    auto names = [](const std::vector<uint32_t>& ids) {
+        std::string text;
+        for (uint32_t id : ids) text += " [" + Randomizer::LocationName(id) + "]";
+        return text;
+    };
+    const auto pickups = Randomizer::Pickups(3);
+    const int oneOne = Randomizer::Smb3AreaIndex(0x249F2E);
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb3_pickups"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.reportChecks = true;
+    r.levelReentry = true;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    // 1-1's ? blocks at columns 11-12 (row 22): under them, a jump.
+    bool bumped = false;
+    std::vector<uint32_t> blockIds;
+    for (const auto& pk : pickups) {
+        if (static_cast<int>(pk.area) == oneOne && pk.kind == Randomizer::CheckKind::Block) blockIds.push_back(pk.Id());
+    }
+    if (EnterSmb3Panel(r, 0x2, 0x04)) {
+        for (int f = 0; f < 300; ++f) r.Frame(0); // past the iris: no tile collision before it opens
+        r.checks.clear();
+        put(Ram::Level_Player_XPosLo, 0xB4); // under the pair ($63 at X $B0 and $C0, Y $160)
+        put(Ram::Level_Player_XPosHi, 0x00);
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        for (int f = 0; f < 60 && !bumped; ++f) {
+            r.Frame(f < 20 ? Input::kA : 0);
+            for (uint32_t id : r.checks) bumped = bumped || std::find(blockIds.begin(), blockIds.end(), id) != blockIds.end();
+        }
+    }
+    Check(oneOne >= 0 && bumped, "SMB3: jumping into 1-1's first ? blocks reports one the scan lists:" + names(r.checks));
+
+    // A coin on the first screen of a panel's own area (whose tileset and
+    // sprite list the panel tables give).
+    auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r.bus.Read8(a) | (r.bus.Read8(a + 1) << 8)); };
+    auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(r.bus.Read8(a + 2)) << 16); };
+    auto panelOf = [&](uint32_t level, uint32_t& sprites, uint8_t& tileset) {
+        for (uint32_t w = 0; w < 8; ++w) {
+            const uint32_t y0 = 0x210000 | r16(0x21D87D + 2 * w), x0 = 0x210000 | r16(0x21D88F + 2 * w);
+            const uint32_t sp = 0x210000 | r16(0x21D8A1 + 2 * w), lv = 0x210000 | r16(0x21D8B3 + 2 * w);
+            for (uint32_t i = 0; i < x0 - y0; ++i) {
+                if (r24(lv + 3 * i) != level) continue;
+                sprites = r24(sp + 3 * i);
+                tileset = r.bus.Read8(y0 + i) & 0x0F;
+                return true;
+            }
+        }
+        return false;
+    };
+    const Randomizer::Pickup* coin = nullptr;
+    uint32_t coinLevel = 0, coinSprites = 0;
+    uint8_t coinTileset = 0;
+    for (const auto& pk : pickups) {
+        if (pk.kind != Randomizer::CheckKind::Coin || pk.bonus) continue;
+        const uint32_t level = Randomizer::Smb3AreaPointers()[pk.area];
+        if (!panelOf(level, coinSprites, coinTileset) || coinTileset == 0x0A) continue;
+        const uint16_t address = static_cast<uint16_t>(pk.position + 0x2000);
+        if (address >= 0x21B0) continue; // the first screen of a horizontal area
+        const int column = address & 0x0F, row = (address - 0x2000) >> 4;
+        if (column < 3 || row < 4 || row > 24) continue;
+        coin = &pk;
+        coinLevel = level;
+        break;
+    }
+    bool collected = false;
+    if (coin != nullptr) {
+        Smb3StageExit(r, true);
+        const uint16_t address = static_cast<uint16_t>(coin->position + 0x2000);
+        const int x = (address & 0x0F) * 16, y = ((address - 0x2000) >> 4) * 16;
+        r.cart->Smb3().DebugForceLevel(coinLevel, coinSprites, coinTileset);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+        r.Frame(0);
+        const int before = r.smb3LevelFrames;
+        for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        r.checks.clear();
+        for (int f = 0; f < 20 && !collected; ++f) {
+            put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(x));
+            put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(x >> 8));
+            put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(y - 16));
+            put(Ram::Level_Player_YPosHi, static_cast<uint8_t>((y - 16) >> 8));
+            r.Frame(0);
+            collected = std::find(r.checks.begin(), r.checks.end(), coin->Id()) != r.checks.end();
+        }
+        (void)w8;
+    }
+    Check(coin != nullptr && collected, "SMB3: Mario on a coin the scan lists reports it: " +
+                                            (coin ? Randomizer::LocationName(coin->Id()) : std::string("(none found)")) +
+                                            (collected ? "" : " -- got" + names(r.checks)));
+}
+
+constexpr const char* kPickupsIncPath = "Source/Randomizer/Generated/Pickups.inc";
+constexpr const char* kSmb3AreasIncPath = "Source/Randomizer/Generated/Smb3Areas.inc";
+
+std::string ReadText(const char* path) {
+    std::string text;
+    if (std::ifstream in{path, std::ios::binary}) {
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::erase(text, '\r');
+    return text;
+}
+
+void CheckPickupCatalogue() {
+    std::printf("\n-- the check catalogue's pickups: a fresh scan against Generated/ --\n");
+    const PickupScan scan = ScanAllPickups();
+    Check(ReadText(kPickupsIncPath) == PickupsInc(scan.pickups) && ReadText(kSmb3AreasIncPath) == Smb3AreasInc(scan.smb3Areas),
+          "Source/Randomizer/Generated/Pickups.inc and Smb3Areas.inc are current (else: RandomizerCheck --scan-pickups, "
+          "then CatalogExport Source/Randomizer/Catalog.json)");
+}
+
 // One visit to world 1's first Toad house ($040C). `allChests`: the
 // Archipelago-mode house. Returns the checks it reported; `exited` says
 // whether the house let the player go, and `items` how many reserve slots
@@ -2309,6 +3573,46 @@ ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const st
     return v;
 }
 
+// SMB3's Toad house text box once Toad has typed his message: five rows of
+// 14 at VRAM $50E9 (+$20 a row), decoded from the text's own encoding.
+std::string Smb3ToadHouseText(Rig& r) {
+    std::string text;
+    for (int row = 0; row < 5; ++row) {
+        for (int col = 0; col < 14; ++col) {
+            const uint8_t c = r.ppu.DebugVRAM()[(0x50E9 + row * 0x20 + col) * 2];
+            text += c >= 0xA0 && c <= 0xB9   ? static_cast<char>('a' + (c - 0xA0))
+                    : c >= 0xBA && c <= 0xD3 ? static_cast<char>('A' + (c - 0xBA))
+                    : c == 0xD4              ? '!'
+                    : c == 0xD7              ? '.'
+                    : c == 0xFE              ? ' '
+                                             : '?';
+        }
+        text += row < 4 ? "/" : "";
+    }
+    return text;
+}
+
+void CheckSmb3ToadHouseMessage() {
+    std::printf("\n-- SMB3: Toad's message when every chest is a check --\n");
+    for (int allChests = 0; allChests < 2; ++allChests) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_toad_message"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, allChests ? SaveMode::Archipelago : SaveMode::Normal);
+        r.reportChecks = allChests != 0;
+        r.toadHouseAllChests = allChests != 0;
+        const bool in = EnterSmb3Panel(r, 0x4, 0x0C);
+        for (int f = 0; f < 600 && in; ++f) r.Frame(0);
+        const std::string text = Smb3ToadHouseText(r);
+        const std::string want = allChests ? "Open all three/boxes! Their  /contents will /help you on   /your way.     "
+                                           : "Pick a box.   /Its contents  /will help you /on your way.  /              ";
+        r.Shot(allChests ? "toad_message_ap" : "toad_message_normal");
+        Check(in && text == want, std::string(allChests ? "every chest a check" : "the cartridge's") + ": \"" + text + "\"");
+    }
+}
+
 void CheckSmb3ToadHouse() {
     std::printf("\n-- SMB3: a Toad house's chests as checks, and all three opening (Archipelago mode) --\n");
     constexpr uint16_t kHouse = 0x040C;
@@ -2341,6 +3645,7 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
         if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
+        if (arg == "--scan-pickups") g_only = "scan-pickups";
     }
     CheckSeeds();
     CheckStore();
@@ -2350,14 +3655,37 @@ int main(int argc, char** argv) {
     const Blank blank = LoadBlank();
     if (!blank.ok) {
         Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
+    } else if (g_only == "scan-pickups") {
+        const PickupScan scan = ScanAllPickups();
+        std::ofstream{kPickupsIncPath, std::ios::binary} << PickupsInc(scan.pickups);
+        std::ofstream{kSmb3AreasIncPath, std::ios::binary} << Smb3AreasInc(scan.smb3Areas);
+        std::printf("wrote %s\n", kPickupsIncPath);
+    } else if (g_only == "pickups") {
+        CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
+        CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
+        CheckSmb3PickupReports();
+        CheckSmb2uPickupReports();
+        CheckItemClassTints();
+        CheckPickupCatalogue();
+    } else if (g_only == "tints") {
+        CheckItemClassTints();
     } else if (g_only == "toad") {
         CheckSmb3ToadHouse();
+        CheckSmb3ToadHouseMessage();
+    } else if (g_only == "save") {
+        CheckArchipelagoSlots(blank);
+        CheckSmb3Reentry();
+    } else if (g_only == "white") {
+        CheckSmb3SpecialHouses();
+    } else if (g_only == "slopes") {
+        CheckSmbGuestOnSlopes();
     } else if (g_only == "bros") {
         CheckCatalogue();
         CheckSmb3MapSprites();
     } else {
         CheckCatalogue();
         CheckSaveModes(blank);
+        CheckArchipelagoSlots(blank);
         CheckGameSelect();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
@@ -2375,7 +3703,17 @@ int main(int argc, char** argv) {
         CheckSmb3Enemies();
         CheckSmb3Guests();
         CheckSmb3ToadHouse();
+        CheckSmb3ToadHouseMessage();
         CheckSmb3MapSprites();
+        CheckSmb3SpecialHouses();
+        CheckSmb3Reentry();
+        CheckSmbGuestOnSlopes();
+        CheckPickupCatalogue();
+        CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
+        CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
+        CheckSmb3PickupReports();
+        CheckSmb2uPickupReports();
+        CheckItemClassTints();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

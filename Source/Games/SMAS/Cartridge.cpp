@@ -19,6 +19,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets) {
     // GuGFX (Soup::PPU): no sprite starts out drawing from a guest bank.
     ppu_.ClearObjGuestTags();
+    ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
@@ -94,24 +95,28 @@ void Cartridge::RunFrame() {
     switch (gameX2) {
         case kGameX2SMB1:
             smb1_->RunFrame();
+            smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             if (smb1_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
             break;
         case kGameX2SMBLL:
             smbll_->RunFrame();
+            smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             if (smbll_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
             break;
         case kGameX2SMB2U:
             smb2u_->RunFrame();
+            smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             if (smb2u_->TakeExitToShellRequest()) {
                 ReturnToShell(); // destroys the module, abandoning its fiber
             }
             break;
         case kGameX2SMB3:
             smb3_->RunFrame();
+            smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             if (smb3_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
@@ -130,6 +135,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     // GuGFX: a game that uses guest banks sets its tags with its own OAM;
     // one that does not must never see another game's.
     ppu_.ClearObjGuestTags();
+    ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     guestDirector_.Clear();
     switch (gameX2) {
         case kGameX2SMB1:
@@ -239,6 +245,7 @@ void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
+    ppu_.ClearBgTints();
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();

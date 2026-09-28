@@ -1,6 +1,7 @@
 #include "Games/SMAS/SaveData.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -197,13 +198,13 @@ void SaveData::LoadModeFiles(uint8_t* image) {
         ScatterRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), normalOwned_);
     } else {
         bytes.assign(kModeOwnedSize, 0);
-        ReadFile(GlobalModePath(saveDirectory_, mode_), bytes);
+        ReadFile(GlobalModePath(ModeDirectory(), mode_), bytes);
         ScatterRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), bytes);
     }
 
     for (int i = 0; i < kFileCount; ++i) {
         ByteRange range = FileRange(i);
-        const std::filesystem::path path = FileSavePath(saveDirectory_, i, mode_);
+        const std::filesystem::path path = FileSavePath(ModeDirectory(), i, mode_);
         if (!FileExists(path) && blankStripe_) {
             bytes.assign(blankStripe_->begin(), blankStripe_->end());
         } else {
@@ -216,7 +217,7 @@ void SaveData::LoadModeFiles(uint8_t* image) {
         // after them is the mode's randomizer records (never in Normal).
         range = ExRange(i);
         std::vector<uint8_t> whole;
-        ReadWholeFile(ExSavePath(saveDirectory_, i, mode_), whole);
+        ReadWholeFile(ExSavePath(ModeDirectory(), i, mode_), whole);
         bytes.assign(range.length, 0);
         std::copy_n(whole.begin(), std::min(whole.size(), range.length), bytes.begin());
         ScatterRanges(image, &range, 1, bytes);
@@ -229,6 +230,7 @@ void SaveData::LoadModeFiles(uint8_t* image) {
 
 void SaveData::SaveFrom(const Soup::Bus& bus) {
     std::filesystem::create_directories(saveDirectory_);
+    std::filesystem::create_directories(ModeDirectory());
     const uint8_t* image = bus.SRAMData();
     const bool normal = mode_ == SaveMode::Normal;
 
@@ -249,7 +251,7 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
 
     if (!normal) {
         ExtractRanges(image, kModeOwnedRanges.data(), kModeOwnedRanges.size(), bytes);
-        const std::filesystem::path path = GlobalModePath(saveDirectory_, mode_);
+        const std::filesystem::path path = GlobalModePath(ModeDirectory(), mode_);
         if (anyNonZero(bytes) || FileExists(path)) {
             WriteFile(path, bytes);
         }
@@ -258,7 +260,7 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
     for (int i = 0; i < kFileCount; ++i) {
         ByteRange range = FileRange(i);
         ExtractRanges(image, &range, 1, bytes);
-        const std::filesystem::path path = FileSavePath(saveDirectory_, i, mode_);
+        const std::filesystem::path path = FileSavePath(ModeDirectory(), i, mode_);
         // Normal writes its files every time, as it always has. The other
         // modes skip a file that is still NEW and was never written.
         const bool blank = blankStripe_ && std::equal(bytes.begin(), bytes.end(), blankStripe_->begin());
@@ -273,13 +275,50 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
         range = ExRange(i);
         ExtractRanges(image, &range, 1, bytes);
         const std::vector<uint8_t> tail = normal ? std::vector<uint8_t>{} : records_.SaveFileTail(i);
-        const std::filesystem::path exPath = ExSavePath(saveDirectory_, i, mode_);
+        const std::filesystem::path exPath = ExSavePath(ModeDirectory(), i, mode_);
         if (anyNonZero(bytes) || !tail.empty() || FileExists(exPath)) {
             bytes.insert(bytes.end(), tail.begin(), tail.end());
             WriteFile(exPath, bytes);
         }
     }
     records_.ClearDirty();
+}
+
+std::filesystem::path SaveData::ArchipelagoSlotDirectory(const std::string& slot) {
+    std::string tidy;
+    uint32_t hash = 2166136261u; // FNV-1a over the name as given
+    for (char c : slot) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        hash = (hash ^ u) * 16777619u;
+        const bool keep = (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || c == '-' || c == '_';
+        tidy += keep ? c : '_';
+    }
+    if (tidy.size() > 32) tidy.resize(32);
+    char suffix[16];
+    std::snprintf(suffix, sizeof suffix, "-%08x", hash);
+    return std::filesystem::path("ap") / (tidy + suffix);
+}
+
+std::filesystem::path SaveData::ModeDirectory() const {
+    if (mode_ == SaveMode::Archipelago && !apSlot_.empty()) {
+        return saveDirectory_ / ArchipelagoSlotDirectory(apSlot_);
+    }
+    return saveDirectory_;
+}
+
+void SaveData::SwitchArchipelagoSlot(Soup::Bus& bus, const std::string& slot) {
+    if (slot == apSlot_) {
+        return;
+    }
+    if (mode_ != SaveMode::Archipelago) {
+        apSlot_ = slot;
+        return;
+    }
+    // As SwitchMode between two sets of the same mode: the old slot's files
+    // written out, the new slot's loaded (the shared header untouched).
+    SaveFrom(bus);
+    apSlot_ = slot;
+    LoadModeFiles(bus.SRAMData());
 }
 
 void SaveData::SwitchMode(Soup::Bus& bus, SaveMode mode) {

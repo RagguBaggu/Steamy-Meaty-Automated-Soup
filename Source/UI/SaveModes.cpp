@@ -140,8 +140,37 @@ bool ChecksActive(UIContext& ctx, int game) {
     return ctx.saveData->Mode() == SaveMode::Archipelago || ctx.saveData->Records().Find(*file, game) != nullptr;
 }
 
+bool EnhancedSaveForced(UIContext& ctx) {
+    return ctx.saveData != nullptr && ctx.saveData->Mode() == SaveMode::Archipelago;
+}
+
+bool RandomizedRun(UIContext& ctx, int game) {
+    return ChecksActive(ctx, game); // the same files: Archipelago's, or a Randomizer record's
+}
+
 bool ArchipelagoActive(UIContext& ctx) {
     return RunningFile(ctx) && ctx.saveData->Mode() == SaveMode::Archipelago;
+}
+
+Randomizer::ItemClassLookup ItemClasses(UIContext& ctx) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file || ctx.saveData->Mode() != SaveMode::Archipelago) {
+        return {};
+    }
+    const Randomizer::Store* store = &ctx.saveData->Records();
+    const bool preview = CVarGetBool(kCVarArchipelagoPreviewClasses, false);
+    return [store, f = *file, preview](uint32_t id) {
+        if (store->IsChecked(f, id)) {
+            return Randomizer::ItemClass::None;
+        }
+        const Randomizer::ItemClass c = store->LocationClass(f, id);
+        if (c != Randomizer::ItemClass::None || !preview) {
+            return c;
+        }
+        uint32_t h = id * 0x9E3779B1u;
+        h ^= h >> 15;
+        return static_cast<Randomizer::ItemClass>(1 + h % 3);
+    };
 }
 
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
@@ -160,6 +189,24 @@ const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
 std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game) {
     const Randomizer::Record* record = ActiveRecord(ctx, game);
     return record ? record->levelMap : std::vector<uint16_t>{};
+}
+
+bool CanSwitchArchipelagoSlot(UIContext& ctx) {
+    // RAM_SMAS_Global_CurrentGameX2: 0 while the shell runs.
+    return ctx.saveData != nullptr && ctx.bus != nullptr && ctx.Cart() != nullptr && ctx.bus->Read8(0x7FFF00) == 0;
+}
+
+bool SwitchArchipelagoSlot(UIContext& ctx, const std::string& slot) {
+    if (!CanSwitchArchipelagoSlot(ctx)) {
+        return false;
+    }
+    const bool reload = ctx.saveData->Mode() == SaveMode::Archipelago && slot != ctx.saveData->ArchipelagoSlot();
+    ctx.saveData->SwitchArchipelagoSlot(*ctx.bus, slot);
+    CVarSetString(kCVarArchipelagoSlot, slot);
+    if (reload) {
+        ctx.Cart()->Shell().OnSaveModeSwitched(); // the new set's files, as after an L/R switch
+    }
+    return true;
 }
 
 void ServiceShellRequests(UIContext& ctx) {

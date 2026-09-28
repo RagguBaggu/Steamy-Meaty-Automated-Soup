@@ -228,7 +228,7 @@ void Game::RandoBeginSpriteFrame() {
 }
 
 void Game::RandoBeforeSlot() {
-    if (options_.enemyMap.empty()) {
+    if (options_.enemyMap.empty() && !guestMode_) {
         return;
     }
     for (uint32_t i = 0; i < oamBefore_.size(); ++i) {
@@ -237,6 +237,19 @@ void Game::RandoBeforeSlot() {
 }
 
 void Game::RandoAfterSlot(uint8_t slot) {
+    if (guestMode_) {
+        // Guest mode (GuestEngine.cpp): the slot that drew each entry, so a
+        // walker set onto a host's slope can take its sprites with it.
+        for (uint32_t e = 0; e < 128; ++e) {
+            for (uint32_t b = 0; b < 4; ++b) {
+                if (R8(OAMBuffer::Base + e * 4 + b) != oamBefore_[e * 4 + b]) {
+                    guestOamOwner_[e] = slot;
+                    break;
+                }
+            }
+        }
+        return;
+    }
     if (options_.enemyMap.empty() || slot >= randoGuests_.size()) {
         return;
     }
@@ -268,6 +281,52 @@ void Game::RandoForgetGuestBanks() {
     for (RandoGuest& g : randoGuests_) {
         g = RandoGuest{};
     }
+}
+
+// Archipelago's item-class colours (Randomizer/CheckTints.h) on the grass
+// of the sublevel being played, on a frame the level ran (not subspace, a
+// vase, the pause screen or a loading screen). BG1 is a 64x64 map at VRAM
+// $0000 (BG1SC $03) holding the level by BG1's own scroll: a cell's map
+// pixel is its level position less the camera plus Layer 1's position
+// (horizontal levels lay rows from the map's top, vertical ones columns
+// from its left). A patch is tinted while it is on screen and its cell
+// still holds the grass the scan found; pulling it empties the cell.
+void Game::UpdateCheckTints() {
+    const bool levelFrame = std::exchange(tintLevelFrame_, false);
+    if (options_.itemClasses && levelFrame && R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0) {
+        const uint8_t level = R8(Ram::Level_CurrentLevel), sublevel = R8(Ram::Level_CurrentSublevelOfLevel);
+        const bool horizontal = R8(Ram::Level_IsHorizontalLevelFlag) != 0;
+        const int cameraX = R8(Ram::Global_CameraXPosHi) * 256 + R8(Ram::Global_CameraXPosLo);
+        const int cameraY = R8(Ram::Global_CameraYPosHi) * 256 + R8(Ram::Global_CameraYPosLo);
+        const int layer1X = R8(Ram::Global_Layer1XPosHi) * 256 + R8(Ram::Global_Layer1XPosLo);
+        const int layer1Y = R8(Ram::Global_Layer1YPosHi) * 256 + R8(Ram::Global_Layer1YPosLo);
+        if (level < 20 && sublevel < 10) {
+            for (const Randomizer::Pickup& pk :
+                 Randomizer::PickupsInArea(2, static_cast<uint8_t>(level * 10 + sublevel), false)) {
+                const uint8_t screen = static_cast<uint8_t>(pk.position >> 8), cell = static_cast<uint8_t>(pk.position);
+                const int column = cell & 0x0F, row = cell >> 4;
+                const int x = horizontal ? screen * 256 + column * 16 : column * 16;
+                const int y = horizontal ? row * 16 : screen * 240 + row * 16;
+                const int sx = x - cameraX, sy = y - cameraY;
+                if (sx < -16 || sx >= 256 || (!horizontal && (sy < -16 || sy >= 240))) {
+                    continue;
+                }
+                // The cell as CODE_1287F5 reads it (the scanner's rule).
+                const uint32_t address =
+                    0x7E0000u | static_cast<uint32_t>((((R8(0x11AB11 + sublevel) + R8(0x11AAFB + screen)) << 8) |
+                                                       R8(0x11AAF0 + screen)) + cell);
+                uint8_t tile = R8(address);
+                if (R8(address + 0x7000) != 0 && tile != 0x2A && tile != 0x2B) tile = R8(0x14CCBD + tile);
+                if (tile != pk.tile) {
+                    continue;
+                }
+                const int bgX = horizontal ? (sx + layer1X) & 0x1FF : x;
+                const int bgY = horizontal ? y : (sy + layer1Y) & 0x1FF;
+                checkTints_.AddMetatile(ppu_, 0, bgX >> 3, bgY >> 3, options_.itemClasses(pk.Id()));
+            }
+        }
+    }
+    checkTints_.Commit(ppu_);
 }
 
 } // namespace Games::SMB2U

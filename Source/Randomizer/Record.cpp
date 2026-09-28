@@ -19,6 +19,8 @@ constexpr uint32_t kTagHeader = Tag("RHDR");
 constexpr uint32_t kTagRecord = Tag("RREC");
 constexpr uint32_t kTagChecked = Tag("CHKD");
 constexpr uint8_t kCheckedLayout = 1;
+constexpr uint32_t kTagClasses = Tag("SCOU");
+constexpr uint8_t kClassesLayout = 1;
 
 // Record payload layout, version 1 (little-endian throughout):
 //   u8 layout version (1), u8 game, u16 generatorVersion, u8 settingsVersion,
@@ -238,6 +240,40 @@ void Store::ClearChecks(int file, int game) {
     const size_t before = c.size();
     std::erase_if(c, [game](uint32_t id) { return static_cast<int>(LocationGame(id)) == game; });
     dirty_ = dirty_ || c.size() != before;
+    std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)];
+    const size_t classesBefore = classes.size();
+    std::erase_if(classes, [game](const auto& kv) { return static_cast<int>(LocationGame(kv.first)) == game; });
+    dirty_ = dirty_ || classes.size() != classesBefore;
+}
+
+ItemClass Store::LocationClass(int file, uint32_t location) const {
+    if (file < 0 || file >= kFileCount) {
+        return ItemClass::None;
+    }
+    const std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)];
+    const auto it = classes.find(location);
+    return it == classes.end() ? ItemClass::None : it->second;
+}
+
+void Store::SetLocationClass(int file, uint32_t location, ItemClass itemClass) {
+    if (file < 0 || file >= kFileCount || static_cast<int>(itemClass) >= kItemClassCount) {
+        return;
+    }
+    std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)];
+    if (itemClass == ItemClass::None) {
+        if (classes.erase(location) != 0) dirty_ = true;
+        return;
+    }
+    auto [it, inserted] = classes.try_emplace(location, itemClass);
+    if (inserted || it->second != itemClass) {
+        it->second = itemClass;
+        dirty_ = true;
+    }
+}
+
+const std::map<uint32_t, ItemClass>& Store::LocationClasses(int file) const {
+    static const std::map<uint32_t, ItemClass> none;
+    return file >= 0 && file < kFileCount ? classes_[static_cast<size_t>(file)] : none;
 }
 
 void Store::Clear() {
@@ -250,6 +286,9 @@ void Store::Clear() {
         u.clear();
     }
     for (auto& c : checked_) {
+        c.clear();
+    }
+    for (auto& c : classes_) {
         c.clear();
     }
     dirty_ = false;
@@ -278,6 +317,8 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     unknown.clear();
     std::vector<uint32_t>& checked = checked_[static_cast<size_t>(file)];
     checked.clear();
+    std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)];
+    classes.clear();
 
     Reader rd(tail.data(), tail.size());
     while (!rd.AtEnd()) {
@@ -316,6 +357,20 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
+        if (tag == kTagClasses && !payload.empty() && payload[0] == kClassesLayout) {
+            Reader cr(payload.data() + 1, payload.size() - 1);
+            const uint32_t count = cr.U32();
+            std::map<uint32_t, ItemClass> read;
+            for (uint32_t i = 0; i < count && cr.Ok(); ++i) {
+                const uint32_t id = cr.U32();
+                const uint8_t c = cr.U8();
+                if (c != 0 && c < kItemClassCount) read[id] = static_cast<ItemClass>(c);
+            }
+            if (cr.Ok()) {
+                classes = std::move(read);
+                continue;
+            }
+        }
         unknown.push_back({tag, std::move(payload)});
     }
 }
@@ -324,7 +379,8 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
     if (file < 0 || file >= kFileCount) {
         return {};
     }
-    bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty();
+    bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty() ||
+               !classes_[static_cast<size_t>(file)].empty();
     for (const auto& r : records_[static_cast<size_t>(file)]) {
         any = any || r.has_value();
     }
@@ -348,6 +404,16 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
             c.U32(id);
         }
         w.Chunk(kTagChecked, c.out);
+    }
+    if (const std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)]; !classes.empty()) {
+        Writer c;
+        c.U8(kClassesLayout);
+        c.U32(static_cast<uint32_t>(classes.size()));
+        for (const auto& [id, itemClass] : classes) {
+            c.U32(id);
+            c.U8(static_cast<uint8_t>(itemClass));
+        }
+        w.Chunk(kTagClasses, c.out);
     }
     for (const Unknown& u : unknown_[static_cast<size_t>(file)]) {
         w.Chunk(u.tag, u.bytes);

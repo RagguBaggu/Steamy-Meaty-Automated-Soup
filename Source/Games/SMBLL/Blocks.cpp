@@ -27,6 +27,7 @@
 #include <cstdint>
 
 #include "Core/Bus.h"
+#include "Randomizer/Checks.h"
 #include "Games/SMBLL/Constants.h"
 
 namespace Games::SMBLL {
@@ -155,6 +156,9 @@ void Game::BumpBlock(uint8_t tile) {
     uint8_t rewardIndex = 0;
     const uint8_t currentTile = ReadRam(static_cast<uint16_t>(column + scratch02_));
     const bool bumpable = FindBumpableBlockTile(currentTile, rewardIndex);
+    if (bumpable) {
+        ReportPickup(Randomizer::CheckKind::Block, lastProbeColumn_, lastProbeRow_); // not in the cartridge
+    }
     scratch00_ = currentTile;
 
     uint8_t restoredTile = currentTile;
@@ -278,6 +282,7 @@ void Game::CollectCoinAboveBumpedBlock(uint8_t slot) {
     if (ReadRam(static_cast<uint16_t>(column + scratch02_)) != kTile_CoinOnTopOfBlock) {
         return;
     }
+    ReportPickup(Randomizer::CheckKind::Coin, lastProbeColumn_, lastProbeRow_ - 1); // not in the cartridge
     WriteRam(static_cast<uint16_t>(column + scratch02_), 0x00);
     soundCh3_ = kSound0063_Coin;
     QueueErasedTileStripe(blockSlot); // CODE_0D9046

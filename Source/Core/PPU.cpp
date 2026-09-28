@@ -556,6 +556,16 @@ bool PPU::UsesLargeTiles(int bg) const {
 // The tilemap entry under map-pixel (mapX, mapY) of `bg`, with the map's own
 // tile size and screen size, wrapping at the map's edges.
 uint16_t PPU::TilemapEntryAt(int bg, int mapX, int mapY) const {
+    const uint16_t tilemapWordAddr = TilemapWordAddressAt(bg, mapX, mapY);
+    return static_cast<uint16_t>(vram_[tilemapWordAddr * 2] | (vram_[tilemapWordAddr * 2 + 1] << 8));
+}
+
+uint16_t PPU::BgTilemapWordAddress(int bg, int tileCol, int tileRow) const {
+    const int tileSize = UsesLargeTiles(bg) ? 16 : 8;
+    return TilemapWordAddressAt(bg, tileCol * tileSize, tileRow * tileSize);
+}
+
+uint16_t PPU::TilemapWordAddressAt(int bg, int mapX, int mapY) const {
     int tilesWide = 0, tilesHigh = 0;
     GetTilemapDims(bg, tilesWide, tilesHigh);
     int tileSize = UsesLargeTiles(bg) ? 16 : 8;
@@ -573,9 +583,69 @@ uint16_t PPU::TilemapEntryAt(int bg, int mapX, int mapY) const {
     if (tilesWide > 32 && tileCol >= 32) { page += 1; localCol -= 32; }
     if (tilesHigh > 32 && tileRow >= 32) { page += (tilesWide > 32) ? 2 : 1; localRow -= 32; }
 
-    uint16_t tilemapWordAddr =
-        static_cast<uint16_t>(TilemapBaseWords(bg) + page * 0x400 + localRow * 32 + localCol);
-    return static_cast<uint16_t>(vram_[tilemapWordAddr * 2] | (vram_[tilemapWordAddr * 2 + 1] << 8));
+    return static_cast<uint16_t>((TilemapBaseWords(bg) + page * 0x400 + localRow * 32 + localCol) & 0x7FFF);
+}
+
+void PPU::SetBgTintColor(int tint, uint32_t rgb) {
+    if (tint > 0 && tint <= kBgTintCount) {
+        bgTintColors_[static_cast<size_t>(tint)] = rgb & 0xFFFFFF;
+    }
+}
+
+void PPU::SetBgTints(const std::vector<BgTint>& tints) {
+    ClearBgTints();
+    if (tints.empty()) {
+        return;
+    }
+    if (bgTint_.empty()) {
+        bgTint_.assign(0x8000, 0);
+    }
+    for (const BgTint& t : tints) {
+        if (t.tint == 0 || t.tint > kBgTintCount) continue;
+        const uint16_t word = t.word & 0x7FFF;
+        if (bgTint_[word] == 0) bgTintedWords_.push_back(word);
+        bgTint_[word] = t.tint;
+    }
+}
+
+uint8_t PPU::DebugBgTintAtScreen(int bg, int x, int y) const {
+    if (bgTintedWords_.empty()) {
+        return 0;
+    }
+    const int mapX = x + bgHOFSValue_[bg], mapY = y + 1 + bgVOFSValue_[bg]; // DecodeBGPixel's (+1: the BG line gap)
+    return bgTint_[TilemapWordAddressAt(bg, mapX, mapY)];
+}
+
+void PPU::ClearBgTints() {
+    for (uint16_t word : bgTintedWords_) bgTint_[word] = 0;
+    bgTintedWords_.clear();
+}
+
+// Lightness is kept, hue comes from the tint: a luma at or below the tint
+// colour's own scales the tint colour toward black, one above it blends it
+// toward white. Black stays black and white stays white, but the darks in
+// between are lifted (35% of the tint at the least) so a dark tile -- SMB2's
+// grass -- still reads as its tint.
+uint16_t PPU::TintColor(uint16_t bgr555, uint32_t rgb) {
+    const int r = bgr555 & 0x1F, g = (bgr555 >> 5) & 0x1F, b = (bgr555 >> 10) & 0x1F;
+    const double luma = (0.299 * r + 0.587 * g + 0.114 * b) / 31.0;
+    const double tr = ((rgb >> 16) & 0xFF) / 255.0, tg = ((rgb >> 8) & 0xFF) / 255.0, tb = (rgb & 0xFF) / 255.0;
+    const double tLuma = 0.299 * tr + 0.587 * tg + 0.114 * tb;
+    auto channel = [&](double t) {
+        double v;
+        if (tLuma <= 0.0) {
+            v = luma;
+        } else if (luma <= 0.0) {
+            v = 0.0;
+        } else if (luma <= tLuma) {
+            v = t * (0.35 + 0.65 * (luma / tLuma));
+        } else {
+            v = tLuma >= 1.0 ? 1.0 : t + (1.0 - t) * ((luma - tLuma) / (1.0 - tLuma));
+        }
+        const int c = static_cast<int>(v * 31.0 + 0.5);
+        return c < 0 ? 0 : c > 31 ? 31 : c;
+    };
+    return static_cast<uint16_t>(channel(tr) | (channel(tg) << 5) | (channel(tb) << 10));
 }
 
 // Offset-per-tile (Modes 2, 4 and 6; Book I, the BG mode table's "offset
@@ -675,7 +745,8 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     int withinTileX = scrolledX % tileSize;
 
     (void)tilemapBase;
-    uint16_t entry = TilemapEntryAt(bg, scrolledX, scrolledY);
+    const uint16_t entryWord = TilemapWordAddressAt(bg, scrolledX, scrolledY);
+    uint16_t entry = static_cast<uint16_t>(vram_[entryWord * 2] | (vram_[entryWord * 2 + 1] << 8));
     int tileNumber = entry & 0x03FF;
     int paletteGroup = (entry >> 10) & 0x07;
     bool priority = (entry & 0x2000) != 0;
@@ -727,6 +798,9 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     }
     cgramIndex &= 0xFF;
     uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
+    if (!bgTintedWords_.empty() && bgTint_[entryWord] != 0) {
+        colorWord = TintColor(colorWord, bgTintColors_[bgTint_[entryWord]]);
+    }
     return {true, priority, DecodeColor(colorWord)};
 }
 

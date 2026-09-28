@@ -35,6 +35,8 @@ constexpr uint32_t kDATA_21823C = 0x21823C;  // a vertical level's layout rows, 
 constexpr uint32_t kDATA_21824C = 0x21824C;  // and high bytes
 constexpr uint32_t kDATA_21CEB2 = 0x21CEB2;  // the vertical-level row wrap per screen
 constexpr uint32_t kDATA_21AB57 = 0x21AB57;  // the per-tileset Map16 remap tables
+constexpr uint32_t kDATA_21AAD0 = 0x21AAD0;  // the slope shapes per tile page (dw), CODE_27B827
+constexpr uint32_t kDATA_21AC0B = 0x21AC0B;  // the slope heights, 16 columns per shape
 constexpr uint32_t kDATA_21B016 = 0x21B016;  // the player's hitbox: small or ducking, big
 constexpr uint32_t kDATA_21B02D = 0x21B02D;  // the tail's X offset by facing
 constexpr uint8_t kSoundContact = 0x02;      // Define_SMAS_Sound0060_Contact
@@ -49,6 +51,22 @@ void Game::SetGuestDirector(Guest::Director* director) {
 uint8_t Game::GuestLevelTile(int x, int y) const {
     // CODE_209FA5 / CODE_209F2E without the slope byte.
     if (x < 0 || y < 0) return 0;
+    uint16_t flags = 0;
+    const uint16_t address = GuestLevelTileAddress(x, y, &flags);
+    const uint8_t tile = R8(0x7E0000u | address);
+    if (R8(0x7E0000u | flags) != 0) {
+        const uint32_t remap = R16(kDATA_21AB57 + R8(Ram::Global_TilesetFromHeader) * 2u);
+        return R8(0x210000u | ((remap + tile) & 0xFFFF));
+    }
+    return tile;
+}
+
+bool Game::DebugVerticalLevel() const { return R8(Ram::Level_IsVerticalLevelFlag) != 0; }
+
+uint16_t Game::GuestLevelTileAddress(int x, int y, uint16_t* flagAddress) const {
+    // The address arithmetic of CODE_209FA5 / CODE_209F2E.
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
     uint32_t row = 0, flags = 0, index = 0;
     if (R8(Ram::Level_IsVerticalLevelFlag) == 0) {
         const uint32_t screen = static_cast<uint32_t>(x >> 8) & 0x0F;
@@ -74,12 +92,8 @@ uint8_t Game::GuestLevelTile(int x, int y) const {
         flags = row + 0x2000;
         index = (static_cast<uint32_t>(lo) & 0xF0) | ((static_cast<uint32_t>(x) & 0xFF) >> 4);
     }
-    const uint8_t tile = R8(0x7E0000u | ((row + index) & 0xFFFF));
-    if (R8(0x7E0000u | ((flags + index) & 0xFFFF)) != 0) {
-        const uint32_t remap = R16(kDATA_21AB57 + R8(Ram::Global_TilesetFromHeader) * 2u);
-        return R8(0x210000u | ((remap + tile) & 0xFFFF));
-    }
-    return tile;
+    if (flagAddress != nullptr) *flagAddress = static_cast<uint16_t>((flags + index) & 0xFFFF);
+    return static_cast<uint16_t>((row + index) & 0xFFFF);
 }
 
 Guest::Tile Game::GuestTileAt(int x, int y) const {
@@ -90,16 +104,38 @@ Guest::Tile Game::GuestTileAt(int x, int y) const {
     return Guest::Tile::Empty;
 }
 
+int Game::GuestSlopeAt(int x, int y) const {
+    // CODE_27B827's lookup, as a fireball finds a slope: in a level with
+    // slopes ($0563), a floor tile's shape (DATA_21AAD0's table for its page,
+    // indexed from the page's floor threshold) picks sixteen column heights
+    // in DATA_21AC0B, the floor's offset in the cell. A slope is a shape
+    // whose heights differ; flat floors and blocks are all one height.
+    if (x < 0 || y < 0) return -1;
+    const uint8_t tile = GuestLevelTile(x, y);
+    const uint8_t page = static_cast<uint8_t>(tile >> 6);
+    const uint8_t floor = R8(Ram::Global_Map16FloorTileAttributeTable + page);
+    if (tile < floor) return -1;
+    const uint32_t shapes = 0x210000u | R16(kDATA_21AAD0 + page * 2u);
+    const uint8_t shape = R8(shapes + static_cast<uint8_t>(tile - floor));
+    const uint32_t heights = kDATA_21AC0B + static_cast<uint8_t>(shape << 4); // an 8-bit ASL, as the ROM's
+    const uint8_t first = R8(heights) & 0x0F;
+    bool slope = false;
+    for (uint32_t c = 1; c < 16 && !slope; ++c) slope = (R8(heights + c) & 0x0F) != first;
+    if (!slope) return -1;
+    return (y & ~0x0F) + (R8(heights + (static_cast<uint32_t>(x) & 0x0F)) & 0x0F);
+}
+
 Guest::HostView Game::GuestHostView() const {
     Guest::HostView v;
     v.host = Guest::kSmb3;
-    // $0542:$0543 is the world Y of screen line -16: the picture starts 16
-    // lines into it (the player standing on world 416 is drawn on line 161
-    // with it at 239). The view's camera is the screen's own top; the
-    // player's and the attacks' boxes are world Y from $0542:$0543.
+    // The screen's top line shows world Y $0542:$0543 + 1: with it at 239,
+    // 1-1's ground (GuestLevelTile's floor at world 416) is drawn from line
+    // 176, and small Mario's 32-line frame from line 145 (his Y 384 less
+    // 239) stands on it. The player's and the attacks' boxes are world Y
+    // from $0542:$0543.
     const int levelCameraY = R8(0x0543) | (R8(0x0542) << 8);
     v.cameraX = R8(0x0210) | (R8(0x12) << 8);
-    v.cameraY = levelCameraY + 0x10;
+    v.cameraY = levelCameraY + 1;
     v.screenHeight = 192; // the status bar takes the bottom
     const uint8_t screenX = R8(Ram::Level_Player_OnScreenXPos);
     const uint8_t screenY = R8(Ram::Level_Player_OnScreenYPos);
@@ -170,6 +206,9 @@ Guest::HostView Game::GuestHostView() const {
         v.attacks.push_back(a);
     }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
+    if (R8(0x0563) != 0) {
+        v.slopeAt = [this](int x, int y) { return GuestSlopeAt(x, y); };
+    }
     return v;
 }
 

@@ -499,7 +499,7 @@ feature is off in Normal mode:
 | **R1** | Records and seeds | R0 | `Randomizer::Store`, EX-file chunks, canonical settings, seed codes, the PRNG, the new-file modal, the erase hook, the Randomizer page. The generator emits identity tables. |
 | **R2** | Same-game level randomizer | R1 | The level catalogue, options 1-2 plus themes and the boss rule, the four hook sets in §4.3, the solver. Per game, in the order SMB1, SMBLL, SMB2U, SMB3. |
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
-| **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Begun 2026-09-27: level clears, SMB3's Toad house chests and Hammer Bros.* |
+| **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Done 2026-09-27: level clears, SMB3's Toad house chests (white and secret houses too) and Hammer Bros, every coin and item block, SMB2U's grass.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
 | **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
@@ -989,14 +989,60 @@ class 1, as the sprites' own foot probes use.
   - a Lost Levels Koopa stomped and kicked in SMB1's 1-1 knocks over an
     enemy in its path.
 
+**Fixes from play-testing (same day, the user):**
+- **Guests in SMB3 were drawn a tile high.** SMB3's screen top is world
+  `$0542:$0543 + 1`, not `+ 16`: 1-1's ground (world 416 in
+  `GuestLevelTile`) is drawn from line 176. The `+ 16` came from reading
+  small Mario's 32-line frame top as his feet. The physics were right; every
+  guest's drawing, SMB2U's included, was 16 lines up. The SMB1 guest's
+  13-row terrain band now ends a row below the host's playfield
+  (`GuestBandTop`), so it covers SMB3's shorter 192-line one. For SMB1 and
+  SMB2U hosts the band is the same as before.
+- **SMB1 and Lost Levels guests could not handle SMB3's slopes.** SMB1's
+  ground is a 16-pixel grid.
+  - The host now answers `HostView::slopeAt`: SMB3's `GuestSlopeAt`
+    mirrors `CODE_27B827`. In a level with slopes (`$0563`), a floor tile's
+    shape (`DATA_21AAD0`) picks sixteen column heights in `DATA_21AC0B`,
+    and a slope is a shape whose heights differ.
+  - The guest's grid treats these as open: slope cells, the ground right
+    under a slope, and the flat cell a slope rises to (otherwise the step
+    onto it reads as a wall).
+  - `GuestFollowSlopes` sets each walker whose feet reach a slope onto its
+    floor, stops its fall, and moves that frame's OAM with it.
+  - The SMB2U guest does the same (its `FollowSlopes`): the land pool's
+    walkers (not the Beezos), found in its 11-page terrain window. SMB2U's
+    sprite loop records which slot drew each OAM entry in guest mode
+    (`GuestOamOwners`, from the per-slot OAM diff the shuffle already took),
+    so a slot set onto a slope takes its sprites with it. The helper both
+    engines share is `Guest::SlopeFloor`.
+  - Tested on 1-2 (`CheckSmbGuestOnSlopes`) for an SMB1 Goomba, a Lost
+    Levels Goomba and an SMB2 Shy Guy. Each climbs the 45-degree side with
+    its drawn feet exact (the Shy Guy within 1 px), turns at the pipe on
+    top, and comes back down. Each also walks down the 22.5-degree side to
+    the ground, within 1 px. Without `slopeAt`, the Goombas' four checks
+    fail.
+- **SMB1's red Koopa ($03) turned back at the top of every slope.** It turns
+  at a ledge, and the open cell SMB1's grid shows over a slope looked like
+  one. In guest mode `SpriteHitWallOrLedge` now asks
+  `GuestSlopeUnderFoot` first (in SMB1 and The Lost Levels): a host slope's
+  floor within a tile of its feet is ground. Tested walking down 1-2's
+  22.5-degree side without a turn; with the check off, it turns at x 207.
+- **SMB2U guests stood a pixel high everywhere.** SMB2U writes its OAM a
+  line above SMB1's and SMB3's for the same world Y; its own background
+  scroll matches, but the guest drawing did not. On SMB1's 1-1 the Shy Guy's
+  feet are now drawn on the ground's line 208 (tested), where they were on
+  207.
+
 **Still to do:**
 - Carrying SMB2 enemies (with guest players, R6).
 - A guest's shell against another guest game's enemies (each engine only
   sees the host's).
 
-**AP0 (the check catalogue) is begun, 2026-09-27.** It covers level clears in
-all four games, SMB3's Toad house chests and SMB3's Hammer Bros battles.
-Coins, ? blocks and the other checks in roadmap §5 come later.
+**AP0 (the check catalogue) is done, 2026-09-27.** It covers level clears in
+all four games, SMB3's Toad house chests, white Toad houses, the 1-3 secret
+house and Hammer Bros battles, and the pickups: every coin and every block
+that gives something in SMB1, The Lost Levels and SMB3, and every patch of
+grass in SMB2U.
 
 - **`Randomizer/Checks.h`:** a location ID is
   `game << 24 | kind << 20 | sub << 16 | place`. It is keyed on the
@@ -1006,7 +1052,8 @@ Coins, ? blocks and the other checks in roadmap §5 come later.
   - SMB1: 32 level clears;
   - The Lost Levels: 52 (worlds A-D are 9-12, named A-1 to D-4);
   - SMB2U: 20;
-  - SMB3: 91 level clears, 66 chests and 15 Hammer Bros.
+  - SMB3: 91 level clears, 66 Toad house chests, 15 Hammer Bros, the 1-3
+    secret house and 7 white Toad houses (180).
     - The level clears are `Levels(3)`, plus world 5's tower and its exit
       to the surface, and world 8's tanks, navy, air force, three hands
       and Bowser's castle. (The hands can be entered on purpose, the user
@@ -1025,7 +1072,6 @@ Coins, ? blocks and the other checks in roadmap §5 come later.
     - the "Hammer bro." panels themselves;
     - map pipes, spade games and start tiles;
     - world 8's filler panels;
-    - the white Toad houses and 1-3's secret one, which are not panels;
     - map sprites added after the world starts (the N-Spade, the coin
       ship, the white Toad house).
 - **When a check fires:**
@@ -1079,11 +1125,190 @@ Coins, ? blocks and the other checks in roadmap §5 come later.
   - world 7's first Muncher dealt 7-1, which plays 7-1 and checks 7-1.
   - A positive control confirms the reopen guard: without it, the middle
     chest opens twice.
-- **Next:**
-  - the JSON export of the catalogue for the APWorld;
-  - the white and secret Toad houses;
-  - coins and ? blocks (hooks at the pickup and bump routines, with
-    SMB1's respawning coins tracked port-side).
+- **The catalogue as JSON** (`Randomizer/CatalogJson.h`,
+  `Tools/CatalogExport`): per game, the level catalogue in `levelMap` slot
+  order (with each level's clear location), every check location (ID, kind,
+  place, sub-index, name) and the enemy classes. The tables are the source;
+  `Source/Randomizer/Catalog.json` is the tool's output, and RandomizerCheck
+  fails when the two disagree. After changing a table, run
+  `CatalogExport Source/Randomizer/Catalog.json`. This is what the APWorld
+  will read.
+- **The white Toad houses and 1-3's secret house** (same day). One room with
+  one chest, in the middle (`SMB3_LevelData_SpecialToadHouse`, `$25968D`),
+  serves both.
+  - 1-3's secret house is a sublevel of 1-3 (sprite `$07`'s warp, which
+    only 1-3's list holds), so its chest reports as it did already:
+    `ToadHouseChest` at 1-3's panel.
+  - A white house is earned in a level: its sprite list holds the `$D4`
+    controller, whose parameter with bit 0 clear arms the house
+    (`$7E3964 = 1`) and sets the coins it needs. The map raises it after
+    the clear (`CODE_29B22C`). A ROM scan finds exactly seven: 1-4, 2-2,
+    3-8, 4-2, 5-5, 6-7 and 7-2.
+  - Each is `CheckKind::WhiteToadHouse` at its trigger level's panel, so
+    under the level shuffle it stays that level's. `CheckLeaveLevel` notes a
+    clear with the house armed (`whiteHouseEarnedBy_`), and entering map
+    sprite `$0A` uses it.
+  - Leaving the secret house ends 1-3 normally ($0713 clear), so it also
+    checks 1-3's clear, by the "any exit clears the slot" rule.
+  - Tested: 1-4 cleared with its 44 coins raises the house, which is
+    entered from the map and its chest opened: 1-4's clear, then the World 1
+    white house. The secret room loaded in 1-3's place checks the 1-3
+    Secret Toad House. The catalogue test finds both kinds in the ROM's
+    sprite lists (8).
+- **Decided by the user, same day:**
+  - The 1-3 secret house's exit counts as 1-3's clear, as a normal exit
+    does, and its chest is its own check (as built).
+  - A randomized run's SMB3 levels can always be entered again
+    (`Game::Options::levelReentry`, on in Randomizer mode with a record and
+    in Archipelago mode; Enhanced Save's re-entry without the rest of it).
+  - **Archipelago saves are per slot:** with a slot name set, Archipelago
+    mode's files live in `Save/ap/<slot>/`
+    (`SaveData::ArchipelagoSlotDirectory`: the name tidied, plus a hash of
+    it). Changing the slot while in that mode saves the old slot's files and
+    loads the new slot's, as a mode switch does, and only while the shell
+    runs. With no slot, the files stay in `Save/`. The Randomizer page has
+    the field; connecting will set it.
+  - **Enhanced Save is always on in Archipelago mode**, for every game that
+    has it (SMB1, SMB2, SMB3), and its checkbox shows ticked and locked
+    there.
+  - **Pickups are checks:** every coin and every block that gives something
+    when hit -- ? blocks, hidden blocks, multi-coin blocks and bricks with
+    an item inside, but never a plain brick -- in every area, bonus rooms
+    and coin heavens included. SMB3's P-switch coins don't count, and
+    SMB2U's pluckable grass stands in for its pickups.
+- **Pickups: SMB1 and The Lost Levels are done** (same day).
+  - A pickup is keyed on where it sits: the area it loaded as (bit 7
+    masked, which `LoadLevelHeader` ignores), its absolute column and row,
+    and The Lost Levels' hard mode (A-D rebuild worlds 1-4's areas with
+    other objects). `PickupLocation` packs area, variant bit and a 15-bit
+    position into the ID's free bits, so no ID is ever renumbered.
+  - At runtime, `LoadLevelHeader` notes the area (a sprite-list entry can
+    rewrite `$0750` to the next pipe's area mid-level), and
+    `ProbeLevelTile` notes the column and row it probed. A touched coin, the
+    coin a bump collects and a block from the bump table all report
+    (`Guest/SmbPickups.inc`).
+  - **The scanner** (`RandomizerCheck --scan-pickups`) enters every
+    reachable area with `DebugEnterArea`: the level table, intros included,
+    plus the areas their sprite lists' `$xE` entries lead to, by each
+    game's world rule. It scrolls each area through with
+    `DebugScrollOneMetatile` and the VBlank (without it the stripe queue
+    at `$1A00` grows without end), reads the two-screen ring, and
+    classifies with the games' own coin tiles and bump tables. Hidden
+    1-up blocks are forced on for the scan. The result is
+    `Source/Randomizer/Generated/Pickups.inc`: SMB1 34 areas (all of its
+    area pointers), 464 coins and 183 blocks; The Lost Levels 75 area
+    variants, 974 coins and 470 blocks. The full run re-scans and fails
+    when the file is stale.
+  - 1-1 checks against its known layout: 16 blocks, the hidden 1-up at
+    column 64, the multi-coin brick at 94, the star brick at 101.
+  - Tested in both games: a real jump into 1-1's first ? block, and Mario on
+    a coin the scan lists, each report exactly the scan's ID.
+- **Pickups: SMB3 is done** (same day).
+  - An area is its level-data pointer, numbered in the order the scanner
+    first found it (`Generated/Smb3Areas.inc`, only ever appended, so no ID
+    moves). A position is the tile's address in tile memory less `$2000`,
+    one name per cell in horizontal and vertical areas alike
+    (`GuestLevelTileAddress`).
+  - At runtime the engine notes a hit (`LevelEngine::PickupHit`): a touched
+    coin (`CODE_23D4FC`), a coin knocked out from below (`CODE_23D7ED`), and
+    a bumped block whose reward is something (`CODE_23D648`: not nothing, not
+    a plain brick, not `$0B`). `ReportPickupHits` keys them on the area
+    `pickupAreaData_` held when the loader ran.
+  - The app keeps only catalogued IDs (`IsLocation`), so a P-switch coin,
+    which the scan saw as a brick, is never a check.
+  - **The scanner** enters every level panel's area, the areas its header's
+    sublevel pointer leads to, and each world's bonus room, end-of-level
+    pipe room, coin ship and fleeing airship. It enters them through 1-1's
+    panel with `DebugForceLevel` (with `levelReentry` on), reads tile memory
+    cell by cell, and leaves by a staged clear. 192 areas: 1915 coins and
+    658 blocks. A pickup's place is a level-clear panel, or a world room
+    (`$E0`/`$E8`/`$F0`/`$F8` + world).
+  - Tested: a jump into 1-1's first ? blocks, and Mario put on a scanned
+    coin in another level's first screen, each report the scan's ID.
+- **Pickups: SMB2U's grass is done** (same day).
+  - A patch of grass is keyed on its level and sublevel (area = level x 10
+    + sublevel, under 200) and its cell in the level buffer: buffer screen
+    << 8 | row << 4 | column. Every sublevel has its own region of the
+    buffer (`DATA_11AB11`), so the cell names the patch.
+  - At runtime `CODE_1287F5`'s grass branch notes the cell (`$E9`, `$E7`)
+    and the tile. When `CODE_1286CF` finds a free slot and the player is
+    carrying, `Game::Player_CODE_128008` reports it.
+  - Subspace is no check: its grass is a mirrored copy of the level's,
+    decoded into screen `$0A`. Vases have no pulling at all: the game clears
+    `$04AE` there.
+  - **The scanner** takes one WRAM snapshot in 1-1. For every level and
+    each sublevel up to `DATA_11CF30`, it restores the snapshot and runs
+    the game's own decoder (`DebugDecodeLevel`, the three steps the loader
+    runs). It then reads that sublevel's region, taking a flagged cell's
+    tile through `DATA_14CCBD` as `CODE_1287F5` does. 115 sublevels, 338
+    patches. Names say what the tile gives: "1-2 Area 1 Grass (Potion)
+    (3,8,12)" is screen, column, row.
+  - Tested: in 1-2 the player is dropped onto the nearest scanned patch and
+    pulls it. The patch reports exactly once, with the scan's ID, and its
+    cell is empty afterwards.
+- **The catalogue JSON (format 2)** gives each pickup the level it is in:
+  `in_level`, that level's clear location, or `in_world` for an SMB3 world
+  room. It also gives `bonus` (outside the level's main area) and the
+  tile. The APWorld's logic needs these to know when a pickup is
+  reachable.
+- **Check colours** (user request, same day). In Archipelago mode a coin,
+  item block, grass patch or Toad house chest takes Archipelago's colour
+  for its item's class until it is collected, then goes back to its own
+  colours:
+
+  | Class | Colour |
+  |---|---|
+  | Progression | `#AF99EF` |
+  | Useful | `#6C89E5` |
+  | Filler | `#00EEEE` |
+
+  A trap is stored as the class it disguises itself as, and only the
+  client reveals it.
+  - **Where the class comes from.** `Randomizer::ItemClass` is stored per
+    file in a new `'SCOU'` chunk (`Store::SetLocationClass`), which the
+    client will fill when it scouts. `UI::ItemClasses` hands each game a
+    lookup that returns None once a location is checked. Until the client
+    exists, the Randomizer page's "Preview check colours" gives every
+    location a class picked from its ID.
+  - **The PPU (libSoup, outside SNES limits).** BG tints tag a tilemap
+    word in VRAM with a tint number (`PPU::SetBgTints`). A pixel drawn
+    through a tagged word keeps its lightness and takes the tint's hue:
+    darks are lifted to at least 35% of the tint, black stays black and
+    white stays white. So shading, outlines and SMB1's ? block shimmer
+    survive. With no word tagged, which is always the case in the faithful
+    path, nothing changes.
+  - **The games.** After each frame, each game tags the four tilemap
+    entries of every on-screen check cell whose tile is still the one the
+    scan found (`Randomizer/CheckTints.h`):
+    - SMB1/SMBLL use the Map16 ring's BG1 columns (`(2C) & 63`, tile row
+      `4 + 2r`), only for columns the ring holds (`Guest/SmbPickups.inc`).
+    - SMB2U uses BG1 by Layer 1's position less the camera, on frames the
+      level ran (not subspace, vases or the pause screen).
+    - SMB3 uses level pixel mod 512, from a level's first frame until it is
+      left. A Toad house's closed chests (`$81 $82 / $83 $84`) take the
+      class of the chest location their third of the room opens.
+  - **The class being shown is fixed once assigned.** A coin taken, a block
+    hit or grass pulled changes its tile, so the tint goes at once. On a
+    later visit, the checked location's lookup returns None.
+  - **Tested** (`RandomizerCheck --only tints`) from the screen side:
+    - Every pixel whose BG1 entry is tinted, read through the PPU's own
+      scroll, must lie in a check cell of the running area, read through
+      the camera, and be in that check's class.
+    - Every check cell on screen whose tile is still there must be tinted.
+    - Cases: SMB1 and The Lost Levels 1-1, SMB2U 1-3 (horizontal) and 1-1
+      (vertical), SMB3 1-1 and world 1's Toad house. All have 0 stray
+      pixels.
+    - With no lookup, no word is ever tagged.
+- **Toad's message** (user request, same day). In a house where every
+  chest is a check (`ToadHouse::allChests`), "Pick a box. Its contents will
+  help you on your way." reads "Open all three boxes! Their contents will
+  help you on your way." `LevelEngineSprites28a.cpp` swaps the letters as
+  Toad types them. It covers offsets $00-$45 of `SMB3_ToadHouseToadText`,
+  in the text's own encoding (a-z from $A0, A-Z from $BA). The warp
+  whistle's message and the one-chest houses' "Hello!" keep theirs.
+  Tested by reading the text box back out of VRAM (`--only toad`).
+- **AP0 is complete.** Next is AP1: the client, the APWorld and the items,
+  including the Progressive Powerup that will gate some pickups.
 
 ## 10. Verification
 

@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "Core/Bus.h"
+#include "Randomizer/Checks.h"
 #include "Games/SMB1/Constants.h"
 
 namespace Games::SMB1 {
@@ -129,6 +130,9 @@ void Game::BumpBlock(uint8_t tile) {
     uint8_t rewardIndex = 0; // only CODE_03BF34 acts on it, from $05
     const uint8_t currentTile = ReadRam(static_cast<uint16_t>(column + scratch02_));
     const bool bumpable = FindBumpableBlockTile(currentTile, rewardIndex);
+    if (bumpable) {
+        ReportPickup(Randomizer::CheckKind::Block, lastProbeColumn_, lastProbeRow_); // not in the cartridge
+    }
     (void)rewardIndex;
     scratch00_ = currentTile; // `STA $00`
 
@@ -256,6 +260,7 @@ void Game::CollectCoinAboveBumpedBlock(uint8_t slot) {
     if (ReadRam(static_cast<uint16_t>(column + scratch02_)) != 0xE9) {
         return;
     }
+    ReportPickup(Randomizer::CheckKind::Coin, lastProbeColumn_, lastProbeRow_ - 1); // not in the cartridge
     WriteRam(static_cast<uint16_t>(column + scratch02_), 0x00);
     soundCh3_ = kSound0063_Coin;
     QueueErasedTileStripe(blockSlot); // CODE_039380

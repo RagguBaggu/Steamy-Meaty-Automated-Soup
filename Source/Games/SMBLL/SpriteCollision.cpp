@@ -288,8 +288,9 @@ void Game::HandleNormalSpriteLevelCollision(uint8_t slot) {
 void Game::SpriteHitWallOrLedge(uint8_t slot) {
     const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
     const uint8_t status = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
-    if (id == kSpriteID_RedKoopaNoLedgeWalk && status == 0x00) {
-        // A red Koopa turns around at the edge instead of walking off.
+    if (id == kSpriteID_RedKoopaNoLedgeWalk && status == 0x00 && !GuestSlopeUnderFoot(slot)) {
+        // A red Koopa turns around at the edge instead of walking off. (Not
+        // at a host's slope, in guest mode: that is ground, SmbGuest.inc.)
         BumpAndTurnSprite(slot);
         return;
     }

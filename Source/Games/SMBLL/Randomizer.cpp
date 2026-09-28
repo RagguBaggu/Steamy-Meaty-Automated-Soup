@@ -36,7 +36,15 @@ namespace {
 constexpr size_t kSlotCount = 52;
 constexpr uint8_t kWorldCount = 13;
 constexpr uint8_t kFirstHardWorld = 9; // A
+constexpr uint8_t kPickupGame = 1;
 } // namespace
+
+#include "Games/Guest/SmbPickups.inc"
+
+void Game::DebugSetHardMode(bool hard) {
+    hardModeActiveFlag_ = hard ? 0x01 : 0x00;
+    useHardModeEnemyBehaviorFlag_ = hard ? 0x01 : 0x00;
+}
 
 void Game::ReportLevelClear() {
     if (options_.reportChecks && currentWorld_ < kWorldCount) {

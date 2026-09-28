@@ -110,6 +110,25 @@ constexpr uint32_t kSMB3_ToadHouseTextBoxStripeImage = 0x21BDA9;
 constexpr uint32_t kSMB3_ToadHouseToadTextBoxWindowRowIndex = 0x21BE15;
 constexpr uint32_t kSMB3_ToadHouseToadText_TopHalf = 0x21BE1C;
 
+// Not in the cartridge: Toad's words when every chest is a check
+// (ToadHouse::allChests), in place of "Pick a box." -- the message at
+// offsets $00-$45 of SMB3_ToadHouseToadText, five rows of 14. The text's
+// own encoding: a-z from $A0, A-Z from $BA, '!' $D4, '.' $D7, space $FE.
+constexpr uint8_t kPickABoxEnd = 0x46;
+constexpr uint8_t ToadHouseTextChar(char c) {
+    return c >= 'a' && c <= 'z'   ? static_cast<uint8_t>(0xA0 + (c - 'a'))
+           : c >= 'A' && c <= 'Z' ? static_cast<uint8_t>(0xBA + (c - 'A'))
+           : c == '!'             ? 0xD4
+           : c == '.'             ? 0xD7
+                                  : 0xFE;
+}
+constexpr char kOpenAllChestsText[kPickABoxEnd + 1] =
+    "Open all three"
+    "boxes! Their  "
+    "contents will "
+    "help you on   "
+    "your way.     ";
+
 } // namespace
 
 // SMB3_NorSpr017_SpinyCheepCheep_Status02_CODE_2886D3 ($2886D3; line 111714): the RTL
@@ -3920,6 +3939,9 @@ void LevelEngine::SMB3_NorSpr034_ToadHouseToad_Status02_State01_WriteMessage() {
     if (!Z()) { SMB3_NorSpr034_ToadHouseToad_Status02_State02_DoNothing(); return; }
     Ldy(0x02D4);
     Lda(kSMB3_ToadHouseToadText_TopHalf + y);
+    if (toadHouse_ != nullptr && toadHouse_->allChests && y < kPickABoxEnd) {
+        LdaImm(ToadHouseTextChar(kOpenAllChestsText[y])); // not in the cartridge (kOpenAllChestsText)
+    }
     Pha();
     Cmp(0xFE);
     if (Z()) goto CODE_28C1BB;

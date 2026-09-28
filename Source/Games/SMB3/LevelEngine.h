@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 // The level engine, register level (M4 on): CODE_23BFA7, the player's
 // frame -- the first frame's placement, the controls, the four physics
 // modes (ground, water, the Kuribo's shoe, climbing), the tile collision,
@@ -88,8 +90,24 @@ public:
         void* context = nullptr;
     };
     void SetToadHouse(ToadHouse* house) { toadHouse_ = house; }
+    // Not in the cartridge: the check catalogue's pickups. A touched coin
+    // (CODE_23D4FC), the coin a bump collects (CODE_23D7ED) and a bumped
+    // block that gives something (CODE_23D61C) are added here as kind << 28
+    // | tile Y << 12 | tile X (world pixels / 16), for Game to name. Null
+    // unless Game::Options::reportChecks.
+    void SetPickupHits(std::vector<uint32_t>* hits) { pickupHits_ = hits; }
+    static constexpr uint32_t kPickupCoin = 5, kPickupBlock = 6; // Randomizer::CheckKind's values
 
 private:
+    std::vector<uint32_t>* pickupHits_ = nullptr;
+    // The tile at world ($0E:$0F, $0C:$0D) with `dy` added to Y.
+    void PickupHit(uint32_t kind, int dy) {
+        if (pickupHits_ == nullptr) return;
+        const int x = (R8(0x7E000E) << 8) | R8(0x7E000F);
+        const int y = ((R8(0x7E000C) << 8) | R8(0x7E000D)) + dy;
+        pickupHits_->push_back((kind << 28) | ((static_cast<uint32_t>(y >> 4) & 0xFFF) << 12) |
+                               (static_cast<uint32_t>(x >> 4) & 0xFFF));
+    }
     ToadHouse* toadHouse_ = nullptr;
     // SMB3_GetToadHouseChestItem_Main's pick: the player's third of the room.
     int ToadHouseChestUnderPlayer() const {

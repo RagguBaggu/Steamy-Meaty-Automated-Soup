@@ -147,6 +147,29 @@ uint8_t Game::ObjectYPosition() const {
 // SMB1's CODE_03A295.
 // ---------------------------------------------------------------------------
 
+void Game::DebugScrollOneMetatile() {
+    // SMB1's (Games/SMB1/LevelLoad.cpp): Layer 1 by 16, Layers 2 and 3 at
+    // their 1/2 and 1/4 ratios, then one full 8-step pipeline group every
+    // other metatile, as CODE_0DAF2E's screen-edge trigger does. Not in the
+    // original.
+    uint16_t layer1 = static_cast<uint16_t>((layer1XPosLo_ | (layer1XPosHi_ << 8)) + 16);
+    layer1XPosLo_ = static_cast<uint8_t>(layer1 & 0xFF);
+    layer1XPosHi_ = static_cast<uint8_t>(layer1 >> 8);
+    uint16_t layer2 = static_cast<uint16_t>((layer2XPosLo_ | (layer2XPosHi_ << 8)) + 8);
+    layer2XPosLo_ = static_cast<uint8_t>(layer2 & 0xFF);
+    layer2XPosHi_ = static_cast<uint8_t>(layer2 >> 8);
+    uint16_t layer3 = static_cast<uint16_t>((layer3XPosLo_ | (layer3XPosHi_ << 8)) + 4);
+    layer3XPosLo_ = static_cast<uint8_t>(layer3 & 0xFF);
+    layer3XPosHi_ = static_cast<uint8_t>(layer3 >> 8);
+    if (layer1XPosLo_ & 0x10) {
+        return;
+    }
+    do {
+        BufferLevelColumn();
+    } while (unknownRAM071F_ != 0);
+    stripeImageToUpload_ = 0x06;
+}
+
 void Game::BufferLevelColumn() {
     uint8_t y = unknownRAM071F_;
     if (y == 0) {

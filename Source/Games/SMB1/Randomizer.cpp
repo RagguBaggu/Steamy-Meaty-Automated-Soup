@@ -40,7 +40,12 @@ namespace Games::SMB1 {
 
 namespace {
 constexpr size_t kSlotCount = 32;
+constexpr uint8_t kPickupGame = 0;
 } // namespace
+
+#include "Games/Guest/SmbPickups.inc"
+
+void Game::DebugSetHardMode(bool) {} // SMB1's second quest changes enemies, not blocks or coins
 
 void Game::ReportLevelClear() {
     if (options_.reportChecks) {

@@ -1019,9 +1019,11 @@ here.
   game). SMB2U's Trouters and other ridable sprites are never
   shuffled (`Randomizer::ProgressionEnemies`). `Randomizer::PickEnemyAcross` records the guest games
   in the seed, so adding one later leaves older seeds alone.
-  **AP0, the check catalogue, has started (same day):** `Randomizer/Checks.h`
+  **AP0, the check catalogue, is done (same day):** `Randomizer/Checks.h`
   names every location by its original place, never the slot it was played
   in: level clears in all four games, SMB3's 22 Toad houses x 3 chests,
+  its 7 white Toad houses (keyed on the level whose coins earn each) and
+  1-3's secret house,
   and its 15 Hammer Bros (keyed on world and map-sprite slot, since the
   battle's panel moves with the Bro). Map sprites 03-08 and 0D-0F keep
   `CODE_29BF84`'s positional pick, so world 7's Muncher slots now take the
@@ -1029,7 +1031,26 @@ here.
   Each game queues its checks (`Game::TakeChecks`, only with
   `Options::reportChecks`), and the app keeps them per file in the store's
   `CHKD` chunk. In Archipelago mode SMB3's Toad houses open every chest
-  (`LevelEngine::ToadHouse`). See the plan's §9 AP0 entry.
+  (`LevelEngine::ToadHouse`). The catalogue is exported as
+  `Source/Randomizer/Catalog.json` for the APWorld (`Tools/CatalogExport`;
+  RandomizerCheck fails when it is stale). **Pickups are checks** too:
+  every coin and item-giving block (SMB1 647, SMBLL 1444, SMB3 2573) and
+  every pluckable patch of SMB2U grass (338; not subspace's copies), from
+  `RandomizerCheck --scan-pickups`, which drives each game's own loader or
+  decoder over every reachable area into
+  `Source/Randomizer/Generated/Pickups.inc` (and SMB3's append-only area
+  numbering, `Smb3Areas.inc`). Rescan and rerun `CatalogExport` whenever a
+  loader or a pickup hook changes; the JSON gives each pickup the level it
+  is in (`in_level`).
+  **Check colours:** in Archipelago mode a check's coin, block, grass or
+  chest takes Archipelago's colour for its item class until it is collected
+  (the file's `'SCOU'` chunk, `Randomizer/CheckTints.h`), through a new
+  libSoup enhancement, `PPU::SetBgTints` (a tint per VRAM tilemap word,
+  never set in the faithful path). The Randomizer page's "Preview check
+  colours" shows them before a client exists.
+  Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
+  always has Enhanced Save on; a randomized run's SMB3 levels can always be
+  re-entered. See the plan's §9 AP0 entry.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

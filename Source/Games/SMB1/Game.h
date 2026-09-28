@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Randomizer/CheckTints.h"
+#include "Randomizer/Checks.h"
 #include "Games/Common/WramView.h"
 
 namespace Soup {
@@ -113,6 +115,20 @@ public:
     // jump under a real block. `row` is a metatile row 0-12.
     void DebugBumpBlock(uint8_t column, uint8_t row, uint8_t tile);
 
+    // The check catalogue's pickup scanner (Guest/SmbPickups.inc, used by
+    // Tools/RandomizerCheck --scan-pickups): enter `area` as a pipe would,
+    // with the world, level (the area-table index), level shown and hard
+    // mode the level that reaches it has; then the column pipeline's next
+    // column and its slot in the two-screen ring.
+    void DebugEnterArea(uint8_t area, uint8_t world, uint8_t level, uint8_t display, bool hard);
+    // The VBlank routine on its own (the scanner's queues drained as a frame's would be).
+    void DebugRunVBlank() { VBlankRoutine(); }
+    uint16_t DebugPipelineColumn() const;
+    uint8_t DebugPipelineRingSlot() const;
+    // The area and variant pickups are keyed on now (ReportPickup), for the check tints' harness.
+    uint8_t DebugPickupArea() const { return static_cast<uint8_t>(pickupArea_ & 0x7F); }
+    bool DebugPickupVariant() const { return pickupVariant_; }
+
     // Debug: set the player's power-up (0 small, 1 super, 2 fire) the way
     // the SMAS debug mode's A/X/B keys do in CODE_03B03E -- size and
     // power-up together, then the level palette rebuilt to match. For the
@@ -147,10 +163,16 @@ public:
         // The check catalogue (Randomizer/Checks.h): keep each location
         // checked -- a level left by any exit but death -- for TakeChecks.
         bool reportChecks = false;
+        // Archipelago: what each location shows until it is checked
+        // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
+        Randomizer::ItemClassLookup itemClasses;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // After each frame (Cartridge): tint the tilemap entries of the checks on
+    // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
+    void UpdateCheckTints();
 
     // --- Guest mode (Games/Guest/Guest.h, Games/Guest/SmbGuest.inc) ---
     // This game's enemies in another game's level: a second Game on its own
@@ -162,6 +184,7 @@ public:
     void GuestStep(const Guest::HostView& view, Guest::Events& events);
     void GuestDraw(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
     void GuestHazards(std::vector<Guest::Attack>& out) const; // kicked shells, host world pixels
+    void GuestFollowSlopes(const Guest::HostView& view, int bandTop); // the host's slopes (HostView::slopeAt)
     bool GuestSlotLive(uint8_t slot) const;
     int GuestSlotX(uint8_t slot) const; // world X
     void GuestClear();
@@ -957,6 +980,8 @@ private:
     void GuestPresent(); // with the OAM
     void GuestForget();  // a level is entered
     Guest::Events* guestEvents_ = nullptr;
+    const Guest::HostView* guestView_ = nullptr; // GuestStep's scene, while it runs
+    bool GuestSlopeUnderFoot(uint8_t slot) const; // SpriteHitWallOrLedge: a host slope is not a ledge
     int guestCameraY_ = 0;
     bool guestCameraSet_ = false;
     int guestDrawOffset_ = 0;
@@ -965,6 +990,14 @@ private:
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
     std::vector<uint32_t> checks_;              // TakeChecks
+    Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    // The check catalogue's pickups (Guest/SmbPickups.inc): the area as it
+    // loaded, and the last level probe's column and row.
+    uint8_t pickupArea_ = 0;
+    bool pickupVariant_ = false;
+    int lastProbeColumn_ = -1, lastProbeRow_ = -1;
+    void ReportPickup(Randomizer::CheckKind kind, int column, int row);
+    void DebugSetHardMode(bool hard);
     bool playerRelativeCarry_ = false;          // the carry SMB1_CheckPlayerPositionRelativeToSprite_X returns
     // The level shuffle (Randomizer.cpp): [0] the current player, [1] the
     // other, swapped along with the counters. Armed once a game starts, so

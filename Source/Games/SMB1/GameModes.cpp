@@ -707,6 +707,7 @@ void Game::SetGrowVineAtLevelEntranceFlag() {
 void Game::LoadLevelHeader() {
     // CODE_04C041 (line 23349): resolve the sprite and object streams for
     // the sublevel, classify the area, and parse the two header bytes.
+    pickupArea_ = sublevelIDAndTileset_; // not in the cartridge: the check catalogue's area (SmbPickups.inc)
     unknownRAM00BA_ = 0;
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
     levelLoadScratch074F_ = static_cast<uint8_t>(sublevelIDAndTileset_ & 0x1F);

@@ -744,6 +744,7 @@ CODE_23D4FC:
     Lda(0x0603 + x);
     Cmp(0x40);
     if (!Z()) goto CODE_23D519;
+    PickupHit(kPickupCoin, 0); // not in the cartridge: the check catalogue
     LdaImm(0x01);
     CODE_23DE37();
     CODE_209B7C();
@@ -946,6 +947,7 @@ void LevelEngine::CODE_23D61C() {
         Ldx(0x04);
         Cmp(0x40);
         if (!Z()) goto CODE_23D80C;
+        PickupHit(kPickupCoin, 0); // not in the cartridge: $0D is already the row above
         LdaImm(0x02);
         CODE_23DE37();
         Pla();
@@ -1059,6 +1061,12 @@ CODE_23D648:
     Lda(0x0F);
     And(0xF0);
     Sta(0x0F);
+    {
+        // Not in the cartridge: a block that gives something (every reward
+        // but nothing, a plain brick and a brick with a coin on top).
+        const uint8_t reward = R8(0x7E0000);
+        if (reward != 0x00 && reward != 0x06 && reward != 0x0B) PickupHit(kPickupBlock, 0);
+    }
     Lda(0x00);
     Asl();
     Tay();

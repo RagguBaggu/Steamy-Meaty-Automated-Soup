@@ -74,6 +74,106 @@ constexpr std::array<uint16_t, 22> kSmb3ToadHouses = {
 
 const char* const kChestNames[3] = {"left chest", "middle chest", "right chest"};
 
+// The white Toad houses' trigger levels (the $D4 controllers, bit 0 clear,
+// in the panel levels' sprite lists) and 1-3, whose list holds the secret
+// house's warp.
+struct NamedTrigger {
+    uint16_t panel;
+    const char* name;
+};
+constexpr std::array<NamedTrigger, 7> kSmb3WhiteHouses = {{
+    {0x040A, "World 1 White Toad House (1-4)"}, {0x1208, "World 2 White Toad House (2-2)"},
+    {0x2410, "World 3 White Toad House (3-8)"}, {0x341C, "World 4 White Toad House (4-2)"},
+    {0x441E, "World 5 White Toad House (5-5)"}, {0x581C, "World 6 White Toad House (6-7)"},
+    {0x6903, "World 7 White Toad House (7-2)"},
+}};
+constexpr uint16_t kSmb3SecretHouseLevel = 0x020A; // 1-3
+
+constexpr uint32_t kSmb3Areas[] = {
+    0, // (so the table is never empty; index 0 is never a real area's)
+#include "Randomizer/Generated/Smb3Areas.inc"
+};
+
+constexpr Pickup kPickups[] = {
+    {0xFF, CheckKind::Coin, 0, 0, false, 0, 0, false}, // (so the table is never empty)
+#include "Randomizer/Generated/Pickups.inc"
+};
+
+// SMB2U: a patch of grass by its tile ($43-$4C), what pulling it gives
+// (DATA_119B9F from index 4; a fifth big vegetable is a stopwatch and a
+// second 1-up a small vegetable, but the patch is the same).
+std::string GrassName(uint8_t tile) {
+    static const char* const kNames[10] = {"Coin", "Big Vegetable", "Vegetable", "Rocket", "Koopa Shell",
+                                           "Bomb", "Potion", "1-Up", "POW Block", "Bob-omb"};
+    return tile >= 0x43 && tile <= 0x4C ? kNames[tile - 0x43] : "?";
+}
+
+// A block's name by its tile, per game: what hitting it gives.
+std::string BlockName(uint8_t game, uint8_t tile) {
+    if (game == 0) {
+        switch (tile) {
+            case 0xE8: return "? Block (power-up)";
+            case 0xE7: return "? Block (coin)";
+            case 0x62: return "Hidden Block (coin)";
+            case 0x63: return "Hidden Block (1-up)";
+            case 0x58: case 0x5D: return "Brick (power-up)";
+            case 0x59: case 0x5E: return "Brick (vine)";
+            case 0x5A: case 0x5F: return "Brick (star)";
+            case 0x5B: case 0x60: return "Brick (multi-coin)";
+            case 0x5C: case 0x61: return "Brick (1-up)";
+        }
+    }
+    if (game == 1) {
+        // DATA_0DBD1E's 21 tiles through DATA_0DBD33's rewards ($0D and up
+        // fold down by 6); $5C-$61 are the hidden ones (ProbeLevelTile).
+        switch (tile) {
+            case 0xE8: return "? Block (power-up)";
+            case 0xE9: return "? Block (poison mushroom)";
+            case 0xE7: return "? Block (coin)";
+            case 0x5C: return "Hidden Block (coin)";
+            case 0x5D: return "Hidden Block (1-up)";
+            case 0x5E: return "Hidden Block (poison mushroom)";
+            case 0x5F: return "Hidden Block (power-up)";
+            case 0x60: return "Hidden Block (vine)";
+            case 0x61: return "Hidden Block (star)";
+            case 0x50: case 0x56: return "Brick (power-up)";
+            case 0x51: case 0x57: return "Brick (poison mushroom)";
+            case 0x52: case 0x58: return "Brick (vine)";
+            case 0x53: case 0x59: return "Brick (star)";
+            case 0x54: case 0x5A: return "Brick (multi-coin)";
+            case 0x55: case 0x5B: return "Brick (1-up)";
+        }
+    }
+    if (game == 3) {
+        // CODE_23D567's ranges into DATA_21EBC3's rewards.
+        switch (tile) {
+            case 0x60: return "? Block (mushroom or leaf)";
+            case 0x61: return "? Block (mushroom or flower)";
+            case 0x62: return "? Block (star)";
+            case 0x63: case 0x65: return "? Block (coin)";
+            case 0x64: return "? Block (star or coin)";
+            case 0x68: return "Brick (mushroom or leaf)";
+            case 0x69: return "Brick (mushroom or flower)";
+            case 0x6A: return "Brick (star)";
+            case 0x6B: return "Brick (coin)";
+            case 0x6C: return "Brick (star or coin)";
+            case 0x6D: return "Brick (multi-coin)";
+            case 0x6E: return "Brick (1-up)";
+            case 0x6F: return "Brick (vine)";
+            case 0x70: return "Brick (P-switch)";
+            case 0x2F: return "Note Block (mushroom or leaf)";
+            case 0x30: return "Note Block (mushroom or flower)";
+            case 0x31: return "Note Block (star)";
+            case 0x73: return "Wood Block (mushroom or leaf)";
+            case 0x74: return "Wood Block (mushroom or flower)";
+            case 0x75: return "Wood Block (star)";
+            case 0x44: return "Hidden Block (coin)";
+            case 0x45: return "Hidden Block (1-up)";
+        }
+    }
+    return "Block";
+}
+
 std::string WorldName(uint8_t game, uint8_t world) {
     if (game == 1 && world >= 9) {
         return std::string(1, static_cast<char>('A' + (world - 9)));
@@ -101,11 +201,52 @@ std::vector<Location> Build(uint8_t game) {
         for (const NamedBro& b : kSmb3Bros) {
             out.push_back({Smb3BattleLocation(b.world, b.slot), b.name});
         }
+        out.push_back({Smb3ChestLocation(kSmb3SecretHouseLevel, 1), "1-3 Secret Toad House"});
+        for (const NamedTrigger& t : kSmb3WhiteHouses) {
+            out.push_back({Smb3WhiteHouseLocation(t.panel), t.name});
+        }
+        for (const Pickup& p : Pickups(3)) {
+            std::string place;
+            if (p.level < kSmb3Levels.size()) {
+                place = kSmb3Levels[p.level].name;
+            } else if (p.level >= 0xE0) {
+                static const char* const kRooms[4] = {"Bonus Room", "End-of-Level Pipe Room", "Coin Ship", "Fleeing Airship"};
+                place = "World " + std::to_string((p.level & 0x07) + 1) + " " + kRooms[(p.level - 0xE0) >> 3];
+            } else {
+                place = "?";
+            }
+            if (p.bonus) place += " Bonus Area";
+            const std::string what = p.kind == CheckKind::Coin ? " Coin" : " " + BlockName(3, p.tile);
+            out.push_back({p.Id(), place + what + " (" + std::to_string(p.position) + ")"});
+        }
         return out;
     }
     for (const LevelEntry& e : Levels(game)) {
         out.push_back({LevelClearLocation(game, e.world, e.level),
                        WorldName(game, e.world) + "-" + std::to_string(e.level + 1)});
+    }
+    const auto levels = Levels(game);
+    for (const Pickup& p : Pickups(game)) {
+        std::string name = p.level < levels.size() ? WorldName(game, levels[p.level].world) + "-" +
+                                                         std::to_string(levels[p.level].level + 1)
+                                                   : std::string("?");
+        if (game == 2) {
+            // Area = level * 10 + sublevel; position = buffer screen << 8 |
+            // row << 4 | column.
+            name += " Area " + std::to_string(p.area % 10 + 1) + " Grass (" + GrassName(p.tile) + ") (" +
+                    std::to_string(p.position >> 8) + "," + std::to_string(p.position & 0x0F) + "," +
+                    std::to_string((p.position >> 4) & 0x0F) + ")";
+            out.push_back({p.Id(), name});
+            continue;
+        }
+        if (p.bonus) name += " Bonus Area";
+        name += p.kind == CheckKind::Coin ? " Coin" : " " + BlockName(game, p.tile);
+        if (game == 0 || game == 1) {
+            name += " (" + std::to_string(p.position >> 4) + "," + std::to_string(p.position & 0x0F) + ")";
+        } else {
+            name += " (" + std::to_string(p.position) + ")";
+        }
+        out.push_back({p.Id(), name});
     }
     return out;
 }
@@ -122,6 +263,45 @@ const std::unordered_map<uint32_t, std::string>& Index() {
 }
 
 } // namespace
+
+const std::vector<uint32_t>& Smb3AreaPointers() {
+    static const std::vector<uint32_t> areas(std::begin(kSmb3Areas) + 1, std::end(kSmb3Areas));
+    return areas;
+}
+
+int Smb3AreaIndex(uint32_t levelData) {
+    const auto& areas = Smb3AreaPointers();
+    for (size_t i = 0; i < areas.size(); ++i) {
+        if (areas[i] == levelData) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+uint32_t PickupLevelClear(const Pickup& p) {
+    if (p.game == 3) return p.level < kSmb3Levels.size() ? Smb3LevelClearLocation(kSmb3Levels[p.level].panel) : 0;
+    const auto levels = Levels(p.game);
+    return p.level < levels.size() ? LevelClearLocation(p.game, levels[p.level].world, levels[p.level].level) : 0;
+}
+
+const Pickup* FindPickup(uint32_t id) {
+    static const std::unordered_map<uint32_t, const Pickup*> index = [] {
+        std::unordered_map<uint32_t, const Pickup*> m;
+        for (const Pickup& p : kPickups) {
+            if (p.game != 0xFF) m.emplace(p.Id(), &p);
+        }
+        return m;
+    }();
+    const auto it = index.find(id);
+    return it == index.end() ? nullptr : it->second;
+}
+
+std::vector<Pickup> Pickups(uint8_t game) {
+    std::vector<Pickup> out;
+    for (const Pickup& p : kPickups) {
+        if (p.game == game) out.push_back(p);
+    }
+    return out;
+}
 
 const std::vector<Location>& Locations(uint8_t game) {
     static const std::array<std::vector<Location>, 4> all = {Build(0), Build(1), Build(2), Build(3)};

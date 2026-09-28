@@ -174,6 +174,39 @@ public:
     void ClearGuestObjs() { guestObjs_.clear(); }
     const std::vector<GuestObj>& GuestObjs() const { return guestObjs_; }
 
+    // --- BG tints: tilemap entries drawn in another colour ---------------
+    // Not the SNES's: an enhancement a game turns on to mark some BG tiles
+    // (docs/RANDOMIZER_PLAN.md §9: an Archipelago check's item class). Any
+    // tilemap word in VRAM can carry a tint (1..kBgTintCount). A BG pixel
+    // drawn through a tinted word keeps its own colour's lightness and takes
+    // the tint colour's hue: colours darker than the tint run toward black,
+    // lighter ones toward white, so shading, outlines and palette animation
+    // survive. The tint follows the word, not the tile, so the game must
+    // re-tag a word when its tile changes (SetBgTints each frame). With no
+    // word tinted -- the default, and all a faithful game ever uses --
+    // rendering is exactly as before.
+    static constexpr int kBgTintCount = 7;
+    void SetBgTintColor(int tint, uint32_t rgb); // 0xRRGGBB
+    struct BgTint {
+        uint16_t word; // VRAM word address of a tilemap entry
+        uint8_t tint;  // 1..kBgTintCount
+    };
+    // Replaces every tint: latched as a set.
+    void SetBgTints(const std::vector<BgTint>& tints);
+    void ClearBgTints();
+    int BgTintedWords() const { return static_cast<int>(bgTintedWords_.size()); }
+    uint8_t BgTintAt(uint16_t word) const { return bgTint_.empty() ? 0 : bgTint_[word & 0x7FFF]; }
+    // The VRAM word address of `bg`'s tilemap entry at map tile (col, row)
+    // under its current base and size ($2107-$210A), wrapping at the map's
+    // edges.
+    uint16_t BgTilemapWordAddress(int bg, int tileCol, int tileRow) const;
+    // For a harness: the tint of the tilemap entry `bg` draws screen pixel
+    // (x, y) from, under its scroll registers as they are now (no mosaic or
+    // offset-per-tile).
+    uint8_t DebugBgTintAtScreen(int bg, int x, int y) const;
+    // A colour as a tint draws it: `bgr555` recoloured around `rgb`.
+    static uint16_t TintColor(uint16_t bgr555, uint32_t rgb);
+
     // The BG configuration the compositor is about to use. Paired with
     // DebugVRAM() this lets a harness decode a tilemap offline and name the
     // tile that drew a bad pixel, instead of guessing from the picture.
@@ -344,6 +377,13 @@ private:
     // The tilemap entry at map-pixel (mapX, mapY) of `bg`, wrapped to the
     // map's size -- shared by DecodeBGPixel and the offset-per-tile lookup.
     uint16_t TilemapEntryAt(int bg, int mapX, int mapY) const;
+    // The VRAM word address TilemapEntryAt reads.
+    uint16_t TilemapWordAddressAt(int bg, int mapX, int mapY) const;
+    // BG tints (see the public half): one byte per VRAM word, allocated on
+    // first use, and the words set, so a clear touches only those.
+    std::vector<uint8_t> bgTint_;
+    std::vector<uint16_t> bgTintedWords_;
+    std::array<uint32_t, kBgTintCount + 1> bgTintColors_{};
     // Modes 2/4/6: replace BG1/BG2's scrolled map coordinates for this
     // pixel's column from BG3's offset table (see the definition).
     void ApplyOffsetPerTile(int bg, int x, int y, int& mapX, int& mapY) const;
