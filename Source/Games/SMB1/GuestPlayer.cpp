@@ -1,0 +1,304 @@
+// SMB1 as the host of a guest player (Games/Guest/Player.h, R6): another
+// game's character plays SMB1's level as himself. Not in the cartridge:
+// nothing here runs unless Options::guestPlayer names a character, which
+// only the app and the checks set.
+//
+// SMB1's player becomes the proxy. In the normal state ($0F = 8) its
+// controls, physics and tile collision are the guest's: PlayerNormalBody
+// steps him instead of RunPlayerPhysics and skips HandlePlayerLevelCollision,
+// and the proxy takes his position, speeds, facing, size and whether he is
+// in the air -- so ScrollLevel scrolls by his movement ($06FF), the screen's
+// edges hold him (and push him back), and the enemies see him (R6.1). In
+// every other state -- the level's entry, a pipe, the flagpole, the death --
+// SMB1 moves its player as ever and he is put where it is, standing. SMB1's
+// player is never drawn: UploadPlayerPose is skipped, bar the scroll
+// trigger it writes ($0755); he is drawn instead, a GuGFX guest object.
+//
+// A fall out of the level is SMB1's: once the proxy is below it ($B5 >= 2)
+// SMB1's own physics take the proxy the rest of the way to the restart, he
+// is hidden, and he is small again, as a death leaves him in his own game.
+
+#include "Games/SMB1/Game.h"
+
+#include <algorithm>
+
+#include "Core/Bus.h"
+#include "Games/Guest/Player.h"
+#include "Games/SMB1/Constants.h"
+#include "Randomizer/Characters.h"
+
+namespace Games::SMB1 {
+
+Guest::PlayerHostView Game::GuestPlayerView() {
+    Guest::PlayerHostView v;
+    v.host = Guest::kSmb1;
+    v.cameraX = (layer1XPosHi_ << 8) | unknownRAM071C_;
+    v.cameraY = 0; // the level is the screen: Y high byte 1
+    v.tileAt = [this](int x, int y) { return GuestPlayerTileAt(x, y); };
+    // Controller 1 as PollJoypadInputs read it this frame.
+    v.padHi = p1CtrlDisableLo_;
+    v.padLo = p1CtrlDisableHi_;
+    return v;
+}
+
+// The $0500 metatile at world (x, y), as ProbeLevelTile reads it -- with
+// its $06/$07/$02 and the check catalogue's cell left behind for SMB1's own
+// routines -- or false off the buffer (only the camera's page and the next
+// are in it) and off the level's rows.
+bool Game::GuestPlayerProbe(int x, int y, uint8_t& tile) {
+    if (x < 0 || y < 0x20 || y >= 0xF0) {
+        return false;
+    }
+    const int page = x >> 8;
+    if (page != layer1XPosHi_ && page != layer1XPosHi_ + 1) {
+        return false;
+    }
+    const uint16_t column = static_cast<uint16_t>(((page & 0x01) << 8 | (x & 0xFF)) >> 4);
+    const uint16_t pointer = static_cast<uint16_t>(0x0500 + (column >= 0x10 ? 0xD0 : 0x00) + (column & 0x0F));
+    const uint8_t row = static_cast<uint8_t>((y & 0xF0) - 0x20);
+    scratch06_ = static_cast<uint8_t>(pointer & 0xFF);
+    scratch07_ = static_cast<uint8_t>(pointer >> 8);
+    scratch02_ = row;
+    lastProbeColumn_ = static_cast<uint16_t>(x >> 4);
+    lastProbeRow_ = static_cast<uint8_t>(row >> 4);
+    tile = wram_[pointer + row];
+    return true;
+}
+
+// His band: SMB1's metatiles as he needs them. A coin; a vine (R6.2's) is
+// nothing yet; a tile a head hit would hand to BumpBlock (below its class's
+// bump limit -- CODE_03E360) is a block; anything else solid.
+Guest::Tile Game::GuestPlayerTileAt(int x, int y) {
+    uint8_t tile = 0;
+    if (!GuestPlayerProbe(x, y, tile) || tile == 0x00 || IsClimbableTile(tile)) {
+        return Guest::Tile::Empty;
+    }
+    if (tile == 0xE9 || tile == 0xEA) {
+        return Guest::Tile::Coin;
+    }
+    return TileAtOrAboveBumpLimit(tile) ? Guest::Tile::Solid : Guest::Tile::Block;
+}
+
+// What his collision did to SMB1's level: each block he bumped goes through
+// BumpBlock (CODE_03BE7D) and each coin through CollectCoinTile, as SMB1's
+// own collision would (CODE_03E360's gate included). BumpBlock places the
+// bounce sprite from the player's position: the proxy is put under the
+// block for it.
+void Game::GuestPlayerLevelHits(const Guest::PlayerState& s) {
+    for (const Guest::Cell& c : s.coins) {
+        uint8_t tile = 0;
+        if (GuestPlayerProbe(c.x, c.y, tile) && IsCoinTile(tile)) {
+            CollectCoinTile();
+        }
+    }
+    for (const Guest::Cell& c : s.bumped) {
+        uint8_t tile = 0;
+        if (!GuestPlayerProbe(c.x, c.y, tile) || tile == 0x00 || tile == 0xE9 || tile == 0xEA || TileAtOrAboveBumpLimit(tile) ||
+            currentLevelType_ == 0x00 || timers0788_[0x04] != 0) {
+            continue;
+        }
+        const uint8_t xLo = playerXPosLo_, xHi = playerXPosHi_, yLo = playerYPosLo_, yHi = playerYPosHi_;
+        const int bx = c.x - 0x08;
+        playerXPosLo_ = static_cast<uint8_t>(bx);
+        playerXPosHi_ = static_cast<uint8_t>(bx >> 8);
+        const uint8_t offset = (playerIsDuckingFlag_ != 0 || playerCurrentSize_ != 0) ? 0x12 : 0x04; // DATA_03BE7B
+        playerYPosLo_ = static_cast<uint8_t>(c.y - offset);
+        playerYPosHi_ = 0x01;
+        BumpBlock(tile);
+        playerXPosLo_ = xLo;
+        playerXPosHi_ = xHi;
+        playerYPosLo_ = yLo;
+        playerYPosHi_ = yHi;
+    }
+}
+
+// Gameplay, first: the guest for this frame, and where he is in a state
+// SMB1 moves its player itself.
+void Game::GuestPlayerFrame() {
+    guestPlayer_ = nullptr;
+    guestPlayerStepped_ = false;
+    if (options_.guestPlayer < 0 || guestDirector_ == nullptr || guestMode_) {
+        return;
+    }
+    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    guestPlayer_ = guestDirector_->PlayerFor(Randomizer::CharacterGame(character));
+    if (guestPlayer_ == nullptr) {
+        return;
+    }
+    if (!guestPlayerBegun_) {
+        guestPlayer_->Begin(options_.guestPlayerPowerUp, frameCounter_);
+        guestPlayerBegun_ = true;
+        guestPlayerReported_ = guestPlayer_->PowerUp();
+    }
+    // SMB1's death (the fall is in GuestPlayerStep): small again.
+    if (playerCurrentState_ == 0x0B && guestPlayerState_ != 0x0B) {
+        guestPlayer_->SetPowerUp(0);
+    }
+    guestPlayerState_ = playerCurrentState_;
+    if (playerCurrentState_ != 0x08) {
+        if (playerCurrentState_ != 0x0B) {
+            guestPlayerFallen_ = false;
+        }
+        const int x = (playerXPosHi_ << 8) | playerXPosLo_;
+        const int y = (playerYPosHi_ - 1) * 256 + playerYPosLo_;
+        guestPlayer_->Place(x, y, playerFacingDirection_ == 0x01, GuestPlayerView(), playerCurrentState_ == 0x0B);
+    }
+    // His power-up into his profile whenever it changes.
+    if (const uint8_t now = guestPlayer_->PowerUp(); now != guestPlayerReported_) {
+        guestPlayerReported_ = now;
+        guestPlayerReports_.push_back({Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character), now});
+    }
+}
+
+bool Game::GuestPlayerSteps() const {
+    return guestPlayer_ != nullptr && playerCurrentState_ == 0x08 && !guestPlayerFallen_;
+}
+
+// PlayerNormalBody, for RunPlayerPhysics: his frame, and the proxy set from it.
+void Game::GuestPlayerStep() {
+    guestPlayer_->Step(GuestPlayerView());
+    const Guest::PlayerState s = guestPlayer_->State();
+    playerXPosHi_ = static_cast<uint8_t>(s.x >> 8);
+    playerXPosLo_ = static_cast<uint8_t>(s.x);
+    playerYPosHi_ = static_cast<uint8_t>(1 + (s.y >> 8));
+    playerYPosLo_ = static_cast<uint8_t>(s.y);
+    playerXSpeed_ = static_cast<uint8_t>(std::clamp(s.xSpeed, -0x80, 0x7F));
+    // SMB1's Y speed is whole pixels; a falling guest is falling to it too.
+    playerYSpeed_ = static_cast<uint8_t>(s.ySpeed > 0 ? std::max(1, s.ySpeed >> 4) : s.ySpeed >> 4);
+    playerFacingDirection_ = s.facingRight ? 0x01 : 0x02;
+    playerCurrentPhysicsType_ = s.onGround ? 0x00 : (s.ySpeed < 0 ? 0x01 : 0x02);
+    playerCurrentSize_ = s.big ? 0x00 : 0x01;
+    playerCurrentPowerUp_ = static_cast<uint8_t>(std::min<int>(s.powerUp, 2));
+    playerIsDuckingFlag_ = (s.big && s.ducking) ? 0x01 : 0x00;
+    unknownRAM06FF_ = static_cast<uint8_t>(s.dx);
+    guestPlayerX_ = s.x;
+    guestPlayerYSpeed_ = playerYSpeed_;
+    guestPlayerStepped_ = true;
+    GuestPlayerSounds(s);
+    GuestPlayerLevelHits(s);
+    // His blinking after a hit and his star, as SMB1's own timers, so its
+    // enemies leave him alone or die at his touch. SMB1's star music ends at
+    // 4 (Gameplay): held above it while his star lasts, brought down to it
+    // when it ends.
+    if (s.invulnerable && timers0788_[kTimerHurt] < 0x02) timers0788_[kTimerHurt] = 0x02;
+    if (s.star && timers0788_[kTimerStarPower] < 0x05) timers0788_[kTimerStarPower] = 0x05;
+    if (!s.star && guestPlayerStar_ && timers0788_[kTimerStarPower] > 0x04) timers0788_[kTimerStarPower] = 0x04;
+    guestPlayerStar_ = s.star;
+    // Out of the level: the rest is SMB1's.
+    if ((static_cast<uint8_t>(playerYPosHi_ - 0x02) & 0x80) == 0) {
+        guestPlayerFallen_ = true;
+        guestPlayer_->SetPowerUp(0);
+    }
+}
+
+void Game::GuestPlayerSounds(const Guest::PlayerState& s) {
+    if (soundCh1_ == 0) soundCh1_ = s.sound[0];
+    if (soundCh2_ == 0) soundCh2_ = s.sound[1];
+    if (soundCh3_ == 0) soundCh3_ = s.sound[2];
+}
+
+// HurtOrKillPlayer: SMB1 has decided a touch hurts him (its own tests --
+// his hurt timer, a stomp -- have already passed). The damage is his own
+// game's: a power level down with his own blinking, or death, which is
+// SMB1's death from here on (its kill arm: the hop, the music, the restart).
+bool Game::GuestPlayerHurt() {
+    if (guestPlayer_ == nullptr || playerCurrentState_ != 0x08) {
+        return false;
+    }
+    const bool died = guestPlayer_->Hurt();
+    GuestPlayerSounds(guestPlayer_->State());
+    if (!died) {
+        timers0788_[kTimerHurt] = 0x08; // until his own blinking takes over
+        return true;
+    }
+    guestPlayer_->SetPowerUp(0);
+    playerCurrentPowerUp_ = 0x00; // SMB1's kill arm, not its shrink
+    return false;
+}
+
+// Gameplay, after the sprite loop: SMB1's stomp turned the proxy's Y speed
+// upward (StompSprite's $FB/$FD, a guest enemy's bounce): his own bounce.
+void Game::GuestPlayerAfterContact() {
+    if (!guestPlayerStepped_ || playerCurrentState_ != 0x08) {
+        return;
+    }
+    if (playerYSpeed_ != guestPlayerYSpeed_ && (playerYSpeed_ & 0x80) != 0) {
+        guestPlayer_->Bounce();
+    }
+    GuestPlayerAttacks();
+}
+
+// His fireballs, hammers and tail against SMB1's enemies, by their hitboxes
+// this frame (the sprite loop's). Which enemies an attack can touch is
+// SMB1's fireball test's (FireballEnemyCollision: not a dying one, not the
+// platforms); what it does to them is SMB1's fireball kill
+// (KillSpriteWithFireball: Bowser's hit points, the fireproof ones), except
+// that a hammer or the tail is not fire -- a Buzzy Beetle goes too. A
+// fireball that hits bursts.
+void Game::GuestPlayerAttacks() {
+    const Guest::PlayerState s = guestPlayer_->State();
+    if (s.attacks.empty()) {
+        return;
+    }
+    const int cameraX = (layer1XPosHi_ << 8) | unknownRAM071C_;
+    for (const Guest::Attack& a : s.attacks) {
+        bool used = false;
+        for (uint8_t slot = 0; slot < 9; ++slot) {
+            const uint8_t status = ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteStatusFlags + slot));
+            const uint8_t id = ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteID + slot));
+            if ((status & 0x20) != 0 || ReadRam(static_cast<uint16_t>(kRAM_NorSpr_SpriteSlotExistsFlag + slot)) == 0 ||
+                (id >= kSpriteID_PulleyGirderPlatform && id < kSpriteID_UpMovingGirderPlatformLift) ||
+                (id == kSpriteID_Goomba && status >= 0x02) || ReadRam(static_cast<uint16_t>(0x03D9 + slot)) != 0) {
+                continue;
+            }
+            const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+            const int left = cameraX + box[0], right = cameraX + box[2], top = box[1], bottom = box[3];
+            if (a.x > right || a.x + a.width < left || a.y > bottom || a.y + a.height < top) {
+                continue;
+            }
+            if (id == kSpriteID_BuzzyBeetle && a.kind != Guest::Attack::Kind::Fireball) {
+                KillSprite(slot);
+            } else {
+                KillSpriteWithFireball(slot);
+            }
+            used = true;
+        }
+        if (used) {
+            guestPlayer_->AttackUsed(a.id);
+        }
+    }
+}
+
+// CollectPowerup, type 0-3 (mushroom, flower, star, 1UP): SMB1's own item,
+// his own collect (the pickup table, plan §8). SMB1 keeps the rest: the
+// sprite's erase and score, the sound, the star's music and timer, the 1UP.
+bool Game::GuestPlayerCollect(uint8_t type) {
+    if (guestPlayer_ == nullptr) {
+        return false;
+    }
+    switch (type) {
+        case 0x00: guestPlayer_->Give(Guest::Item::Mushroom); return true;
+        case 0x01: guestPlayer_->Give(Guest::Item::FireFlower); return true;
+        case 0x02: guestPlayer_->Give(Guest::Item::Star); return false;
+        default: return false;
+    }
+}
+
+// PlayerNormalBody, after ScrollLevel: the screen's edge moved the proxy.
+void Game::GuestPlayerAfterScroll() {
+    const int x = (playerXPosHi_ << 8) | playerXPosLo_;
+    if (x != guestPlayerX_) {
+        guestPlayer_->PushX(x, playerXSpeed_ == 0);
+    }
+}
+
+// With the OAM: he is shown while SMB1's level runs.
+void Game::GuestPlayerPresent() {
+    if (guestDirector_ == nullptr) {
+        return;
+    }
+    const bool shown = guestPlayer_ != nullptr && gameMode_ == 0x01 && currentState_ == 0x03 && !guestPlayerFallen_;
+    guestDirector_->ShowPlayer(shown ? guestPlayer_ : nullptr);
+}
+
+} // namespace Games::SMB1

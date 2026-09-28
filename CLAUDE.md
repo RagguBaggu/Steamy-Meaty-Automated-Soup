@@ -1080,7 +1080,21 @@ here.
   and handed over between characters in a game's own levels (SMB3's own
   levels: Luigi's looks over player 1's map). "Always play as" (one chosen
   character, himself, in every game's levels) is guest players, R6: greyed
-  out until then. Next: R6's design document, then AP1.
+  out until then. **R6, guest players, has started** (design:
+  `docs/R6_GUEST_PLAYERS_PLAN.md`): R6.0 (2026-09-28) has SMB3 Mario playing
+  SMB1's levels as himself -- SMB3's own `CODE_23BFA7` on a second machine
+  (`SMB3/GuestPlayer.cpp`, `Guest::PlayerEngine` in `Games/Guest/Player.h`,
+  with `LevelEngine::guestPlayer` switching off only the scroll) against a
+  band of SMB1's terrain, and SMB1's player as the proxy
+  (`SMB1/GuestPlayer.cpp`, `Options::guestPlayer`). On flat ground his
+  trajectory is native SMB3's frame for frame (`RandomizerCheck --only
+  guestplayer`). **R6.1 (same day): contact** -- SMB1's own contact code
+  decides a touch, his own game what it does to him (`PlayerEngine::Hurt`,
+  `Bounce`, `Give`: SMB3's damage, stomp bounce and collect routines) and
+  SMB1's what it does to its enemy; his band gains coins and bumpable
+  blocks (`Guest::Tile::Coin`/`Block`) that SMB3's collision reports to SMB1
+  (`LevelEngine::guestPlayerHits`), and his fireballs, hammers and tail are
+  attack boxes against SMB1's enemies. Next: R6.2, transitions.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

@@ -196,6 +196,10 @@ private:
     void CollectProfileReports(uint8_t game, std::vector<ForeignPlayer> reports) {
         for (const ForeignPlayer& p : reports) profileReports_.push_back({game, p});
     }
+    // A guest player's (R6), who names his own game.
+    void CollectProfileReports(std::vector<Guest::PlayerReport> reports) {
+        for (const Guest::PlayerReport& r : reports) profileReports_.push_back({r.game, {r.character, r.powerUp}});
+    }
     // After the guest's frame: its result, if it has one, ends the detour.
     bool GuestEndedDetour();
     // A fresh, idle module for `gameX2` (what ConstructSubgames builds).

@@ -178,6 +178,7 @@ void Game::Gameplay() {
     // The engine always reads player 1's byte; whose it is depends on
     // which character is active.
     controllerHold1_[0] = controllerHold1_[currentCharacter_];
+    GuestPlayerFrame(); // not in the cartridge: a guest player (GuestPlayer.cpp)
     PlayerStateMachine();
     if (currentState_ < 0x03) {
         return;
@@ -203,10 +204,15 @@ void Game::Gameplay() {
         }
     }
     GuestFrame(); // not in the cartridge: guest enemies (Games/Guest)
+    GuestPlayerAfterContact(); // not in the cartridge: a guest player's stomp (GuestPlayer.cpp)
     // CODE_03ADBD
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
-    UploadPlayerPose();
+    if (guestPlayer_ != nullptr) {
+        unknownRAM0755_ = ReadRam(0x03AD); // not in the cartridge: he is drawn instead, bar the scroll trigger
+    } else {
+        UploadPlayerPose();
+    }
     unknownRAM009E_ = 1;
     ProcessBouncedBlockSprite(1);
     unknownRAM009E_ = 0;
@@ -679,7 +685,10 @@ void Game::PlayerNormalBody() {
     }
     // CODE_03B035: the shell's debug mode adds free movement and the
     // power-up/timer shortcuts. Off unless the SMAS debug flag is set.
-    if (bus_.Read8(kSRAM_EnableSMASDebugModeFlag) != 0) {
+    const bool guest = GuestPlayerSteps(); // not in the cartridge: a guest player moves the proxy
+    if (guest) {
+        GuestPlayerStep();
+    } else if (bus_.Read8(kSRAM_EnableSMASDebugModeFlag) != 0) {
         RunDebugMovement();
     } else {
         RunPlayerPhysics();
@@ -694,10 +703,15 @@ void Game::PlayerNormalBody() {
         movementDirection_ = IsNegative(playerXSpeed_) ? 0x02 : 0x01;
     }
     ScrollLevel();
+    if (guest) {
+        GuestPlayerAfterScroll();
+    }
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
     ComputeHitbox(0, 0);
-    HandlePlayerLevelCollision();
+    if (!guest) {
+        HandlePlayerLevelCollision();
+    }
 
     // CODE_03B155: the OAM priority the player is drawn with.
     if (playerYPosLo_ >= 0x40 && playerCurrentState_ != 0x05 && playerCurrentState_ != 0x07 &&
@@ -1577,6 +1591,7 @@ void Game::AddScoreAndBufferStripe() {
 
 void Game::HurtOrKillPlayer() {
     if (GuestReportsHurt()) return; // not in the cartridge: a guest's hurt is the host's (Games/Guest)
+    if (GuestPlayerHurt()) return;  // not in the cartridge: a guest player's own damage (GuestPlayer.cpp)
     if (playerCurrentPowerUp_ != 0) {
         // Not in the cartridge (Options::forgivingDamage): a fire player
         // who is hit keeps his size and loses only the flower -- the hurt

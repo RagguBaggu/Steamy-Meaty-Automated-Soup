@@ -97,9 +97,11 @@ void Cartridge::RunFrame() {
             smb1_->RunFrame();
             smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(0, smb1_->TakeProfileReports());
+            CollectProfileReports(smb1_->TakeGuestPlayerReports());
             if (GuestEndedDetour()) break;
             if (smb1_->TakeExitToShellRequest()) {
                 CollectProfileReports(0, smb1_->TakeProfileReports()); // (leaving hands his over)
+                CollectProfileReports(smb1_->TakeGuestPlayerReports());
                 ReturnToShell();
                 break;
             }

@@ -113,6 +113,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/Foreign.cpp
     Source/Games/SMB1/Guest.cpp
     Source/Games/SMB1/GuestHost.cpp
+    Source/Games/SMB1/GuestPlayer.cpp
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
     Source/Games/SMBLL/LevelLoad.cpp
@@ -205,6 +206,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/GuestHost.cpp
     Source/Games/SMB3/SpriteHomes.cpp
     Source/Games/SMB3/GuestEngine.cpp
+    Source/Games/SMB3/GuestPlayer.cpp
 )
 
 target_include_directories(smas_engine PUBLIC Source)

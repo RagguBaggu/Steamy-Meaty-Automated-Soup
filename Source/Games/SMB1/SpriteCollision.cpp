@@ -685,6 +685,7 @@ void Game::CollectPowerup(uint8_t slot) {
     SetScoreSpriteUnconditionally(slot, 0x06);
     soundCh1_ = kSound0060_GetPowerup;
     const uint8_t type = ReadRam(kRAM_Powerup_PowerupType);
+    if (GuestPlayerCollect(type)) return; // not in the cartridge: a guest player's own collect (GuestPlayer.cpp)
     if (type >= 0x02) {
         if (type == 0x03) {
             // A 1up: the score sprite is the popup, and no sound.

@@ -1,7 +1,8 @@
 # R6: Guest players -- design
 
-**Status: design reviewed by the user 2026-09-28 (their decisions are §10);
-R6.0 (SMB3 Mario in SMB1 levels) is next.**
+**Status: design reviewed by the user 2026-09-28 (their decisions are §10).
+R6.0 (SMB3 Mario in SMB1 levels) and R6.1 (contact) are done, the same day
+(§13, §14); R6.2, transitions, is next.**
 
 R6 lets any of the ten characters play any game's levels **as himself**:
 SMB3 Mario in an SMB1 level still runs, flies and throws hammers the way SMB3
@@ -299,3 +300,126 @@ as the host has them -- including R4's level ends and the checks.
   identical.
 - **Scripted pairings** in `Tools/RandomizerCheck`, one per milestone, as R4
   and R5 were tested.
+
+## 13. R6.0 as built (2026-09-28)
+
+SMB3 Mario plays SMB1's levels as himself. The pieces, as §2 planned them:
+
+- **`Guest::PlayerEngine`** (`Games/Guest/Player.h`): `Begin` (his profile's
+  power-up and the frame counter's phase), `Place` (put him where a
+  host-owned state has the proxy, standing), `Step` (one frame of his own
+  code against a `PlayerHostView`: camera, terrain, controller 1 raw),
+  `PushX` (the host's screen edge moved the proxy), `SetPowerUp`, `State`,
+  `Draw`, `PowerUp`. The Director owns one per character's game
+  (`Director::PlayerFor`) and draws the one a host shows (`ShowPlayer`),
+  in front of the guest enemies; `Clear` hides it.
+- **SMB3's engine** (`SMB3/GuestPlayer.cpp`): a second machine (ROM copied,
+  and **SRAM** -- the controller type and the SMAS debug flag are read from
+  it; without it, open bus turned A into the debug free-flight toggle) that
+  runs `CODE_23BFA7` whole, with one switch in the cartridge's code:
+  `LevelEngine::guestPlayer` makes `CODE_23CFCA` (the scroll, its edge clamp
+  and vertical follow) a no-op. Around it: the host's camera X; a camera Y
+  of his own that follows him ($70 above, never above the band's top), so
+  `CODE_23C261`'s pit line never fires and "above the level" still means
+  above the band; tileset 1's thresholds and the band filled from the host
+  as the guest enemies' is (`$30 = $7E`, the level buffer's bank, which the
+  loader would have set); the timer full; `$B9` set, so the first-frame
+  placement never runs. Drawing emulates `CODE_20F671`'s pose-tile upload
+  into a GuGFX bank (56 + game) over SMB3's global sprite graphics, with
+  palette row $F0 from his machine each frame.
+- **SMB1's proxy** (`SMB1/GuestPlayer.cpp`, `Options::guestPlayer`): in
+  state 8, `PlayerNormalBody` steps him instead of `RunPlayerPhysics`, skips
+  `HandlePlayerLevelCollision`, and writes his position, speeds (Y as whole
+  pixels), facing, size, power-up, ducking and `$06FF` into SMB1's player;
+  `ScrollLevel` then scrolls by his movement and its edge clamp pushes him
+  back. SMB1's player is never drawn (`$0755` still written). Other states
+  are SMB1's, and he is `Place`d at the proxy. A fall out of the level is
+  SMB1's: once `$BB` >= 2 SMB1's own physics finish it, he is hidden and
+  small; SMB1's death state makes him small too. Power-up changes go out as
+  `Guest::PlayerReport`s, which Cartridge collects into its profile reports.
+- **Coordinates:** SMB1 and SMB3 share the convention (X the left of a
+  16-pixel body, Y the top of a 32-pixel box), so the proxy's position is
+  his; the band's top is 144 pixels above SMB1's screen.
+
+**Verified** (`RandomizerCheck --only guestplayer`, in the full run):
+walking, a walking jump, a run into P-speed, a running jump and a hop on
+SMB1's flat ground (1-1 with the rows above the ground cleared) are SMB3's
+own trajectory frame for frame -- position, both speeds, the in-air flag
+and the pose, 240/240 frames -- against native SMB3 on 1-1 made flat the
+same way, as small, big and raccoon Mario, and so is a raccoon flight that
+takes him 219 pixels up and 29 frames above SMB1's screen with the proxy
+above it too (never wrapped). The native run is given the guest's frame
+counter and the six bytes that are only history (the speed fractions
+`$074E`/`$0760`, the acceleration's carry phase `$055C`, the walk
+animation's `$0574`/`$057F`/`$BA`), and the pad a frame earlier, since
+SMB3 polls in its VBlank. He stands where SMB1's Mario stands ($B0), SMB1's
+player follows him every frame and its camera scrolls; he falls into 1-1's
+first pit, is hidden, small, reported to his profile, SMB1 takes a life and
+he is back in the restarted level; without the option nothing is drawn.
+`wram_gate.py --probe`, `Smb3Probe --check` and EnhancementsCheck
+unchanged.
+
+**Left for later milestones:** contact with SMB1's enemies (SMB1's own
+contact code sees the proxy, so a Goomba walking into him kills him the
+SMB1 way -- R6.1 makes the touch the character's), blocks and coins (the
+band has no ? blocks or coins yet: SMB1's coins are pass-through, its blocks
+solid), his fireballs and tail, pipes, vines and the flagpole (R6.2: the
+host's states already carry him), sounds beyond his own effects, the level
+preview's SMB1 Mario, SMBLL as a host (its `SmbHost.inc` twin) and the app
+setting (R6.4).
+
+## 14. R6.1 as built (2026-09-28)
+
+SMB3 Mario touches SMB1's enemies, blocks, coins and items. The rule of §2.3
+held without exception: SMB1's own contact code decides what a touch is
+(it sees the proxy), SMB3's code decides what it does to him, and SMB1's
+code what it does to its enemy.
+
+- **Hurt and death.** `HurtOrKillPlayer` hands the proxy's hurt to
+  `PlayerEngine::Hurt`, which runs SMB3's own `CODE_27A4C7` on his machine:
+  a power level down (the suit flying off, his blinking, `$0578`'s change on
+  his next frame) or death. A loss sets SMB1's hurt timer and returns; a
+  death runs SMB1's kill arm (the hop, the music, the restart) with him in
+  SMB3's death pose ($96). His blinking and his star are mirrored into
+  SMB1's hurt and star timers every frame, so SMB1's enemies leave him
+  alone or die at his touch; SMB1's star music ends when his star does.
+- **Stomps.** SMB1's stomp turns the proxy's Y speed upward; after the
+  sprite loop that becomes his own bounce, SMB3's `$C0`
+  (`PlayerEngine::Bounce`).
+- **Items.** `CollectPowerup` hands SMB1's mushroom and flower to his own
+  collect routines (`CODE_288E94`, `CODE_289058`: the grow, the flower's
+  palette flash) and the star to SMB3's star; SMB1 keeps the sprite, the
+  score, the sound, the star music and the 1UP.
+- **Blocks and coins.** His band gains two kinds (`Guest::Tile::Coin`,
+  `Block`, a guest player's only): SMB1's coins become tileset 1's `$40`
+  (walked through) and every tile a head hit would hand to `BumpBlock` (below
+  its class's bump limit) becomes `$60` (solid, in `CODE_23D567`'s head-bump
+  range). `LevelEngine::guestPlayerHits` makes `CODE_23D61C` (the reward) and
+  `CODE_23D4C9`'s coin report the cell instead of acting; SMB1 then runs
+  `BumpBlock` there (the proxy put under the block for its bounce sprite)
+  and `CollectCoinTile`, so the rewards, bricks, coin counts and the check
+  catalogue's reports are SMB1's own.
+- **Attacks.** His machine runs `CODE_27B299` after his frame (the throw,
+  the fireballs' and hammers' flight and bounces). Fireballs (state 1),
+  hammers (state 2) and the tail on its hitting frames (`CODE_27A5E1`'s
+  box) come out as attack boxes; SMB1 tests them against its enemies with
+  `FireballEnemyCollision`'s filters and kills with `KillSpriteWithFireball`
+  (Bowser's hit points, the fireproof Buzzy Beetle -- which a hammer or the
+  tail does kill), and a fireball that hits bursts. SMB1's own fireball
+  throw is off for him (the proxy's power-up reads fire whenever he is).
+
+**Verified** (`RandomizerCheck --only guestplayer`, in the full run):
+dropped onto SMB1's Goomba he squashes it and bounces at `$C0`; big, a
+Goomba shrinks him by SMB3's rules and he blinks, still playing; small,
+the next one kills him and SMB1 takes a life; his head pays out 1-1's coin
+? block, and the mushroom block's mushroom grows him when he walks into
+it; a loose coin is collected and erased; fire Mario's fireball and
+raccoon Mario's tail knock a Goomba over with its points, SMB1 throwing
+nothing of its own. R6.0's native comparisons are unchanged with the
+extended-sprite pass in his frame; `wram_gate.py --probe` 154/154
+IDENTICAL, `Smb3Probe --check` and EnhancementsCheck pass.
+
+**Left:** shells (kicking and SMB3's grab-and-carry of SMB1's shells, which
+needs the carry of §9), SMB1's springboard, platforms and lifts (riding),
+hidden blocks and vines (R6.2), and the size-change freeze (SMB3 freezes
+the world while he grows or shrinks; SMB1's enemies keep moving).

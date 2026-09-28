@@ -1,5 +1,6 @@
 #pragma once
 
+#include <utility>
 #include <vector>
 
 // The level engine, register level (M4 on): CODE_23BFA7, the player's
@@ -44,6 +45,18 @@ public:
     // can be entered again. Game sets it on the engines it runs; every
     // other LevelEngine keeps the cartridge's behaviour.
     bool enhancedSaveReentry = false;
+    // Not in the cartridge: a guest player (Guest/Player.h, GuestPlayer.cpp),
+    // SMB3's player in another game's level, whose camera is the host's --
+    // CODE_23CFCA, the scroll with its screen-edge clamp and vertical follow,
+    // does nothing. False for every engine the cartridge's own run makes.
+    bool guestPlayer = false;
+    // And what his collision did to the host's level (R6.1): a bumped block
+    // (CODE_23D61C, whose reward is the host's) and a touched coin
+    // (CODE_23D4C9), each as the probe's $0C-$0F. Null but for a guest player.
+    struct GuestPlayerHits {
+        std::vector<std::pair<int, int>> bumped, coins; // (X, Y), level pixels
+    };
+    GuestPlayerHits* guestPlayerHits = nullptr;
     // The randomizer's GuGFX (Game::EngineSlotHook): called before and after
     // each normal (kind 0) and extended (kind 1) sprite slot's routines, so
     // the OAM entries a slot writes can be told apart. Null for every

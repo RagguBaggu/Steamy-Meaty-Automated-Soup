@@ -745,6 +745,9 @@ CODE_23D4FC:
     Cmp(0x40);
     if (!Z()) goto CODE_23D519;
     PickupHit(kPickupCoin, 0); // not in the cartridge: the check catalogue
+    if (guestPlayerHits != nullptr) { // not in the cartridge: a guest player's coin is the host's
+        guestPlayerHits->coins.emplace_back((R8(0x0E) << 8) | R8(0x0F), (R8(0x0C) << 8) | R8(0x0D));
+    }
     LdaImm(0x01);
     CODE_23DE37();
     CODE_209B7C();
@@ -921,6 +924,11 @@ void LevelEngine::CODE_23D619() {
 // does not follow an indirect jump -- so they are lambdas here, each named
 // after its label; CODE_23D7D2 and CODE_23D7ED are their two JSR helpers.
 void LevelEngine::CODE_23D61C() {
+    if (guestPlayerHits != nullptr) { // not in the cartridge: a guest player's bump is the host's
+        guestPlayerHits->bumped.emplace_back((R8(0x0E) << 8) | R8(0x0F), (R8(0x0C) << 8) | R8(0x0D));
+        LdyImm(0x00); // no bounce sprite and no reward of his own
+        return;
+    }
     // CODE_23D7D2 ($23D7D2; line 40600): a coin out of a block.
     auto CODE_23D7D2 = [&]() {
         IncM(Ram::Global_CoinsToGive);

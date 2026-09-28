@@ -1,0 +1,125 @@
+#pragma once
+
+// Guest players (docs/R6_GUEST_PLAYERS_PLAN.md, R6): a character playing
+// another game's level as himself. The level stays its own game's (the
+// host); the host's player becomes a proxy -- its own physics, tile
+// collision and drawing off, its position and state written each frame from
+// the guest player, the character's own game running only its player code on
+// a second machine against a band of terrain copied from the host. The
+// host's camera, enemies and triggers see the proxy as their own player.
+//
+// R6.0: the machinery for one pairing (SMB3 Mario in SMB1 levels): walking,
+// running, jumping, landing and falling, the host's camera following, the
+// guest drawn, his power-up in and out. Contact, pickups and transitions
+// are R6.1 and R6.2.
+//
+// Coordinates are the host's world pixels (Guest.h): X right, Y down. A
+// player's position is the left of his 16-pixel-wide body and the top of a
+// 32-pixel box, feet at y + 32, whatever his size -- the convention SMB1
+// and SMB3 share.
+//
+// None of this exists in the cartridge. A host only reaches it with its
+// Options naming a guest player, which only the app (and the checks) set.
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "Core/PPU.h"
+#include "Games/Guest/Guest.h"
+
+namespace Games::Guest {
+
+struct PlayerHostView {
+    GameId host = kSmb1;
+    int cameraX = 0, cameraY = 0; // the screen's top-left, world pixels
+    // The host's terrain at a world pixel (Guest.h's Tile).
+    std::function<Tile(int x, int y)> tileAt;
+    // This frame's controller 1, as $4219 and $4218 read it: B Y Sel St U D
+    // L R, and A X L R.
+    uint8_t padHi = 0, padLo = 0;
+};
+
+// A 16x16 cell of the host's level, its top-left in world pixels.
+struct Cell {
+    int x = 0, y = 0;
+};
+
+struct PlayerState {
+    int x = 0, y = 0;         // world pixels (see above)
+    int dx = 0;               // whole pixels moved right this frame
+    int xSpeed = 0, ySpeed = 0; // 1/16 pixel a frame, + right and down
+    bool onGround = true;
+    bool facingRight = true;
+    bool big = false;
+    bool ducking = false;
+    bool star = false;
+    bool invulnerable = false;
+    uint8_t powerUp = 0;      // his own game's number
+    // His sound-effect requests this frame, for ports $2140, $2141 and
+    // $2143 (Events::sound's rule: SMAS numbers them alike in every game).
+    uint8_t sound[3] = {0, 0, 0};
+    uint8_t frame = 0;        // his game's frame counter (a harness aligns a native run's with it)
+    // What his own collision did to the host's level this frame (R6.1):
+    // blocks he bumped from below and coins he touched. The host bumps and
+    // collects them its own way.
+    std::vector<Cell> bumped, coins;
+    // His attacks this frame, world boxes (Guest.h's Attack; `id` is his
+    // engine's, for AttackUsed): fireballs, hammers, the tail's swipe.
+    std::vector<Attack> attacks;
+};
+
+// A guest player's power-up for his profile: his game (0-3), his number in
+// it (0 Mario, 1 Luigi, 2 Toad, 3 Peach) and the power-up in its numbering.
+struct PlayerReport {
+    uint8_t game = 0, character = 0, powerUp = 0;
+};
+
+// An item the host gives him (R6.1: its own collect routine for the proxy
+// hands it over), by what it is in the host -- his engine applies the
+// pickup table (docs/R6_GUEST_PLAYERS_PLAN.md §8) in his own terms.
+enum class Item : uint8_t { Mushroom, FireFlower, Star };
+
+// One character's game running his player.
+class PlayerEngine {
+public:
+    virtual ~PlayerEngine() = default;
+    // A new session: his power-up (his own game's number, from his profile)
+    // and the frame counter's phase, which his physics may read.
+    virtual void Begin(uint8_t powerUp, uint8_t frameCounter) = 0;
+    // Put him at (x, y), standing, facing that way: a level's start, or a
+    // host-owned state (a pipe, the flagpole, the death) moving the proxy.
+    // `dying`: in his death pose.
+    virtual void Place(int x, int y, bool facingRight, const PlayerHostView& view, bool dying = false) = 0;
+    // One frame of his own code: controls, physics, the host's terrain.
+    virtual void Step(const PlayerHostView& view) = 0;
+    // The host moved the proxy sideways (its screen edge): follow, and lose
+    // the X speed if the host stopped it.
+    virtual void PushX(int x, bool stop) = 0;
+    virtual void SetPowerUp(uint8_t powerUp) = 0;
+    // R6.1, contact. The host decides that a touch hurts, stomps or collects;
+    // he answers by his own game's rules. Hurt: his own damage (a power level
+    // lost, or death), true if it killed him. Bounce: his own stomp bounce.
+    // Give: his own collect routine for the item. Each leaves its sound in
+    // the next State().
+    virtual bool Hurt() = 0;
+    virtual void Bounce() = 0;
+    virtual void Give(Item item) = 0;
+    // One of his attacks hit something: a fireball bursts, as his own do.
+    virtual void AttackUsed(int id) = 0;
+    virtual PlayerState State() const = 0;
+    // This frame's sprites, host screen coordinates.
+    virtual void Draw(std::vector<Soup::PPU::GuestObj>& out) = 0;
+    virtual uint8_t PowerUp() const = 0;
+    // For a harness: a byte of his game's machine.
+    virtual uint8_t DebugPeek(uint32_t address) const = 0;
+};
+
+// The GuGFX bank a guest player's graphics go in: one per character's game.
+constexpr uint8_t PlayerBankFor(uint8_t game) { return static_cast<uint8_t>(56 + game); }
+
+// SMB3's (SMB3/GuestPlayer.cpp).
+std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu);
+
+} // namespace Games::Guest

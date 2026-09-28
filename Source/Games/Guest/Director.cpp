@@ -1,6 +1,7 @@
 // The guests of the level being played (Guest.h).
 
 #include "Games/Guest/Guest.h"
+#include "Games/Guest/Player.h"
 
 #include <algorithm>
 
@@ -14,6 +15,16 @@ Director::~Director() = default;
 
 bool Director::Available(uint8_t game) {
     return game < kGameCount;
+}
+
+PlayerEngine* Director::PlayerFor(uint8_t game) {
+    if (game != kSmb3) {
+        return nullptr; // R6.0: SMB3's player only
+    }
+    if (!players_[game]) {
+        players_[game] = MakeSmb3PlayerEngine(hostBus_, ppu_);
+    }
+    return players_[game].get();
 }
 
 Engine* Director::EngineFor(uint8_t game) {
@@ -82,6 +93,9 @@ void Director::Step(const HostView& view, Events& events) {
 
 void Director::Present() {
     std::vector<Soup::PPU::GuestObj> objs;
+    if (shownPlayer_ != nullptr) {
+        shownPlayer_->Draw(objs); // in front of the guest enemies
+    }
     for (auto& engine : engines_) {
         if (engine && !engine->Empty()) {
             engine->Draw(objs);
@@ -100,6 +114,7 @@ void Director::Present() {
 
 void Director::Clear() {
     pending_.clear();
+    shownPlayer_ = nullptr;
     for (auto& engine : engines_) {
         if (engine) {
             engine->Clear();

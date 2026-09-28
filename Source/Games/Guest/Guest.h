@@ -45,6 +45,11 @@ enum class Tile : uint8_t {
     Top,   // a floor only (a semisolid platform)
     Water,
     Hurt,  // spikes, lava: not a floor
+    // A guest player's band only (Player.h): the host's enemies never see
+    // these, and a guest enemy engine takes any kind it does not know as
+    // nothing.
+    Coin,  // collected by touching it (reported, the host collects)
+    Block, // solid, and bumped from below (reported, the host bumps)
 };
 
 struct PlayerView {
@@ -159,6 +164,8 @@ public:
 //    sent, then applies the Events;
 //  - Present, where it sends its OAM, so the guests' sprites go with it;
 //  - Clear, when the level (or sublevel) it holds them for ends.
+class PlayerEngine; // Player.h: a guest player (R6)
+
 class Director {
 public:
     Director(Soup::Bus& hostBus, Soup::PPU& ppu);
@@ -174,6 +181,13 @@ public:
     void Present();
     void Clear();
     bool Empty() const;
+
+    // Guest players (Player.h, R6): the character's game's player engine,
+    // made on first use and kept, like the enemy engines, for the session.
+    // A host shows one (drawn at Present with the guests) while its proxy
+    // stands in for him, and hides it (nullptr) when it does not.
+    PlayerEngine* PlayerFor(uint8_t game);
+    void ShowPlayer(PlayerEngine* player) { shownPlayer_ = player; }
 
 private:
     Engine* EngineFor(uint8_t game);
@@ -193,6 +207,8 @@ private:
     Soup::Bus& hostBus_;
     Soup::PPU& ppu_;
     std::unique_ptr<Engine> engines_[kGameCount];
+    std::unique_ptr<PlayerEngine> players_[kGameCount];
+    PlayerEngine* shownPlayer_ = nullptr;
     std::vector<Pending> pending_;
     bool presented_ = false;
 };

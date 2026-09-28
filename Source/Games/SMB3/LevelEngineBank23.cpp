@@ -2520,6 +2520,7 @@ void LevelEngine::CODE_23CECA() {
 // CODE_23CFCA ($23CFCA; line 39376): the horizontal scroll (a vertical
 // level's is CODE_23D1FC); falls into CODE_23D093.
 void LevelEngine::CODE_23CFCA() {
+    if (guestPlayer) return; // not in the cartridge: the host's camera (GuestPlayer.cpp)
     Lda(Ram::Level_IsVerticalLevelFlag);
     if (Z()) goto CODE_23CFD2;
     CODE_23D1FC();
