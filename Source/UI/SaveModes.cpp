@@ -249,6 +249,22 @@ const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
     return ctx.saveData->Records().Find(file, game);
 }
 
+CharacterOptions ActiveCharacters(UIContext& ctx, int game) {
+    CharacterOptions out;
+    const Randomizer::Record* record = ActiveRecord(ctx, game);
+    if (!record) {
+        return out;
+    }
+    const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+    out.profiles = true;
+    const uint8_t g = static_cast<uint8_t>(game);
+    for (Randomizer::Character c : Randomizer::CharactersOf(g)) {
+        out.powerUps[Randomizer::CharacterIndex(c)] = ctx.saveData->Records().PowerUp(file, c);
+    }
+    out.slots = Randomizer::SlotCharacters(*record);
+    return out;
+}
+
 std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game) {
     const Randomizer::Record* record = ActiveRecord(ctx, game);
     return record ? record->levelMap : std::vector<uint16_t>{};
@@ -298,6 +314,26 @@ void ServiceShellRequests(UIContext& ctx) {
         ctx.saveData->SwitchMode(*ctx.bus, next);
         CVarSetInt(kCVarSaveMode, static_cast<int32_t>(next));
         shell.OnSaveModeSwitched();
+    }
+
+    // Who plays a level from another game, and his power-up (R4 unit 6, plan
+    // §6): the running file's slot character and his profile; back into the
+    // profile as the detour ends.
+    cart->SetForeignPlayerSource([&ctx](uint8_t hostGame, uint16_t slot, uint8_t guestGame) {
+        Games::ForeignPlayer player;
+        const std::optional<int> file = RunningFile(ctx);
+        const Randomizer::Record* record = file ? ctx.saveData->Records().Find(*file, hostGame) : nullptr;
+        if (!record) return player;
+        const Randomizer::Character c = Randomizer::SlotCharacter(*record, slot, guestGame);
+        player.character = Randomizer::CharacterIndex(c);
+        player.powerUp = ctx.saveData->Records().PowerUp(*file, c);
+        return player;
+    });
+    for (const auto& back : cart->TakeProfileReports()) {
+        if (const std::optional<int> file = RunningFile(ctx)) {
+            ctx.saveData->Records().SetPowerUp(*file, Randomizer::CharacterAt(back.game, back.player.character),
+                                               back.player.powerUp);
+        }
     }
 
     if (const std::optional<uint8_t> erased = shell.TakeErasedChunk()) {

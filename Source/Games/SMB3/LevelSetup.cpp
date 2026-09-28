@@ -1725,7 +1725,7 @@ void LevelSetup::CODE_2A82EA() {
     Sep(0x20);
     LdaImm(0x0F);
     Sta(Ram::Global_ScreenDisplayRegisterMirror);
-    Lda(Ram::Level_Player_CurrentCharacter);
+    LdaLook(Ram::Level_Player_CurrentCharacter);
     Sta(0x1A80);
     Lda(Ram::Overworld_Load2PlayerBattleFlag);
     And(0x02);

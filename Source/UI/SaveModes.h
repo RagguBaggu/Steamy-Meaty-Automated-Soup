@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -94,6 +95,17 @@ std::optional<SeedPanelTarget> TakeSeedPanelTarget();
 // The running file's record for `game`, or nullptr: outside Randomizer
 // mode, during an attract demo, or when the file has none.
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game);
+
+// The running file's characters for `game` (R4 unit 6, plan §6), for its
+// Options: whether it keeps his profile (a randomized file), who plays each
+// slot (Randomizer::CharacterIndex; empty unless the Mario randomizer or
+// "always play as" asks), and each of its characters' profile power-up.
+struct CharacterOptions {
+    bool profiles = false;
+    std::vector<uint8_t> slots;
+    std::array<uint8_t, 4> powerUps{};
+};
+CharacterOptions ActiveCharacters(UIContext& ctx, int game);
 
 // The level table the running file's record gives `game` (Record::levelMap),
 // or empty: outside Randomizer mode, during an attract demo, or when the

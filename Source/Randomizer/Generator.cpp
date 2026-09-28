@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/Rng.h"
 
 namespace Randomizer {
@@ -127,6 +128,30 @@ std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, 
     return map;
 }
 
+namespace {
+
+// The Mario randomizer (R4 unit 6): each record's slots get a character of
+// their content's own game -- its own, or another game's for a level from
+// another game -- from a stream of their own, drawn last, so a run without
+// it is exactly what it was before characters existed.
+void DealCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSettings, uint64_t seed) {
+    Rng rng(StreamSeed(kGeneratorVersion, 0xF1, kRunSettingsVersion, runSettings, seed));
+    for (Record& r : run) {
+        GameSettings s;
+        if (!DecodeSettingsForGame(kRunSettingsVersion, runSettings, r.game, s) || !s.randomCharacter) continue;
+        const size_t count = Levels(r.game).size();
+        r.characterMap.resize(count);
+        for (size_t i = 0; i < count; ++i) {
+            const uint16_t entry = i < r.levelMap.size() ? r.levelMap[i] : static_cast<uint16_t>(i);
+            const uint8_t content = IsForeignContent(entry) ? ForeignContentGame(entry) : r.game;
+            const std::span<const Character> cast = CharactersOf(content);
+            r.characterMap[i] = static_cast<uint8_t>(cast[static_cast<size_t>(rng.Below(static_cast<uint32_t>(cast.size())))]);
+        }
+    }
+}
+
+} // namespace
+
 std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_t seed) {
     std::vector<Record> run;
     const uint8_t games = RunGames(kRunSettingsVersion, runSettings);
@@ -159,6 +184,7 @@ std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_
         }
     }
     if (slots.empty()) {
+        DealCharacters(run, runSettings, seed);
         return run;
     }
     Rng rng(StreamSeed(kGeneratorVersion, 0xF0, kRunSettingsVersion, runSettings, seed));
@@ -186,6 +212,7 @@ std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_
                 content.game == slot.game ? content.index : ForeignContent(content.game, content.index);
         }
     }
+    DealCharacters(run, runSettings, seed);
     return run;
 }
 

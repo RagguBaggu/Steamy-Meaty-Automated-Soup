@@ -46,9 +46,21 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     unknownRAM0757_ = 0x01;
     playerCurrentSize_ = 0x01;
     unknownRAM077F_ = 0x01;
+    // The character (R4 unit 6): $0753, and $0EC2 for Luigi's graphics, which
+    // the title's Start uploads the pose from. A one-player game as Luigi
+    // reads pad 1 and names him (PollJoypadInputs, BufferStatusBarText).
+    currentCharacter_ = start.player.character == 1 ? 0x01 : 0x00;
+    unknownRAM0EC2_ = currentCharacter_;
     timers0788_[0x2A] = 0x01; // TitleScreen_StartGame's own wait, over
     TitleScreen_StartGame();
     playerCurrentLifeCount_ = start.lives;
+    // His power-up: $0756 (0 small, 1 big, 2 fire) and the size it means.
+    playerCurrentPowerUp_ = start.player.powerUp > 2 ? 0x02 : start.player.powerUp;
+    playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
+}
+
+ForeignPlayer Game::ForeignPlayerNow() const {
+    return {currentCharacter_, playerCurrentPowerUp_};
 }
 
 ForeignResult Game::TakeForeignResult() {
@@ -79,7 +91,7 @@ bool Game::HostForeignLevel() {
         return false;
     }
     const size_t slot = static_cast<size_t>(((currentWorld_ & 0x07) << 2) | (currentLevelNumberDisplay_ & 0x03));
-    const std::optional<ForeignRequest> request = ForeignRequestFor(options_.levelMap[slot], playerCurrentLifeCount_);
+    const std::optional<ForeignRequest> request = ForeignRequestFor(options_.levelMap[slot], playerCurrentLifeCount_, static_cast<uint16_t>(slot));
     if (!request) {
         return false;
     }

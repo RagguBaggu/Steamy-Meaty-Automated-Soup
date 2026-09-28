@@ -164,4 +164,36 @@ void Game::RandoRestoreAfterSave() {
     }
 }
 
+// --- Characters (R4 unit 6, plan §6) --------------------------------------------
+//
+// At each of this game's own levels, in a randomized file: the slot's
+// character plays it (Options::slotCharacters, or whoever plays now), with
+// his profile's power-up -- the one who played before handing his over
+// (TakeProfileReports). The session's first level loads the profile too, so
+// a character keeps his power-up between sessions and between games.
+
+void Game::RandoCharacterAtLevelStart() {
+    if (!options_.characterProfiles || foreign_) {
+        return;
+    }
+    uint8_t want = currentCharacter_ & 0x01;
+    const size_t slot = static_cast<size_t>(currentWorld_ << 2) | (currentLevelNumberDisplay_ & 0x03);
+    if (slot < options_.slotCharacters.size()) {
+        want = options_.slotCharacters[slot] == 1 ? 0x01 : 0x00;
+    }
+    if (profileLoaded_ && want == currentCharacter_) {
+        return;
+    }
+    if (profileLoaded_) {
+        profileReports_.push_back({currentCharacter_, playerCurrentPowerUp_});
+        options_.powerUps[currentCharacter_ & 0x01] = playerCurrentPowerUp_; // until the app's next options
+    }
+    // $0753, and $0EC2 for his graphics (Luigi's own jump and turn follow them).
+    currentCharacter_ = want;
+    unknownRAM0EC2_ = want;
+    playerCurrentPowerUp_ = options_.powerUps[want] > 2 ? 0x02 : options_.powerUps[want];
+    playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
+    profileLoaded_ = true;
+}
+
 } // namespace Games::SMBLL

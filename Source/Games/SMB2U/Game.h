@@ -118,6 +118,9 @@ public:
     // select -- and the first way out of it a result (Foreign.cpp).
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
+    // The guest's player now (R4 unit 6): his character and power-up, read as
+    // the detour ends (Cartridge keeps them in his profile).
+    ForeignPlayer ForeignPlayerNow() const;
     bool Foreign() const { return foreign_; }
     // As a host (R4 unit 4): a slot whose level is another game's asks
     // Cartridge for it, and takes back how it ended (Foreign.cpp).
@@ -155,10 +158,25 @@ public:
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
+        // A randomized file's characters (R4 unit 6, plan §6): who plays each
+        // slot (Randomizer::CharacterIndex: 0 Mario, 1 Luigi, 2 Toad, 3
+        // Peach). Empty: the character select, as ever; otherwise the select
+        // picks the slot's at once.
+        std::vector<uint8_t> slotCharacters;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // A Randomizer::CharacterIndex as Player_CharacterGFXSet numbers him (its
+    // palettes at $11BA9C are Mario's, Peach's, Toad's and Luigi's), and
+    // back: the swap is its own inverse.
+    static uint8_t CharacterGfxSet(uint8_t character) {
+        constexpr uint8_t kTable[4] = {0x00, 0x03, 0x02, 0x01};
+        return kTable[character & 3];
+    }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The characters' power-ups to keep in their profiles since the last call
+    // (Options::characterProfiles; R4 unit 6).
+    std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
@@ -354,6 +372,10 @@ private:
     void RandoBeginSpriteFrame();
     void RandoBeforeSlot();
     void RandoAfterSlot(uint8_t slot);
+    // The character the randomizer names for the slot about to be played
+    // (Options::slotCharacters), as Player_CharacterGFXSet; nullopt: the
+    // player chooses.
+    std::optional<uint8_t> RandoSlotCharacter() const;
     // CODE_11937D's OAM DMA: the tags go to the PPU with the OAM.
     void RandoSendGuestTags();
     // A new sublevel: its VRAM and palettes change, so the banks are rebuilt.
@@ -591,6 +613,7 @@ private:
     std::vector<uint32_t> checks_;         // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;
     void ForeignEnterLevel();                   // the guest's way in, in place of the character select

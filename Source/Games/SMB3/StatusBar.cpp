@@ -306,7 +306,7 @@ void Game::UpdateLevelTimer() {
 void Game::DrawPlayerLetterOnStatusBar() {
     // SMB3_DrawPlayerLetterOnStatusBar_Main ($29E766; listing line 105532):
     // "M" or "L", two tiles at VRAM $420F.
-    uint8_t x = static_cast<uint8_t>(R8(Ram::Level_Player_CurrentCharacter) << 1);
+    uint8_t x = static_cast<uint8_t>(LookCharacter() << 1); // (the looks': R4 unit 6)
     W8(Ram::Global_ScratchRAM0E, 0x01);
     uint8_t y = R8(Ram::Global_StripeImageUploadIndexLo);
     do {

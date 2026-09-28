@@ -104,6 +104,9 @@ public:
     // level a result (Foreign.cpp).
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
+    // The guest's player now (R4 unit 6): his character and power-up, read as
+    // the detour ends (Cartridge keeps them in his profile).
+    ForeignPlayer ForeignPlayerNow() const;
     bool Foreign() const { return foreign_; }
     // As a host (R4 unit 4): a slot whose level is another game's asks
     // Cartridge for it, and takes back how it ended (Foreign.cpp).
@@ -182,10 +185,23 @@ public:
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
+        // A randomized file's characters (R4 unit 6, plan §6).
+        // `characterProfiles`: the playing character's power-up is his
+        // profile's -- loaded at the session's first level and whenever he
+        // changes, and reported (TakeProfileReports) when he hands over or the
+        // game is left. `slotCharacters`: who plays each slot
+        // (Randomizer::CharacterIndex, by the level shuffle's slot numbering;
+        // empty: whoever plays now). `powerUps`: the profiles, by character.
+        bool characterProfiles = false;
+        std::vector<uint8_t> slotCharacters;
+        std::array<uint8_t, 4> powerUps{};
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The characters' power-ups to keep in their profiles since the last call
+    // (Options::characterProfiles).
+    std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
@@ -1006,6 +1022,9 @@ private:
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
     std::vector<uint32_t> checks_;              // TakeChecks
+    std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
+    bool profileLoaded_ = false;                // the session's character has his profile's power-up
+    void RandoCharacterAtLevelStart();          // Randomizer.cpp (R4 unit 6)
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     ForeignResult foreignResult_ = ForeignResult::None;

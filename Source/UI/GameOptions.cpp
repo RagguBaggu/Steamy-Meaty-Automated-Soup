@@ -46,6 +46,13 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     smb1.reportChecks = ChecksActive(ctx, 0); // the check catalogue (Randomizer/Checks.h)
     smb1.itemClasses = itemClasses;
+    {
+        // The characters (R4 unit 6): who plays each slot, and their profiles.
+        const CharacterOptions characters = ActiveCharacters(ctx, 0);
+        smb1.characterProfiles = characters.profiles;
+        smb1.slotCharacters = characters.slots;
+        smb1.powerUps = characters.powerUps;
+    }
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -64,6 +71,13 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     smbll.reportChecks = ChecksActive(ctx, 1);
     smbll.itemClasses = itemClasses;
+    {
+        // The characters (R4 unit 6): who plays each slot, and their profiles.
+        const CharacterOptions characters = ActiveCharacters(ctx, 1);
+        smbll.characterProfiles = characters.profiles;
+        smbll.slotCharacters = characters.slots;
+        smbll.powerUps = characters.powerUps;
+    }
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -74,6 +88,7 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     smb2.reportChecks = ChecksActive(ctx, 2);
     smb2.itemClasses = itemClasses;
+    smb2.slotCharacters = ActiveCharacters(ctx, 2).slots; // the characters (R4 unit 6)
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -87,6 +102,13 @@ void ApplyGameOptions(UIContext& ctx) {
     smb3.itemClasses = itemClasses;
     smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
     smb3.toadHouseApItems = ArchipelagoActive(ctx);   // and another world's item, shown as the AP icon
+    {
+        // The characters (R4 unit 6): who plays each slot, and their profiles.
+        const CharacterOptions characters = ActiveCharacters(ctx, 3);
+        smb3.characterProfiles = characters.profiles;
+        smb3.slotCharacters = characters.slots;
+        smb3.powerUps = characters.powerUps;
+    }
     cart->Smb3().SetOptions(smb3);
 }
 

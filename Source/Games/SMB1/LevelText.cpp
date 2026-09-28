@@ -146,8 +146,11 @@ void Game::BufferStatusBarText(uint8_t which) {
         return;
     }
     // CODE_0391AF (which 2 and 3): in a two-player game the second
-    // player's text gets the other name.
-    if (twoPlayerGameFlag_ == 0 || unknownRAM0EC3_ == 0) {
+    // player's text gets the other name. Not in the cartridge: so does a
+    // one-player game played as Luigi (the randomizer's characters, plan §6),
+    // whose $0EC3 is still the last level's here.
+    const bool soloLuigi = twoPlayerGameFlag_ == 0 && currentCharacter_ != 0 && entry != 0x04 && entry != 0x06;
+    if (!soloLuigi && (twoPlayerGameFlag_ == 0 || unknownRAM0EC3_ == 0)) {
         return;
     }
     uint8_t yy = static_cast<uint8_t>((StripeIndex() & 0xFF) + 9);

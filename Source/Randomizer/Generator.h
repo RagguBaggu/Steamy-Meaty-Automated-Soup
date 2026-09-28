@@ -37,7 +37,9 @@ namespace Randomizer {
 // games (R4): version 1-2 settings generate what version 9 did.
 // Version 11: enemy pool version 2 (Catalog.h's EnemyKind: ground, tall,
 // flier, swimmer and stationary enemies trade only within their kind). The
-// tables are version 10's; only the enemy map's pool version differs.
+// tables are version 10's; only the enemy map's pool version differs. The
+// same version deals the Mario randomizer's character map (R4 unit 6), which
+// only settings no earlier version could make ask for.
 inline constexpr uint16_t kGeneratorVersion = 11;
 
 // The version at which `game`'s own output last changed -- what its stream

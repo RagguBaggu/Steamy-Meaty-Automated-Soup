@@ -961,7 +961,7 @@ CODE_20E785:
 // ($00-$01) and bank ($0238) for the pose, power-up and character, and the
 // six tile rows' VRAM sources $0220-$022A from the pose's DATA_218777 entry.
 void LevelEngine::CODE_22E000() {
-    Lda(Ram::Level_Player_CurrentCharacter);
+    LdaLook(Ram::Level_Player_CurrentCharacter);
     if (Z()) goto CODE_22E007;
     LdaImm(0x09);
 CODE_22E007:

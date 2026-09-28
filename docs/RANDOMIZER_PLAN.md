@@ -603,6 +603,69 @@ ship early and grow.
 
 ## 6. Player characters
 
+**The user's decisions (2026-09-28):**
+- **Per-character profiles:** each game's character keeps his own power-up
+  (SMB1 Mario is small until he finds a mushroom in an SMB1 level, whatever
+  SMB3 Mario has).
+- **Without the Mario randomizer**, every level is played by its own game's
+  Mario -- a level from another game too -- unless the new **"Always play
+  as"** option names a character (SMB1 Mario ... SMB3 Luigi).
+- **"Always play as" is that character himself in every level** (corrected
+  by the user the same day): with SMB3 Mario chosen, an SMB1 level and an
+  SMB2 level are both played as SMB3 Mario, with SMB3's moves and power-ups.
+  That is guest players, R6, so the option is greyed out on the panel and
+  refused in a seed code until R6 builds it. (Unit 6 first built it as each
+  game's own version of the character; `SlotCharacter` still resolves it
+  that way, for R6 to replace.)
+- **With the Mario randomizer**, every level slot -- a game's own levels
+  too -- gets a character of its level's own game, fixed by the seed; SMB2's
+  character select is skipped for it.
+
+**Unit 6 (done 2026-09-28):**
+- **6a** the roster (`Randomizer/Characters.h`), the setting
+  (`GameSettings::playAs`, in the third settings byte's reserved bits: an
+  older blob is 0, an older build refuses a newer one), the seed's per-slot
+  characters (`Record::characterMap`, dealt last on a stream of their own,
+  generator version 11), who plays a slot (`SlotCharacter`,
+  `SlotCharacters`) and the profiles (`Record::profiles` layout 1: a power-up
+  byte per character of the record's game, `Store::PowerUp`/`SetPowerUp`).
+- **6b** a detour carries a `ForeignPlayer` (the character, 0 Mario 1 Luigi
+  2 Toad 3 Peach, and his power-up). The host's request names its slot;
+  Cartridge asks the app's `ForeignPlayerSource` who plays it, and as the
+  detour ends reads the guest's `ForeignPlayerNow` (small after a death) for
+  the profile. SMB1/SMBLL set `$0753`/`$0EC2` before the title's Start
+  uploads the pose, then `$0756`/`$0754`; SMB2U sets `$8F` (its numbering: 0
+  Mario, 1 Peach, 2 Toad, 3 Luigi); SMB3 sets `$0726` and his own lives, map
+  position and `$0747+p`.
+- **6c** a game's own levels, in a randomized file
+  (`Options::characterProfiles`, `slotCharacters`, `powerUps`, from
+  `UI::ActiveCharacters`): SMB1/SMBLL switch `$0753`/`$0EC2` and the
+  power-up at `Level_State00` (not in a two-player game), the outgoing
+  character's power-up reported (`TakeProfileReports`, which Cartridge
+  collects every frame and before a game is left) and the session's first
+  level loading the profile; a one-player Luigi reads pad 1 and SMB1's
+  status bar names him. SMB2U's select picks the slot's character at once
+  (the choice and the raised-hand pause skipped; the curtain still closes).
+  SMB3 keeps the map player 1's: a Luigi slot is Luigi's looks
+  (`RegisterMachine::lookCharacter`, `LdaLook`/`LdyLook` in the player
+  graphics, palette, status-bar letter and loading card) and his profile's
+  power-up in `$0747` for the level, player 1's put back at `CODE_208F7C`.
+  The loading card before a Luigi slot still says MARIO: it is drawn before
+  the level is picked.
+- **6d** the seed panel's "Mario randomizer" choice: each game's Mario, or
+  random for every level; "always play as" is shown greyed, for R6.
+- **Tested** (`RandomizerCheck`, CheckCharacters, `--only players`): the
+  setting's encoding, the map (every slot its level's own game's character,
+  all ten across a four-game run, the same for the same seed), `SlotCharacter`
+  for each option, profiles saved and loaded; each guest game started as a
+  chosen character with a power-up and handing it back (cleared, and small
+  after a death), and a host's detour asking the app; each game's own first
+  level as the "always play as" character with his profile's power-up, the
+  Mario randomizer switching SMB1 from Mario to Luigi between slots with the
+  hand-over reported, leaving the game saving the last, and SMB3's Luigi slot
+  giving Mario his own power-up back on the map. `wram_gate.py` 154/154
+  IDENTICAL, `Smb3Probe --check` and EnhancementsCheck pass.
+
 **Option: Random character.** Each level's character is drawn from a pool
 when the seed is generated (the character map in the record), so a slot
 always gives the same character. It has two stages:
@@ -616,7 +679,8 @@ always gives the same character. It has two stages:
   questions sent to the host, the shared interaction actions, the camera
   rule for flyers, GuGFX, and a second SPC for the guest's sounds. The
   user's example (SMB3 Mario in a Lost Levels level) is this stage. It is
-  the most expensive item in the plan.
+  the most expensive item in the plan. Its design is `docs/R6_GUEST_PLAYERS_PLAN.md`
+  (2026-09-28, for the user's review).
 
 **Character profiles** (in the record, for every character that can appear
 in the run):
@@ -696,7 +760,7 @@ feature is off in Normal mode:
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
 | **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Done 2026-09-27: level clears, SMB3's Toad house chests (white and secret houses too) and Hammer Bros, every coin and item block, SMB2U's grass.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
-| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-5 done (the detour; all four games as guests and hosts; runs and option 3 in the generator). Unit 6, characters, is left.* |
+| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Done 2026-09-28: units 1-5 (the detour; all four games as guests and hosts; runs and option 3 in the generator) and unit 6 (native characters, profiles, the Mario randomizer and "always play as", §6).* |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
 | **R6** | Guest players | R4, GuGFX (§8.3) | The full random-character option. |
 
@@ -1713,6 +1777,11 @@ Settled by the user on 2026-09-27:
 9. **SMB3's Toad houses let every chest be opened in Archipelago mode**,
    and each chest is a location. The house lets the player go after the
    last chest (AP0, §9).
+
+Settled by the user on 2026-09-28 (characters, §6): per-character profiles;
+without the Mario randomizer each level is its own game's Mario, or the
+"Always play as" character; with it, every level gets a random character
+of its own game.
 
 Settled by the user on 2026-09-28 (the seed panel, §9):
 

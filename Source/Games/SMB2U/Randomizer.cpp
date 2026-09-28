@@ -104,6 +104,20 @@ uint8_t Game::RandoShownLevel() const {
     return rando_.inContent ? rando_.slot : R8(Ram::Level_CurrentLevel);
 }
 
+std::optional<uint8_t> Game::RandoSlotCharacter() const {
+    if (options_.slotCharacters.empty() || foreign_) {
+        return std::nullopt;
+    }
+    // The slot: the content's own while it is being played (a death's return
+    // to the select), else the counter, which holds the slot until the
+    // preview swaps it (RandoEnterSlot).
+    const uint8_t slot = rando_.inContent ? rando_.slot : R8(Ram::Level_CurrentLevel);
+    if (slot >= options_.slotCharacters.size()) {
+        return std::nullopt;
+    }
+    return CharacterGfxSet(options_.slotCharacters[slot]);
+}
+
 void Game::RandoEnterSlot() {
     if (!RandoLevelShuffleOn() || rando_.inContent) {
         return;

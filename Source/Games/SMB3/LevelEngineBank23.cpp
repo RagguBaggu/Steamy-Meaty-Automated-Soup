@@ -828,7 +828,7 @@ void LevelEngine::CODE_23C463() {
 // character and power-up into the mirror and $7FC500.
 void LevelEngine::CODE_23C467() {
     LdyImm(0x07);
-    Lda(Ram::Level_Player_CurrentCharacter);
+    LdaLook(Ram::Level_Player_CurrentCharacter);
     if (Z()) goto CODE_23C477;
     Lda(Ram::Level_Player_CurrentPowerUp);
     Cmp(0x02);
@@ -845,7 +845,7 @@ CODE_23C477:
     Cmp(0x02);
     if (!N()) goto CODE_23C48A;
 CODE_23C487:
-    Ldy(Ram::Level_Player_CurrentCharacter);
+    LdyLook(Ram::Level_Player_CurrentCharacter);
 CODE_23C48A:
     Phx();
     Rep(0x30);

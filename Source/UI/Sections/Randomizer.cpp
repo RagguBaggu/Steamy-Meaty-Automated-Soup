@@ -23,6 +23,7 @@
 
 #include "Games/SMAS/SaveData.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Record.h"
 #include "UI/CVar.h"
@@ -42,6 +43,9 @@ constexpr const char* kCVarMatchThemes = "gRandomizer.Seed.MatchThemes";
 constexpr const char* kCVarEnemies = "gRandomizer.Seed.Enemies";
 constexpr const char* kCVarWater = "gRandomizer.Seed.WaterEnemiesAnywhere";
 constexpr const char* kCVarWorlds = "gRandomizer.Seed.LostLevelsWorlds";
+// 0: each game's Mario; 1: the Mario randomizer; 2 + a Randomizer::Character:
+// always play as him (R4 unit 6).
+constexpr const char* kCVarCharacter = "gRandomizer.Seed.Character";
 constexpr const char* kCVarFile = "gRandomizer.Seed.File";
 constexpr const char* kCVarManualSeed = "gRandomizer.Seed.Manual";
 
@@ -110,6 +114,11 @@ UI::SeedRequest CurrentRequest() {
     r.options.enemies = static_cast<Randomizer::EnemyShuffle>(UI::CVarGetInt(kCVarEnemies, 0) % 3);
     r.options.waterEnemiesAnywhere = UI::CVarGetBool(kCVarWater, false);
     r.options.lostLevelsWorlds = static_cast<Randomizer::LostLevelsWorlds>(UI::CVarGetInt(kCVarWorlds, 0) % 3);
+    const int character = UI::CVarGetInt(kCVarCharacter, 0);
+    r.options.randomCharacter = character == 1;
+    // ("Always play as" waits for R6: a value left in settings.ini is not used.)
+    r.options.playAs = 0;
+    if (character >= 2) UI::CVarSetInt(kCVarCharacter, 0);
     r.file = UI::CVarGetInt(kCVarFile, 0) & 3;
     if (UI::CVarGetBool(kCVarManualSeed, false)) {
         if (g_manual.seed) {
@@ -264,12 +273,38 @@ void DrawSeedPanel(UI::UIContext& ctx) {
     ImGui::EndDisabled();
     ImGui::Unindent();
 
-    ImGui::BeginDisabled(true);
-    bool character = false;
-    ImGui::Checkbox("Mario randomizer", &character);
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("(coming later: play as the other games' characters)");
+    // The characters (R4 unit 6): who plays each level.
+    {
+        const int shown = request.options.randomCharacter ? 1 : request.options.playAs != 0 ? request.options.playAs + 1 : 0;
+        std::string preview = shown == 0   ? "Each game's Mario"
+                              : shown == 1 ? "Random for every level"
+                                           : std::string("Always play as ") +
+                                                 Randomizer::CharacterName(static_cast<Randomizer::Character>(shown - 2));
+        if (ImGui::BeginCombo("Mario randomizer", preview.c_str())) {
+            if (ImGui::Selectable("Each game's Mario", shown == 0)) UI::CVarSetInt(kCVarCharacter, 0);
+            if (ImGui::Selectable("Random for every level", shown == 1)) UI::CVarSetInt(kCVarCharacter, 1);
+            ImGui::Separator();
+            // "Always play as" is the chosen character himself -- his own
+            // game's moves, power-ups and graphics -- in every game's levels:
+            // guest players (R6), not built yet.
+            ImGui::BeginDisabled(true);
+            for (int c = 0; c < Randomizer::kCharacterCount; ++c) {
+                const std::string label = std::string("Always play as ") +
+                                          Randomizer::CharacterName(static_cast<Randomizer::Character>(c)) + "  (coming with R6)";
+                if (ImGui::Selectable(label.c_str(), shown == 2 + c)) UI::CVarSetInt(kCVarCharacter, 2 + c);
+            }
+            ImGui::EndDisabled();
+            ImGui::EndCombo();
+        }
+        UI::HelpMarker("Who plays each level -- always one of its own game's characters, with his own power-up, which "
+                       "he keeps between levels and games (SMB1 Mario and SMB3 Mario are two characters).\n"
+                       "Each game's Mario: as the games have it (SMB2's character select, The Lost Levels' title "
+                       "choice).\n"
+                       "Random for every level: a character of the level's own game for each level, fixed by the seed. "
+                       "In SMB3's own levels, Luigi takes over the level while the map stays Mario's.\n"
+                       "Always play as (coming with guest players, R6): the chosen character himself, with his own "
+                       "game's moves and power-ups, in every game's levels.");
+    }
 
     if (request.games & 0x02) {
         static const char* const kWorlds[] = {"Worlds 1-8", "Worlds 1-9, then A-D", "Worlds 1-D together"};

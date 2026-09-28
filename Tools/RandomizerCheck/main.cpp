@@ -51,6 +51,7 @@
 #include "Games/SMB3/SpriteHomes.h"
 #include "Randomizer/ApIcon.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
@@ -521,6 +522,93 @@ void CheckEnemyShuffle() {
     Check(neverPicked, "and none of them is ever another entry's pick");
 }
 
+// R4 unit 6: the characters -- the setting, the seed's per-slot picks, who
+// plays a slot, and the power-up profiles.
+void CheckCharacters() {
+    using Randomizer::Character;
+    std::printf("\n-- R4 unit 6: characters (settings, the Mario randomizer's map, profiles) --\n");
+    Randomizer::GameSettings as;
+    as.playAs = 1 + static_cast<uint8_t>(Character::Smb3Luigi);
+    as.lostLevelsWorlds = Randomizer::LostLevelsWorlds::NineThenAToD;
+    Randomizer::GameSettings back;
+    const auto blob = Randomizer::EncodeSettings(as);
+    Check(Randomizer::DecodeSettings(2, blob, back) && back == as, "\"always play as\" survives its encoding");
+    Randomizer::GameSettings plain;
+    Check(Randomizer::EncodeSettings(plain)[2] == 0, "without it, the settings bytes are what they were");
+    std::vector<uint8_t> bad = blob;
+    bad[2] = static_cast<uint8_t>((bad[2] & 0x03) | (11 << 2));
+    Check(!Randomizer::DecodeSettings(2, bad, back), "a character number past the roster is refused");
+
+    Check(Randomizer::CharacterFor(0, Randomizer::Persona::Peach) == Character::Smb1Mario &&
+              Randomizer::CharacterFor(2, Randomizer::Persona::Peach) == Character::Smb2Peach &&
+              Randomizer::CharacterFor(1, Randomizer::Persona::Luigi) == Character::SmbllLuigi &&
+              Randomizer::CharactersOf(2).size() == 4 && Randomizer::CharactersOf(3).size() == 2,
+          "each game's characters, and Toad and Peach as Mario where there is no Toad or Peach");
+
+    // The Mario randomizer's map: every slot a character of its content's
+    // own game, the same for the same seed; off, no map and the same tables.
+    Randomizer::GameSettings mixed[Randomizer::kGameCount];
+    for (auto& g : mixed) g.levels = Randomizer::LevelShuffle::OtherGames;
+    const auto offRun = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x0F, mixed), 9);
+    for (auto& g : mixed) g.randomCharacter = true;
+    const auto onRun = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x0F, mixed), 9);
+    const auto again = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x0F, mixed), 9);
+    bool sized = onRun.size() == 4, ownGame = true, offEmpty = true;
+    int foreign = 0, luigis = 0;
+    std::set<uint8_t> cast;
+    for (size_t k = 0; k < onRun.size() && sized; ++k) {
+        const Randomizer::Record& r = onRun[k];
+        sized = r.characterMap.size() == Randomizer::Levels(r.game).size();
+        offEmpty = offEmpty && offRun[k].characterMap.empty();
+        for (size_t i = 0; i < r.characterMap.size() && sized; ++i) {
+            const uint16_t entry = r.levelMap.empty() ? static_cast<uint16_t>(i) : r.levelMap[i];
+            const uint8_t content = Randomizer::IsForeignContent(entry) ? Randomizer::ForeignContentGame(entry) : r.game;
+            const Character c = static_cast<Character>(r.characterMap[i]);
+            ownGame = ownGame && Randomizer::CharacterGame(c) == content &&
+                      Randomizer::SlotCharacter(r, i, content) == c;
+            foreign += Randomizer::IsForeignContent(entry);
+            luigis += Randomizer::CharacterPersona(c) == Randomizer::Persona::Luigi;
+            cast.insert(r.characterMap[i]);
+        }
+    }
+    Check(sized && ownGame && offEmpty && foreign > 0,
+          "the Mario randomizer gives every slot a character of its level's own game (" + std::to_string(foreign) +
+              " levels from other games among them); off, no map");
+    Check(cast.size() == Randomizer::kCharacterCount && luigis > 0, "all " + std::to_string(cast.size()) +
+                                                                           " characters turn up across a four-game run");
+    bool same = again.size() == onRun.size();
+    for (size_t k = 0; k < onRun.size() && same; ++k) same = again[k].characterMap == onRun[k].characterMap;
+    Check(same, "the same seed deals the same characters");
+
+    // Without the randomizer: the settings' character, as each game's own.
+    Randomizer::GameSettings luigi[Randomizer::kGameCount];
+    for (auto& g : luigi) g.playAs = 1 + static_cast<uint8_t>(Character::Smb3Luigi);
+    const auto luigiRun = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x0F, luigi), 9);
+    Randomizer::GameSettings peach[Randomizer::kGameCount];
+    for (auto& g : peach) g.playAs = 1 + static_cast<uint8_t>(Character::Smb2Peach);
+    const auto peachRun = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x0F, peach), 9);
+    Check(luigiRun.size() == 4 && Randomizer::SlotCharacter(luigiRun[0], 0, 0) == Character::Smb1Luigi &&
+              Randomizer::SlotCharacter(luigiRun[0], 0, 2) == Character::Smb2Luigi &&
+              Randomizer::SlotCharacter(luigiRun[3], 0, 3) == Character::Smb3Luigi &&
+              Randomizer::SlotCharacter(peachRun[0], 0, 0) == Character::Smb1Mario &&
+              Randomizer::SlotCharacter(peachRun[2], 3, 2) == Character::Smb2Peach &&
+              Randomizer::SlotCharacter(offRun[1], 0, 1) == Character::SmbllMario,
+          "always SMB3 Luigi plays each game's Luigi; always Peach, SMB2's Peach and Mario elsewhere; else Mario");
+
+    // Profiles: a character's power-up, in his game's record, kept with it.
+    Randomizer::Store store;
+    for (const auto& r : offRun) store.Put(0, r);
+    store.ClearDirty();
+    const bool set = store.SetPowerUp(0, Character::Smb1Luigi, 2) && store.SetPowerUp(0, Character::Smb3Mario, 4);
+    const bool dirty = store.Dirty();
+    Randomizer::Store loaded;
+    loaded.LoadFileTail(0, store.SaveFileTail(0));
+    Check(set && dirty && loaded.PowerUp(0, Character::Smb1Luigi) == 2 && loaded.PowerUp(0, Character::Smb3Mario) == 4 &&
+              loaded.PowerUp(0, Character::Smb1Mario) == 0 && !store.SetPowerUp(1, Character::Smb1Mario, 1),
+          "profiles: SMB1 Luigi's fire and SMB3 Mario's power-up are kept with their games' records; others small; "
+          "a file with no record has none");
+}
+
 // The pixels of this frame's tagged, on-screen OAM entries that their guest
 // banks draw differently from VRAM (PPU::DebugGuestPixelsDiffer): whether
 // GuGFX changes the picture, without rendering the frame twice (SMB3's
@@ -874,6 +962,16 @@ struct Rig {
         return true;
     }
 
+    // Each of `game`'s characters' profile power-up, for its options.
+    std::array<uint8_t, 4> PowerUps(uint8_t game) {
+        std::array<uint8_t, 4> out{};
+        for (Randomizer::Character c : Randomizer::CharactersOf(game)) {
+            out[Randomizer::CharacterIndex(c)] = save->Records().PowerUp(bus.Read8(0x70000E) & 3, c);
+        }
+        return out;
+    }
+    std::vector<Games::SMAS::Cartridge::DetourPlayer> profileReports; // every report kept, in order
+
     void Frame(uint16_t pad) {
         input.DebugSetState(0, pad);
         input.DebugSetState(1, 0);
@@ -890,6 +988,10 @@ struct Rig {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 0)) {
                 smb1.levelMap = rec->levelMap;
                 smb1.enemyMap = rec->enemyMap;
+                // And its characters, as UI::ActiveCharacters (R4 unit 6).
+                smb1.characterProfiles = true;
+                smb1.slotCharacters = Randomizer::SlotCharacters(*rec);
+                smb1.powerUps = PowerUps(0);
             }
         }
         smb1.reportChecks = reportChecks;
@@ -900,6 +1002,9 @@ struct Rig {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 1)) {
                 smbll.levelMap = rec->levelMap;
                 smbll.enemyMap = rec->enemyMap;
+                smbll.characterProfiles = true;
+                smbll.slotCharacters = Randomizer::SlotCharacters(*rec);
+                smbll.powerUps = PowerUps(1);
                 if (const auto st = rec->DecodedSettings(); st && rec->settingsVersion >= 2) {
                     smbll.worldsPlayed = static_cast<int8_t>(st->lostLevelsWorlds);
                 }
@@ -913,6 +1018,7 @@ struct Rig {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 2)) {
                 smb2.levelMap = rec->levelMap;
                 smb2.enemyMap = rec->enemyMap;
+                smb2.slotCharacters = Randomizer::SlotCharacters(*rec);
             }
         }
         smb2.reportChecks = reportChecks;
@@ -923,6 +1029,9 @@ struct Rig {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 3)) {
                 smb3.levelMap = rec->levelMap;
                 smb3.enemyMap = rec->enemyMap;
+                smb3.characterProfiles = true;
+                smb3.slotCharacters = Randomizer::SlotCharacters(*rec);
+                smb3.powerUps = PowerUps(3);
             }
         }
         smb3.reportChecks = reportChecks;
@@ -939,6 +1048,12 @@ struct Rig {
         });
         cart->RunFrame();
         TakeChecks();
+        // The characters' power-ups into the profiles, as UI::ServiceShellRequests.
+        for (const auto& report : cart->TakeProfileReports()) {
+            profileReports.push_back(report);
+            save->Records().SetPowerUp(bus.Read8(0x70000E) & 3, Randomizer::CharacterAt(report.game, report.player.character),
+                                       report.player.powerUp);
+        }
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
             save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step));
             cart->Shell().OnSaveModeSwitched();
@@ -4766,6 +4881,306 @@ void CheckSeedSlots() {
           "EraseChunk: file A's played SMB2U file (world 4) is NEW again, and game select says so");
 }
 
+// R4 unit 6b: a detour starts as the slot's character with his power-up, and
+// hands them back as it ends (small after a death).
+struct PlayerRun {
+    bool entered = false;
+    std::vector<int> ram; // the game's own bytes, as each case reads them
+    std::optional<Games::SMAS::Cartridge::DetourPlayer> back;
+    Games::ForeignResult result = Games::ForeignResult::None;
+};
+
+void CheckDetourPlayers() {
+    std::printf("\n-- R4 unit 6: a detour's character and power-up, there and back --\n");
+    using Games::ForeignResult;
+    auto smbRun = [](uint8_t guestX2, Games::ForeignPlayer player, bool die, const std::string& shot) {
+        PlayerRun g;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_check_players")) || !EnterSmb3Panel(r, 0x2, 0x04)) return g;
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        Games::ForeignStart start{0, 0, 4};
+        start.player = player;
+        r.cart->BeginDetour(guestX2, start);
+        for (int f = 0; f < 600 && !g.entered; ++f) {
+            r.Frame(0);
+            g.entered = Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03;
+        }
+        if (!g.entered) return g;
+        for (int f = 0; f < 40; ++f) r.Frame(0);
+        g.ram = {Wram(r, 0x0753), Wram(r, 0x0EC2), Wram(r, 0x0756), Wram(r, 0x0754)};
+        if (!shot.empty()) r.Shot(shot);
+        if (die) {
+            r.bus.Write8(0x7E00BB, 0x02); // into the pit
+        } else {
+            r.bus.Write8(0x7E000F, 0x05); // the flagpole walk's end
+            r.bus.Write8(0x7E0746, 0x05);
+        }
+        for (int f = 0; f < 600 && r.cart->InDetour(); ++f) r.Frame(0);
+        g.result = r.cart->TakeDetourResult();
+        g.back = r.cart->TakeDetourPlayer();
+        return g;
+    };
+    auto backIs = [](const PlayerRun& g, uint8_t game, uint8_t character, uint8_t powerUp) {
+        return g.back && g.back->game == game && g.back->player.character == character && g.back->player.powerUp == powerUp;
+    };
+
+    const PlayerRun luigi = smbRun(0x02, {1, 2}, false, "player_smb1_luigi_fire");
+    Check(luigi.entered && luigi.ram == std::vector<int>{1, 1, 2, 0},
+          "SMB1 as fiery Luigi: $0753 and $0EC2 Luigi's, $0756 fire, $0754 big");
+    Check(luigi.result == ForeignResult::Cleared && backIs(luigi, 0, 1, 2), "cleared: SMB1 Luigi comes back with his fire");
+    const PlayerRun dead = smbRun(0x02, {1, 1}, true, "");
+    Check(dead.result == ForeignResult::Died && backIs(dead, 0, 1, 0), "a death: SMB1 Luigi comes back small");
+    const PlayerRun ll = smbRun(0x04, {1, 1}, false, "player_smbll_luigi_big");
+    Check(ll.entered && ll.ram == std::vector<int>{1, 1, 1, 0} && backIs(ll, 1, 1, 1),
+          "The Lost Levels as big Luigi (his own jump), cleared: he comes back big");
+
+    // SMB2U as Peach: $8F in its own numbering (1).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        bool entered = false;
+        uint8_t set = 0xFF;
+        if (r.Boot(FreshDir("smas_randomizer_check_players_2u")) && EnterSmb3Panel(r, 0x2, 0x04)) {
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            Games::ForeignStart start{0, 0, 4};
+            start.player = {3, 0};
+            const int before = r.smb2LevelFrames;
+            r.cart->BeginDetour(0x06, start);
+            for (int f = 0; f < 1200 && !entered; ++f) {
+                r.Frame(0);
+                entered = r.smb2LevelFrames >= before + 30;
+            }
+            set = r.bus.Read8(0x7E0000u | Games::SMB2U::Ram::Player_CharacterGFXSet);
+            r.Shot("player_smb2_peach");
+            r.bus.Write8(0x7E0000u | Games::SMB2U::Ram::Level_ExitLevelAction, 0x03);
+            for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+        }
+        const auto back = r.cart ? r.cart->TakeDetourPlayer() : std::nullopt;
+        Check(entered && set == 0x01 && back && back->game == 2 && back->player.character == 3,
+              "SMB2 as Peach: character set 1 (SMB2's own numbering), and Peach comes back");
+    }
+
+    // SMB3 as Luigi with the leaf, from SMB1's 1-1.
+    auto smb3Run = [](Games::ForeignPlayer player, uint8_t died, const std::string& shot) {
+        PlayerRun g;
+        namespace Ram = Games::SMB3::Ram;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_check_players_3"))) return g;
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        WaitInLevel(r, 1200);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        const int before = r.smb3LevelFrames;
+        Games::ForeignStart start{0, 0, 4, 0x0204};
+        start.player = player;
+        r.cart->BeginDetour(0x08, start);
+        for (int f = 0; f < 1200 && !g.entered; ++f) {
+            r.Frame(0);
+            g.entered = r.smb3LevelFrames >= before + 30;
+        }
+        if (!g.entered) return g;
+        g.ram = {r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentCharacter), r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp),
+                 r.bus.Read8(0x7E0000u | Ram::Level_Player_LuigisLives)};
+        if (!shot.empty()) r.Shot(shot);
+        r.bus.Write8(0x7E0713, died);
+        r.bus.Write8(0x7E0014, 0x01);
+        for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+        g.result = r.cart->TakeDetourResult();
+        g.back = r.cart->TakeDetourPlayer();
+        return g;
+    };
+    const PlayerRun leaf = smb3Run({1, 3}, 0x00, "player_smb3_luigi_leaf");
+    Check(leaf.entered && leaf.ram == std::vector<int>{1, 3, 4} && leaf.result == ForeignResult::Cleared &&
+              backIs(leaf, 3, 1, 3),
+          "SMB3 as Luigi with the leaf ($0726 1, $BB 3, his own lives), cleared: the leaf comes back");
+    const PlayerRun lost = smb3Run({1, 3}, 0x01, "");
+    Check(lost.result == ForeignResult::Died && backIs(lost, 3, 1, 0), "a death in SMB3: Luigi comes back small");
+
+    // A host's detour asks the app who plays: SMB3's 1-1 panel holding SMB1
+    // 1-1, the source naming fiery Luigi for that slot.
+    {
+        const auto levels = Randomizer::Levels(3);
+        Randomizer::Record rec;
+        rec.game = 3;
+        rec.levelMap.resize(levels.size());
+        for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+        const size_t slot = LevelIndexById(3, 0x0204);
+        rec.levelMap[slot] = Randomizer::ForeignContent(0, 0);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_players_host"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        int askedHost = -1, askedSlot = -1, askedGuest = -1;
+        r.cart->SetForeignPlayerSource([&](uint8_t host, uint16_t s, uint8_t guest) {
+            askedHost = host;
+            askedSlot = s;
+            askedGuest = guest;
+            return Games::ForeignPlayer{1, 2};
+        });
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+        for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        bool onMap = false;
+        for (int f = 0; f < 600 && !onMap; ++f) {
+            r.Frame(0);
+            onMap = w8(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D;
+        }
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo, 0x40);
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo, 0x20);
+        r.Frame(0);
+        for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+        bool entered = false;
+        for (int f = 0; f < 600 && !entered; ++f) {
+            r.Frame(0);
+            entered = Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03;
+        }
+        Check(onMap && entered && askedHost == 3 && askedSlot == static_cast<int>(slot) && askedGuest == 0 &&
+                  Wram(r, 0x0753) == 1 && Wram(r, 0x0756) == 2,
+              "SMB3's panel holding SMB1 1-1 asks the app who plays its slot (SMB3, slot " + std::to_string(slot) +
+                  ", SMB1), and SMB1 starts as the answer: fiery Luigi");
+    }
+}
+
+// R4 unit 6c: a game's own levels played by the slot's character, with his
+// profile's power-up, handed over between characters.
+void CheckHostCharacters() {
+    std::printf("\n-- R4 unit 6: a game's own levels as the slot's character, profiles handed over --\n");
+    using Randomizer::Character;
+    // Into the first level of `game` (0 SMB1, 1 SMBLL) on file A with `rec`.
+    auto launch = [](Rig& r, uint8_t gameX2) {
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(gameX2, 0x00, 0x00);
+        for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        return WaitInLevel(r, 1200);
+    };
+    auto recordFor = [](uint8_t game, const Randomizer::GameSettings& options, uint64_t seed) {
+        return Randomizer::GenerateRun(Randomizer::SeedSettings(static_cast<uint8_t>(1u << game), false, options, 0), seed)[0];
+    };
+
+    // Always SMB1 Luigi, whose profile holds a fire flower.
+    for (uint8_t game : {uint8_t{0}, uint8_t{1}}) {
+        Randomizer::GameSettings as;
+        as.playAs = 1 + static_cast<uint8_t>(Character::Smb1Luigi);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_host_chars"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, recordFor(game, as, 3));
+        r.save->Records().SetPowerUp(0, game == 0 ? Character::Smb1Luigi : Character::SmbllLuigi, 2);
+        const bool in = launch(r, static_cast<uint8_t>(game == 0 ? 0x02 : 0x04));
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        r.Shot(game == 0 ? "host_smb1_luigi" : "host_smbll_luigi");
+        Check(in && Wram(r, 0x0753) == 1 && Wram(r, 0x0EC2) == 1 && Wram(r, 0x0756) == 2 && Wram(r, 0x0754) == 0,
+              std::string(game == 0 ? "SMB1" : "The Lost Levels") +
+                  ", always Luigi: 1-1 starts as Luigi with his profile's fire flower");
+    }
+
+    // SMB2, always Peach: the select picks her at once.
+    {
+        Randomizer::GameSettings as;
+        as.playAs = 1 + static_cast<uint8_t>(Character::Smb2Peach);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_host_peach"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, recordFor(2, as, 3));
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        // Start through the title only: the select must not wait for a press.
+        int f = 0;
+        for (; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame(f < 900 && (f % 40) < 3 ? Input::kStart : 0);
+        r.Shot("host_smb2_peach");
+        Check(r.smb2LevelFrames >= 30 && r.bus.Read8(0x7E0000u | Games::SMB2U::Ram::Player_CharacterGFXSet) == 0x01,
+              "SMB2, always Peach: the character select picks Peach by itself, and 1-1 is hers (" + std::to_string(f) +
+                  " frames)");
+    }
+
+    // SMB3, always Luigi: Mario plays the map; 1-1 is Luigi's looks and his
+    // leaf over player 1's data, and Mario has his own power-up back after.
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Randomizer::GameSettings as;
+        as.playAs = 1 + static_cast<uint8_t>(Character::Smb3Luigi);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_host_smb3"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, recordFor(3, as, 3));
+        r.save->Records().SetPowerUp(0, Character::Smb3Mario, 1);
+        r.save->Records().SetPowerUp(0, Character::Smb3Luigi, 3);
+        const bool in = EnterSmb3OneOne(r);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        const uint8_t character = r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentCharacter);
+        const uint8_t powerUp = r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp);
+        const bool looks = r.cart->Smb3().DebugLookCharacter() == 1;
+        r.Shot("host_smb3_luigi");
+        r.bus.Write8(0x7E0713, 0x00);
+        r.bus.Write8(0x7E0014, 0x01); // the level's end: cleared
+        bool onMap = false;
+        for (int f = 0; f < 900 && !onMap; ++f) {
+            r.Frame(0);
+            onMap = r.bus.Read8(0x7E0000u | Ram::Overworld_CurrentProcess) == 0x0D;
+        }
+        Check(in && character == 0 && powerUp == 3 && looks,
+              "SMB3, always Luigi: 1-1 is Luigi's looks with his profile's leaf, player 1's data under it ($0726 " +
+                  std::to_string(character) + ", $BB " + std::to_string(powerUp) + ")");
+        Check(onMap && r.bus.Read8(0x7E0747) == 1 && r.save->Records().PowerUp(0, Character::Smb3Luigi) == 3 &&
+                  r.save->Records().PowerUp(0, Character::Smb3Mario) == 1 && r.cart->Smb3().DebugLookCharacter() == 0,
+              "back on the map: Mario's own power-up (big) in $0747, Luigi's leaf in his profile, the looks Mario's");
+    }
+
+    // The Mario randomizer in SMB1: slot 1-1 Mario's, 1-2 Luigi's. Mario (big)
+    // clears 1-1; 1-2 starts as Luigi (fire), Mario's power-up handed to his
+    // profile; leaving the game hands Luigi's over.
+    Randomizer::GameSettings rnd;
+    rnd.randomCharacter = true;
+    uint64_t seed = 0;
+    Randomizer::Record rec;
+    for (uint64_t s = 1; s < 200 && seed == 0; ++s) {
+        rec = recordFor(0, rnd, s);
+        if (rec.characterMap.size() == 32 && rec.characterMap[0] == static_cast<uint8_t>(Character::Smb1Mario) &&
+            rec.characterMap[1] == static_cast<uint8_t>(Character::Smb1Luigi)) {
+            seed = s;
+        }
+    }
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    r.Boot(FreshDir("smas_randomizer_check_host_rnd"));
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.save->Records().SetPowerUp(0, Character::Smb1Mario, 1);
+    r.save->Records().SetPowerUp(0, Character::Smb1Luigi, 2);
+    const bool in = seed != 0 && launch(r, 0x02);
+    const bool mario = in && Wram(r, 0x0753) == 0 && Wram(r, 0x0756) == 1;
+    for (int f = 0; f < 30; ++f) r.Frame(0);
+    r.bus.Write8(0x7E000F, 0x05); // the flagpole walk's end
+    r.bus.Write8(0x7E0746, 0x05);
+    bool luigi = false;
+    for (int f = 0; f < 900 && !luigi; ++f) {
+        r.Frame(0);
+        luigi = Wram(r, 0x0753) == 1 && Wram(r, 0x0770) == 0x01;
+    }
+    WaitInLevel(r, 1200);
+    const bool handed = !r.profileReports.empty() && r.profileReports.front().game == 0 &&
+                        r.profileReports.front().player.character == 0 && r.profileReports.front().player.powerUp == 1;
+    Check(mario && luigi && Wram(r, 0x0756) == 2 && handed,
+          "the Mario randomizer, seed " + std::to_string(seed) +
+              ": big Mario plays slot 1-1, then 1-2 starts as Luigi with his fire flower, Mario's power-up handed to his "
+              "profile");
+    r.bus.Write8(0x7E0756, 0x01); // Luigi takes a hit
+    r.bus.Write8(0x7E0ED6, 0x80); // and quits (the X/Y quit)
+    for (int f = 0; f < 200 && r.cart->ActiveGameX2() != 0; ++f) r.Frame((f % 20) < 2 ? Input::kY : 0);
+    Check(r.cart->ActiveGameX2() == 0 && r.save->Records().PowerUp(0, Character::Smb1Luigi) == 1 &&
+              r.save->Records().PowerUp(0, Character::Smb1Mario) == 1,
+          "leaving SMB1 hands Luigi's power-up (big now) to his profile; Mario's stays big");
+}
+
 void CheckDetour() {
     std::printf("\n-- R4: a detour into another game, and back (Cartridge::BeginDetour) --\n");
     CheckDetourPair(true);
@@ -4781,6 +5196,8 @@ void CheckDetour() {
     CheckRunGenerator();
     CheckRunInPlay();
     CheckSeedSlots();
+    CheckDetourPlayers();
+    CheckHostCharacters();
 }
 
 void CheckSmb3ToadHouse() {
@@ -4839,6 +5256,7 @@ int main(int argc, char** argv) {
     CheckStore();
     CheckLevelGenerator();
     CheckEnemyShuffle();
+    CheckCharacters();
     CheckGuGfxPpu();
     const Blank blank = LoadBlank();
     if (!blank.ok) {
@@ -4875,6 +5293,9 @@ int main(int argc, char** argv) {
         CheckSeedSlots();
     } else if (g_only == "slots") {
         CheckSeedSlots();
+    } else if (g_only == "players") {
+        CheckDetourPlayers();
+        CheckHostCharacters();
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {

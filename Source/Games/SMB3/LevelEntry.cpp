@@ -123,6 +123,7 @@ void Game::RunLevelLoader(uint8_t a, uint8_t x, uint8_t y) {
 void Game::RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelSetup setup(bus_);
     setup.SetIoHook(&Game::TraceIo, this);
+    setup.lookCharacter = lookCharacter_;
     try {
         setup.Run(address, a, x, y);
     } catch (const LevelSetup::NotTranslated& e) {
@@ -134,6 +135,7 @@ void Game::RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
 void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelEngine engine(bus_);
     engine.SetIoHook(&Game::TraceIo, this);
+    engine.lookCharacter = lookCharacter_;
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
@@ -404,10 +406,12 @@ Game::Next Game::LevelFromMap_CODE_208691() {
     }
     // CODE_2086FB.
     CheckEnterLevel(battle != 0); // not in the cartridge: the check catalogue (Randomizer.cpp)
+    const int characterSlot = RandoPanelSlot(battle != 0); // (before the pick marks it played)
     RandoPickLevel(battle != 0); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     if (const std::optional<Next> next = HostForeignLevel(battle != 0)) {
         return *next; // not in the cartridge: another game's level, played there (Foreign.cpp)
     }
+    RandoCharacterAtLevelStart(characterSlot); // not in the cartridge: the slot's character (Randomizer.cpp)
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
         const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;
@@ -968,6 +972,7 @@ Game::Next Game::LevelDone_CODE_208F7C() {
         EndForeignLevel(R8(0x0713) != 0 ? ForeignResult::Died : boss ? ForeignResult::ClearedBoss : ForeignResult::Cleared);
     }
     RandoLeaveLevel(); // not in the cartridge: the randomizer's slot's world back (Randomizer.cpp)
+    RandoCharacterAtLevelEnd(); // and player 1's own looks and power-up
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
         return Next::Level_208691;

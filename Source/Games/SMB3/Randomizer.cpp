@@ -80,8 +80,15 @@ uint8_t Game::RandoShownWorld() const {
 }
 
 int Game::RandoSlotBeingEntered(bool battle) const {
+    if (options_.levelMap.size() != Randomizer::Levels(3).size()) {
+        return -1;
+    }
+    return RandoPanelSlot(battle);
+}
+
+int Game::RandoPanelSlot(bool battle) const {
     const auto levels = Randomizer::Levels(3);
-    if (battle || foreign_ || options_.levelMap.size() != levels.size() || rando_.inContent) {
+    if (battle || foreign_ || rando_.inContent) {
         return -1; // (a guest plays the level it is given)
     }
     const uint8_t world = R8(Ram::Global_CurrentWorld);
@@ -543,6 +550,60 @@ void Game::UpdateCheckTints() {
         }
     }
     checkTints_.Commit(ppu_);
+}
+
+// --- Characters (R4 unit 6, plan §6) --------------------------------------------
+//
+// SMB3's own levels in a randomized file. The map is player 1's, as ever; his
+// power-up ($0747) is his profile's, reported as each level starts (and when
+// the game is left). A slot whose character is the other brother plays as
+// him in looks only -- SMB3's Mario and Luigi play alike -- over player 1's
+// lives, cards and score, which the map's tables keep per player: his
+// graphics, palette, status-bar letter and loading card (lookCharacter_, the
+// register machines' LdaLook), and his own profile's power-up in $0747 for the
+// level, player 1's put back after it.
+
+uint8_t Game::LookCharacter() const {
+    return lookCharacter_ >= 0 ? static_cast<uint8_t>(lookCharacter_) : static_cast<uint8_t>(R8(Ram::Level_Player_CurrentCharacter) & 1);
+}
+
+void Game::RandoCharacterAtLevelStart(int slot) {
+    lookCharacter_ = -1;
+    if (!options_.characterProfiles || foreign_ || R8(Ram::Global_TwoPlayerGameFlag) >= 2) {
+        return;
+    }
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 1;
+    if (!profileLoaded_) {
+        // The session's first level: player 1 starts it with his profile's
+        // power-up, as he left it (in this game or as a guest in another).
+        const uint8_t powerUp = options_.powerUps[player];
+        W8(0x0747 + player, powerUp > 6 ? 0x00 : powerUp);
+        profileLoaded_ = true;
+    } else {
+        profileReports_.push_back({player, R8(0x0747 + player)});
+    }
+    if (slot < 0 || static_cast<size_t>(slot) >= options_.slotCharacters.size()) {
+        return;
+    }
+    const uint8_t want = options_.slotCharacters[static_cast<size_t>(slot)] == 1 ? 0x01 : 0x00;
+    if (want == player) {
+        return;
+    }
+    playerPowerUpStash_ = R8(0x0747 + player);
+    const uint8_t powerUp = options_.powerUps[want];
+    W8(0x0747 + player, powerUp > 6 ? 0x00 : powerUp); // CODE_23C0CD copies it into $BB
+    lookCharacter_ = static_cast<int8_t>(want);
+}
+
+void Game::RandoCharacterAtLevelEnd() {
+    if (lookCharacter_ < 0) {
+        return;
+    }
+    // CODE_208F17 has copied $BB back (a death has left it small).
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 1;
+    profileReports_.push_back({static_cast<uint8_t>(lookCharacter_), R8(0x0747 + player)});
+    W8(0x0747 + player, playerPowerUpStash_);
+    lookCharacter_ = -1;
 }
 
 } // namespace Games::SMB3

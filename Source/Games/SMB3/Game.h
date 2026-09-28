@@ -122,6 +122,9 @@ public:
     // it a result (Foreign.cpp).
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
+    // The guest's player now (R4 unit 6): his character and power-up, read as
+    // the detour ends (Cartridge keeps them in his profile).
+    ForeignPlayer ForeignPlayerNow() const;
     bool Foreign() const { return foreign_; }
     // As a host (R4 unit 4): a slot whose level is another game's asks
     // Cartridge for it, and takes back how it ended (Foreign.cpp).
@@ -146,6 +149,8 @@ public:
     unsigned long long FiberYields() const;
     // Every stub reached so far, as "name (milestone)".
     const std::set<std::string>& StubsHit() const { return stubsHit_; }
+    // The character the player looks like in a level (R4 unit 6): 0 Mario, 1 Luigi.
+    uint8_t DebugLookCharacter() const { return LookCharacter(); }
     // Debug: run SMB3_GraphicsDecompressionRoutines_Main ($20A1BE) on the
     // compressed data at `source` (a 24-bit ROM address), exactly as the
     // game's callers do, into $7FA500. Returns the number of bytes it wrote.
@@ -230,6 +235,17 @@ public:
         // checked -- a level panel cleared, a Toad house chest opened -- for
         // TakeChecks.
         bool reportChecks = false;
+        // A randomized file's characters (R4 unit 6, plan §6).
+        // `characterProfiles`: the map's player's power-up ($0747) is his
+        // profile's -- reported (TakeProfileReports) at each level and when
+        // the game is left. `slotCharacters`: who plays each of SMB3's own
+        // slots (Randomizer::CharacterIndex; empty: player 1). A slot Luigi
+        // plays when Mario plays the map is Luigi's looks and his profile's
+        // power-up for that level, over player 1's map, lives and cards.
+        // `powerUps`: the profiles, by character.
+        bool characterProfiles = false;
+        std::vector<uint8_t> slotCharacters;
+        std::array<uint8_t, 4> powerUps{};
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
@@ -249,6 +265,9 @@ public:
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The characters' power-ups to keep in their profiles since the last call
+    // (Options::characterProfiles; R4 unit 6).
+    std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
@@ -614,6 +633,7 @@ private:
     std::vector<uint32_t> checks_;                   // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;
     void ForeignEnterLevel();                   // the guest's way in, in place of the title and the map
@@ -627,6 +647,7 @@ private:
     // for SMB3's own levels.
     std::optional<Next> HostForeignLevel(bool battle);
     int RandoSlotBeingEntered(bool battle) const; // the level shuffle's slot for the panel entered (-1: none)
+    int RandoPanelSlot(bool battle) const;        // the same, shuffle or not (the characters' slot)
     bool tintInLevel_ = false;                  // a level's frames run, until it is left
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says
@@ -654,6 +675,19 @@ private:
     void RandoPickLevel(bool battle);
     // The level is over (CODE_208F7C): the slot's world back.
     void RandoLeaveLevel();
+    // The characters (R4 unit 6, Options::characterProfiles): at a level's
+    // start (`slot`: RandoSlotBeingEntered's, taken before the pick) player
+    // 1's power-up to his profile, and a slot Luigi plays when Mario plays
+    // the map -- Luigi's looks (lookCharacter_) and his profile's power-up;
+    // at its end, Luigi's to his profile and player 1's looks and power-up
+    // back.
+    void RandoCharacterAtLevelStart(int slot);
+    void RandoCharacterAtLevelEnd();
+    // The character the player looks like: lookCharacter_, or $0726's.
+    uint8_t LookCharacter() const;
+    int8_t lookCharacter_ = -1;     // port state: the level's looks, -1 for $0726's
+    uint8_t playerPowerUpStash_ = 0; // port state: player 1's power-up while Luigi plays
+    bool profileLoaded_ = false;      // port state: the session's player has his profile's power-up
     // The world the status bar names: the slot's.
     uint8_t RandoShownWorld() const;
     // The enemy shuffle, and GuGFX for its guests (Randomizer.cpp). An enemy

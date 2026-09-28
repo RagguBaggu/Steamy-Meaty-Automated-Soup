@@ -38,7 +38,6 @@ std::vector<uint8_t> SeedSettings(uint8_t games, bool multi, const GameSettings&
         probe.enemies = s.enemies;
         if (!SettingsAvailable(game, probe)) s.enemies = EnemyShuffle::Off;
         if (s.enemies == EnemyShuffle::Off || g == 2) s.waterEnemiesAnywhere = false;
-        s.randomCharacter = false;
         if (g != 1) s.lostLevelsWorlds = LostLevelsWorlds::OneToEight;
         s.logicEnhancements = (brickBounce & (1u << g)) && g <= 1 ? 0x01 : 0x00;
         settings[g] = s;

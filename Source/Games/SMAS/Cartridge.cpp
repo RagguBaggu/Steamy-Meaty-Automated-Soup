@@ -96,8 +96,10 @@ void Cartridge::RunFrame() {
         case kGameX2SMB1:
             smb1_->RunFrame();
             smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            CollectProfileReports(0, smb1_->TakeProfileReports());
             if (GuestEndedDetour()) break;
             if (smb1_->TakeExitToShellRequest()) {
+                CollectProfileReports(0, smb1_->TakeProfileReports()); // (leaving hands his over)
                 ReturnToShell();
                 break;
             }
@@ -106,8 +108,10 @@ void Cartridge::RunFrame() {
         case kGameX2SMBLL:
             smbll_->RunFrame();
             smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            CollectProfileReports(1, smbll_->TakeProfileReports());
             if (GuestEndedDetour()) break;
             if (smbll_->TakeExitToShellRequest()) {
+                CollectProfileReports(1, smbll_->TakeProfileReports()); // (leaving hands his over)
                 ReturnToShell();
                 break;
             }
@@ -116,8 +120,10 @@ void Cartridge::RunFrame() {
         case kGameX2SMB2U:
             smb2u_->RunFrame();
             smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            CollectProfileReports(2, smb2u_->TakeProfileReports());
             if (GuestEndedDetour()) break;
             if (smb2u_->TakeExitToShellRequest()) {
+                CollectProfileReports(2, smb2u_->TakeProfileReports()); // (leaving hands his over)
                 ReturnToShell(); // destroys the module, abandoning its fiber
                 break;
             }
@@ -126,8 +132,10 @@ void Cartridge::RunFrame() {
         case kGameX2SMB3:
             smb3_->RunFrame();
             smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            CollectProfileReports(3, smb3_->TakeProfileReports());
             if (GuestEndedDetour()) break;
             if (smb3_->TakeExitToShellRequest()) {
+                CollectProfileReports(3, smb3_->TakeProfileReports()); // (leaving hands his over)
                 ReturnToShell();
                 break;
             }
@@ -203,6 +211,11 @@ void Cartridge::ResetModule(uint8_t gameX2) {
 
 void Cartridge::ServeHostRequest(std::optional<ForeignRequest> request) {
     if (request && !detour_) {
+        // Who plays it, and what he carries (the app's, R4 unit 6).
+        if (foreignPlayerSource_) {
+            request->start.player = foreignPlayerSource_(static_cast<uint8_t>(ActiveGameX2() / 2 - 1), request->slot,
+                                                         static_cast<uint8_t>(request->gameX2 / 2 - 1));
+        }
         BeginDetour(request->gameX2, request->start, true);
     }
 }
@@ -252,6 +265,21 @@ bool Cartridge::GuestEndedDetour() {
     if (result == ForeignResult::None) {
         return false;
     }
+    // His character and power-up, while the guest's RAM is still there. A
+    // death leaves him small, as every game resets it (SMB3 has already).
+    ForeignPlayer player;
+    switch (detour_->guestGameX2) {
+        case kGameX2SMB1: player = smb1_->ForeignPlayerNow(); break;
+        case kGameX2SMBLL: player = smbll_->ForeignPlayerNow(); break;
+        case kGameX2SMB2U: player = smb2u_->ForeignPlayerNow(); break;
+        case kGameX2SMB3: player = smb3_->ForeignPlayerNow(); break;
+        default: break;
+    }
+    if (result == ForeignResult::Died) {
+        player.powerUp = 0;
+    }
+    detourPlayer_ = DetourPlayer{static_cast<uint8_t>(detour_->guestGameX2 / 2 - 1), player};
+    profileReports_.push_back(*detourPlayer_);
     const uint8_t host = detour_->hostGameX2;
     const bool hostAsked = detour_->hostAsked;
     EndDetour();

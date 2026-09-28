@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Rng.h"
 
@@ -304,6 +305,52 @@ uint16_t Store::PresenceMask() const {
         }
     }
     return mask;
+}
+
+Character SlotCharacter(const Record& record, size_t slot, uint8_t contentGame) {
+    if (slot < record.characterMap.size() && record.characterMap[slot] < kCharacterCount) {
+        const Character c = static_cast<Character>(record.characterMap[slot]);
+        if (CharacterGame(c) == contentGame) return c;
+    }
+    Persona persona = Persona::Mario;
+    if (const std::optional<GameSettings> settings = record.DecodedSettings();
+        settings && settings->playAs != 0 && settings->playAs <= kCharacterCount) {
+        persona = CharacterPersona(static_cast<Character>(settings->playAs - 1));
+    }
+    return CharacterFor(contentGame, persona);
+}
+
+std::vector<uint8_t> SlotCharacters(const Record& record) {
+    const std::optional<GameSettings> settings = record.DecodedSettings();
+    if (!settings || (!settings->randomCharacter && settings->playAs == 0)) {
+        return {};
+    }
+    std::vector<uint8_t> slots(Levels(record.game).size());
+    for (size_t i = 0; i < slots.size(); ++i) {
+        slots[i] = CharacterIndex(SlotCharacter(record, i, record.game));
+    }
+    return slots;
+}
+
+uint8_t Store::PowerUp(int file, Character c) const {
+    const Record* r = Find(file, CharacterGame(c));
+    const size_t at = 1u + CharacterIndex(c);
+    return r && r->profiles.size() > at ? r->profiles[at] : 0;
+}
+
+bool Store::SetPowerUp(int file, Character c, uint8_t powerUp) {
+    if (file < 0 || file >= kFileCount || !records_[file][CharacterGame(c)]) {
+        return false;
+    }
+    std::vector<uint8_t>& profiles = records_[file][CharacterGame(c)]->profiles;
+    const size_t at = 1u + CharacterIndex(c);
+    if (profiles.size() <= at) profiles.resize(1u + CharactersOf(CharacterGame(c)).size(), 0);
+    profiles[0] = 1; // layout
+    if (profiles[at] != powerUp) {
+        profiles[at] = powerUp;
+        dirty_ = true;
+    }
+    return true;
 }
 
 uint8_t Store::MultiGames(int file) const {

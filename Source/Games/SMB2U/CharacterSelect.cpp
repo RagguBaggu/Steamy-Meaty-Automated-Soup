@@ -115,7 +115,23 @@ void Game::CharacterSelect_CODE_1189EC() {
     W8(0x0404, R8(Ram::Player_CharacterGFXSet));
     W8(0x0405, R8(Ram::Level_CurrentWorld));
 
-    for (;;) { // CODE_118A1C
+    // Not in the cartridge: a slot whose character the randomizer names (R4
+    // unit 6, plan §6) is not chosen: he is picked at once, and the curtain
+    // closes as soon as the preview's graphics are in.
+    const std::optional<uint8_t> forced = RandoSlotCharacter();
+    if (forced) {
+        if (R8(Ram::Player_CharacterGFXSet) != *forced) {
+            UnhighlightPlayer_CODE_118B07();
+            W8(Ram::Player_CharacterGFXSet, *forced);
+            Arrow_CODE_14D1D3();
+            HighlightCurrentlySelectedPlayer();
+        }
+        while ((R16(Ram::Global_UploadLevelPreviewGraphicsIndex) & 0x00FF) != 0) {
+            WaitForVBlank_Global(FBlank::Keep);
+        }
+    }
+
+    for (; !forced;) { // CODE_118A1C
         WaitForVBlank_Global(FBlank::Keep);
         const uint8_t press = R8(Ram::Global_ControllerPress1);
         if (press & ((Joy::DPadL >> 8) | (Joy::DPadR >> 8) | (Joy::Select >> 8))) {
@@ -147,27 +163,29 @@ void Game::CharacterSelect_CODE_1189EC() {
     }
 
     // CODE_118A6A: chosen. The raised-hand picture for a moment, then the
-    // standing one, then close the curtain.
-    W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_ChooseCharacter));
-    W8(Ram::CharacterSelect_CurrentStateTimer, 0x40);
-    WaitForVBlank_Global(FBlank::Keep);
-    {
-        uint8_t src = R8(kHighlight_DataOffset + R8(Ram::Player_CharacterGFXSet));
-        for (uint8_t dst = 0; dst != 0x18; ++dst, ++src) { // CODE_118A81
-            W8(StripeImageUploadTable::LowByte(0) + dst, R8(kHighlight_RaiseHand + src));
+    // standing one, then close the curtain. (A picked one skips to the curtain.)
+    if (!forced) {
+        W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_ChooseCharacter));
+        W8(Ram::CharacterSelect_CurrentStateTimer, 0x40);
+        WaitForVBlank_Global(FBlank::Keep);
+        {
+            uint8_t src = R8(kHighlight_DataOffset + R8(Ram::Player_CharacterGFXSet));
+            for (uint8_t dst = 0; dst != 0x18; ++dst, ++src) { // CODE_118A81
+                W8(StripeImageUploadTable::LowByte(0) + dst, R8(kHighlight_RaiseHand + src));
+            }
+            W8(StripeImageUploadTable::LowByte(0x0C), 0xFF);
         }
-        W8(StripeImageUploadTable::LowByte(0x0C), 0xFF);
+        do { // CODE_118A93
+            WaitForVBlank_Global(FBlank::Keep);
+            W8(Ram::CharacterSelect_CurrentStateTimer, static_cast<uint8_t>(R8(Ram::CharacterSelect_CurrentStateTimer) - 1));
+        } while (!(R8(Ram::CharacterSelect_CurrentStateTimer) & 0x80));
+        HighlightCurrentlySelectedPlayer();
+        W8(Ram::CharacterSelect_CurrentStateTimer, 0x40);
+        do { // CODE_118AA5
+            WaitForVBlank_Global(FBlank::Keep);
+            W8(Ram::CharacterSelect_CurrentStateTimer, static_cast<uint8_t>(R8(Ram::CharacterSelect_CurrentStateTimer) - 1));
+        } while (!(R8(Ram::CharacterSelect_CurrentStateTimer) & 0x80));
     }
-    do { // CODE_118A93
-        WaitForVBlank_Global(FBlank::Keep);
-        W8(Ram::CharacterSelect_CurrentStateTimer, static_cast<uint8_t>(R8(Ram::CharacterSelect_CurrentStateTimer) - 1));
-    } while (!(R8(Ram::CharacterSelect_CurrentStateTimer) & 0x80));
-    HighlightCurrentlySelectedPlayer();
-    W8(Ram::CharacterSelect_CurrentStateTimer, 0x40);
-    do { // CODE_118AA5
-        WaitForVBlank_Global(FBlank::Keep);
-        W8(Ram::CharacterSelect_CurrentStateTimer, static_cast<uint8_t>(R8(Ram::CharacterSelect_CurrentStateTimer) - 1));
-    } while (!(R8(Ram::CharacterSelect_CurrentStateTimer) & 0x80));
     InitializeMode2ScreenScrolling(0x02); // LDA #$02: the closing screen
     W8(Ram::Global_Layer1XPosHi, 0x01);
     do { // CODE_118AB9

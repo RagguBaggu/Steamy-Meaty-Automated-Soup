@@ -37,6 +37,13 @@
 namespace Games::SMB3 {
 
 class RegisterMachine {
+public:
+    // Not in the cartridge: the character the player looks like (R4 unit 6,
+    // plan §6) -- SMB3's own level played as Luigi while player 1's map,
+    // lives, cards and score stay where they are. -1: $0726's. Only the
+    // routines that pick his looks read it (LdaLook, LdyLook).
+    int8_t lookCharacter = -1;
+
 protected:
     RegisterMachine(Soup::Bus& bus, const char* unit) : bus_(bus), unit_(unit) {}
 
@@ -179,11 +186,24 @@ protected:
 
     // --- loads and stores ---------------------------------------------------
     void Lda(uint32_t address) { SetAcc(Rm(address)); }
+    // `LDA $0726` / `LDY $0726` where it picks the player's looks: the
+    // override's character in the low byte (lookCharacter).
+    void LdaLook(uint32_t address) {
+        uint16_t v = Rm(address);
+        if (lookCharacter >= 0) v = static_cast<uint16_t>((v & 0xFF00) | static_cast<uint8_t>(lookCharacter));
+        SetAcc(v);
+    }
     void LdaImm(uint16_t value) { SetAcc(mflag ? static_cast<uint8_t>(value) : value); }
     void Sta(uint32_t address) { Wm(address, Acc()); }
     void Stz(uint32_t address) { Wm(address, 0); }
     void Ldx(uint32_t address) { x = Rx(address); SetNZx(x); }
     void Ldy(uint32_t address) { y = Rx(address); SetNZx(y); }
+    void LdyLook(uint32_t address) {
+        uint16_t v = Rx(address);
+        if (lookCharacter >= 0) v = static_cast<uint16_t>((v & 0xFF00) | static_cast<uint8_t>(lookCharacter));
+        y = v;
+        SetNZx(y);
+    }
     void LdxImm(uint16_t value) { x = XMask(value); SetNZx(x); }
     void LdyImm(uint16_t value) { y = XMask(value); SetNZx(y); }
     void Stx(uint32_t address) { Wx(address, x); }

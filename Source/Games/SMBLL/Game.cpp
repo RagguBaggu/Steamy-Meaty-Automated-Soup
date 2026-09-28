@@ -15,6 +15,11 @@ Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, S
 bool Game::TakeExitToShellRequest() {
     bool requested = exitToShellRequested_;
     exitToShellRequested_ = false;
+    // Not in the cartridge: leaving the game, the character's power-up goes
+    // to his profile (R4 unit 6, Options::characterProfiles).
+    if (requested && options_.characterProfiles && !foreign_ && profileLoaded_) {
+        profileReports_.push_back({currentCharacter_, playerCurrentPowerUp_});
+    }
     return requested;
 }
 

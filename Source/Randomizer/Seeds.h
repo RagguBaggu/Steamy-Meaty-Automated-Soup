@@ -33,9 +33,9 @@ uint8_t ErasedWith(const Store& store, int file, int game);
 // The run blob (settings version 3) for `games` with one set of options,
 // fitted to each game: what it cannot do is off, levels from other games
 // only in a multi-game seed, The Lost Levels' worlds only for it, no water
-// switch for SMB2 (it has no swimming enemies), no random character (R4
-// unit 6), and `brickBounce` (bit n: game n has NES brick bounce on) as the
-// logic-relevant Enhancement it is (plan §2.4).
+// switch for SMB2 (it has no swimming enemies), and `brickBounce` (bit n:
+// game n has NES brick bounce on) as the logic-relevant Enhancement it is
+// (plan §2.4).
 std::vector<uint8_t> SeedSettings(uint8_t games, bool multi, const GameSettings& options, uint8_t brickBounce);
 
 } // namespace Randomizer

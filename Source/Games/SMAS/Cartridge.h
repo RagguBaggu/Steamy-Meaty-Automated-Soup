@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <utility>
 
 #include "Core/Bus.h"
 #include "Games/Guest/Guest.h"
@@ -125,6 +127,25 @@ public:
         return r;
     }
 
+    // Who plays a host's detour (R4 unit 6, plan §6): the app's answer for
+    // the host game's slot and the guest game (0 SMB1 ... 3 SMB3), from the
+    // running file's record and profiles. Unset: the guest's Mario, small.
+    using ForeignPlayerSource = std::function<ForeignPlayer(uint8_t hostGame, uint16_t slot, uint8_t guestGame)>;
+    void SetForeignPlayerSource(ForeignPlayerSource source) { foreignPlayerSource_ = std::move(source); }
+    // The guest's player as the last detour ended, once: his game (0-3), his
+    // character and his power-up -- small after a death, as each game resets
+    // it -- for the app to keep in his profile.
+    struct DetourPlayer {
+        uint8_t game = 0;
+        ForeignPlayer player;
+    };
+    std::optional<DetourPlayer> TakeDetourPlayer() { return std::exchange(detourPlayer_, std::nullopt); }
+    // Every character power-up to keep in the profiles since the last call:
+    // the detours' (TakeDetourPlayer's too), and what each game playing its
+    // own levels reports (its TakeProfileReports), taken every frame and
+    // before a game is left, since leaving drops its module.
+    std::vector<DetourPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
+
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void WriteControllerPluggedFlags();
@@ -169,6 +190,12 @@ private:
     void ServeHostRequest(std::optional<ForeignRequest> request);
     std::optional<Detour> detour_;
     ForeignResult detourResult_ = ForeignResult::None;
+    ForeignPlayerSource foreignPlayerSource_;
+    std::optional<DetourPlayer> detourPlayer_;
+    std::vector<DetourPlayer> profileReports_;
+    void CollectProfileReports(uint8_t game, std::vector<ForeignPlayer> reports) {
+        for (const ForeignPlayer& p : reports) profileReports_.push_back({game, p});
+    }
     // After the guest's frame: its result, if it has one, ends the detour.
     bool GuestEndedDetour();
     // A fresh, idle module for `gameX2` (what ConstructSubgames builds).

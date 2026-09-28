@@ -8,6 +8,7 @@
 
 #include <map>
 
+#include "Randomizer/Characters.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Settings.h"
 
@@ -48,8 +49,16 @@ struct Record {
     std::vector<uint16_t> levelMap;
     std::vector<uint16_t> enemyMap;
     std::vector<uint8_t> characterMap;
-    // Every character's carried state in a cross-game run (plan §6), opaque
-    // until R4 defines it.
+    // The Mario randomizer's character for each slot (a Character; plan §6),
+    // one of its content's own game's. Empty: the settings' character
+    // (GameSettings::playAs, or each game's Mario).
+    //
+    // `characterMap` is made with the record; `profiles` is not: it is the
+    // power-up each of this game's characters carries between levels (plan
+    // §6, "character profiles"), which play changes. Layout 1: a layout byte,
+    // then one power-up byte per character in CharactersOf's order, in the
+    // game's own numbering (SMB1/SMBLL $0756: 0 small, 1 big, 2 fire; SMB3
+    // $0747's). Missing bytes are 0, small.
     std::vector<uint8_t> profiles;
 
     // The seed code that reproduces this record on the same generator.
@@ -62,6 +71,17 @@ struct Record {
 
     bool operator==(const Record&) const = default;
 };
+
+// Who plays slot `slot` of `record`'s game, whose content (the level it
+// holds, maybe another game's) is `contentGame`'s: the Mario randomizer's
+// pick (characterMap), else the settings' character as `contentGame`'s
+// version of him (GameSettings::playAs), else `contentGame`'s Mario.
+Character SlotCharacter(const Record& record, size_t slot, uint8_t contentGame);
+// Who plays each of `record`'s game's own slots (Randomizer::CharacterIndex),
+// for the game's options; empty unless the Mario randomizer or "always play
+// as" asks (then the game's own choice -- SMB2's select, The Lost Levels'
+// title menu -- stands).
+std::vector<uint8_t> SlotCharacters(const Record& record);
 
 class Store {
 public:
@@ -94,6 +114,12 @@ public:
     // Bit file * 4 + game set for every record present -- the shell's chunk
     // index, which is what Games::SMAS::Boot::Options takes.
     uint16_t PresenceMask() const;
+
+    // Character `c`'s power-up (Record::profiles) in his game's record on
+    // `file`: 0, small, when it has none. Setting it is a change to the file
+    // (the store is dirty); false when the file has no record for his game.
+    uint8_t PowerUp(int file, Character c) const;
+    bool SetPowerUp(int file, Character c, uint8_t powerUp);
 
     // The games of the file's multi-game seed (bit n: game n): records
     // generated together as one run of two or more games (settings version

@@ -218,7 +218,9 @@ void Game::PlayerPalette_CODE_29CC7C() {
     // one past the row, into $1500 (the cartridge's own count).
     const uint8_t player = static_cast<uint8_t>(R8(Ram::Level_Player_CurrentCharacter) & 0x01);
     W16(0xD8, static_cast<uint16_t>(R8(0x0747 + player) << 1));
-    const uint16_t x = static_cast<uint16_t>((R8(kDATA_29C81D + player) << 1) + R16(0xD8));
+    // (Not in the cartridge: the palette is the looks' -- LookCharacter --
+    // the power-up player 1's.)
+    const uint16_t x = static_cast<uint16_t>((R8(kDATA_29C81D + LookCharacter()) << 1) + R16(0xD8));
     BlockMove(kPalettesBank | R16(kDATA_29C7E3 + x), PaletteMirror::LowByte(0xF0), 0x20);
     for (int i = 0x20; i >= 0; i -= 2) {
         const uint32_t ii = static_cast<uint32_t>(i);

@@ -412,6 +412,7 @@ uint8_t Game::ComputeRightEdgeScreen() {
 
 void Game::Level_State00_InitializeLevelPreview() {
     if (gameMode_ == 0x01 && HostForeignLevel()) return; // not in the cartridge: another game's level (Foreign.cpp)
+    if (gameMode_ == 0x01) RandoCharacterAtLevelStart(); // and the slot's character (Randomizer.cpp)
     // CODE_0D9D90. Four real deltas from SMB1's counterpart, all of them
     // about SMBLL having thirteen worlds instead of eight:
     //  - the out-of-range world bound is $0D, not $08;

@@ -222,6 +222,13 @@ void Game::RunFrame() {
 }
 
 bool Game::TakeExitToShellRequest() {
+    // Not in the cartridge: leaving the game, the map's player's power-up
+    // goes to his profile (R4 unit 6, Options::characterProfiles).
+    if (exitToShellRequested_ && options_.characterProfiles && !foreign_ && profileLoaded_ &&
+        R8(Ram::Global_TwoPlayerGameFlag) < 2) {
+        const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 1;
+        profileReports_.push_back({player, lookCharacter_ >= 0 ? playerPowerUpStash_ : R8(0x0747 + player)});
+    }
     bool requested = exitToShellRequested_;
     exitToShellRequested_ = false;
     return requested;
@@ -474,6 +481,12 @@ void Game::PollJoypadInputs() {
     W8(Ram::Global_ControllerPress1P2, static_cast<uint8_t>((a ^ R8(Ram::Global_P2CtrlDisableLo)) & a));
     W8(Ram::Global_P2CtrlDisableLo, a);
 
+    // Not in the cartridge: a one-player game played as Luigi (the
+    // randomizer's characters, plan §6; a guest's player count is 0) keeps
+    // controller 1's -- controller 2's is pad 2's when one is plugged in.
+    if (R8(Ram::Level_Player_CurrentCharacter) != 0 && R8(Ram::Global_TwoPlayerGameFlag) < 2) {
+        return;
+    }
     if (R8(Ram::Level_Player_CurrentCharacter) != 0) {
         W8(Ram::Global_ControllerHold1, R8(Ram::Global_ControllerHold1P2));
         W8(Ram::Global_ControllerPress1, R8(Ram::Global_ControllerPress1P2));

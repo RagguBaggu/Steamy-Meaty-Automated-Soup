@@ -1,0 +1,301 @@
+# R6: Guest players -- design
+
+**Status: design reviewed by the user 2026-09-28 (their decisions are §10);
+R6.0 (SMB3 Mario in SMB1 levels) is next.**
+
+R6 lets any of the ten characters play any game's levels **as himself**:
+SMB3 Mario in an SMB1 level still runs, flies and throws hammers the way SMB3
+does, takes damage the way SMB3 does, and keeps his power-up. It is what the
+seed panel's **"Always play as"** means (greyed out until R6 lands; see
+`docs/RANDOMIZER_PLAN.md` §6), and later a Mario randomizer that picks from
+every game's cast rather than the level's own.
+
+Background: `docs/POST_VANILLA_ROADMAP.md` §3 (the original sketch),
+`docs/RANDOMIZER_PLAN.md` §5.3 (guest enemies, whose machinery this reuses)
+and §6 (characters and profiles, R4 unit 6).
+
+## 1. The idea in one paragraph
+
+Each level keeps being played by **its own game** (the host): its terrain,
+enemies, camera, blocks, goal, timer and HUD are the host's translated code,
+unchanged. The host's player object becomes a **proxy**: hidden, its own
+physics switched off, and its position, size, speed and status written every
+frame from the **guest player** -- the character's own game running only its
+player code on a second machine, against a copy of the host's terrain. The
+host's enemies, platforms, triggers, camera and checks see the proxy exactly
+as they would see their own player, so almost everything the host does needs
+no change. What passes between them is a small set of **events**: the guest
+tells the host "I bumped this block", "I threw a hammer here", "I want to
+enter this pipe"; the host tells the guest "you were hurt", "bounce", "you
+got a mushroom", "you are on this platform".
+
+This is the guest-enemy design (R5) turned around. There, a guest enemy runs
+its own code and the host describes its player to it; here, the guest player
+runs his own code and the host describes its enemies, terrain and events to
+him.
+
+## 2. Pieces
+
+### 2.1 The guest player engine (one per character's game)
+
+A second machine for the character's game, exactly like the guest enemy
+engines (`Guest/SmbEngine.cpp`, `SMB2U/GuestEngine.cpp`,
+`SMB3/GuestEngine.cpp`): a `Soup::Bus` with `CopyRomFrom(host)`, a fresh
+`Game` (or `LevelEngine` for SMB3), and a guest mode that runs **only the
+player half** of the game's frame:
+
+| Game | Per-frame player path it runs | Left out (the host does it) |
+|---|---|---|
+| SMB1 / SMBLL | `PlayerStateMachine` → `PlayerNormalBody` → physics, `HandlePlayerLevelCollision`; `ProcessPlayerFireballsAndBreath`; `UploadPlayerPose` (Player.cpp:181-209) | `ScrollLevel`/`ScrollScreenBy`, `TriggerColumnPipeline`, the sprite loop, the timer |
+| SMB2U | `Player_CODE_128008` (the state machine, gravity, controls, `CODE_128565` collision), the throw, `DrawPlayerSprite` | the scroll (`CODE_14E137`/`CODE_14EE7A`), the sprite engine except the carried item |
+| SMB3 | `CODE_23BFA7` → `CODE_23C33D` (controls, P-meter, collision, tail, special tiles, pose, draw), `CODE_27B299`'s fire/hammer throw | `CODE_23CFCA` (scroll), `CODE_278FC1` (sprites) |
+
+It is given, each frame: the host's camera, a terrain band rebuilt from the
+host (§3), and the player's pad. It gives back: the player's world box,
+speeds, facing, size/power, status flags, his projectiles and attack boxes,
+his OAM and graphics for drawing, his sound requests, and events from hooks
+in his own collision and damage routines (§4).
+
+A new interface next to `Guest::Engine`:
+
+```cpp
+class PlayerEngine {
+    virtual void Begin(Character who, uint8_t powerUp, int x, int y, Facing) = 0;
+    virtual void Step(const PlayerHostView& view, uint16_t pad, PlayerEvents& out) = 0;
+    virtual void Apply(const HostToPlayer& in) = 0;   // hurt, bounce, pickup, carry, push, script
+    virtual PlayerState State() const = 0;            // box, speeds, flags -- what the proxy mirrors
+    virtual void Draw(std::vector<Soup::PPU::GuestObj>& out) const = 0;
+    virtual uint8_t PowerUp() const = 0;              // for his profile (R4 unit 6)
+};
+```
+
+### 2.2 The proxy (one per host game)
+
+The host's own player, kept alive but emptied:
+
+- **Its physics and collision are switched off.** Each host already has the
+  switch nearby: SMB1/SMBLL's debug free movement (`RunDebugMovement`
+  replaces `RunPlayerPhysics`; `$0716` disables level collision), SMB2U's
+  `Player_HideAndFreezePlayerFlag`/`PlayerLocked`, SMB3's `$023D` debug
+  movement. The proxy is a cleaner cousin of these: a port-side flag that
+  skips the player's own controls, physics and tile collision.
+- **Its state is written every frame from the guest** (the same fields the
+  guest *enemy* engines already copy the other way, which is the proof of
+  what each game's code reads about its player):
+  - SMB1/SMBLL: X/Y (`$78/$0219`, `$BB/$0237`), speeds `$5D/$A0`, facing
+    `$0202`, size/power `$0754/$0756` (as the guest's "big"/"has a
+    projectile"), ducking `$0714`, hitbox index `$048F`, star `$07AF`, hurt
+    timer `$07AE`, physics type `$28` (on ground or not), and `$06FF`/`$0755`
+    so `ScrollLevel` scrolls by the guest's movement.
+  - SMB2U: X/Y `$14/$28`, `$1E/$32`, in-air `$99`, ducking `$9A`, HP `$04C3`
+    (big/small), star `$04E1`, hurt `$85`, state `$50`.
+  - SMB3: X/Y `$43/$5E`, `$55/$70`, speeds `$8B/$9D`, in-air `$A6`, power-up
+    `$BB`, facing `$BD`, star `$0553`, hurt `$0552`, ducking `$056F`.
+- **It is not drawn.** Its OAM entries are parked; the guest is drawn instead
+  (§6).
+- **The host's triggers read it as ever**: SMB1's flagpole and axe, SMB2U's
+  doors, jars, vines and Hawkmouth, SMB3's goal card and pipes. Where a
+  trigger also wants a button (Down on a pipe, Up at a door), the host's
+  check reads the guest's pad (§5).
+- **The host's camera follows it** with its own code, fed by the proxy's
+  position and per-frame movement.
+
+### 2.3 Where it runs in the frame
+
+Per host frame, in the host's player slot of its frame order:
+
+1. The host builds the `PlayerHostView`: camera, terrain band, its enemies'
+   boxes, platforms, water, the level's bounds.
+2. The guest player **steps** with the pad: controls, physics, tile
+   collision against the band, projectiles, pose.
+3. The guest's events go to the host (§4): blocks bumped, coins taken, tiles
+   entered, projectile boxes.
+4. The **proxy is written** from the guest's state.
+5. The host runs the rest of its frame as usual: camera, enemies (their
+   contact with the proxy), platforms, triggers, HUD.
+6. What happened to the proxy comes back as **host-to-player events**:
+   hurt, killed, bounced, standing on or lifting an enemy, a pickup, carried
+   by a platform, pushed by the screen edge, a scripted state (flagpole,
+   pipe, door).
+7. Drawing: the guest's objects go to the PPU as guest objects.
+
+**Who decides a touch** (decision 1, §10): the **character decides the
+action**, the **host decides its enemy's reaction**. The host's own
+player-contact routine (`PlayerSpriteContact`/`StompOrHurtPlayer` in SMB1,
+`CODE_12E0A3`/`CODE_12E169` in SMB2U, `CODE_2799D9` in SMB3) is replaced,
+for a guest player, by one that asks the character's rule set what the touch
+is -- a stomp (SMB1, SMBLL, SMB3 characters from above), a stand-on or a
+lift (SMB2 characters from above, the pick-up button held), a grab or a kick
+(SMB3 with a shell), or a hurt (from the side, unless star) -- and then runs
+the host's own routine for that action on its enemy: SMB1's `StompSprite`
+turns a Koopa into a shell exactly as it would for Mario; a lifted Goomba
+becomes a carried host sprite that the guest's throw turns into a thrown
+object. Items the proxy touches (power-ups, coins, 1UPs) stay the host's
+collect routines, and come back through the pickup table (§8).
+
+## 3. Terrain
+
+The guest's collision code reads its own tile buffer (SMB1/SMBLL `$0500`,
+SMB2U `$7E2000`, SMB3 `$7E2000`/`$7E4000`), so the band is rebuilt from the
+host each frame, as the guest enemy engines already do -- but players need
+far more than "solid or not":
+
+| Kind (host → guest) | Why the player needs it |
+|---|---|
+| Empty, Solid, Top (semisolid) | walking, walls, platforms |
+| Slope (+ floor height) | SMB3 hosts; an SMB1/SMB2 guest has no slopes and follows them the way guest enemies do (`FollowSlopes`) |
+| Water | swimming physics |
+| Hurt (spikes, munchers), Lava/pit | damage, death |
+| Climbable (vine, ladder, chain) | climbing |
+| Coin | collection (reported to the host, §4) |
+| Bumpable block (with the host's reward), brick | head bumps |
+| Pipe mouth (down / side), door, jar, flagpole, axe, goal | the host's triggers (§5) |
+| Conveyor, ice, quicksand, spring | host-specific physics, where the guest's game has an equivalent |
+
+Each guest game gets a table from these kinds to its own metatiles (SMB1:
+coin `$E9`, ? block `$58`, brick `$51`, vine `$62`...; SMBLL's differ; SMB2U
+and SMB3 likewise), so its own collision code does the native thing. A kind
+the guest's game does not have maps to the nearest (SMB1 has no ice: plain
+ground; SMB2 has no slopes: followed as a guest enemy follows them).
+
+The band is the host's rows around the camera, with the guest's own row
+numbering; SMB3's 27-row band leaves headroom above a one-screen host (§7).
+
+## 4. Guest to host: what the player does
+
+Hooks in the guest's own routines report instead of acting (as the guest
+enemy engines' `GuestReportsHurt` do today):
+
+| Event | Guest hooks (examples) | Host does |
+|---|---|---|
+| Bumped a block at (x, y), big or small | SMB1 `BumpBlock`, SMB3 `CODE_23D567`/`23D61C`, SMB2U none | its own bump at that cell: reward, bounce sprite, brick break, **its check** |
+| Took a coin at (x, y) | SMB1 `CollectCoinTile`, SMB3 `CODE_23D4C9` | its own coin routine at that cell (counter, sound, **its check**) |
+| Plucked / pulled at (x, y) | SMB2U `CODE_1286CF` | SMB2U host: its own pluck; other hosts: nothing to pluck |
+| Attack box (fireball, hammer, tail, kicked or thrown object) | the guest's projectile slots, SMB3's tail box, SMB2U's thrown slot | tests its enemies against it (the Director's `Hazards` → `enemiesHit` path, already built for guest enemies' shells) |
+| Wants a transition (Down on a pipe, Up at a door or vine top) | the pad, at the proxy's cell | its own trigger (§5) |
+| Died on his own (pit, time) | the guest's kill routine | its own death and restart |
+
+## 5. Host to guest: what happens to the player
+
+| Event | From | Guest does |
+|---|---|---|
+| Hurt | the host's hurt routine entered for the proxy | his own damage routine (SMB3's ladder, SMB1's shrink, SMB2's heart) |
+| Killed | the host's kill | his own death animation, then the host's death flow |
+| Bounce (a stomp) | the proxy's Y speed set to the host's bounce | his own stomp bounce (and his stomp chain) |
+| Pickup (mushroom, flower, leaf, star, 1UP, heart...) | the host's collect routine for the proxy | the effect table (§8) |
+| Carried / pushed | a host platform or lift moving the proxy; the screen edge clamping it | moved by the same amount |
+| Scripted | the host puts the proxy in a scripted state (flagpole, pipe, door, walk into the castle, goal walk) | follows the proxy's position with a mapped pose (walk, climb, stand, front) until the host lets go |
+
+Transitions are therefore **the host's**, always: the host's own pipe,
+door, jar, vine and flagpole code moves the proxy, and the guest is drawn
+following it. This keeps every level exit, warp and sublevel change exactly
+as the host has them -- including R4's level ends and the checks.
+
+## 6. Graphics and sound
+
+- **Drawing.** The guest's OAM becomes `Soup::PPU` guest objects from a
+  GuGFX bank holding the guest machine's VRAM and OBJ colours. Players
+  stream their pose tiles every frame (SMB1 `$0A8000` pages, SMB2U bank
+  `$2F` rows, SMB3's six rows), so the player's bank is refreshed each frame
+  (only the OBJ half of VRAM and the player's palette row need copying). The
+  host's own player entries are parked.
+- **Sprite order.** Guest objects draw after the 128 OAM entries (lowest
+  priority), so host enemies draw in front of the guest player. Acceptable
+  first; a later PPU option can put a guest object at a chosen OAM position.
+- **Sound.** Guest effects go out on the host's free channels, as guest
+  enemies' do: SMAS numbers its effects the same in all four games. Music
+  (the star, the P-switch) is the host's. A second SPC for effects the host's
+  sound program lacks (roadmap §3.6) waits until one is found missing in
+  practice.
+
+## 7. Camera and height
+
+- Horizontal: the host's own camera code, following the proxy.
+- Vertical levels (SMB2U, SMB3): the same, following the proxy's Y.
+- **One-screen-tall hosts (SMB1, SMBLL, SMB2U horizontal areas) and flight.**
+  SMB3's raccoon and tanooki can fly far above. SMB1 itself lets the player
+  go above the top of the screen and walk over the level, so the proxy's Y
+  can be there too; the camera does not follow. Decision needed (§10).
+
+## 8. Power-ups, damage, profiles
+
+- The guest keeps his own damage model and power-ups, carried between levels
+  by his profile (R4 unit 6: `Record::profiles`, `ForeignPlayer`).
+- **The pickup table** (the user's, 2026-09-28) says what a host item does
+  to each character. "One step" is the character's own power-up routine:
+  small to big, big to fire -- and for SMB3 Mario, fire to raccoon.
+
+| Host item | SMB1/SMBLL guest | SMB2U guest | SMB3 guest |
+|---|---|---|---|
+| SMB1/SMBLL mushroom, fire flower | native | a heart container (up to 4), then heals | native: mushroom is the mushroom, flower the flower |
+| SMB2 mushroom, recovery heart | one step: small to big, big to fire | native | one step: small, big, fire, raccoon |
+| SMB3 mushroom, fire flower | mushroom big, flower fire | a heart container (up to 4), then heals | native |
+| SMB3 leaf, tanooki, frog, hammer suit | one step, as SMB1's own routine does (small to big, big to fire) | a heart container (up to 4), then heals | native |
+| Star, 1UP | star, life | star, life | star, life |
+| Poison mushroom (SMBLL) | hurt | hurt | hurt |
+
+- **HUD.** The host's status bar stays. The guest's own essential gauge (SMB2's
+  life meter, SMB3's P-meter) is drawn as guest objects in a corner.
+
+## 9. What stays hard
+
+- **Carrying** (decided: the character's rules). SMB2's characters stand
+  on any host enemy and lift it over their head with the pick-up button, then
+  throw it -- an SMB1 Goomba carried by Peach is a host sprite that follows
+  her and becomes a thrown object hurting what it hits. SMB3 Mario grabs as
+  SMB3 does. Characters without a carry (SMB1/SMBLL Mario and Luigi) carry
+  nothing.
+- **SMB2's bosses without a carry.** Some SMB2 bosses are beaten only with
+  thrown objects (mushroom blocks, eggs, Mouser's bombs) and cannot be
+  stomped. An SMB1/SMBLL character cannot throw, so either the game makes
+  sure he can get a fire flower there (and his fireballs hurt the boss as a
+  thrown object would), or he never meets those bosses -- which for a seed
+  with "Always play as" SMB1 Mario means SMB2's boss levels are left out of
+  the run or of his path. Decided at R6.3, when SMB2 levels get guests.
+- **Water and host-only physics** (SMB2U quicksand, SMB3 ice and conveyors)
+  map to the guest's nearest or nothing.
+- **Randomizer logic.** A flying SMB3 Mario skips what an SMB1 level expects;
+  an SMB2 character cannot break SMB1 bricks from below. Nothing in the
+  randomizer checks beatability yet (no solver), so R6 changes nothing there
+  until one exists.
+
+## 10. Decisions (the user, 2026-09-28)
+
+1. **The character's rules win.** SMB2 Peach stands on an SMB1 Goomba, and
+   can lift it over her head and throw it; SMB3 Mario stomps an SMB2 Shy Guy
+   as SMB3 would. The exception is SMB2's throw-only bosses (§9): a character
+   without a carry must be able to get a fire flower there, or never meet
+   them.
+2. **Carrying** follows from 1: each character carries as his own game lets
+   him, host objects included.
+3. **Above the top of one-screen levels:** he may jump and fly above the
+   screen. The camera follows him horizontally only, and he never wraps from
+   the top of the screen to the bottom (SMB1's Y must not roll over).
+4. **The pickup table** is the user's own, as in §8.
+5. **The first pairing is SMB3 Mario in SMB1 levels.** (SMB1 and The Lost
+   Levels' Mario are the same engine, so a smoke test between them would
+   prove little.)
+
+## 11. Milestones
+
+| # | What | Done when |
+|---|---|---|
+| **R6.0** | `PlayerEngine`, the proxy switch in each host, terrain v1 (empty, solid, top, pit), the camera, drawing, profiles in and out. One pairing. | The guest walks, runs, jumps, lands and falls into a pit in a host level, the camera follows, and his own game's trajectory on flat host ground matches a native run of the same inputs frame for frame. |
+| **R6.1** | Contact: the host's enemies against the proxy (stomp, hurt, star), attack boxes against the host's enemies, the pickup table, bumps and coins through the host (with checks). | Scripted runs: stomp a host Goomba, get hurt, fireball/hammer a host enemy, bump a ? block for the host's mushroom and grow. |
+| **R6.2** | Transitions and ends: pipes, vines, doors, jars, flagpole, axe, goal, death and restart, through the host's own code. | Every exit of the pairing's host levels reached by the guest in a sweep, R4 detours and checks unchanged. |
+| **R6.3** | The other hosts for the first character, then the other characters (SMB1/SMBLL Mario and Luigi, SMB3 Luigi, SMB2's four), with their terrain tables and hooks. | Each character × host pair passes R6.0-R6.2's scripts. |
+| **R6.4** | The seed panel's "Always play as" enabled; a Mario randomizer "from every game's cast" option. | A run played through with a chosen character. |
+| **R6.5** | Polish: sprite order, HUD gauges, a second SPC if an effect is missing, water and host-only physics. | Play-testing. |
+
+## 12. Verification
+
+- **Same code, same trajectory.** A guest player on flat host ground, with
+  scripted inputs, must move exactly as his own game moves him on flat
+  ground of its own. Each game's player trace tools (`Smb1PlayerProbe`,
+  `Smb3Probe --trace`) already record that; R6.0 compares the two.
+- **The host is unchanged without R6.** With no guest player, the proxy
+  switch is off and every host runs as today: `wram_gate.py`,
+  `Smb3Probe --check`, the SMB2U decode sweeps and RandomizerCheck stay
+  identical.
+- **Scripted pairings** in `Tools/RandomizerCheck`, one per milestone, as R4
+  and R5 were tested.

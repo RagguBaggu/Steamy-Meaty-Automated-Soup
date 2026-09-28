@@ -46,9 +46,21 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     // and a big body ($0754 = 0), and every power-up flips the size wrongly.
     unknownRAM0757_ = 0x01;
     playerCurrentSize_ = 0x01;
+    // The character (R4 unit 6), as the title menu picks him: $0753 (Luigi's
+    // gravity, palette and name) and $0EC2 (his graphics and turn), set
+    // before the title's Start uploads the pose.
+    currentCharacter_ = start.player.character == 1 ? 0x01 : 0x00;
+    unknownRAM0EC2_ = currentCharacter_;
     timers0788_[0x2A] = 0x01; // TitleScreen_StartGame's own wait, over
     TitleScreen_StartGame();
     playerCurrentLifeCount_ = start.lives;
+    // His power-up: $0756 (0 small, 1 big, 2 fire) and the size it means.
+    playerCurrentPowerUp_ = start.player.powerUp > 2 ? 0x02 : start.player.powerUp;
+    playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
+}
+
+ForeignPlayer Game::ForeignPlayerNow() const {
+    return {currentCharacter_, playerCurrentPowerUp_};
 }
 
 ForeignResult Game::TakeForeignResult() {
@@ -82,7 +94,7 @@ bool Game::HostForeignLevel() {
     if (slot >= options_.levelMap.size()) {
         return false;
     }
-    const std::optional<ForeignRequest> request = ForeignRequestFor(options_.levelMap[slot], playerCurrentLifeCount_);
+    const std::optional<ForeignRequest> request = ForeignRequestFor(options_.levelMap[slot], playerCurrentLifeCount_, static_cast<uint16_t>(slot));
     if (!request) {
         return false;
     }

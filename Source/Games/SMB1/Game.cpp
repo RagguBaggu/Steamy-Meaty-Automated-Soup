@@ -16,6 +16,11 @@ Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, S
 bool Game::TakeExitToShellRequest() {
     bool requested = exitToShellRequested_;
     exitToShellRequested_ = false;
+    // Not in the cartridge: leaving the game, the character's power-up goes
+    // to his profile (R4 unit 6, Options::characterProfiles).
+    if (requested && options_.characterProfiles && !foreign_ && profileLoaded_ && twoPlayerGameFlag_ == 0) {
+        profileReports_.push_back({currentCharacter_, playerCurrentPowerUp_});
+    }
     return requested;
 }
 
@@ -288,6 +293,15 @@ void Game::PollJoypadInputs() {
         controllerHold1_[player] = high;
         controllerPress1_[player] = static_cast<uint8_t>((high ^ *previousHigh[player]) & high);
         *previousHigh[player] = high;
+    }
+    // Not in the cartridge: a one-player game played as Luigi (the
+    // randomizer's characters, plan §6) takes Luigi's pad, controller 2's
+    // slot -- which is pad 2's when one is plugged in. Luigi is player 1 here.
+    if (twoPlayerGameFlag_ == 0 && currentCharacter_ != 0) {
+        controllerHold1_[1] = controllerHold1_[0];
+        controllerPress1_[1] = controllerPress1_[0];
+        controllerHold2_[1] = controllerHold2_[0];
+        controllerPress2_[1] = controllerPress2_[0];
     }
 }
 

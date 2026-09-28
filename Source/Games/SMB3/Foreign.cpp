@@ -50,25 +50,38 @@ void Game::ForeignEnterLevel() {
     const uint8_t world = static_cast<uint8_t>(panel >> 12), row = static_cast<uint8_t>((panel >> 8) & 0x0F);
     const uint8_t column = static_cast<uint8_t>(panel);
     W8(Ram::Global_CurrentWorld, world);
-    W8(Ram::Level_Player_CurrentCharacter, 0x00);
+    // The character (R4 unit 6): $0726, and his own copies of everything
+    // below (the map's tables are per player). A one-player game as Luigi
+    // reads pad 1 (PollJoypadInputs).
+    const uint8_t player = foreignStart_.player.character == 1 ? 0x01 : 0x00;
+    W8(Ram::Level_Player_CurrentCharacter, player);
     // The title's graphics: only the title uploads the status bar's
     // (SMB3_Bank45Graphics_StatusBar at VRAM $4800); the map and the level
     // load over the rest.
     LoadTitleScreenGraphics();
     NewGame_CODE_2080B9();
     MapLoad_CODE_2080E5();
-    W8(Ram::Level_Player_MariosLives, foreignStart_.lives); // (the new game's set-up gives its own)
+    W8(Ram::Level_Player_MariosLives + player, foreignStart_.lives); // (the new game's set-up gives its own)
+    // His power-up, which CODE_23C0CD copies into the level ($BB).
+    W8(0x0747 + player, foreignStart_.player.powerUp > 6 ? 0x00 : foreignStart_.player.powerUp);
     // On the panel, as the map engine leaves the player standing there (the
     // map load puts the player back where the last level was entered from,
     // so this comes after it).
-    W8(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(row << 4));
-    W8(Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(column >> 4));
-    W8(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(column << 4));
+    W8(Ram::Overworld_Mario_YPosLo + player, static_cast<uint8_t>(row << 4));
+    W8(Ram::Overworld_Mario_XPosHi + player, static_cast<uint8_t>(column >> 4));
+    W8(Ram::Overworld_Mario_XPosLo + player, static_cast<uint8_t>(column << 4));
     RunLevelEngine(0x238DD8, 0x00, 0x00, 0x00); // SMB3_GetOverworldTilePlayerIsOn_Main
     W8(Ram::Overworld_OWSprIDBeingEntered, 0x00);
     // Black already: CODE_208516's fade-out ends at once.
     W8(Ram::Global_ScreenDisplayRegisterMirror, 0x00);
     MainFlow(Next::Level_208516);
+}
+
+ForeignPlayer Game::ForeignPlayerNow() const {
+    // $0747+p: CODE_23C286 writes every change to $BB back to it (a death's
+    // too, which leaves it small).
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 1;
+    return {player, R8(0x0747 + player)};
 }
 
 ForeignResult Game::TakeForeignResult() {
@@ -98,7 +111,8 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
     }
     const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
     const std::optional<ForeignRequest> request =
-        ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player));
+        ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player),
+                          static_cast<uint16_t>(slot));
     if (!request) {
         return std::nullopt;
     }

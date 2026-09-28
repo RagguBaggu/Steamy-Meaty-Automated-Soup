@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "Randomizer/Characters.h"
 #include "Randomizer/Rng.h"
 
 namespace Randomizer {
@@ -201,7 +202,12 @@ bool SettingsAvailable(uint8_t game, const GameSettings& settings) {
     const bool waterOk = !settings.waterEnemiesAnywhere || settings.enemies != EnemyShuffle::Off;
     // Match themes: for levels from other games (R4).
     const bool themesOk = !settings.matchThemes || settings.levels == LevelShuffle::OtherGames;
-    return LevelShuffleAvailable(game, settings.levels) && themesOk && enemiesOk && waterOk && !settings.randomCharacter;
+    // The characters (R4 unit 6): each game's own, and the Mario randomizer.
+    // "Always play as" is the chosen character in every game's levels, which
+    // is guest players (R6): a code asking for it is refused until then (the
+    // native stand-in behind it, SlotCharacter, stays for R6 to build on).
+    const bool characterOk = settings.playAs == 0;
+    return LevelShuffleAvailable(game, settings.levels) && themesOk && enemiesOk && waterOk && characterOk;
 }
 
 // --- Enemies -----------------------------------------------------------------

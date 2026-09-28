@@ -17,6 +17,16 @@ enum class ForeignResult : uint8_t {
     Quit,        // the player left the game (the X/Y quit, the pause menu's END)
 };
 
+// Who plays the guest's level and what he carries (R4 unit 6, plan §6): one
+// of the guest game's own characters (0 Mario, 1 Luigi, 2 Toad, 3 Peach --
+// Randomizer::CharacterIndex, whatever the game's own numbering) and his
+// power-up in the game's own numbering (Randomizer::Record::profiles: SMB1
+// and SMBLL $0756, SMB3 $0747; SMB2U has none it keeps between levels).
+struct ForeignPlayer {
+    uint8_t character = 0;
+    uint8_t powerUp = 0;
+};
+
 // Where the guest starts: the level in the game's own terms, as its
 // Randomizer::Levels catalogue names it (0-based world and level).
 struct ForeignStart {
@@ -24,13 +34,16 @@ struct ForeignStart {
     uint8_t level = 0;
     uint8_t lives = 4; // shown on the level's preview; a death ends the detour before it counts
     uint16_t id = 0;   // SMB3: the level's map panel (Randomizer::LevelEntry::id)
+    ForeignPlayer player;
 };
 
 // A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s
 // level (Cartridge's $7FFF00 numbering), which Cartridge plays as a detour;
-// the result comes back through the host's SetForeignResult.
+// the result comes back through the host's SetForeignResult. `slot` is the
+// host's (Randomizer::Levels index), for who plays it.
 struct ForeignRequest {
     uint8_t gameX2 = 0;
+    uint16_t slot = 0;
     ForeignStart start;
 };
 

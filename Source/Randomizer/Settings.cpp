@@ -3,6 +3,7 @@
 #include <chrono>
 #include <random>
 
+#include "Randomizer/Characters.h"
 #include "Randomizer/Rng.h"
 
 namespace Randomizer {
@@ -38,7 +39,8 @@ std::vector<uint8_t> EncodeSettings(const GameSettings& s) {
     b0 |= static_cast<uint8_t>((static_cast<uint8_t>(s.enemies) & 0x03) << 3);
     b0 |= static_cast<uint8_t>(s.waterEnemiesAnywhere ? 0x20 : 0);
     b0 |= static_cast<uint8_t>(s.randomCharacter ? 0x40 : 0);
-    return {b0, s.logicEnhancements, static_cast<uint8_t>(static_cast<uint8_t>(s.lostLevelsWorlds) & 0x03)};
+    return {b0, s.logicEnhancements,
+            static_cast<uint8_t>((static_cast<uint8_t>(s.lostLevelsWorlds) & 0x03) | ((s.playAs & 0x0F) << 2))};
 }
 
 bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSettings& out) {
@@ -58,11 +60,13 @@ bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSetti
     s.randomCharacter = (b0 & 0x40) != 0;
     s.logicEnhancements = blob[1];
     if (version >= 2) {
-        const uint8_t worlds = blob[2];
-        if (worlds > 2) {
+        const uint8_t worlds = blob[2] & 0x03;
+        const uint8_t playAs = static_cast<uint8_t>((blob[2] >> 2) & 0x0F);
+        if (worlds > 2 || playAs > kCharacterCount || (blob[2] & 0xC0) != 0) {
             return false;
         }
         s.lostLevelsWorlds = static_cast<LostLevelsWorlds>(worlds);
+        s.playAs = playAs;
     }
     out = s;
     return true;
@@ -120,7 +124,9 @@ std::string DescribeSettings(const GameSettings& s, uint8_t game) {
         text += ", water anywhere";
     }
     text += " | Character: ";
-    text += s.randomCharacter ? "random" : "normal";
+    text += s.randomCharacter ? "random"
+            : s.playAs != 0   ? std::string("always ") + CharacterName(static_cast<Character>(s.playAs - 1))
+                              : "normal";
     if (game == 1) {
         static const char* kWorlds[] = {"worlds 1-8", "worlds 1-9 then A-D", "worlds 1-D together"};
         text += " | Worlds: ";

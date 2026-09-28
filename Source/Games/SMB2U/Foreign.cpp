@@ -36,6 +36,7 @@
 
 namespace Games::SMB2U {
 
+
 void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
     foreignStart_ = start;
@@ -54,13 +55,13 @@ void Game::ForeignEnterLevel() {
     W8(0x059E, 0x02);
     W8(0x02E6, 0xFF);
     W8(0x0217, 0x00);
-    // The character is Mario until the character profiles (plan §6) choose
-    // one. Then what a death's return (CODE_118B8D) finds in RAM from the
+    // The character (R4 unit 6), as the select would leave him. Then what a
+    // death's return (CODE_118B8D) finds in RAM from the
     // first character select: the character's data and the stripe templates
     // (CODE_12FA39; CODE_14DA0A loads them again, but only after uploading the
     // preview's progress squares from them, which from zeroed RAM wrote a
     // seam down BG2), and the life counter's header and last stripe.
-    W8(Ram::Player_CharacterGFXSet, 0x00);
+    W8(Ram::Player_CharacterGFXSet, CharacterGfxSet(foreignStart_.player.character));
     LoadCharacterData_CODE_12FA39();
     W8(Ram::CharacterSelect_LifeCounterStripeImage, 0x69);
     W8(Ram::CharacterSelect_LifeCounterStripeImage + 0x01, 0x48);
@@ -111,6 +112,12 @@ void Game::ForeignEnterLevel() {
     LoadLevel_CODE_1181A8(); // the level; it never returns here
 }
 
+ForeignPlayer Game::ForeignPlayerNow() const {
+    // SMB2U keeps no power-up between levels: its extra hearts are the
+    // level's (Keep Extra Hearts aside).
+    return {CharacterGfxSet(R8(Ram::Player_CharacterGFXSet)), 0};
+}
+
 ForeignResult Game::TakeForeignResult() {
     if (!foreign_) {
         return ForeignResult::None;
@@ -138,7 +145,7 @@ void Game::HostNoteForeignSlot() {
     }
     const uint8_t slot = R8(Ram::Level_CurrentLevel);
     if (slot < options_.levelMap.size()) {
-        hostSlot_ = ForeignRequestFor(options_.levelMap[slot], R8(Ram::Player_CurrentLifeCount));
+        hostSlot_ = ForeignRequestFor(options_.levelMap[slot], R8(Ram::Player_CurrentLifeCount), slot);
     }
 }
 

@@ -1071,7 +1071,16 @@ here.
   select marks its rows "MULTI"), and a seed or a seed code; a seeded file
   shows at its first level. The rules are `Randomizer/Seeds.h`. Enemies
   trade within kinds since then (enemy pool version 2: ground, tall, flier,
-  swimmer, stationary). Next: native characters.
+  swimmer, stationary). **R4 is complete (unit 6, 2026-09-28):** every
+  level is played by one of its own game's characters -- its own game's
+  Mario, or a random one per slot (the Mario randomizer,
+  `Record::characterMap`, `Randomizer/Characters.h`) -- each keeping his own
+  power-up
+  (`Record::profiles`), carried into and out of detours (`ForeignPlayer`)
+  and handed over between characters in a game's own levels (SMB3's own
+  levels: Luigi's looks over player 1's map). "Always play as" (one chosen
+  character, himself, in every game's levels) is guest players, R6: greyed
+  out until then. Next: R6's design document, then AP1.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

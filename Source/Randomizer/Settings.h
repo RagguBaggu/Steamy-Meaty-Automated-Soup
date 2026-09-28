@@ -33,6 +33,10 @@ struct GameSettings {
     bool waterEnemiesAnywhere = false;
     bool randomCharacter = false;
     LostLevelsWorlds lostLevelsWorlds = LostLevelsWorlds::OneToEight;
+    // Without the random character: 0 plays every level as its own game's
+    // Mario; 1 + a Randomizer::Character always plays as that one -- in R4,
+    // as its own game's version of him (Characters.h, CharacterFor).
+    uint8_t playAs = 0;
     // Enhancements that change what a player can reach, frozen with the
     // seed (plan §2.4). Bit 0: SMB1/SMBLL's NES brick bounce.
     uint8_t logicEnhancements = 0;
@@ -49,7 +53,9 @@ inline constexpr uint8_t kSettingsVersion = 2;
 //   [0] bits 0-1 levels, 2 matchThemes, 3-4 enemies, 5 waterEnemiesAnywhere,
 //       6 randomCharacter, 7 reserved (0)
 //   [1] logicEnhancements
-//   [2] bits 0-1 lostLevelsWorlds, 2-7 reserved (0)
+//   [2] bits 0-1 lostLevelsWorlds, 2-5 playAs (added 2026-09-28 in reserved
+//       bits: an older blob is playAs 0, and an older build refuses a newer
+//       one's), 6-7 reserved (0)
 // Version 1 is the first two bytes alone; it decodes with lostLevelsWorlds
 // at OneToEight.
 std::vector<uint8_t> EncodeSettings(const GameSettings& settings);
