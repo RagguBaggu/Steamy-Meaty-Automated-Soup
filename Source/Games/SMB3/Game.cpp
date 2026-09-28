@@ -243,6 +243,9 @@ void Game::FiberMain() {
     if (entry_ == Entry::PowerOn) {
         ProcessTitleScreen();
     }
+    if (entry_ == Entry::ForeignLevel) {
+        ForeignEnterLevel(); // not in the cartridge: a guest (Foreign.cpp); never returns
+    }
     AfterTitleScreen_CODE_2080AE();
 }
 

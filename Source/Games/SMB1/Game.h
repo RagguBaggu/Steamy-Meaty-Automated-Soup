@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
 #include "Randomizer/Checks.h"
 #include "Games/Common/WramView.h"
@@ -93,6 +94,16 @@ public:
     // Set by every `JML SMAS_ResetToSMASTitleScreen_Main` site; Cartridge
     // consumes it after the frame.
     bool TakeExitToShellRequest();
+
+    // Not in the cartridge: levels from other games (Games/Common/Foreign.h,
+    // plan §4.4). As a guest, after Init: straight into the level the save
+    // buffer names (Boot::PrepareDetourLaunch put the content's world and
+    // level there) -- the title's own RAM set-up, then its Start -- with no
+    // title, no level shuffle of its own, and the first way out of the
+    // level a result (Foreign.cpp).
+    void StartForeignLevel(const ForeignStart& start);
+    ForeignResult TakeForeignResult();
+    bool Foreign() const { return foreign_; }
 
     uint8_t GameMode() const { return gameMode_; }
     uint8_t CurrentState() const { return currentState_; }
@@ -991,6 +1002,10 @@ private:
     Options options_;                           // SetOptions
     std::vector<uint32_t> checks_;              // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    ForeignResult foreignResult_ = ForeignResult::None;
+    // As a guest: the level ended this way; the game does no more of its own.
+    bool EndForeignLevel(ForeignResult result);
     // The check catalogue's pickups (Guest/SmbPickups.inc): the area as it
     // loaded, and the last level probe's column and row.
     uint8_t pickupArea_ = 0;

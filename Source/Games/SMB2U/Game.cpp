@@ -126,6 +126,10 @@ void Game::FiberMain() {
         // character select (plan, open question 1).
         ProcessTitleScreen();
     }
+    if (entry_ == Entry::ForeignLevel) {
+        ForeignEnterLevel(); // not in the cartridge: a guest (Foreign.cpp)
+        return;
+    }
     AfterTitleScreen_CODE_11815B();
 }
 

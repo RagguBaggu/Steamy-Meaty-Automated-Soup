@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
 
 namespace Soup {
@@ -101,7 +102,7 @@ public:
     // index left at its init value (0: a one-player game) -- the debug
     // launcher's way into the map and level code without M1 (SMB2U plan
     // 4.3).
-    enum class Entry { PowerOn, AfterTitleScreen };
+    enum class Entry { PowerOn, AfterTitleScreen, ForeignLevel };
 
     Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq);
     ~Game();
@@ -112,6 +113,15 @@ public:
     // fiber and installs the H/V counter stand-in; nothing runs until the
     // first RunFrame().
     void Init(Entry entry = Entry::PowerOn);
+
+    // Not in the cartridge: levels from other games (Games/Common/Foreign.h,
+    // plan §4.4). As a guest: Init with Entry::ForeignLevel, straight from
+    // the reset into the level on the map panel `start.id` names -- no
+    // title, and the map loaded but never shown -- and the first way out of
+    // it a result (Foreign.cpp).
+    void StartForeignLevel(const ForeignStart& start);
+    ForeignResult TakeForeignResult();
+    bool Foreign() const { return foreign_; }
     // Resume the game until it next waits for VBlank, then run
     // SMB3_VBlankRoutine_Main ($20F000) if NMI is enabled.
     void RunFrame();
@@ -598,6 +608,13 @@ private:
     // Hammer Bros battle, the warp zone).
     std::vector<uint32_t> checks_;                   // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    ForeignStart foreignStart_{};
+    ForeignResult foreignResult_ = ForeignResult::None;
+    void ForeignEnterLevel();                   // the guest's way in, in place of the title and the map
+    // As a guest: the level ended this way. Parks the fiber: the game does no
+    // more of its own, and Cartridge ends the detour after this frame.
+    void EndForeignLevel(ForeignResult result);
     bool tintInLevel_ = false;                  // a level's frames run, until it is left
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says

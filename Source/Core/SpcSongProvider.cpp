@@ -190,4 +190,32 @@ void SpcSongProvider::UploadApuData(const uint8_t* stream, size_t size) {
     }
 }
 
+namespace {
+struct SpcState {
+    std::vector<unsigned char> spc;
+    bool engineLoaded;
+    int nextSfxPortIndex;
+};
+} // namespace
+
+std::shared_ptr<void> SpcSongProvider::SaveState() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto state = std::make_shared<SpcState>();
+    const auto* bytes = reinterpret_cast<const unsigned char*>(&spc_);
+    state->spc.assign(bytes, bytes + sizeof(Snes_Spc));
+    state->engineLoaded = engineLoaded_;
+    state->nextSfxPortIndex = nextSfxPortIndex_;
+    return state;
+}
+
+void SpcSongProvider::LoadState(const std::shared_ptr<void>& p) {
+    if (!p) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    const SpcState& state = *static_cast<const SpcState*>(p.get());
+    if (state.spc.size() != sizeof(Snes_Spc)) return;
+    std::memcpy(reinterpret_cast<unsigned char*>(&spc_), state.spc.data(), sizeof(Snes_Spc));
+    engineLoaded_ = state.engineLoaded;
+    nextSfxPortIndex_ = state.nextSfxPortIndex;
+}
+
 } // namespace Soup::Audio

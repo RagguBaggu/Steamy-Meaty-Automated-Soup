@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace Soup::Audio {
 
@@ -25,6 +26,12 @@ namespace Soup::Audio {
 class ISongProvider {
 public:
     virtual ~ISongProvider() = default;
+
+    // Machine snapshots (Soup::Bus::TakeSnapshot): the engine's whole state,
+    // restored into this same provider. A provider with no state of its own
+    // saves nothing.
+    virtual std::shared_ptr<void> SaveState() { return nullptr; }
+    virtual void LoadState(const std::shared_ptr<void>& /*state*/) {}
 
     // Starts playing music track `id`, replacing whatever music was
     // previously playing. IDs >= 0xF0 (!Define_SMB1_LevelMusic_

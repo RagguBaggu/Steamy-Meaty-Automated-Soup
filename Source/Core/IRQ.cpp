@@ -120,6 +120,22 @@ void IRQ::WaitForHBlank() {
 }
 
 void IRQ::AttachToBus(Bus& bus) {
+    // Machine snapshots (Bus::TakeSnapshot): the timer's registers. The
+    // handler and its fiber mode belong to whoever installs them (Cartridge
+    // sets them for the game it runs); a snapshot is taken between frames,
+    // never inside a handler.
+    struct State {
+        uint8_t nmitimen;
+        uint16_t vtime, htime;
+    };
+    bus.AddSnapshotParticipant(
+        [this] { return std::static_pointer_cast<void>(std::make_shared<State>(State{nmitimen_, vtime_, htime_})); },
+        [this](const std::shared_ptr<void>& p) {
+            const State& s = *static_cast<const State*>(p.get());
+            nmitimen_ = s.nmitimen;
+            vtime_ = s.vtime;
+            htime_ = s.htime;
+        });
     bus.MapRegister(0x4200, 0x4200, nullptr, [this](uint16_t, uint8_t v) { nmitimen_ = v; });
     bus.MapRegister(0x4207, 0x4207, nullptr,
         [this](uint16_t, uint8_t v) { htime_ = static_cast<uint16_t>((htime_ & 0xFF00) | v); });

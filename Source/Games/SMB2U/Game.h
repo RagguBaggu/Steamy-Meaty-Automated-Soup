@@ -11,6 +11,7 @@
 
 #include "Games/Guest/Guest.h"
 #include "Games/SMB2U/RegisterMachine.h"
+#include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
 
 namespace Soup {
@@ -98,7 +99,7 @@ public:
     // $7FFB00 unpack produced and the RAM the title screen would otherwise
     // have written left at its init values -- the debug launcher's way into
     // the level code without M1. (Plan section 4, rule 3.)
-    enum class Entry { PowerOn, AfterTitleScreen };
+    enum class Entry { PowerOn, AfterTitleScreen, ForeignLevel };
 
     Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq);
     ~Game();
@@ -108,6 +109,15 @@ public:
     // SMB2U_InitAndMainLoop_Main ($118000: JMP CODE_11803C). Creates the
     // fiber; nothing runs until the first RunFrame().
     void Init(Entry entry = Entry::PowerOn);
+
+    // Not in the cartridge: levels from other games (Games/Common/Foreign.h,
+    // plan §4.4). As a guest: Init with Entry::ForeignLevel, straight from
+    // the reset into the level the save buffer names (Boot::PrepareDetourLaunch
+    // put the content's world and level there) -- no title, no character
+    // select -- and the first way out of it a result (Foreign.cpp).
+    void StartForeignLevel(const ForeignStart& start);
+    ForeignResult TakeForeignResult();
+    bool Foreign() const { return foreign_; }
     // Resume the game until it next waits for VBlank, then run
     // SMB2U_VBlankRoutine_Main ($1191C2) if NMI is enabled.
     void RunFrame();
@@ -575,6 +585,13 @@ private:
     Options options_;                      // SetOptions
     std::vector<uint32_t> checks_;         // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    ForeignStart foreignStart_{};
+    ForeignResult foreignResult_ = ForeignResult::None;
+    void ForeignEnterLevel();                   // the guest's way in, in place of the character select
+    // As a guest: the level ended this way. Parks the fiber: the game does no
+    // more of its own, and Cartridge ends the detour after this frame.
+    void EndForeignLevel(ForeignResult result);
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game

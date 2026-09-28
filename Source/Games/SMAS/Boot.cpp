@@ -2897,6 +2897,43 @@ void Boot::DebugLaunchFromGameSelect(uint8_t game, uint8_t world, uint8_t level)
     GameMode08_LoadSelectedGame();
 }
 
+void Boot::PrepareDetourLaunch(uint8_t game, uint8_t world, uint8_t level) {
+    currentlySelectedSaveFile_ = static_cast<uint8_t>(bus_.Read8(0x70000E) & 0x03);
+    currentlyOpenedFileSelectWindow_ = static_cast<uint8_t>(game & 0x03);
+    for (uint32_t x = 0; x < 16; ++x) {
+        hardModeWorldSelectedTable_[x] = bus_.Read8(0x700490 + x);
+    }
+    bus_.Write8(0x700008, world);
+    bus_.Write8(0x700009, level);
+    const uint16_t relativeOffset =
+        static_cast<uint16_t>(currentlySelectedSaveFile_ * 0x120 + kSaveChunkOffsets[currentlyOpenedFileSelectWindow_]);
+    bus_.Write8(0x700004, static_cast<uint8_t>(relativeOffset & 0xFF));
+    bus_.Write8(0x700005, static_cast<uint8_t>(relativeOffset >> 8));
+    // The sound engine as the real path leaves it for GameMode07: the
+    // frozen game's engine (its snapshot puts it back) power-cycled as
+    // SMAS_ResetToSMASTitleScreen does, the ports as it leaves them, the
+    // main samples (GameMode01), and time for the engine between uploads
+    // (DebugLaunchFromGameSelect's comment). A busy engine that never sees
+    // port 1 change would leave the guest without its music bank.
+    // WRAM as the shell's reset leaves it (all of $7E-$7F zeroed): a game
+    // reached from game select never sees another game's RAM.
+    for (uint32_t addr = 0x7E0000; addr <= 0x7FFFFF; ++addr) bus_.Write8(addr, 0x00);
+    apu_.SongProvider().StopAll();
+    for (uint32_t port = 0x2140; port <= 0x2143; ++port) bus_.Write8(port, 0x00);
+    bus_.Write8(0x2141, 0xF0);
+    auto letApuRun = [this]() {
+        std::vector<int16_t> scratch(532 * 2);
+        for (int frame = 0; frame < 30; ++frame) {
+            apu_.SongProvider().RenderAudio(scratch.data(), 532, 32000);
+        }
+    };
+    letApuRun();
+    UploadMainSampleData();
+    letApuRun();
+    GameMode07_InitializeSelectedGame();
+    GameMode08_LoadSelectedGame();
+}
+
 void Boot::GameMode07_InitializeSelectedGame() {
     // SEI / STZ $4200 / STZ $420C, then the "enter upload receiver" port
     // pattern (0, $FF, 0, 0 -- see HandleSPCUploads) and the per-game

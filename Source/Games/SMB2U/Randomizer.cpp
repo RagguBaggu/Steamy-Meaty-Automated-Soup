@@ -89,7 +89,7 @@ constexpr uint32_t kSpritePalettes = 0x148007, kSpritePalettesHi = 0x148015; // 
 } // namespace
 
 bool Game::RandoLevelShuffleOn() const {
-    return rando_.armed && options_.levelMap.size() == kLevelCount;
+    return rando_.armed && !foreign_ && options_.levelMap.size() == kLevelCount; // a guest plays the level it is given
 }
 
 uint8_t Game::RandoWorldOfLevel(uint8_t level) const {

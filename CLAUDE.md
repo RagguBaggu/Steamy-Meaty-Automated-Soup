@@ -1048,6 +1048,16 @@ here.
   libSoup enhancement, `PPU::SetBgTints` (a tint per VRAM tilemap word,
   never set in the faithful path). The Randomizer page's "Preview check
   colours" shows them before a client exists.
+  **R4, levels from other games, has started (same day):** a host is frozen
+  between frames by a **machine snapshot** (`Soup::Bus::TakeSnapshot`: WRAM,
+  SRAM, and every component attached to the bus -- PPU, HDMA, IRQ timer,
+  APU and the SPC engine's bytes) while `Cartridge::BeginDetour` runs another
+  game as a guest from a fresh module (`Boot::PrepareDetourLaunch` sets it up
+  as game select would). All four games start straight in a given level
+  (`Games/Common/Foreign.h`, each game's `Foreign.cpp`) and end with a
+  result (cleared, cleared-boss, died, quit) that ends the detour; the host
+  then comes back bit-identical (`RandomizerCheck --only detour`). Next: the
+  hosts' hand-off and result handling, the generator's option 3.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

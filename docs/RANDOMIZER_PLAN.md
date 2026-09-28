@@ -340,6 +340,102 @@ the castle/fortress/airship pool, for example SMB3's 1-Fortress. The
 fortress's `cleared-boss` result then runs SMB1's own castle-clear flow for
 the slot, with the Toad cutscene and the next world.
 
+**How it is built** (decided while starting R4, 2026-09-27). F1's "a WRAM
+instance for each game" became **machine snapshots**. The host is frozen
+between frames and never runs while the guest plays, so the host needs its
+machine back afterwards, not a memory of its own. Its module (and, for
+SMB2U/SMB3, its fiber) is simply left alone.
+
+- `Soup::Bus::TakeSnapshot`/`RestoreSnapshot` capture WRAM, SRAM and the
+  bus's registers. Every component attached to the bus registers its own
+  save and restore in `AttachToBus`: the whole PPU, HDMA's channels, the IRQ
+  timer, the APU ports and the sound engine.
+  - `ISongProvider::SaveState`: `SpcSongProvider` copies the `Snes_Spc`
+    object's bytes and restores them into the same object. Its pointers
+    point only into itself, and the vendored core has no `copy_state`.
+- Restoring SRAM throws away anything the guest saved, so a guest never
+  changes the file's progress in its own game.
+- `Cartridge::BeginDetour(guest, world, level)` takes the snapshot, then
+  starts the guest from a fresh module. `Boot::PrepareDetourLaunch` gets it
+  ready the way game select would:
+  - WRAM wiped as the shell's reset wipes it;
+  - the sound engine power-cycled, the main samples, and the guest's music
+    bank (GameMode07), with the engine given time between uploads;
+  - GameMode08's WRAM set-up and `$7FFB00` save buffer from the current
+    file.
+- `EndDetour` drops the guest's module, restores the snapshot and resets
+  the IRQ's fiber mode for the host.
+- Two lessons from getting SMB3 to start as a guest:
+  - A busy engine never sees port 1 change, so the music-bank upload fails
+    without the power-cycle first.
+  - A game reached from game select never sees another game's bank `$7E`,
+    and SMB3's start depends on that.
+
+**Units:**
+
+1. **The detour** (done). `RandomizerCheck --only detour`:
+   - SMB3 1-1 leaves for SMB1 for 600 frames and comes back.
+   - SMB1 1-1 leaves for SMB3 (to its map) and comes back.
+   - In both, the host is the same machine as a run that never left, in
+     WRAM, VRAM, CGRAM, OAM and audio, on all 300 frames after.
+2. **Guests start in the content level** (done for all four,
+   2026-09-27). `Games::ForeignStart` gives the world and level (and SMB3's
+   map panel). `Cartridge::BeginDetour` starts the guest with it:
+   - **SMB1 and The Lost Levels:** after `Init`, the title's first-state
+     RAM set-up, then `TitleScreen_StartGame`, which reads the save buffer
+     `PrepareDetourLaunch` filled. The next frames are the level's own
+     "WORLD x-y" preview.
+   - **SMB2U:** `Entry::ForeignLevel`. After the reset, what the character
+     select leaves behind (the character's data, `CODE_1189EC`'s set-up,
+     the preview graphics streamed one chunk a VBlank, Mode 1), then the
+     preview and the level.
+   - **SMB3:** `Entry::ForeignLevel`. The title's graphics (only the title
+     uploads the status bar's), the new game's state, then the map loaded
+     with the screen dark. The player is put on the panel after the load,
+     which otherwise restores the last position. Then the tile under the
+     player, and `CODE_208516`'s way into a level. SMB3's own "MARIO
+     START!" card may show while its music uploads.
+   Each guest's own level shuffle is off: a guest plays the level it is
+   given. The character is the game's first until unit 6.
+3. **Guests end with a result** (done for all four). The first way out of
+   the level is the result, and the game does no more of its own; fiber
+   games park the fiber. `Cartridge` takes it after the guest's frame and
+   ends the detour.
+   - **SMB1/SMBLL:**
+     - the flagpole walk's end, or a warp pipe: `cleared`;
+     - a castle once the bridge has fallen (the cutscene leaves state
+       `$00`): `cleared-boss`;
+     - `PlayerState06`, before the life is taken: `died`;
+     - any way back to the shell: `quit`.
+   - **SMB2U:** `CODE_118B8D`, which every exit reaches. A death is
+     `died`; a clear or a warp jar is `cleared`, or `cleared-boss` for a
+     world's last level, 7-2's before the ending.
+   - **SMB3:** `CODE_208F7C`, before the throne room, the ending or the
+     map. `$0713` means `died`; otherwise `cleared`, or `cleared-boss` for
+     a world's airship.
+   - Checks are reported by the guest in its own terms (the content's).
+   - Tested (`RandomizerCheck --only detour`):
+     - each guest reaches its level (SMB1 and The Lost Levels through
+       their preview with the title never running, SMB3 with its map
+       engine never running and the right level data);
+     - every way out, staged by the RAM the game reads, gives its result;
+     - the host is running again afterwards.
+4. **Hosts hand off and take the result.** At each game's R2 level hook, a
+   slot whose content is another game's level asks for a detour and
+   waits:
+   - SMB1/SMBLL's state machine stops;
+   - SMB2U/SMB3's fiber yields until the result comes back.
+   `cleared` runs the host's own end-of-level flow for the slot,
+   `cleared-boss` its end-of-world flow, and `died` its life loss and
+   restart.
+5. **The generator's option 3**, with Match themes:
+   - `levelMap` entries naming another game's level (`0x8000 | game << 12
+     | index`), the boss rule kept, and the Randomizer page's option
+     enabled;
+   - checks for a foreign level keyed on its content, as already;
+   - a solver pass so the host's progression still completes.
+6. **Native characters and profiles** (§6).
+
 ## 5. Enemy randomizer
 
 ### 5.1 Options
@@ -501,7 +597,7 @@ feature is off in Normal mode:
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
 | **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Done 2026-09-27: level clears, SMB3's Toad house chests (white and secret houses too) and Hammer Bros, every coin and item block, SMB2U's grass.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
-| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. |
+| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-3 done (the detour, and all four games as guests: straight into a level, each way out a result).* |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
 | **R6** | Guest players | R4, GuGFX (§8.3) | The full random-character option. |
 

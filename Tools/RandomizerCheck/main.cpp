@@ -3643,6 +3643,346 @@ void CheckSmb3ToadHouseMessage() {
     }
 }
 
+// --- Levels from other games (R4): the detour -------------------------------
+
+// One frame's machine as a hash: WRAM, VRAM, CGRAM, OAM, and one frame of
+// the sound engine's audio (rendered here, as the app renders each frame's).
+// `parts` gets each part's own hash (WRAM, VRAM, CGRAM, OAM, audio), to
+// name the one that differs. `withAudio` false leaves the engine alone.
+uint64_t MachineHash(Rig& r, std::array<uint64_t, 5>* parts = nullptr, bool withAudio = true) {
+    uint64_t h = 1469598103934665603ull;
+    int part = 0;
+    auto mix = [&](const uint8_t* p, size_t n) {
+        uint64_t ph = 1469598103934665603ull;
+        for (size_t i = 0; i < n; ++i) ph = (ph ^ p[i]) * 1099511628211ull;
+        if (parts) (*parts)[static_cast<size_t>(part)] = ph;
+        ++part;
+        h = (h ^ ph) * 1099511628211ull;
+    };
+    std::vector<uint8_t> wram(0x20000);
+    for (uint32_t a = 0; a < 0x20000; ++a) wram[a] = r.bus.Read8(0x7E0000 + a);
+    mix(wram.data(), wram.size());
+    mix(r.ppu.DebugVRAM(), 0x10000);
+    mix(r.ppu.DebugCGRAM(), 0x200);
+    mix(r.ppu.DebugOAM(), 544);
+    if (withAudio) {
+        std::vector<int16_t> audio(532 * 2);
+        r.apu.SongProvider().RenderAudio(audio.data(), 532, 32000);
+        mix(reinterpret_cast<const uint8_t*>(audio.data()), audio.size() * 2);
+    }
+    return h;
+}
+
+// Two runs of a host level, one of which leaves for another game for 600
+// frames partway: from the detour's end on, both must be the same machine on
+// every frame -- WRAM, VRAM, CGRAM, OAM and the audio -- and the detour must
+// really have run the guest in between. SMB3 hosting SMB1 (a fiber host), and
+// SMB1 hosting SMB3 (a guest whose raster IRQ runs on a fiber).
+void CheckDetourPair(bool smb3Host) {
+    const char* who = smb3Host ? "SMB3 1-1 hosting SMB1" : "SMB1 1-1 hosting SMB3";
+    auto script = [](int f) -> uint16_t {
+        return static_cast<uint16_t>(Input::kRight | ((f % 50) < 14 ? Input::kB : 0) | ((f % 90) < 30 ? Input::kY : 0));
+    };
+    std::vector<uint64_t> control, detour;
+    std::vector<std::array<uint64_t, 5>> controlParts, detourParts;
+    bool guestPlayed = false, stateMoved = false;
+    for (int run = 0; run < 2; ++run) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_detour"))) {
+            Check(false, "boot");
+            return;
+        }
+        if (smb3Host) {
+            if (!EnterSmb3Panel(r, 0x2, 0x04)) {
+                Check(false, "SMB3's 1-1 entered");
+                return;
+            }
+        } else {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1200);
+        }
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        if (run == 1) {
+            const uint8_t guest = smb3Host ? 0x02 : 0x08;
+            const uint64_t before = MachineHash(r, nullptr, false);
+            r.cart->BeginDetour(guest, Games::ForeignStart{0, 0, 4, 0x0204});
+            bool allGuest = true;
+            // (SMB3's title curtain alone takes a thousand frames.)
+            const int frames = smb3Host ? 600 : 2400;
+            for (int f = 0; f < frames && !(guestPlayed && !smb3Host); ++f) {
+                r.Frame(f < frames - 200 ? ((f % 40) < 3 ? Input::kStart : 0) : Input::kRight);
+                allGuest = allGuest && r.cart->ActiveGameX2() == guest;
+                if (smb3Host) {
+                    guestPlayed = guestPlayed || (r.bus.Read8(0x7E0770) == 0x01 && r.bus.Read8(0x7E0772) == 0x03);
+                } else {
+                    guestPlayed = guestPlayed || r.smb3LevelFrames > 30;
+                }
+            }
+            if (std::getenv("SOUP_DETOUR_DEBUG")) {
+                std::printf("  [detour] gameX2 %u, SMB3 process %02X, $0103 %02X, fiber stubs %zu\n", r.cart->ActiveGameX2(),
+                            r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess), r.bus.Read8(0x7E0103),
+                            r.cart->Smb3().StubsHit().size());
+                for (const auto& st : r.cart->Smb3().StubsHit()) std::printf("  [detour] stub %s\n", st.c_str());
+                std::printf("  [detour] SMB3 nmi %d vblanks %llu frames %llu yields %llu\n", r.cart->Smb3().NmiEnabled() ? 1 : 0,
+                            r.cart->Smb3().VBlankCount(), r.cart->Smb3().FrameCount(), r.cart->Smb3().FiberYields());
+                r.Shot(smb3Host ? "detour_guest_smb1" : "detour_guest_smb3");
+            }
+            guestPlayed = guestPlayed && allGuest;
+            stateMoved = MachineHash(r, nullptr, false) != before;
+            r.cart->EndDetour();
+        }
+        std::vector<uint64_t>& hashes = run == 0 ? control : detour;
+        for (int f = 0; f < 300; ++f) {
+            r.Frame(script(f));
+            std::array<uint64_t, 5> parts{};
+            hashes.push_back(MachineHash(r, &parts));
+            (run == 0 ? controlParts : detourParts).push_back(parts);
+        }
+    }
+    int first = -1;
+    for (size_t i = 0; i < control.size() && first < 0; ++i) {
+        if (control[i] != detour[i]) first = static_cast<int>(i);
+    }
+    std::string which;
+    if (first >= 0) {
+        static const char* const kParts[5] = {"WRAM", "VRAM", "CGRAM", "OAM", "audio"};
+        for (int k = 0; k < 5; ++k) {
+            if (controlParts[static_cast<size_t>(first)][static_cast<size_t>(k)] !=
+                detourParts[static_cast<size_t>(first)][static_cast<size_t>(k)]) {
+                which += std::string(" ") + kParts[k];
+            }
+        }
+    }
+    Check(guestPlayed && stateMoved, std::string(who) + ": the detour ran the guest (" +
+                                         (smb3Host ? "into an SMB1 level" : "into SMB3 1-1") + ")");
+    Check(first < 0, first < 0 ? std::string(who) + ": after it, the host is the same machine as a run that never left, on all 300 frames"
+                               : std::string(who) + ": after it, the host differs from a run that never left from frame " +
+                                     std::to_string(first) + " (" + which + " )");
+}
+
+// R4 units 2-3, SMB1 as the guest: from SMB3 1-1 (the host), a detour into
+// SMB1 1-1 must reach the level without the title ever running, and each of
+// SMB1's ways out -- staged by the RAM it reads -- must end the detour with
+// its result and hand the machine back to SMB3.
+struct Smb1GuestRun {
+    bool entered = false, direct = true, host = false;
+    int framesToLevel = -1;
+    Games::ForeignResult result = Games::ForeignResult::None;
+};
+
+Smb1GuestRun RunSmb1Guest(uint8_t guestX2, const std::function<void(Rig&)>& stage, const std::function<uint16_t(int)>& pad) {
+    Smb1GuestRun g;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb1_guest")) || !EnterSmb3Panel(r, 0x2, 0x04)) return g;
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    r.cart->BeginDetour(guestX2, Games::ForeignStart{0, 0, 4});
+    for (int f = 0; f < 600 && g.framesToLevel < 0; ++f) {
+        r.Frame(0);
+        if (Wram(r, 0x0770) == 0x00 && Wram(r, 0x0772) >= 0x01) g.direct = false; // the title's states
+        if (Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03) g.framesToLevel = f + 1;
+    }
+    g.entered = g.framesToLevel > 0 && r.cart->InDetour();
+    if (!g.entered) return g;
+    for (int f = 0; f < 30; ++f) r.Frame(0);
+    stage(r);
+    for (int f = 0; f < 900 && r.cart->InDetour(); ++f) r.Frame(pad(f));
+    g.result = r.cart->TakeDetourResult();
+    g.host = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+    if (g.host) {
+        for (int f = 0; f < 30; ++f) r.Frame(Input::kRight);
+    }
+    return g;
+}
+
+void CheckSmbGuest(uint8_t guestX2) {
+    const std::string who = guestX2 == 0x02 ? "SMB1" : "The Lost Levels";
+    std::printf("\n-- R4: %s as a guest -- straight into its level, and each way out a result --\n", who.c_str());
+    using Games::ForeignResult;
+    auto none = [](int) -> uint16_t { return 0; };
+    struct Case {
+        const char* what;
+        std::function<void(Rig&)> stage;
+        std::function<uint16_t(int)> pad;
+        ForeignResult want;
+    };
+    const Case cases[] = {
+        {"a fall into a pit", [](Rig& r) { r.bus.Write8(0x7E00BB, 0x02); }, none, ForeignResult::Died},
+        {"the flagpole walk's end", [](Rig& r) { r.bus.Write8(0x7E000F, 0x05); r.bus.Write8(0x7E0746, 0x05); }, none,
+         ForeignResult::Cleared},
+        {"a castle's bridge fallen", [](Rig& r) { r.bus.Write8(0x7E0770, 0x02); r.bus.Write8(0x7E0772, 0x01); }, none,
+         ForeignResult::ClearedBoss},
+        {"the X/Y quit", [](Rig& r) { r.bus.Write8(0x7E0ED6, 0x80); },
+         [](int f) -> uint16_t { return (f % 20) < 2 ? Input::kY : 0; }, ForeignResult::Quit},
+    };
+    static const char* const kNames[] = {"none", "cleared", "cleared-boss", "died", "quit"};
+    bool first = true;
+    for (const Case& c : cases) {
+        const Smb1GuestRun g = RunSmb1Guest(guestX2, c.stage, c.pad);
+        if (first) {
+            // (The level's own preview screen, "WORLD 1-1", is most of it.)
+            Check(g.entered && g.direct && g.framesToLevel < 300,
+                  "the guest reaches " + who + " 1-1 in " + std::to_string(g.framesToLevel) + " frames, through its preview, " +
+                      (g.direct ? "the title never running" : "BUT the title ran"));
+            first = false;
+        }
+        Check(g.entered && g.result == c.want && g.host,
+              who + ": " + c.what + " ends the detour as " + kNames[static_cast<int>(g.result)] + " (want " +
+                  kNames[static_cast<int>(c.want)] + "), SMB3 running again: " + (g.host ? "yes" : "no"));
+    }
+}
+
+// R4 units 2-3, SMB2U as the guest: from SMB3 1-1 a detour into an SMB2U
+// level must reach it through its preview (no title, no character select),
+// and each exit the level loop reads -- the exit action it acts on, staged
+// -- must end the detour with its result and give SMB3 its machine back.
+struct Smb2uGuestRun {
+    bool entered = false, host = false;
+    int framesToLevel = -1;
+    Games::ForeignResult result = Games::ForeignResult::None;
+};
+
+Smb2uGuestRun RunSmb2uGuest(uint8_t world, uint8_t level, uint8_t exitAction, const std::string& shot) {
+    namespace Ram = Games::SMB2U::Ram;
+    Smb2uGuestRun g;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb2u_guest")) || !EnterSmb3Panel(r, 0x2, 0x04)) return g;
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    const int before = r.smb2LevelFrames;
+    r.cart->BeginDetour(0x06, Games::ForeignStart{world, level, 4});
+    for (int f = 0; f < 1200 && g.framesToLevel < 0; ++f) {
+        r.Frame(0);
+        if (r.smb2LevelFrames >= before + 30) g.framesToLevel = f + 1;
+    }
+    g.entered = g.framesToLevel > 0 && r.cart->InDetour() &&
+                r.bus.Read8(0x7E0000u | Ram::Level_CurrentLevel) == static_cast<uint8_t>(world * 3 + level);
+    if (!shot.empty()) r.Shot(shot);
+    if (!g.entered) return g;
+    r.bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, exitAction);
+    for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+    g.result = r.cart->TakeDetourResult();
+    g.host = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+    return g;
+}
+
+void CheckSmb2uGuest() {
+    std::printf("\n-- R4: SMB2U as a guest -- straight into its level, and each way out a result --\n");
+    using Games::ForeignResult;
+    static const char* const kNames[] = {"none", "cleared", "cleared-boss", "died", "quit"};
+    struct Case {
+        const char* what;
+        uint8_t world, level, action;
+        ForeignResult want;
+    };
+    const Case cases[] = {
+        {"1-1, a death (exit action 1)", 0, 0, 0x01, ForeignResult::Died},
+        {"1-1, cleared (exit action 3)", 0, 0, 0x03, ForeignResult::Cleared},
+        {"1-1, a warp jar (exit action 4)", 0, 0, 0x04, ForeignResult::Cleared},
+        {"1-3, cleared: the world's boss", 0, 2, 0x03, ForeignResult::ClearedBoss},
+        {"7-2, cleared: Wart, before the ending", 6, 1, 0x03, ForeignResult::ClearedBoss},
+    };
+    bool first = true;
+    for (const Case& c : cases) {
+        const Smb2uGuestRun g = RunSmb2uGuest(c.world, c.level, c.action, first ? "smb2u_guest_level" : "");
+        if (first) {
+            Check(g.entered && g.framesToLevel < 900, "the guest reaches SMB2U 1-1 in " + std::to_string(g.framesToLevel) +
+                                                          " frames, through its preview, with no title or character select");
+            first = false;
+        }
+        Check(g.entered && g.result == c.want && g.host,
+              std::string("SMB2U: ") + c.what + " ends the detour as " + kNames[static_cast<int>(g.result)] + " (want " +
+                  kNames[static_cast<int>(c.want)] + "), SMB3 running again: " + (g.host ? "yes" : "no"));
+    }
+}
+
+// R4 units 2-3, SMB3 as the guest: from SMB1 1-1 (the host) a detour into an
+// SMB3 panel's level must reach that level -- its level data -- with no title
+// and the map never shown, and the level's end ($14 set, $0713 the death
+// flag), staged, must end the detour with its result and give SMB1 back.
+struct Smb3GuestRun {
+    bool entered = false, host = false, mapShown = false;
+    int framesToLevel = -1;
+    uint32_t levelData = 0;
+    int lives = -1;
+    Games::ForeignResult result = Games::ForeignResult::None;
+};
+
+Smb3GuestRun RunSmb3Guest(uint16_t panel, uint8_t died, const std::string& shot) {
+    namespace Ram = Games::SMB3::Ram;
+    Smb3GuestRun g;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb3_guest"))) return g;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1200);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    const int before = r.smb3LevelFrames;
+    r.cart->BeginDetour(0x08, Games::ForeignStart{static_cast<uint8_t>(panel >> 12), 0, 4, panel});
+    for (int f = 0; f < 1200 && g.framesToLevel < 0; ++f) {
+        r.Frame(0);
+        // The map played: its engine's process leaves 0 once it runs. (SMB3's
+        // own "MARIO START!" card may show while its music uploads.)
+        g.mapShown = g.mapShown || r.bus.Read8(0x7E0000u | Ram::Overworld_CurrentProcess) != 0x00;
+        if (r.smb3LevelFrames >= before + 30) g.framesToLevel = f + 1;
+    }
+    g.levelData = r.cart->Smb3().DebugAreaData(); // the level data the loader started from
+    g.lives = r.bus.Read8(0x7E0000u | Ram::Level_Player_MariosLives);
+    g.entered = g.framesToLevel > 0 && r.cart->InDetour();
+    if (!shot.empty()) r.Shot(shot);
+    if (!g.entered) return g;
+    r.bus.Write8(0x7E0713, died);
+    r.bus.Write8(0x7E0014, 0x01);
+    for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+    g.result = r.cart->TakeDetourResult();
+    g.host = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x02;
+    return g;
+}
+
+void CheckSmb3Guest() {
+    std::printf("\n-- R4: SMB3 as a guest -- straight into a panel's level, and each way out a result --\n");
+    using Games::ForeignResult;
+    static const char* const kNames[] = {"none", "cleared", "cleared-boss", "died", "quit"};
+    struct Case {
+        const char* what;
+        uint16_t panel;
+        uint8_t died;
+        ForeignResult want;
+    };
+    const Case cases[] = {
+        {"1-1, cleared", 0x0204, 0x00, ForeignResult::Cleared},
+        {"1-1, a death", 0x0204, 0x01, ForeignResult::Died},
+        {"World 1's airship, cleared: the world's boss", 0x080C, 0x00, ForeignResult::ClearedBoss},
+    };
+    bool first = true;
+    for (const Case& c : cases) {
+        const Smb3GuestRun g = RunSmb3Guest(c.panel, c.died, first ? "smb3_guest_level" : "");
+        if (first) {
+            char data[16];
+            std::snprintf(data, sizeof data, "$%06X", g.levelData);
+            Check(g.entered && !g.mapShown && g.levelData == 0x249F2E && g.lives == 4,
+                  "the guest reaches SMB3 1-1 (level data " + std::string(data) + ") in " + std::to_string(g.framesToLevel) +
+                      " frames, " + (g.mapShown ? "BUT the map engine ran" : "the map engine never running") +
+                      ", with its lives: " + std::to_string(g.lives));
+            first = false;
+        }
+        Check(g.entered && g.result == c.want && g.host,
+              std::string("SMB3: ") + c.what + " ends the detour as " + kNames[static_cast<int>(g.result)] + " (want " +
+                  kNames[static_cast<int>(c.want)] + "), SMB1 running again: " + (g.host ? "yes" : "no"));
+    }
+}
+
+void CheckDetour() {
+    std::printf("\n-- R4: a detour into another game, and back (Cartridge::BeginDetour) --\n");
+    CheckDetourPair(true);
+    CheckDetourPair(false);
+    CheckSmbGuest(0x02);
+    CheckSmbGuest(0x04);
+    CheckSmb2uGuest();
+    CheckSmb3Guest();
+}
+
 void CheckSmb3ToadHouse() {
     std::printf("\n-- SMB3: a Toad house's chests as checks, and all three opening (Archipelago mode) --\n");
     constexpr uint16_t kHouse = 0x040C;
@@ -3715,6 +4055,8 @@ int main(int argc, char** argv) {
         CheckSmb2uPickupReports();
         CheckItemClassTints();
         CheckPickupCatalogue();
+    } else if (g_only == "detour") {
+        CheckDetour();
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {
@@ -3762,6 +4104,7 @@ int main(int argc, char** argv) {
         CheckSmb3PickupReports();
         CheckSmb2uPickupReports();
         CheckItemClassTints();
+        CheckDetour();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

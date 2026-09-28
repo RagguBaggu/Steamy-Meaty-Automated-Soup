@@ -1348,6 +1348,10 @@ void PPU::RenderFrame(uint32_t* framebufferRGBA, Bus& bus, HDMA& hdma, IRQ& irq)
 // --- Bus wiring ---
 
 void PPU::AttachToBus(Bus& bus) {
+    // Machine snapshots (Bus::TakeSnapshot): the whole PPU, VRAM to the
+    // write latches.
+    bus.AddSnapshotParticipant([this] { return std::static_pointer_cast<void>(std::make_shared<PPU>(*this)); },
+                               [this](const std::shared_ptr<void>& p) { *this = *static_cast<const PPU*>(p.get()); });
     bus.MapRegister(0x2100, 0x2100, nullptr, [this](uint16_t, uint8_t v) { inidisp_ = v; });
     bus.MapRegister(0x2101, 0x2101, nullptr, [this](uint16_t, uint8_t v) { obsel_ = v; });
     bus.MapRegister(0x2105, 0x2105, nullptr, [this](uint16_t, uint8_t v) { bgMode_ = v; });

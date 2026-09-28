@@ -55,7 +55,7 @@ void Game::ReportLevelClear() {
 }
 
 bool Game::RandoLevelShuffleOn() const {
-    return randoArmed_ && options_.levelMap.size() == kSlotCount;
+    return randoArmed_ && !foreign_ && options_.levelMap.size() == kSlotCount; // a guest plays the level it is given
 }
 
 uint8_t Game::RandoMainArea(uint8_t world, uint8_t display) const {

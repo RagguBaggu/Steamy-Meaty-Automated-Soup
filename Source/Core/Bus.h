@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace Soup {
@@ -84,6 +85,27 @@ public:
     // and ignore writes until a module (PPU, DMA, input, ...) maps them.
     void MapRegister(uint16_t start, uint16_t end, RegisterRead onRead, RegisterWrite onWrite);
 
+    // --- Machine snapshots: not the SNES's -----------------------------
+    // The randomizer's levels from other games (docs/RANDOMIZER_PLAN.md
+    // §4.4) freeze one game while another plays a level, then put the first
+    // back exactly as it was. A snapshot is WRAM, SRAM, the bus's own
+    // registers and the state of every component attached to the bus; each
+    // registers how to save and restore itself in its AttachToBus (the PPU,
+    // HDMA, the IRQ timer, the APU and its sound engine). A component's
+    // state is restored into the same object it was saved from.
+    using SaveState = std::function<std::shared_ptr<void>()>;
+    using LoadState = std::function<void(const std::shared_ptr<void>&)>;
+    void AddSnapshotParticipant(SaveState save, LoadState load);
+    struct Snapshot {
+        std::vector<uint8_t> wram, sram;
+        uint32_t wmadd = 0;
+        uint8_t wrmpya = 0;
+        uint16_t wrdiv = 0, rddiv = 0, rdmpy = 0;
+        std::vector<std::shared_ptr<void>> parts; // one per participant, in order
+    };
+    Snapshot TakeSnapshot() const;
+    void RestoreSnapshot(const Snapshot& snapshot);
+
 private:
     enum class Region { WRAM, ROM, SRAM, Register };
 
@@ -108,6 +130,12 @@ private:
     uint16_t wrdiv_ = 0xFFFF;   // $4204-$4205
     uint16_t rddiv_ = 0;        // $4214-$4215
     uint16_t rdmpy_ = 0;        // $4216-$4217
+
+    struct Participant {
+        SaveState save;
+        LoadState load;
+    };
+    std::vector<Participant> participants_;
 };
 
 } // namespace Soup

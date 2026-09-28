@@ -453,6 +453,8 @@ void Game::EnterPipeDownwards() {
         sublevelStartingScreen_ = 0x00;
         currentLevel_ = 0x00;
         currentLevelNumberDisplay_ = 0x00;
+        // Not in the cartridge: a guest's warp zone is its level's way out.
+        if (EndForeignLevel(ForeignResult::Cleared)) return;
         // Not in the cartridge: the warp's world is a randomizer slot, so
         // load the level that plays there.
         RandoAbandonContent();

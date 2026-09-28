@@ -176,4 +176,32 @@ void Bus::MapRegister(uint16_t start, uint16_t end, RegisterRead onRead, Registe
     registers_.push_back({start, end, std::move(onRead), std::move(onWrite)});
 }
 
+void Bus::AddSnapshotParticipant(SaveState save, LoadState load) {
+    participants_.push_back({std::move(save), std::move(load)});
+}
+
+Bus::Snapshot Bus::TakeSnapshot() const {
+    Snapshot s;
+    s.wram.assign(wram_.begin(), wram_.end());
+    s.sram = sram_;
+    s.wmadd = wmadd_;
+    s.wrmpya = wrmpya_;
+    s.wrdiv = wrdiv_;
+    s.rddiv = rddiv_;
+    s.rdmpy = rdmpy_;
+    for (const Participant& p : participants_) s.parts.push_back(p.save());
+    return s;
+}
+
+void Bus::RestoreSnapshot(const Snapshot& s) {
+    std::copy(s.wram.begin(), s.wram.begin() + std::min(s.wram.size(), wram_.size()), wram_.begin());
+    if (s.sram.size() == sram_.size()) sram_ = s.sram;
+    wmadd_ = s.wmadd;
+    wrmpya_ = s.wrmpya;
+    wrdiv_ = s.wrdiv;
+    rddiv_ = s.rddiv;
+    rdmpy_ = s.rdmpy;
+    for (size_t i = 0; i < participants_.size() && i < s.parts.size(); ++i) participants_[i].load(s.parts[i]);
+}
+
 } // namespace Soup

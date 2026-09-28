@@ -346,6 +346,16 @@ void Game::LeaveLevel_CODE_118B8D() {
             checks_.push_back(Randomizer::LevelClearLocation(2, levels[level].world, levels[level].level));
         }
     }
+    if (foreign_) {
+        // Not in the cartridge: a guest's level is over (Foreign.cpp) -- a
+        // death (1, or 2, which the pinned lives never reach) is the host's to
+        // take; a clear or a warp jar ends it, a world's last level as its boss.
+        const auto levels = Randomizer::Levels(2);
+        const uint8_t level = R8(Ram::Level_CurrentLevel);
+        const bool boss = level < levels.size() && levels[level].Boss();
+        EndForeignLevel(action <= 0x02 ? ForeignResult::Died : boss && action == 0x03 ? ForeignResult::ClearedBoss
+                                                                                     : ForeignResult::Cleared);
+    }
     if (action == 0x02 || action == 0x03) {
         RandoLeaveToSlot();
     }

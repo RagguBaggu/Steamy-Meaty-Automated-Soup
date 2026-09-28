@@ -9,6 +9,7 @@
 #include "Games/SMB3/LevelLoader.h"
 #include "Games/SMB3/LevelEngine.h"
 #include "Games/SMB3/LevelSetup.h"
+#include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
 
 // The level entry (M3 Unit 3): from the map's exits (CODE_2084A1, and
@@ -953,6 +954,16 @@ Game::Next Game::LevelDone_CODE_208F7C() {
     // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
     CheckLeaveLevel(); // not in the cartridge: the check catalogue (Randomizer.cpp)
     tintInLevel_ = false;
+    if (foreign_) {
+        // Not in the cartridge: a guest's level is over (Foreign.cpp), before
+        // the throne room, the ending or the map -- a death ($0713) is the
+        // host's to take; a world's airship (or Bowser) clears as its boss.
+        bool boss = false;
+        for (const Randomizer::LevelEntry& e : Randomizer::Levels(3)) {
+            if (e.id == foreignStart_.id) boss = e.Boss();
+        }
+        EndForeignLevel(R8(0x0713) != 0 ? ForeignResult::Died : boss ? ForeignResult::ClearedBoss : ForeignResult::Cleared);
+    }
     RandoLeaveLevel(); // not in the cartridge: the randomizer's slot's world back (Randomizer.cpp)
     if (R8(0x073D + R8(Ram::Level_Player_CurrentCharacter)) != 0 && R8(0x0713) == 0) {
         W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));

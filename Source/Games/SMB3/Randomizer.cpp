@@ -81,8 +81,8 @@ uint8_t Game::RandoShownWorld() const {
 
 void Game::RandoPickLevel(bool battle) {
     const auto levels = Randomizer::Levels(3);
-    if (battle || options_.levelMap.size() != levels.size() || rando_.inContent) {
-        return;
+    if (battle || foreign_ || options_.levelMap.size() != levels.size() || rando_.inContent) {
+        return; // (a guest plays the level it is given)
     }
     const uint8_t world = R8(Ram::Global_CurrentWorld);
     const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);

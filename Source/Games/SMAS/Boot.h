@@ -213,6 +213,13 @@ public:
     // freshly reset shell (after ResetToTitleScreen), as the real path is;
     // Cartridge then starts the module $7FFF00 names.
     void DebugLaunchFromGameSelect(uint8_t game, uint8_t world, uint8_t level);
+    // Not in the cartridge: the randomizer's levels from other games
+    // (Cartridge::BeginDetour). While another game is frozen, what game
+    // select does for `game` (0-3) from the current save file: its music
+    // bank (GameMode07) and GameMode08's SRAM commit, WRAM wipes, $7FFF00 and
+    // $7FFB00 save buffer. The main samples are already resident, and the
+    // frozen game's machine snapshot puts SRAM back afterwards.
+    void PrepareDetourLaunch(uint8_t game, uint8_t world, uint8_t level);
 
     // Opt-in changes from the cartridge's behaviour (the app's Enhancements
     // menu), as the subgames' Options: faithful defaults, set by the app

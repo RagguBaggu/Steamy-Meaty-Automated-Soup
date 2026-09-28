@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Core/Bus.h"
 #include "Games/Guest/Guest.h"
 #include "Games/SMAS/Boot.h"
 #include "Games/SMB1/Game.h"
@@ -98,6 +99,30 @@ public:
     // Debug: the guest enemies' Director (Games/Guest), for a harness.
     Guest::Director& DebugGuestDirector() { return guestDirector_; }
 
+    // --- Levels from other games (R4): the detour ----------------------
+    // Not in the cartridge (docs/RANDOMIZER_PLAN.md §4.4). The running
+    // game, the host, is frozen between frames: the whole machine is
+    // snapshotted (Soup::Bus::TakeSnapshot -- WRAM, SRAM, PPU, DMA, the IRQ
+    // timer, the APU and its engine) and its module is left as it is, fiber
+    // and all. Another game, the guest, is then prepared as game select
+    // would (Boot::PrepareDetourLaunch) and started from a fresh module;
+    // RunFrame runs it, as $7FFF00 now names it. EndDetour drops the guest's
+    // module and restores the snapshot, and the host carries on from the
+    // frame it was frozen on. The guest must be another game than the host.
+    //
+    // A guest that plays foreign levels (Games/Common/Foreign.h: SMB1 so
+    // far) starts straight in the level `start` names, and its first result
+    // ends the detour by itself (RunFrame), for TakeDetourResult.
+    void BeginDetour(uint8_t guestGameX2, const ForeignStart& start);
+    void EndDetour();
+    bool InDetour() const { return detour_.has_value(); }
+    // The result the last detour ended with (None: none, or taken).
+    ForeignResult TakeDetourResult() {
+        const ForeignResult r = detourResult_;
+        detourResult_ = ForeignResult::None;
+        return r;
+    }
+
 private:
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void WriteControllerPluggedFlags();
@@ -132,6 +157,17 @@ private:
     std::optional<SMBLL::Game> smbll_;
     std::optional<SMB2U::Game> smb2u_;
     std::optional<SMB3::Game> smb3_;
+
+    struct Detour {
+        Soup::Bus::Snapshot machine;
+        uint8_t hostGameX2 = 0, guestGameX2 = 0;
+    };
+    std::optional<Detour> detour_;
+    ForeignResult detourResult_ = ForeignResult::None;
+    // After the guest's frame: its result, if it has one, ends the detour.
+    bool GuestEndedDetour();
+    // A fresh, idle module for `gameX2` (what ConstructSubgames builds).
+    void ResetModule(uint8_t gameX2);
 };
 
 } // namespace Games::SMAS

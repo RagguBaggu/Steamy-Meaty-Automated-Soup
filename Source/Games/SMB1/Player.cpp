@@ -472,6 +472,7 @@ void Game::PlayerState05_LevelEndWalk() {
         return;
     }
     ReportLevelClear();  // not in the cartridge: the check catalogue (Randomizer/Checks.h)
+    if (EndForeignLevel(ForeignResult::Cleared)) return; // not in the cartridge: a guest's level is over
     RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {
@@ -496,6 +497,7 @@ void Game::LoadNextSublevel() {
 // CODE_03A060 (line 4101): the player lost a life; either restart the
 // level or hand over to the game-over screen.
 void Game::PlayerState06_ShowLevelIntro() {
+    if (EndForeignLevel(ForeignResult::Died)) return; // not in the cartridge: the host takes the life
     fadeDirection_ = 0x01;
     unknownRAM0E67_ = 0x01;
     copyOfDisableSpriteOAMResetFlag_ = 0x00;

@@ -92,6 +92,9 @@ void HDMA::RunScanline(Bus& bus) {
 }
 
 void HDMA::AttachToBus(Bus& bus) {
+    // Machine snapshots (Bus::TakeSnapshot): the eight channels and $420C.
+    bus.AddSnapshotParticipant([this] { return std::static_pointer_cast<void>(std::make_shared<HDMA>(*this)); },
+                               [this](const std::shared_ptr<void>& p) { *this = *static_cast<const HDMA*>(p.get()); });
     for (int i = 0; i < 8; ++i) {
         uint16_t base = static_cast<uint16_t>(0x4300 + i * 0x10);
         Channel* ch = &channels_[i];

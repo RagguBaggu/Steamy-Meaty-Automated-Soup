@@ -80,6 +80,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/Sprites.cpp
     Source/Games/SMB2U/Ending.cpp
     Source/Games/SMB2U/Randomizer.cpp
+    Source/Games/SMB2U/Foreign.cpp
     Source/Games/SMB2U/GuestHost.cpp
     Source/Games/SMB2U/Guest.cpp
     Source/Games/SMB2U/GuestEngine.cpp
@@ -107,6 +108,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/Pause.cpp
     Source/Games/SMB1/RamMap.cpp
     Source/Games/SMB1/Randomizer.cpp
+    Source/Games/SMB1/Foreign.cpp
     Source/Games/SMB1/Guest.cpp
     Source/Games/SMB1/GuestHost.cpp
     Source/Games/SMBLL/Game.cpp
@@ -134,6 +136,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
     Source/Games/SMBLL/Randomizer.cpp
+    Source/Games/SMBLL/Foreign.cpp
     Source/Games/SMBLL/Guest.cpp
     Source/Games/SMBLL/GuestHost.cpp
     Source/Games/SMB3/Game.cpp
@@ -196,6 +199,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB3/LevelEngineM9Duel1.cpp
     Source/Games/SMB3/LevelEngineM9Duel2.cpp
     Source/Games/SMB3/Randomizer.cpp
+    Source/Games/SMB3/Foreign.cpp
     Source/Games/SMB3/GuestHost.cpp
     Source/Games/SMB3/SpriteHomes.cpp
     Source/Games/SMB3/GuestEngine.cpp

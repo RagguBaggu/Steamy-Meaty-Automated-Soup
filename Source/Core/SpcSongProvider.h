@@ -83,6 +83,12 @@ public:
     // The emulated time the last upload's handshake ran for: its skip()
     // steps counted, in Snes_Spc's samples (left and right counted apart,
     // 16 clocks each, so 2 * sample_rate a second).
+    // Machine snapshots: the Snes_Spc object's bytes (its RAM, registers
+    // and DSP, whose only pointers point into itself -- so they are valid
+    // again once restored into this same object; the vendored core leaves
+    // out blargg's own copy_state) and the provider's round-robin.
+    std::shared_ptr<void> SaveState() override;
+    void LoadState(const std::shared_ptr<void>& state) override;
     double LastUploadSeconds() const override {
         return static_cast<double>(lastUploadSamples_) / (2.0 * Snes_Spc::sample_rate);
     }

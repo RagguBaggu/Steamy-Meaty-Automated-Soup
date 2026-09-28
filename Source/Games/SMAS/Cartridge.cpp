@@ -96,6 +96,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB1:
             smb1_->RunFrame();
             smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            if (GuestEndedDetour()) break;
             if (smb1_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
@@ -103,6 +104,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMBLL:
             smbll_->RunFrame();
             smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            if (GuestEndedDetour()) break;
             if (smbll_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
@@ -110,6 +112,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB2U:
             smb2u_->RunFrame();
             smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            if (GuestEndedDetour()) break;
             if (smb2u_->TakeExitToShellRequest()) {
                 ReturnToShell(); // destroys the module, abandoning its fiber
             }
@@ -117,6 +120,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB3:
             smb3_->RunFrame();
             smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            if (GuestEndedDetour()) break;
             if (smb3_->TakeExitToShellRequest()) {
                 ReturnToShell();
             }
@@ -177,6 +181,76 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
             ReturnToShell(); // no such game
             break;
     }
+}
+
+void Cartridge::ResetModule(uint8_t gameX2) {
+    switch (gameX2) {
+        case kGameX2SMB1: smb1_.emplace(bus_, ppu_, apu_, input_, irq_); smb1_->SetGuestDirector(&guestDirector_); break;
+        case kGameX2SMBLL: smbll_.emplace(bus_, ppu_, apu_, input_, irq_); smbll_->SetGuestDirector(&guestDirector_); break;
+        case kGameX2SMB2U: smb2u_.emplace(bus_, ppu_, apu_, input_, irq_); smb2u_->SetGuestDirector(&guestDirector_); break;
+        case kGameX2SMB3: smb3_.emplace(bus_, ppu_, apu_, input_, irq_); smb3_->SetGuestDirector(&guestDirector_); break;
+        default: break;
+    }
+}
+
+void Cartridge::BeginDetour(uint8_t guestGameX2, const ForeignStart& start) {
+    const uint8_t hostGameX2 = ActiveGameX2();
+    if (detour_ || hostGameX2 == 0 || guestGameX2 == hostGameX2 || guestGameX2 < kGameX2SMB1 || guestGameX2 > kGameX2SMB3) {
+        return;
+    }
+    detour_.emplace();
+    detour_->machine = bus_.TakeSnapshot();
+    detour_->hostGameX2 = hostGameX2;
+    detour_->guestGameX2 = guestGameX2;
+    // The host's level has no guest enemies left in play: it is between
+    // levels. The guest's start with none.
+    guestDirector_.Clear();
+    boot_->PrepareDetourLaunch(static_cast<uint8_t>(guestGameX2 / 2 - 1), start.world, start.level);
+    LaunchGame(guestGameX2);
+    detourResult_ = ForeignResult::None;
+    if (guestGameX2 == kGameX2SMB1) smb1_->StartForeignLevel(start);
+    if (guestGameX2 == kGameX2SMBLL) smbll_->StartForeignLevel(start);
+    if (guestGameX2 == kGameX2SMB2U) {
+        // A fiber game: its entry is chosen by Init, so the module starts
+        // again, nothing having run yet.
+        ResetModule(kGameX2SMB2U);
+        smb2u_->StartForeignLevel(start);
+    }
+    if (guestGameX2 == kGameX2SMB3) {
+        ResetModule(kGameX2SMB3);
+        smb3_->StartForeignLevel(start);
+    }
+}
+
+bool Cartridge::GuestEndedDetour() {
+    if (!detour_ || ActiveGameX2() != detour_->guestGameX2) {
+        return false;
+    }
+    ForeignResult result = ForeignResult::None;
+    switch (detour_->guestGameX2) {
+        case kGameX2SMB1: result = smb1_->TakeForeignResult(); break;
+        case kGameX2SMBLL: result = smbll_->TakeForeignResult(); break;
+        case kGameX2SMB2U: result = smb2u_->TakeForeignResult(); break;
+        case kGameX2SMB3: result = smb3_->TakeForeignResult(); break;
+        default: break;
+    }
+    if (result == ForeignResult::None) {
+        return false;
+    }
+    EndDetour();
+    detourResult_ = result;
+    return true;
+}
+
+void Cartridge::EndDetour() {
+    if (!detour_) {
+        return;
+    }
+    ResetModule(detour_->guestGameX2); // its fiber, and anything it holds, goes
+    bus_.RestoreSnapshot(detour_->machine);
+    irq_.SetHandlerMayWaitForHBlank(detour_->hostGameX2 == kGameX2SMB3);
+    guestDirector_.Clear();
+    detour_.reset();
 }
 
 void Cartridge::DebugLaunchSMB1(uint8_t world, uint8_t level) {
@@ -243,6 +317,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 
 void Cartridge::ReturnToShell() {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
+    detour_.reset(); // a detour's host is abandoned with the rest
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ppu_.ClearBgTints();

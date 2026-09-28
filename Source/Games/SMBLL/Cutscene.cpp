@@ -107,6 +107,9 @@ constexpr uint16_t kPushStartStripe[12] = {
 
 void Game::GameMode02_Cutscene() {
     CutsceneStateDispatch(); // CODE_0D867C
+    // Not in the cartridge: a guest's castle ends once the bridge has
+    // fallen (state $00); Toad or Peach is the host's.
+    if (currentState_ != 0 && EndForeignLevel(ForeignResult::ClearedBoss)) return;
     if (currentState_ != 0) {
         // State $00 (the bridge falling) runs the sprite engine itself;
         // every other one needs it run here, for Peach and the mushroom.
