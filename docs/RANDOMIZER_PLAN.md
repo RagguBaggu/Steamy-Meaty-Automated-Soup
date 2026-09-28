@@ -437,14 +437,44 @@ SMB2U/SMB3, its fiber) is simply left alone.
        engine never running and the right level data);
      - every way out, staged by the RAM the game reads, gives its result;
      - the host is running again afterwards.
-4. **Hosts hand off and take the result.** At each game's R2 level hook, a
-   slot whose content is another game's level asks for a detour and
-   waits:
-   - SMB1/SMBLL's state machine stops;
-   - SMB2U/SMB3's fiber yields until the result comes back.
-   `cleared` runs the host's own end-of-level flow for the slot,
-   `cleared-boss` its end-of-world flow, and `died` its life loss and
-   restart.
+4. **Hosts hand off and take the result** (done for all four,
+   2026-09-27). A level-map entry naming another game's level is
+   `Randomizer::ForeignContent(game, index)`: bit 15, the game, and its
+   index in `Levels(game)`. `ForeignRequestFor` turns it into the request.
+   The host's frame posts `TakeForeignRequest`, `Cartridge` runs the detour,
+   and the result comes back through `SetForeignResult` where the host
+   asked. The host then moves on the way its own end of that kind would:
+   - **SMB1/SMBLL**, at the level preview's first step:
+     - `cleared` runs the flagpole walk's tail (SMBLL's `AdvanceToNextLevel`
+       with its 9-4 roll-over);
+     - `cleared-boss` runs the cutscene's world advance without the
+       cutscene. The final castles (SMB1's world 8, SMBLL's 8-4 and D-4) play
+       Peach's cutscene instead, with SMBLL's `$0EC4` set as those castles
+       would;
+     - `died` runs `PlayerState06`'s life loss, then a game over or the slot
+       again.
+   - **SMB2U:** the preview notes the slot, then the level loop plays the
+     foreign level in place of the sublevel and its main loop. It waits on
+     the fiber and leaves through `CODE_118B8D` with the matching exit
+     action: 3 for a clear, so the bonus chance and the next slot or world
+     follow; 1 or 2 for a death, with the life taken as `PlayerState07`
+     does.
+   - **SMB3:** after `CODE_29BF84`'s pick, the host waits on the fiber and
+     returns to `CODE_208F76` with `$0713` set as the result says. The map
+     does the rest: the panel is cleared (a fortress's lock breaks by
+     panel), and an airship's `cleared-boss` sets the wand (`$073D`) so the
+     throne room follows. The slot lookup is `RandoSlotBeingEntered`,
+     shared with the level shuffle.
+   - A host reports no check for the slot: the guest reported its own
+     level's.
+   - Tested (`--only detour`):
+     - SMB1 and The Lost Levels hosting SMB3 1-1 and World 1's airship: 1-2
+       after a clear, world 2 after the airship, a life and the slot again
+       after a death;
+     - SMB2U hosting SMB3 1-1: through its own exit to slot 1-2, or a life
+       and the slot again;
+     - SMB3 hosting SMB1 1-1: back on its map with the panel cleared, or a
+       life lost.
 5. **The generator's option 3**, with Match themes and the games in the
    run:
    - a file-wide "Games in the run" setting, with the chosen games'
@@ -619,7 +649,7 @@ feature is off in Normal mode:
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
 | **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Done 2026-09-27: level clears, SMB3's Toad house chests (white and secret houses too) and Hammer Bros, every coin and item block, SMB2U's grass.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
-| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-3 done (the detour, and all four games as guests: straight into a level, each way out a result).* |
+| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-4 done (the detour; all four games as guests and as hosts).* |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
 | **R6** | Guest players | R4, GuGFX (§8.3) | The full random-character option. |
 

@@ -771,6 +771,7 @@ uint8_t Game::ComputeRightEdgeScreen() {
 
 void Game::Level_State00_InitializeLevelPreview() {
     // SMB1_Level_State00_InitializeLevelPreview (line 3793).
+    if (gameMode_ == 0x01 && HostForeignLevel()) return; // not in the cartridge: another game's level (Foreign.cpp)
     if (currentWorld_ >= 8) {
         LoadLevelID();
     }

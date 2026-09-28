@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -98,6 +99,10 @@ public:
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
     bool Foreign() const { return foreign_; }
+    // As a host (R4 unit 4): a slot whose level is another game's asks
+    // Cartridge for it, and takes back how it ended (Foreign.cpp).
+    std::optional<ForeignRequest> TakeForeignRequest() { return std::exchange(hostRequest_, std::nullopt); }
+    void SetForeignResult(ForeignResult result) { hostResult_ = result; }
 
     uint8_t GameMode() const { return gameMode_; }
     uint8_t CurrentState() const { return currentState_; }
@@ -993,6 +998,12 @@ private:
     ForeignResult foreignResult_ = ForeignResult::None;
     // As a guest: the level ended this way; the game does no more of its own.
     bool EndForeignLevel(ForeignResult result);
+    std::optional<ForeignRequest> hostRequest_;  // TakeForeignRequest
+    ForeignResult hostResult_ = ForeignResult::None;
+    // The level preview's first step: a slot holding another game's level
+    // asks for it, and on the frame its result is back, moves the run on as
+    // the result says. True when it did either (the preview does no more).
+    bool HostForeignLevel();
     // The check catalogue's pickups (Guest/SmbPickups.inc): the area as it
     // loaded, and the last level probe's column and row.
     uint8_t pickupArea_ = 0;

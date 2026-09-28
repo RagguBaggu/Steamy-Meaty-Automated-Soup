@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -122,6 +123,10 @@ public:
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
     bool Foreign() const { return foreign_; }
+    // As a host (R4 unit 4): a slot whose level is another game's asks
+    // Cartridge for it, and takes back how it ended (Foreign.cpp).
+    std::optional<ForeignRequest> TakeForeignRequest() { return std::exchange(hostRequest_, std::nullopt); }
+    void SetForeignResult(ForeignResult result) { hostResult_ = result; }
     // Resume the game until it next waits for VBlank, then run
     // SMB3_VBlankRoutine_Main ($20F000) if NMI is enabled.
     void RunFrame();
@@ -615,6 +620,13 @@ private:
     // As a guest: the level ended this way. Parks the fiber: the game does no
     // more of its own, and Cartridge ends the detour after this frame.
     void EndForeignLevel(ForeignResult result);
+    std::optional<ForeignRequest> hostRequest_;  // TakeForeignRequest
+    ForeignResult hostResult_ = ForeignResult::None;
+    // CODE_208691, after the level's pick: a slot holding another game's
+    // level plays it and returns where the level loop's end goes; nullopt
+    // for SMB3's own levels.
+    std::optional<Next> HostForeignLevel(bool battle);
+    int RandoSlotBeingEntered(bool battle) const; // the level shuffle's slot for the panel entered (-1: none)
     bool tintInLevel_ = false;                  // a level's frames run, until it is left
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says

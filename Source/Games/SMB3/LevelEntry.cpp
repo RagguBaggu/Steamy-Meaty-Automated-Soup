@@ -405,6 +405,9 @@ Game::Next Game::LevelFromMap_CODE_208691() {
     // CODE_2086FB.
     CheckEnterLevel(battle != 0); // not in the cartridge: the check catalogue (Randomizer.cpp)
     RandoPickLevel(battle != 0); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
+    if (const std::optional<Next> next = HostForeignLevel(battle != 0)) {
+        return *next; // not in the cartridge: another game's level, played there (Foreign.cpp)
+    }
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
         const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;

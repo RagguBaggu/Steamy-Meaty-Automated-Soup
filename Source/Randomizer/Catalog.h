@@ -44,6 +44,16 @@ struct LevelEntry {
 // A game's levels; empty until that game's level shuffle is built.
 std::span<const LevelEntry> Levels(uint8_t game);
 
+// A level-map entry naming another game's level (R4, option 3): bit 15, the
+// game in bits 12-14 and its index in Levels(game) below. Plain entries are
+// the host game's own levels.
+constexpr uint16_t ForeignContent(uint8_t game, uint16_t index) {
+    return static_cast<uint16_t>(0x8000 | ((game & 0x07) << 12) | (index & 0x0FFF));
+}
+constexpr bool IsForeignContent(uint16_t entry) { return (entry & 0x8000) != 0; }
+constexpr uint8_t ForeignContentGame(uint16_t entry) { return static_cast<uint8_t>((entry >> 12) & 0x07); }
+constexpr uint16_t ForeignContentIndex(uint16_t entry) { return static_cast<uint16_t>(entry & 0x0FFF); }
+
 // Which pool a level shuffles in when levels come from any world: levels
 // only trade with levels of the same group (and bosses with bosses). -1:
 // the level stays where it is. Every game is one group except The Lost

@@ -12,10 +12,25 @@
 //
 // The way out is CODE_118B8D, which every level exit reaches: a death, a
 // clear (7-2's before the ending) or a warp jar (LeaveLevel_CODE_118B8D).
+//
+// As a host, the preview (CODE_118921) notes a slot whose level-map entry
+// names another game's level, and shows as ever (the slot's world and level).
+// The level load's loop (CODE_1181A8) then plays the other game's level in
+// place of the sublevel and its main loop: it asks Cartridge for it, waits
+// on the fiber for the result, and leaves as SMB2U's own level would, through
+// CODE_118B8D with the exit action the result stands for:
+//  - cleared or cleared-boss: 3 -- the bonus chance and the next slot (or
+//    world, or 7-2's ending: the slot's own);
+//  - died: PlayerState07_Dead's life and action (1, or 2 on the last);
+//  - quit: back to the shell.
+// CODE_118B8D reports no check for it: the guest reported its own.
 
 #include "Games/SMB2U/Game.h"
 
+#include <utility>
+
 #include "Core/Fiber.h"
+#include "Games/Common/ForeignContent.h"
 #include "Games/SMB2U/Generated/Defs.h"
 
 namespace Games::SMB2U {
@@ -77,6 +92,38 @@ void Game::EndForeignLevel(ForeignResult result) {
     for (;;) {
         Soup::Fiber::YieldToHost();
     }
+}
+
+void Game::HostNoteForeignSlot() {
+    hostSlot_.reset();
+    if (!RandoLevelShuffleOn() || rando_.inContent) {
+        return;
+    }
+    const uint8_t slot = R8(Ram::Level_CurrentLevel);
+    if (slot < options_.levelMap.size()) {
+        hostSlot_ = ForeignRequestFor(options_.levelMap[slot], R8(Ram::Player_CurrentLifeCount));
+    }
+}
+
+void Game::HostPlayForeignLevel() {
+    hostResult_ = ForeignResult::None;
+    hostRequest_ = hostSlot_;
+    while (hostResult_ == ForeignResult::None) {
+        Soup::Fiber::YieldToHost(); // Cartridge runs it; the result comes back here
+    }
+    uint8_t action = 0x03;
+    switch (std::exchange(hostResult_, ForeignResult::None)) {
+        case ForeignResult::Died:
+            action = 0x01;
+            if (Dec8(Ram::Player_CurrentLifeCount) == 0) ++action;
+            break;
+        case ForeignResult::Quit:
+            ExitToShell();
+            break;
+        default:
+            break;
+    }
+    W8(Ram::Level_ExitLevelAction, action);
 }
 
 } // namespace Games::SMB2U

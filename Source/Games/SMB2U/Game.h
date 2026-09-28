@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -118,6 +119,10 @@ public:
     void StartForeignLevel(const ForeignStart& start);
     ForeignResult TakeForeignResult();
     bool Foreign() const { return foreign_; }
+    // As a host (R4 unit 4): a slot whose level is another game's asks
+    // Cartridge for it, and takes back how it ended (Foreign.cpp).
+    std::optional<ForeignRequest> TakeForeignRequest() { return std::exchange(hostRequest_, std::nullopt); }
+    void SetForeignResult(ForeignResult result) { hostResult_ = result; }
     // Resume the game until it next waits for VBlank, then run
     // SMB2U_VBlankRoutine_Main ($1191C2) if NMI is enabled.
     void RunFrame();
@@ -592,6 +597,11 @@ private:
     // As a guest: the level ended this way. Parks the fiber: the game does no
     // more of its own, and Cartridge ends the detour after this frame.
     void EndForeignLevel(ForeignResult result);
+    std::optional<ForeignRequest> hostRequest_;  // TakeForeignRequest
+    ForeignResult hostResult_ = ForeignResult::None;
+    std::optional<ForeignRequest> hostSlot_;     // the slot being played holds this other game's level
+    void HostNoteForeignSlot();                  // CODE_118921's first step
+    void HostPlayForeignLevel();                 // in place of the sublevel and its main loop
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game

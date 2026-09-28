@@ -113,6 +113,7 @@ constexpr uint8_t kDATA_14D863[] = {0xF0, 0x00, 0x00, 0xF0, 0x00, 0x00, 0x00};
 void Game::LevelPreviewHoldAndExit_CODE_118921() {
     // CODE_118921 ($1188C5; line 1086).
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
+    HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     LoadCheckpointHP_CODE_14E098();
     const uint8_t level = R8(Ram::Level_CurrentLevel);
@@ -315,6 +316,12 @@ void Game::LoadLevel_CODE_1181A8() {
             WaitForVBlank_Global(FBlank::TurnOn);
         }
         for (;;) {
+            if (hostSlot_) {
+                // Not in the cartridge: another game's level, in place of the
+                // sublevel and its main loop (Foreign.cpp).
+                HostPlayForeignLevel();
+                break;
+            }
             // CODE_1181B5: the sublevel, then play until a teleport.
             const bool horizontal = LoadSublevel_CODE_1181B5();
             if (debugStopAtMainLoop_) return;
@@ -335,9 +342,12 @@ void Game::LeaveLevel_CODE_118B8D() {
     // and the level from its checkpoint.
     const uint8_t action = R8(Ram::Level_ExitLevelAction);
     W8(Ram::Level_ExitLevelAction, 0x00);
+    // Not in the cartridge: another game's level was the slot's (Foreign.cpp);
+    // its checks are its own game's, reported there.
+    const bool foreignSlot = std::exchange(hostSlot_, std::nullopt).has_value();
     // Not in the cartridge: a clear or a game over moves the run on from the
     // randomizer's slot, not from the level played in it (Randomizer.cpp).
-    if (action >= 0x03 && options_.reportChecks) {
+    if (action >= 0x03 && options_.reportChecks && !foreignSlot) {
         // Not in the cartridge: the check catalogue (Randomizer/Checks.h). A
         // clear or a warp jar clears the level played -- the content's.
         const auto levels = Randomizer::Levels(2);

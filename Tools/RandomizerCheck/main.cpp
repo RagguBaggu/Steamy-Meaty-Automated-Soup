@@ -3973,6 +3973,230 @@ void CheckSmb3Guest() {
     }
 }
 
+// R4 unit 4, SMB1 as the host: a record whose slot 1-1 holds another game's
+// level. Launching SMB1 must ask for it by itself (the detour starts), and
+// the guest's result, staged in the guest, must move SMB1's run on as its
+// own end of that kind would -- cleared: slot 1-2 plays; cleared-boss: world
+// 2; died: a life gone and the slot (the other game's level) again.
+uint16_t LevelIndexById(uint8_t game, uint16_t id) {
+    const auto levels = Randomizer::Levels(game);
+    for (size_t i = 0; i < levels.size(); ++i) {
+        if (levels[i].id == id) return static_cast<uint16_t>(i);
+    }
+    return 0xFFFF;
+}
+
+struct Smb1HostRun {
+    bool asked = false, back = false, again = false;
+    uint8_t world = 0xFF, display = 0xFF, livesBefore = 0, livesAfter = 0;
+};
+
+Smb1HostRun RunSmb1Host(uint8_t hostX2, uint16_t slot0, uint8_t died) {
+    Smb1HostRun h;
+    Randomizer::Record rec;
+    rec.game = static_cast<uint8_t>(hostX2 / 2 - 1);
+    const uint16_t slots = hostX2 == 0x02 ? 32 : 52;
+    rec.levelMap.resize(slots);
+    for (uint16_t i = 0; i < slots; ++i) rec.levelMap[i] = i;
+    rec.levelMap[0] = slot0;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb1_host"))) return h;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(hostX2, 0x00, 0x00);
+    for (int f = 0; f < 1500 && !r.cart->InDetour(); ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    h.asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+    if (!h.asked) return h;
+    h.livesBefore = r.bus.Read8(0x7E075A); // (the guest's RAM now: read the host's after)
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 1200 && r.smb3LevelFrames < before + 30; ++f) r.Frame(0);
+    r.bus.Write8(0x7E0713, died);
+    r.bus.Write8(0x7E0014, 0x01);
+    for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+    h.back = !r.cart->InDetour() && r.cart->ActiveGameX2() == hostX2;
+    if (!h.back) return h;
+    h.livesBefore = r.bus.Read8(0x7E075A);
+    // SMB1's next level running (0770 = 1, 0772 = 3), or the detour again.
+    h.livesAfter = h.livesBefore;
+    for (int f = 0; f < 900; ++f) {
+        r.Frame(0);
+        if (r.cart->InDetour()) {
+            h.again = true; // (the RAM is the guest's from here)
+            break;
+        }
+        h.livesAfter = r.bus.Read8(0x7E075A);
+        if (r.bus.Read8(0x7E0770) == 0x01 && r.bus.Read8(0x7E0772) == 0x03) break;
+    }
+    if (!h.again) {
+        h.world = r.bus.Read8(0x7E075F);
+        h.display = r.bus.Read8(0x7E075C);
+    }
+    return h;
+}
+
+void CheckSmbHost(uint8_t hostX2) {
+    const std::string who = hostX2 == 0x02 ? "SMB1" : "The Lost Levels";
+    std::printf("\n-- R4: %s as the host -- a slot holding another game's level --\n", who.c_str());
+    const uint16_t oneOne = Randomizer::ForeignContent(3, LevelIndexById(3, 0x0204));
+    const uint16_t airship = Randomizer::ForeignContent(3, LevelIndexById(3, 0x080C));
+    const Smb1HostRun cleared = RunSmb1Host(hostX2, oneOne, 0x00);
+    Check(cleared.asked, who + "'s slot 1-1 holding SMB3 1-1: it asks for it, and the detour runs SMB3");
+    Check(cleared.back && cleared.world == 0 && cleared.display == 1,
+          who + ": SMB3 cleared, on to slot 1-2 (world " + std::to_string(cleared.world + 1) + ", level " +
+              std::to_string(cleared.display + 1) + ")");
+    const Smb1HostRun boss = RunSmb1Host(hostX2, airship, 0x00);
+    Check(boss.back && boss.world == 1 && boss.display == 0,
+          who + ": SMB3's airship cleared (a boss), on to world 2 (world " + std::to_string(boss.world + 1) + ", level " +
+              std::to_string(boss.display + 1) + ")");
+    const Smb1HostRun died = RunSmb1Host(hostX2, oneOne, 0x01);
+    Check(died.back && died.again && died.livesAfter + 1 == died.livesBefore,
+          who + ": a death in SMB3 takes a life (" + std::to_string(died.livesBefore) + " -> " + std::to_string(died.livesAfter) +
+              ") and plays the slot -- SMB3's level -- again");
+}
+
+// R4 unit 4, SMB2U as the host: its slot 1-1 holds SMB3 1-1. SMB2U must ask
+// for it after its own preview, and the result must leave through its own
+// CODE_118B8D -- cleared: on to slot 1-2, which plays; died: a life gone
+// and the slot (SMB3's level) again.
+struct Smb2uHostRun {
+    bool asked = false, back = false, again = false, nextLevel = false;
+    uint8_t livesBefore = 0, livesAfter = 0;
+};
+
+Smb2uHostRun RunSmb2uHost(uint8_t died) {
+    namespace Ram = Games::SMB2U::Ram;
+    Smb2uHostRun h;
+    Randomizer::Record rec;
+    rec.game = 2;
+    rec.levelMap.resize(20);
+    for (uint16_t i = 0; i < 20; ++i) rec.levelMap[i] = i;
+    rec.levelMap[0] = Randomizer::ForeignContent(3, LevelIndexById(3, 0x0204));
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb2u_host"))) return h;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+    auto pad = [](int f) -> uint16_t { return (f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0; };
+    for (int f = 0; f < 4000 && !r.cart->InDetour(); ++f) r.Frame(pad(f));
+    h.asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+    if (!h.asked) return h;
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 1200 && r.smb3LevelFrames < before + 30; ++f) r.Frame(0);
+    r.bus.Write8(0x7E0713, died);
+    r.bus.Write8(0x7E0014, 0x01);
+    for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+    h.back = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x06;
+    if (!h.back) return h;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    h.livesBefore = w8(Ram::Player_CurrentLifeCount);
+    h.livesAfter = h.livesBefore;
+    const int levelFrames = r.smb2LevelFrames;
+    for (int f = 0; f < 6000; ++f) {
+        r.Frame(pad(f));
+        if (r.cart->InDetour()) {
+            h.again = true;
+            break;
+        }
+        h.livesAfter = w8(Ram::Player_CurrentLifeCount);
+        if (r.smb2LevelFrames > levelFrames + 30) {
+            h.nextLevel = w8(Ram::Level_CurrentLevel) == 0x01;
+            break;
+        }
+    }
+    return h;
+}
+
+void CheckSmb2uHost() {
+    std::printf("\n-- R4: SMB2U as the host -- a slot holding another game's level --\n");
+    const Smb2uHostRun cleared = RunSmb2uHost(0x00);
+    Check(cleared.asked, "SMB2U's slot 1-1 holding SMB3 1-1: after its preview it asks for it, and the detour runs SMB3");
+    Check(cleared.back && cleared.nextLevel, "SMB3 cleared: SMB2U leaves as from a clear and plays slot 1-2");
+    const Smb2uHostRun died = RunSmb2uHost(0x01);
+    Check(died.back && died.again && died.livesAfter + 1 == died.livesBefore,
+          "a death in SMB3: SMB2U takes a life (" + std::to_string(died.livesBefore) + " -> " + std::to_string(died.livesAfter) +
+              ") and plays the slot -- SMB3's level -- again");
+}
+
+// R4 unit 4, SMB3 as the host: its 1-1 panel holds SMB1 1-1. Entering the
+// panel from the map must ask for it, and the result must come back to the
+// map as SMB3's own level's would -- cleared: the map again, no life lost;
+// died: the map again, a life lost.
+struct Smb3HostRun {
+    bool asked = false, back = false, onMap = false;
+    uint8_t livesBefore = 0, livesAfter = 0;
+};
+
+Smb3HostRun RunSmb3Host(bool died) {
+    namespace Ram = Games::SMB3::Ram;
+    Smb3HostRun h;
+    const auto levels = Randomizer::Levels(3);
+    Randomizer::Record rec;
+    rec.game = 3;
+    rec.levelMap.resize(levels.size());
+    for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+    rec.levelMap[LevelIndexById(3, 0x0204)] = Randomizer::ForeignContent(0, 0);
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb3_host"))) return h;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    if (!onMap) return h;
+    h.livesBefore = w8(Ram::Level_Player_MariosLives);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+    r.Frame(0);
+    for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+    h.asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x02;
+    if (!h.asked) return h;
+    for (int f = 0; f < 600 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+    if (died) {
+        r.bus.Write8(0x7E00BB, 0x02);
+    } else {
+        r.bus.Write8(0x7E000F, 0x05);
+        r.bus.Write8(0x7E0746, 0x05);
+    }
+    for (int f = 0; f < 600 && r.cart->InDetour(); ++f) r.Frame(0);
+    h.back = !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+    if (!h.back) return h;
+    for (int f = 0; f < 900 && !h.onMap; ++f) {
+        r.Frame(0);
+        h.onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D && !r.cart->InDetour();
+    }
+    h.livesAfter = w8(Ram::Level_Player_MariosLives);
+    if (std::getenv("SOUP_DETOUR_DEBUG")) {
+        std::printf("  [smb3 host] back %d onMap %d process %02X lives %u stubs %zu detour %d\n", h.back ? 1 : 0, h.onMap ? 1 : 0,
+                    w8(Ram::Overworld_CurrentProcess), w8(Ram::Level_Player_MariosLives), r.cart->Smb3().StubsHit().size(),
+                    r.cart->InDetour() ? 1 : 0);
+        for (const auto& st : r.cart->Smb3().StubsHit()) std::printf("  [smb3 host] stub %s\n", st.c_str());
+        r.Shot(died ? "smb3_host_died" : "smb3_host_cleared");
+    }
+    return h;
+}
+
+void CheckSmb3Host() {
+    std::printf("\n-- R4: SMB3 as the host -- a map panel holding another game's level --\n");
+    const Smb3HostRun cleared = RunSmb3Host(false);
+    Check(cleared.asked, "SMB3's 1-1 panel holding SMB1 1-1: entering it asks for it, and the detour runs SMB1");
+    Check(cleared.back && cleared.onMap && cleared.livesAfter == cleared.livesBefore,
+          "SMB1 cleared: SMB3's map again, no life lost (" + std::to_string(cleared.livesBefore) + " -> " +
+              std::to_string(cleared.livesAfter) + ")");
+    const Smb3HostRun died = RunSmb3Host(true);
+    Check(died.back && died.onMap && died.livesAfter + 1 == died.livesBefore,
+          "a death in SMB1: SMB3's map again, a life lost (" + std::to_string(died.livesBefore) + " -> " +
+              std::to_string(died.livesAfter) + ")");
+}
+
 void CheckDetour() {
     std::printf("\n-- R4: a detour into another game, and back (Cartridge::BeginDetour) --\n");
     CheckDetourPair(true);
@@ -3981,6 +4205,10 @@ void CheckDetour() {
     CheckSmbGuest(0x04);
     CheckSmb2uGuest();
     CheckSmb3Guest();
+    CheckSmbHost(0x02);
+    CheckSmbHost(0x04);
+    CheckSmb2uHost();
+    CheckSmb3Host();
 }
 
 void CheckSmb3ToadHouse() {

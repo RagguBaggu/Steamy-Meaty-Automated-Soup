@@ -1056,8 +1056,12 @@ here.
   as game select would). All four games start straight in a given level
   (`Games/Common/Foreign.h`, each game's `Foreign.cpp`) and end with a
   result (cleared, cleared-boss, died, quit) that ends the detour; the host
-  then comes back bit-identical (`RandomizerCheck --only detour`). Next: the
-  hosts' hand-off and result handling, the generator's option 3.
+  then comes back bit-identical (`RandomizerCheck --only detour`). All four
+  are hosts too: a level-map entry naming another game's level
+  (`Randomizer::ForeignContent`) makes the host ask for it and move its run
+  on by the result, as its own level's end of that kind would. Next: the
+  generator's option 3 (one file-wide shuffle over the games chosen for the
+  run), then native characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

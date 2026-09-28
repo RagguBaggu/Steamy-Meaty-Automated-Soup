@@ -113,7 +113,9 @@ public:
     // A guest that plays foreign levels (Games/Common/Foreign.h: SMB1 so
     // far) starts straight in the level `start` names, and its first result
     // ends the detour by itself (RunFrame), for TakeDetourResult.
-    void BeginDetour(uint8_t guestGameX2, const ForeignStart& start);
+    // `hostAsked`: the host's own ForeignRequest, whose result goes back to
+    // it (SetForeignResult) as the detour ends.
+    void BeginDetour(uint8_t guestGameX2, const ForeignStart& start, bool hostAsked = false);
     void EndDetour();
     bool InDetour() const { return detour_.has_value(); }
     // The result the last detour ended with (None: none, or taken).
@@ -161,7 +163,10 @@ private:
     struct Detour {
         Soup::Bus::Snapshot machine;
         uint8_t hostGameX2 = 0, guestGameX2 = 0;
+        bool hostAsked = false;
     };
+    // After a host's frame: its request, if it made one, starts the detour.
+    void ServeHostRequest(std::optional<ForeignRequest> request);
     std::optional<Detour> detour_;
     ForeignResult detourResult_ = ForeignResult::None;
     // After the guest's frame: its result, if it has one, ends the detour.

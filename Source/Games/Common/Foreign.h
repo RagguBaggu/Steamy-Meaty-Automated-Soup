@@ -26,4 +26,12 @@ struct ForeignStart {
     uint16_t id = 0;   // SMB3: the level's map panel (Randomizer::LevelEntry::id)
 };
 
+// A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s
+// level (Cartridge's $7FFF00 numbering), which Cartridge plays as a detour;
+// the result comes back through the host's SetForeignResult.
+struct ForeignRequest {
+    uint8_t gameX2 = 0;
+    ForeignStart start;
+};
+
 } // namespace Games

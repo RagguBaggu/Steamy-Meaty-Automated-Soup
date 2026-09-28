@@ -15,8 +15,24 @@
 //  - a death, before the life is taken (PlayerState06_ShowLevelIntro):
 //    lives are the host's;
 //  - any way back to the shell (the X/Y quit, the pause menu's END): quit.
+//
+// As a host, a slot whose level-map entry names another game's level never
+// loads a level of its own: the level preview's first step asks Cartridge for
+// the other game's (HostForeignLevel), and on the frame the result is back
+// moves the run on the way SMB1's own end of that kind would:
+//  - cleared: the flagpole walk's end (the next slot, LoadNextSublevel);
+//  - cleared-boss: the castle cutscene's end (Cutscene_Finish: the next
+//    world) without the cutscene, which needs the castle on screen; the
+//    eighth world's slot plays Peach's cutscene, which is the ending;
+//  - died: PlayerState06_ShowLevelIntro's life lost -- a game over, or the
+//    slot again (and so the other game's level again);
+//  - quit: back to the shell.
 
 #include "Games/SMB1/Game.h"
+
+#include <utility>
+
+#include "Games/Common/ForeignContent.h"
 
 namespace Games::SMB1 {
 
@@ -48,6 +64,67 @@ bool Game::EndForeignLevel(ForeignResult result) {
     }
     if (foreignResult_ == ForeignResult::None) {
         foreignResult_ = result;
+    }
+    return true;
+}
+
+bool Game::HostForeignLevel() {
+    if (!RandoLevelShuffleOn() || currentWorld_ >= 8) {
+        return false;
+    }
+    const size_t slot = static_cast<size_t>(((currentWorld_ & 0x07) << 2) | (currentLevelNumberDisplay_ & 0x03));
+    const std::optional<ForeignRequest> request = ForeignRequestFor(options_.levelMap[slot], playerCurrentLifeCount_);
+    if (!request) {
+        return false;
+    }
+    switch (std::exchange(hostResult_, ForeignResult::None)) {
+        case ForeignResult::None:
+            hostRequest_ = request; // Cartridge runs it after this frame
+            return true;
+        case ForeignResult::Cleared:
+            // PlayerState05_LevelEndWalk's tail.
+            ++currentLevelNumberDisplay_;
+            ++currentLevel_;
+            currentStartingScreen_ = 0x00;
+            SwapToOtherPlayer();
+            LoadNextSublevel();
+            return true;
+        case ForeignResult::ClearedBoss:
+            if (currentWorld_ >= 0x07) {
+                // The eighth world: Peach's cutscene (past the bridge), the ending.
+                currentState_ = 0x01;
+                gameMode_ = 0x02;
+                return true;
+            }
+            // Cutscene_Finish.
+            currentLevel_ = 0x00;
+            currentLevelNumberDisplay_ = 0x00;
+            currentState_ = 0x00;
+            ++currentWorld_;
+            unknownRAM0BA5_ = 0x01;
+            SwapToOtherPlayer();
+            LoadLevelID();
+            ++unknownRAM0757_;
+            gameMode_ = 0x01;
+            return true;
+        case ForeignResult::Died:
+            // PlayerState06_ShowLevelIntro, from the slot's start.
+            fadeDirection_ = 0x01;
+            unknownRAM0E67_ = 0x01;
+            copyOfDisableSpriteOAMResetFlag_ = 0x00;
+            --playerCurrentLifeCount_;
+            if (playerCurrentLifeCount_ & 0x80) { // no lives left
+                currentState_ = 0x00;
+                gameMode_ = 0x03;
+                return true;
+            }
+            currentStartingScreen_ = 0x00;
+            SwapToOtherPlayer();
+            StartNextLevelAfterDeath();
+            return true;
+        case ForeignResult::Quit:
+            exitToShellRequested_ = true;
+            return true;
     }
     return true;
 }

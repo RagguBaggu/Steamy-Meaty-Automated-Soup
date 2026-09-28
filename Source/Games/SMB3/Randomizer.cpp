@@ -79,15 +79,15 @@ uint8_t Game::RandoShownWorld() const {
     return rando_.inContent ? rando_.slotWorld : R8(Ram::Global_CurrentWorld);
 }
 
-void Game::RandoPickLevel(bool battle) {
+int Game::RandoSlotBeingEntered(bool battle) const {
     const auto levels = Randomizer::Levels(3);
     if (battle || foreign_ || options_.levelMap.size() != levels.size() || rando_.inContent) {
-        return; // (a guest plays the level it is given)
+        return -1; // (a guest plays the level it is given)
     }
     const uint8_t world = R8(Ram::Global_CurrentWorld);
     const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
     if (world >= 0x08 || R8(0x073D + player) != 0) {
-        return; // the warp zone, or the throne room after a wand
+        return -1; // the warp zone, or the throne room after a wand
     }
     const uint8_t mapSprite = R8(Ram::Overworld_OWSprIDBeingEntered);
     int slot = -1;
@@ -106,9 +106,17 @@ void Game::RandoPickLevel(bool battle) {
             if (levels[i].world == world && levels[i].kind == Randomizer::LevelKind::WorldBoss) slot = static_cast<int>(i);
         }
     }
+    return slot;
+}
+
+void Game::RandoPickLevel(bool battle) {
+    const auto levels = Randomizer::Levels(3);
+    const int slot = RandoSlotBeingEntered(battle);
+    // (Another game's level, Foreign.cpp's HostForeignLevel, is past the table.)
     if (slot < 0 || options_.levelMap[static_cast<size_t>(slot)] >= levels.size()) {
         return;
     }
+    const uint8_t mapSprite = R8(Ram::Overworld_OWSprIDBeingEntered);
     const Randomizer::LevelEntry& content = levels[options_.levelMap[static_cast<size_t>(slot)]];
     if (&content == &levels[static_cast<size_t>(slot)]) {
         return; // plays its own
@@ -159,7 +167,7 @@ void Game::RandoPickLevel(bool battle) {
         W8(Ram::Level_PreviousSpriteDataLo + i, s);
     }
     rando_.inContent = true;
-    rando_.slotWorld = world;
+    rando_.slotWorld = R8(Ram::Global_CurrentWorld);
     W8(Ram::Global_CurrentWorld, content.world);
 }
 

@@ -99,7 +99,9 @@ void Cartridge::RunFrame() {
             if (GuestEndedDetour()) break;
             if (smb1_->TakeExitToShellRequest()) {
                 ReturnToShell();
+                break;
             }
+            ServeHostRequest(smb1_->TakeForeignRequest());
             break;
         case kGameX2SMBLL:
             smbll_->RunFrame();
@@ -107,7 +109,9 @@ void Cartridge::RunFrame() {
             if (GuestEndedDetour()) break;
             if (smbll_->TakeExitToShellRequest()) {
                 ReturnToShell();
+                break;
             }
+            ServeHostRequest(smbll_->TakeForeignRequest());
             break;
         case kGameX2SMB2U:
             smb2u_->RunFrame();
@@ -115,7 +119,9 @@ void Cartridge::RunFrame() {
             if (GuestEndedDetour()) break;
             if (smb2u_->TakeExitToShellRequest()) {
                 ReturnToShell(); // destroys the module, abandoning its fiber
+                break;
             }
+            ServeHostRequest(smb2u_->TakeForeignRequest());
             break;
         case kGameX2SMB3:
             smb3_->RunFrame();
@@ -123,7 +129,9 @@ void Cartridge::RunFrame() {
             if (GuestEndedDetour()) break;
             if (smb3_->TakeExitToShellRequest()) {
                 ReturnToShell();
+                break;
             }
+            ServeHostRequest(smb3_->TakeForeignRequest());
             break;
         default:
             ReturnToShell(); // unreachable once every game has a module
@@ -193,7 +201,13 @@ void Cartridge::ResetModule(uint8_t gameX2) {
     }
 }
 
-void Cartridge::BeginDetour(uint8_t guestGameX2, const ForeignStart& start) {
+void Cartridge::ServeHostRequest(std::optional<ForeignRequest> request) {
+    if (request && !detour_) {
+        BeginDetour(request->gameX2, request->start, true);
+    }
+}
+
+void Cartridge::BeginDetour(uint8_t guestGameX2, const ForeignStart& start, bool hostAsked) {
     const uint8_t hostGameX2 = ActiveGameX2();
     if (detour_ || hostGameX2 == 0 || guestGameX2 == hostGameX2 || guestGameX2 < kGameX2SMB1 || guestGameX2 > kGameX2SMB3) {
         return;
@@ -202,6 +216,7 @@ void Cartridge::BeginDetour(uint8_t guestGameX2, const ForeignStart& start) {
     detour_->machine = bus_.TakeSnapshot();
     detour_->hostGameX2 = hostGameX2;
     detour_->guestGameX2 = guestGameX2;
+    detour_->hostAsked = hostAsked;
     // The host's level has no guest enemies left in play: it is between
     // levels. The guest's start with none.
     guestDirector_.Clear();
@@ -237,8 +252,21 @@ bool Cartridge::GuestEndedDetour() {
     if (result == ForeignResult::None) {
         return false;
     }
+    const uint8_t host = detour_->hostGameX2;
+    const bool hostAsked = detour_->hostAsked;
     EndDetour();
     detourResult_ = result;
+    if (hostAsked) {
+        // The host takes it on its next frame, where it asked.
+        switch (host) {
+            case kGameX2SMB1: smb1_->SetForeignResult(result); break;
+            case kGameX2SMBLL: smbll_->SetForeignResult(result); break;
+            case kGameX2SMB2U: smb2u_->SetForeignResult(result); break;
+            case kGameX2SMB3: smb3_->SetForeignResult(result); break;
+            default: break;
+        }
+        detourResult_ = ForeignResult::None;
+    }
     return true;
 }
 

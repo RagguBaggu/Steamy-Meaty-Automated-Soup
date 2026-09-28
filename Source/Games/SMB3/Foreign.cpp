@@ -13,10 +13,27 @@
 //
 // The way out is CODE_208F7C, which every return from a level reaches: the
 // goal, a death ($0713), an end-of-level pipe, a wand, Bowser's end.
+//
+// As a host, a map panel whose level-map entry names another game's level is
+// entered as ever (the iris closes on it), and once CODE_29BF84 has picked
+// the level, HostForeignLevel plays the other game's instead: it asks
+// Cartridge for it, waits on the fiber for the result, and goes where the
+// level loop's end goes (CODE_208F76) with the level's outcome in SMB3's own
+// terms -- so the map does the rest as for SMB3's own level:
+//  - cleared: $0713 = 0, the panel cleared (a fortress's lock breaks on the
+//    map's side, keyed by the panel);
+//  - cleared-boss: the same, and for an airship slot the wand ($073D), so
+//    the throne room and the next world follow;
+//  - died: $0713 set: a life lost on the map, or the game over;
+//  - quit: back to the shell.
+// The panel's own clear is not a check: the guest reported its level's.
 
 #include "Games/SMB3/Game.h"
 
+#include <utility>
+
 #include "Core/Fiber.h"
+#include "Games/Common/ForeignContent.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 namespace Games::SMB3 {
@@ -72,6 +89,40 @@ void Game::EndForeignLevel(ForeignResult result) {
     for (;;) {
         Soup::Fiber::YieldToHost();
     }
+}
+
+std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
+    const int slot = RandoSlotBeingEntered(battle);
+    if (slot < 0) {
+        return std::nullopt;
+    }
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    const std::optional<ForeignRequest> request =
+        ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player));
+    if (!request) {
+        return std::nullopt;
+    }
+    hostResult_ = ForeignResult::None;
+    hostRequest_ = request;
+    while (hostResult_ == ForeignResult::None) {
+        Soup::Fiber::YieldToHost(); // Cartridge runs it; the result comes back here
+    }
+    checkPanel_ = 0; // the guest reported its level's check
+    checkMapSprite_ = 0;
+    const ForeignResult result = std::exchange(hostResult_, ForeignResult::None);
+    if (result == ForeignResult::Quit) {
+        ExitToShell();
+    }
+    W8(0x0713, result == ForeignResult::Died ? 0x01 : 0x00);
+    if (result == ForeignResult::ClearedBoss && Randomizer::Levels(3)[static_cast<size_t>(slot)].Boss()) {
+        W8(0x073D + player, 0x01); // the airship's wand: the throne room next
+    }
+    // CODE_208F57's end of a level (its VBlank wait left out: the NMI is
+    // still off here, as CODE_208680 left it before the level's load).
+    W8(0x074A + player, 0x01);
+    W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    return Next::Level_208F76;
 }
 
 } // namespace Games::SMB3
