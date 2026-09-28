@@ -35,7 +35,9 @@
 #include "Core/Bus.h"
 #include "Core/PPU.h"
 #include "Games/SMB3/Generated/Defs.h"
+#include "Games/SMB3/LevelEngine.h"
 #include "Games/SMB3/SpriteHomes.h"
+#include "Randomizer/ApIcon.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
 
@@ -397,16 +399,30 @@ void Game::EngineSlotHook(void* context, uint8_t kind, uint8_t slot, bool after)
 }
 
 void Game::RandoSendGuestTags() {
-    if (options_.enemyMap.empty()) {
-        return;
-    }
+    std::array<uint8_t, 128> tags{};
     std::array<bool, 16> used{};
     bool any = false;
-    for (uint8_t t : randoGfx_.tags) {
-        if (t != 0 && t < used.size() && randoGfx_.bankHome[t] != 0) {
-            used[t] = true;
-            any = true;
+    if (!options_.enemyMap.empty()) {
+        tags = randoGfx_.tags;
+        for (uint8_t t : randoGfx_.tags) {
+            if (t != 0 && t < used.size() && randoGfx_.bankHome[t] != 0) {
+                used[t] = true;
+                any = true;
+            }
         }
+    }
+    if (apIconDrawn_) {
+        // Archipelago's chest icon (LevelEngine::ApChestItem): OAM 0-8 from
+        // a bank of this frame's VRAM and sprite colours with the icon's
+        // characters and its class colour over them.
+        std::vector<uint8_t> vram(ppu_.DebugVRAM(), ppu_.DebugVRAM() + 0x10000);
+        std::vector<uint8_t> colors(ppu_.DebugCGRAM() + 0x100, ppu_.DebugCGRAM() + 0x200);
+        const uint8_t obsel = ppu_.DebugBG().obsel;
+        Randomizer::WriteApIconTiles(vram.data(), static_cast<uint16_t>((obsel & 0x07) * 0x2000), LevelEngine::kApIconTile);
+        Randomizer::WriteApIconColors(colors.data(), (LevelEngine::kApIconAttr >> 1) & 0x07, apIconClass_);
+        ppu_.SetGuestBank(kApIconBank, vram.data(), colors.data());
+        for (int e = 0; e < LevelEngine::kApIconEntries; ++e) tags[static_cast<size_t>(e)] = kApIconBank;
+        any = true;
     }
     if (!any) {
         if (randoGfx_.live) {
@@ -427,7 +443,7 @@ void Game::RandoSendGuestTags() {
         SpriteHomes::Overlay([this](uint32_t a) { return R8(a); }, home, vram.data(), colors.data());
         ppu_.SetGuestBank(b, vram.data(), colors.data());
     }
-    ppu_.SetObjGuestTags(randoGfx_.tags);
+    ppu_.SetObjGuestTags(tags);
     randoGfx_.live = true;
 }
 

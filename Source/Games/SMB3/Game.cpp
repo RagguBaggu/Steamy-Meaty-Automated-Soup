@@ -504,6 +504,7 @@ void Game::GetRand() {
 
 void Game::ResetSpriteOAM() {
     RandoClearGuestTags();
+    apIconDrawn_ = false;
     // SMB3_ResetSpriteOAMRt_Main ($22E0A9): D = the OAM buffer, and the word
     // $F000 (X = $00, Y = $F0: off the bottom of the screen) into every
     // entry's XDisp/YDisp, 32 entries per pass, X = $180 down to $000.

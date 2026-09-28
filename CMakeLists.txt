@@ -58,6 +58,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Catalog.cpp
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
+    Source/Randomizer/ApIcon.cpp
     Source/Randomizer/CatalogJson.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp

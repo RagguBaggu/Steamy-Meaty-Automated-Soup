@@ -1307,6 +1307,28 @@ grass in SMB2U.
   in the text's own encoding (a-z from $A0, A-Z from $BA). The warp
   whistle's message and the one-chest houses' "Hello!" keep theirs.
   Tested by reading the text box back out of VRAM (`--only toad`).
+- **Toad house chests give nothing locally in Archipelago mode** (user
+  request, same day). A chest's item is another world's, so with
+  `Options::toadHouseApItems` (`LevelEngine::ToadHouse::apItems`):
+  - `LevelEngine::ApChestItem` replaces the chest item's main routine. The
+    item box never opens and nothing is written to the inventory.
+  - The item rises straight out of the chest (the cartridge's `$D0` launch
+    speed, falling off by 2 a frame) and holds there until its wait runs
+    out. Then the house carries on as before: the next chest, or out after
+    the last.
+  - The item is drawn as the Archipelago icon (`Randomizer/ApIcon.h`): the
+    Archipelago logo's six circles in a ring, rasterised at 24x24 from the
+    logo's geometry, every circle in the chest's class colour (grey when
+    the class is unknown) with a black outline, the gaps between circles
+    black lines. It uses OAM entries 0-8, centred where the
+    cartridge draws its 16x16 item, and is drawn from GuGFX guest bank 63:
+    this frame's VRAM and sprite colours, with the icon's characters and
+    colours 1-2 of OBJ palette 7 over them.
+  - The class is taken as the chest opens, before its check marks it as
+    collected.
+  - Tested with every chest opened (`--only toad`): each chest shows the
+    icon in its own class's colour on every frame it is out, the box never
+    opens, the inventory stays empty, and the same three checks report.
 - **AP0 is complete.** Next is AP1: the client, the APWorld and the items,
   including the Progressive Powerup that will gate some pickups.
 

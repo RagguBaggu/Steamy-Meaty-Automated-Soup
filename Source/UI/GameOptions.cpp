@@ -86,6 +86,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smb3.reportChecks = ChecksActive(ctx, 3);
     smb3.itemClasses = itemClasses;
     smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
+    smb3.toadHouseApItems = ArchipelagoActive(ctx);   // and another world's item, shown as the AP icon
     cart->Smb3().SetOptions(smb3);
 }
 

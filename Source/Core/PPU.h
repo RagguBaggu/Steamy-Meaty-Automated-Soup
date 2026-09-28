@@ -151,6 +151,12 @@ public:
     // the frame twice cannot answer this for a game whose raster IRQ runs
     // inside RenderFrame.
     int DebugGuestPixelsDiffer(int index) const;
+    // For a harness: a guest bank's own OBJ colours (256 bytes), or nullptr.
+    const uint8_t* DebugGuestBankObjColors(int bank) const {
+        return bank > 0 && bank <= kGuestBankCount && !guestBanks_[static_cast<size_t>(bank)].objColors.empty()
+                   ? guestBanks_[static_cast<size_t>(bank)].objColors.data()
+                   : nullptr;
+    }
 
     // GuGFX guest sprites: sprites that are not in OAM at all -- another
     // game's enemies, drawn from that game's own graphics. Each is an OAM

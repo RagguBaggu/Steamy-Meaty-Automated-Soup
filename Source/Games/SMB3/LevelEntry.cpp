@@ -143,8 +143,9 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         engine.SetSpawnHook(&Game::EngineSpawnHook, this);
     }
     LevelEngine::ToadHouse house; // not in the cartridge: the check catalogue (Randomizer.cpp)
-    if (options_.reportChecks || options_.toadHouseAllChests) {
+    if (options_.reportChecks || options_.toadHouseAllChests || options_.toadHouseApItems) {
         house.allChests = options_.toadHouseAllChests;
+        house.apItems = options_.toadHouseApItems;
         house.chestClosed = &Game::ToadHouseChestClosed;
         house.context = this;
         engine.SetToadHouse(&house);
@@ -153,12 +154,18 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         Game* game;
         LevelEngine::ToadHouse& house;
         ~ReportChest() {
-            if (house.opened < 0 || !game->options_.reportChecks) return;
+            if (house.iconDrawn) game->apIconDrawn_ = true;
+            if (house.opened < 0) return;
+            uint32_t id = 0;
             if (game->checkWhiteHouse_ != 0) {
-                game->checks_.push_back(Randomizer::Smb3WhiteHouseLocation(game->checkWhiteHouse_));
+                id = Randomizer::Smb3WhiteHouseLocation(game->checkWhiteHouse_);
             } else if (game->checkPanel_ != 0) {
-                game->checks_.push_back(Randomizer::Smb3ChestLocation(game->checkPanel_, static_cast<uint8_t>(house.opened)));
+                id = Randomizer::Smb3ChestLocation(game->checkPanel_, static_cast<uint8_t>(house.opened));
             }
+            // The icon's colour: the class as the chest opens, before the check marks it.
+            game->apIconClass_ = id != 0 && game->options_.itemClasses ? game->options_.itemClasses(id)
+                                                                       : Randomizer::ItemClass::None;
+            if (id != 0 && game->options_.reportChecks) game->checks_.push_back(id);
         }
     } reportChest{this, house};
     std::vector<uint32_t> pickupHits; // not in the cartridge: the check catalogue (Randomizer.cpp)

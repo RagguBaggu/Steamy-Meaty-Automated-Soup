@@ -48,6 +48,7 @@
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
+#include "Randomizer/ApIcon.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
@@ -859,6 +860,7 @@ struct Rig {
         smb3.reportChecks = reportChecks;
         smb3.itemClasses = itemClasses;
         smb3.toadHouseAllChests = toadHouseAllChests;
+        smb3.toadHouseApItems = toadHouseApItems;
         smb3.levelReentry = levelReentry;
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
@@ -920,6 +922,7 @@ struct Rig {
     }
     bool reportChecks = false;
     bool toadHouseAllChests = false;
+    bool toadHouseApItems = false;
     bool levelReentry = false;
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
@@ -3509,9 +3512,22 @@ struct ToadVisit {
     bool refusedReopen = true;
     int items = 0;
     std::vector<uint32_t> checks;
+    // With apItems: whether the item box ever opened, and per chest opened
+    // how many frames OAM 0-3 were drawn from the icon's bank in the colour
+    // of that chest's class (TestItemClass) and in any other.
+    bool boxEverOpened = false;
+    std::vector<int> iconFrames, wrongColorFrames;
 };
 
-ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const std::string& shot) {
+// The icon's one colour (colour 1: the class's) as
+// Randomizer::WriteApIconColors writes it, in BGR555.
+uint16_t ApIconClassColor(Randomizer::ItemClass c) {
+    std::vector<uint8_t> colors(0x100);
+    Randomizer::WriteApIconColors(colors.data(), 7, c);
+    return static_cast<uint16_t>(colors[(7 * 16 + 1) * 2] | (colors[(7 * 16 + 1) * 2 + 1] << 8));
+}
+
+ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const std::string& shot, bool apItems = false) {
     namespace Ram = Games::SMB3::Ram;
     ToadVisit v;
     Rig r;
@@ -3520,6 +3536,8 @@ ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const st
     r.save->SwitchMode(r.bus, SaveMode::Archipelago);
     r.reportChecks = true;
     r.toadHouseAllChests = allChests;
+    r.toadHouseApItems = apItems;
+    if (apItems) r.itemClasses = TestItemClass;
     auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
     v.entered = EnterSmb3Panel(r, 0x4, 0x0C) && w8(Ram::Global_TilesetFromHeader) == 0x07;
     if (!v.entered) return v;
@@ -3548,8 +3566,20 @@ ToadVisit VisitToadHouse(bool allChests, const std::vector<int>& order, const st
         // The item's wait: the house either lets go or closes the box.
         const int levelFrames = r.smb3LevelFrames;
         bool done = false;
+        const uint16_t wantColor =
+            ApIconClassColor(TestItemClass(Randomizer::Smb3ChestLocation(0x040C, static_cast<uint8_t>(order[i]))));
+        v.iconFrames.push_back(0);
+        v.wrongColorFrames.push_back(0);
         for (int f = 0; f < 900 && !done; ++f) {
             r.Frame(0);
+            v.boxEverOpened = v.boxEverOpened || w8(Ram::Global_OpenReserveBoxFlag) != 0 || w8(Ram::Global_ReserveBoxState) != 0;
+            const auto tags = r.ppu.ObjGuestTags();
+            if (std::all_of(tags.begin(), tags.begin() + 9, [](uint8_t t) { return t == 63; })) {
+                const uint8_t* colors = r.ppu.DebugGuestBankObjColors(63);
+                const uint16_t color = colors ? static_cast<uint16_t>(colors[(7 * 16 + 1) * 2] | (colors[(7 * 16 + 1) * 2 + 1] << 8)) : 0;
+                (color == wantColor && r.ppu.DebugGuestPixelsDiffer(0) > 0 ? v.iconFrames.back() : v.wrongColorFrames.back())++;
+                if (v.iconFrames.back() == 40) r.Shot(shot + "_icon" + std::to_string(i));
+            }
             v.exited = w8(0x0014) != 0 || w8(Ram::Global_TilesetFromHeader) != 0x07;
             done = v.exited || (!itemOut() && w8(Ram::Global_ReserveBoxState) == 0 && w8(Ram::Global_OpenReserveBoxFlag) == 0);
         }
@@ -3636,6 +3666,24 @@ void CheckSmb3ToadHouse() {
     Check(all.refusedReopen, "nor does an open chest open again");
     Check(all.exited && all.items == 3, "the third lets the player go, with three items in the box: " +
                                             std::to_string(all.items));
+    Check(one.iconFrames == std::vector<int>{0} && all.iconFrames == std::vector<int>{0, 0, 0},
+          "without Archipelago items, no chest item is drawn from the icon's bank");
+
+    // Archipelago items: each chest's item is the Archipelago icon in its
+    // class's colour (TestItemClass: chest n -> class 1 + n), and nothing
+    // reaches the item box or the inventory.
+    const ToadVisit ap = VisitToadHouse(true, {1, 0, 2}, "smb3_toad_ap", true);
+    std::string frames;
+    for (size_t i = 0; i < ap.iconFrames.size(); ++i) {
+        frames += " " + std::to_string(ap.iconFrames[i]) + "/" + std::to_string(ap.wrongColorFrames[i]);
+    }
+    Check(ap.entered && ap.checks == want, "Archipelago items: the same three checks:" + name(ap.checks));
+    Check(ap.iconFrames.size() == 3 && ap.iconFrames[0] > 30 && ap.iconFrames[1] > 30 && ap.iconFrames[2] > 30 &&
+              ap.wrongColorFrames == std::vector<int>{0, 0, 0},
+          "each chest shows the icon in its class's colour (frames right/wrong per chest:" + frames + ")");
+    Check(!ap.boxEverOpened && ap.items == 0 && ap.exited && ap.stayedBetween,
+          std::string("the item box never opens, the inventory stays empty (") + std::to_string(ap.items) +
+              " items), and the house lets go after the third");
 }
 
 } // namespace

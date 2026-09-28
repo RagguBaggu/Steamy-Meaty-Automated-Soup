@@ -222,6 +222,10 @@ public:
         // player go (each one a check), where the cartridge leaves after the
         // first (LevelEngine::ToadHouse).
         bool toadHouseAllChests = false;
+        // Archipelago: a Toad house chest's item is another world's, so it
+        // gives nothing here and shows the Archipelago icon in its item's
+        // class colour instead (LevelEngine::ToadHouse::apItems).
+        bool toadHouseApItems = false;
         // A randomized run: a cleared level panel can be entered again, as
         // with Enhanced Save, whatever that option says (CODE_238BA7's
         // re-entry; the cleared bits themselves are Enhanced Save's).
@@ -595,6 +599,12 @@ private:
     std::vector<uint32_t> checks_;                   // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool tintInLevel_ = false;                  // a level's frames run, until it is left
+    // Archipelago's chest icon (Options::toadHouseApItems): the class of the
+    // chest opened last, taken as it opens (once checked, the lookup says
+    // None), and whether the engine drew its icon since ResetSpriteOAM.
+    Randomizer::ItemClass apIconClass_ = Randomizer::ItemClass::None;
+    bool apIconDrawn_ = false;
+    static constexpr int kApIconBank = 63; // Soup::PPU::kGuestBankCount: no other GuGFX user takes it
     uint16_t checkPanel_ = 0;
     uint8_t checkMapSprite_ = 0; // a Hammer Bros battle: the Bro's map-sprite slot + 1
     uint16_t checkWhiteHouse_ = 0;    // a white Toad house: the panel of the level that earned it

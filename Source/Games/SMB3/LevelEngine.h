@@ -83,8 +83,21 @@ public:
     // where the cartridge leaves the house. `chestClosed` answers for chest
     // 0-2, or -1 for any. Null for every engine but the ones Game runs with
     // either on.
+    //
+    // With apItems (Archipelago: the chest's item is another world's), the
+    // chest gives nothing here: no item box, no inventory slot. The item
+    // sprite rises straight out of the chest as the Archipelago icon
+    // (Randomizer/ApIcon.h, 24x24), drawn at OAM entries 0-8 with
+    // kApIconTile/kApIconAttr, which Game draws from a guest bank in the
+    // chest's class colour while `iconDrawn` says so. It holds there until
+    // the item's wait runs out.
+    static constexpr uint8_t kApIconTile = 0x00;  // name table 0: tiles $00-$02, $10-$12, $20-$22
+    static constexpr int kApIconEntries = 9;
+    static constexpr uint8_t kApIconAttr = 0x2E;  // priority 2, OBJ palette 7
     struct ToadHouse {
         bool allChests = false;
+        bool apItems = false;
+        bool iconDrawn = false; // the icon's OAM entries were written this pass
         int8_t opened = -1; // the chest just opened, for Game to report; -1: none
         bool (*chestClosed)(void* context, int chest) = nullptr;
         void* context = nullptr;
@@ -109,6 +122,8 @@ private:
                                (static_cast<uint32_t>(x >> 4) & 0xFFF));
     }
     ToadHouse* toadHouse_ = nullptr;
+    // The chest item's main routine with ToadHouse::apItems (LevelEngineSprites28a.cpp).
+    void ApChestItem();
     // SMB3_GetToadHouseChestItem_Main's pick: the player's third of the room.
     int ToadHouseChestUnderPlayer() const {
         const uint8_t playerX = R8(0x7E0000 | 0x005E); // Level_Player_XPosLo

@@ -4000,6 +4000,10 @@ void LevelEngine::SMB3_NorSpr034_ToadHouseToad_Status02_State02_DoNothing() {
 
 // SMB3_NorSpr035_ToadHouseChestItem_Status02_Main ($28C218; line 113370): sprite $35 (toad house chest item)'s main routine (status 2).
 void LevelEngine::SMB3_NorSpr035_ToadHouseChestItem_Status02_Main() {
+    if (toadHouse_ != nullptr && toadHouse_->apItems) {
+        ApChestItem(); // not in the cartridge: an Archipelago item
+        return;
+    }
     Lda(Ram::Level_Player_FreezePlayerTimer);
     if (Z()) goto CODE_28C220;
     Stz(Ram::Level_Player_SmokePuffAnimationTimer);
@@ -4121,6 +4125,54 @@ CODE_28C297:
     Sbc(0x10);
     Tay();
     if (!N()) goto CODE_28C297;
+}
+
+// Not in the cartridge (ToadHouse::apItems): the chest item's main routine
+// when the item is another world's. What the cartridge's does first stays
+// -- no smoke puff, the pads cleared while the item is out, the wait that
+// ends the house (or, with allChests and a chest still closed, only the
+// item) -- but the item box never opens and nothing goes in it: the item
+// rises straight out of the chest (its YSpeed $D0 falling off by 2 a frame,
+// as the cartridge's) and holds at the top, drawn as the Archipelago icon.
+void LevelEngine::ApChestItem() {
+    Lda(Ram::Level_Player_FreezePlayerTimer);
+    if (!Z()) Stz(Ram::Level_Player_SmokePuffAnimationTimer);
+    LdaImm(0x00);
+    Sta(Ram::Global_ControllerPress1);
+    Phx();
+    Ldx(Ram::Level_Player_CurrentCharacter);
+    Sta(Ram::Global_ControllerPress2P1 + x);
+    Plx();
+    Lda(Ram::NorSpr035_ToadHouseChestItem_WaitBeforeExitingLevelTimer + x);
+    if (Z()) {
+        if (toadHouse_->allChests && toadHouse_->chestClosed(toadHouse_->context, -1)) {
+            Sta(Ram::Level_NorSpr_CurrentStatus + x); // the item goes; the player stays
+            return;
+        }
+        Sta(0x0713); // the house is over, as the cartridge's STA $0713 / INC $14
+        IncM(0x0014);
+        return;
+    }
+    Lda(Ram::Level_NorSpr_YSpeed + x);
+    if (N()) {
+        CODE_27A7D9();
+        IncM(Ram::Level_NorSpr_YSpeed + x);
+        IncM(Ram::Level_NorSpr_YSpeed + x);
+    }
+    // The icon: 24x24 of nine 8x8 entries at OAM 0-8, centred where the
+    // cartridge draws its 16x16 item (Y - 1, X as it is: a Toad house is one
+    // screen).
+    const uint8_t top = static_cast<uint8_t>(R8(0x7E0000 | Ram::Level_NorSpr_YPosLo + x) - 1 - 4);
+    const uint8_t left = static_cast<uint8_t>(R8(0x7E0000 | Ram::Level_NorSpr_XPosLo + x) - 4);
+    for (uint32_t e = 0; e < static_cast<uint32_t>(kApIconEntries); ++e) {
+        const uint32_t oam = 0x7E0800 + e * 4, col = e % 3, row = e / 3;
+        W8(oam + 0, static_cast<uint8_t>(left + col * 8));
+        W8(oam + 1, static_cast<uint8_t>(top + row * 8));
+        W8(oam + 2, static_cast<uint8_t>(kApIconTile + col + row * 16));
+        W8(oam + 3, kApIconAttr);
+        W8(0x7E0A20 + e, 0x00); // small, X bit 8 clear
+    }
+    toadHouse_->iconDrawn = true;
 }
 
 // CODE_28C308 ($28C308; line 75580).
