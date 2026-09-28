@@ -40,17 +40,65 @@ struct Prompt {
 };
 Prompt g_prompt;
 
+// The lock notice (Boot::TakeBlockedChunk): a start a randomized run refused.
+struct Locked {
+    bool open = false;
+    uint8_t chunk = 0;    // file * 4 + game
+    uint8_t runGames = 0; // the file's run's games; 0: the file has no run yet
+};
+Locked g_locked;
+
+// The run the menu would start: its games and each one's settings.
+std::vector<uint8_t> RunSettingsForNewFile() {
+    Randomizer::GameSettings settings[Randomizer::kGameCount];
+    for (int g = 0; g < Randomizer::kGameCount; ++g) settings[g] = SettingsForNewFile(g);
+    return Randomizer::EncodeRunSettings(RunGamesForNewFile(), settings);
+}
+
+// A file's run's games (bit n: game n); 0 if it has no run (no records, or
+// only records from before runs).
+uint8_t FileRunGames(const Randomizer::Store& store, int file) {
+    for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+        if (const Randomizer::Record* r = store.Find(file, g)) {
+            if (const uint8_t games = Randomizer::RunGames(r->settingsVersion, r->settings)) return games;
+        }
+    }
+    return 0;
+}
+
 void GenerateAndProceed(UIContext& ctx, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed) {
     const int file = g_prompt.chunk >> 2;
     const uint8_t game = static_cast<uint8_t>(g_prompt.chunk & 3);
-    ctx.saveData->Records().Put(file, Randomizer::Generate(game, settingsVersion, settings, seed));
+    if (settingsVersion == Randomizer::kRunSettingsVersion) {
+        // A run: every game's record at once, so the levels dealt across them
+        // (levels from other games) are fixed together.
+        for (const Randomizer::Record& r : Randomizer::GenerateRun(settings, seed)) {
+            ctx.saveData->Records().Put(file, r);
+        }
+    } else {
+        ctx.saveData->Records().Put(file, Randomizer::Generate(game, settingsVersion, settings, seed));
+    }
     ctx.Cart()->Shell().AnswerRecordRequest(true);
     g_prompt.open = false;
 }
 
+// A file with records from before runs keeps them: its new game gets a record
+// of its own, as then, rather than a run generated over the others.
+bool FileHasRecords(const Randomizer::Store& store, int file) {
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        if (store.Find(file, g)) return true;
+    }
+    return false;
+}
+
 void AcceptRandomSeed(UIContext& ctx) {
-    const Randomizer::GameSettings settings = SettingsForNewFile(g_prompt.chunk & 3);
-    GenerateAndProceed(ctx, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(settings), Randomizer::RandomSeed());
+    const int file = g_prompt.chunk >> 2;
+    if (FileHasRecords(ctx.saveData->Records(), file)) {
+        GenerateAndProceed(ctx, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(SettingsForNewFile(g_prompt.chunk & 3)),
+                           Randomizer::RandomSeed());
+        return;
+    }
+    GenerateAndProceed(ctx, Randomizer::kRunSettingsVersion, RunSettingsForNewFile(), Randomizer::RandomSeed());
 }
 
 void AcceptSeedCode(UIContext& ctx) {
@@ -59,12 +107,39 @@ void AcceptSeedCode(UIContext& ctx) {
         g_prompt.error = "That is not a seed code (a letter may be mistyped).";
         return;
     }
+    const uint8_t game = static_cast<uint8_t>(g_prompt.chunk & 3);
+    if (code->settingsVersion == Randomizer::kRunSettingsVersion) {
+        if (FileHasRecords(ctx.saveData->Records(), g_prompt.chunk >> 2)) {
+            g_prompt.error = "This file already has seeds from before runs: a run's code needs a new file.";
+            return;
+        }
+        // A run's code: this game must be in it, and every game's options built.
+        const uint8_t games = Randomizer::RunGames(code->settingsVersion, code->settings);
+        if (games == 0) {
+            g_prompt.error = "That seed code was made by a newer version of the port.";
+            return;
+        }
+        if (!(games & (1u << game))) {
+            g_prompt.error = "That seed code's run does not include this game.";
+            return;
+        }
+        for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+            Randomizer::GameSettings part;
+            if ((games & (1u << g)) && (!Randomizer::DecodeSettingsForGame(code->settingsVersion, code->settings, g, part) ||
+                                        !Randomizer::SettingsAvailable(g, part))) {
+                g_prompt.error = "That seed code asks for options this version cannot do yet.";
+                return;
+            }
+        }
+        GenerateAndProceed(ctx, code->settingsVersion, code->settings, code->seed);
+        return;
+    }
     Randomizer::GameSettings decoded;
     if (!Randomizer::DecodeSettings(code->settingsVersion, code->settings, decoded)) {
         g_prompt.error = "That seed code was made by a newer version of the port.";
         return;
     }
-    if (!Randomizer::SettingsAvailable(static_cast<uint8_t>(g_prompt.chunk & 3), decoded)) {
+    if (!Randomizer::SettingsAvailable(game, decoded)) {
         g_prompt.error = "That seed code asks for options this version cannot do for this game yet.";
         return;
     }
@@ -84,6 +159,33 @@ const char* RandomizerCVar(int game, const char* setting) {
     return names.emplace(key, key).first->second.c_str();
 }
 
+uint8_t RunGamesForNewFile() {
+    const uint8_t games = static_cast<uint8_t>(CVarGetInt(kCVarRunGames, 0x0F) & 0x0F);
+    return games != 0 ? games : 0x0F;
+}
+
+uint16_t RandomizerBlockedMask(UIContext& ctx) {
+    if (!ctx.saveData || ctx.saveData->Mode() != SaveMode::Randomizer) {
+        return 0;
+    }
+    const Randomizer::Store& store = ctx.saveData->Records();
+    uint16_t mask = 0;
+    for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
+        bool anyRecord = false;
+        for (int g = 0; g < Randomizer::kGameCount; ++g) anyRecord = anyRecord || store.Find(file, g) != nullptr;
+        uint8_t games = FileRunGames(store, file);
+        if (!anyRecord) {
+            games = RunGamesForNewFile(); // a new run, as the menu would make it
+        } else if (games == 0) {
+            continue; // records from before runs: every game on its own
+        }
+        for (int g = 0; g < Randomizer::kGameCount; ++g) {
+            if (!(games & (1u << g))) mask = static_cast<uint16_t>(mask | (1u << (file * 4 + g)));
+        }
+    }
+    return mask;
+}
+
 Randomizer::GameSettings SettingsForNewFile(int game) {
     Randomizer::GameSettings s;
     s.levels = static_cast<Randomizer::LevelShuffle>(CVarGetInt(RandomizerCVar(game, "LevelShuffle"), 0) & 3);
@@ -96,7 +198,9 @@ Randomizer::GameSettings SettingsForNewFile(int game) {
     if (!Randomizer::LevelShuffleAvailable(static_cast<uint8_t>(game), s.levels)) {
         s.levels = Randomizer::LevelShuffle::Off;
     }
-    s.matchThemes = false;                         // R4
+    if (s.levels != Randomizer::LevelShuffle::OtherGames) {
+        s.matchThemes = false; // themes are for levels from other games
+    }
     {
         Randomizer::GameSettings probe;
         probe.enemies = s.enemies;
@@ -238,7 +342,16 @@ void ServiceShellRequests(UIContext& ctx) {
     }
 
     if (const std::optional<uint8_t> erased = shell.TakeErasedChunk()) {
-        ctx.saveData->Records().Erase(*erased >> 2, *erased & 3);
+        const int file = *erased >> 2;
+        if (FileRunGames(ctx.saveData->Records(), file) != 0) {
+            // A run's games were generated together: erasing one ends the run.
+            for (int g = 0; g < Randomizer::kGameCount; ++g) ctx.saveData->Records().Erase(file, g);
+        } else {
+            ctx.saveData->Records().Erase(file, *erased & 3);
+        }
+    }
+    if (const std::optional<uint8_t> blocked = shell.TakeBlockedChunk()) {
+        g_locked = {true, *blocked, FileRunGames(ctx.saveData->Records(), *blocked >> 2)};
     }
 
     const std::optional<uint8_t> pending = shell.PendingRecordRequest();
@@ -264,8 +377,51 @@ void ServiceShellRequests(UIContext& ctx) {
     }
 }
 
+void DrawLockedNotice() {
+    constexpr const char* kTitle = "File locked";
+    if (!g_locked.open) {
+        return;
+    }
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    const int file = g_locked.chunk >> 2;
+    const int game = g_locked.chunk & 3;
+    std::string games;
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        const uint8_t in = g_locked.runGames != 0 ? g_locked.runGames : RunGamesForNewFile();
+        if (in & (1u << g)) games += std::string(games.empty() ? "" : ", ") + kGameNames[g];
+    }
+    ImGui::Text("%s, file %c", kGameNames[game], 'A' + file);
+    ImGui::Spacing();
+    if (g_locked.runGames != 0) {
+        ImGui::TextUnformatted("This file slot is locked: a randomized run that does not include");
+        ImGui::Text("%s is using it.", kGameNames[game]);
+        ImGui::Spacing();
+        ImGui::Text("The run plays: %s.", games.c_str());
+        ImGui::TextUnformatted("Pick another file for this game, or erase the run's file to free the slot.");
+    } else {
+        ImGui::Text("The Randomizer menu's run leaves out %s,", kGameNames[game]);
+        ImGui::TextUnformatted("so a new randomized file cannot start with it.");
+        ImGui::Spacing();
+        ImGui::Text("New runs play: %s.", games.c_str());
+        ImGui::TextUnformatted("Add the game under Randomizer > Games in the run to start it here.");
+    }
+    ImGui::Spacing();
+    if (ImGui::Button("OK", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        g_locked.open = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void DrawRandomizerPrompt(UIContext& ctx) {
     constexpr const char* kTitle = "New randomized game";
+    DrawLockedNotice();
     if (!g_prompt.open || !ctx.Cart() || !ctx.saveData) {
         return;
     }
@@ -283,7 +439,12 @@ void DrawRandomizerPrompt(UIContext& ctx) {
     ImGui::TextUnformatted("This file has no seed yet. Its seed and settings are fixed now,");
     ImGui::TextUnformatted("and later changes to the Randomizer menu will not affect it.");
     ImGui::Spacing();
-    ImGui::Text("Settings: %s", Randomizer::DescribeSettings(SettingsForNewFile(game), static_cast<uint8_t>(game)).c_str());
+    // The run the menu makes: every game in it is generated now.
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        if (RunGamesForNewFile() & (1u << g)) {
+            ImGui::Text("%s: %s", kGameNames[g], Randomizer::DescribeSettings(SettingsForNewFile(g), static_cast<uint8_t>(g)).c_str());
+        }
+    }
     if (Randomizer::Levels(static_cast<uint8_t>(game)).empty()) {
         ImGui::TextDisabled("No shuffle is built for this game yet: its seeds play the normal layout for now.");
     }

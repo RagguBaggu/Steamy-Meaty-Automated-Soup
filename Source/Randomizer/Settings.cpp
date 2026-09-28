@@ -68,6 +68,44 @@ bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSetti
     return true;
 }
 
+std::vector<uint8_t> EncodeRunSettings(uint8_t games, const GameSettings (&settings)[kGameCount]) {
+    std::vector<uint8_t> blob{static_cast<uint8_t>(games & 0x0F)};
+    for (int g = 0; g < kGameCount; ++g) {
+        if (games & (1u << g)) {
+            const std::vector<uint8_t> part = EncodeSettings(settings[g]);
+            blob.insert(blob.end(), part.begin(), part.end());
+        }
+    }
+    return blob;
+}
+
+uint8_t RunGames(uint8_t version, const std::vector<uint8_t>& blob) {
+    if (version != kRunSettingsVersion || blob.empty() || (blob[0] & 0xF0) != 0) {
+        return 0;
+    }
+    const uint8_t games = blob[0];
+    int count = 0;
+    for (int g = 0; g < kGameCount; ++g) count += (games >> g) & 1;
+    return blob.size() == 1u + 3u * static_cast<size_t>(count) ? games : 0;
+}
+
+bool DecodeSettingsForGame(uint8_t version, const std::vector<uint8_t>& blob, uint8_t game, GameSettings& out) {
+    if (version != kRunSettingsVersion) {
+        return DecodeSettings(version, blob, out);
+    }
+    const uint8_t games = RunGames(version, blob);
+    if (game >= kGameCount || !(games & (1u << game))) {
+        return false;
+    }
+    size_t at = 1;
+    for (uint8_t g = 0; g < game; ++g) {
+        if (games & (1u << g)) at += 3;
+    }
+    return DecodeSettings(2, std::vector<uint8_t>(blob.begin() + static_cast<std::ptrdiff_t>(at),
+                                                  blob.begin() + static_cast<std::ptrdiff_t>(at + 3)),
+                          out);
+}
+
 std::string DescribeSettings(const GameSettings& s, uint8_t game) {
     static const char* kLevels[] = {"off", "within worlds", "any world", "other games"};
     static const char* kEnemies[] = {"off", "this game", "all games"};

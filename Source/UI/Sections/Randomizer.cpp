@@ -132,6 +132,26 @@ void DrawSaveModes(UI::UIContext& ctx) {
         }
     }
 
+    // A run's games (plan §4.1): new randomized files generate every one of
+    // them together, and the file is locked for the rest.
+    UI::SectionHeader("Games in the run");
+    ImGui::TextWrapped("A NEW randomized file is a run of these games, generated together from one seed (so levels "
+                       "from other games are dealt across them). A game left out is locked on that file: starting it "
+                       "there is refused.");
+    {
+        const uint8_t games = UI::RunGamesForNewFile();
+        for (int g = 0; g < Randomizer::kGameCount; ++g) {
+            bool in = (games & (1u << g)) != 0;
+            if (g > 0) ImGui::SameLine();
+            // At least one game stays in.
+            ImGui::BeginDisabled(in && (games & ~(1u << g)) == 0);
+            if (ImGui::Checkbox(UI::GameTabName(UI::kAllGames[static_cast<size_t>(g)]), &in)) {
+                UI::CVarSetInt(UI::kCVarRunGames, static_cast<int32_t>(in ? (games | (1u << g)) : (games & ~(1u << g))));
+            }
+            ImGui::EndDisabled();
+        }
+    }
+
     UI::SectionHeader("This mode's randomized files");
     if (mode != Games::SMAS::SaveMode::Randomizer) {
         UI::Notice("Only Randomizer mode has seeds so far.");
@@ -210,8 +230,9 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
         }
         ImGui::EndCombo();
     }
-    UI::HelpMarker("Which level each slot plays. Castles, fortresses and airships only trade with each other. "
-                   "Levels from other games come later.");
+    UI::HelpMarker("Which level each slot plays. Castles, fortresses and airships only trade with each other.\n"
+                   "Levels from other games: this game's levels join one pool with every other game in the run "
+                   "set the same way, and each of those levels is dealt to one of their slots.");
 
     if (game == 1) {
         static const char* const kWorlds[] = {"Worlds 1-8", "Worlds 1-9, then A-D", "Worlds 1-D together"};
@@ -277,10 +298,13 @@ void DrawNewFileSettings(UI::UIContext&, UI::GameID gameId) {
                    "from elsewhere needs its tiles loaded too.");
     }
 
-    UI::Notice("Coming later: levels, enemies and characters from the other games.");
-    ImGui::BeginDisabled(true);
+    ImGui::BeginDisabled(current != static_cast<int>(Randomizer::LevelShuffle::OtherGames));
     UI::CVarCheckbox("Match themes", UI::RandomizerCVar(game, "MatchThemes"), false,
-                     "With levels from other games: an underground slot gets an underground level, a castle a castle.");
+                     "With levels from other games: an underground slot gets an underground level, a castle a castle. "
+                     "It applies when every game using levels from other games has it on.");
+    ImGui::EndDisabled();
+    UI::Notice("Coming later: characters from the other games.");
+    ImGui::BeginDisabled(true);
     UI::CVarCheckbox("Random character", UI::RandomizerCVar(game, "RandomCharacter"), false,
                      "In levels from other games, play as one of that game's characters.");
     ImGui::EndDisabled();

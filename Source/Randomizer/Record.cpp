@@ -176,7 +176,7 @@ std::string Record::Hash() const {
 
 std::optional<GameSettings> Record::DecodedSettings() const {
     GameSettings s;
-    if (!DecodeSettings(settingsVersion, settings, s)) {
+    if (!DecodeSettingsForGame(settingsVersion, settings, game, s)) {
         return std::nullopt;
     }
     return s;

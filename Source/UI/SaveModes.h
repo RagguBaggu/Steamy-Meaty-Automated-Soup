@@ -44,6 +44,15 @@ void DrawRandomizerPrompt(UIContext& ctx);
 // into the 256x224 picture. Nothing in VRAM, CGRAM or OAM changes.
 void DrawFrameOverlay(UIContext& ctx, uint32_t* framebuffer);
 
+// The games a NEW randomized file's run plays (bit n: game n; plan §4.1
+// "Games in the run"), for runs started from the Randomizer menu.
+inline constexpr const char* kCVarRunGames = "gRandomizer.RunGames";
+uint8_t RunGamesForNewFile();
+// Randomizer mode's locked starts (Boot::Options::randomizerBlockedMask):
+// file * 4 + game for each game a file's run leaves out -- or, on a file
+// with no run yet, that the menu's run would leave out.
+uint16_t RandomizerBlockedMask(UIContext& ctx);
+
 // The Randomizer menu's settings for a new file of `game` (0 SMB1, 1 The
 // Lost Levels, 2 SMB2U, 3 SMB3), with the logic-relevant Enhancements
 // snapshotted in (plan §2.4).

@@ -186,7 +186,7 @@ bool LevelShuffleAvailable(uint8_t game, LevelShuffle mode) {
         case LevelShuffle::Off: return true;
         case LevelShuffle::WithinWorld:
         case LevelShuffle::AnyWorld: return !Levels(game).empty();
-        case LevelShuffle::OtherGames: return false; // R4
+        case LevelShuffle::OtherGames: return !Levels(game).empty(); // R4: a run's shared pool (GenerateRun)
     }
     return false;
 }
@@ -199,8 +199,9 @@ bool SettingsAvailable(uint8_t game, const GameSettings& settings) {
                            (settings.enemies == EnemyShuffle::OwnGame && EnemyShuffleAvailable(game)) ||
                            (settings.enemies == EnemyShuffle::AllGames && EnemyShuffleAvailable(game) && guestsOk);
     const bool waterOk = !settings.waterEnemiesAnywhere || settings.enemies != EnemyShuffle::Off;
-    return LevelShuffleAvailable(game, settings.levels) && !settings.matchThemes && enemiesOk && waterOk &&
-           !settings.randomCharacter;
+    // Match themes: for levels from other games (R4).
+    const bool themesOk = !settings.matchThemes || settings.levels == LevelShuffle::OtherGames;
+    return LevelShuffleAvailable(game, settings.levels) && themesOk && enemiesOk && waterOk && !settings.randomCharacter;
 }
 
 // --- Enemies -----------------------------------------------------------------

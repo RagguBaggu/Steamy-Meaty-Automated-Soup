@@ -813,6 +813,7 @@ struct Rig {
         shell.saveModeSwitcher = switcher;
         shell.saveMode = static_cast<uint8_t>(save->Mode());
         shell.randomizerRecordMask = save->Records().PresenceMask();
+        shell.randomizerBlockedMask = blockedMask;
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
@@ -924,6 +925,7 @@ struct Rig {
     bool toadHouseAllChests = false;
     bool toadHouseApItems = false;
     bool levelReentry = false;
+    uint16_t blockedMask = 0; // Boot::Options::randomizerBlockedMask
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
@@ -4197,6 +4199,167 @@ void CheckSmb3Host() {
               std::to_string(died.livesAfter) + ")");
 }
 
+// --- R4 unit 5: runs, and levels from other games in the generator ----------------
+
+// Every game's settings for a run test: `levels` for each, Match themes as
+// given, The Lost Levels on `worlds`.
+std::vector<uint8_t> RunBlob(uint8_t games, Randomizer::LevelShuffle levels, bool themes,
+                             Randomizer::LostLevelsWorlds worlds = Randomizer::LostLevelsWorlds::AllTogether) {
+    Randomizer::GameSettings settings[Randomizer::kGameCount];
+    for (auto& g : settings) {
+        g.levels = levels;
+        g.matchThemes = themes;
+    }
+    settings[1].lostLevelsWorlds = worlds;
+    return Randomizer::EncodeRunSettings(games, settings);
+}
+
+void CheckRunGenerator() {
+    std::printf("\n-- R4: runs, and levels from other games dealt across them --\n");
+    using Randomizer::LevelShuffle;
+    struct Seen {
+        std::map<std::pair<uint8_t, uint16_t>, int> uses;
+        int foreign = 0, kindMismatch = 0, themeMismatch = 0;
+    };
+    // Every slot's content, across the run's records.
+    auto survey = [](const std::vector<Randomizer::Record>& run) {
+        Seen seen;
+        for (const Randomizer::Record& r : run) {
+            const auto levels = Randomizer::Levels(r.game);
+            for (size_t i = 0; i < r.levelMap.size() && i < levels.size(); ++i) {
+                const uint16_t e = r.levelMap[i];
+                const uint8_t game = Randomizer::IsForeignContent(e) ? Randomizer::ForeignContentGame(e) : r.game;
+                const uint16_t index = Randomizer::IsForeignContent(e) ? Randomizer::ForeignContentIndex(e) : e;
+                ++seen.uses[{game, index}];
+                seen.foreign += Randomizer::IsForeignContent(e) ? 1 : 0;
+                const auto& content = Randomizer::Levels(game)[index];
+                seen.kindMismatch += content.kind != levels[i].kind;
+                seen.themeMismatch += content.theme != levels[i].theme;
+            }
+        }
+        return seen;
+    };
+    size_t allLevels = 0;
+    for (uint8_t g = 0; g < 4; ++g) allLevels += Randomizer::Levels(g).size();
+
+    const std::vector<uint8_t> all = RunBlob(0x0F, LevelShuffle::OtherGames, false);
+    const auto run = Randomizer::GenerateRun(all, 0x5EED);
+    const Seen seen = survey(run);
+    bool once = seen.uses.size() == allLevels;
+    for (const auto& [key, n] : seen.uses) once = once && n == 1;
+    Check(run.size() == 4 && once, "all four games, levels from other games: each of the " + std::to_string(allLevels) +
+                                       " levels is dealt exactly once across the run");
+    Check(seen.foreign > 100 && seen.kindMismatch == 0,
+          std::to_string(seen.foreign) + " slots hold another game's level, and every slot keeps its kind (bosses with bosses)");
+    const Seen themed = survey(Randomizer::GenerateRun(RunBlob(0x0F, LevelShuffle::OtherGames, true), 0x5EED));
+    Check(themed.themeMismatch == 0 && themed.kindMismatch == 0 && themed.foreign > 0,
+          "with Match themes on everywhere, every slot also gets a level of its own theme");
+    bool same = true;
+    for (const Randomizer::Record& r : run) {
+        same = same && Randomizer::Generate(r.game, Randomizer::kRunSettingsVersion, all, 0x5EED) == r &&
+               r.DecodedSettings() && r.DecodedSettings()->levels == LevelShuffle::OtherGames;
+    }
+    Check(same && Randomizer::GenerateRun(all, 0x5EED) == run,
+          "the same seed makes the same run, and Generate(game, 3) is that run's record for the game");
+
+    // The Lost Levels left out; then in, playing worlds 1-8 only.
+    const auto noLl = Randomizer::GenerateRun(RunBlob(0x0D, LevelShuffle::OtherGames, false), 7);
+    const Seen noLlSeen = survey(noLl);
+    bool llAbsent = noLl.size() == 3;
+    for (const auto& [key, n] : noLlSeen.uses) llAbsent = llAbsent && key.first != 1;
+    Check(llAbsent, "a run without The Lost Levels: no record for it, and none of its levels in any table");
+    const auto ll18 = Randomizer::GenerateRun(RunBlob(0x0F, LevelShuffle::OtherGames, false, Randomizer::LostLevelsWorlds::OneToEight), 7);
+    const Seen ll18Seen = survey(ll18);
+    bool unplayedStay = true;
+    for (const Randomizer::Record& r : ll18) {
+        if (r.game != 1) continue;
+        const auto levels = Randomizer::Levels(1);
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (levels[i].world >= 8) unplayedStay = unplayedStay && r.levelMap[i] == i;
+        }
+    }
+    for (const Randomizer::Record& r : ll18) {
+        for (uint16_t e : r.levelMap) {
+            if (Randomizer::IsForeignContent(e) && Randomizer::ForeignContentGame(e) == 1)
+                unplayedStay = unplayedStay && Randomizer::Levels(1)[Randomizer::ForeignContentIndex(e)].world < 8;
+        }
+    }
+    Check(unplayedStay, "The Lost Levels on worlds 1-8: worlds 9-D are neither dealt out nor dealt to");
+
+    // Mixed: SMB1 alone on levels from other games (a pool of its own), SMB3
+    // on levels from any world (its own shuffle, as a version 2 record's).
+    Randomizer::GameSettings mixed[Randomizer::kGameCount];
+    mixed[0].levels = LevelShuffle::OtherGames;
+    mixed[3].levels = LevelShuffle::AnyWorld;
+    const std::vector<uint8_t> mixedBlob = Randomizer::EncodeRunSettings(0x0F, mixed);
+    const auto mixedRun = Randomizer::GenerateRun(mixedBlob, 99);
+    bool smb1Own = true, smb3AsBefore = false;
+    for (const Randomizer::Record& r : mixedRun) {
+        if (r.game == 0) {
+            for (uint16_t e : r.levelMap) smb1Own = smb1Own && !Randomizer::IsForeignContent(e);
+        }
+        if (r.game == 3) {
+            smb3AsBefore = r.levelMap == Randomizer::Generate(3, 2, Randomizer::EncodeSettings(mixed[3]), 99).levelMap;
+        }
+    }
+    Check(smb1Own && smb3AsBefore,
+          "one game alone on levels from other games keeps its own levels; another game's own shuffle is as before");
+
+    // A run's seed code carries every game's settings.
+    Randomizer::SeedCode code;
+    code.settingsVersion = Randomizer::kRunSettingsVersion;
+    code.settings = all;
+    code.seed = 0x5EED;
+    const auto parsed = Randomizer::ParseSeedCode(Randomizer::FormatSeedCode(code));
+    Check(parsed && parsed->settingsVersion == 3 && parsed->settings == all && parsed->seed == 0x5EED &&
+              Randomizer::RunGames(3, parsed->settings) == 0x0F,
+          "a run's seed code round-trips: " + Randomizer::FormatSeedCode(code));
+}
+
+// A run in play: find a seed whose SMB1 slot 1-1 holds another game's level;
+// starting SMB1 on that run's record plays it (the detour, into that game).
+void CheckRunInPlay() {
+    std::printf("\n-- R4: a generated run in play --\n");
+    const std::vector<uint8_t> all = RunBlob(0x0F, Randomizer::LevelShuffle::OtherGames, false);
+    Randomizer::Record smb1;
+    uint64_t seed = 1;
+    for (; seed < 200; ++seed) {
+        smb1 = Randomizer::Generate(0, Randomizer::kRunSettingsVersion, all, seed);
+        if (!smb1.levelMap.empty() && Randomizer::IsForeignContent(smb1.levelMap[0])) break;
+    }
+    const uint8_t guestGame = Randomizer::ForeignContentGame(smb1.levelMap[0]);
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_run_play"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    for (const Randomizer::Record& rec : Randomizer::GenerateRun(all, seed)) r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1500 && !r.cart->InDetour(); ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    Check(r.cart->InDetour() && r.cart->ActiveGameX2() == (guestGame + 1) * 2,
+          "seed " + std::to_string(seed) + ": SMB1's slot 1-1 holds " + Randomizer::LocationName(Randomizer::LevelClearLocation(0, 0, 0)) +
+              "'s replacement from game " + std::to_string(guestGame) + ", and starting SMB1 plays it there");
+
+    // A locked file: the start is refused and reported, and nothing launches.
+    Rig g;
+    g.Boot(FreshDir("smas_randomizer_check_locked"));
+    g.ToGameSelect(0);
+    g.Tap(Input::kR, 20); // Randomizer mode
+    g.blockedMask = 0x0001; // file A's SMB1
+    g.Tap(Input::kStart, 60);
+    g.Tap(Input::kStart, 10);
+    const auto blocked = g.cart->Shell().TakeBlockedChunk();
+    bool launched = false;
+    for (int f = 0; f < 120; ++f) {
+        g.Frame(0);
+        launched = launched || g.bus.Read8(0x7FFF00) != 0;
+    }
+    Check(blocked && *blocked == 0 && !g.cart->Shell().PendingRecordRequest() && !launched,
+          "a locked file: Start is refused (chunk reported for the notice), no record asked for, nothing launched");
+}
+
 void CheckDetour() {
     std::printf("\n-- R4: a detour into another game, and back (Cartridge::BeginDetour) --\n");
     CheckDetourPair(true);
@@ -4209,6 +4372,8 @@ void CheckDetour() {
     CheckSmbHost(0x04);
     CheckSmb2uHost();
     CheckSmb3Host();
+    CheckRunGenerator();
+    CheckRunInPlay();
 }
 
 void CheckSmb3ToadHouse() {
@@ -4285,6 +4450,9 @@ int main(int argc, char** argv) {
         CheckPickupCatalogue();
     } else if (g_only == "detour") {
         CheckDetour();
+    } else if (g_only == "run") {
+        CheckRunGenerator();
+        CheckRunInPlay();
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {

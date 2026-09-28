@@ -33,7 +33,9 @@ namespace Randomizer {
 // Version 8: SMB3's enemies too (guest banks for other levels' graphics).
 // Version 9: enemies from all games (R5): the same enemy seed, with the
 // all-games flag and the guest games in the enemy map's flags.
-inline constexpr uint16_t kGeneratorVersion = 9;
+// Version 10: runs (settings version 3, GenerateRun) and levels from other
+// games (R4): version 1-2 settings generate what version 9 did.
+inline constexpr uint16_t kGeneratorVersion = 10;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves
@@ -47,6 +49,18 @@ uint64_t StreamSeed(uint16_t generatorVersion, uint8_t game, uint8_t settingsVer
                     const std::vector<uint8_t>& settings, uint64_t seed);
 
 Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed);
+
+// A run (settings version 3, Settings.h): a record for each of its games,
+// generated together. Each game's own shuffles draw from its own stream, as
+// its version 2 settings alone would. Then the games whose level shuffle is
+// "levels from other games" share one pool: every level of theirs (a Lost
+// Levels world the run never plays is left out) is dealt to one of their
+// slots, each exactly once, a boss level only to a boss slot (by kind, as
+// the same-game shuffle does), and by theme too when every one of them has
+// Match themes on. A slot given another game's level holds
+// ForeignContent(game, index) (Catalog.h). Generate(game, 3, ...) is this
+// run's record for `game`.
+std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_t seed);
 
 class Rng;
 // The level table for `game` (Catalog.h's numbering), drawn from `rng`;

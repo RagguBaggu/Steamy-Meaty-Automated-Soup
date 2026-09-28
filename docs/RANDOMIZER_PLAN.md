@@ -262,8 +262,9 @@ seed, over one pool of all their levels, so each level appears exactly once
 across the run. The boss rule and Match themes apply within that pool.
 Options 1 and 2 stay per game, among the chosen games.
 
-Open: what an excluded game does if it is launched from that file. It could
-play unrandomized with no checks, or be refused on game select.
+A game left out is **refused on game select** (decided 2026-09-27). The shell
+plays its Wrong sound, and an ImGui notice says the file slot is locked
+because a randomized run that does not include that game is using it.
 
 **The boss rule** (decided 2026-09-27, "at least for now"): in every option,
 boss-ending levels trade only with other boss-ending levels. The toggle
@@ -475,8 +476,48 @@ SMB2U/SMB3, its fiber) is simply left alone.
        and the slot again;
      - SMB3 hosting SMB1 1-1: back on its map with the panel cleared, or a
        life lost.
-5. **The generator's option 3**, with Match themes and the games in the
-   run:
+5. **The generator's option 3** (done, 2026-09-27; generator version 10).
+   - **Settings version 3 is a run blob:** the games mask, then each
+     included game's three-byte settings. Every record of the run keeps
+     the whole blob; `DecodeSettingsForGame` reads its part, and
+     `RunGames` gives the mask.
+   - **`GenerateRun`:** each game's own shuffles come from its own stream,
+     exactly as its version 2 settings alone would give. Then one shared
+     stream deals the pool of every game set to "levels from other games",
+     by kind (and by theme when all of them have Match themes on). Each
+     level is dealt once. A Lost Levels world the run never plays is left
+     out.
+   - **The app:** a NEW file with no records generates the whole run (the
+     Randomizer page's new "Games in the run" checkboxes, `gRandomizer.RunGames`)
+     and puts every record at once. A run's seed code carries all of it. A
+     file with records from before runs keeps them, and a new game there
+     gets its own record. Erasing any game of a run erases the whole run.
+     Match themes is enabled with levels from other games.
+   - **The lock:** `Boot::Options::randomizerBlockedMask` marks the games a
+     file's run leaves out, or that the menu's run would on a file with no
+     run yet. Starting one plays Wrong (`$2A`) and is reported
+     (`TakeBlockedChunk`) for the "File locked" notice.
+   - **Tested** (`RandomizerCheck --only run`):
+     - all 185 levels are dealt exactly once, 120 of them to another game's
+       slot, with kinds kept and themes kept when asked;
+     - the run is the same for the same seed, and `Generate(game, 3)` is
+       its record;
+     - a run without The Lost Levels has none of its levels, and worlds 1-8
+       leave 9-D alone;
+     - a mixed run leaves the same-game modes as they were;
+     - a run's seed code round-trips;
+     - a generated run plays: seed 1's SMB1 slot 1-1 holds a Lost Levels
+       level, and starting SMB1 detours into it;
+     - a locked file refuses the start and launches nothing.
+   - **Not yet:**
+     - Archipelago mode's games in the run (its settings will come from
+       `slot_data`, AP1).
+     - A beatability solver. The kinds rule already keeps every host's
+       world order and boss exits whole: a fortress panel only ever holds a
+       fortress.
+
+   The original breakdown of this unit, with Match themes and the games in
+   the run:
    - a file-wide "Games in the run" setting, with the chosen games'
      records generated together over one shared pool (each level once),
      and `levelMap` entries naming another game's level (`0x8000 | game <<
@@ -649,7 +690,7 @@ feature is off in Normal mode:
 | **R3** | Same-game enemy randomizer | R1, atlas and extended OBJ (§8.2) | The enemy catalogue, option 1 with the water toggle, the four hooks in §5.2. |
 | **AP0** | The check catalogue | R1 | An every-level sweep and pickup/bump hooks that record checks locally. *Done 2026-09-27: level clears, SMB3's Toad house chests (white and secret houses too) and Hammer Bros, every coin and item block, SMB2U's grass.* |
 | **AP1** | Client, APWorld, items | AP0, R2 | Archipelago mode end to end with same-game shuffles. |
-| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-4 done (the detour; all four games as guests and as hosts).* |
+| **R4** | Levels from other games | F1 (§4.4), R2 | Option 3 plus themes, the result protocol, native characters, character profiles. *Begun 2026-09-27: units 1-5 done (the detour; all four games as guests and hosts; runs and option 3 in the generator). Unit 6, characters, is left.* |
 | **R5** | Enemies from other games | R3, guest-enemy adapter | Option 2, one enemy at a time. |
 | **R6** | Guest players | R4, GuGFX (§8.3) | The full random-character option. |
 

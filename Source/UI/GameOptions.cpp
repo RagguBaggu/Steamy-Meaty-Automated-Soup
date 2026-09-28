@@ -30,6 +30,7 @@ void ApplyGameOptions(UIContext& ctx) {
         shell.saveModeSwitcher = true;
         shell.saveMode = static_cast<uint8_t>(ctx.saveData->Mode());
         shell.randomizerRecordMask = ctx.saveData->Records().PresenceMask();
+        shell.randomizerBlockedMask = RandomizerBlockedMask(ctx); // runs that leave a game out
     }
     cart->Shell().SetOptions(shell);
 

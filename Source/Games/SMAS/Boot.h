@@ -244,6 +244,10 @@ public:
         // randomizer record, bit file * 4 + game. Starting one without asks
         // the app for one first (PendingRecordRequest).
         uint16_t randomizerRecordMask = 0;
+        // The same numbering: chunks a randomized run has locked -- the file
+        // belongs to a run that leaves that game out (plan §4.1). Starting
+        // one plays the Wrong sound and reports it (TakeBlockedChunk).
+        uint16_t randomizerBlockedMask = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -278,6 +282,12 @@ public:
     // The chunk the erase menu just erased, once, so the app can drop its
     // record.
     std::optional<uint8_t> TakeErasedChunk();
+    // A start refused by randomizerBlockedMask (file * 4 + game), once.
+    std::optional<uint8_t> TakeBlockedChunk() {
+        const uint8_t x = blockedChunk_;
+        blockedChunk_ = 0xFF;
+        return x == 0xFF ? std::nullopt : std::optional<uint8_t>(x);
+    }
 
 private:
     Soup::Bus& bus_;
@@ -376,6 +386,7 @@ private:
     uint8_t pendingRecordChunk_ = 0xFF;  // 0xFF: none
     uint8_t recordAnswer_ = 0;           // 0 none, 1 proceed, 2 back
     uint8_t erasedChunk_ = 0xFF;         // 0xFF: none
+    uint8_t blockedChunk_ = 0xFF;        // TakeBlockedChunk; 0xFF: none
     // Randomizer mode, and `x` has no record: its start waits for one.
     bool NeedsRandomizerRecord(int x) const;
     // GameSelectConfirmFile, unless a record is needed first.

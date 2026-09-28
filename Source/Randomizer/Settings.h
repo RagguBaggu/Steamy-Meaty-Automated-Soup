@@ -53,8 +53,23 @@ inline constexpr uint8_t kSettingsVersion = 2;
 // Version 1 is the first two bytes alone; it decodes with lostLevelsWorlds
 // at OneToEight.
 std::vector<uint8_t> EncodeSettings(const GameSettings& settings);
-// False for an unknown version, a short blob or an out-of-range field.
+// False for an unknown version, a short blob or an out-of-range field. A run
+// blob (version 3) needs its game: DecodeSettingsForGame.
 bool DecodeSettings(uint8_t version, const std::vector<uint8_t>& blob, GameSettings& out);
+
+// A run (R4, plan §4.1 "Games in the run"): the games a randomized file plays
+// and each one's settings, generated together from one seed so levels from
+// other games can be dealt across all of them. Settings version 3 is a run
+// blob: [0] the games in the run (bit n: game n), then each of those games'
+// version 2 blob (three bytes) in game order. Every record of the run keeps
+// the whole blob; each reads its own part.
+inline constexpr uint8_t kRunSettingsVersion = 3;
+std::vector<uint8_t> EncodeRunSettings(uint8_t games, const GameSettings (&settings)[kGameCount]);
+// The run's games (bit n: game n); 0 for anything that is not a run blob.
+uint8_t RunGames(uint8_t version, const std::vector<uint8_t>& blob);
+// `game`'s settings from a version 1-2 blob (its own) or a run blob (its
+// part); false if it has none.
+bool DecodeSettingsForGame(uint8_t version, const std::vector<uint8_t>& blob, uint8_t game, GameSettings& out);
 
 // One line for the UI, e.g. "Levels: any world | Enemies: off | ...", for
 // `game`'s file (the Lost Levels' worlds only show for game 1).

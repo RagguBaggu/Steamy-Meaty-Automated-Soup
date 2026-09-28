@@ -1918,6 +1918,12 @@ bool Boot::NeedsRandomizerRecord(int x) const {
 }
 
 void Boot::ConfirmFileOrRequestRecord(int x) {
+    // Not in the cartridge: a file a randomized run has locked for this game.
+    if (options_.saveModeSwitcher && ((options_.randomizerBlockedMask >> (x & 0x0F)) & 1) != 0) {
+        soundCh3_ = 0x2A; // Define_SMAS_Sound0063_Wrong
+        blockedChunk_ = static_cast<uint8_t>(x);
+        return;
+    }
     if (NeedsRandomizerRecord(x)) {
         pendingRecordChunk_ = static_cast<uint8_t>(x);
         recordAnswer_ = 0;

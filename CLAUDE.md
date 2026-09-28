@@ -1059,9 +1059,13 @@ here.
   then comes back bit-identical (`RandomizerCheck --only detour`). All four
   are hosts too: a level-map entry naming another game's level
   (`Randomizer::ForeignContent`) makes the host ask for it and move its run
-  on by the result, as its own level's end of that kind would. Next: the
-  generator's option 3 (one file-wide shuffle over the games chosen for the
-  run), then native characters.
+  on by the result, as its own level's end of that kind would. The
+  generator deals them (generator v10): a randomized file is a **run** of
+  the games ticked under "Games in the run", generated together
+  (`Randomizer::GenerateRun`, settings version 3 = the run's blob), with the
+  games set to "levels from other games" sharing one pool, each level once,
+  kinds kept. A game left out of a file's run is refused on game select
+  (Wrong sound, a "File locked" notice). Next: native characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

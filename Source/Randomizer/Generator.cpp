@@ -27,6 +27,18 @@ uint16_t GameStreamVersion(uint8_t game) {
 }
 
 Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t>& settings, uint64_t seed) {
+    if (settingsVersion == kRunSettingsVersion) {
+        for (Record& r : GenerateRun(settings, seed)) {
+            if (r.game == game) return r;
+        }
+        Record none;
+        none.game = game;
+        none.generatorVersion = kGeneratorVersion;
+        none.settingsVersion = settingsVersion;
+        none.settings = settings;
+        none.seed = seed;
+        return none;
+    }
     Record r;
     r.game = game;
     r.generatorVersion = kGeneratorVersion;
@@ -113,6 +125,68 @@ std::vector<uint16_t> ShuffleLevels(uint8_t game, const GameSettings& settings, 
         }
     }
     return map;
+}
+
+std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_t seed) {
+    std::vector<Record> run;
+    const uint8_t games = RunGames(kRunSettingsVersion, runSettings);
+    GameSettings settings[kGameCount];
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (!(games & (1u << g)) || !DecodeSettingsForGame(kRunSettingsVersion, runSettings, g, settings[g])) continue;
+        // The game's own shuffles, from its version 2 settings alone.
+        Record r = Generate(g, 2, EncodeSettings(settings[g]), seed);
+        r.settingsVersion = kRunSettingsVersion;
+        r.settings = runSettings;
+        run.push_back(std::move(r));
+    }
+    // Levels from other games: one pool over every game that chose it.
+    struct Slot {
+        size_t record;
+        uint8_t game;
+        uint16_t index;
+    };
+    std::vector<Slot> slots;
+    bool themes = true;
+    for (size_t k = 0; k < run.size(); ++k) {
+        const uint8_t g = run[k].game;
+        if (settings[g].levels != LevelShuffle::OtherGames) continue;
+        themes = themes && settings[g].matchThemes;
+        const auto levels = Levels(g);
+        run[k].levelMap.resize(levels.size());
+        for (uint16_t i = 0; i < levels.size(); ++i) {
+            run[k].levelMap[i] = i;
+            if (ShuffleGroup(g, settings[g], levels[i]) >= 0) slots.push_back({k, g, i});
+        }
+    }
+    if (slots.empty()) {
+        return run;
+    }
+    Rng rng(StreamSeed(kGeneratorVersion, 0xF0, kRunSettingsVersion, runSettings, seed));
+    auto entryOf = [](const Slot& s) { return Levels(s.game)[s.index]; };
+    auto poolKey = [&](const Slot& s) {
+        const LevelEntry e = entryOf(s);
+        return static_cast<int>(e.kind) * 64 + (themes ? static_cast<int>(e.theme) : 0);
+    };
+    std::vector<int> keys;
+    for (const Slot& s : slots) {
+        if (std::find(keys.begin(), keys.end(), poolKey(s)) == keys.end()) keys.push_back(poolKey(s));
+    }
+    std::sort(keys.begin(), keys.end());
+    for (int key : keys) {
+        std::vector<Slot> pool;
+        for (const Slot& s : slots) {
+            if (poolKey(s) == key) pool.push_back(s);
+        }
+        std::vector<Slot> contents = pool;
+        rng.Shuffle(contents);
+        for (size_t k = 0; k < pool.size(); ++k) {
+            const Slot& slot = pool[k];
+            const Slot& content = contents[k];
+            run[slot.record].levelMap[slot.index] =
+                content.game == slot.game ? content.index : ForeignContent(content.game, content.index);
+        }
+    }
+    return run;
 }
 
 } // namespace Randomizer
