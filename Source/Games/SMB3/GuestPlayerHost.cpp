@@ -31,7 +31,7 @@ namespace Games::SMB3 {
 namespace {
 
 constexpr int kProxyStep = 0, kProxyAfterScroll = 1, kProxyBeforeDraw = 2, kProxyAfterDraw = 3, kProxyHurt = 4, // LevelEngine::ProxyPoint
-              kProxyBeforeProbe = 5, kProxyAfterProbe = 6;
+              kProxyBeforeProbe = 5, kProxyAfterProbe = 6, kProxyStandOn = 7;
 // What SMB3's tile collision may move on the proxy, put back after its probe
 // pass: the position, the speeds, in the air, the walk counter, the stomp
 // chain and the big-in-a-small-space push.
@@ -63,6 +63,7 @@ bool Game::EngineProxyHook(void* context, int point) {
         case kProxyBeforeProbe:
             for (size_t i = 0; i < std::size(kProbeRestored); ++i) game.guestProbeSaved_[i] = game.R8(kProbeRestored[i]);
             return true;
+        case kProxyStandOn: return game.GuestPlayerStandsOn();
         case kProxyAfterProbe:
             for (size_t i = 0; i < std::size(kProbeRestored); ++i) game.W8(kProbeRestored[i], game.guestProbeSaved_[i]);
             return true;
@@ -268,7 +269,53 @@ void Game::GuestPlayerAfterSprites() {
         guestPlayerStar_ = true;
     }
     GuestPlayerAttacks();
+    GuestPlayerRideStep();
     GuestPlayerSounds(guestPlayer_->State());
+}
+
+// ProxyPoint::StandOn: SMB2's characters stand on the enemy in slot $9B
+// instead of stomping it (their game's rule), riding it from here.
+bool Game::GuestPlayerStandsOn() {
+    if (guestPlayer_ == nullptr || !guestPlayerStepped_ || !guestPlayer_->State().ridesEnemies) {
+        return false;
+    }
+    const uint8_t slot = R8(0x9B);
+    if (guestRideSlot_ != slot) {
+        guestRideSlot_ = slot;
+        guestRideX_ = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+    }
+    return true;
+}
+
+// After the sprite passes: on the enemy he rides -- his feet on its top,
+// carried by what it moved -- while he is not rising, still over it and it
+// is in its normal status. Else off it.
+void Game::GuestPlayerRideStep() {
+    if (guestRideSlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint32_t>(guestRideSlot_);
+    const Guest::PlayerState s = guestPlayer_->State();
+    const int ex = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+    const int top = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+    const int x = s.x + (ex - guestRideX_);
+    const int feet = s.y + 0x20;
+    guestRideX_ = ex;
+    if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02 || s.ySpeed < 0 || x + 0x0E < ex || x + 0x02 > ex + 0x10 ||
+        feet < top - 0x08 || feet > top + 0x08) {
+        guestRideSlot_ = -1;
+        return;
+    }
+    const int y = top - 0x20;
+    W8(Ram::Level_Player_XPosLo, static_cast<uint8_t>(x));
+    W8(Ram::Level_Player_XPosHi, static_cast<uint8_t>(x >> 8));
+    W8(Ram::Level_Player_YPosLo, static_cast<uint8_t>(y));
+    W8(Ram::Level_Player_YPosHi, static_cast<uint8_t>(y >> 8));
+    W8(Ram::Level_Player_YSpeed, 0x00);
+    W8(kInAir, 0x00);
+    guestPlayer_->Ride(x, y);
+    guestPlayerX_ = x;
+    guestPlayerY_ = y;
 }
 
 // His fireballs against SMB3's enemies (slots 0-4 in their normal status,

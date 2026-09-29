@@ -2554,6 +2554,7 @@ private:
     // pushed away while one heart or more is left); out of HP, death.
     void DamagePlayer() {
         if (game_.GuestReportsHurt()) return; // not in the cartridge: a guest's hit is the host's
+        if (game_.GuestPlayerHostHurt()) return; // not in the cartridge: a guest player's own damage (GuestPlayerHost.cpp)
         a = R8(Ram::Player_HurtTimer);
         if (a != 0) return;
         a = R8(Ram::Player_CurrentHP);

@@ -52,6 +52,7 @@ public:
     void Vertical() { CODE_14DFCB(); }
     void KillPlayer() { CODE_14E39F(); }
     void Subspace() { CODE_14DEBC(); }
+    void Timers() { CODE_14DF9F(); } // (a guest player engine's, GuestPlayer.cpp)
 
 private:
     Game& g_;
@@ -486,6 +487,10 @@ void Game::LevelFrameVertical_CODE_14DFCB() {
 
 void Game::SubspaceFrame_CODE_14DEBC() {
     LevelFrameEngine(*this, bus_, &cpu_).Subspace();
+}
+
+void Game::GuestPlayerTimers_CODE_14DF9F() {
+    LevelFrameEngine(*this, bus_, &cpu_).Timers();
 }
 
 void Game::KillPlayer_CODE_14E39F() {

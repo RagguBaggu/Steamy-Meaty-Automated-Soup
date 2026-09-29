@@ -587,8 +587,8 @@ void Game::PlayerSpriteContact(uint8_t slot) {
     if ((frameCounter_ & 0x01) != 0) {
         return;
     }
-    if (static_cast<int>(slot) == guestCarrySlot_) {
-        return; // not in the cartridge: the shell a guest player carries
+    if (static_cast<int>(slot) == guestCarrySlot_ || static_cast<int>(slot) == guestThrownSlot_) {
+        return; // not in the cartridge: what a guest player carries or threw
     }
     if (SpriteIsFullyOffscreen()) {
         return;
@@ -795,6 +795,7 @@ void Game::StompSprite(uint8_t slot) {
         HurtPlayerFromSprite(slot);
         return;
     }
+    if (GuestPlayerStandsOn(slot)) return; // not in the cartridge: SMB2's characters stand on it (GuestPlayer.cpp)
     soundCh1_ = kSound0060_Contact;
 
     // The four enemies a stomp kills outright rather than flattening.

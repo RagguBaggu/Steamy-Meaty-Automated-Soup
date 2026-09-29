@@ -723,3 +723,112 @@ Staging lessons, for the next host:
 RandomizerCheck 424/424, `Smb3Probe --check` and EnhancementsCheck pass,
 `wram_gate.py --probe` 154/154 IDENTICAL.
 
+
+### 16.5 SMB2's four characters, and SMB2 as a host (2026-09-29)
+
+**The guest engine** is `SMB2U/GuestPlayer.cpp`: a second SMB2U on its own
+machine, set up as the enemy engine is and then as the character's own
+level start (`CODE_12FA14`: his palette and stats). Each frame it writes
+the host's scene in as a horizontal level (a window of pages and rows; the
+level buffer from the host's terrain: nothing `$40`, a floor only `$22`,
+solid `$2C`, a block `$2D`, a coin a cherry `$4E`, a climbable cell a vine
+`$80`), then runs `Player_CODE_128008` and `CODE_14DF9F`'s timers.
+
+- SMB2's player bumps nothing and has no coins. A cherry his collision
+  erases is the host's coin; a rise stopped under a host block is the
+  host's bump.
+- His damage is `CODE_129A52` without the knockback (a heart, or death).
+- His "power-up" is his heart containers, 0-2, which is what an SMB2
+  profile carries. A host item is one container (the pickup table).
+- He is drawn from a GuGFX bank: the four rows `CODE_138B2A` would DMA to
+  VRAM `$6000`/`$6100`, and the palette mirror's sprite half. SMB2's OAM Y
+  is one line above SMB1's and SMB3's.
+
+`PlayerState` gained what only SMB2's characters do: `ridesEnemies` (an
+enemy under him is ground, not a stomp), `wantsLift` (the run button over
+one, hands free, standing), and `threw` with the throw's speeds. The hosts
+answer them:
+
+- **SMB1 and The Lost Levels** (`SmbPlayerHost.inc`): `StompSprite` asks
+  `GuestPlayerStandsOn` first, so a rider rides. `GuestPlayerRideStep`
+  keeps his feet on the enemy's box and carries him by what it moved. A
+  lift holds the enemy at `CarryPosition`. A throw flies it with gravity
+  (+4 a frame, capped at `$3E`); it lands and slides, and kills the first
+  enemy it touches and itself, or dies at a wall, off screen or below the
+  level. Player contact skips the lifted or thrown slot.
+- **SMB3**: a new `ProxyPoint::StandOn` in `CODE_279A33` does the same
+  standing. Lifting in SMB3 is not done.
+
+**SMB2 as a host** is `SMB2U/GuestPlayerHost.cpp`. It is the SMB1 host's
+shape on SMB2's routines, and the file's header has the whole list. In
+state 0 (not locked, not hidden), his step replaces `Player_CODE_128008`.
+The proxy takes his state, and the screen edges `$08`/`$E7` hold him. Then
+SMB2's collision runs triggers-only (`kProbeRestored` is put back unless a
+state, door, vase, exit, teleport or lock fired). Spikes are his own
+damage. `DamagePlayer` is his own damage, and a death is SMB2's.
+`CODE_12E169`'s "stood on" mark (`$5B` bit `$20`) is his ride. A heart or
+a container is one step, and a star is his star. His attacks knock SMB2's
+enemies dead (status 02, `$E0`). His run button never reaches SMB2, so he
+never lifts: the user's call, other games' characters do not carry SMB2's
+enemies. In every other state SMB2 moves its player, and he is placed
+there in the pose for that state (climbing, dying, behind a vase).
+
+Three things only SMB2 needed:
+
+- **Down on the ground is SMB2's duck, for the probe.** A vase asks for
+  the ducking flag, and small SMB1 Mario cannot duck. The flag is in the
+  restored set, so it only sticks when the vase takes him.
+- **A trigger places him the frame it fires.** Before this, the vine's
+  grab frame left him where his own step put him, one frame out of
+  159.
+- **SMB2 moving its player far while no player code ran is a teleport.**
+  This covers the level's entrance, a vase's room, subspace, and the far
+  side of a door. When the proxy is more than `$30` from where he was last
+  put, he is placed there before stepping. Without this he began 4-1 where
+  his own engine began (x 39) instead of at the entrance (120,80). He also
+  entered a vase's room from his old position, and the screen-edge clamp
+  pushed him into the room's wall.
+
+Verified:
+
+- **SMB2's four characters in SMB1's 1-1:** each stands and is drawn, and
+  on flat ground his run is native SMB2's (4-1, which is horizontal from
+  its start; 1-1 opens vertical), 240/240 frames each.
+- **SMB2's Mario against SMB1:** he rides a Goomba (99 frames, carried 49
+  px), and lifts and throws one. A Goomba hurts him, down to one heart.
+  Death, a coin, a block bump and a mushroom all work. SMB1's
+  pipe/vine/flagpole transition suites also pass as SMB2's Mario.
+- **SMB2's Mario in SMB3's flattened 1-1:** his run is SMB2's own
+  (240/240), he rides a Goomba (113 frames), and a touch from the side
+  costs him a heart.
+- **SMB1's Mario in SMB2's 4-1:** he stands, runs and scrolls. Flattened,
+  his run is SMB1's own, small and big, 240/240 each.
+- **SMB1's Mario against SMB2's enemies and items:** he rides a Shy Guy
+  (108 frames, carried 54 px) and cannot lift it. A Shy Guy's touch makes
+  him small. His fireball kills one. A heart makes him big, and a star
+  gives him his star.
+- **SMB1's Mario through SMB2's transitions:**
+  - a vine grabbed with Up and climbed (157/157 frames in his own climbing
+    pose);
+  - a door with Up, running on the other side;
+  - a vase with Down, standing in its room (2-1);
+  - a pit, which is SMB2's death, with him small again.
+- **The other games' characters in SMB2's 4-1:** SMB3's Mario and Luigi
+  and The Lost Levels' Luigi stand, run and scroll it.
+
+Staging lessons, for the next host:
+
+- `FlattenSmb2` clears the sprite slots by default. Pass `false` whenever
+  a sprite matters, including through a door: the door's own sprite drives
+  the transition, and clearing it leaves the player locked for good.
+- A vase needs a level with vases. One staged in 4-1 never finishes
+  loading its room, for SMB2's own Mario too, so it is not guest code. It
+  was not traced against the cartridge, which cannot reach it.
+- SMB2's recovery heart rises: spawn it on him.
+- A door staged in 4-1 leads back into 4-1 at (120,16), above its real,
+  unflattened terrain. Keep flattening through the door.
+
+RandomizerCheck 465/465, `Smb3Probe --check` and EnhancementsCheck pass,
+`wram_gate.py --probe` 154/154 IDENTICAL. SMB2's frame check against the
+cartridge (`Smb2uProbe --frame-check` through character select into 1-1,
+running and jumping, then `frame_check.py`) is 1421/1421 frames identical.

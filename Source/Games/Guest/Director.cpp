@@ -18,13 +18,14 @@ bool Director::Available(uint8_t game) {
 }
 
 PlayerEngine* Director::PlayerFor(uint8_t game, uint8_t character) {
-    if (game == kSmb2u || game >= kGameCount || character > 1) {
-        return nullptr; // SMB1's, The Lost Levels' and SMB3's Mario and Luigi so far (R6.3)
+    if (game >= kGameCount || character > (game == kSmb2u ? 3 : 1)) {
+        return nullptr;
     }
     auto& player = players_[game][character];
     if (!player) {
-        player = game == kSmb3 ? MakeSmb3PlayerEngine(hostBus_, ppu_, character)
-                               : MakeSmbPlayerEngine(game, character, hostBus_, ppu_);
+        player = game == kSmb3    ? MakeSmb3PlayerEngine(hostBus_, ppu_, character)
+                 : game == kSmb2u ? MakeSmb2uPlayerEngine(hostBus_, ppu_, character)
+                                  : MakeSmbPlayerEngine(game, character, hostBus_, ppu_);
     }
     return player.get();
 }

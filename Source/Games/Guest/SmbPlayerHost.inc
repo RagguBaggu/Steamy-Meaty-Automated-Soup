@@ -358,6 +358,122 @@ void Game::GuestPlayerAfterContact() {
     }
     GuestPlayerAttacks();
     GuestPlayerCarryHits();
+    GuestPlayerRideStep();
+    GuestPlayerThrownHits();
+}
+
+// StompSprite, once SMB1 has decided he came down on this enemy: SMB2's
+// characters stand on it instead (their game's rule, plan §2.3), riding it
+// from here (GuestPlayerRideStep).
+bool Game::GuestPlayerStandsOn(uint8_t slot) {
+    if (guestPlayer_ == nullptr || !GuestPlayerSteps() || !guestPlayer_->State().ridesEnemies ||
+        static_cast<int>(slot) == guestCarrySlot_) {
+        return false;
+    }
+    if (guestRideSlot_ != static_cast<int>(slot)) {
+        guestRideSlot_ = slot;
+        guestRideX_ = (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8) | SlotRead(kRAM_NorSpr_XPosLo, slot);
+    }
+    return true;
+}
+
+// After the sprite loop: on the enemy he rides -- his feet on its hitbox's
+// top, carried by what it moved -- while he is not rising, still over it and
+// it is alive; his grab button there lifts it. Else off it.
+void Game::GuestPlayerRideStep() {
+    if (guestRideSlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint8_t>(guestRideSlot_);
+    const Guest::PlayerState s = guestPlayer_->State();
+    const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+    const int cameraX = (layer1XPosHi_ << 8) | unknownRAM071C_;
+    const int left = cameraX + box[0], right = cameraX + box[2], top = box[1];
+    const int enemyX = (SlotRead(kRAM_NorSpr_XPosHi, slot) << 8) | SlotRead(kRAM_NorSpr_XPosLo, slot);
+    const int x = ((playerXPosHi_ << 8) | playerXPosLo_) + (enemyX - guestRideX_);
+    const int feet = s.y + 0x20;
+    guestRideX_ = enemyX;
+    if (!GuestPlayerSteps() || SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+        (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 || s.ySpeed < 0 || x + 0x0E < left || x + 0x02 > right ||
+        feet < top - 0x08 || feet > top + 0x08) {
+        guestRideSlot_ = -1;
+        return;
+    }
+    if (s.wantsLift && guestCarrySlot_ < 0) {
+        guestRideSlot_ = -1;
+        guestCarrySlot_ = slot;
+        guestLifted_ = true;
+        guestPlayer_->SetCarrying(true);
+        return;
+    }
+    const int y = top - 0x20;
+    playerXPosLo_ = static_cast<uint8_t>(x);
+    playerXPosHi_ = static_cast<uint8_t>(x >> 8);
+    playerYPosLo_ = static_cast<uint8_t>(y);
+    playerYPosHi_ = static_cast<uint8_t>(1 + (y >> 8));
+    playerYSpeed_ = 0x00;
+    playerCurrentPhysicsType_ = 0x00;
+    guestPlayer_->Ride(x, y);
+    guestPlayerX_ = x;
+    guestPlayerY_ = y;
+}
+
+// What he threw flies at his throw's speeds, falling (SMB2U's sprite gravity,
+// 4/16 a frame to 3.9 pixels) onto the ground and sliding along it, over
+// SMB1's own motion (its routine still runs; this puts it back).
+// The first enemy it touches is knocked over, and so is it (SMB1's own
+// kill, the knock-over); a wall or the screen's edge is the end of it too.
+void Game::GuestPlayerThrownHits() {
+    if (guestThrownSlot_ < 0) {
+        return;
+    }
+    const auto thrown = static_cast<uint8_t>(guestThrownSlot_);
+    if (SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, thrown) == 0 || (SlotRead(kRAM_NorSpr_SpriteStatusFlags, thrown) & 0x20) != 0) {
+        guestThrownSlot_ = -1;
+        return;
+    }
+    guestThrownX_ += guestThrownSpeed_;
+    guestThrownYSpeed_ = std::min(guestThrownYSpeed_ + 0x04, 0x3E);
+    guestThrownY_ += guestThrownYSpeed_;
+    const int x = guestThrownX_ >> 4;
+    int y = guestThrownY_ >> 4;
+    const auto solidAt = [this](int px, int py) {
+        uint8_t tile = 0;
+        return GuestPlayerProbe(px, py, tile) && GuestPlayerTileAt(px, py) != Guest::Tile::Empty &&
+               GuestPlayerTileAt(px, py) != Guest::Tile::Climb && GuestPlayerTileAt(px, py) != Guest::Tile::Coin;
+    };
+    if (guestThrownYSpeed_ > 0 && solidAt(x + 0x08, y + 0x10)) { // landed: on the cell's top
+        y = ((y + 0x10) & ~0x0F) - 0x10;
+        guestThrownY_ = y << 4;
+        guestThrownYSpeed_ = 0;
+    }
+    const int cameraX = (layer1XPosHi_ << 8) | unknownRAM071C_;
+    SlotWrite(kRAM_NorSpr_XPosLo, thrown, static_cast<uint8_t>(x));
+    SlotWrite(kRAM_NorSpr_XPosHi, thrown, static_cast<uint8_t>(x >> 8));
+    SlotWrite(kRAM_NorSpr_YPosLo, thrown, static_cast<uint8_t>(y));
+    SlotWrite(kRAM_NorSpr_YPosHi, thrown, static_cast<uint8_t>(1 + (y >> 8)));
+    SlotWrite(kRAM_NorSpr_YSpeed, thrown, 0x00);
+    const bool wall = solidAt(x + (guestThrownSpeed_ < 0 ? 0 : 0x0F), y + 0x08);
+    if (wall || x < cameraX - 0x10 || x > cameraX + 0x100 || y > 0xF0) {
+        KillSprite(thrown);
+        guestThrownSlot_ = -1;
+        return;
+    }
+    // Its box this frame, where it now is (the sprite loop's is last frame's).
+    const int left = x - cameraX, top = y;
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        if (slot == thrown || SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 ||
+            SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_PulleyGirderPlatform) {
+            continue;
+        }
+        const uint8_t* b = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        if (left > b[2] || left + 0x0F < b[0] || top > b[3] || top + 0x0F < b[1]) continue;
+        KillSprite(slot);
+        KillSprite(thrown);
+        guestThrownSlot_ = -1;
+        return;
+    }
 }
 
 // PlayerSpriteContact, where SMB1 would kick a still shell: with his grab
@@ -384,6 +500,34 @@ void Game::GuestPlayerCarry(const Guest::PlayerState& s) {
     const uint8_t status = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
     const bool stillShell = SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) != 0 && (status & 0xA0) == 0 &&
                             (status & 0x07) >= 0x02;
+    // A lifted enemy (SMB2's characters) is held until he throws it: then it
+    // flies at his throw's speeds, falls onto the ground and slides along
+    // it until it hits something (GuestPlayerThrownHits).
+    if (guestLifted_) {
+        const bool held = SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) != 0 && (status & 0x20) == 0;
+        if (!held || !s.wantsCarry || playerCurrentState_ != 0x08) {
+            guestCarrySlot_ = -1;
+            guestLifted_ = false;
+            if (held && s.threw) {
+                guestThrownSlot_ = slot;
+                guestThrownX_ = ((SlotRead(kRAM_NorSpr_XPosHi, slot) << 8) | SlotRead(kRAM_NorSpr_XPosLo, slot)) << 4;
+                guestThrownY_ = SlotRead(kRAM_NorSpr_YPosLo, slot) << 4;
+                guestThrownSpeed_ = s.throwXSpeed;
+                guestThrownYSpeed_ = s.throwYSpeed;
+            } else {
+                guestPlayer_->SetCarrying(false);
+            }
+            return;
+        }
+        const Guest::Cell at = guestPlayer_->CarryPosition();
+        SlotWrite(kRAM_NorSpr_XPosLo, slot, static_cast<uint8_t>(at.x));
+        SlotWrite(kRAM_NorSpr_XPosHi, slot, static_cast<uint8_t>(at.x >> 8));
+        SlotWrite(kRAM_NorSpr_YPosLo, slot, static_cast<uint8_t>(at.y));
+        SlotWrite(kRAM_NorSpr_YPosHi, slot, static_cast<uint8_t>(1 + (at.y >> 8)));
+        SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+        SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
+        return;
+    }
     if (!stillShell || s.invulnerable || playerCurrentState_ != 0x08) {
         guestCarrySlot_ = -1;
         guestPlayer_->SetCarrying(false);

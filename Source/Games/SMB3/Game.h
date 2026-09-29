@@ -759,6 +759,9 @@ private:
     void GuestPlayerLevelHits();    // his coins and bumps, through CODE_23D4C9
     void GuestPlayerAfterSprites(); // the level loop, after the sprite passes
     void GuestPlayerAttacks();      // his fireballs against SMB3's enemies
+    bool GuestPlayerStandsOn();     // ProxyPoint::StandOn: SMB2's characters ride it
+    void GuestPlayerRideStep();     // after the sprite passes: on top of what he rides, or off it
+    int guestRideSlot_ = -1, guestRideX_ = 0;
     struct GuestPlayerHits {
         std::vector<Guest::Cell> coins, bumped;
     } guestPlayerHits_;

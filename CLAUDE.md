@@ -1117,7 +1117,17 @@ here.
   (`SMB3/GuestPlayerHost.cpp`, `LevelEngine::ProxyHook`: his step in place
   of SMB3's controls, SMB3's collision run on the proxy for its probes
   alone so its pipes work, SMB3's hurt and power-ups handed to his own
-  game).
+  game). **R6.3 is complete (2026-09-29):** SMB2's Mario, Luigi, Toad and
+  Peach are guests (`SMB2U/GuestPlayer.cpp`, a second SMB2U running
+  `Player_CODE_128008`; his "power-up" is his heart containers). Like in
+  SMB2 itself, they ride other games' enemies and lift and throw them
+  (`PlayerState::ridesEnemies`/`wantsLift`/`threw`, answered by the
+  SMB1/SMBLL hosts and by SMB3's new `ProxyPoint::StandOn`). SMB2 is a host
+  (`SMB2U/GuestPlayerHost.cpp`): his step in state 0, SMB2's collision
+  triggers-only (doors, vases with Down as the duck, vines, spikes), SMB2's
+  own states carrying him elsewhere, and a far move of SMB2's player
+  while no player code ran (the entrance, a vase room, subspace) placing
+  him there. See the plan's §16.5.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

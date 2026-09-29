@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Games/Guest/Player.h"
 #include "Games/SMB2U/RegisterMachine.h"
 #include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
@@ -163,6 +164,12 @@ public:
         // Peach). Empty: the character select, as ever; otherwise the select
         // picks the slot's at once.
         std::vector<uint8_t> slotCharacters;
+        // Guest players (R6.3, Games/Guest/Player.h, GuestPlayerHost.cpp):
+        // another game's character (a Randomizer::Character; -1: none,
+        // SMB2U's own player) plays SMB2U's levels as himself, his power-up
+        // from his profile. Only the app and the checks set it.
+        int8_t guestPlayer = -1;
+        uint8_t guestPlayerPowerUp = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A Randomizer::CharacterIndex as Player_CharacterGFXSet numbers him (its
@@ -177,6 +184,9 @@ public:
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles; R4 unit 6).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
+    // A guest player's power-ups for his profile since the last call
+    // (Options::guestPlayer): each change.
+    std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
@@ -280,6 +290,15 @@ public:
     // and world sprite rows.
     static uint8_t HomeWorlds(uint8_t id);
     void GuestBankImage(uint8_t world, std::vector<uint8_t>& vram, std::vector<uint8_t>& objColors) const;
+
+    // --- Guest player engine (SMB2U/GuestPlayer.cpp, R6.3) ---
+    // This game's Mario, Luigi, Toad or Peach playing another game's level: a
+    // second Game runs only its player, against the band GuestPlayer.cpp
+    // writes into its RAM. The cartridge's own run never calls these.
+    void GuestPlayerEngineInit(uint8_t gfxSet); // GuestInitialize, then the character's palette and stats
+    void GuestPlayerEngineFrame();              // the player, then CODE_14DF9F's timers
+    void GuestPlayerEngineDraw();               // SMB2U_DrawPlayerSprite
+    void GuestPlayerEngineHurt();               // CODE_129A52
 
 private:
     // --- WRAM, through the bus (see point 2 above) ---
@@ -482,6 +501,8 @@ private:
     // The unit-sized pieces (stubs until their M3 unit lands).
     void PlayerNoInput_CODE_128000();             // $128000 (Unit 1)
     void Player_CODE_128008();                    // $128008 (Unit 1)
+    void GuestPlayerHurt_CODE_129A52();           // $129A52: a guest player engine's damage (GuestPlayer.cpp)
+    void GuestPlayerTimers_CODE_14DF9F();         // $14DF9F: and its timers
     void EnterDoor_CODE_128932();                 // $128932 (Unit 1)
     void DoorEntered_CODE_128B20();               // $128B20: a door sprite's collision (Unit 4b)
     // The player routines the ending's part 1 borrows (Player.cpp).
@@ -666,6 +687,27 @@ private:
         guestHurt_ = true;
         return true;
     }
+    // A guest player (GuestPlayerHost.cpp, R6.3): port state, not WRAM.
+    Guest::PlayerEngine* GuestPlayerAcquire();
+    Guest::Tile GuestPlayerTileAt(int x, int y) const;
+    Guest::PlayerHostView GuestPlayerView() const;
+    bool GuestPlayerHostFrame();      // Player_CODE_128008, first: his frame in the normal state
+    void GuestPlayerHostPlace();      // Player_CODE_128008, after: he is put where SMB2U put its player
+    bool GuestPlayerHostHurt();       // SMB2U_DamagePlayer: his own damage; false: SMB2U's own (his death)
+    bool GuestPlayerHostHides();      // SMB2U_DrawPlayerSprite: its player hidden
+    void GuestPlayerHostAfterFrame(); // the level loop, after the frame
+    void GuestPlayerWriteProxy(const Guest::PlayerState& s);
+    void GuestPlayerSounds(const Guest::PlayerState& s);
+    void GuestPlayerAttacks();
+    void GuestPlayerRideStep();       // on the sprite he rides, or off it
+    int guestRideSlot_ = -1, guestRideX_ = 0;
+    bool GuestPlayerCollision_CODE_128565(); // Player.cpp: the tile collision alone, on the proxy
+    Guest::PlayerEngine* guestPlayer_ = nullptr;
+    bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false, guestPlayerAirborne_ = false,
+         guestShown_ = false;
+    uint8_t guestPlayerReported_ = 0, guestPlayerHP_ = 0, guestPlayerUpgrades_ = 0, guestPlayerStarTimer_ = 0;
+    int guestPlayerX_ = 0, guestPlayerY_ = 0, guestPlayerFeet_ = 0, guestPlaceX_ = 0;
+    std::vector<Guest::PlayerReport> guestPlayerReports_;
     struct GuestPending {
         bool pending = false;
         uint8_t game = 0, id = 0;

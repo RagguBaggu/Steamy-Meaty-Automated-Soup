@@ -51,6 +51,8 @@ public:
     void DoorEntered() { CODE_128B20(); }
     void SetReturnPoint() { SMB2U_SetReturnPointForWhenLeavingVaseOrSubspace(); }
     void WriteTile() { CODE_13FA0D(); }
+    void Hurt() { CODE_129A52(); } // (a guest player engine's damage, GuestPlayer.cpp)
+    bool Collision() { return CODE_128565(); } // (a guest player's proxy, GuestPlayerHost.cpp)
     // The routines the ending's part 1 borrows (Ending.cpp).
     void Ending_CODE_1283D1() { CODE_1283D1(); }
     void Ending_CODE_1280D2() { CODE_1280D2(); }
@@ -1941,9 +1943,11 @@ private:
 } // namespace
 
 void Game::Player_CODE_128008() {
+    if (GuestPlayerHostFrame()) return; // not in the cartridge: a guest player's frame (GuestPlayerHost.cpp)
     PlayerEngine engine(bus_, &cpu_);
     engine.Player();
     for (const char* name : engine.stubs) Stub(name, "M4");
+    GuestPlayerHostPlace(); // not in the cartridge: a guest player follows SMB2U's own
     // Not in the cartridge: a pulled patch of grass is a check (Randomizer/
     // Checks.h), keyed by the level and sublevel it is in and its cell.
     if (options_.reportChecks) {
@@ -1955,10 +1959,24 @@ void Game::Player_CODE_128008() {
     }
 }
 
+bool Game::GuestPlayerCollision_CODE_128565() {
+    PlayerEngine engine(bus_, &cpu_);
+    const bool unwound = engine.Collision();
+    for (const char* name : engine.stubs) Stub(name, "R6");
+    return unwound;
+}
+
+void Game::GuestPlayerHurt_CODE_129A52() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Hurt();
+    for (const char* name : engine.stubs) Stub(name, "R6");
+}
+
 void Game::PlayerNoInput_CODE_128000() {
     PlayerEngine engine(bus_, &cpu_);
     engine.PlayerNoInput();
     for (const char* name : engine.stubs) Stub(name, "M4");
+    GuestPlayerHostPlace(); // not in the cartridge: a guest player follows SMB2U's own
 }
 
 void Game::EnterDoor_CODE_128932() {

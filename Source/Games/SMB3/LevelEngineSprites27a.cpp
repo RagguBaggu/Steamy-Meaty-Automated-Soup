@@ -3569,6 +3569,7 @@ CODE_279A33:
     Lda(kDATA_21B0FB + y);
     And(0x04);
     if (!Z()) { CODE_279A75(); return; }
+    if (ProxyCall(ProxyPoint::StandOn)) return; // not in the cartridge: SMB2's characters stand on it (ProxyHook)
     Lda(Ram::Level_Player_IsTanookiStatueTimer);
     OraM(Ram::Level_Player_InKuriboShoeFlag);
     if (Z()) { CODE_279A5C(); return; }

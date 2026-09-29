@@ -75,9 +75,12 @@ public:
     // SMB3's own (his death). BeforeProbe/AfterProbe bracket SMB3's own tile
     // collision run on the proxy for its probes alone ($0603-$060B, which
     // CODE_23DAF9's pipes and special tiles read), with its touches
-    // (CODE_23D4C9) off; the hook puts back what it moved. Null for every
-    // engine the cartridge's own run makes.
-    enum class ProxyPoint : uint8_t { Step, AfterScroll, BeforeDraw, AfterDraw, Hurt, BeforeProbe, AfterProbe };
+    // (CODE_23D4C9) off; the hook puts back what it moved. StandOn, in
+    // CODE_2799D9 once SMB3 has decided the player came down on the sprite
+    // in slot $9B (and it is not a spiky one): true when he stands on it
+    // instead of stomping it (SMB2's characters). Null for every engine the
+    // cartridge's own run makes.
+    enum class ProxyPoint : uint8_t { Step, AfterScroll, BeforeDraw, AfterDraw, Hurt, BeforeProbe, AfterProbe, StandOn };
     using ProxyHook = bool (*)(void* context, ProxyPoint point);
     void SetProxyHook(ProxyHook hook, void* context) {
         proxyHook_ = hook;

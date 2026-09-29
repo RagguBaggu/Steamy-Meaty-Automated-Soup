@@ -543,7 +543,10 @@ private:
 
 } // namespace
 
-void Game::DrawPlayerSprite() { GraphicsEngine(bus_, &cpu_).DrawPlayerSprite(); }
+void Game::DrawPlayerSprite() {
+    if (GuestPlayerHostHides()) return; // not in the cartridge: a guest player is drawn instead (GuestPlayerHost.cpp)
+    GraphicsEngine(bus_, &cpu_).DrawPlayerSprite();
+}
 void Game::DrawHealthCounter() { GraphicsEngine(bus_, &cpu_).DrawHealthCounter(); }
 void Game::DrawHearts_CODE_13FB47() { GraphicsEngine(bus_, &cpu_).DrawHearts(); }
 void Game::BufferCandleFlamePaletteAnimationData() { GraphicsEngine(bus_, &cpu_).CandleFlame(); }

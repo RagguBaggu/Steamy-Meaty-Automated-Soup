@@ -1092,6 +1092,12 @@ private:
     bool GuestPlayerGrabs(uint8_t slot);  // PlayerSpriteContact: he picks the shell up instead of kicking it
     void GuestPlayerCarry(const Guest::PlayerState& s); // GuestPlayerStep: the carried shell follows him, or is let go
     void GuestPlayerCarryHits();          // after the sprite loop: the carried shell against SMB1's enemies
+    bool GuestPlayerStandsOn(uint8_t slot); // StompSprite: SMB2's characters ride it instead
+    void GuestPlayerRideStep();           // after the sprite loop: on top of the enemy he rides, or off it
+    void GuestPlayerThrownHits();         // after the sprite loop: what he threw against the others
+    int guestRideSlot_ = -1, guestRideX_ = 0; // the enemy he stands on, and its X last frame
+    bool guestLifted_ = false;            // guestCarrySlot_ is an enemy he lifted (SMB2), not a shell
+    int guestThrownSlot_ = -1, guestThrownX_ = 0, guestThrownY_ = 0, guestThrownSpeed_ = 0, guestThrownYSpeed_ = 0; // what he threw, 1/16 pixels
     int guestCarrySlot_ = -1;             // the SMB1 sprite slot he carries
     bool guestTriggersOnly_ = false;
     uint8_t guestPlayerFrameAt_ = 0;      // the frame counter GuestPlayerFrame last ran at

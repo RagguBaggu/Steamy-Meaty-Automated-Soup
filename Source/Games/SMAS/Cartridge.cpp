@@ -125,9 +125,11 @@ void Cartridge::RunFrame() {
             smb2u_->RunFrame();
             smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(2, smb2u_->TakeProfileReports());
+            CollectProfileReports(smb2u_->TakeGuestPlayerReports());
             if (GuestEndedDetour()) break;
             if (smb2u_->TakeExitToShellRequest()) {
                 CollectProfileReports(2, smb2u_->TakeProfileReports()); // (leaving hands his over)
+                CollectProfileReports(smb2u_->TakeGuestPlayerReports());
                 ReturnToShell(); // destroys the module, abandoning its fiber
                 break;
             }

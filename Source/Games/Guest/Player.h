@@ -60,8 +60,18 @@ struct PlayerState {
     // flower's flash): the host holds its enemies still too.
     bool freezesWorld = false;
     // He would pick up a shell he touches now: his own game's grab button is
-    // held and nothing stops him carrying (R6.x carry).
+    // held and nothing stops him carrying (R6.x carry). For SMB2's
+    // characters: he holds what he lifted.
     bool wantsCarry = false;
+    // His game's contact rules (R6.3): SMB2's characters stand on an enemy
+    // from above instead of stomping it (`ridesEnemies`), lift the one they
+    // stand on with their grab button (`wantsLift`, pressed this frame), and
+    // throw what they hold (`threw`, this frame, at `throwXSpeed` and
+    // `throwYSpeed`, 1/16 pixel a frame).
+    bool ridesEnemies = false;
+    bool wantsLift = false;
+    bool threw = false;
+    int throwXSpeed = 0, throwYSpeed = 0;
     bool facingRight = true;
     bool big = false;
     bool ducking = false;
@@ -158,5 +168,8 @@ std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU
 // SMB1's or The Lost Levels' (Guest/SmbPlayerEngine.cpp, R6.3): `game` kSmb1
 // or kSmbll, `character` 0 Mario, 1 Luigi.
 std::unique_ptr<PlayerEngine> MakeSmbPlayerEngine(uint8_t game, uint8_t character, Soup::Bus& hostBus, Soup::PPU& ppu);
+// SMB2U's (SMB2U/GuestPlayer.cpp): `character` 0 Mario, 1 Luigi, 2 Toad,
+// 3 Peach (Randomizer::CharacterIndex).
+std::unique_ptr<PlayerEngine> MakeSmb2uPlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu, uint8_t character);
 
 } // namespace Games::Guest

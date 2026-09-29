@@ -1355,6 +1355,7 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
                 if (debugFrameHook_) debugFrameHook_(false);
                 LevelFrameHorizontal_CODE_14DF1F();
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
+                GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
                 if (debugFrameHook_) debugFrameHook_(true);
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
@@ -1387,6 +1388,7 @@ bool Game::MainLoopVertical_CODE_1183F9() {
                 if (debugFrameHook_) debugFrameHook_(false);
                 LevelFrameVertical_CODE_14DFCB();
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
+                GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
                 if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
@@ -1421,6 +1423,7 @@ bool Game::VaseOrSubspaceFrames_CODE_1186D4() {
         HideOam_CODE_14F9F0();
         if (debugFrameHook_) debugFrameHook_(false);
         SubspaceFrame_CODE_14DEBC();
+        GuestPlayerHostAfterFrame(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
         if (debugFrameHook_) debugFrameHook_(true);
         if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
         if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0) break; // CODE_1186E8

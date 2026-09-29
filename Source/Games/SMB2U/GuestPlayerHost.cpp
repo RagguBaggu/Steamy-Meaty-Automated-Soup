@@ -1,0 +1,371 @@
+// SMB2U as the host of a guest player (Games/Guest/Player.h, R6.3): another
+// game's character plays SMB2's level as himself. Not in the cartridge:
+// nothing here runs unless Options::guestPlayer names a character, which
+// only the app and the checks set.
+//
+// SMB2U's player becomes the proxy. In the normal state (Player_CODE_128008
+// with state 0, the player neither locked nor hidden) his step replaces the
+// player's frame, and the proxy takes his position, speeds, facing, whether
+// he is in the air or ducking, his size (two hearts or one) and his blinking
+// and star -- so the scroll follows him and the sprites see him. Then
+// SMB2U's own tile collision runs on the proxy for its triggers alone (a
+// door, a vase, a vine grabbed with Up, spikes, a cherry): when one fires,
+// SMB2U carries him from there; when none does, what it did to the proxy's
+// position and speeds is put back. The screen's edges hold him as they hold
+// SMB2U's player (CheckIfPlayerIsTouchingTheScreenEdge's $08/$E8). In every
+// other state SMB2U moves its player and he is put where it is.
+//
+// What SMB2U's sprites do to the proxy after his step: DamagePlayer is his
+// own damage (a death is SMB2U's); standing on one is his ride; his own
+// attacks knock SMB2U's enemies dead; an item's heart or container is one
+// step of his own power-up, a star his star (the pickup table, plan §8).
+// SMB2U's characters lift enemies with the run button: his is his own run,
+// so SMB2U never sees it pressed (the user's call: other games' characters
+// do not carry SMB2's enemies).
+//
+// SMB2U's player is not drawn (its OAM entries $20-$23 stay hidden); he is
+// drawn instead, at $20's rank.
+
+#include "Games/SMB2U/Game.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
+
+#include "Core/Bus.h"
+#include "Games/Guest/Player.h"
+#include "Games/SMB2U/Generated/Defs.h"
+#include "Randomizer/Characters.h"
+
+namespace Games::SMB2U {
+
+namespace {
+
+constexpr uint8_t kPlayerOam = 0x20;        // SMB2U_DrawPlayerSprite's first entry
+constexpr uint32_t kHitboxX = 0x1100, kHitboxY = 0x1114, kHitboxWidth = 0x1128, kHitboxHeight = 0x113C;
+constexpr uint32_t kSlotHitboxEntry = 0x0489;
+constexpr uint32_t kCollisionBits = 0x005B; // NorSpr's $5A, +1: $20 is CODE_12E169's "stood on"
+// What SMB2U's collision may move on the proxy when no trigger fires.
+constexpr uint32_t kProbeRestored[] = {Ram::Player_XPosLo, Ram::Player_XPosHi, Ram::Player_YPosLo, Ram::Player_YPosHi,
+                                       Ram::Player_XSpeed, Ram::Player_YSpeed, Ram::Player_InAirFlag,
+                                       Ram::Player_XSpeedOffset, Ram::Player_YSpeedOffset, Ram::Player_SubXPos,
+                                       Ram::Player_SubYPos, Ram::Player_DuckingFlag, Ram::Player_BasePose};
+
+} // namespace
+
+Guest::PlayerEngine* Game::GuestPlayerAcquire() {
+    if (options_.guestPlayer < 0 || guestDirector_ == nullptr || guestMode_) {
+        return nullptr;
+    }
+    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    Guest::PlayerEngine* player =
+        guestDirector_->PlayerFor(Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character));
+    if (player != nullptr && !guestPlayerBegun_) {
+        player->Begin(options_.guestPlayerPowerUp, R8(Ram::Global_FrameCounter));
+        guestPlayerBegun_ = true;
+        guestPlayerReported_ = player->PowerUp();
+    }
+    return player;
+}
+
+// His band: SMB2U's own solidity (GuestTileAt: class 2 a wall, class 1 a
+// floor). A floor only its top stops (a platform, a log, a cloud) is ground
+// under his feet and nothing above them, so he jumps up through it as
+// SMB2U's player does. SMB2U's vines are nothing to him: Up there, SMB2U's
+// own collision grabs one (the triggers) and its climbing carries him.
+Guest::Tile Game::GuestPlayerTileAt(int x, int y) const {
+    const Guest::Tile t = GuestTileAt(x, y);
+    if (t == Guest::Tile::Top && (y & ~0x0F) < guestPlayerFeet_ - 4) {
+        return Guest::Tile::Empty;
+    }
+    return t;
+}
+
+Guest::PlayerHostView Game::GuestPlayerView() const {
+    Guest::PlayerHostView v;
+    v.host = Guest::kSmb2u;
+    v.cameraX = R8(Ram::Global_CameraXPosLo) | (R8(Ram::Global_CameraXPosHi) << 8);
+    v.cameraY = R8(Ram::Global_CameraYPosLo) | (R8(Ram::Global_CameraYPosHi) << 8);
+    v.tileAt = [this](int x, int y) { return GuestPlayerTileAt(x, y); };
+    // SMB2U_PollJoypadInputs' bytes, before SMB2U_CombineButtonInputs (which
+    // only its own player's frame runs).
+    v.padHi = R8(Ram::Global_ControllerHold1);
+    v.padLo = R8(Ram::Global_ControllerHold2);
+    v.oamOrder = kPlayerOam;
+    return v;
+}
+
+// Player_CODE_128008, first: in the normal state, his frame instead.
+bool Game::GuestPlayerHostFrame() {
+    guestPlayer_ = GuestPlayerAcquire();
+    guestPlayerStepped_ = false;
+    if (guestPlayer_ == nullptr || R8(Ram::Player_CurrentState) != 0x00 || R8(Ram::Player_HideAndFreezePlayerFlag) != 0 ||
+        R8(Ram::Player_PlayerLocked) != 0) {
+        return false;
+    }
+    const Regs saved = cpu_;
+    const Guest::PlayerHostView view = GuestPlayerView();
+    // SMB2U put its player somewhere new while no player code ran (a vase's
+    // room, subspace, the way back out): he starts from there.
+    const int px = R8(Ram::Player_XPosLo) | (R8(Ram::Player_XPosHi) << 8);
+    const int py = static_cast<int16_t>(R8(Ram::Player_YPosLo) | (R8(Ram::Player_YPosHi) << 8));
+    if (std::abs(px - guestPlayerX_) > 0x30 || std::abs(py - guestPlayerY_) > 0x30) {
+        guestPlayer_->Place(px, py, R8(Ram::Player_FacingDirection) != 0, view);
+    }
+    guestPlayer_->Step(view);
+    Guest::PlayerState s = guestPlayer_->State();
+    // The screen's edges (CheckIfPlayerIsTouchingTheScreenEdge): on-screen X
+    // $08 to $E7 on a horizontal level.
+    if (R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
+        const int sx = s.x - view.cameraX;
+        if (sx < 0x08 || sx >= 0xE8) {
+            guestPlayer_->PushX(view.cameraX + (sx < 0x08 ? 0x08 : 0xE7), true);
+            s = guestPlayer_->State();
+        }
+    }
+    GuestPlayerWriteProxy(s);
+    // SMB2U's own collision on the proxy, for its triggers alone.
+    uint8_t saved2[std::size(kProbeRestored)];
+    for (size_t i = 0; i < std::size(kProbeRestored); ++i) saved2[i] = R8(kProbeRestored[i]);
+    const uint8_t hp = R8(Ram::Player_CurrentHP), door = R8(Ram::Player_DoorTypeBeingEntered),
+                  vase = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag), exit = R8(Ram::Level_ExitLevelAction),
+                  teleport = R8(Ram::Player_TeleportFlag);
+    W8(Ram::Global_ControllerPress1, static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & ~0x40));
+    // Down on the ground is SMB2U's duck, which a vase asks for: to the
+    // probe he is ducking then, whether his own game lets him or not (small
+    // SMB1 Mario cannot). The flag is put back unless the vase takes him.
+    if (s.onGround && (R8(Ram::Global_ControllerHold1) & (Joy::DPadD >> 8)) != 0) W8(Ram::Player_DuckingFlag, 0x01);
+    GuestPlayerCollision_CODE_128565();
+    const bool hurt = R8(Ram::Player_CurrentHP) < hp;
+    const bool fired = R8(Ram::Player_CurrentState) != 0x00 || R8(Ram::Player_DoorTypeBeingEntered) != door ||
+                       R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != vase || R8(Ram::Level_ExitLevelAction) != exit ||
+                       R8(Ram::Player_TeleportFlag) != teleport || R8(Ram::Player_PlayerLocked) != 0;
+    if (hurt) {
+        // Spikes (CODE_129A52 on the proxy): his own damage; its death is
+        // SMB2U's, which the proxy's state already says.
+        const bool died = guestPlayer_->Hurt();
+        GuestPlayerSounds(guestPlayer_->State());
+        if (!died && R8(Ram::Player_CurrentState) == Def::PlayerState07_Dead) {
+            W8(Ram::Player_CurrentState, 0x00);
+            W8(Ram::Global_MusicCh1, 0x00);
+        }
+    }
+    if (!fired || (hurt && R8(Ram::Player_CurrentState) == 0x00)) {
+        for (size_t i = 0; i < std::size(kProbeRestored); ++i) W8(kProbeRestored[i], saved2[i]);
+    }
+    // SMB2U's sprites lift with the run button: not for him.
+    W8(Ram::Global_ControllerPress1, static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & ~0x40));
+    guestPlayerStepped_ = true;
+    guestPlayerAirborne_ = !s.onGround;
+    cpu_ = saved;
+    // A trigger that took him (a vine, a vase, a pipe): from this frame he
+    // is where SMB2U's player is, in his pose for its state.
+    if (fired && R8(Ram::Player_CurrentState) != 0x00) {
+        guestPlayerStepped_ = false;
+        GuestPlayerHostPlace();
+    }
+    return true;
+}
+
+void Game::GuestPlayerWriteProxy(const Guest::PlayerState& s) {
+    W8(Ram::Player_XPosLo, static_cast<uint8_t>(s.x));
+    W8(Ram::Player_XPosHi, static_cast<uint8_t>(s.x >> 8));
+    W8(Ram::Player_YPosLo, static_cast<uint8_t>(s.y));
+    W8(Ram::Player_YPosHi, static_cast<uint8_t>(s.y >> 8));
+    W8(Ram::Player_XSpeed, static_cast<uint8_t>(std::clamp(s.xSpeed, -0x80, 0x7F)));
+    W8(Ram::Player_YSpeed, static_cast<uint8_t>(std::clamp(s.ySpeed, -0x80, 0x7F)));
+    W8(Ram::Player_InAirFlag, s.onGround ? 0x00 : 0x01);
+    W8(Ram::Player_FacingDirection, s.facingRight ? 0x01 : 0x00);
+    W8(Ram::Player_DuckingFlag, s.ducking ? 0x01 : 0x00);
+    // His size as SMB2U's hearts: two for big, one for small.
+    W8(Ram::Player_CurrentHP, s.big ? 0x1F : 0x0F);
+    W8(0x06C2, s.big ? 0x00 : 0x01);
+    // His blinking and his star, as SMB2U's own timers (every frame: his).
+    W8(Ram::Player_HurtTimer, s.invulnerable ? 0x02 : 0x00);
+    if (s.star) {
+        if (R8(Ram::Player_StarPowerTimer) < 0x02) W8(Ram::Player_StarPowerTimer, 0x02);
+    } else if (guestPlayerStar_) {
+        W8(Ram::Player_StarPowerTimer, 0x00);
+    }
+    guestPlayerStar_ = s.star;
+    guestPlayerX_ = s.x;
+    guestPlayerY_ = s.y;
+    guestPlayerFeet_ = s.y + 0x20;
+    guestPlayerHP_ = R8(Ram::Player_CurrentHP);
+    guestPlayerUpgrades_ = R8(Ram::Player_NumberOfHealthUpgrades);
+    guestPlayerStarTimer_ = R8(Ram::Player_StarPowerTimer);
+    GuestPlayerSounds(s);
+}
+
+void Game::GuestPlayerSounds(const Guest::PlayerState& s) {
+    const uint32_t ports[3] = {Ram::Global_SoundCh1, Ram::Global_SoundCh2, Ram::Global_SoundCh3};
+    for (int i = 0; i < 3; ++i) {
+        if (s.sound[i] != 0 && R8(ports[i]) == 0) W8(ports[i], s.sound[i]);
+    }
+}
+
+// Player_CODE_128008, after SMB2U's own player: in a state it moves its
+// player itself, he is put where it is, in his pose for that state.
+void Game::GuestPlayerHostPlace() {
+    if (guestPlayer_ == nullptr || guestPlayerStepped_) {
+        return;
+    }
+    using Pose = Guest::PlayerEngine::Pose;
+    const int x = R8(Ram::Player_XPosLo) | (R8(Ram::Player_XPosHi) << 8);
+    const int y = static_cast<int16_t>(R8(Ram::Player_YPosLo) | (R8(Ram::Player_YPosHi) << 8));
+    const uint8_t state = R8(Ram::Player_CurrentState);
+    Guest::PlayerEngine::PlaceStyle style;
+    if (state == Def::PlayerState07_Dead) {
+        style.pose = Pose::Dying;
+    } else if (state == Def::PlayerState01_Climbing || state == Def::PlayerState03_ClimbingScreenExit) {
+        style.pose = Pose::Climb;
+    } else if (x != guestPlaceX_) {
+        style.pose = Pose::Walk;
+    }
+    style.behind = state == Def::PlayerState04_EnterVase || state == Def::PlayerState05_ExitVase ||
+                   state == Def::PlayerState06_InHawkmouth;
+    guestPlaceX_ = x;
+    guestPlayerX_ = x;
+    guestPlayerY_ = y;
+    guestPlayerFeet_ = y + 0x20;
+    const Regs saved = cpu_;
+    guestPlayer_->Place(x, y, R8(Ram::Player_FacingDirection) != 0, GuestPlayerView(), style);
+    // SMB2U's death: small again.
+    if (state == Def::PlayerState07_Dead && guestPlayer_->PowerUp() != 0) guestPlayer_->SetPowerUp(0);
+    cpu_ = saved;
+}
+
+// SMB2U_DamagePlayer: his own damage. A death is SMB2U's (the proxy at one
+// heart, its own path takes it).
+bool Game::GuestPlayerHostHurt() {
+    if (guestPlayer_ == nullptr || !guestPlayerStepped_) {
+        return false;
+    }
+    if (R8(Ram::Player_HurtTimer) != 0) return true;
+    const bool died = guestPlayer_->Hurt();
+    GuestPlayerSounds(guestPlayer_->State());
+    if (!died) {
+        W8(Ram::Player_HurtTimer, 0x02);
+        return true;
+    }
+    guestPlayer_->SetPowerUp(0);
+    W8(Ram::Player_CurrentHP, 0x0F); // one heart: SMB2U's own hit kills
+    return false;
+}
+
+// SMB2U_DrawPlayerSprite: he is drawn instead.
+bool Game::GuestPlayerHostHides() {
+    if (guestPlayer_ == nullptr) {
+        return false;
+    }
+    for (uint32_t e = kPlayerOam; e < kPlayerOam + 4u; ++e) W8(0x0800 + e * 4 + 1, 0xF0);
+    return true;
+}
+
+// The level loop, after the frame: what SMB2U's sprites did to the proxy,
+// his attacks on them, his profile, and his drawing.
+void Game::GuestPlayerHostAfterFrame() {
+    if (guestPlayer_ == nullptr) {
+        if (guestDirector_ != nullptr && guestShown_) {
+            guestDirector_->ShowPlayer(nullptr);
+            guestShown_ = false;
+        }
+        return;
+    }
+    const Regs saved = cpu_;
+    if (guestPlayerStepped_ && R8(Ram::Player_CurrentState) == 0x00) {
+        // Standing on a sprite: CODE_12E169 marks it ($20 in its collision
+        // bits); SMB2U's own player code keeps its rider on top, and his
+        // does not, so this does.
+        for (uint8_t slot = 0; slot < 9; ++slot) {
+            if ((R8(kCollisionBits + slot) & 0x20) == 0) continue;
+            W8(kCollisionBits + slot, static_cast<uint8_t>(R8(kCollisionBits + slot) & ~0x20));
+            if (guestRideSlot_ != slot) {
+                guestRideSlot_ = slot;
+                guestRideX_ = R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8);
+            }
+        }
+        GuestPlayerRideStep();
+        // An item: a heart container or a heart is one step of his own; a
+        // star his star.
+        if (R8(Ram::Player_NumberOfHealthUpgrades) > guestPlayerUpgrades_ || R8(Ram::Player_CurrentHP) > guestPlayerHP_) {
+            guestPlayer_->Give(Guest::Item::FireFlower);
+        }
+        if (R8(Ram::Player_StarPowerTimer) > guestPlayerStarTimer_ && R8(Ram::Player_StarPowerTimer) > 0x02) {
+            guestPlayer_->Give(Guest::Item::Star);
+        }
+        W8(Ram::Player_NumberOfHealthUpgrades, guestPlayerUpgrades_);
+        GuestPlayerAttacks();
+        GuestPlayerSounds(guestPlayer_->State());
+    }
+    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    if (const uint8_t now = guestPlayer_->PowerUp(); now != guestPlayerReported_) {
+        guestPlayerReported_ = now;
+        guestPlayerReports_.push_back({Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character), now});
+    }
+    const bool shown = R8(Ram::Player_HideAndFreezePlayerFlag) == 0;
+    guestDirector_->ShowPlayer(shown ? guestPlayer_ : nullptr);
+    guestShown_ = shown;
+    cpu_ = saved;
+}
+
+// On the sprite he rides: his feet on its box's top, carried by what it
+// moved, while he is not rising, still over it and it is alive.
+void Game::GuestPlayerRideStep() {
+    if (guestRideSlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint32_t>(guestRideSlot_);
+    const Guest::PlayerState s = guestPlayer_->State();
+    const uint8_t entry = R8(kSlotHitboxEntry + slot);
+    const int sx = R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8);
+    const int left = sx + static_cast<int8_t>(R8(kHitboxX + entry)), right = left + R8(kHitboxWidth + entry);
+    const int top = static_cast<int16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)) +
+                    static_cast<int8_t>(R8(kHitboxY + entry));
+    const int x = s.x + (sx - guestRideX_);
+    const int feet = s.y + 0x20;
+    guestRideX_ = sx;
+    if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || s.ySpeed < 0 || x + 0x0E < left || x + 0x02 > right ||
+        feet < top - 0x08 || feet > top + 0x08) {
+        guestRideSlot_ = -1;
+        return;
+    }
+    const int y = top - 0x20;
+    W8(Ram::Player_XPosLo, static_cast<uint8_t>(x));
+    W8(Ram::Player_XPosHi, static_cast<uint8_t>(x >> 8));
+    W8(Ram::Player_YPosLo, static_cast<uint8_t>(y));
+    W8(Ram::Player_YPosHi, static_cast<uint8_t>(y >> 8));
+    W8(Ram::Player_YSpeed, 0x00);
+    W8(Ram::Player_InAirFlag, 0x00);
+    guestPlayer_->Ride(x, y);
+    guestPlayerX_ = x;
+    guestPlayerY_ = y;
+}
+
+// His fireballs, hammers and tail against SMB2U's enemies (slots in their
+// normal status, by their boxes): knocked dead, as GuestEngine.cpp's host
+// attacks knock SMB2U's enemies (status 02, the hop they fall from).
+void Game::GuestPlayerAttacks() {
+    const Guest::PlayerState s = guestPlayer_->State();
+    for (const Guest::Attack& a : s.attacks) {
+        bool used = false;
+        for (uint8_t slot = 0; slot < 9 && !used; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0) continue;
+            const uint8_t entry = R8(kSlotHitboxEntry + slot);
+            const int left = (R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8)) +
+                             static_cast<int8_t>(R8(kHitboxX + entry));
+            const int top = static_cast<int16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)) +
+                            static_cast<int8_t>(R8(kHitboxY + entry));
+            if (a.x > left + R8(kHitboxWidth + entry) || a.x + a.width < left || a.y > top + R8(kHitboxHeight + entry) ||
+                a.y + a.height < top) {
+                continue;
+            }
+            W8(Ram::NorSpr_CurrentStatus + slot, static_cast<uint8_t>(Def::NorSprStatus02_Dead));
+            W8(0x0047 + slot, 0xE0); // NorSpr's Y speed: the hop a dead sprite falls from
+            used = true;
+        }
+        if (used) guestPlayer_->AttackUsed(a.id);
+    }
+}
+
+} // namespace Games::SMB2U
