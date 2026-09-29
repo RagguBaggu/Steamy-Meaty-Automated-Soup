@@ -5262,6 +5262,21 @@ void FlattenSmb1(Rig& r) {
 // walk animation's counters. The native run takes the guest's.
 constexpr uint16_t kPlayerHistory[] = {0x074E, 0x0760, 0x055C, 0x0574, 0x057F, 0x00BA};
 
+// R6.3's matrix: a guest's run of GuestPlayerScript on a host's flattened
+// ground (`flatten` before every frame; `lead` 1 on SMB3, which polls the pad
+// in its VBlank) against his own game's native run of the same script.
+struct FlatRun {
+    int same = 0;
+    size_t total = 0;
+    std::string diff;
+    bool Ok() const { return total > 0 && same == static_cast<int>(total); }
+};
+FlatRun GuestFlatRun(Rig& r, Games::Guest::PlayerEngine* g, Randomizer::Character who, uint8_t powerUp, const std::function<void()>& flatten,
+                     int lead);
+// Hurt, by his own game's rules: a power-up lost, or (SMB2's characters,
+// whose hearts are not their power-up) blinking.
+bool GuestHurtSince(Games::Guest::PlayerEngine* g, uint8_t powerUp) { return g->PowerUp() < powerUp || g->State().invulnerable; }
+
 // SMB3's own run of a script on flat ground: 1-1 with every row above the
 // player's feet emptied and the rest solid, as the guest's band has it (tile
 // 0 and SMB3's first wall tile), and no sprites.
@@ -5736,7 +5751,8 @@ struct AutoRunner {
     bool Solid(uint8_t tile) const { return lostLevels ? SmbllSolid(tile) : Smb1Solid(tile); }
     uint16_t Pad(Rig& r, Games::Guest::PlayerEngine* g) {
         if (rescue && Wram(r, 0x000F) == 0x08 && stuck > 40 && g->State().onGround) {
-            g->Place(g->State().x + 0x18, std::max(0x10, g->State().y - 0x50), true, Smb1CameraView(r)); // over the wall he cannot jump
+            // Over the wall he cannot jump -- below a castle's ceiling ($40), not onto its roof.
+            g->Place(g->State().x + 0x18, std::max(0x40, g->State().y - 0x50), true, Smb1CameraView(r));
             stuck = 0;
         }
         if (rescue && Wram(r, 0x000F) == 0x08 && !g->State().onGround && g->State().y > 0xB4 && g->State().y < 0xE0) {
@@ -5750,7 +5766,8 @@ struct AutoRunner {
         }
         for (uint32_t slot = 0; slot < 9; ++slot) {
             const uint8_t id = Wram(r, static_cast<uint16_t>(0x001C + slot));
-            if (id < 0x24 || id == 0x2D) r.bus.Write8(0x7E0010 + slot, 0x00);
+            // Enemies off (not the fireworks, $16: the flag's count waits on them).
+            if ((id < 0x24 && id != 0x16) || id == 0x2D) r.bus.Write8(0x7E0010 + slot, 0x00);
         }
         const auto s = g->State();
         const int feet = s.y + 0x20;
@@ -5892,18 +5909,39 @@ void CheckGuestPlayerTransitions() {
         }
         auto* g = GuestOf(r);
         AutoRunner run;
+        run.rescue = !GuestIsSmb3(); // (SMB3's jumps clear 1-4 by themselves)
         bool axe = false, shown = false;
-        int maxX = 0;
+        int maxX = 0, bestAt = 0, carriedFrom = -1;
         for (int f = 0; f < 6000 && ok && !axe; ++f) {
+            // The runner's jumps are crude: if it has not got further in 600
+            // frames (a pit it keeps falling into), he is carried with the
+            // camera to the level's end, then runs on.
+            if (carriedFrom < 0 && f - bestAt > 600) {
+                carriedFrom = maxX;
+                int last = -1;
+                for (int k = 0; k < 3000; ++k) {
+                    const int cam = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+                    if (k % 60 == 0) {
+                        if (cam == last) break;
+                        last = cam;
+                    }
+                    g->Place(cam + 0x78, 0x40, true, Smb1CameraView(r));
+                    r.Frame(0);
+                }
+            }
             r.Frame(run.Pad(r, g));
-            maxX = std::max(maxX, g->State().x);
+            if (g->State().x > maxX) {
+                maxX = g->State().x;
+                bestAt = f;
+            }
             axe = Wram(r, 0x0770) == 0x02;
         }
         for (int f = 0; f < 60 && axe; ++f) {
             r.Frame(0);
             shown = shown || !r.ppu.GuestObjs().empty();
         }
-        std::snprintf(what, sizeof what, "running 1-4 (to x %d) he reaches the axe: SMB1's cutscene begins (game mode 2), and he is drawn in it", maxX);
+        std::snprintf(what, sizeof what, "running 1-4 (to x %d%s) he reaches the axe: SMB1's cutscene begins (game mode 2), and he is drawn in it", maxX,
+                      carriedFrom >= 0 ? (", carried past a pit from x " + std::to_string(carriedFrom)).c_str() : "");
         Check(ok && axe && shown, what);
         r.Shot("guest_player_axe");
     }
@@ -6152,7 +6190,7 @@ void CheckGuestPlayerLeftovers() {
 // SMB1's), SMB3 Mario its guest.
 void CheckGuestPlayerLostLevels() {
     namespace Ram = Games::SMB3::Ram;
-    std::printf("\n-- R6.3: SMB3 Mario plays The Lost Levels as himself --\n");
+    std::printf("\n-- R6.3: %s plays The Lost Levels as himself --\n", Randomizer::CharacterName(g_guestWho));
     char what[300];
     // Flat ground: SMB3's own trajectory, frame for frame.
     for (uint8_t powerUp : {uint8_t{0}, uint8_t{1}}) {
@@ -6167,26 +6205,15 @@ void CheckGuestPlayerLostLevels() {
             r.Frame(0);
         }
         const auto start = g->State();
-        std::vector<uint8_t> history;
-        for (uint16_t a : kPlayerHistory) history.push_back(g->DebugPeek(0x7E0000u | a));
-        std::vector<PlayerSample> guest;
         int drawn = 0;
-        for (int f = 0; f < kGuestPlayerFrames; ++f) {
+        const FlatRun run = GuestFlatRun(r, g, g_guestWho, powerUp, [&] {
             FlattenSmb1(r);
-            r.Frame(GuestPlayerScript(false, f));
-            const auto st = g->State();
-            guest.push_back({st.x - start.x, st.y - start.y, st.xSpeed, st.ySpeed, g->DebugPeek(0xA6),
-                             g->DebugPeek(Ram::Level_Player_CurrentPose)});
             drawn += !r.ppu.GuestObjs().empty();
-        }
-        // Against native SMB3 for SMB3's characters (SMB1's are CheckGuestPlayerSmb's).
-        const std::vector<PlayerSample> native = GuestIsSmb3() ? NativeSmb3Run(false, powerUp, start.frame, history) : guest;
-        int same = 0;
-        for (size_t i = 0; i < guest.size() && i < native.size(); ++i) same += guest[i] == native[i];
+        }, 0);
         std::snprintf(what, sizeof what,
-                      "%s: he stands where its Mario stands ($B0), is drawn, and moves as his own game on its flat ground (%d/%zu frames identical)",
-                      powerUp ? "big" : "small", same, native.size());
-        Check(start.y == 0xB0 && drawn == kGuestPlayerFrames && same == static_cast<int>(native.size()) && !native.empty(), what);
+                      "%s: he stands where its Mario stands ($B0), is drawn, and moves as his own game on its flat ground (%d/%zu frames identical)%s",
+                      powerUp ? "big" : "small", run.same, run.total, run.diff.c_str());
+        Check(start.y == 0xB0 && drawn == kGuestPlayerFrames && run.Ok(), what);
     }
     // A stomp on its Goomba.
     {
@@ -6196,14 +6223,28 @@ void CheckGuestPlayerLostLevels() {
         constexpr int kSlot = 5;
         r.cart->Smbll().DebugSpawnSprite(kSlot, 0x06, 0xA0, 0xB0);
         r.Frame(0);
-        g->Place(0x9A, 0x60, true, Smb1CameraView(r));
-        bool stomped = false, bounced = false;
-        for (int f = 0; f < 90 && !bounced; ++f) {
-            r.Frame(0);
-            stomped = stomped || (Wram(r, 0x0029 + kSlot) & 0x07) >= 0x02;
-            bounced = stomped && g->State().ySpeed <= -0x30;
+        if (g->State().ridesEnemies) {
+            // SMB2's characters stand on it instead.
+            g->Place(0x9E, 0x88, true, Smb1CameraView(r)); // (a short drop: the Goomba walks on)
+            int onTop = 0;
+            for (int f = 0; f < 120; ++f) {
+                r.Frame(0);
+                const auto st = g->State();
+                onTop += st.onGround && Wram(r, 0x0010 + kSlot) != 0 && (Wram(r, 0x0029 + kSlot) & 0x27) == 0 &&
+                         std::abs(st.x - Smb1SlotX(r, kSlot)) < 0x10 && st.y < 0xB0;
+            }
+            std::snprintf(what, sizeof what, "dropped onto its Goomba he stands on it, SMB2's way (%d frames on top)", onTop);
+            Check(onTop > 60, what);
+        } else {
+            g->Place(0x9A, 0x60, true, Smb1CameraView(r));
+            bool stomped = false, bounced = false;
+            for (int f = 0; f < 90 && !bounced; ++f) {
+                r.Frame(0);
+                stomped = stomped || (Wram(r, 0x0029 + kSlot) & 0x07) >= 0x02;
+                bounced = stomped && g->State().ySpeed <= -0x30;
+            }
+            Check(stomped && bounced && Wram(r, 0x000F) == 0x08, "dropped onto its Goomba he squashes it, The Lost Levels' own stomp, and bounces his own way");
         }
-        Check(stomped && bounced && Wram(r, 0x000F) == 0x08, "dropped onto its Goomba he squashes it, The Lost Levels' own stomp, and bounces SMB3's way");
     }
     // The wind: it blows him along, as it blows its own player.
     {
@@ -6234,9 +6275,9 @@ void CheckGuestPlayerLostLevels() {
                 g->Place(Smb1SlotX(r, 9) + 0x28, 0xB0, false, Smb1CameraView(r));
                 placed = true;
             }
-            hurt = g->PowerUp() == 0;
+            hurt = GuestHurtSince(g, 1);
         }
-        Check(hurt && Wram(r, 0x000F) == 0x08, "its poison mushroom hurts him, by SMB3's damage (big to small)");
+        Check(hurt && Wram(r, 0x000F) == 0x08, "its poison mushroom hurts him, by his own game's damage");
     }
     // A pit: The Lost Levels' death and restart, and he comes back small.
     {
@@ -6246,6 +6287,7 @@ void CheckGuestPlayerLostLevels() {
         const uint8_t lives = Wram(r, 0x075A);
         AutoRunner run;
         run.lostLevels = true;
+        run.rescue = !GuestIsSmb3();
         bool fell = false, back = false;
         // Up to 1-1's first wide gap (its floor ends at $34C), and dropped in.
         for (int f = 0; f < 600 && g->State().x < 0x300; ++f) r.Frame(run.Pad(r, g));
@@ -6579,7 +6621,7 @@ bool EnterSmb3AsGuest(Rig& r, Randomizer::Character who, uint8_t powerUp, const 
 
 void CheckGuestPlayerSmb3Host() {
     namespace Ram = Games::SMB3::Ram;
-    std::printf("\n-- R6.3: SMB3 as the host: SMB1's Mario in SMB3's 1-1 --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB3 as the host: ", Randomizer::CharacterName(g_guestWho), " in SMB3's 1-1 ");
     char what[300];
     auto w8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
     auto proxyX = [&](Rig& r) { return w8(r, Ram::Level_Player_XPosLo) | (w8(r, Ram::Level_Player_XPosHi) << 8); };
@@ -6588,11 +6630,11 @@ void CheckGuestPlayerSmb3Host() {
     // Standing, walking, the camera, drawn.
     {
         Rig r;
-        if (!EnterSmb3AsGuest(r, Randomizer::Character::Smb1Mario, 0, "smas_randomizer_check_smb3_host")) {
+        if (!EnterSmb3AsGuest(r, g_guestWho, 0, "smas_randomizer_check_smb3_host")) {
             Check(false, "SMB3's 1-1 with SMB1's Mario as a guest player");
             return;
         }
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 90; ++f) r.Frame(0);
         const auto s0 = g->State();
         bool ranked = !r.ppu.GuestObjs().empty();
@@ -6604,6 +6646,8 @@ void CheckGuestPlayerSmb3Host() {
         const int cam0 = cameraX(r), x0 = s0.x;
         int followed = 0;
         for (int f = 0; f < 200; ++f) {
+            // (1-1's enemies off: a small guest's jumps can meet its Goomba from the side)
+            for (uint32_t k = 0; k < 5; ++k) r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + k), 0x00);
             r.Frame(static_cast<uint16_t>(Input::kRight | Input::kY | ((f % 50) < 20 ? Input::kA : 0)));
             followed += proxyX(r) == g->State().x;
         }
@@ -6615,45 +6659,20 @@ void CheckGuestPlayerSmb3Host() {
     // On flattened ground: his run is SMB1's own.
     for (uint8_t powerUp : {uint8_t{0}, uint8_t{1}}) {
         Rig r;
-        if (!EnterSmb3AsGuest(r, Randomizer::Character::Smb1Mario, powerUp, "smas_randomizer_check_smb3_host_flat")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        if (!EnterSmb3AsGuest(r, g_guestWho, powerUp, "smas_randomizer_check_smb3_host_flat")) return;
+        auto* g = GuestOf(r);
         const int feetRow = (proxyY(r) + 0x20) >> 4;
         const uint8_t solid = w8(r, Ram::Global_Map16WallTileAttributeTable);
         for (int f = 0; f < 60; ++f) {
             FlattenSmb3(r, feetRow, solid);
             r.Frame(0);
         }
-        auto peek = [&](uint32_t a) { return g->DebugPeek(a); };
-        std::vector<uint8_t> history;
-        for (uint16_t a : kSmbHistory) history.push_back(g->DebugPeek(0x7E0000u | a));
-        const int x0 = (peek(0x7E0078) << 8) | peek(0x7E0219);
-        const int y0 = (peek(0x7E00BB) << 8) | peek(0x7E0237);
-        std::vector<SmbSample> guest;
         // SMB3 polls the pad in its VBlank, after the main code: a frame's
         // main code acts on the pad handed to the frame before.
-        for (int f = 0; f < kGuestPlayerFrames; ++f) {
-            FlattenSmb3(r, feetRow, solid);
-            r.Frame(GuestPlayerScript(false, f + 1));
-            guest.push_back(SmbSampleOf(peek, x0, y0));
-        }
-        const std::vector<SmbSample> native = NativeSmbRun(0x02, 0, powerUp, history);
-        int same = 0, first = -1;
-        for (size_t i = 0; i < guest.size() && i < native.size(); ++i) {
-            if (guest[i] == native[i]) ++same;
-            else if (first < 0) first = static_cast<int>(i);
-        }
-        std::string diff;
-        if (first >= 0) {
-            const SmbSample& a = guest[static_cast<size_t>(first)];
-            const SmbSample& b = native[static_cast<size_t>(first)];
-            char d[200];
-            std::snprintf(d, sizeof d, "; first differs at %d: guest dx%d dy%d xs%d ys%d ph%d pose%02X, native dx%d dy%d xs%d ys%d ph%d pose%02X", first,
-                          a.dx, a.dy, a.xSpeed, a.ySpeed, a.physics, a.pose, b.dx, b.dy, b.xSpeed, b.ySpeed, b.physics, b.pose);
-            diff = d;
-        }
-        std::snprintf(what, sizeof what, "%s: on SMB3's flattened 1-1 his run is SMB1's own (%d/%zu frames identical)%s", powerUp ? "big" : "small", same,
-                      native.size(), diff.c_str());
-        Check(same == static_cast<int>(native.size()) && !native.empty(), what);
+        const FlatRun run = GuestFlatRun(r, g, g_guestWho, powerUp, [&] { FlattenSmb3(r, feetRow, solid); }, 1);
+        std::snprintf(what, sizeof what, "%s: on SMB3's flattened 1-1 his run is his own game's (%d/%zu frames identical)%s", powerUp ? "big" : "small",
+                      run.same, run.total, run.diff.c_str());
+        Check(run.Ok(), what);
     }
 }
 
@@ -6688,9 +6707,9 @@ int Smb3SlotY(Rig& r, int k) {
 
 void CheckGuestPlayerSmb3Contact() {
     namespace Ram = Games::SMB3::Ram;
-    std::printf("\n-- R6.3: SMB3 as the host: SMB1's Mario and SMB3's coins, blocks, enemies and items --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB3 as the host: ", Randomizer::CharacterName(g_guestWho), " and SMB3's coins, blocks, enemies and items ");
     char what[300];
-    const auto who = Randomizer::Character::Smb1Mario;
+    const auto who = g_guestWho;
     auto tileAddr = [](Rig& r, int x, int y) { return 0x7E0000u | ((r.cart->Smb3().DebugLevelTilePosition(x, y) + 0x2000u) & 0xFFFF); };
     // A coin in his way: SMB3's own coin (CODE_23D4FC) takes it.
     {
@@ -6699,7 +6718,7 @@ void CheckGuestPlayerSmb3Contact() {
             Check(false, "SMB3's 1-1 with SMB1's Mario");
             return;
         }
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 60; ++f) r.Frame(0);
         const int cx = (g->State().x + 0x30) & ~0x0F, cy = 0x190;
         r.bus.Write8(tileAddr(r, cx, cy), 0x40);
@@ -6716,7 +6735,7 @@ void CheckGuestPlayerSmb3Contact() {
     {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 0, "smas_randomizer_check_smb3_contact_blocks")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 60; ++f) r.Frame(0);
         // The ? blocks over the start, within a small jump of the ground.
         std::vector<std::pair<int, int>> blocks;
@@ -6749,7 +6768,7 @@ void CheckGuestPlayerSmb3Contact() {
     {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 0, "smas_randomizer_check_smb3_contact_items")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 60; ++f) r.Frame(0);
         // 1-1's power-up block (its upper row's $61): he stands on a staged
         // floor under it, bumps it, and follows what comes out.
@@ -6789,11 +6808,12 @@ void CheckGuestPlayerSmb3Contact() {
                       mushroom ? "yes" : "no", !smb3Kept && r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp) == 1 ? "yes" : "no");
         Check(mushroom && !smb3Kept && r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp) == 1, what);
     }
-    // Fire Mario's fireball knocks 1-1's Goomba over.
-    {
+    // Fire Mario's fireball knocks 1-1's Goomba over. (SMB2's characters
+    // have none.)
+    if (!GuestIsSmb2()) {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 2, "smas_randomizer_check_smb3_contact_fire")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         int k = -1;
         for (int f = 0; f < 600 && k < 0; ++f) {
             r.Frame(0);
@@ -6817,47 +6837,61 @@ void CheckGuestPlayerSmb3Contact() {
     {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 1, "smas_randomizer_check_smb3_contact_goomba")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         int k = -1;
         for (int f = 0; f < 600 && k < 0; ++f) {
             r.Frame(g->State().x < 0x60 ? Input::kRight : 0);
             k = Smb3SlotOf(r, 0x72);
         }
         bool stomped = false, bounced = false;
-        if (k >= 0) {
-            // A little ahead of it: it walks left while he falls.
-            g->Place(Smb3SlotX(r, k) - 0x0C, Smb3SlotY(r, k) - 0x30, true, Smb3CameraView(r));
-            for (int f = 0; f < 60 && !bounced; ++f) {
+        int onTop = 0;
+        if (k >= 0 && g->State().ridesEnemies) {
+            // SMB2's characters stand on it and ride it.
+            g->Place(Smb3SlotX(r, k) - 0x04, Smb3SlotY(r, k) - 0x30, true, Smb3CameraView(r));
+            for (int f = 0; f < 120; ++f) {
                 r.Frame(0);
-                stomped = stomped || r.bus.Read8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + k)) != 0x02;
-                bounced = stomped && g->State().ySpeed < 0;
+                const auto st = g->State();
+                onTop += r.bus.Read8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + k)) == 0x02 && st.y + 0x20 == Smb3SlotY(r, k) &&
+                         std::abs(st.x - Smb3SlotX(r, k)) < 0x10;
             }
+            std::snprintf(what, sizeof what, "dropped onto SMB3's Goomba he stands on it, SMB2's way (%d frames on top)", onTop);
+            Check(onTop > 60, what);
+        } else {
+            if (k >= 0) {
+                // A little ahead of it: it walks left while he falls.
+                g->Place(Smb3SlotX(r, k) - 0x0C, Smb3SlotY(r, k) - 0x30, true, Smb3CameraView(r));
+                for (int f = 0; f < 60 && !bounced; ++f) {
+                    r.Frame(0);
+                    stomped = stomped || r.bus.Read8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + k)) != 0x02;
+                    bounced = stomped && g->State().ySpeed < 0;
+                }
+            }
+            std::snprintf(what, sizeof what, "dropped onto SMB3's Goomba he squashes it (SMB3's stomp) and bounces his own way");
+            Check(k >= 0 && stomped && bounced, what);
         }
-        std::snprintf(what, sizeof what, "dropped onto SMB3's Goomba he squashes it (SMB3's stomp) and bounces SMB1's way");
-        Check(k >= 0 && stomped && bounced, what);
     }
     {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 1, "smas_randomizer_check_smb3_contact_hurt")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         int k = -1;
         bool shrank = false, blinked = false, playing = true;
         for (int f = 0; f < 900 && !shrank; ++f) {
             k = Smb3SlotOf(r, 0x72);
             r.Frame(k >= 0 && Smb3SlotX(r, k) - g->State().x < 0x60 ? 0 : Input::kRight);
-            shrank = g->PowerUp() == 0;
+            shrank = GuestHurtSince(g, 1);
         }
         for (int f = 0; f < 30 && shrank; ++f) {
             r.Frame(0);
             blinked = blinked || g->State().invulnerable;
             playing = playing && r.bus.Read8(0x7E0000u | Ram::Level_Player_DeathState) == 0;
         }
-        std::snprintf(what, sizeof what, "big, SMB3's Goomba walks into him: small by SMB1's own damage, blinking (%s), still playing (%s)",
+        std::snprintf(what, sizeof what, "big, SMB3's Goomba walks into him: hurt by his own game's damage, blinking (%s), still playing (%s)",
                       blinked ? "yes" : "no", playing ? "yes" : "no");
         Check(shrank && blinked && playing, what);
         for (int f = 0; f < 300 && g->State().invulnerable; ++f) r.Frame(0);
         bool died = false;
-        for (int f = 0; f < 600 && !died; ++f) {
+        for (int f = 0; f < 1500 && !died; ++f) { // (SMB2's characters take a hit per heart)
             k = Smb3SlotOf(r, 0x72);
             if (k >= 0 && std::abs(Smb3SlotX(r, k) - g->State().x) > 0x30 && f % 60 == 0) {
                 g->Place(Smb3SlotX(r, k) - 0x30, 0x180, true, Smb3CameraView(r));
@@ -6865,7 +6899,7 @@ void CheckGuestPlayerSmb3Contact() {
             r.Frame(0);
             died = r.bus.Read8(0x7E0000u | Ram::Level_Player_DeathState) != 0;
         }
-        std::snprintf(what, sizeof what, "small, the next touch kills him: SMB3's death (death state %d)", r.bus.Read8(0x7E0000u | Ram::Level_Player_DeathState));
+        std::snprintf(what, sizeof what, "small, the touches that follow kill him: SMB3's death (death state %d)", r.bus.Read8(0x7E0000u | Ram::Level_Player_DeathState));
         Check(died, what);
     }
 }
@@ -6893,9 +6927,9 @@ bool EnterSmb3ContentAsGuest(Rig& r, Randomizer::Character who, uint8_t powerUp,
 // R6.3: SMB3 as the host, transitions: a pipe down, and the goal.
 void CheckGuestPlayerSmb3Transitions() {
     namespace Ram = Games::SMB3::Ram;
-    std::printf("\n-- R6.3: SMB3 as the host: SMB1's Mario through SMB3's pipes and goal --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB3 as the host: ", Randomizer::CharacterName(g_guestWho), " through SMB3's pipes and goal ");
     char what[300];
-    const auto who = Randomizer::Character::Smb1Mario;
+    const auto who = g_guestWho;
     // An enterable pipe (CODE_23DB6B's tops, $AD-$B0): the first world-1
     // level with one plays in 1-1's slot. Standing on it with Down held,
     // SMB3 takes him in ($0414, its exit) and he plays on in the next area.
@@ -6924,7 +6958,7 @@ void CheckGuestPlayerSmb3Transitions() {
         bool entered = false, playing = false;
         if (found >= 0) {
             Rig& r = *rig;
-            auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+            auto* g = GuestOf(r);
             // The camera over it first (a Place far ahead only meets SMB3's
             // screen edge).
             // Carried there: put right of the screen's middle each frame, high
@@ -6957,7 +6991,7 @@ void CheckGuestPlayerSmb3Transitions() {
     {
         Rig r;
         if (!EnterSmb3AsGuest(r, who, 1, "smas_randomizer_check_smb3_goal")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         int last = -1;
         for (int f = 0; f < 3000; ++f) {
             const int cam = r.bus.Read8(0x7E0210) | (r.bus.Read8(0x7E0012) << 8);
@@ -6990,7 +7024,7 @@ void CheckGuestPlayerSmb3Transitions() {
             if (r.bus.Read8(0x7E0000u | Ram::Level_Player_GoalWalkAnimationTimer) != 0) {
                 walked = true;
                 shown = shown || !r.ppu.GuestObjs().empty();
-                poses.insert(g->DebugPeek(0x7E06D5));
+                poses.insert(GuestPose(g));
             }
             over = r.bus.Read8(0x7E0014) != 0;
         }
@@ -7061,6 +7095,79 @@ std::vector<Smb2Sample> NativeSmb2Run(uint8_t character, const std::vector<uint8
     return out;
 }
 
+FlatRun GuestFlatRun(Rig& r, Games::Guest::PlayerEngine* g, Randomizer::Character who, uint8_t powerUp, const std::function<void()>& flatten,
+                     int lead) {
+    using Row = std::array<int, 6>;
+    const uint8_t game = Randomizer::CharacterGame(who), character = Randomizer::CharacterIndex(who);
+    auto peek = [&](uint32_t a) { return g->DebugPeek(a); };
+    const auto start = g->State();
+    std::vector<uint8_t> history;
+    int x0 = 0, y0 = 0;
+    std::function<Row()> sample;
+    if (game == 3) {
+        for (uint16_t a : kPlayerHistory) history.push_back(peek(0x7E0000u | a));
+        sample = [&] {
+            const auto st = g->State();
+            return Row{st.x - start.x, st.y - start.y, st.xSpeed, st.ySpeed, peek(0xA6), peek(Games::SMB3::Ram::Level_Player_CurrentPose)};
+        };
+    } else if (game == 2) {
+        for (uint16_t a : kSmb2History) history.push_back(peek(0x7E0000u | a));
+        x0 = (peek(0x7E0014) << 8) | peek(0x7E0028);
+        y0 = static_cast<int16_t>((peek(0x7E001E) << 8) | peek(0x7E0032));
+        sample = [&] {
+            const Smb2Sample x = Smb2SampleOf(peek, x0, y0);
+            return Row{x.dx, x.dy, x.xSpeed, x.ySpeed, x.inAir, x.pose};
+        };
+    } else {
+        for (uint16_t a : kSmbHistory) history.push_back(peek(0x7E0000u | a));
+        x0 = (peek(0x7E0078) << 8) | peek(0x7E0219);
+        y0 = (peek(0x7E00BB) << 8) | peek(0x7E0237);
+        sample = [&] {
+            const SmbSample x = SmbSampleOf(peek, x0, y0);
+            return Row{x.dx, x.dy, x.xSpeed, x.ySpeed, x.physics, x.pose};
+        };
+    }
+    std::vector<Row> guest;
+    for (int f = 0; f < kGuestPlayerFrames; ++f) {
+        flatten();
+        r.Frame(GuestPlayerScript(false, f + lead));
+        guest.push_back(sample());
+    }
+    // The native runs, kept: many pairs share one.
+    static std::map<std::vector<uint8_t>, std::vector<Row>> cache;
+    std::vector<uint8_t> key = history;
+    key.insert(key.begin(), {game, character, game == 2 ? uint8_t{0} : powerUp, game == 3 ? start.frame : uint8_t{0}});
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        std::vector<Row> native;
+        if (game == 3) {
+            for (const auto& x : NativeSmb3Run(false, powerUp, start.frame, history)) native.push_back({x.dx, x.dy, x.xSpeed, x.ySpeed, x.inAir, x.pose});
+        } else if (game == 2) {
+            for (const auto& x : NativeSmb2Run(character, history)) native.push_back({x.dx, x.dy, x.xSpeed, x.ySpeed, x.inAir, x.pose});
+        } else {
+            for (const auto& x : NativeSmbRun(game == 0 ? 0x02 : 0x04, character, powerUp, history))
+                native.push_back({x.dx, x.dy, x.xSpeed, x.ySpeed, x.physics, x.pose});
+        }
+        it = cache.emplace(key, std::move(native)).first;
+    }
+    const std::vector<Row>& native = it->second;
+    FlatRun out;
+    out.total = native.size();
+    for (size_t i = 0; i < guest.size() && i < native.size(); ++i) {
+        if (guest[i] == native[i]) {
+            ++out.same;
+        } else if (out.diff.empty()) {
+            const Row& a = guest[i];
+            const Row& b = native[i];
+            char d[200];
+            std::snprintf(d, sizeof d, "; first differs at %zu: guest %d %d %d %d %d %02X, native %d %d %d %d %d %02X", i, a[0], a[1], a[2], a[3], a[4], a[5],
+                          b[0], b[1], b[2], b[3], b[4], b[5]);
+            out.diff = d;
+        }
+    }
+    return out;
+}
+
 void CheckGuestPlayerSmb2() {
     std::printf("\n-- R6.3: SMB2's Mario, Luigi, Toad and Peach as guest players, in SMB1's 1-1 --\n");
     char what[300];
@@ -7124,9 +7231,9 @@ void CheckGuestPlayerSmb2() {
 // R6.3: SMB2's Mario against SMB1's enemies, coins, blocks and items: SMB2's
 // rules (he stands on enemies and lifts them) with SMB1's own reactions.
 void CheckGuestPlayerSmb2Contact() {
-    std::printf("\n-- R6.3: SMB2's Mario touching SMB1's enemies, coins, blocks and items --\n");
+    const auto who = GuestIsSmb2() ? g_guestWho : Randomizer::Character::Smb2Mario;
+    std::printf("\n-- R6.3: %s touching SMB1's enemies, coins, blocks and items --\n", Randomizer::CharacterName(who));
     char what[300];
-    const auto who = Randomizer::Character::Smb2Mario;
     constexpr uint32_t kHP = 0x7E04C3, kUpgrades = 0x7E04C4;
     // Standing on a Goomba, riding it; lifting it; throwing it into another.
     {
@@ -7135,12 +7242,12 @@ void CheckGuestPlayerSmb2Contact() {
             Check(false, "SMB1's 1-1 with SMB2's Mario");
             return;
         }
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, Randomizer::CharacterIndex(who));
         for (int f = 0; f < 20; ++f) r.Frame(0);
         constexpr int kSlot = 5;
         r.cart->Smb1().DebugSpawnSprite(kSlot, 0x06, 0xA0, 0xB0);
         r.Frame(0);
-        g->Place(0x9E, 0x60, true, Smb1CameraView(r));
+        g->Place(0x9E, 0x88, true, Smb1CameraView(r)); // (a short drop: the Goomba walks on)
         int onTop = 0, minX = 1 << 20, maxX = 0;
         for (int f = 0; f < 120; ++f) {
             r.Frame(0);
@@ -7182,7 +7289,7 @@ void CheckGuestPlayerSmb2Contact() {
     {
         Rig r;
         if (!EnterAsSmb3(r, 0x02, who, 0, "smas_randomizer_check_smb2_contact_hurt")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, Randomizer::CharacterIndex(who));
         for (int f = 0; f < 20; ++f) r.Frame(0);
         const uint8_t lives = Wram(r, 0x075A);
         r.cart->Smb1().DebugSpawnSprite(5, 0x06, g->State().x + 0x30, 0xB0);
@@ -7213,7 +7320,7 @@ void CheckGuestPlayerSmb2Contact() {
     {
         Rig r;
         if (!EnterAsSmb3(r, 0x02, who, 0, "smas_randomizer_check_smb2_contact_coin")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, Randomizer::CharacterIndex(who));
         const uint8_t coins = Wram(r, 0x075E);
         constexpr uint16_t kCell = 0x0500 + ((0xC0 - 0x20) & 0xF0) + 0x05;
         r.bus.Write8(0x7E0000u | kCell, 0xE9);
@@ -7350,9 +7457,9 @@ bool EnterSmb2AsGuest(Rig& r, Randomizer::Character who, uint8_t powerUp, const 
 }
 
 void CheckGuestPlayerSmb2Host() {
-    std::printf("\n-- R6.3: SMB2 as the host: SMB1's Mario in SMB2's 4-1 --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB2 as the host: ", Randomizer::CharacterName(g_guestWho), " in SMB2's 4-1 ");
     char what[300];
-    const auto who = Randomizer::Character::Smb1Mario;
+    const auto who = g_guestWho;
     auto peekHost = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
     auto cameraX = [&](Rig& r) { return peekHost(r, 0x04C1) | (peekHost(r, 0x04BF) << 8); };
     {
@@ -7361,7 +7468,7 @@ void CheckGuestPlayerSmb2Host() {
             Check(false, "SMB2's 4-1 with SMB1's Mario");
             return;
         }
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
         for (int f = 0; f < 30; ++f) r.Frame(0);
         const auto s0 = g->State();
@@ -7382,51 +7489,26 @@ void CheckGuestPlayerSmb2Host() {
     for (uint8_t powerUp : {uint8_t{0}, uint8_t{1}}) {
         Rig r;
         if (!EnterSmb2AsGuest(r, who, powerUp, "smas_randomizer_check_smb2_host_flat")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
         const int feetRow = ((g->State().y + 0x20) >> 4) & 0x0F;
         for (int f = 0; f < 30; ++f) {
             FlattenSmb2(r, feetRow);
             r.Frame(0);
         }
-        auto peek = [&](uint32_t a) { return g->DebugPeek(a); };
-        std::vector<uint8_t> history;
-        for (uint16_t a : kSmbHistory) history.push_back(g->DebugPeek(0x7E0000u | a));
-        const int x0 = (peek(0x7E0078) << 8) | peek(0x7E0219);
-        const int y0 = (peek(0x7E00BB) << 8) | peek(0x7E0237);
-        std::vector<SmbSample> guest;
-        for (int f = 0; f < kGuestPlayerFrames; ++f) {
-            FlattenSmb2(r, feetRow);
-            r.Frame(GuestPlayerScript(false, f));
-            guest.push_back(SmbSampleOf(peek, x0, y0));
-        }
-        const std::vector<SmbSample> native = NativeSmbRun(0x02, 0, powerUp, history);
-        int same = 0, first = -1;
-        for (size_t i = 0; i < guest.size() && i < native.size(); ++i) {
-            if (guest[i] == native[i]) ++same;
-            else if (first < 0) first = static_cast<int>(i);
-        }
-        std::string diff;
-        if (first >= 0) {
-            const SmbSample& a = guest[static_cast<size_t>(first)];
-            const SmbSample& b = native[static_cast<size_t>(first)];
-            char d[200];
-            std::snprintf(d, sizeof d, "; first differs at %d: guest dx%d dy%d xs%d ys%d ph%d pose%02X, native dx%d dy%d xs%d ys%d ph%d pose%02X", first,
-                          a.dx, a.dy, a.xSpeed, a.ySpeed, a.physics, a.pose, b.dx, b.dy, b.xSpeed, b.ySpeed, b.physics, b.pose);
-            diff = d;
-        }
-        std::snprintf(what, sizeof what, "%s: on SMB2's flattened 4-1 his run is SMB1's own (%d/%zu frames identical)%s", powerUp ? "big" : "small", same,
-                      native.size(), diff.c_str());
-        Check(same == static_cast<int>(native.size()) && !native.empty(), what);
+        const FlatRun run = GuestFlatRun(r, g, g_guestWho, powerUp, [&] { FlattenSmb2(r, feetRow); }, 0);
+        std::snprintf(what, sizeof what, "%s: on SMB2's flattened 4-1 his run is his own game's (%d/%zu frames identical)%s", powerUp ? "big" : "small",
+                      run.same, run.total, run.diff.c_str());
+        Check(run.Ok(), what);
     }
 }
 
 // R6.3: SMB2 as the host, contact: SMB1's Mario and SMB2's Shy Guy.
 void CheckGuestPlayerSmb2HostContact() {
     namespace Ram = Games::SMB2U::Ram;
-    std::printf("\n-- R6.3: SMB2 as the host: SMB1's Mario and SMB2's Shy Guy --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB2 as the host: ", Randomizer::CharacterName(g_guestWho), " and SMB2's Shy Guy ");
     char what[300];
-    const auto who = Randomizer::Character::Smb1Mario;
+    const auto who = g_guestWho;
     auto h8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
     auto slotX = [&](Rig& r, uint32_t k) { return h8(r, Ram::NorSpr_XPosLo + k) | (h8(r, Ram::NorSpr_XPosHi + k) << 8); };
     auto slotY = [&](Rig& r, uint32_t k) { return h8(r, Ram::NorSpr_YPosLo + k) | (h8(r, Ram::NorSpr_YPosHi + k) << 8); };
@@ -7443,7 +7525,7 @@ void CheckGuestPlayerSmb2HostContact() {
             Check(false, "SMB2's 4-1 with SMB1's Mario");
             return;
         }
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         settle(r, g);
         const int feetRow = flat(r, g);
         const int feet = g->State().y + 0x20;
@@ -7475,7 +7557,7 @@ void CheckGuestPlayerSmb2HostContact() {
     {
         Rig r;
         if (!EnterSmb2AsGuest(r, who, 1, "smas_randomizer_check_smb2_host_hurt")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         settle(r, g);
         const int feet = g->State().y + 0x20;
         r.cart->Smb2u().GuestSpawnSlot(0, 0x01, static_cast<uint16_t>(g->State().x + 0x30), static_cast<uint16_t>(feet - 0x10));
@@ -7496,7 +7578,7 @@ void CheckGuestPlayerSmb2HostContact() {
     {
         Rig r;
         if (!EnterSmb2AsGuest(r, who, 2, "smas_randomizer_check_smb2_host_fire")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         settle(r, g);
         const int feetRow = flat(r, g);
         const int feet = g->State().y + 0x20;
@@ -7516,7 +7598,7 @@ void CheckGuestPlayerSmb2HostContact() {
     for (const uint8_t item : {uint8_t{Games::SMB2U::Def::SpriteID_NorSpr00_RecoveryHeart}, uint8_t{Games::SMB2U::Def::SpriteID_NorSpr45_Star}}) {
         Rig r;
         if (!EnterSmb2AsGuest(r, who, 0, "smas_randomizer_check_smb2_host_item")) return;
-        auto* g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        auto* g = GuestOf(r);
         settle(r, g);
         const int feetRow = flat(r, g);
         const int feet = g->State().y + 0x20;
@@ -7570,9 +7652,9 @@ void CheckGuestPlayerSmb2HostOthers() {
 // entered with Up, a vase entered with Down, a pit.
 void CheckGuestPlayerSmb2HostTransitions() {
     namespace Ram = Games::SMB2U::Ram;
-    std::printf("\n-- R6.3: SMB2 as the host: SMB1's Mario through SMB2's vines, doors, vases and pits --\n");
+    std::printf("\n-- %s%s%s--\n", "R6.3: SMB2 as the host: ", Randomizer::CharacterName(g_guestWho), " through SMB2's vines, doors, vases and pits ");
     char what[300];
-    const auto who = Randomizer::Character::Smb1Mario;
+    const auto who = g_guestWho;
     auto h8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
     auto proxyX = [&](Rig& r) { return h8(r, 0x0028) | (h8(r, 0x0014) << 8); };
     auto proxyY = [&](Rig& r) { return h8(r, 0x0032) | (h8(r, 0x001E) << 8); };
@@ -7583,7 +7665,7 @@ void CheckGuestPlayerSmb2HostTransitions() {
     // Into 4-1 (or another level), settled on its ground: his feet row.
     auto enter = [&](Rig& r, const char* dir, uint8_t powerUp, Games::Guest::PlayerEngine*& g, uint8_t world = 3) {
         if (!EnterSmb2AsGuest(r, who, powerUp, dir, world)) return -1;
-        g = r.cart->DebugGuestDirector().PlayerFor(0, 0);
+        g = GuestOf(r);
         for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
         for (int f = 0; f < 20; ++f) r.Frame(0);
         return ((g->State().y + 0x20) >> 4) & 0x0F;
@@ -7614,7 +7696,7 @@ void CheckGuestPlayerSmb2HostTransitions() {
             if (grabbed && h8(r, Ram::Player_CurrentState) == 0x01) {
                 ++frames;
                 climbed = y0 - g->State().y;
-                posed += g->DebugPeek(0x7E06D5) == 0xA0 && g->State().x == proxyX(r) && g->State().y == proxyY(r);
+                posed += GuestPose(g) == GuestClimbPose(r, g) && g->State().x == proxyX(r) && g->State().y == proxyY(r);
             }
         }
         std::snprintf(what, sizeof what, "Up on SMB2's vine: grabbed (%s), SMB2 climbs him up it (%d px), in his own climbing pose where SMB2's player is (%d/%d frames)",
@@ -7714,6 +7796,44 @@ void CheckGuestPlayerSmb2HostTransitions() {
         Check(dead && deadFrames > 0 && dyingPosed == deadFrames && g->PowerUp() == 0, what);
         r.Shot("guest_player_smb2_host_pit");
     }
+}
+
+// R6.3's done-when: every character in every other game's levels, through
+// R6.0-R6.2's scripts for that host (--only guestmatrix; long, so not in the
+// default run). SMB1's own characters are native there, and so on.
+void CheckGuestPlayerMatrix() {
+    using C = Randomizer::Character;
+    const C saved = g_guestWho;
+    for (C who : {C::Smb1Mario, C::Smb1Luigi, C::SmbllMario, C::SmbllLuigi, C::Smb2Mario, C::Smb2Luigi, C::Smb2Toad, C::Smb2Peach, C::Smb3Mario,
+                  C::Smb3Luigi}) {
+        g_guestWho = who;
+        const uint8_t game = Randomizer::CharacterGame(who);
+        const int failures = g_failures;
+        std::printf("\n==== the matrix: %s ====\n", Randomizer::CharacterName(who));
+        if (game != 0) { // in SMB1's levels
+            if (GuestIsSmb2()) {
+                CheckGuestPlayerSmb2Contact();
+            } else {
+                CheckGuestPlayerContact();
+                CheckGuestPlayerAttack(2, "fire: his fireball", "guest_player_matrix_fireball");
+            }
+            CheckGuestPlayerTransitions();
+            CheckGuestPlayerHostMotions();
+        }
+        if (game != 1) CheckGuestPlayerLostLevels();
+        if (game != 3) {
+            CheckGuestPlayerSmb3Host();
+            CheckGuestPlayerSmb3Contact();
+            CheckGuestPlayerSmb3Transitions();
+        }
+        if (game != 2) {
+            CheckGuestPlayerSmb2Host();
+            CheckGuestPlayerSmb2HostContact();
+            CheckGuestPlayerSmb2HostTransitions();
+        }
+        std::printf("==== %s: %d failure(s) ====\n", Randomizer::CharacterName(who), g_failures - failures);
+    }
+    g_guestWho = saved;
 }
 
 // R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
@@ -7882,23 +8002,31 @@ int main(int argc, char** argv) {
         CheckGuestPlayerLuigi();
         CheckGuestPlayerSmb();
         CheckGuestPlayerSmbRuns();
+        g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb3Host();
         CheckGuestPlayerSmb3Contact();
         CheckGuestPlayerSmb3Transitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2();
         CheckGuestPlayerSmb2Contact();
         CheckGuestPlayerSmb2InSmb3();
+        g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
         CheckGuestPlayerSmb2HostContact();
         CheckGuestPlayerSmb2HostTransitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
     } else if (g_only == "players") {
         CheckDetourPlayers();
         CheckHostCharacters();
+    } else if (g_only == "guestmatrix") {
+        CheckGuestPlayerMatrix();
     } else if (g_only == "smb2host") {
+        g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
         CheckGuestPlayerSmb2HostContact();
         CheckGuestPlayerSmb2HostTransitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
     } else if (g_only == "tints") {
         CheckItemClassTints();
@@ -7960,15 +8088,19 @@ int main(int argc, char** argv) {
         CheckGuestPlayerLuigi();
         CheckGuestPlayerSmb();
         CheckGuestPlayerSmbRuns();
+        g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb3Host();
         CheckGuestPlayerSmb3Contact();
         CheckGuestPlayerSmb3Transitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2();
         CheckGuestPlayerSmb2Contact();
         CheckGuestPlayerSmb2InSmb3();
+        g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
         CheckGuestPlayerSmb2HostContact();
         CheckGuestPlayerSmb2HostTransitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,

@@ -832,3 +832,69 @@ RandomizerCheck 465/465, `Smb3Probe --check` and EnhancementsCheck pass,
 `wram_gate.py --probe` 154/154 IDENTICAL. SMB2's frame check against the
 cartridge (`Smb2uProbe --frame-check` through character select into 1-1,
 running and jumping, then `frame_check.py`) is 1421/1421 frames identical.
+
+### 16.6 The matrix: every character in every other game (2026-09-29)
+
+R6.3's done-when is that each character × host pair passes R6.0-R6.2's
+scripts. Until §16.5, only a few pairs ran whole scripts. The rest had a
+movement check at most. `RandomizerCheck --only guestmatrix`
+(`CheckGuestPlayerMatrix`) runs all ten characters through every other
+game's scripts:
+
+- **SMB1:** contact (or SMB2's contact), the fireball, the transitions and
+  the host motions.
+- **The Lost Levels:** flat run, stomp or ride, wind, poison, pit, flagpole.
+- **SMB3:** host, contact, pipe and goal.
+- **SMB2:** host, contact, and vine, door, vase and pit.
+
+That is 456 checks, all passing, in about a minute. It is not in the
+default run.
+
+To make that possible, the host scripts take their guest from `g_guestWho`
+(the default run sets it to SMB1's Mario for them). Their expectations are
+now the guest's own game's:
+
+- `GuestFlatRun` compares a flat run against the guest's own game's native
+  run (SMB1/SMBLL, SMB2 or SMB3, with SMB3's one-frame pad lead), with the
+  native runs cached.
+- `GuestHurtSince`: a power-up lost, or blinking (SMB2's hearts are not its
+  power-up).
+- A rider rides where a stomper stomps.
+- SMB2's characters, who have no fireball, skip the fireball checks.
+- Poses go through `GuestPose`.
+
+**A real host fix came out of it.** SMB1 and The Lost Levels scroll by the
+player's own displacement (`$06FF`), and past `$70` on the screen only by
+exactly that. So a move that was not his own step (a ride, a placing) left
+the camera behind for good, further right than SMB1's own player can ever
+be. With the camera lagging, the columns past his right edge were never
+loaded. At 1-1's flagpole that meant the side probe read stale ring-buffer
+data after the grab locked the scroll, re-grabbed a phantom pole, and
+snapped him back every `$18` frames, so the level never ended.
+`GuestPlayerStep` now lets the camera catch up from there, up to 4 pixels a
+frame. The faithful path is untouched.
+
+Harness fixes, none of them in the port:
+
+- The auto-runner spares the fireworks generator (`$16`). The level end
+  waits on it, so a run that happened to trigger fireworks never finished.
+- The wall rescue keeps him below a castle's ceiling (`$40`), not on 1-4's
+  roof.
+- SMB2 Luigi is dropped onto a Goomba from lower. He falls slowly, and the
+  Goomba walked out from under him.
+- SMB3's run check clears 1-1's Goombas. A small guest's jumps can meet one
+  from the side, which is a death, not a scroll failure.
+- 1-4's run is carried past its first lava pit when the runner keeps
+  falling in (The Lost Levels' Mario and Luigi), and the result says so.
+
+Two methods lessons:
+
+- **Keep debug output on the stream the test's own lines use.** Debugging
+  to stderr while the checks write to buffered stdout put each trace ahead
+  of its section header in the combined file, so traces were read as the
+  wrong character's. That briefly looked like nondeterminism. The same
+  binary is fully deterministic, even under load.
+- **Test-runner teleports hide themselves.** A sideways teleport in SMB1 is
+  not free: every one is permanent camera lag. Four rounds of runner
+  tweaks moved failures between characters before the cause was found in
+  the host.

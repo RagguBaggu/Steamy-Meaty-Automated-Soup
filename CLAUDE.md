@@ -1127,7 +1127,12 @@ here.
   triggers-only (doors, vases with Down as the duck, vines, spikes), SMB2's
   own states carrying him elsewhere, and a far move of SMB2's player
   while no player code ran (the entrance, a vase room, subspace) placing
-  him there. See the plan's §16.5.
+  him there. See the plan's §16.5. Its done-when is met by
+  `RandomizerCheck --only guestmatrix` (§16.6): all ten characters through
+  every other game's scripts, 456 checks. That matrix found a real host bug:
+  SMB1's camera scrolls by the player's own displacement, so a move that
+  was not his step left it behind for good, with columns never loaded past
+  his edge. The host now lets it catch up past `$70`.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

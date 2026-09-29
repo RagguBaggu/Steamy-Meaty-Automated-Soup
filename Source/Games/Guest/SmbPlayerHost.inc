@@ -281,7 +281,13 @@ void Game::GuestPlayerStep() {
     playerCurrentSize_ = s.big ? 0x00 : 0x01;
     playerCurrentPowerUp_ = static_cast<uint8_t>(std::min<int>(s.powerUp, 2));
     playerIsDuckingFlag_ = (s.big && s.ducking) ? 0x01 : 0x00;
-    unknownRAM06FF_ = static_cast<uint8_t>(s.dx);
+    // SMB1 scrolls by the player's own displacement, so a move that was not
+    // his step (a ride, a placing) would leave its camera behind for good --
+    // further right on the screen than SMB1's player can be ($70, where its
+    // scroll holds him), and with the columns past his right edge never
+    // loaded. From there the camera catches up, a few pixels a frame.
+    const int screenX = s.x - ((layer1XPosHi_ << 8) | unknownRAM071C_);
+    unknownRAM06FF_ = static_cast<uint8_t>(s.dx + (s.dx >= 0 ? std::clamp(screenX - 0x70, 0, 4) : 0));
     guestPlayerX_ = s.x;
     guestPlayerY_ = s.y;
     guestPlayerYSpeed_ = playerYSpeed_;
