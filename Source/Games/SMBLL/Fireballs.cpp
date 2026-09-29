@@ -84,7 +84,8 @@ void Game::ProcessPlayerFireballsAndBreath() {
         const uint8_t button = static_cast<uint8_t>(kPad2_X | kPad1_Y);
         const uint8_t pressed = static_cast<uint8_t>(controllerABXYHeld_ & button);
         const uint8_t slot = static_cast<uint8_t>(unknownRAM06CE_ & 0x01);
-        if (pressed != 0 && (pressed & copyOfControllerABXYHeld_) == 0 &&
+        // (Not in the cartridge: a guest player throws his own -- GuestPlayer.cpp.)
+        if (pressed != 0 && (pressed & copyOfControllerABXYHeld_) == 0 && guestPlayer_ == nullptr &&
             fireballState_[slot] == 0 && playerYPosHi_ == 0x01 && playerIsDuckingFlag_ == 0 &&
             playerCurrentPhysicsType_ != 0x03) {
             soundCh3_ = kSound0063_ShootFireball;

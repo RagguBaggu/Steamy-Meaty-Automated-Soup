@@ -79,7 +79,8 @@ constexpr int kTailAttack = 2;
 
 class GuestPlayer final : public Guest::PlayerEngine {
 public:
-    GuestPlayer(Soup::Bus& hostBus, Soup::PPU& ppu) : bus_(std::make_unique<Soup::Bus>()), ppu_(ppu) {
+    GuestPlayer(Soup::Bus& hostBus, Soup::PPU& ppu, uint8_t character)
+        : bus_(std::make_unique<Soup::Bus>()), ppu_(ppu), character_(character) {
         bus_->CopyRomFrom(hostBus);
         // The shell's settings his code reads from SRAM: the controller type
         // (CODE_23DF67) and the SMAS debug mode (CODE_23C33D, CODE_23C4FA).
@@ -95,7 +96,7 @@ public:
 
     void Begin(uint8_t powerUp, uint8_t frameCounter) override {
         W8(Ram::Level_Player_CurrentPowerUp, powerUp);
-        W8(0x0747, powerUp);
+        W8(0x0747 + character_, powerUp);
         W8(Ram::Global_FrameCounter, frameCounter);
         Run(0x23C467); // the palette for the power-up
     }
@@ -201,16 +202,20 @@ public:
         // (CODE_23C4BA's $0584 test).
         W8(0x0584, view.water ? 0xFF : 0x00);
 
-        // SMB3_PollJoypadInputs, player 1 only.
+        // SMB3_PollJoypadInputs, the one controller in both players' halves:
+        // his player code reads its own (CODE_23DFDE and CODE_23DD8F index
+        // them by the character, so Luigi's is P2's).
         const uint8_t press1 = static_cast<uint8_t>((view.padHi ^ lastHi_) & view.padHi);
         const uint8_t press2 = static_cast<uint8_t>((view.padLo ^ lastLo_) & view.padLo);
         lastHi_ = view.padHi;
         lastLo_ = view.padLo;
-        W8(Ram::Global_ControllerHold2P1, view.padLo);
-        W8(Ram::Global_ControllerPress2P1, press2);
-        W8(Ram::Global_ControllerHold1P1, view.padHi);
+        for (uint32_t p = 0; p < 2; ++p) {
+            W8(Ram::Global_ControllerHold2P1 + p, view.padLo);
+            W8(Ram::Global_ControllerPress2P1 + p, press2);
+            W8(Ram::Global_ControllerHold1P1 + p, view.padHi);
+            W8(Ram::Global_ControllerPress1P1 + p, press1);
+        }
         W8(Ram::Global_ControllerHold1, view.padHi);
-        W8(Ram::Global_ControllerPress1P1, press1);
         W8(Ram::Global_ControllerPress1, press1);
 
         // The level loop's own writes before CODE_23BFA7 (CODE_208EE6), and
@@ -246,7 +251,7 @@ public:
 
     void SetPowerUp(uint8_t powerUp) override {
         W8(Ram::Level_Player_CurrentPowerUp, powerUp);
-        W8(0x0747, powerUp);
+        W8(0x0747 + character_, powerUp);
         Run(0x23C467);
     }
 
@@ -373,7 +378,9 @@ private:
         W8(0xB9, 0x01);
         W8(0x30, 0x7E); // the level buffer's bank, for CODE_209FA5's [$2E] (the loader leaves it)
         W8(Ram::Global_CurrentWorld, 0x00);
-        W8(Ram::Level_Player_CurrentCharacter, 0x00);
+        // Mario (0) or Luigi (1): his palette (CODE_23C467), his graphics
+        // (CODE_22E000), his controller half and his power-up's $0747 slot.
+        W8(Ram::Level_Player_CurrentCharacter, character_);
         W8(Ram::Level_Player_DeathState, 0x00);
         W8(Ram::Level_Player_FacingDirection, 0x40);
         for (uint32_t a = Ram::Global_RandomByte01; a <= Ram::Global_RandomByte0A; ++a) W8(a, 0x88);
@@ -528,14 +535,15 @@ private:
     uint8_t oamOrder_ = 0xFF;
     bool carrying_ = false;
     uint8_t tileEmpty_ = 0, tileTop_ = 0, tileSolid_ = 0;
+    uint8_t character_ = 0;
 };
 
 } // namespace Games::SMB3
 
 namespace Games::Guest {
 
-std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu) {
-    return std::make_unique<SMB3::GuestPlayer>(hostBus, ppu);
+std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu, uint8_t character) {
+    return std::make_unique<SMB3::GuestPlayer>(hostBus, ppu, character);
 }
 
 } // namespace Games::Guest

@@ -144,14 +144,19 @@ public:
     // This frame's sprites, host screen coordinates.
     virtual void Draw(std::vector<Soup::PPU::GuestObj>& out) = 0;
     virtual uint8_t PowerUp() const = 0;
-    // For a harness: a byte of his game's machine.
+    // For a harness: a byte of his game's machine; whether each terrain kind
+    // his band is built from reads back as that kind in his own game.
     virtual uint8_t DebugPeek(uint32_t address) const = 0;
+    virtual bool DebugSelfCheck() { return true; }
 };
 
 // The GuGFX bank a guest player's graphics go in: one per character's game.
 constexpr uint8_t PlayerBankFor(uint8_t game) { return static_cast<uint8_t>(56 + game); }
 
-// SMB3's (SMB3/GuestPlayer.cpp).
-std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu);
+// SMB3's (SMB3/GuestPlayer.cpp): `character` 0 Mario, 1 Luigi.
+std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu, uint8_t character);
+// SMB1's or The Lost Levels' (Guest/SmbPlayerEngine.cpp, R6.3): `game` kSmb1
+// or kSmbll, `character` 0 Mario, 1 Luigi.
+std::unique_ptr<PlayerEngine> MakeSmbPlayerEngine(uint8_t game, uint8_t character, Soup::Bus& hostBus, Soup::PPU& ppu);
 
 } // namespace Games::Guest

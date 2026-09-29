@@ -733,6 +733,7 @@ void Game::UploadOAMAndGraphics() {
     bus_.Write8(0x2102, 0x00);
     bus_.Write8(0x2103, 0x00);
     RunDMA(0, 0x00, 0x04, kOAMBuffer, 0x0220);
+    GuestPlayerPresent(); // not in the cartridge: a guest player (GuestPlayer.cpp)
     GuestPresent(); // not in the cartridge: guest enemies' sprites go with the OAM
     bus_.Write8(0x2103, 0x80);
     bus_.Write8(0x2102, 0x00);

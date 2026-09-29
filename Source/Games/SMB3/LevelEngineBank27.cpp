@@ -118,6 +118,7 @@ void LevelEngine::CODE_27A4C7() {
     CODE_27A544();
     return;
 CODE_27A4E0:
+    if (ProxyCall(ProxyPoint::Hurt)) return; // not in the cartridge: a guest player's own damage (ProxyHook)
     Lda(Ram::Level_Player_InKuriboShoeFlag);
     if (!Z()) goto CODE_27A4EB;
     Lda(Ram::Level_Player_CurrentPowerUp);

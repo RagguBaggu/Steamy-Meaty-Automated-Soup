@@ -61,6 +61,28 @@ public:
     // each normal (kind 0) and extended (kind 1) sprite slot's routines, so
     // the OAM entries a slot writes can be told apart. Null for every
     // engine but the ones Game runs with the enemy shuffle on.
+    // Not in the cartridge: another game's character playing SMB3's level
+    // (R6.3, Guest/Player.h; Game::EngineProxyHook, GuestPlayerHost.cpp).
+    // SMB3's player is his proxy. In CODE_23C33D, at Step (where the controls
+    // and the P-meter run, CODE_23C4FA and CODE_23C3DE), the hook steps him
+    // and writes the proxy; true skips those two, the tile collision
+    // (CODE_23D364) and the tail's block hit (CODE_23D810), and adds
+    // AfterScroll (after CODE_23CFCA and CODE_27A93D: the screen's edge, a
+    // platform's carry) and BeforeDraw/AfterDraw around the player's drawing
+    // (whose on-screen position the sprites read; its OAM is not shown).
+    // Hurt, in CODE_27A4C7 once nothing protects the player: true when his
+    // own game's damage took the hit (it did not kill him), false for
+    // SMB3's own (his death). BeforeProbe/AfterProbe bracket SMB3's own tile
+    // collision run on the proxy for its probes alone ($0603-$060B, which
+    // CODE_23DAF9's pipes and special tiles read), with its touches
+    // (CODE_23D4C9) off; the hook puts back what it moved. Null for every
+    // engine the cartridge's own run makes.
+    enum class ProxyPoint : uint8_t { Step, AfterScroll, BeforeDraw, AfterDraw, Hurt, BeforeProbe, AfterProbe };
+    using ProxyHook = bool (*)(void* context, ProxyPoint point);
+    void SetProxyHook(ProxyHook hook, void* context) {
+        proxyHook_ = hook;
+        proxyContext_ = context;
+    }
     using SlotHook = void (*)(void* context, uint8_t kind, uint8_t slot, bool after);
     void SetSlotHook(SlotHook hook, void* context) {
         slotHook_ = hook;
@@ -148,6 +170,11 @@ private:
     bool SpawnHookCall(bool vertical) {
         return spawnHook_ != nullptr && spawnHook_(spawnContext_, static_cast<uint16_t>(y - 1), vertical);
     }
+    ProxyHook proxyHook_ = nullptr;
+    void* proxyContext_ = nullptr;
+    bool ProxyCall(ProxyPoint point) { return proxyHook_ != nullptr && proxyHook_(proxyContext_, point); }
+    bool proxyStepped_ = false;
+    bool proxyProbeOnly_ = false; // CODE_23D3BB without CODE_23D4C9 (the proxy's probes)
     SlotHook slotHook_ = nullptr;
     void* slotContext_ = nullptr;
     void SlotHookCall(uint8_t kind, bool after) {

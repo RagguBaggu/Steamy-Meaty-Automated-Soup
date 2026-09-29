@@ -569,7 +569,7 @@ CODE_23D3BB:
     Rol();
     Sta(0x0608 + x);
     Pla();
-    CODE_23D4C9();
+    if (!proxyProbeOnly_) CODE_23D4C9(); // (not in the cartridge: off for a guest player's proxy, ProxyHook)
     Pla();
     Tay();
     Dey();

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
 #include "Randomizer/Checks.h"
@@ -179,6 +180,13 @@ public:
         bool characterProfiles = false;
         std::vector<uint8_t> slotCharacters;
         std::array<uint8_t, 4> powerUps{};
+        // Guest players (R6, Games/Guest/Player.h, GuestPlayer.cpp): another
+        // game's character plays this game's levels as himself -- a
+        // Randomizer::Character, or -1 for SMB1's own player, as the
+        // cartridge. `guestPlayerPowerUp`: his profile's, in his game's
+        // numbering. R6.0: SMB3's Mario only.
+        int8_t guestPlayer = -1;
+        uint8_t guestPlayerPowerUp = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
@@ -186,6 +194,9 @@ public:
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
+    // A guest player's power-ups for his profile since the last call
+    // (Options::guestPlayer): each change.
+    std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
@@ -205,6 +216,31 @@ public:
     int GuestSlotX(uint8_t slot) const; // world X
     void GuestClear();
 
+    // --- Guest player engine (Games/Guest/SmbPlayerGuest.inc, R6.3) ---
+    // This game's Mario or Luigi playing another game's level: a second Game
+    // on its own Bus runs only its player, against the band of terrain the
+    // host describes each frame. The cartridge's own run never calls these.
+    void GuestPlayerEngineInit(uint8_t character);
+    void GuestPlayerEngineBegin(uint8_t powerUp, uint8_t frameCounter);
+    void GuestPlayerEnginePlace(int x, int y, bool facingRight, const Guest::PlayerHostView& view,
+                                Guest::PlayerEngine::PlaceStyle style);
+    void GuestPlayerEngineStep(const Guest::PlayerHostView& view);
+    bool GuestPlayerEngineHurt();
+    void GuestPlayerEngineBounce();
+    void GuestPlayerEngineGive(Guest::Item item);
+    void GuestPlayerEngineAttackUsed(int id);
+    void GuestPlayerEngineSpring(bool tall);
+    void GuestPlayerEngineRide(int x, int y);
+    void GuestPlayerEngineHitCeiling();
+    void GuestPlayerEnginePushX(int x, bool stop);
+    void GuestPlayerEngineSetPowerUp(uint8_t powerUp);
+    Guest::PlayerState GuestPlayerEngineState();
+    uint8_t GuestPlayerEnginePowerUp() const { return playerCurrentPowerUp_; }
+    void GuestPlayerEnginePose(uint8_t* vram, uint8_t* objColors); // the pose upload and the sprite colours
+    void GuestPlayerEngineObjs(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
+    bool GuestPlayerEngineSelfCheck(); // each terrain kind's metatile reads back as that kind
+    uint8_t GuestPlayerEnginePeek(uint32_t address) const;
+
     // --- Guest enemies in this game's levels (Games/Guest/SmbHost.inc) ---
     // The Director that runs other games' enemies here. Cartridge sets it;
     // only an enemy shuffle with "enemies from all games" ever uses it.
@@ -212,6 +248,9 @@ public:
     // Debug: a guest `game`/`id` at world (x, y) -- the top-left of the cell
     // it stands in -- as if a list entry had named it.
     bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
+    // Debug, for a harness: The Lost Levels' own sprite `id` in `slot` at world (x, y)
+    // (Y high byte 1), as SpawnFromSpriteList fills a slot, then its init.
+    void DebugSpawnSprite(uint8_t slot, uint8_t id, int x, int y);
     // The --toad probe mode (as SMB1's): stage Toad's scene, then step it.
     void DebugStageToadScene(uint8_t world);
     void DebugStepToadScene(uint8_t frame);
@@ -940,6 +979,7 @@ private:
     void BounceSpriteFrom(uint8_t slot, uint8_t a); // CODE_0DE706
     void KillSpriteWithFireball(uint8_t slot);  // CODE_0DDBEC
     void PlayerSpriteContact(uint8_t slot);     // CODE_0DDD7D
+    void KickShell(uint8_t slot, uint8_t status); // the shell kick (split out for a guest player's release)
     void CollectPowerup(uint8_t slot);          // CODE_0DDD18
     void StompOrHurtPlayer(uint8_t slot);       // CODE_0DDE4A
     void HurtPlayerFromSprite(uint8_t slot);    // CODE_0DDE82
@@ -1004,6 +1044,62 @@ private:
     int guestCameraY_ = 0;
     bool guestCameraSet_ = false;
     int guestDrawOffset_ = 0;
+
+    // --- a guest player engine (SmbPlayerGuest.inc, R6.3): port state, not WRAM ---
+    bool GuestPlayerEngineCoin();         // CollectCoinTile: reported, not counted
+    bool GuestPlayerEngineBump();         // BumpBlock: reported, not bumped
+    void GuestPlayerEngineBand(const Guest::PlayerHostView& view);
+    void GuestPlayerEngineFill(const Guest::PlayerHostView& view);
+    void GuestPlayerEnginePads(const Guest::PlayerHostView& view);
+    void GuestPlayerEngineTakeSounds();
+    uint8_t GuestPlayerEngineMetatile(Guest::Tile kind) const;
+    bool guestPlayerEngine_ = false;      // this machine runs a guest player
+    int gpeBandTop_ = 0, gpeHostCameraY_ = 0, gpeDx_ = 0;
+    uint8_t gpeOamOrder_ = 0xFF, gpeLastHi_ = 0, gpeLastLo_ = 0;
+    std::array<uint8_t, 3> gpeSound_{};
+    std::vector<Guest::Cell> gpeBumped_, gpeCoins_;
+    int gpeWalkTick_ = 0, gpeClimbTick_ = 0;
+    bool gpeStarShown_ = false;
+
+    // --- a guest player (GuestPlayer.cpp, R6): port state, not WRAM ---
+    Guest::PlayerHostView GuestPlayerView();
+    void GuestPlayerFrame();              // Gameplay, first
+    bool GuestPlayerSteps() const;        // PlayerNormalBody: his frame instead of SMB1's physics
+    void GuestPlayerStep();
+    void GuestPlayerAfterScroll();        // the screen's edge moved the proxy
+    void GuestPlayerPresent();            // with the OAM
+    bool GuestPlayerHurt();               // HurtOrKillPlayer: his own damage; false: SMB1's own (or its kill)
+    void GuestPlayerAfterContact();       // Gameplay, after the sprite loop: a stomp's bounce
+    bool GuestPlayerCollect(uint8_t type); // CollectPowerup: his own collect; false: SMB1's own
+    void GuestPlayerSounds(const Guest::PlayerState& s);
+    bool GuestPlayerProbe(int x, int y, uint8_t& tile);
+    Guest::Tile GuestPlayerTileAt(int x, int y);
+    void GuestPlayerLevelHits(const Guest::PlayerState& s);
+    void GuestPlayerAttacks();
+    void GuestPlayerTriggers();           // PlayerNormalBody: SMB1's collision, for its triggers only
+    bool GuestPlayerGrabs(uint8_t slot);  // PlayerSpriteContact: he picks the shell up instead of kicking it
+    void GuestPlayerCarry(const Guest::PlayerState& s); // GuestPlayerStep: the carried shell follows him, or is let go
+    void GuestPlayerCarryHits();          // after the sprite loop: the carried shell against SMB1's enemies
+    int guestCarrySlot_ = -1;             // the SMB1 sprite slot he carries
+    bool guestTriggersOnly_ = false;
+    uint8_t guestPlayerFrameAt_ = 0;      // the frame counter GuestPlayerFrame last ran at
+    Guest::PlayerEngine* GuestPlayerAcquire();
+    bool GuestPlayerPreview();            // DrawLevelPreviewSprites: he stands in for SMB1's player
+    bool guestPlayerPreview_ = false;
+    bool guestPlayerSpring_ = false;      // SMB1's springboard held the proxy last frame
+    int guestPlayerY_ = 0;                // where the guest left the proxy
+    bool guestPlayerAirborne_ = false;    // and whether he was in the air
+    int guestPlaceX_ = 0;                 // the proxy's X at the last Place (a walk moves it)
+    bool guestPlayerStepped_ = false;     // this frame
+    uint8_t guestPlayerYSpeed_ = 0;       // the Y speed GuestPlayerStep gave the proxy
+    bool guestPlayerStar_ = false;
+    Guest::PlayerEngine* guestPlayer_ = nullptr; // this frame's, or none
+    bool guestPlayerBegun_ = false;
+    bool guestPlayerFallen_ = false;      // out of the level: SMB1's physics finish the fall
+    uint8_t guestPlayerState_ = 0;        // $0F last frame
+    uint8_t guestPlayerReported_ = 0;
+    int guestPlayerX_ = 0;                // where the guest left the proxy, before ScrollLevel
+    std::vector<Guest::PlayerReport> guestPlayerReports_;
 
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;

@@ -114,6 +114,9 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/Guest.cpp
     Source/Games/SMB1/GuestHost.cpp
     Source/Games/SMB1/GuestPlayer.cpp
+    Source/Games/SMBLL/GuestPlayer.cpp
+    Source/Games/Guest/SmbPlayerEngine.cpp
+    Source/Games/SMB3/GuestPlayerHost.cpp
     Source/Games/SMBLL/Game.cpp
     Source/Games/SMBLL/GameModes.cpp
     Source/Games/SMBLL/LevelLoad.cpp

@@ -182,6 +182,7 @@ void Game::ApplyControllerTypeRemap() {
 // ---------------------------------------------------------------------------
 
 void Game::Gameplay() {
+    GuestPlayerFrame(); // not in the cartridge: a guest player (GuestPlayer.cpp)
     PlayerStateMachine();
     if (currentState_ < 0x03) {
         return;
@@ -207,10 +208,15 @@ void Game::Gameplay() {
         }
     }
     GuestFrame(); // not in the cartridge: guest enemies (Games/Guest)
+    GuestPlayerAfterContact(); // not in the cartridge: a guest player's stomp (GuestPlayer.cpp)
     // CODE_0DABDA
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
-    UploadPlayerPose();
+    if (guestPlayer_ != nullptr) {
+        unknownRAM0755_ = ReadRam(0x03AD); // not in the cartridge: he is drawn instead, bar the scroll trigger
+    } else {
+        UploadPlayerPose();
+    }
     unknownRAM009E_ = 1;
     ProcessBouncedBlockSprite(1);
     unknownRAM009E_ = 0;
@@ -732,7 +738,13 @@ void Game::PlayerNormalBody() {
     // power-up/timer shortcuts. Off unless the SMAS debug flag is set.
     // SMBLL's arm is a JSL that hands back a carry -- set means "run the
     // physics as normal" -- where SMB1's calls the physics itself.
-    if (bus_.Read8(kSRAM_EnableSMASDebugModeFlag) == 0 || RunDebugMovement()) {
+    const bool guest = GuestPlayerSteps(); // not in the cartridge: a guest player moves the proxy
+    if (guest) {
+        GuestPlayerStep();
+        WindPushPlayer(); // the wind blows him too (CODE_0FF24F; his push follows the proxy's)
+    } else if (guestPlayerEngine_) {
+        RunPlayerPhysics(); // not in the cartridge: a guest player engine (SmbPlayerGuest.inc) never takes the debug arm
+    } else if (bus_.Read8(kSRAM_EnableSMASDebugModeFlag) == 0 || RunDebugMovement()) {
         RunPlayerPhysics(); // CODE_0DAE6B
     }
     // CODE_0DAE6E
@@ -744,11 +756,20 @@ void Game::PlayerNormalBody() {
     if (playerXSpeed_ != 0) {
         movementDirection_ = IsNegative(playerXSpeed_) ? 0x02 : 0x01;
     }
-    ScrollLevel();
+    if (!guestPlayerEngine_) { // not in the cartridge: a guest player engine's camera is the host's
+        ScrollLevel();
+    }
+    if (guest) {
+        GuestPlayerAfterScroll();
+    }
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);
     ComputeHitbox(0, 0);
-    HandlePlayerLevelCollision();
+    if (!guest) {
+        HandlePlayerLevelCollision();
+    } else {
+        GuestPlayerTriggers(); // not in the cartridge: the host's triggers for a guest player
+    }
 
     // The OAM priority the player is drawn with. SMBLL's dead-player arm
     // also stops the wind.
@@ -760,6 +781,9 @@ void Game::PlayerNormalBody() {
             bits = 0x30;
         }
         unknownRAM0256_ = static_cast<uint8_t>((unknownRAM0256_ & 0xCE) | bits);
+    }
+    if (guestPlayerEngine_) {
+        return; // not in the cartridge: a guest player engine's pits are the host's
     }
     // CODE_0DAECE: fallen below the level.
     if (!IsNegative(static_cast<uint8_t>(playerYPosHi_ - 0x02))) {
@@ -1667,6 +1691,7 @@ void Game::GiveExtraLife() {
 
 void Game::HurtOrKillPlayer() {
     if (GuestReportsHurt()) return; // not in the cartridge: a guest's hurt is the host's (Games/Guest)
+    if (GuestPlayerHurt()) return;  // not in the cartridge: a guest player's own damage (GuestPlayer.cpp)
     if (playerCurrentPowerUp_ != 0) {
         // Not in the cartridge (Options::forgivingDamage): a fire player
         // who is hit keeps his size and loses only the flower -- the hurt

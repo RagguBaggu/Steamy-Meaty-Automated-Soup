@@ -599,6 +599,9 @@ void Game::PlayerSpriteContact(uint8_t slot) {
     if ((frameCounter_ & 0x01) != 0) {
         return;
     }
+    if (static_cast<int>(slot) == guestCarrySlot_) {
+        return; // not in the cartridge: the shell a guest player carries
+    }
     if (SpriteIsFullyOffscreen()) {
         return;
     }
@@ -665,7 +668,12 @@ void Game::PlayerSpriteContact(uint8_t slot) {
         return;  // a squashed Goomba is harmless
     }
 
-    // Kick the shell.
+    if (GuestPlayerGrabs(slot)) return; // not in the cartridge: a guest player picks it up (GuestPlayer.cpp)
+    KickShell(slot, status);
+}
+
+// Kick the shell (status: its status flags).
+void Game::KickShell(uint8_t slot, uint8_t status) {
     soundCh1_ = kSound0060_KickShell;
     InitializeContactSprite(slot);  // CODE_0FE0AC
     SlotWrite(kRAM_NorSpr_ShellSpinFrame, slot, 0x00);
@@ -706,6 +714,7 @@ void Game::CollectPowerup(uint8_t slot) {
     }
     SetScoreSpriteUnconditionally(slot, 0x06);
     soundCh1_ = kSound0060_GetPowerup;
+    if (GuestPlayerCollect(type)) return; // not in the cartridge: a guest player's own collect (GuestPlayer.cpp)
     if (type >= 0x02) {
         if (type == 0x03) {
             // CODE_0DDD5F: a 1up. The score sprite is the popup, and no

@@ -701,12 +701,25 @@ CODE_23C37D:
     Stz(Ram::Global_ControllerHold1);
     Stz(Ram::Global_ControllerPress1);
 CODE_23C390:
-    CODE_23C4FA();
-    CODE_23C3DE();
+    // Not in the cartridge: a guest player steps instead (ProxyHook).
+    proxyStepped_ = ProxyCall(ProxyPoint::Step);
+    if (!proxyStepped_) {
+        CODE_23C4FA();
+        CODE_23C3DE();
+    }
     CODE_23CFCA();
     CODE_27A93D();
-    CODE_23D364();
-    CODE_23D810();
+    if (proxyStepped_) {
+        ProxyCall(ProxyPoint::AfterScroll);
+        ProxyCall(ProxyPoint::BeforeProbe);
+        proxyProbeOnly_ = true;
+        CODE_23D364();
+        proxyProbeOnly_ = false;
+        ProxyCall(ProxyPoint::AfterProbe);
+    } else {
+        CODE_23D364();
+        CODE_23D810();
+    }
     CODE_23DAF9();
     if (Unwound()) return;  // CODE_23DBD7 ends PLA / PLA / RTS
     CODE_23C3BC();
@@ -715,7 +728,9 @@ CODE_23C390:
     if (Z()) goto CODE_23C3B3;
     CODE_23CD71();
 CODE_23C3B3:
+    if (proxyStepped_) ProxyCall(ProxyPoint::BeforeDraw);
     CODE_23C08A();
+    if (proxyStepped_) ProxyCall(ProxyPoint::AfterDraw);
     LdaImm(0x00);
     Sta(Ram::Level_Player_SuctionXOffset);
 }

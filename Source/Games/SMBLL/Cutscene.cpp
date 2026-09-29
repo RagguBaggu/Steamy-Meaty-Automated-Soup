@@ -117,7 +117,14 @@ void Game::GameMode02_Cutscene() {
         ProcessNormalSprite(0x00); // CODE_0DC250
     }
     ComputeScreenPosition(0x00, 0x00); // CODE_0DFD29
-    UploadPlayerPose();                // CODE_0DF700
+    // Not in the cartridge: a guest player walks the cutscene in the host's
+    // player's place, drawn instead of him (GuestPlayer.cpp).
+    GuestPlayerFrame();
+    if (guestPlayer_ != nullptr) {
+        unknownRAM0755_ = ReadRam(0x03AD);
+    } else {
+        UploadPlayerPose(); // CODE_0DF700
+    }
 }
 
 // CODE_0D867C: $0EC4 -- set by the two final castles, 8-4 and D-4 --

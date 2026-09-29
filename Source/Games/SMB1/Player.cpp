@@ -688,6 +688,8 @@ void Game::PlayerNormalBody() {
     const bool guest = GuestPlayerSteps(); // not in the cartridge: a guest player moves the proxy
     if (guest) {
         GuestPlayerStep();
+    } else if (guestPlayerEngine_) {
+        RunPlayerPhysics(); // not in the cartridge: a guest player engine (SmbPlayerGuest.inc) never takes the debug arm
     } else if (bus_.Read8(kSRAM_EnableSMASDebugModeFlag) != 0) {
         RunDebugMovement();
     } else {
@@ -702,7 +704,9 @@ void Game::PlayerNormalBody() {
     if (playerXSpeed_ != 0) {
         movementDirection_ = IsNegative(playerXSpeed_) ? 0x02 : 0x01;
     }
-    ScrollLevel();
+    if (!guestPlayerEngine_) { // not in the cartridge: a guest player engine's camera is the host's
+        ScrollLevel();
+    }
     if (guest) {
         GuestPlayerAfterScroll();
     }
@@ -720,6 +724,9 @@ void Game::PlayerNormalBody() {
         playerCurrentState_ >= 0x04) {
         uint8_t bits = (playerCurrentState_ == 0x0B) ? 0x30 : 0x20;
         unknownRAM0256_ = static_cast<uint8_t>((unknownRAM0256_ & 0xCE) | bits);
+    }
+    if (guestPlayerEngine_) {
+        return; // not in the cartridge: a guest player engine's pits are the host's
     }
     // CODE_03B189: fallen below the level.
     if (!IsNegative(static_cast<uint8_t>(playerYPosHi_ - 0x02))) {

@@ -1104,8 +1104,20 @@ here.
   water (SMB3's whole-level water), his own poses in SMB1's scripted states
   and the level preview; then his game's freeze holding SMB1 still,
   carrying SMB1's shells, and his sprite rank (libSoup's
-  `GuestObj::before`: a guest object at an OAM entry's rank). Next: R6.3,
-  the other hosts and characters.
+  `GuestObj::before`: a guest object at an OAM entry's rank). R6.3, the
+  other hosts and characters, has started: The Lost Levels hosts him too,
+  SMB1's host half now shared as `Games/Guest/SmbPlayerHost.inc` with
+  per-game traits (coins, vine tile), and SMB3 Luigi is a guest (the same
+  engine with SMB3's character byte set: `Director::PlayerFor(game,
+  character)`). SMB1's and The Lost Levels' Mario and Luigi are guests too
+  (`Guest/SmbPlayerEngine.cpp` over `Guest/SmbPlayerGuest.inc`: a second
+  Game running its player half, `guestPlayerEngine_` skipping the scroll and
+  the fall and reporting coins and bumps), each matching his own game's
+  native run frame for frame in the other game's levels. SMB3 is a host too
+  (`SMB3/GuestPlayerHost.cpp`, `LevelEngine::ProxyHook`: his step in place
+  of SMB3's controls, SMB3's collision run on the proxy for its probes
+  alone so its pipes work, SMB3's hurt and power-ups handed to his own
+  game).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

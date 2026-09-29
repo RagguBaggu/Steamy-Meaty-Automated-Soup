@@ -519,6 +519,7 @@ void Game::GrabFlagpole(uint8_t tile) {
 // CODE_03E4C8: a coin was touched -- erase it and score it.
 void Game::CollectCoinTile() {
     if (guestTriggersOnly_) return; // not in the cartridge: a guest player's own (GuestPlayer.cpp)
+    if (GuestPlayerEngineCoin()) return; // not in the cartridge: a guest player engine reports it (SmbPlayerGuest.inc)
     ReportPickup(Randomizer::CheckKind::Coin, lastProbeColumn_, lastProbeRow_); // not in the cartridge
     EraseCollidedTile();
     ++unknownRAM0748_;

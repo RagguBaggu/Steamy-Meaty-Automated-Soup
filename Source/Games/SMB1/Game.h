@@ -232,6 +232,31 @@ public:
     int GuestSlotX(uint8_t slot) const; // world X
     void GuestClear();
 
+    // --- Guest player engine (Games/Guest/SmbPlayerGuest.inc, R6.3) ---
+    // This game's Mario or Luigi playing another game's level: a second Game
+    // on its own Bus runs only its player, against the band of terrain the
+    // host describes each frame. The cartridge's own run never calls these.
+    void GuestPlayerEngineInit(uint8_t character);
+    void GuestPlayerEngineBegin(uint8_t powerUp, uint8_t frameCounter);
+    void GuestPlayerEnginePlace(int x, int y, bool facingRight, const Guest::PlayerHostView& view,
+                                Guest::PlayerEngine::PlaceStyle style);
+    void GuestPlayerEngineStep(const Guest::PlayerHostView& view);
+    bool GuestPlayerEngineHurt();
+    void GuestPlayerEngineBounce();
+    void GuestPlayerEngineGive(Guest::Item item);
+    void GuestPlayerEngineAttackUsed(int id);
+    void GuestPlayerEngineSpring(bool tall);
+    void GuestPlayerEngineRide(int x, int y);
+    void GuestPlayerEngineHitCeiling();
+    void GuestPlayerEnginePushX(int x, bool stop);
+    void GuestPlayerEngineSetPowerUp(uint8_t powerUp);
+    Guest::PlayerState GuestPlayerEngineState();
+    uint8_t GuestPlayerEnginePowerUp() const { return playerCurrentPowerUp_; }
+    void GuestPlayerEnginePose(uint8_t* vram, uint8_t* objColors); // the pose upload and the sprite colours
+    void GuestPlayerEngineObjs(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
+    bool GuestPlayerEngineSelfCheck(); // each terrain kind's metatile reads back as that kind
+    uint8_t GuestPlayerEnginePeek(uint32_t address) const;
+
     // --- Guest enemies in this game's levels (Games/Guest/SmbHost.inc) ---
     // The Director that runs other games' enemies here. Cartridge sets it;
     // only an enemy shuffle with "enemies from all games" ever uses it.
@@ -1032,6 +1057,22 @@ private:
     int guestCameraY_ = 0;
     bool guestCameraSet_ = false;
     int guestDrawOffset_ = 0;
+    // --- a guest player engine (SmbPlayerGuest.inc, R6.3): port state, not WRAM ---
+    bool GuestPlayerEngineCoin();         // CollectCoinTile: reported, not counted
+    bool GuestPlayerEngineBump();         // BumpBlock: reported, not bumped
+    void GuestPlayerEngineBand(const Guest::PlayerHostView& view);
+    void GuestPlayerEngineFill(const Guest::PlayerHostView& view);
+    void GuestPlayerEnginePads(const Guest::PlayerHostView& view);
+    void GuestPlayerEngineTakeSounds();
+    uint8_t GuestPlayerEngineMetatile(Guest::Tile kind) const;
+    bool guestPlayerEngine_ = false;      // this machine runs a guest player
+    int gpeBandTop_ = 0, gpeHostCameraY_ = 0, gpeDx_ = 0;
+    uint8_t gpeOamOrder_ = 0xFF, gpeLastHi_ = 0, gpeLastLo_ = 0;
+    std::array<uint8_t, 3> gpeSound_{};
+    std::vector<Guest::Cell> gpeBumped_, gpeCoins_;
+    int gpeWalkTick_ = 0, gpeClimbTick_ = 0;
+    bool gpeStarShown_ = false;
+
     // --- a guest player (GuestPlayer.cpp, R6): port state, not WRAM ---
     Guest::PlayerHostView GuestPlayerView();
     void GuestPlayerFrame();              // Gameplay, first

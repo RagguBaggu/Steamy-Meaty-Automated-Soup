@@ -139,6 +139,8 @@ constexpr uint8_t kTile_CoinOnTopOfBlock = 0xEA; // CODE_0DBDB4
 // ---------------------------------------------------------------------------
 
 void Game::BumpBlock(uint8_t tile) {
+    if (guestTriggersOnly_) return; // not in the cartridge: a guest player's own (GuestPlayer.cpp)
+    if (GuestPlayerEngineBump()) return; // not in the cartridge: a guest player engine reports it (SmbPlayerGuest.inc)
     const uint8_t bumpedTile = tile; // the original PHA/PLA
     uint8_t slot = blockSlotIndex_;
     // A small player only bumps ($11); a big one breaks bricks ($12).

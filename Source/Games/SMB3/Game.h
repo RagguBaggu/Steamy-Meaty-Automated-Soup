@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Games/Guest/Guest.h"
+#include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
 #include "Randomizer/CheckTints.h"
 
@@ -261,8 +262,17 @@ public:
         // with Enhanced Save, whatever that option says (CODE_238BA7's
         // re-entry; the cleared bits themselves are Enhanced Save's).
         bool levelReentry = false;
+        // Guest players (R6.3, Games/Guest/Player.h, GuestPlayerHost.cpp):
+        // another game's character (a Randomizer::Character; -1: none, SMB3's
+        // own player) plays SMB3's levels as himself, his power-up from his
+        // profile. Only the app and the checks set it.
+        int8_t guestPlayer = -1;
+        uint8_t guestPlayerPowerUp = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // A guest player's power-ups for his profile since the last call
+    // (Options::guestPlayer): each change.
+    std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // The characters' power-ups to keep in their profiles since the last call
@@ -732,6 +742,35 @@ private:
     void GuestFrame();   // the level loop, after the sprite passes
     void GuestPresent(); // with the OAM
     void GuestForget();  // a new list, or the level is over
+    // A guest player (GuestPlayerHost.cpp, R6.3): port state, not WRAM.
+    static bool EngineProxyHook(void* context, int point); // LevelEngine::ProxyHook, the point as an int
+    Guest::PlayerEngine* GuestPlayerAcquire();
+    Guest::Tile GuestPlayerTileAt(int x, int y) const;
+    Guest::PlayerHostView GuestPlayerView() const;
+    void GuestPlayerFrame();      // the level loop, before CODE_23BFA7
+    bool GuestPlayerStep();       // ProxyPoint::Step
+    void GuestPlayerAfterScroll();
+    void GuestPlayerBeforeDraw();
+    void GuestPlayerAfterDraw();
+    void GuestPlayerAfterFrame(); // the level loop, after CODE_23BFA7
+    void GuestPlayerHide();
+    void GuestPlayerSounds(const Guest::PlayerState& s);
+    bool GuestPlayerHurt();         // ProxyPoint::Hurt
+    void GuestPlayerLevelHits();    // his coins and bumps, through CODE_23D4C9
+    void GuestPlayerAfterSprites(); // the level loop, after the sprite passes
+    void GuestPlayerAttacks();      // his fireballs against SMB3's enemies
+    struct GuestPlayerHits {
+        std::vector<Guest::Cell> coins, bumped;
+    } guestPlayerHits_;
+    uint8_t guestPlayerYSpeed_ = 0;
+    bool guestPlayerAirborne_ = false;
+    std::array<uint8_t, 10> guestProbeSaved_{}; // the proxy's fields around SMB3's probe pass
+    Guest::PlayerEngine* guestPlayer_ = nullptr;
+    bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false;
+    uint8_t guestPlayerReported_ = 0, guestPadHi_ = 0, guestPadLo_ = 0, guestPlayerOamFirst_ = 0xFF;
+    int guestPlayerX_ = 0, guestPlayerY_ = 0, guestPlayerFeet_ = 0, guestPlaceX_ = 0;
+    std::array<uint8_t, 0x200> guestOamBefore_{};
+    std::vector<Guest::PlayerReport> guestPlayerReports_;
     uint8_t debugForceTileset_ = 0;
     std::string debugStopName_;
     std::set<std::string> stubsHit_;

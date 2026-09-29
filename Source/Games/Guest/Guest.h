@@ -188,7 +188,7 @@ public:
     // made on first use and kept, like the enemy engines, for the session.
     // A host shows one (drawn at Present with the guests) while its proxy
     // stands in for him, and hides it (nullptr) when it does not.
-    PlayerEngine* PlayerFor(uint8_t game);
+    PlayerEngine* PlayerFor(uint8_t game, uint8_t character = 0);
     void ShowPlayer(PlayerEngine* player) { shownPlayer_ = player; }
 
 private:
@@ -209,7 +209,7 @@ private:
     Soup::Bus& hostBus_;
     Soup::PPU& ppu_;
     std::unique_ptr<Engine> engines_[kGameCount];
-    std::unique_ptr<PlayerEngine> players_[kGameCount];
+    std::unique_ptr<PlayerEngine> players_[kGameCount][4]; // by game, then its character (0 Mario, 1 Luigi, 2 Toad, 3 Peach)
     PlayerEngine* shownPlayer_ = nullptr;
     std::vector<Pending> pending_;
     bool presented_ = false;

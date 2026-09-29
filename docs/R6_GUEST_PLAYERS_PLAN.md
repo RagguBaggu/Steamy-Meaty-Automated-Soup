@@ -3,7 +3,7 @@
 **Status: design reviewed by the user 2026-09-28 (their decisions are §10).
 R6.0 (SMB3 Mario in SMB1 levels), R6.1 (contact) and R6.2 (transitions)
 are done, the same day (§13-§15); R6.3, the other hosts and characters, is
-next.**
+under way (§16).**
 
 R6 lets any of the ten characters play any game's levels **as himself**:
 SMB3 Mario in an SMB1 level still runs, flies and throws hammers the way SMB3
@@ -547,3 +547,179 @@ in his hands with the carrying pose and kicked on letting go; his objects
 at SMB1's player's OAM entry. RandomizerCheck 361/361, `wram_gate.py
 --probe` 154/154 IDENTICAL, `Smb3Probe --check` and EnhancementsCheck
 pass.
+
+## 16. R6.3 as built
+
+R6.3 goes in five steps: The Lost Levels as a host for SMB3 Mario; SMB3
+Luigi; SMB1/SMBLL Mario and Luigi as guest engines; SMB3 as a host; SMB2's
+four characters and SMB2 as a host.
+
+### 16.1 The Lost Levels as a host (2026-09-28)
+
+The Lost Levels is SMB1's twin, and its hooks sit in the same routines
+under its own labels, so SMB1's host half moved whole into
+`Games/Guest/SmbPlayerHost.inc`, included into each game's namespace by its
+`GuestPlayer.cpp` after a few traits: the host's game ID, its two coin
+tiles (SMB1 `$E9/$EA`, SMBLL `$EA/$EB`), the column a vine sprite writes
+(SMB1 `$2A`, SMBLL `$2F`), and whether that tile is a vine in water too
+(not in SMBLL, where `$2F` is also the water's surface). SMBLL's hooks are
+SMB1's, one for one (`Player.cpp`, `SpriteCollision.cpp` with its own
+`KickShell` split, `Fireballs.cpp`, `Collision.cpp`, `Blocks.cpp`,
+`Cutscene.cpp`, `LevelGraphics.cpp`, `Game.cpp`, `Sprites.cpp`). Its own
+additions carry over without new code: the wind blows him (its push,
+`CODE_0FF24F`, runs after his step and moves the proxy he follows), and
+the poison mushroom hurts him (SMBLL's collect path sends it to
+`HurtPlayerFromSprite`, which is his own damage).
+
+Verified (`RandomizerCheck --only guestplayer`, "R6.3"): small and big, on
+The Lost Levels' flat ground his trajectory is native SMB3's, 240/240
+frames; a stomp on its Goomba; its wind moving him; its poison mushroom
+taking him from big to small; a pit's death and restart (a life gone,
+small again, drawn); and the auto-runner (now with The Lost Levels' land
+limits, and an optional lift out of a pit, since its jumps fall short of
+1-1's first wide gap) reaches 1-1's flagpole and SMBLL moves on to 1-2.
+SMB1's own R6 checks are unchanged. RandomizerCheck 368/368, `wram_gate.py
+--probe` 154/154 IDENTICAL.
+
+### 16.2 SMB3 Luigi (2026-09-28)
+
+SMB3's Luigi is SMB3's player engine with the character byte (`$0726`)
+set to 1, which is everything SMB3 itself changes for him: his palette
+(`CODE_23C467` picks Luigi's `DATA_23C451` entry), his graphics
+(`CODE_22E000` adds its `$09` page offset), his controller half
+(`CODE_23DFDE` and `CODE_23DD8F` read `...P1 + character`, so the engine
+now writes the one pad into both players' halves) and his power-up's slot
+(`$0747 + character`). His physics are Mario's, as in SMB3.
+`MakeSmb3PlayerEngine` takes the character, and `Director::PlayerFor(game,
+character)` keeps an engine per character (`players_[game][character]`);
+a host asks for `CharacterIndex` of its option's character, and its
+profile reports already carried it.
+
+Verified in both SMB1 and The Lost Levels: SMB3's character byte is 1, his
+palette row is the ROM's Luigi entry and not Mario's, big lives in `$0748`;
+on flat ground his trajectory is native SMB3's, 240/240 frames (reading
+P2's half); after the same frames as an SMB3 Mario session, in the same pose,
+his pose graphics come from other sources; hurt while big, he is small and
+the report goes to SMB3 Luigi's profile. RandomizerCheck 375/375,
+`wram_gate.py --probe` 154/154 IDENTICAL, `Smb3Probe --check` and
+EnhancementsCheck pass.
+
+Not yet wired to the app: `Options::guestPlayer` is set only by the checks
+until R6's characters and hosts are all in and "Always play as" is enabled.
+
+### 16.3 SMB1's and The Lost Levels' Mario and Luigi (2026-09-28)
+
+`Guest/SmbPlayerEngine.cpp` is the `PlayerEngine` for all four: a second
+copy of the game on its own machine (the ROM and the host's SRAM copied
+in), stepped through `Guest/SmbPlayerGuest.inc`, which each game's
+`GuestPlayer.cpp` includes after its traits, beside the host half. Each
+frame it writes the camera, fills the `$0500` metatile buffer for the
+camera's two pages with the game's own tiles for each terrain kind (the
+used block for solid ground -- `$FC`/`$FD`, at the bump limit, so never
+bumped -- a `$C0` ? block, the coins, the vine, the invisible block), puts
+the pad in both players' halves and runs the controller remap, then the
+main loop's bookkeeping (`DecrementTimers`, the frame counter, the OAM
+reset) and Gameplay's player half: the state (normal, grow, shrink, the
+size change's tail), fireballs and breath, `UploadPlayerPose` and the star
+palette cycle. A flag, `guestPlayerEngine_`, does the rest in the game's
+own code: `PlayerNormalBody` skips `ScrollLevel` and the fall out of the
+level (both the host's), and `CollectCoinTile` and `BumpBlock` report their
+cell instead of acting (the host collects and bumps its own). The
+character is `$0753` (palette, and The Lost Levels' Luigi's physics) and
+`$0EC2` (graphics). Host-owned states are drawn through the game's own
+forced pose (`$03CE`, which the castle doorway uses): the standing frame, a
+walk cycle, the climbing frame, the death frame. Drawing is the OAM from a
+GuGFX bank (56 for SMB1's player, 57 for The Lost Levels') with the global
+sprite tiles, the pose's 256 bytes at VRAM `$6000` and the palette mirror.
+SMB1's characters carry nothing, so `wantsCarry` stays false and a still
+shell is kicked.
+
+Verified: for all four characters, small and big, each terrain kind's tile
+reads back as that kind through the game's own host classification
+(`GuestPlayerEngineSelfCheck`); in the other game's 1-1 on flat ground his
+run is his own game's native run, 240/240 frames (448 px, 75 px high; The
+Lost Levels' Luigi 437 px, 84 px high, and a control shows his run is not
+its Mario's). Then R6.1's and R6.2's checks and the leftovers ran again
+with The Lost Levels' Mario in SMB1 (stomp, hurt, death, coin, blocks,
+mushroom, fireball, both pipes, the flagpole with his own poses, a vine,
+the axe, the preview, an invisible block, the springboard, a platform, 2-2's
+water, the freeze, the rank) and The Lost Levels' checks with SMB1's Mario
+(stomp, wind, poison, a pit, the flagpole), all passing. The check helpers
+now take the guest from `g_guestWho` and read his pose, climbing and
+swimming his own game's way. RandomizerCheck 411/411, `wram_gate.py
+--probe` 154/154 IDENTICAL, `Smb3Probe --check` and EnhancementsCheck
+pass.
+
+### 16.4 SMB3 as a host (2026-09-28)
+
+`SMB3/GuestPlayerHost.cpp`. SMB3's player is the proxy, driven through a
+new `LevelEngine::ProxyHook` with seven points (null for every engine the
+cartridge's own run makes, so every hook is a no-op there):
+
+- **Step**, in `CODE_23C33D` where the controls and the P-meter run
+  (`CODE_23C4FA`, `CODE_23C3DE`): he steps and the proxy takes his
+  position, speeds, in-air flag, facing, size, ducking, blinking and star.
+  SMB3 keeps its own controls at the goal and while they are off
+  (`GoalWalkAnimationTimer`, `DisableControlsTimer`): it walks the proxy and
+  he is placed walking. The pad is SMB3's as polled, captured before the
+  player's frame (`CODE_23DF67` remaps it in place).
+- **AfterScroll**: `CODE_23CFCA`'s screen edge or `CODE_27A93D`'s platform
+  carry moved the proxy, so he follows (`PushX`, `Ride`).
+- **BeforeProbe/AfterProbe**: SMB3's own tile collision `CODE_23D364` runs
+  on the proxy for its probes alone, with `CODE_23D4C9` (the touches) off
+  and the position, speeds and in-air flag put back. `CODE_23DAF9`'s pipes
+  and special tiles read those probes (`$0603`-`$0605`). This is the SMB1
+  host's triggers-only idea.
+- **BeforeDraw/AfterDraw**: SMB3's player is still drawn, for the on-screen
+  position its sprites' contact reads (`CODE_27A322`). The OAM entries it
+  wrote (found by a diff) are hidden, and he is drawn at the first one's
+  rank.
+- **Hurt**, in `CODE_27A4C7` once nothing protects the player: his own
+  game's damage, or SMB3's death if it kills him.
+
+After the player's frame, his coins and bumps go through SMB3's own
+`CODE_23D4C9` at the cell as the head's probe (X = 1). This runs outside the
+hook, because a nested engine would share the stack. His game's freeze sets
+`$9C`. After the sprite passes, a stomp's bounce (`CODE_279A76`'s `$C0`) is
+his own bounce. A sprite standing the proxy is his ride. A power-up SMB3
+handed the proxy (`$0578`, with its grow, flash or puff) becomes his own
+collect by the pickup table (a mushroom is the mushroom; anything better
+is one step), and SMB3's own change and animation are cleared. A star is his
+star, and his fireballs knock SMB3's enemies over (`CODE_27A615`, as a guest
+shell's do). His terrain is SMB3's floor and wall thresholds (`GuestTileAt`);
+a semisolid is ground only below his feet, the coin is `$40`, and a block is
+a solid tile `CODE_23D567` would bump from below with the head's probe
+(`DATA_21EC13`/`DATA_21EC03`/`DATA_21EC1B`/`DATA_21EC23`).
+
+Verified with SMB1's Mario in SMB3:
+
+- In 1-1 he stands on SMB3's ground, runs 351 px with the camera following
+  223 px, and is drawn at SMB3's player's rank.
+- On flattened 1-1 his run is native SMB1's, 240/240 frames small and big.
+  SMB3 polls the pad in its VBlank, so its script leads by a frame.
+- Contact:
+  - an SMB3 coin taken;
+  - both of 1-1's low ? blocks bumped by SMB3 (bounce sprite, coin);
+  - 1-1's power-up block (`$61`, upper row) gives SMB3's mushroom, which
+    grows him with SMB3 keeping none of its change;
+  - his fireball knocks a Goomba over;
+  - a stomp;
+  - hurt big to small (blinking, still playing), then SMB3's death.
+- A level with an enterable pipe (content 1, played in 1-1's slot): SMB3
+  takes him in and he plays on in the next area.
+- 1-1's goal: he jumps into the card, SMB3's goal walk carries him off (his
+  own walk cycle), and the level is over.
+
+Staging lessons, for the next host:
+
+- A `Place` far ahead of SMB3's camera only meets its screen-edge clamp.
+  Carry him a little past the scroll point each frame so the camera moves a
+  few pixels a frame: SMB3 spawns each column's sprites as it passes, and a
+  fast carry skipped the goal card.
+- A block's item sits in slot 5.
+- SMB3's items walk away from the player.
+- The end card is `$41`, not the fortress's `$4A`.
+
+RandomizerCheck 424/424, `Smb3Probe --check` and EnhancementsCheck pass,
+`wram_gate.py --probe` 154/154 IDENTICAL.
+

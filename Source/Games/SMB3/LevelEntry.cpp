@@ -145,6 +145,11 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     if (guestEntries_) {
         engine.SetSpawnHook(&Game::EngineSpawnHook, this);
     }
+    if (guestPlayer_ != nullptr) { // not in the cartridge: a guest player (GuestPlayerHost.cpp)
+        engine.SetProxyHook([](void* context, LevelEngine::ProxyPoint point) {
+            return Game::EngineProxyHook(context, static_cast<int>(point));
+        }, this);
+    }
     LevelEngine::ToadHouse house; // not in the cartridge: the check catalogue (Randomizer.cpp)
     if (options_.reportChecks || options_.toadHouseAllChests || options_.toadHouseApItems) {
         house.allChests = options_.toadHouseAllChests;
@@ -902,7 +907,9 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         W8(0x0780, 0x00);
         if (debugFrameHook_) debugFrameHook_(false);
         tintInLevel_ = true; // not in the cartridge: Archipelago's check colours
+        GuestPlayerFrame(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
+        GuestPlayerAfterFrame();
         if (R8(Ram::Level_Player_DeathState) != 0x03) {
             RunLevelEngine(0x278FC1, 0x00, 0x00, 0x00);
             RunLevelEngine(0x27BE7E, 0x00, 0x00, 0x00);
@@ -912,6 +919,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
                 RunLevelEngine(0x278500, 0x00, 0x00, 0x00);
             }
             GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
+            GuestPlayerAfterSprites(); // and a guest player (GuestPlayerHost.cpp)
         }
         if (debugFrameHook_) debugFrameHook_(true);
         // CODE_208F17.
@@ -961,6 +969,7 @@ Game::Next Game::LevelDone_CODE_208F7C() {
     // CODE_208F7C ($208FB7; line 1876), where the map duel's exit comes in.
     CheckLeaveLevel(); // not in the cartridge: the check catalogue (Randomizer.cpp)
     tintInLevel_ = false;
+    GuestPlayerHide(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
     if (foreign_) {
         // Not in the cartridge: a guest's level is over (Foreign.cpp), before
         // the throne room, the ending or the map -- a death ($0713) is the

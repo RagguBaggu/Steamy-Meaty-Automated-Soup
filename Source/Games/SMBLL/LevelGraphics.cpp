@@ -614,6 +614,9 @@ void Game::DrawLevelPreviewSprites() {
     // wiped the rows just drawn and the preview had no Mario beside the
     // lives counter.
     const uint16_t parkFrom = DrawPlayerTileRows(0xB8, 0xD0);
+    if (GuestPlayerPreview()) { // not in the cartridge: a guest player stands there instead
+        for (uint32_t y = 0xD0; y < 0xF0; y += 4) bus_.Write8(kOAMBuffer + 1 + y, 0xF0);
+    }
 
     DrawPreviewSpriteRow(parkFrom); // JSR CODE_0DF883
     PlayerState00_EnterLevelSetup(); // JSR CODE_0D9ED1 -- M2

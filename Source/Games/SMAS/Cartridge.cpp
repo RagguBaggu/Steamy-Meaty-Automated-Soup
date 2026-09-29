@@ -111,9 +111,11 @@ void Cartridge::RunFrame() {
             smbll_->RunFrame();
             smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(1, smbll_->TakeProfileReports());
+            CollectProfileReports(smbll_->TakeGuestPlayerReports());
             if (GuestEndedDetour()) break;
             if (smbll_->TakeExitToShellRequest()) {
                 CollectProfileReports(1, smbll_->TakeProfileReports()); // (leaving hands his over)
+                CollectProfileReports(smbll_->TakeGuestPlayerReports());
                 ReturnToShell();
                 break;
             }
@@ -135,9 +137,11 @@ void Cartridge::RunFrame() {
             smb3_->RunFrame();
             smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(3, smb3_->TakeProfileReports());
+            CollectProfileReports(smb3_->TakeGuestPlayerReports());
             if (GuestEndedDetour()) break;
             if (smb3_->TakeExitToShellRequest()) {
                 CollectProfileReports(3, smb3_->TakeProfileReports()); // (leaving hands his over)
+                CollectProfileReports(smb3_->TakeGuestPlayerReports());
                 ReturnToShell();
                 break;
             }
