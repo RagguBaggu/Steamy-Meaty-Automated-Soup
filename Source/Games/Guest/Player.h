@@ -90,8 +90,13 @@ public:
     virtual void Begin(uint8_t powerUp, uint8_t frameCounter) = 0;
     // Put him at (x, y), standing, facing that way: a level's start, or a
     // host-owned state (a pipe, the flagpole, the death) moving the proxy.
-    // `dying`: in his death pose.
-    virtual void Place(int x, int y, bool facingRight, const PlayerHostView& view, bool dying = false) = 0;
+    // How a host-owned state shows him: `dying`, in his death pose;
+    // `behind`, behind the level's foreground (going into a pipe).
+    struct PlaceStyle {
+        bool dying = false;
+        bool behind = false;
+    };
+    virtual void Place(int x, int y, bool facingRight, const PlayerHostView& view, PlaceStyle style = {}) = 0;
     // One frame of his own code: controls, physics, the host's terrain.
     virtual void Step(const PlayerHostView& view) = 0;
     // The host moved the proxy sideways (its screen edge): follow, and lose

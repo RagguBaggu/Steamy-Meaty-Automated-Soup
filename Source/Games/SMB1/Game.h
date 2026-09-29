@@ -1043,6 +1043,9 @@ private:
     Guest::Tile GuestPlayerTileAt(int x, int y);
     void GuestPlayerLevelHits(const Guest::PlayerState& s);
     void GuestPlayerAttacks();
+    void GuestPlayerTriggers();           // PlayerNormalBody: SMB1's collision, for its triggers only
+    bool guestTriggersOnly_ = false;
+    uint8_t guestPlayerFrameAt_ = 0;      // the frame counter GuestPlayerFrame last ran at
     bool guestPlayerStepped_ = false;     // this frame
     uint8_t guestPlayerYSpeed_ = 0;       // the Y speed GuestPlayerStep gave the proxy
     bool guestPlayerStar_ = false;

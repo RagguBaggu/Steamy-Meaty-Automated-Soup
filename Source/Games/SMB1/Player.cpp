@@ -711,6 +711,8 @@ void Game::PlayerNormalBody() {
     ComputeHitbox(0, 0);
     if (!guest) {
         HandlePlayerLevelCollision();
+    } else {
+        GuestPlayerTriggers(); // not in the cartridge: SMB1's triggers for a guest player
     }
 
     // CODE_03B155: the OAM priority the player is drawn with.

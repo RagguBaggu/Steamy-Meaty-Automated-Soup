@@ -137,7 +137,14 @@ void Game::GameMode02_Cutscene() {
         ProcessNormalSprite(0x00); // CODE_03C3B0
     }
     ComputeScreenPosition(0x00, 0x00); // CODE_03FD13
-    UploadPlayerPose();                // CODE_03F710
+    // Not in the cartridge: a guest player walks the cutscene in SMB1's
+    // player's place, drawn instead of him (GuestPlayer.cpp).
+    GuestPlayerFrame();
+    if (guestPlayer_ != nullptr) {
+        unknownRAM0755_ = ReadRam(0x03AD);
+    } else {
+        UploadPlayerPose(); // CODE_03F710
+    }
 }
 
 // CODE_0388D0: world 8 -- and anything re-entered with $1680 set, i.e.

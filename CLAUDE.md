@@ -1094,7 +1094,13 @@ here.
   SMB1's what it does to its enemy; his band gains coins and bumpable
   blocks (`Guest::Tile::Coin`/`Block`) that SMB3's collision reports to SMB1
   (`LevelEngine::guestPlayerHits`), and his fireballs, hammers and tail are
-  attack boxes against SMB1's enemies. Next: R6.2, transitions.
+  attack boxes against SMB1's enemies. **R6.2 (same day): transitions** --
+  SMB1's own `HandlePlayerLevelCollision` runs on the proxy in a
+  triggers-only mode (`GuestPlayerTriggers`: pipes, warps, the flagpole,
+  vine tops, the axe, with SMB1's conditions; his move kept when
+  nothing fires), SMB1's vines are climbable in his band, and SMB1's
+  states and cutscene carry him. Next: R6.3, the other hosts and
+  characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

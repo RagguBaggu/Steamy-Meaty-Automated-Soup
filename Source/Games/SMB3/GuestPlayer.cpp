@@ -63,6 +63,7 @@ constexpr uint8_t kItemSlot = 0x07;         // a normal sprite slot, for the col
 // wall threshold and in CODE_23D567's head-bump range ($60-$70, probe 1).
 constexpr uint8_t kTileCoin = 0x40;
 constexpr uint8_t kTileBlock = 0x60;
+constexpr uint8_t kTileClimb = 0x85;        // CODE_23C704's climbable tile (below page 2's floor)
 constexpr uint32_t kDATA_21B02D = 0x21B02D; // the tail's box, X from him, by facing
 constexpr int kTailAttack = 2;
 
@@ -91,23 +92,32 @@ public:
         Run(0x23C467); // the palette for the power-up
     }
 
-    void Place(int x, int y, bool facingRight, const Guest::PlayerHostView& view, bool dying) override {
+    void Place(int x, int y, bool facingRight, const Guest::PlayerHostView& view, PlaceStyle style) override {
         SetBand(view);
         // Deaths are the host's: none of his own is left running.
         W8(Ram::Level_Player_DeathState, 0x00);
-        if (dying) W8(Ram::Level_Player_CurrentPose, kDeathPose);
+        if (style.dying) W8(Ram::Level_Player_CurrentPose, kDeathPose);
         SetX(x);
         SetY(y - bandTop_);
         W8(Ram::Level_Player_XSpeed, 0x00);
         W8(Ram::Level_Player_YSpeed, 0x00);
         W8(Ram::Level_Player_FacingDirection, facingRight ? 0x40 : 0x00);
-        W8(kInAir, 0x00);
+        // In the air: the host may put him anywhere (a room's drop-in), and
+        // on the ground his own collision lands him on his next frame -- a
+        // jump pressed then is not a jump from thin air.
+        W8(kInAir, 0x01);
         dx_ = 0;
         sound_.fill(0);
         // Drawn standing where the host put him.
         SetCamera(view);
         ParkOam();
         Run(0x20E237);
+        if (style.behind) {
+            for (uint32_t e = 0; e < 128; ++e) {
+                const uint32_t attr = OAMBuffer::Base + e * 4 + 3;
+                W8(attr, static_cast<uint8_t>(R8(attr) & 0xCF)); // OBJ priority 0
+            }
+        }
     }
 
     bool Hurt() override {
@@ -365,6 +375,7 @@ private:
                             case Guest::Tile::Top: tile = tileTop_; break;
                             case Guest::Tile::Coin: tile = kTileCoin; break;
                             case Guest::Tile::Block: tile = kTileBlock; break;
+                            case Guest::Tile::Climb: tile = kTileClimb; break;
                             default: break;
                         }
                     }

@@ -50,6 +50,7 @@ enum class Tile : uint8_t {
     // nothing.
     Coin,  // collected by touching it (reported, the host collects)
     Block, // solid, and bumped from below (reported, the host bumps)
+    Climb, // a vine or ladder: climbed with Up
 };
 
 struct PlayerView {

@@ -1,8 +1,9 @@
 # R6: Guest players -- design
 
 **Status: design reviewed by the user 2026-09-28 (their decisions are §10).
-R6.0 (SMB3 Mario in SMB1 levels) and R6.1 (contact) are done, the same day
-(§13, §14); R6.2, transitions, is next.**
+R6.0 (SMB3 Mario in SMB1 levels), R6.1 (contact) and R6.2 (transitions)
+are done, the same day (§13-§15); R6.3, the other hosts and characters, is
+next.**
 
 R6 lets any of the ten characters play any game's levels **as himself**:
 SMB3 Mario in an SMB1 level still runs, flies and throws hammers the way SMB3
@@ -423,3 +424,59 @@ IDENTICAL, `Smb3Probe --check` and EnhancementsCheck pass.
 needs the carry of §9), SMB1's springboard, platforms and lifts (riding),
 hidden blocks and vines (R6.2), and the size-change freeze (SMB3 freezes
 the world while he grows or shrinks; SMB1's enemies keep moving).
+
+## 15. R6.2 as built (2026-09-28)
+
+Every transition is SMB1's own, fired by SMB1's own conditions:
+
+- **Triggers.** For the proxy, `PlayerNormalBody` now runs SMB1's
+  `HandlePlayerLevelCollision` in a triggers-only mode
+  (`GuestPlayerTriggers`): coins, bumps and wall pushes stay his
+  (`guestTriggersOnly_` stops `CollectCoinTile`, `BumpBlock` and
+  `PushPlayerOutOfWall`), and if nothing triggered, whatever it did to the
+  proxy's position, speeds and physics is put back. A trigger -- a pipe
+  entered down (Down on the seam of its top tiles) or sideways, a warp
+  pipe, the flagpole, a vine's top, the axe -- keeps it all, and SMB1's
+  states move him from there while he is put where the proxy is. SMB1's
+  own player leans a pixel into a wall before being pushed out, so its
+  side probes see a side pipe's mouth; his collision stops him flush, so
+  standing and pressing into something the proxy leans two pixels that
+  way for the probes.
+- **His band** follows SMB1's rules for its player: a tile at or above
+  its class's land limit (the flagpole, the vine's top) is nothing; SMB1's
+  vine column (`$2A`, which a vine sprite writes and `GrabFlagpole`
+  climbs) and `$62`/`$63` are `Guest::Tile::Climb`, SMB3's `$85`, which
+  his own `CODE_23C704` climbs with Up.
+- **Drawing.** Going into a pipe SMB1 clears its player's priority bits
+  (`$0256`); he is drawn behind the foreground too (`PlaceStyle::behind`).
+  In the end-of-castle cutscene (game mode 2) he walks in SMB1's player's
+  place (`GameMode02_Cutscene` calls `GuestPlayerFrame` instead of
+  `UploadPlayerPose`; SMB1's walk moves the proxy).
+- **A fix:** `Place` now leaves him in the air (`$A6` = 1): SMB1 puts its
+  player anywhere (a room's drop-in), and a jump pressed on the first
+  frame back in control was a jump from thin air. On the ground, his own
+  collision lands him on that frame.
+
+**Verified** (`RandomizerCheck --only guestplayer`, in the full run):
+Down on 1-1's fourth pipe takes him in (state 3, drawn behind the pipe)
+and into the bonus room, and walking into its side pipe takes him back out
+to 1-1; running 1-1 he grabs the flagpole, SMB1 walks him into the castle
+and on to 1-2; a vine SMB1 grows out of a bumped block, he climbs by
+SMB3's rules; running 1-4 he reaches the axe and walks the cutscene, drawn
+once. `wram_gate.py --probe` 154/154 IDENTICAL, `Smb3Probe --check` and
+EnhancementsCheck pass.
+
+**The sweep** (`RandomizerCheck --only guestsweep`, a diagnostic, not a
+gate): a naive auto-runner (SMB1's enemies cleared, run right, jump at a
+wall or a gap) as big SMB3 Mario reaches an exit in 7 of SMB1's 32 levels
+(1-1, 3-2, 4-1 by the flagpole; 1-4, 2-4, 5-4, 6-4 by the axe); the rest
+end in the runner's own limits (mushroom platforms, lifts, lava timing,
+Hammer Bros' hammers, water). Every kind of exit is checked by its own
+staged run above; a sweep that plays each level to its end needs a real
+planner, left for later.
+
+**Left:** springboards (SMB1's springboard sprite launches its own
+player), riding SMB1's platforms and lifts, water (the band has none, so
+he walks SMB1's sea floor), hidden blocks, his pose in SMB1's scripted
+states (standing, where SMB3 has no flagpole pose), and the level
+preview's SMB1 Mario.

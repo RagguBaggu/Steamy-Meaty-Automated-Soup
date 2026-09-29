@@ -424,6 +424,7 @@ void Game::EnterPipeDownwards() {
 // CODE_03E6B5: the player walked into a wall -- step them back out of it
 // by a pixel, stop them, and mask off the direction they walked in with.
 void Game::PushPlayerOutOfWall() {
+    if (guestTriggersOnly_) return; // not in the cartridge: a guest player's own (GuestPlayer.cpp)
     uint8_t maskBit;
     uint8_t step = 0x00;
     bool move = false;
@@ -517,6 +518,7 @@ void Game::GrabFlagpole(uint8_t tile) {
 
 // CODE_03E4C8: a coin was touched -- erase it and score it.
 void Game::CollectCoinTile() {
+    if (guestTriggersOnly_) return; // not in the cartridge: a guest player's own (GuestPlayer.cpp)
     ReportPickup(Randomizer::CheckKind::Coin, lastProbeColumn_, lastProbeRow_); // not in the cartridge
     EraseCollidedTile();
     ++unknownRAM0748_;

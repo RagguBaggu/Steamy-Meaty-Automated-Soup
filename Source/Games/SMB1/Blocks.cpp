@@ -114,6 +114,7 @@ constexpr uint8_t kCastleStripeImages[2][38] = {
 // ---------------------------------------------------------------------------
 
 void Game::BumpBlock(uint8_t tile) {
+    if (guestTriggersOnly_) return; // not in the cartridge: a guest player's own (GuestPlayer.cpp)
     const uint8_t bumpedTile = tile; // the original PHA/PLA
     uint8_t slot = blockSlotIndex_;
     // A big player breaks bricks ($12), a small one only bumps them ($11).

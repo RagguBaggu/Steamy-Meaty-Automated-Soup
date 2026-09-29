@@ -21,6 +21,7 @@
 #include "Games/SMB1/Game.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "Core/Bus.h"
 #include "Games/Guest/Player.h"
@@ -28,6 +29,10 @@
 #include "Randomizer/Characters.h"
 
 namespace Games::SMB1 {
+
+namespace {
+constexpr uint8_t kVineTile = 0x2A; // the vine sprite's column (CODE_03E526's $2A)
+} // namespace
 
 Guest::PlayerHostView Game::GuestPlayerView() {
     Guest::PlayerHostView v;
@@ -65,18 +70,64 @@ bool Game::GuestPlayerProbe(int x, int y, uint8_t& tile) {
     return true;
 }
 
-// His band: SMB1's metatiles as he needs them. A coin; a vine (R6.2's) is
-// nothing yet; a tile a head hit would hand to BumpBlock (below its class's
-// bump limit -- CODE_03E360) is a block; anything else solid.
+// His band: SMB1's metatiles as he needs them. A coin; a vine; a tile at or
+// above its class's land limit, which SMB1's player neither stands on nor is
+// stopped by (the flagpole, the top of a vine: HandlePlayerLevelCollision's
+// floor and side probes), nothing; a tile a head hit would hand to
+// BumpBlock (below its class's bump limit -- CODE_03E360) a block; anything
+// else solid.
 Guest::Tile Game::GuestPlayerTileAt(int x, int y) {
     uint8_t tile = 0;
-    if (!GuestPlayerProbe(x, y, tile) || tile == 0x00 || IsClimbableTile(tile)) {
+    if (!GuestPlayerProbe(x, y, tile) || tile == 0x00) {
         return Guest::Tile::Empty;
     }
     if (tile == 0xE9 || tile == 0xEA) {
         return Guest::Tile::Coin;
     }
+    // A vine: the $2A column a vine sprite writes (its top is GrabFlagpole's
+    // screen exit), and the climbable $62/$63.
+    if (tile == kVineTile || IsClimbableTile(tile)) {
+        return Guest::Tile::Climb;
+    }
+    if (TileAtOrAboveLandLimit(tile)) {
+        return Guest::Tile::Empty;
+    }
     return TileAtOrAboveBumpLimit(tile) ? Guest::Tile::Solid : Guest::Tile::Block;
+}
+
+// PlayerNormalBody, for HandlePlayerLevelCollision (R6.2): SMB1's own tile
+// collision on the proxy, for its triggers only -- a pipe entered down or
+// sideways, the warp zones, the flagpole, a vine's top, the axe -- with
+// SMB1's own conditions. Coins, bumps and wall pushes are his
+// (guestTriggersOnly_ stops CollectCoinTile, BumpBlock and
+// PushPlayerOutOfWall), and when nothing triggered, whatever the collision
+// did to the proxy's position, speeds and physics is undone: his move
+// stands. A trigger keeps it all, and SMB1's state carries him from there.
+void Game::GuestPlayerTriggers() {
+    uint8_t* const fields[] = {&playerXPosLo_, &playerXPosHi_, &playerYPosLo_, &playerYPosHi_, &playerXSpeed_,
+                               &playerYSpeed_, &playerSubXSpeed_, &playerSubYSpeed_, &playerCurrentPhysicsType_,
+                               &enabledJoypadMask_, &timers0788_[0x05], &timers0788_[0x06], &currentGravity_,
+                               &unknownRAM06DB_, &unknownRAM070E_, &unknownRAM0284_, &soundCh1_, &soundCh3_};
+    uint8_t saved[std::size(fields)];
+    for (size_t i = 0; i < std::size(fields); ++i) saved[i] = *fields[i];
+    const uint8_t state = playerCurrentState_, mode = gameMode_, task = currentState_;
+    // SMB1's own player walks a pixel into a wall before CODE_03E4C2 pushes
+    // him out, so its side probes see the wall's tile (a side pipe's mouth);
+    // his own collision stops him flush against it. Standing and pressing
+    // into something, the proxy leans two pixels that way for the probes.
+    if (const Guest::PlayerState s = guestPlayer_->State(); s.dx == 0 && s.onGround) {
+        const int lean = (p1CtrlDisableLo_ & 0x01) != 0 ? 2 : (p1CtrlDisableLo_ & 0x02) != 0 ? -2 : 0;
+        const int x = ((playerXPosHi_ << 8) | playerXPosLo_) + lean;
+        playerXPosLo_ = static_cast<uint8_t>(x);
+        playerXPosHi_ = static_cast<uint8_t>(x >> 8);
+    }
+    guestTriggersOnly_ = true;
+    HandlePlayerLevelCollision();
+    guestTriggersOnly_ = false;
+    if (playerCurrentState_ != state || gameMode_ != mode || currentState_ != task) {
+        return;
+    }
+    for (size_t i = 0; i < std::size(fields); ++i) *fields[i] = saved[i];
 }
 
 // What his collision did to SMB1's level: each block he bumped goes through
@@ -115,6 +166,11 @@ void Game::GuestPlayerLevelHits(const Guest::PlayerState& s) {
 // Gameplay, first: the guest for this frame, and where he is in a state
 // SMB1 moves its player itself.
 void Game::GuestPlayerFrame() {
+    // Once a frame: the end-of-castle cutscene calls it as well as Gameplay.
+    if (guestPlayer_ != nullptr && guestPlayerFrameAt_ == frameCounter_) {
+        return;
+    }
+    guestPlayerFrameAt_ = frameCounter_;
     guestPlayer_ = nullptr;
     guestPlayerStepped_ = false;
     if (options_.guestPlayer < 0 || guestDirector_ == nullptr || guestMode_) {
@@ -135,13 +191,18 @@ void Game::GuestPlayerFrame() {
         guestPlayer_->SetPowerUp(0);
     }
     guestPlayerState_ = playerCurrentState_;
-    if (playerCurrentState_ != 0x08) {
+    if (playerCurrentState_ != 0x08 || gameMode_ != 0x01) {
         if (playerCurrentState_ != 0x0B) {
             guestPlayerFallen_ = false;
         }
         const int x = (playerXPosHi_ << 8) | playerXPosLo_;
         const int y = (playerYPosHi_ - 1) * 256 + playerYPosLo_;
-        guestPlayer_->Place(x, y, playerFacingDirection_ == 0x01, GuestPlayerView(), playerCurrentState_ == 0x0B);
+        // Into a pipe SMB1 draws its player behind the foreground ($0256's
+        // priority bits cleared: EnterPipeDownwards, EnterPipeSideways).
+        Guest::PlayerEngine::PlaceStyle style;
+        style.dying = playerCurrentState_ == 0x0B;
+        style.behind = (unknownRAM0256_ & 0x30) == 0;
+        guestPlayer_->Place(x, y, playerFacingDirection_ == 0x01, GuestPlayerView(), style);
     }
     // His power-up into his profile whenever it changes.
     if (const uint8_t now = guestPlayer_->PowerUp(); now != guestPlayerReported_) {
@@ -151,7 +212,8 @@ void Game::GuestPlayerFrame() {
 }
 
 bool Game::GuestPlayerSteps() const {
-    return guestPlayer_ != nullptr && playerCurrentState_ == 0x08 && !guestPlayerFallen_;
+    // Not in the end-of-castle cutscene (game mode 2), whose walk is SMB1's.
+    return guestPlayer_ != nullptr && playerCurrentState_ == 0x08 && !guestPlayerFallen_ && gameMode_ == 0x01;
 }
 
 // PlayerNormalBody, for RunPlayerPhysics: his frame, and the proxy set from it.
@@ -297,7 +359,9 @@ void Game::GuestPlayerPresent() {
     if (guestDirector_ == nullptr) {
         return;
     }
-    const bool shown = guestPlayer_ != nullptr && gameMode_ == 0x01 && currentState_ == 0x03 && !guestPlayerFallen_;
+    // In the level, and in the end-of-castle cutscene's walk.
+    const bool shown = guestPlayer_ != nullptr && !guestPlayerFallen_ &&
+                       ((gameMode_ == 0x01 && currentState_ == 0x03) || gameMode_ == 0x02);
     guestDirector_->ShowPlayer(shown ? guestPlayer_ : nullptr);
 }
 

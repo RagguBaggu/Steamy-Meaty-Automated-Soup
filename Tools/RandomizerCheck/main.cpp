@@ -5548,6 +5548,7 @@ void CheckGuestPlayerContact() {
         const uint8_t coins = Wram(r, 0x075E);
         bool walked = WalkGuestTo(r, g, 0xE0, true);
         g->Place(0x100, 0xB0, true, Smb1CameraView(r)); // under the block
+        r.Frame(0); // he lands (a Place is in the air)
         int bumps = 0;
         for (int f = 0; f < 60; ++f) {
             for (uint32_t slot = 0; slot < 9; ++slot) r.bus.Write8(0x7E0010 + slot, 0x00);
@@ -5560,6 +5561,7 @@ void CheckGuestPlayerContact() {
         r.Shot("guest_player_bumped_coin_block");
         walked = WalkGuestTo(r, g, 0x120, true);
         g->Place(0x150, 0xB0, true, Smb1CameraView(r)); // under 1-1's mushroom block
+        r.Frame(0); // he lands (a Place is in the air)
         bool spawned = false, grew = false;
         for (int f = 0; f < 60; ++f) {
             for (uint32_t slot = 0; slot < 9; ++slot) r.bus.Write8(0x7E0010 + slot, 0x00);
@@ -5620,6 +5622,209 @@ void CheckGuestPlayerAttack(uint8_t powerUp, const char* name, const char* shot)
     char what[300];
     std::snprintf(what, sizeof what, "%s: SMB3's own attack knocks SMB1's Goomba over (SMB1's fireball kill, with its points), and he is unhurt; SMB1 throws none of its own", name);
     Check(slot >= 0 && attacked && killed && !hurt && after != score && !smb1Fireball, what);
+}
+
+// R6.2: the guest through SMB1's transitions. An auto-runner: SMB1's
+// enemies cleared, Right and Y held, A held for a jump whenever he is on the
+// ground with a wall or a gap ahead (SMB1's Map16 buffer read as its player's
+// floor and side probes read it) or has stopped moving.
+uint8_t Smb1TileAt(Rig& r, int x, int y) {
+    if (x < 0 || y < 0x20 || y >= 0xF0) return 0;
+    const int page = x >> 8, camPage = Wram(r, 0x071A);
+    if (page != camPage && page != camPage + 1) return 0;
+    const int column = ((page & 1) << 8 | (x & 0xFF)) >> 4;
+    return Wram(r, static_cast<uint16_t>(0x0500 + (column >= 0x10 ? 0xD0 : 0) + (column & 0x0F) + ((y & 0xF0) - 0x20)));
+}
+bool Smb1Solid(uint8_t tile) {
+    static constexpr uint8_t kLandLimit[4] = {0x28, 0x77, 0x8E, 0xFE};
+    return tile != 0 && tile != 0xE9 && tile != 0xEA && tile < kLandLimit[tile >> 6];
+}
+struct AutoRunner {
+    int jump = 0, stuck = 0, lastX = -1;
+    uint16_t Pad(Rig& r, Games::Guest::PlayerEngine* g) {
+        for (uint32_t slot = 0; slot < 9; ++slot) {
+            const uint8_t id = Wram(r, static_cast<uint16_t>(0x001C + slot));
+            if (id < 0x24 || id == 0x2D) r.bus.Write8(0x7E0010 + slot, 0x00);
+        }
+        const auto s = g->State();
+        const int feet = s.y + 0x20;
+        bool wall = false, gap = true;
+        for (int dx = 0x14; dx <= 0x20; dx += 0x0C) {
+            wall = wall || Smb1Solid(Smb1TileAt(r, s.x + dx, feet - 0x08)) || Smb1Solid(Smb1TileAt(r, s.x + dx, feet - 0x18));
+        }
+        // A gap: no floor just past his front foot (a one-tile pit counts).
+        gap = !Smb1Solid(Smb1TileAt(r, s.x + 0x14, feet + 0x04)) || !Smb1Solid(Smb1TileAt(r, s.x + 0x1C, feet + 0x04));
+        stuck = s.x == lastX ? stuck + 1 : 0;
+        lastX = s.x;
+        if (jump == 0 && s.onGround && (wall || gap || stuck > 8)) jump = 24;
+        const uint16_t pad = static_cast<uint16_t>(Input::kRight | Input::kY | (jump > 0 ? Input::kA : 0));
+        if (jump > 0) --jump;
+        return pad;
+    }
+};
+
+void CheckGuestPlayerTransitions() {
+    std::printf("\n-- R6.2: SMB3 Mario through SMB1's transitions --\n");
+    char what[300];
+    // 1-1's bonus room: down its fourth pipe, and out by the side pipe.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_pipes")) {
+            Check(false, "SMB1 1-1 with a guest player");
+            return;
+        }
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        AutoRunner run;
+        for (int f = 0; f < 1500 && g->State().x < 0x340; ++f) r.Frame(run.Pad(r, g));
+        // On the pipe's top, over the seam of its two top tiles ($14/$15).
+        g->Place(0x3A0 - 0x08, 0x70, true, Smb1CameraView(r));
+        const uint8_t area = Wram(r, 0x0750);
+        bool inPipe = false, newArea = false, behind = false;
+        for (int f = 0; f < 400 && !newArea; ++f) {
+            r.Frame(Input::kDown);
+            if (Wram(r, 0x000F) == 0x03 && !inPipe) {
+                inPipe = true;
+                r.Frame(Input::kDown);
+                for (const auto& o : r.ppu.GuestObjs()) behind = behind || (o.attr & 0x30) == 0;
+            }
+            newArea = inPipe && Wram(r, 0x0750) != area && Wram(r, 0x000F) == 0x08;
+        }
+        std::snprintf(what, sizeof what, "Down on 1-1's fourth pipe: SMB1 takes him in (state 3, drawn behind the pipe) and into the bonus room (area $%02X -> $%02X)",
+                      area, Wram(r, 0x0750));
+        Check(inPipe && behind && newArea, what);
+        r.Shot("guest_player_bonus_room");
+        // The bonus room's way out: its side pipe on the right.
+        const uint8_t bonus = Wram(r, 0x0750);
+        bool sidePipe = false, out = false;
+        // Once he has landed in the room: on its floor, left of the pipe's
+        // mouth ($20-$25 at x $D0), and walking right into it.
+        for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
+        g->Place(0xB0, 0xB0, true, Smb1CameraView(r));
+        for (int f = 0; f < 600 && !out; ++f) {
+            r.Frame(Input::kRight);
+            sidePipe = sidePipe || Wram(r, 0x000F) == 0x02;
+            out = sidePipe && Wram(r, 0x0750) != bonus && Wram(r, 0x000F) == 0x08;
+        }
+        std::snprintf(what, sizeof what, "walking right into the bonus room's side pipe: SMB1 takes him in (state 2) and back out to 1-1 (area $%02X)",
+                      Wram(r, 0x0750));
+        Check(sidePipe && out, what);
+    }
+    // 1-1's flagpole and the walk into the castle, to 1-2.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_flagpole")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        AutoRunner run;
+        bool grabbed = false, walked = false, next = false;
+        int maxX = 0;
+        for (int f = 0; f < 4000 && !next; ++f) {
+            r.Frame(run.Pad(r, g));
+            maxX = std::max(maxX, g->State().x);
+            if (!grabbed && Wram(r, 0x000F) == 0x04) {
+                grabbed = true;
+                r.Shot("guest_player_flagpole");
+            }
+            walked = walked || (grabbed && Wram(r, 0x000F) == 0x05);
+            next = walked && Wram(r, 0x075C) == 0x01; // the level: 1-2
+        }
+        std::snprintf(what, sizeof what, "running 1-1 (to x %d) he reaches the flagpole: SMB1 grabs it (state 4), walks him into the castle (5) and on to 1-2",
+                      maxX);
+        Check(grabbed && walked && next, what);
+    }
+    // A vine: a block holding one, staged above him in 1-1, bumped; he climbs it.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_vine")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        // Column 4 of the first page, row $90: DATA_03BF8F's $59 (a vine).
+        constexpr uint16_t kCell = 0x0500 + ((0x90 - 0x20) & 0xF0) + 0x04;
+        r.bus.Write8(0x7E0000u | kCell, 0x59);
+        g->Place(0x40, 0xB0, true, Smb1CameraView(r));
+        r.Frame(0); // he lands (a Place is in the air)
+        for (int f = 0; f < 40; ++f) r.Frame(f < 20 ? Input::kA : 0);
+        for (int f = 0; f < 120; ++f) r.Frame(0); // the vine grows
+        g->Place(0x40, 0x90 - 0x20, true, Smb1CameraView(r)); // on the used block, in the vine
+        bool climbing = false;
+        int lowest = g->State().y;
+        for (int f = 0; f < 200; ++f) {
+            r.Frame(Input::kUp);
+            climbing = climbing || g->DebugPeek(0x7E0000u | Games::SMB3::Ram::Level_Player_IsClimbingFlag) != 0;
+            lowest = std::min(lowest, g->State().y);
+        }
+        std::snprintf(what, sizeof what, "a vine SMB1 grows out of a bumped block: he climbs it by SMB3's rules (climbing: %s, up to y %d)",
+                      climbing ? "yes" : "no", lowest);
+        Check(climbing && lowest < 0x70, what);
+        r.Shot("guest_player_vine");
+    }
+    // 1-4's axe.
+    {
+        Rig r;
+        r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+        r.smb1GuestPowerUp = 1;
+        bool ok = r.Boot(FreshDir("smas_randomizer_check_guest_axe"));
+        if (ok) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x03);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            ok = WaitInLevel(r, 1200);
+        }
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        AutoRunner run;
+        bool axe = false, shown = false;
+        int maxX = 0;
+        for (int f = 0; f < 6000 && ok && !axe; ++f) {
+            r.Frame(run.Pad(r, g));
+            maxX = std::max(maxX, g->State().x);
+            axe = Wram(r, 0x0770) == 0x02;
+        }
+        for (int f = 0; f < 60 && axe; ++f) {
+            r.Frame(0);
+            shown = shown || !r.ppu.GuestObjs().empty();
+        }
+        std::snprintf(what, sizeof what, "running 1-4 (to x %d) he reaches the axe: SMB1's cutscene begins (game mode 2), and he is drawn in it", maxX);
+        Check(ok && axe && shown, what);
+        r.Shot("guest_player_axe");
+    }
+}
+
+// R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
+// each of SMB1's 32 levels as big SMB3 Mario, and the exit each reaches.
+void SweepGuestPlayerExits() {
+    std::printf("\n-- R6.2 sweep: SMB3 Mario auto-running SMB1's levels --\n");
+    int flagpoles = 0, axes = 0, stuck = 0, deaths = 0, pipes = 0;
+    for (uint8_t world = 0; world < 8; ++world) {
+        for (uint8_t level = 0; level < 4; ++level) {
+            Rig r;
+            r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+            r.smb1GuestPowerUp = 1;
+            if (!r.Boot(FreshDir("smas_randomizer_check_guest_sweep"))) return;
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, world, level);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            if (!WaitInLevel(r, 1200)) {
+                std::printf("  %d-%d: never in control\n", world + 1, level + 1);
+                continue;
+            }
+            auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+            AutoRunner run;
+            const uint8_t lives = Wram(r, 0x075A);
+            const char* result = "stuck";
+            int maxX = 0, sideStates = 0;
+            for (int f = 0; f < 9000; ++f) {
+                r.Frame(run.Pad(r, g));
+                maxX = std::max(maxX, (Wram(r, 0x0078) << 8) | Wram(r, 0x0219));
+                const uint8_t st = Wram(r, 0x000F);
+                sideStates += st == 0x02 || st == 0x03;
+                if (st == 0x04) { result = "flagpole"; ++flagpoles; break; }
+                if (Wram(r, 0x0770) == 0x02) { result = "axe"; ++axes; break; }
+                if (Wram(r, 0x075A) != lives) { result = "died"; ++deaths; break; }
+            }
+            if (std::string(result) == "stuck") ++stuck;
+            pipes += sideStates > 0;
+            std::printf("  %d-%d: %-8s (to x %d%s)\n", world + 1, level + 1, result, maxX, sideStates ? ", through a pipe" : "");
+        }
+    }
+    std::printf("  flagpoles %d, axes %d, deaths %d, stuck %d; %d levels took a pipe\n", flagpoles, axes, deaths, stuck, pipes);
 }
 
 void CheckDetour() {
@@ -5734,11 +5939,14 @@ int main(int argc, char** argv) {
         CheckSeedSlots();
     } else if (g_only == "slots") {
         CheckSeedSlots();
+    } else if (g_only == "guestsweep") {
+        SweepGuestPlayerExits();
     } else if (g_only == "guestplayer") {
         CheckGuestPlayer();
         CheckGuestPlayerContact();
         CheckGuestPlayerAttack(2, "fire Mario throws a fireball", "guest_player_fireball");
         CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
+        CheckGuestPlayerTransitions();
     } else if (g_only == "players") {
         CheckDetourPlayers();
         CheckHostCharacters();
@@ -5795,6 +6003,7 @@ int main(int argc, char** argv) {
         CheckGuestPlayerContact();
         CheckGuestPlayerAttack(2, "fire Mario throws a fireball", "guest_player_fireball");
         CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
+        CheckGuestPlayerTransitions();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");
