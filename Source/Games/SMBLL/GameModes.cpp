@@ -512,6 +512,7 @@ void Game::Level_State02_EnterLevel() {
 }
 
 void Game::Level_State03_Gameplay() {
+    if (foreignStar_ && playerCurrentState_ == 0x08) ForeignStarAtStart(); // not in the cartridge (Foreign.cpp)
     ApplyControllerTypeRemap(); // JSL CODE_0FD000
     Gameplay();                 // CODE_0DAB99
 }

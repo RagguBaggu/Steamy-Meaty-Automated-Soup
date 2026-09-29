@@ -1145,6 +1145,8 @@ private:
     void RandoCharacterAtLevelStart();          // Randomizer.cpp (R4 unit 6)
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     std::optional<ForeignStart> foreignPending_; // StartForeignLevel's start, until the title's own load is done
+    bool foreignStar_ = false;                   // ForeignStart::star, until the level's play begins
+    void ForeignStarAtStart();                   // Level_State03_Gameplay: that star (Foreign.cpp)
     void FinishForeignStart();
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     ForeignResult foreignResult_ = ForeignResult::None;

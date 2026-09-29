@@ -867,6 +867,7 @@ void Game::Level_State02_EnterLevel() {
 }
 
 void Game::Level_State03_Gameplay() {
+    if (foreignStar_ && playerCurrentState_ == 0x08) ForeignStarAtStart(); // not in the cartridge (Foreign.cpp)
     // CODE_03AD70: the controller-type remap, then the level engine.
     ApplyControllerTypeRemap();
     Gameplay();

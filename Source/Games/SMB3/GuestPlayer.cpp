@@ -242,6 +242,13 @@ public:
         hits_ = {};
         Run(0x23BFA7);
         dx_ = X() - before;
+        // CODE_279091, in the level loop's sprite pass (CODE_278FC1), which a
+        // guest does not run: the star's somersault ends on landing, in water
+        // or in quicksand. Without it the spin never ended, level to level.
+        if (R8(Ram::Level_Player_SomersaultJumpFlag) != 0 &&
+            ((R8(Ram::Level_Player_IsSwimmingFlag) | R8(Ram::Level_Player_InQuicksandFlag)) != 0 || R8(kInAir) == 0)) {
+            W8(Ram::Level_Player_SomersaultJumpFlag, 0x00);
+        }
         // His fireballs and hammers: the throw and their flight, in the
         // extended sprites' pass the level loop runs after the sprites.
         // That pass ends one off the screen by $0216/$0217 (CODE_27B52E: from

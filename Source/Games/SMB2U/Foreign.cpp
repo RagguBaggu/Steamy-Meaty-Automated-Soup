@@ -45,6 +45,19 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     Init(Entry::ForeignLevel);
 }
 
+// ForeignStart::star, on the level's first frame of play: as a Starman
+// collected (CODE_12E0E2's $3F and the music); a guest player's is his own
+// game's, which SMB2U's timer follows (GuestPlayerWriteProxy).
+void Game::ForeignStarAtStart() {
+    foreignStart_.star = false;
+    if (Guest::PlayerEngine* player = GuestPlayerAcquire()) {
+        player->Give(Guest::Item::Star);
+        return;
+    }
+    W8(Ram::Player_StarPowerTimer, 0x3F);
+    W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_HaveStar));
+}
+
 void Game::ForeignEnterLevel() {
     W8(Ram::Player_CurrentLifeCount, foreignStart_.lives);
     // None of the calls below is the path into a level: the registers they

@@ -112,7 +112,7 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
         return std::nullopt;
     }
     const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
-    const std::optional<ForeignRequest> request =
+    std::optional<ForeignRequest> request =
         ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player),
                           static_cast<uint16_t>(slot));
     if (!request) {
@@ -132,6 +132,14 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
                               Randomizer::CharacterGame(static_cast<Randomizer::Character>(options_.playAs)) == 3 &&
                               Randomizer::CharacterIndex(static_cast<Randomizer::Character>(options_.playAs)) == player;
     if (playsHimself) profileReports_.push_back({player, R8(0x0747 + player)});
+    // A Starman used from the map's inventory: CODE_23BFA7 would start the
+    // level with it (and use the flag up). The other game's level starts with
+    // it instead; left set, it went unused there and came back later in one
+    // of SMB3's own.
+    if (request && R8(Ram::Overworld_UsedReserveStarFlag) != 0) {
+        request->start.star = true;
+        W8(Ram::Overworld_UsedReserveStarFlag, static_cast<uint8_t>(R8(Ram::Overworld_UsedReserveStarFlag) - 1));
+    }
     hostResult_ = ForeignResult::None;
     hostRequest_ = request;
     while (hostResult_ == ForeignResult::None) {

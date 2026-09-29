@@ -38,6 +38,10 @@ struct ForeignStart {
     uint8_t lives = 4; // shown on the level's preview; a death ends the detour before it counts
     uint16_t id = 0;   // SMB3: the level's map panel (Randomizer::LevelEntry::id)
     ForeignPlayer player;
+    // Star power from the level's first frame of play: the host's own level
+    // would have started with it (SMB3's Starman, used from the map's
+    // inventory: Overworld_UsedReserveStarFlag).
+    bool star = false;
 };
 
 // A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s

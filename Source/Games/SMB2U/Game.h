@@ -642,6 +642,7 @@ private:
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
+    void ForeignStarAtStart(); // ForeignStart::star, on the level's first frame of play (Foreign.cpp)
     ForeignResult foreignResult_ = ForeignResult::None;
     void ForeignEnterLevel();                   // the guest's way in, in place of the character select
     // As a guest: the level ended this way. Parks the fiber: the game does no

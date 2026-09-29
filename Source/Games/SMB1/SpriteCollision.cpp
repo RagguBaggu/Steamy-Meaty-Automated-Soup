@@ -800,8 +800,14 @@ void Game::StompSprite(uint8_t slot) {
 
     // The four enemies a stomp kills outright rather than flattening.
     int8_t classIndex = -1;
+    // Not in the cartridge: a swimming Cheep-Cheep the enemy shuffle put on
+    // land (in water every touch hurts) is stomped as the flying one is.
+    // The cartridge files it with the Parakoopas (ID $09 on), which turned
+    // it into a Koopa.
+    const bool landCheep = !options_.enemyMap.empty() &&
+                           (id == kSpriteID_GreenSwimmingCheepCheep || id == kSpriteID_RedSwimmingCheepCheep);
     if (id == kSpriteID_RedFlyingCheepCheepGenerator || id == kSpriteID_BulletBill ||
-        id == kSpriteID_BulletBillLauncher || id == kSpriteID_Podoboo) {
+        id == kSpriteID_BulletBillLauncher || id == kSpriteID_Podoboo || landCheep) {
         classIndex = 0;
     } else if (id == kSpriteID_HammerBro) {
         classIndex = 1;

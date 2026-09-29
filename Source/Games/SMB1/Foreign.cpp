@@ -29,6 +29,7 @@
 //  - quit: back to the shell.
 
 #include "Games/SMB1/Game.h"
+#include "Games/SMB1/Constants.h"
 
 #include <utility>
 
@@ -50,8 +51,19 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     TitleScreen_State00_Initialize();
 }
 
+// ForeignStart::star, on the level's first frame of play: as a star collected
+// there (CollectPowerup's star, GuestPlayerCollect): his own game's for a
+// guest player, and this game's timer and music.
+void Game::ForeignStarAtStart() {
+    foreignStar_ = false;
+    if (Guest::PlayerEngine* player = GuestPlayerAcquire()) player->Give(Guest::Item::Star);
+    timers0788_[kTimerStarPower] = 0x23;
+    musicCh1_ = kLevelMusic_HaveStar;
+}
+
 void Game::FinishForeignStart() {
     const ForeignStart start = *std::exchange(foreignPending_, std::nullopt);
+    foreignStar_ = start.star;
     // Title state 2's own work, without its music: Level_State02_EnterLevel
     // resets what the preview's screen clear (the loader's stripe image 0)
     // needs, among them $0774. Without it the title's screens stayed under

@@ -8438,7 +8438,8 @@ void CheckR64Playtest() {
     // SMB1's level preview reached from SMB3's map: the preview SMB1 shows
     // from its own title (it showed the sprite graphics' garbage).
     {
-        Rig ref;
+        auto refHeap = std::make_unique<Rig>(); // (heap: a function holding many Rigs overflowed the stack)
+        Rig& ref = *refHeap;
         ref.Boot(FreshDir("smas_randomizer_check_preview_ref"));
         ref.bus.Write8(0x70000E, 0x00);
         ref.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
@@ -8490,7 +8491,8 @@ void CheckR64Playtest() {
     // SMB3's 1-1 stay on it: the hop down only onto a floor (as guests their
     // Y is the host camera's, and they hopped down off the stage).
     for (uint8_t game = 0; game < 2; ++game) {
-        Rig h;
+        auto heapH = std::make_unique<Rig>();
+        Rig& h = *heapH;
         h.Boot(FreshDir("smas_randomizer_check_smb1_bro_in_smb3"));
         namespace Ram = Games::SMB3::Ram;
         auto v8 = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
@@ -8671,7 +8673,8 @@ void CheckR64Playtest() {
     // SMB1's pause menu hides every sprite, so it hides the guests too (SMB3
     // Mario was drawn over the menu, paused mid-jump).
     {
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
         size_t before = 0, paused = 0, after = 0;
         if (r.Boot(FreshDir("smas_randomizer_check_guest_pause"))) {
@@ -8703,7 +8706,8 @@ void CheckR64Playtest() {
         int stomps = 0, bounces = 0;
         for (int offset = 0x04; offset <= 0x24; offset += 2) {
             for (int rising = 0; rising < 6; ++rising) {
-                Rig r;
+                auto heap = std::make_unique<Rig>();
+            Rig& r = *heap;
                 if (!EnterSmb1AsSmb3Mario(r, rising ? 1 : 0, "smas_randomizer_check_bill_stomp")) break;
                 auto* g = GuestOf(r);
                 for (int f = 0; f < 20; ++f) r.Frame(0);
@@ -8732,7 +8736,8 @@ void CheckR64Playtest() {
     // SMB3 Mario's fireball in SMB1: drawn from his bank, whose tiles hold it
     // (the bank had only his globals, and the fireball was invisible).
     {
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
         r.smb1GuestPowerUp = 2;
         int fireTiles = 0, drawnTiles = 0;
@@ -8765,7 +8770,8 @@ void CheckR64Playtest() {
     // it was $C0 under his own following camera -- when he jumped high).
     {
         namespace Ram = Games::SMB3::Ram;
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
         r.smb1GuestPowerUp = 2;
         int lived = -1, peak = 999, lastX = -1;
@@ -8797,6 +8803,152 @@ void CheckR64Playtest() {
                       peak, lived, lastX);
         Check(lived > 50 && lastX >= 0xE8, what);
     }
+    // SMB3 Mario with a star in SMB1's 1-1: a jump is his somersault, which
+    // ends when he lands (CODE_279091, in a sprite pass a guest does not run:
+    // it spun on for good, into the next level).
+    {
+        namespace Ram = Games::SMB3::Ram;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+        r.smb1GuestPowerUp = 1;
+        bool spun = false, landed = false;
+        int spinAfterLanding = 0;
+        if (r.Boot(FreshDir("smas_randomizer_check_guest_star_spin"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1200);
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            auto* g = GuestOf(r);
+            g->Give(Games::Guest::Item::Star);
+            for (int f = 0; f < 120; ++f) {
+                FlattenSmb1(r);
+                r.Frame(static_cast<uint16_t>(Input::kRight | (f >= 10 && f < 30 ? Input::kB : 0)));
+                const bool spinning = g->DebugPeek(Ram::Level_Player_SomersaultJumpFlag) != 0;
+                spun = spun || spinning;
+                if (spun && g->State().onGround) {
+                    if (landed && spinning) ++spinAfterLanding;
+                    landed = true;
+                }
+            }
+        }
+        std::snprintf(what, sizeof what, "star SMB3 Mario's jump in SMB1 is his somersault (%s), over once he lands (%d frames still spinning on the ground)",
+                      spun ? "yes" : "no", spinAfterLanding);
+        Check(spun && landed && spinAfterLanding == 0, what);
+    }
+    // A swimming Cheep-Cheep the shuffle put on land, stomped by SMB3 Mario:
+    // knocked out as the flying one is (it became a Koopa: StompSprite files
+    // IDs $09 on with the Parakoopas).
+    {
+        Randomizer::GameSettings all;
+        all.enemies = Randomizer::EnemyShuffle::AllGames;
+        const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+        int stomped = 0, koopas = 0, tries = 0;
+        for (int offset = 0x08; offset <= 0x20; offset += 4) {
+            auto heap = std::make_unique<Rig>();
+            Rig& r = *heap;
+            r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+            if (!EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_land_cheep"))) break;
+            ++tries;
+            auto* g = GuestOf(r);
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            r.cart->Smb1().DebugSpawnSprite(3, 0x0A, g->State().x + 0x30, 0x90);
+            for (int f = 0; f < 3; ++f) r.Frame(0);
+            g->Place(Smb1SlotX(r, 3) - offset, 0x90 - 0x20, true, Smb1CameraView(r));
+            bool out = false, koopa = false;
+            for (int f = 0; f < 40; ++f) {
+                r.Frame(0);
+                out = out || (Wram(r, 0x0029 + 3) & 0x20) != 0;
+                koopa = koopa || Wram(r, 0x001C + 3) != 0x0A;
+            }
+            stomped += out;
+            koopas += koopa;
+        }
+        std::snprintf(what, sizeof what, "SMB3 Mario on a swimming Cheep-Cheep in SMB1's 1-1 (shuffled): %d of %d drops knock it out, %d turn it into something else",
+                      stomped, tries, koopas);
+        Check(tries > 0 && stomped > 0 && koopas == 0, what);
+    }
+    // A Starman used from SMB3's inventory, then SMB1's or SMB2's 1-1 from
+    // its map panel: the level starts with star power, for SMB3 Mario as the
+    // guest and for the level's own Mario, and SMB3's reserve-star flag is
+    // used up (it stayed set, and the star never reached the other game's
+    // level).
+    struct StarCase {
+        int who;
+        uint8_t game; // the panel's content: SMB1's or SMB2's 1-1
+    };
+    for (const StarCase sc : {StarCase{static_cast<int>(Randomizer::Character::Smb3Mario), 0}, StarCase{-1, 0},
+                              StarCase{static_cast<int>(Randomizer::Character::Smb3Mario), 2}, StarCase{-1, 2}}) {
+        const int who = sc.who;
+        namespace Ram = Games::SMB3::Ram;
+        const auto levels = Randomizer::Levels(3);
+        Randomizer::Record rec;
+        rec.game = 3;
+        rec.levelMap.resize(levels.size());
+        for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+        rec.levelMap[LevelIndexById(3, 0x0204)] = Randomizer::ForeignContent(sc.game, 0);
+        Randomizer::GameSettings as;
+        as.playAs = static_cast<uint8_t>(who < 0 ? 0 : 1 + who);
+        rec.settingsVersion = 2;
+        rec.settings = Randomizer::EncodeSettings(as);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        bool used = false, in = false, star = false;
+        int flagAfter = -1;
+        if (r.Boot(FreshDir("smas_randomizer_check_reserve_star"))) {
+            r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+            r.save->Records().Put(0, rec);
+            auto w8 = [&](uint32_t address) { return r.bus.Read8(0x7E0000u | (address & 0xFFFF)); };
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+            for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            bool onMap = false;
+            for (int f = 0; f < 900 && !onMap; ++f) {
+                r.Frame(0);
+                onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+            }
+            r.bus.Write8(0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(0), 0x09); // a Starman
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            r.Tap(Input::kX, 60);
+            r.Tap(Input::kA, 120);
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            used = onMap && w8(Ram::Overworld_UsedReserveStarFlag) != 0;
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+            r.Frame(0);
+            for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+            in = r.cart->InDetour();
+            if (sc.game == 0) {
+                for (int f = 0; f < 900 && in && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            } else {
+                const int before = r.smb2LevelFrames;
+                for (int f = 0; f < 1500 && in && r.smb2LevelFrames < before + 2; ++f) r.Frame(0);
+            }
+            for (int f = 0; f < 10; ++f) r.Frame(0);
+            if (who >= 0) {
+                auto* g = r.cart->DebugGuestDirector().PlayerFor(3, 0);
+                star = g != nullptr && g->State().star;
+            } else if (sc.game == 0) {
+                star = Wram(r, 0x07AF) != 0; // SMB1's star timer (kTimerStarPower)
+            } else {
+                star = r.bus.Read8(0x7E0000u | Games::SMB2U::Ram::Player_StarPowerTimer) != 0;
+            }
+            // Out of the level (SMB1's castle walk; SMB2's exit, cleared), back to SMB3's map.
+            if (sc.game == 0) {
+                r.bus.Write8(0x7E000F, 0x05);
+                r.bus.Write8(0x7E0746, 0x05);
+            } else {
+                r.bus.Write8(0x7E0000u | Games::SMB2U::Ram::Level_ExitLevelAction, 0x03);
+            }
+            for (int f = 0; f < 1500 && r.cart->InDetour(); ++f) r.Frame(0);
+            flagAfter = w8(Ram::Overworld_UsedReserveStarFlag);
+        }
+        std::snprintf(what, sizeof what, "a Starman from SMB3's inventory into %s's 1-1 (%s): used (%d), the level starts with star power (%d), SMB3's flag after it %d",
+                      sc.game == 0 ? "SMB1" : "SMB2", who < 0 ? "its own Mario" : "SMB3 Mario as the guest", used, star, flagAfter);
+        Check(used && in && star && flagAfter == 0, what);
+    }
     // SMB2's Pokey in SMB1's 1-1: it has no gravity, so it starts standing on
     // the floor, its last segment's bottom SMB1's floor top ($D0) -- it stood
     // buried to the neck.
@@ -8804,7 +8956,8 @@ void CheckR64Playtest() {
         Randomizer::GameSettings all;
         all.enemies = Randomizer::EnemyShuffle::AllGames;
         const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         int top = -1, bottom = -1;
         size_t objs = 0;
         if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_pokey"))) {
@@ -8833,7 +8986,8 @@ void CheckR64Playtest() {
         Randomizer::GameSettings all;
         all.enemies = Randomizer::EnemyShuffle::AllGames;
         const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         int bank = -1;
         size_t objs = 0;
         if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_flurry"))) {
@@ -8858,7 +9012,8 @@ void CheckR64Playtest() {
         Randomizer::GameSettings all;
         all.enemies = Randomizer::EnemyShuffle::AllGames;
         const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
-        Rig r;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
         int wallRight = -1, leftmost = 999;
         if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_pokey_pipe"))) {
             for (int f = 0; f < 20; ++f) r.Frame(0);

@@ -1140,7 +1140,7 @@ here.
   from every game's cast (`GameSettings::anyCast`): a slot dealt another
   game's character is his (`SlotGuest`, `Options::slotGuests`, a detour's
   `ForeignPlayer::guest`) over his persona's native stand-in. Plan §17.
-  Play-testing it (plan §19) fixed seventeen reports, among them two worth
+  Play-testing it (plan §19) fixed twenty reports, among them two worth
   knowing: a machine snapshot's restore put back the PPU's guest banks,
   which the Director's engines outlive, so their banks now survive it
   (`SetGuestBank(..., outsideSnapshots)`); and guest players have a

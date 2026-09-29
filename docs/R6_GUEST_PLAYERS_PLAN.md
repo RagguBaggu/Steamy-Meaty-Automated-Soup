@@ -1042,8 +1042,9 @@ Staging lessons:
 
 The user played a multi-game run (SMB1, SMB2 and SMB3; levels from other
 games; enemies from all games; always SMB3 Mario) in the Release build.
-Eighteen reports: seventeen fixed, and one (the Bullet Bill hop) not
-reproduced, with a wider stomp test in its place. Each is now a check in
+Twenty-two reports: twenty fixed (the inventory one as its Starman case),
+and two not reproduced -- the Bullet Bill hop (a wider stomp test in its
+place) and the Bloopers. Each is now a check in
 `RandomizerCheck --only r64` (`CheckR64Playtest`, also in the default run's
 detour group) or in the group it belongs to.
 
@@ -1066,6 +1067,10 @@ detour group) or in the group it belongs to.
 | SMB3 Mario's fireballs vanishing in SMB1 | `CODE_27B52E` ends a fireball more than `$C0` under `$0216/$0217`, which for a guest is his own following camera: a running jump ended the ones on the ground | The extended-sprite pass runs with the host's screen as `$0216/$0217` (its top `$20` up, so SMB3's `$C0` is the host's `$E0`) |
 | A garbled SMB2 enemy (File A's seed) | Flurry's home worlds were 3 and 4 (a world 3 list names one); world 3's enemy graphics hold none of its tiles, and a guest draws from its first home | Flurry's home is world 4 alone (also fixes SMB2's own shuffle in worlds 1, 3 and 5). Every other SMB2 enemy was rendered as a guest and draws correctly |
 | SMB1's Hammer Bros falling off the stage in SMB3 | As SMB3's did in SMB1: a Bro with Y's low byte under `$80` hops down through its floor, and a guest's Y is the host camera's | In guest mode the hop down needs a floor under its own (`GuestFloorBelow`), else the high jump |
+| SMB3 Mario's star somersault never ending in SMB1, even into the next level | The somersault ends on landing in `CODE_279091`, inside the level loop's sprite pass (`CODE_278FC1`), which the guest never runs -- and his engine outlives a level | The guest's step makes that clear after his frame (landed, swimming or in quicksand) |
+| A power-up from SMB3's inventory not reaching a level from another game | Every power-up (mushroom to hammer suit) carried, on generated runs and on the user's own File A seed; the one that did not was the Starman, which sets no power-up but `Overworld_UsedReserveStarFlag`, spent by SMB3's own player frame (`CODE_23BFA7`) as a level starts -- a detour never runs it, and the flag waited for a later SMB3 level | `ForeignStart::star`: SMB3's host passes the Starman on and spends the flag; SMB1, The Lost Levels and SMB2 start the level's play with star power (a guest player's own game's, and the level's timer and music) |
+| Stomped SMB1 Cheep-Cheeps turning into Koopas | A swimming Cheep-Cheep the enemy shuffle put on land (in water every touch hurts): `StompSprite` files IDs `$09` on with the Parakoopas, which lose their "wings" as `id & 3` | With the enemy shuffle on, a swimming Cheep-Cheep is knocked out as the flying one is |
+| SMB1 Bloopers that only drift and sink | Not reproduced: staged, shuffled into 1-1, and as guests in SMB3 and SMB2, they sink until level with the player and then squeeze and rise. One far above the player sinks slowly for a long time, as SMB1's own do | Needs where it was seen |
 | Saving in a shuffled SMB3 level saved the content's world (a world 1 fortress playing world 7's unlocked world 7) | `SMB3_SaveGame_Main` saves `Global_CurrentWorld`, the content's until the level's exit restores the slot's; the pause menu's save came first | The save records `RandoShownWorld()`, the slot's. (A file already saved this way keeps its world) |
 
 Notes:
@@ -1080,6 +1085,9 @@ Notes:
   purpose.
 - The Bros check spawns all four (`$81`, `$82`, `$86`, `$87`) and holds
   1800 frames; with the old band the Hammer Bro was gone within 84.
+- `CheckR64Playtest` keeps its rigs on the heap: MSVC reserves stack for
+  every block's local at once, and with a dozen `Rig`s the group overflowed
+  the stack on entry (the process exits with nothing flushed).
 - Seen while tracing the fireballs, not reported: at a level's very start
   (SMB1's 7-1 from SMB3's map) a fireball thrown on the first frame stays
   put, undrawn, for about 15 frames before flying. It looks like SMB1's
