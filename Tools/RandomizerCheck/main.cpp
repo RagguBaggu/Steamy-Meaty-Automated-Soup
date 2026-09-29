@@ -8031,6 +8031,200 @@ void CheckEveryCast() {
     r.Shot("every_cast_1_2");
 }
 
+// R6.3: SMB2's characters lift and throw The Lost Levels' and SMB3's enemies
+// (SMB1's are CheckGuestPlayerSmb2Contact's), never a boss.
+void CheckGuestPlayerSmb2Lifts() {
+    std::printf("\n-- R6.3: SMB2's characters lift and throw other games' enemies, never a boss --\n");
+    char what[300];
+    const auto who = Randomizer::Character::Smb2Mario;
+    // The Lost Levels: stand on a Goomba, lift it, throw it into another.
+    {
+        Rig r;
+        if (!EnterAsSmb3(r, 0x04, who, 0, "smas_randomizer_check_smb2_lift_smbll")) {
+            Check(false, "The Lost Levels' 1-1 with SMB2's Mario");
+            return;
+        }
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        constexpr int kSlot = 5, kOther = 4;
+        r.cart->Smbll().DebugSpawnSprite(kSlot, 0x06, 0xA0, 0xB0);
+        r.Frame(0);
+        g->Place(0x9E, 0x88, true, Smb1CameraView(r));
+        int onTop = 0;
+        for (int f = 0; f < 60; ++f) {
+            r.Frame(0);
+            onTop += g->State().onGround && std::abs(g->State().x - Smb1SlotX(r, kSlot)) < 0x10 && g->State().y < 0xB0;
+        }
+        bool held = false;
+        int followed = 0;
+        for (int f = 0; f < 40; ++f) {
+            r.Frame(f < 2 ? Input::kY : 0);
+            held = held || g->State().wantsCarry;
+            followed += g->State().wantsCarry && std::abs(Smb1SlotX(r, kSlot) - g->State().x) <= 1;
+        }
+        r.cart->Smbll().DebugSpawnSprite(kOther, 0x06, g->State().x + 0x50, 0xB0);
+        bool thrown = false, knocked = false;
+        for (int f = 0; f < 90 && !knocked; ++f) {
+            r.Frame(f < 2 ? Input::kY : 0);
+            thrown = thrown || (Wram(r, 0x0029 + kSlot) & 0x20) != 0;
+            knocked = (Wram(r, 0x0029 + kOther) & 0x20) != 0 || Wram(r, 0x0010 + kOther) == 0;
+        }
+        std::snprintf(what, sizeof what,
+                      "The Lost Levels: he stands on its Goomba (%d frames), lifts it (%s, on his head %d frames), and his throw knocks "
+                      "over the next Goomba (%s, the thrown one too: %s)",
+                      onTop, held ? "yes" : "no", followed, knocked ? "yes" : "no", thrown ? "yes" : "no");
+        Check(onTop > 30 && held && followed > 20 && knocked && thrown, what);
+    }
+    // SMB1's Bowser, the one boss: never ridden, never lifted; a thrown
+    // Goomba is a hit on him (one of his hit points, as a fireball's).
+    {
+        Rig r;
+        if (!EnterAsSmb3(r, 0x02, who, 1, "smas_randomizer_check_smb2_lift_bowser")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        constexpr int kBowser = 4, kGoomba = 5;
+        r.cart->Smb1().DebugSpawnSprite(kBowser, 0x2D, 0xC0, 0xB0); // (on the ground: SMB1's Bowser has no gravity of his own)
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        const uint8_t hp0 = Wram(r, 0x0283);
+        g->Place(Smb1SlotX(r, kBowser), 0x40, true, Smb1CameraView(r));
+        int onTop = 0;
+        bool carried = false;
+        for (int f = 0; f < 60; ++f) {
+            r.Frame((f % 8) < 2 ? Input::kY : 0);
+            onTop += g->State().onGround && std::abs(g->State().y + 0x20 - Wram(r, 0x0238 + kBowser)) <= 4 &&
+                     std::abs(g->State().x - Smb1SlotX(r, kBowser)) < 0x18;
+            carried = carried || g->State().wantsCarry;
+        }
+        std::snprintf(what, sizeof what, "dropped onto SMB1's Bowser he does not stand on him (%d frames on top) and cannot lift him (%s)", onTop,
+                      carried ? "lifted" : "no");
+        Check(onTop == 0 && !carried, what);
+        // A Goomba lifted and thrown at him.
+        for (int f = 0; f < 200 && g->State().invulnerable; ++f) r.Frame(0);
+        r.cart->Smb1().DebugSpawnSprite(kGoomba, 0x06, Smb1SlotX(r, kBowser) - 0x40, 0xB0);
+        r.Frame(0);
+        g->Place(Smb1SlotX(r, kGoomba) - 0x02, 0x88, true, Smb1CameraView(r));
+        bool held = false;
+        for (int f = 0; f < 60 && !held; ++f) {
+            r.Frame(f > 30 && (f % 4) < 2 ? Input::kY : 0);
+            held = g->State().wantsCarry;
+        }
+        bool hit = false;
+        for (int f = 0; f < 30; ++f) r.Frame(0); // (SMB2's pickup takes its frames, and the throw is a new press)
+        for (int f = 0; f < 90 && held && !hit; ++f) {
+            r.Frame(f < 2 ? Input::kY : 0);
+            hit = Wram(r, 0x0283) < hp0;
+        }
+        std::snprintf(what, sizeof what, "a Goomba he lifts (%s) and throws at Bowser is a hit on him (hit points %d -> %d)", held ? "yes" : "no", hp0,
+                      Wram(r, 0x0283));
+        Check(held && hit, what);
+    }
+    // SMB3: stand on 1-1's Goomba, lift it (its touch no longer his), carry
+    // it to the next Goomba and throw it: both knocked over.
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!EnterSmb3AsGuest(r, who, 1, "smas_randomizer_check_smb2_lift_smb3")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        auto status = [&](int k) { return r.bus.Read8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + static_cast<uint32_t>(k))); };
+        int k = -1;
+        for (int f = 0; f < 600 && k < 0; ++f) {
+            r.Frame(g->State().x < 0x60 ? Input::kRight : 0);
+            k = Smb3SlotOf(r, 0x72);
+        }
+        bool held = false, hurt = false;
+        int followed = 0;
+        if (k >= 0) {
+            g->Place(Smb3SlotX(r, k) - 0x04, Smb3SlotY(r, k) - 0x30, true, Smb3CameraView(r));
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            for (int f = 0; f < 60; ++f) {
+                r.Frame(f < 2 ? Input::kY : 0);
+                held = held || g->State().wantsCarry;
+                const auto at = g->CarryPosition();
+                followed += g->State().wantsCarry && std::abs(Smb3SlotX(r, k) - at.x) <= 1 && status(k) == 0x02;
+                hurt = hurt || g->State().invulnerable;
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3: he stands on 1-1's Goomba and lifts it (%s, in his hands %d frames), and it no longer hurts him (%s)",
+                      held ? "yes" : "no", followed, hurt ? "hurt" : "unhurt");
+        Check(k >= 0 && held && followed > 40 && !hurt, what);
+        // The next Goomba, spawned ahead of him (an ID and status 1: SMB3's
+        // own init takes it from there), and the throw.
+        int target = -1;
+        for (int j = 0; j < 5 && held && target < 0; ++j) {
+            if (j == k || status(j) != 0x00) continue;
+            target = j;
+            const int tx = g->State().x + 0x50, ty = Smb3SlotY(r, k) > 0 ? g->State().y + 0x10 : 0;
+            const auto J = static_cast<uint32_t>(j);
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_SpriteID + J), 0x72);
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_XPosLo + J), static_cast<uint8_t>(tx));
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_XPosHi + J), static_cast<uint8_t>(tx >> 8));
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_YPosLo + J), static_cast<uint8_t>(ty));
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_YPosHi + J), static_cast<uint8_t>(ty >> 8));
+            r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + J), 0x01);
+        }
+        for (int f = 0; f < 30; ++f) r.Frame(0); // (it settles; the throw is a new press)
+        bool knocked = false;
+        for (int f = 0; f < 90 && target >= 0 && !knocked; ++f) {
+            r.Frame(f < 2 ? Input::kY : 0);
+            knocked = status(target) != 0x02 && status(k) != 0x02;
+        }
+        std::snprintf(what, sizeof what, "SMB3: thrown at the next Goomba (found: %s), both are knocked over (%s)", target >= 0 ? "yes" : "no",
+                      knocked ? "yes" : "no");
+        Check(target >= 0 && knocked, what);
+        r.Shot("guest_player_smb2_throw_smb3");
+    }
+    // SMB3's bosses: a real Boom Boom (spawned with status 1, SMB3's own init
+    // sets him up) is never stood on -- SMB3's own stomp -- nor lifted.
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!EnterSmb3AsGuest(r, who, 1, "smas_randomizer_check_smb2_lift_boss")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(2, 0);
+        auto status = [&](int j) { return r.bus.Read8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + static_cast<uint32_t>(j))); };
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        for (int j = 0; j < 5; ++j) r.bus.Write8(0x7E0000u | (Ram::Level_NorSpr_CurrentStatus + static_cast<uint32_t>(j)), 0x00);
+        // Held on 1-1's floor (his own collision expects his arena: left
+        // alone he falls through it), 32 pixels tall as the guest is.
+        const int bx = g->State().x + 0x40, by = g->State().y;
+        auto hold = [&] {
+            r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_YPosLo, static_cast<uint8_t>(by));
+            r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_YPosHi, static_cast<uint8_t>(by >> 8));
+            r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_YSpeed, 0x00);
+        };
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_SpriteID, 0x4B);
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_XPosLo, static_cast<uint8_t>(bx));
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_XPosHi, static_cast<uint8_t>(bx >> 8));
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_YPosLo, static_cast<uint8_t>(by));
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_YPosHi, static_cast<uint8_t>(by >> 8));
+        r.bus.Write8(0x7E0000u | Ram::Level_NorSpr_CurrentStatus, 0x01);
+        for (int f = 0; f < 30; ++f) {
+            hold();
+            r.Frame(0);
+        }
+        const bool alive = status(0) == 0x02;
+        g->Place(Smb3SlotX(r, 0) - 0x04, by - 0x50, true, Smb3CameraView(r));
+        int onTop = 0;
+        bool carried = false, bounced = false, touched = false;
+        int fallSpeed = 0;
+        for (int f = 0; f < 60; ++f) {
+            hold();
+            r.Frame((f % 8) < 2 ? Input::kY : 0);
+            const auto st = g->State();
+            onTop += st.onGround && std::abs(st.y + 0x20 - Smb3SlotY(r, 0)) <= 4 && std::abs(st.x - Smb3SlotX(r, 0)) < 0x10;
+            carried = carried || st.wantsCarry;
+            bounced = bounced || (st.ySpeed < 0 && fallSpeed > 0); // a fall turned up: SMB3's stomp, his own bounce
+            fallSpeed = st.ySpeed;
+            touched = touched || bounced || st.invulnerable || r.bus.Read8(0x7E0000u | Ram::Level_Player_DeathState) != 0;
+        }
+        std::snprintf(what, sizeof what,
+                      "SMB3's Boom Boom (spawned: %s): not stood on (%d frames on top) -- SMB3's own contact decides the touch (%s) -- and "
+                      "never lifted (%s)",
+                      alive ? "yes" : "no", onTop,
+                      bounced ? "a stomp" : touched ? "it hurt him" : "no touch", carried ? "lifted" : "no");
+        Check(alive && onTop == 0 && touched && !carried, what);
+    }
+}
+
 // R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
 // each of SMB1's 32 levels as big SMB3 Mario, and the exit each reaches.
 void SweepGuestPlayerExits() {
@@ -8207,6 +8401,7 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2();
         CheckGuestPlayerSmb2Contact();
         CheckGuestPlayerSmb2InSmb3();
+        CheckGuestPlayerSmb2Lifts();
         g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
         CheckGuestPlayerSmb2HostContact();
@@ -8220,6 +8415,8 @@ int main(int argc, char** argv) {
         CheckEveryCast();
     } else if (g_only == "guestmatrix") {
         CheckGuestPlayerMatrix();
+    } else if (g_only == "lifts") {
+        CheckGuestPlayerSmb2Lifts();
     } else if (g_only == "smb2host") {
         g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
@@ -8295,6 +8492,7 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2();
         CheckGuestPlayerSmb2Contact();
         CheckGuestPlayerSmb2InSmb3();
+        CheckGuestPlayerSmb2Lifts();
         g_guestWho = Randomizer::Character::Smb1Mario;
         CheckGuestPlayerSmb2Host();
         CheckGuestPlayerSmb2HostContact();

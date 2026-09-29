@@ -975,3 +975,65 @@ default run and `--only players`):
 
 The "done when" of §11, a whole run played through with a chosen
 character, is a play session and waits on the user.
+
+## 18. SMB2's lift and throw in every host, never a boss (2026-09-29)
+
+SMB2's characters stand on, lift and throw the other games' enemies, as in
+SMB2. Bosses are the exception. Standing on a boss would stop a guest from
+ever stomping it, so a boss is stomped by the host's own rules, never
+ridden, and never lifted:
+
+- SMB1 and The Lost Levels: Bowser (`$2D`).
+- SMB3: the Koopalings (`$0E`), Bowser (`$18`), Big Bertha (`$2D`) and both
+  Boom Booms (`$4B`/`$4C`).
+
+**SMB1 and The Lost Levels** (`SmbPlayerHost.inc`) already lifted and threw
+(§16.5). Bowser never reaches `StompSprite`, since his touch always hurts;
+he is now refused explicitly as well. A thrown enemy that meets Bowser is a
+hit on him, SMB1's own (`KillSpriteWithFireball`, his hit points), as
+SMB2's bosses take what is thrown at them.
+
+Two fixes to the thrown flight came from checking against Bowser:
+
+- It landed 16 pixels too low. An SMB1 enemy stands where its Y + `$18`
+  meets the ground (a Goomba on 1-1's floor is at `$B8`), not + `$10`.
+- It now hits with its whole 16x16 body. An SMB1 enemy's own hitbox is a
+  few pixels tall, so a thrown one passed through Bowser's legs.
+
+**SMB3** (`SMB3/GuestPlayerHost.cpp`) is new:
+
+- The ride's grab button lifts the enemy. It is held at the guest's
+  `CarryPosition`, before the sprite passes (so it is drawn in his hands)
+  and after them (over what its own routine did).
+- A new `ProxyPoint::Untouchable`, at the top of `CODE_27997B` (the
+  player's contact with the sprite in `$9B`), keeps what he holds or threw
+  from touching him. His own attacks skip them too.
+- The throw flies at his game's speeds with SMB2's gravity. SMB2 throws an
+  enemy downward, at Y speed `$18` (`DATA_119B84`).
+- The first enemy it meets is knocked over by SMB3's own `CODE_27A615`,
+  which respects each sprite's immunity (`DATA_21B1AF` `$80`). The thrown
+  enemy goes the way `CODE_27997B` knocks a sprite out: status 6 and a hop.
+- A wall or the screen's edge ends it the same way. A pipe or a death drops
+  what he holds.
+
+Verified (`RandomizerCheck --only lifts`, and in the default run):
+
+- The Lost Levels: stand, lift, and a throw that knocks over the next
+  Goomba.
+- SMB1's Bowser: never stood on or lifted; a Goomba thrown at him costs him
+  a hit point (5 -> 4).
+- SMB3: stand on 1-1's Goomba and lift it (59 frames in his hands,
+  unhurt); a throw at a second Goomba knocks both over.
+- SMB3: a real Boom Boom (spawned with status 1, held on 1-1's floor
+  because his own collision expects his arena) is stomped by SMB3's
+  contact, never stood on, and never lifted.
+
+Staging lessons:
+
+- An SMB2 pickup is an animation. A throw pressed during it is ignored, so
+  wait about 30 frames.
+- A Boom Boom left alone in 1-1 falls through the floor. An early version
+  of the check dropped the guest after him, into the ground, which looked
+  like a one-touch kill. Changing a ridden Goomba's ID to Boom Boom's runs
+  his routine on a Goomba's data and walks off the end of a table. Spawn
+  the real one instead.

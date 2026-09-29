@@ -80,7 +80,7 @@ public:
     // in slot $9B (and it is not a spiky one): true when he stands on it
     // instead of stomping it (SMB2's characters). Null for every engine the
     // cartridge's own run makes.
-    enum class ProxyPoint : uint8_t { Step, AfterScroll, BeforeDraw, AfterDraw, Hurt, BeforeProbe, AfterProbe, StandOn };
+    enum class ProxyPoint : uint8_t { Step, AfterScroll, BeforeDraw, AfterDraw, Hurt, BeforeProbe, AfterProbe, StandOn, Untouchable };
     using ProxyHook = bool (*)(void* context, ProxyPoint point);
     void SetProxyHook(ProxyHook hook, void* context) {
         proxyHook_ = hook;

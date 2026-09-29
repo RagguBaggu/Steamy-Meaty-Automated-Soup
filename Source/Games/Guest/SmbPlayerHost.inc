@@ -374,8 +374,10 @@ void Game::GuestPlayerAfterContact() {
 // characters stand on it instead (their game's rule, plan §2.3), riding it
 // from here (GuestPlayerRideStep).
 bool Game::GuestPlayerStandsOn(uint8_t slot) {
+    // (Bowser, the one boss, never reaches StompSprite: his touch hurts.
+    // He is refused here all the same.)
     if (guestPlayer_ == nullptr || !GuestPlayerSteps() || !guestPlayer_->State().ridesEnemies ||
-        static_cast<int>(slot) == guestCarrySlot_) {
+        static_cast<int>(slot) == guestCarrySlot_ || SlotRead(kRAM_NorSpr_SpriteID, slot) == kSpriteID_Bowser) {
         return false;
     }
     if (guestRideSlot_ != static_cast<int>(slot)) {
@@ -407,7 +409,7 @@ void Game::GuestPlayerRideStep() {
         guestRideSlot_ = -1;
         return;
     }
-    if (s.wantsLift && guestCarrySlot_ < 0) {
+    if (s.wantsLift && guestCarrySlot_ < 0 && SlotRead(kRAM_NorSpr_SpriteID, slot) != kSpriteID_Bowser) {
         guestRideSlot_ = -1;
         guestCarrySlot_ = slot;
         guestLifted_ = true;
@@ -450,8 +452,10 @@ void Game::GuestPlayerThrownHits() {
         return GuestPlayerProbe(px, py, tile) && GuestPlayerTileAt(px, py) != Guest::Tile::Empty &&
                GuestPlayerTileAt(px, py) != Guest::Tile::Climb && GuestPlayerTileAt(px, py) != Guest::Tile::Coin;
     };
-    if (guestThrownYSpeed_ > 0 && solidAt(x + 0x08, y + 0x10)) { // landed: on the cell's top
-        y = ((y + 0x10) & ~0x0F) - 0x10;
+    // An SMB1 enemy stands where its Y + $18 meets the ground (a Goomba on
+    // 1-1's floor is at $B8).
+    if (guestThrownYSpeed_ > 0 && solidAt(x + 0x08, y + 0x18)) { // landed: on the cell's top
+        y = ((y + 0x18) & ~0x0F) - 0x18;
         guestThrownY_ = y << 4;
         guestThrownYSpeed_ = 0;
     }
@@ -461,23 +465,32 @@ void Game::GuestPlayerThrownHits() {
     SlotWrite(kRAM_NorSpr_YPosLo, thrown, static_cast<uint8_t>(y));
     SlotWrite(kRAM_NorSpr_YPosHi, thrown, static_cast<uint8_t>(1 + (y >> 8)));
     SlotWrite(kRAM_NorSpr_YSpeed, thrown, 0x00);
-    const bool wall = solidAt(x + (guestThrownSpeed_ < 0 ? 0 : 0x0F), y + 0x08);
+    const bool wall = solidAt(x + (guestThrownSpeed_ < 0 ? 0 : 0x0F), y + 0x10);
     if (wall || x < cameraX - 0x10 || x > cameraX + 0x100 || y > 0xF0) {
         KillSprite(thrown);
         guestThrownSlot_ = -1;
         return;
     }
-    // Its box this frame, where it now is (the sprite loop's is last frame's).
-    const int left = x - cameraX, top = y;
+    // Its whole 16x16 body where it now is (an SMB1 enemy's own hitbox is a
+    // few pixels tall -- a thrown one would pass through Bowser's legs),
+    // against each enemy's hitbox, in screen X as SMB1 keeps them.
+    const int a[4] = {x - cameraX + 1, y + 0x08, x - cameraX + 0x0E, y + 0x17};
     for (uint8_t slot = 0; slot < 9; ++slot) {
+        const uint8_t id = SlotRead(kRAM_NorSpr_SpriteID, slot);
         if (slot == thrown || SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
             (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 ||
-            SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_PulleyGirderPlatform) {
+            (id >= kSpriteID_PulleyGirderPlatform && id != kSpriteID_Bowser)) {
             continue;
         }
         const uint8_t* b = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
-        if (left > b[2] || left + 0x0F < b[0] || top > b[3] || top + 0x0F < b[1]) continue;
-        KillSprite(slot);
+        if (a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1]) continue;
+        // A boss takes it as SMB1's own hit on him (a fireball's: Bowser's
+        // hit points), as SMB2's bosses take what is thrown at them.
+        if (id == kSpriteID_Bowser) {
+            KillSpriteWithFireball(slot);
+        } else {
+            KillSprite(slot);
+        }
         KillSprite(thrown);
         guestThrownSlot_ = -1;
         return;

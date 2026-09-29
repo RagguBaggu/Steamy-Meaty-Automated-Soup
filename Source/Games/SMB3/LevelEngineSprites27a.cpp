@@ -3454,6 +3454,7 @@ CODE_279978:
 // CODE_27997B ($27997A; line 65048): the player's contact with the sprite
 // (CODE_27A31C).
 void LevelEngine::CODE_27997B() {
+    if (ProxyCall(ProxyPoint::Untouchable)) return; // not in the cartridge: what a guest player holds or threw (ProxyHook)
     CODE_27A31C();
     LdaImm(0x00);
     Sta(0x0797 + x);

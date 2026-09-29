@@ -31,7 +31,11 @@ namespace Games::SMB3 {
 namespace {
 
 constexpr int kProxyStep = 0, kProxyAfterScroll = 1, kProxyBeforeDraw = 2, kProxyAfterDraw = 3, kProxyHurt = 4, // LevelEngine::ProxyPoint
-              kProxyBeforeProbe = 5, kProxyAfterProbe = 6, kProxyStandOn = 7;
+              kProxyBeforeProbe = 5, kProxyAfterProbe = 6, kProxyStandOn = 7, kProxyUntouchable = 8;
+// SMB3's bosses (Misc_Defines_SMB3.asm): the Koopalings, Bowser, Big Bertha
+// and both Boom Booms. SMB2's characters stomp them as SMB3's player does,
+// rather than standing on them, and never lift them.
+bool IsBoss(uint8_t id) { return id == 0x0E || id == 0x18 || id == 0x2D || id == 0x4B || id == 0x4C; }
 // What SMB3's tile collision may move on the proxy, put back after its probe
 // pass: the position, the speeds, in the air, the walk counter, the stomp
 // chain and the big-in-a-small-space push.
@@ -64,6 +68,7 @@ bool Game::EngineProxyHook(void* context, int point) {
             for (size_t i = 0; i < std::size(kProbeRestored); ++i) game.guestProbeSaved_[i] = game.R8(kProbeRestored[i]);
             return true;
         case kProxyStandOn: return game.GuestPlayerStandsOn();
+        case kProxyUntouchable: return game.GuestPlayerUntouchable();
         case kProxyAfterProbe:
             for (size_t i = 0; i < std::size(kProbeRestored); ++i) game.W8(kProbeRestored[i], game.guestProbeSaved_[i]);
             return true;
@@ -271,8 +276,134 @@ void Game::GuestPlayerAfterSprites() {
         guestPlayerStar_ = true;
     }
     GuestPlayerAttacks();
+    GuestPlayerCarry();
+    GuestPlayerThrownStep();
     GuestPlayerRideStep();
     GuestPlayerSounds(guestPlayer_->State());
+}
+
+// ProxyPoint::Untouchable, at CODE_27997B (the player's contact with the
+// sprite in $9B): what he holds or threw never touches him.
+bool Game::GuestPlayerUntouchable() {
+    const int slot = R8(0x9B);
+    return guestPlayer_ != nullptr && (slot == guestCarrySlot_ || slot == guestThrownSlot_);
+}
+
+// The held enemy in his hands, its own motion stopped: before the sprite
+// passes, so it is drawn there, and after them, over what its routine did.
+void Game::GuestPlayerHold() {
+    if (guestCarrySlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint32_t>(guestCarrySlot_);
+    const Guest::Cell at = guestPlayer_->CarryPosition();
+    W8(Ram::Level_NorSpr_XPosLo + slot, static_cast<uint8_t>(at.x));
+    W8(Ram::Level_NorSpr_XPosHi + slot, static_cast<uint8_t>(at.x >> 8));
+    W8(Ram::Level_NorSpr_YPosLo + slot, static_cast<uint8_t>(at.y));
+    W8(Ram::Level_NorSpr_YPosHi + slot, static_cast<uint8_t>(at.y >> 8));
+    W8(Ram::Level_NorSpr_XSpeed + slot, 0x00);
+    W8(Ram::Level_NorSpr_YSpeed + slot, 0x00);
+}
+
+// Held until he throws it (his game's throw, at its speeds), or dropped
+// when he can no longer hold it (hurt, a pipe) or it is gone.
+void Game::GuestPlayerCarry() {
+    if (guestCarrySlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint32_t>(guestCarrySlot_);
+    const Guest::PlayerState s = guestPlayer_->State();
+    const bool held = R8(Ram::Level_NorSpr_CurrentStatus + slot) == 0x02;
+    if (!held || !s.wantsCarry) {
+        guestCarrySlot_ = -1;
+        if (held && s.threw) {
+            guestThrownSlot_ = static_cast<int>(slot);
+            guestThrownX_ = (R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8)) << 4;
+            guestThrownY_ = (R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8)) << 4;
+            guestThrownSpeed_ = s.throwXSpeed;
+            guestThrownYSpeed_ = s.throwYSpeed;
+        } else {
+            guestPlayer_->SetCarrying(false);
+        }
+        return;
+    }
+    GuestPlayerHold();
+}
+
+// CODE_27A615, SMB3's knock-over (a kicked shell's, the tail's), on `slot`
+// with the 16x16 box of `by` -- SMB3 decides what shrugs it off
+// (DATA_21B1AF's $80).
+void Game::GuestKnockOver(uint8_t slot, uint8_t by) {
+    const int levelCameraY = R8(0x0543) | (R8(0x0542) << 8);
+    const int cameraX = R8(0x0210) | (R8(0x12) << 8);
+    const int bx = R8(Ram::Level_NorSpr_XPosLo + by) | (R8(Ram::Level_NorSpr_XPosHi + by) << 8);
+    const int byy = R8(Ram::Level_NorSpr_YPosLo + by) | (R8(Ram::Level_NorSpr_YPosHi + by) << 8);
+    W8(0x02, static_cast<uint8_t>(bx - cameraX));
+    W8(0x03, 0x10);
+    W8(0x06, static_cast<uint8_t>(byy - levelCameraY));
+    W8(0x07, 0x10);
+    RunLevelEngine(0x27A614, 0x00, slot, 0x00);
+}
+
+// What he threw flies at his throw's speeds, falling (SMB2U's sprite
+// gravity, 4/16 a frame to 3.9 pixels) onto the ground and sliding along it,
+// over SMB3's own motion (its routine still runs; this puts it back). The
+// first enemy it meets is knocked over, and so is it; so is it at a wall or
+// off the screen.
+void Game::GuestPlayerThrownStep() {
+    if (guestThrownSlot_ < 0) {
+        return;
+    }
+    const auto thrown = static_cast<uint8_t>(guestThrownSlot_);
+    if (R8(Ram::Level_NorSpr_CurrentStatus + thrown) != 0x02) {
+        guestThrownSlot_ = -1;
+        return;
+    }
+    guestThrownX_ += guestThrownSpeed_;
+    guestThrownYSpeed_ = std::min(guestThrownYSpeed_ + 0x04, 0x3E);
+    guestThrownY_ += guestThrownYSpeed_;
+    const int x = guestThrownX_ >> 4;
+    int y = guestThrownY_ >> 4;
+    const auto solidAt = [this](int px, int py) {
+        const Guest::Tile t = GuestTileAt(px, py);
+        return t == Guest::Tile::Solid || t == Guest::Tile::Block || t == Guest::Tile::Top;
+    };
+    if (guestThrownYSpeed_ > 0 && solidAt(x + 0x08, y + 0x10)) { // landed: on the cell's top
+        y = ((y + 0x10) & ~0x0F) - 0x10;
+        guestThrownY_ = y << 4;
+        guestThrownYSpeed_ = 0;
+    }
+    W8(Ram::Level_NorSpr_XPosLo + thrown, static_cast<uint8_t>(x));
+    W8(Ram::Level_NorSpr_XPosHi + thrown, static_cast<uint8_t>(x >> 8));
+    W8(Ram::Level_NorSpr_YPosLo + thrown, static_cast<uint8_t>(y));
+    W8(Ram::Level_NorSpr_YPosHi + thrown, static_cast<uint8_t>(y >> 8));
+    W8(Ram::Level_NorSpr_XSpeed + thrown, 0x00);
+    W8(Ram::Level_NorSpr_YSpeed + thrown, 0x00);
+    const int cameraX = R8(0x0210) | (R8(0x12) << 8);
+    const int cameraY = R8(0x0543) | (R8(0x0542) << 8);
+    const bool wall = guestThrownYSpeed_ == 0 && solidAt(x + (guestThrownSpeed_ < 0 ? 0 : 0x0F), y + 0x08) &&
+                      GuestTileAt(x + (guestThrownSpeed_ < 0 ? 0 : 0x0F), y + 0x08) != Guest::Tile::Top;
+    // It goes the way SMB3's contact knocks a sprite out (CODE_27997B:
+    // status 6, a hop, falling off the screen).
+    const auto knockItself = [&] {
+        guestThrownSlot_ = -1;
+        W8(Ram::Level_NorSpr_CurrentStatus + thrown, 0x06);
+        W8(Ram::Level_NorSpr_YSpeed + thrown, 0xC0);
+        W8(Ram::Level_NorSpr_XSpeed + thrown, 0x00);
+    };
+    if (wall || x < cameraX - 0x10 || x > cameraX + 0x110 || y > cameraY + 0x100) {
+        knockItself();
+        return;
+    }
+    for (uint8_t slot = 0; slot < 5; ++slot) {
+        if (slot == thrown || R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02) continue;
+        const int ex = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+        const int ey = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+        if (x > ex + 0x0F || x + 0x0F < ex || y > ey + 0x0F || y + 0x0F < ey) continue;
+        GuestKnockOver(slot, thrown);
+        knockItself();
+        return;
+    }
 }
 
 // ProxyPoint::StandOn: SMB2's characters stand on the enemy in slot $9B
@@ -282,6 +413,9 @@ bool Game::GuestPlayerStandsOn() {
         return false;
     }
     const uint8_t slot = R8(0x9B);
+    if (IsBoss(R8(Ram::Level_NorSpr_SpriteID + slot)) || static_cast<int>(slot) == guestCarrySlot_) {
+        return false;
+    }
     if (guestRideSlot_ != slot) {
         guestRideSlot_ = slot;
         guestRideX_ = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
@@ -306,6 +440,14 @@ void Game::GuestPlayerRideStep() {
     if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02 || s.ySpeed < 0 || x + 0x0E < ex || x + 0x02 > ex + 0x10 ||
         feet < top - 0x08 || feet > top + 0x08) {
         guestRideSlot_ = -1;
+        return;
+    }
+    // His grab button there lifts it (not a boss: IsBoss).
+    if (s.wantsLift && guestCarrySlot_ < 0 && !IsBoss(R8(Ram::Level_NorSpr_SpriteID + slot))) {
+        guestRideSlot_ = -1;
+        guestCarrySlot_ = static_cast<int>(slot);
+        guestPlayer_->SetCarrying(true);
+        GuestPlayerHold();
         return;
     }
     const int y = top - 0x20;
@@ -334,7 +476,7 @@ void Game::GuestPlayerAttacks() {
     for (const Guest::Attack& a : s.attacks) {
         bool used = false;
         for (uint8_t slot = 0; slot < 5 && !used; ++slot) {
-            if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02) continue;
+            if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02 || slot == guestCarrySlot_ || slot == guestThrownSlot_) continue;
             const int ex = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
             const int ey = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
             if (a.x > ex + 0x10 || a.x + a.width < ex || a.y > ey + 0x10 || a.y + a.height < ey) continue;
@@ -417,8 +559,14 @@ void Game::GuestPlayerAfterFrame() {
         if (R8(Ram::Level_Player_DeathState) != 0 && guestPlayer_->PowerUp() != 0) {
             guestPlayer_->SetPowerUp(0);
         }
+        // What he held is dropped (a pipe, a death: SMB3 moves him now).
+        if (guestCarrySlot_ >= 0) {
+            guestCarrySlot_ = -1;
+            guestPlayer_->SetCarrying(false);
+        }
     }
     if (guestPlayerStepped_) {
+        GuestPlayerHold(); // (before the sprite passes: drawn in his hands)
         GuestPlayerLevelHits();
         // His own game's freeze (a size change, the flower's flash) holds
         // SMB3's sprites as its own do ($9C, which CODE_23BFA7 has just set).

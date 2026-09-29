@@ -767,6 +767,15 @@ private:
     bool GuestPlayerStandsOn();     // ProxyPoint::StandOn: SMB2's characters ride it
     void GuestPlayerRideStep();     // after the sprite passes: on top of what he rides, or off it
     int guestRideSlot_ = -1, guestRideX_ = 0;
+    // SMB2's characters lift what they stand on and throw it (R6.3): the
+    // slot he holds, and the one he threw with its flight (1/16 pixels).
+    bool GuestPlayerUntouchable();  // ProxyPoint::Untouchable: SMB3's contact skips those two
+    void GuestPlayerHold();         // the held one into his hands
+    void GuestPlayerCarry();        // after the sprite passes: held, or thrown when he lets go
+    void GuestPlayerThrownStep();   // after the sprite passes: its flight and what it hits
+    void GuestKnockOver(uint8_t slot, uint8_t by); // CODE_27A615 on `slot`, with `by`'s box
+    int guestCarrySlot_ = -1;
+    int guestThrownSlot_ = -1, guestThrownX_ = 0, guestThrownY_ = 0, guestThrownSpeed_ = 0, guestThrownYSpeed_ = 0;
     struct GuestPlayerHits {
         std::vector<Guest::Cell> coins, bumped;
     } guestPlayerHits_;
