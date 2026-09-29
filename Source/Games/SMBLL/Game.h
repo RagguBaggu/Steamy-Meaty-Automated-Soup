@@ -180,6 +180,11 @@ public:
         bool characterProfiles = false;
         std::vector<uint8_t> slotCharacters;
         std::array<uint8_t, 4> powerUps{};
+        // "Always play as" (R6.4): the chosen character, whichever game's (a
+        // Randomizer::Character), or -1. When he is this game's own, a level
+        // from another game plays him as its guest player, and his power-up
+        // goes there and back through his profile (Foreign.cpp).
+        int8_t playAs = -1;
         // Guest players (R6, Games/Guest/Player.h, GuestPlayer.cpp): another
         // game's character plays this game's levels as himself -- a
         // Randomizer::Character, or -1 for SMB1's own player, as the
@@ -1046,6 +1051,7 @@ private:
     Guest::Events* guestEvents_ = nullptr;
     const Guest::HostView* guestView_ = nullptr; // GuestStep's scene, while it runs
     bool GuestSlopeUnderFoot(uint8_t slot) const; // SpriteHitWallOrLedge: a host slope is not a ledge
+    bool GuestFloorBelow(uint8_t slot) const;     // the Hammer Bro's hop down: a floor to land on
     int guestCameraY_ = 0;
     bool guestCameraSet_ = false;
     int guestDrawOffset_ = 0;
@@ -1102,6 +1108,7 @@ private:
     bool guestPlayerAirborne_ = false;    // and whether he was in the air
     int guestPlaceX_ = 0;                 // the proxy's X at the last Place (a walk moves it)
     bool guestPlayerStepped_ = false;     // this frame
+    bool guestPlayerStomped_ = false;     // StompSprite ran on his contact this frame
     uint8_t guestPlayerYSpeed_ = 0;       // the Y speed GuestPlayerStep gave the proxy
     bool guestPlayerStar_ = false;
     Guest::PlayerEngine* guestPlayer_ = nullptr; // this frame's, or none
@@ -1125,6 +1132,8 @@ private:
     bool profileLoaded_ = false;                // the session's character has his profile's power-up
     void RandoCharacterAtLevelStart();          // Randomizer.cpp (R4 unit 6)
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
+    std::optional<ForeignStart> foreignPending_; // StartForeignLevel's start, until the title's own load is done
+    void FinishForeignStart();
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     ForeignResult foreignResult_ = ForeignResult::None;
     // As a guest: the level ended this way; the game does no more of its own.

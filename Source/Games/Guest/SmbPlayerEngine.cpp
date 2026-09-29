@@ -65,7 +65,7 @@ public:
     PlayerState State() const override { return game_->GuestPlayerEngineState(); }
     void Draw(std::vector<Soup::PPU::GuestObj>& out) override {
         game_->GuestPlayerEnginePose(vram_.data(), colors_.data());
-        hostPpu_.SetGuestBank(bank_, vram_.data(), colors_.data());
+        hostPpu_.SetGuestBank(bank_, vram_.data(), colors_.data(), true);
         game_->GuestPlayerEngineObjs(out, bank_);
     }
     uint8_t PowerUp() const override { return game_->GuestPlayerEnginePowerUp(); }

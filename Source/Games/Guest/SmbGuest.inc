@@ -343,6 +343,32 @@ bool Game::GuestSlopeUnderFoot(uint8_t slot) const {
     return false;
 }
 
+bool Game::GuestFloorBelow(uint8_t slot) const {
+    // In guest mode, whether the hop down (a Hammer Bro's $FD, which passes
+    // through the floor it stands on) has a floor to land on: below the
+    // floor under its feet (Y + $18), past that floor's solid rows, a cell of
+    // air and then a floor again. True outside guest mode.
+    if (!guestMode_ || guestView_ == nullptr || !guestView_->tileAt) return true;
+    const int bandY = (wram_[kRAM_NorSpr_YPosHi + slot] << 8) | wram_[kRAM_NorSpr_YPosLo + slot];
+    const int feet = guestCameraY_ + (bandY - 0x100) + 0x18;
+    const int x = GuestSlotX(slot) + 8;
+    auto floor = [&](int y) {
+        const Guest::Tile t = guestView_->tileAt(x, y);
+        return t == Guest::Tile::Solid || t == Guest::Tile::Top;
+    };
+    int y = (feet & ~0x0F) + 8;
+    while (y < feet + 0x100 && floor(y)) y += 0x10; // the floor it stands on
+    bool air = false;
+    for (; y < feet + 0x100; y += 0x10) {
+        if (!floor(y)) {
+            air = true;
+        } else if (air) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::GuestFollowSlopes(const Guest::HostView& view, int bandTop) {
     // Not in SMB1: the host's slopes. A walker (the Koopas, the Buzzy
     // Beetle, the Goomba, the bouncing Parakoopa, the Spiny, the Hammer Bro)

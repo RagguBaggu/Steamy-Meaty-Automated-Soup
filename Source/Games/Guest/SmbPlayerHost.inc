@@ -200,6 +200,7 @@ void Game::GuestPlayerFrame() {
     }
     guestPlayerFrameAt_ = frameCounter_;
     guestPlayerStepped_ = false;
+    guestPlayerStomped_ = false;
     guestPlayer_ = GuestPlayerAcquire();
     if (guestPlayer_ == nullptr) {
         return;
@@ -288,8 +289,11 @@ void Game::GuestPlayerStep() {
     // further right on the screen than SMB1's player can be ($70, where its
     // scroll holds him), and with the columns past his right edge never
     // loaded. From there the camera catches up, a few pixels a frame.
-    const int screenX = s.x - ((layer1XPosHi_ << 8) | unknownRAM071C_);
-    unknownRAM06FF_ = static_cast<uint8_t>(s.dx + (s.dx >= 0 ? std::clamp(screenX - 0x70, 0, 4) : 0));
+    // Measured where SMB1's own scroll does ($0755, his screen X before this
+    // move), and only well past $70: measured after the move, every running
+    // frame looked a few pixels past, and the camera stepped 4, 1, 4, 1.
+    const int screenX = unknownRAM0755_;
+    unknownRAM06FF_ = static_cast<uint8_t>(s.dx + (s.dx >= 0 && screenX > 0x78 ? std::min(screenX - 0x78, 4) : 0));
     guestPlayerX_ = s.x;
     guestPlayerY_ = s.y;
     guestPlayerYSpeed_ = playerYSpeed_;
@@ -350,9 +354,14 @@ void Game::GuestPlayerAfterContact() {
     if (!guestPlayerStepped_ || playerCurrentState_ != 0x08) {
         return;
     }
-    if (playerYSpeed_ != guestPlayerYSpeed_ && (playerYSpeed_ & 0x80) != 0) {
+    // SMB1's stomp (StompSprite, which leaves the proxy's Y speed $FB/$FD):
+    // his own bounce. Its speed alone cannot say so -- a Bullet Bill counts
+    // as stomped while he is still rising above it, and a rise that was
+    // already $FD looked like no stomp at all.
+    if (guestPlayerStomped_ || (playerYSpeed_ != guestPlayerYSpeed_ && (playerYSpeed_ & 0x80) != 0)) {
         guestPlayer_->Bounce();
     }
+    guestPlayerStomped_ = false;
     // A platform or lift has the proxy (SMB1's rider pass, ResolvePlayer-
     // OnPlatform, set it standing though his own frame had him in the air;
     // or CarryPlayerHorizontally and SnapPlayerToY moved it): he rides it,
@@ -378,6 +387,7 @@ bool Game::GuestPlayerStandsOn(uint8_t slot) {
     // He is refused here all the same.)
     if (guestPlayer_ == nullptr || !GuestPlayerSteps() || !guestPlayer_->State().ridesEnemies ||
         static_cast<int>(slot) == guestCarrySlot_ || SlotRead(kRAM_NorSpr_SpriteID, slot) == kSpriteID_Bowser) {
+        guestPlayerStomped_ = guestPlayer_ != nullptr; // a stomp: his bounce (GuestPlayerAfterContact)
         return false;
     }
     if (guestRideSlot_ != static_cast<int>(slot)) {

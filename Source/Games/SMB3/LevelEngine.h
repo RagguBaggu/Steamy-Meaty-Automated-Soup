@@ -48,7 +48,9 @@ public:
     // Not in the cartridge: a guest player (Guest/Player.h, GuestPlayer.cpp),
     // SMB3's player in another game's level, whose camera is the host's --
     // CODE_23CFCA, the scroll with its screen-edge clamp and vertical follow,
-    // does nothing. False for every engine the cartridge's own run makes.
+    // does nothing, the right-edge death (CODE_23C324) is the host's, and
+    // the quicksand test (CODE_23DD23) runs whatever the tileset. False for
+    // every engine the cartridge's own run makes.
     bool guestPlayer = false;
     // And what his collision did to the host's level (R6.1): a bumped block
     // (CODE_23D61C, whose reward is the host's) and a touched coin

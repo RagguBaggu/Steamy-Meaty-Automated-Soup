@@ -105,6 +105,11 @@ public:
     const uint8_t* DebugVRAM() const { return vram_.data(); }    // 0x10000, byte-addressed
     const uint8_t* DebugCGRAM() const { return cgram_.data(); }  // 512
     const uint8_t* DebugOAM() const { return oam_.data(); }      // 544
+    // The layer and window registers, for the tools: BGMODE, BG1-4SC, TM, TS,
+    // W12SEL-WOBJSEL, CGWSEL, CGADSUB, INIDISP.
+    std::array<uint8_t, 14> DebugLayerRegisters() const {
+        return {bgMode_, bgSC_[0], bgSC_[1], bgSC_[2], bgSC_[3], tm_, ts_, w2123_, w2124_, w2125_, cgwsel_, cgadsub_, inidisp_, bgNBA_[0]};
+    }
     uint8_t DebugINIDISP() const { return inidisp_; }            // $2100 as last written
 
     // The live layer-enable masks. A harness can read these, mask a layer
@@ -138,8 +143,11 @@ public:
     // nothing about any game.
     static constexpr int kGuestBankCount = 63;
     // `vram` is 0x10000 bytes; `objColors` 256 bytes (128 BGR555 colours,
-    // CGRAM $80-$FF) or nullptr to keep using CGRAM's.
-    void SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors);
+    // CGRAM $80-$FF) or nullptr to keep using CGRAM's. A bank is part of the
+    // machine (a snapshot's restore puts back the bank it had) unless
+    // `outsideSnapshots`: then it belongs to something that outlives the
+    // machine's state, and a restore leaves it as it is.
+    void SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors, bool outsideSnapshots = false);
     void ClearGuestBank(int bank);
     // One bank number per OAM entry (0-127), latched as a set: a game sets
     // them where it sends its OAM, so they always match the OAM on screen.
@@ -152,6 +160,12 @@ public:
     // the frame twice cannot answer this for a game whose raster IRQ runs
     // inside RenderFrame.
     int DebugGuestPixelsDiffer(int index) const;
+    // For a harness: a guest bank's VRAM (0x10000 bytes), or nullptr.
+    const uint8_t* DebugGuestBankVram(int bank) const {
+        return bank > 0 && bank <= kGuestBankCount && !guestBanks_[static_cast<size_t>(bank)].vram.empty()
+                   ? guestBanks_[static_cast<size_t>(bank)].vram.data()
+                   : nullptr;
+    }
     // For a harness: a guest bank's own OBJ colours (256 bytes), or nullptr.
     const uint8_t* DebugGuestBankObjColors(int bank) const {
         return bank > 0 && bank <= kGuestBankCount && !guestBanks_[static_cast<size_t>(bank)].objColors.empty()
@@ -286,6 +300,7 @@ private:
     struct GuestBank {
         std::vector<uint8_t> vram;      // 0x10000 bytes, or empty: no bank
         std::vector<uint8_t> objColors; // 256 bytes, or empty: CGRAM's
+        bool outsideSnapshots = false;
     };
     std::array<GuestBank, kGuestBankCount + 1> guestBanks_{};
     std::array<uint8_t, 128> objGuestTags_{};

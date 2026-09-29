@@ -76,6 +76,13 @@ Guest::PlayerEngine* Game::GuestPlayerAcquire() {
 // SMB2U's player does. SMB2U's vines are nothing to him: Up there, SMB2U's
 // own collision grabs one (the triggers) and its climbing carries him.
 Guest::Tile Game::GuestPlayerTileAt(int x, int y) const {
+    // Quicksand: $92 and $93, in worlds 2 and 6 only (CODE_128596 calls
+    // CODE_129A0E there); a floor to nothing else.
+    if (const uint8_t world = R8(Ram::Level_CurrentWorld); world == 0x01 || world == 0x05) {
+        if (const uint8_t tile = GuestLevelTile(x, y); tile == 0x92 || tile == 0x93) {
+            return Guest::Tile::Quicksand;
+        }
+    }
     const Guest::Tile t = GuestTileAt(x, y);
     if (t == Guest::Tile::Top && (y & ~0x0F) < guestPlayerFeet_ - 4) {
         return Guest::Tile::Empty;
@@ -139,6 +146,14 @@ bool Game::GuestPlayerHostFrame() {
     if (s.onGround && (R8(Ram::Global_ControllerHold1) & (Joy::DPadD >> 8)) != 0) W8(Ram::Player_DuckingFlag, 0x01);
     GuestPlayerCollision_CODE_128565();
     const bool hurt = R8(Ram::Player_CurrentHP) < hp;
+    // Quicksand swallowing the proxy (CODE_129A0E's kill, a cell sunk): what
+    // quicksand does to him is his own game's -- SMB3's sinks him until he
+    // drops out of the level, SMB1's is a floor (GuestPlayerTileAt) -- so
+    // not this death.
+    if (!hurt && R8(Ram::Player_CurrentState) == Def::PlayerState07_Dead && R8(Ram::Player_InQuicksandDepth) != 0) {
+        W8(Ram::Player_CurrentState, 0x00);
+        W8(Ram::Global_MusicCh1, 0x00);
+    }
     const bool fired = R8(Ram::Player_CurrentState) != 0x00 || R8(Ram::Player_DoorTypeBeingEntered) != door ||
                        R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != vase || R8(Ram::Level_ExitLevelAction) != exit ||
                        R8(Ram::Player_TeleportFlag) != teleport || R8(Ram::Player_PlayerLocked) != 0;

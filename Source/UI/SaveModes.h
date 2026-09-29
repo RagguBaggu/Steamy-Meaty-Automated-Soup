@@ -120,6 +120,9 @@ struct GuestPlayerOptions {
     uint8_t powerUp = 0;
 };
 GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game);
+// The running file's "always play as" character (a Randomizer::Character),
+// whichever game's, or -1.
+int8_t ActivePlayAs(UIContext& ctx);
 
 // The level table the running file's record gives `game` (Record::levelMap),
 // or empty: outside Randomizer mode, during an attract demo, or when the

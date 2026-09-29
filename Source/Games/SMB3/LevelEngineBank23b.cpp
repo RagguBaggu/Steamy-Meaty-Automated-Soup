@@ -1925,6 +1925,10 @@ CODE_23DCFB:
     And(0x7F);  // #(!Joypad_A|(!Joypad_B>>8))^$FF
     Sta(Ram::Global_ControllerPress1);
 CODE_23DD23:
+    // Not in the cartridge: a guest player's band is tileset 1's, whose tile
+    // group ($0560 0) has no quicksand, so another game's comes in as this
+    // one's tiles (GuestPlayer.cpp's kTileQuicksand) and is tested here.
+    if (guestPlayer) goto CODE_23DD2E;
     Lda(0x0560);
     Cmp(0x02);
     if (Z()) goto CODE_23DD2E;

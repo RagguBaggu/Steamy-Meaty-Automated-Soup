@@ -81,7 +81,10 @@ constexpr HomeWorldEntry kHomeWorlds[] = {
     {0x23, Worlds({2, 3, 5, 7})},       // red Panser
     {0x24, Worlds({3, 5, 6})},          // blue Panser
     {0x25, Worlds({3, 5, 6, 7})},       // green Panser
-    {0x29, Worlds({3, 4})},             // Flurry
+    // Flurry: world 4 only. A world 3 list names one too, but world 3's
+    // sets (worlds 1 and 5's) hold none of its tiles: drawn from them, as
+    // a guest or shuffled into those worlds, it was garbage.
+    {0x29, Worlds({4})},                // Flurry
 };
 constexpr uint32_t kEnemySetA = 0x138000, kEnemySetABank = 0x13800E; // VRAM $7400
 constexpr uint32_t kEnemySetB = 0x138015, kEnemySetBBank = 0x138023; // VRAM $7800

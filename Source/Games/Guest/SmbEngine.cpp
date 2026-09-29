@@ -38,7 +38,7 @@ public:
         game_->GuestInitialize();
         std::vector<uint8_t> vram, colors;
         game_->GuestGraphics(vram, colors);
-        hostPpu.SetGuestBank(bank_, vram.data(), colors.data());
+        hostPpu.SetGuestBank(bank_, vram.data(), colors.data(), true); // the Director's: kept through a detour's restore
     }
 
     bool Spawn(uint8_t id, int x, int y, uint32_t cookie, const HostView& view) override {

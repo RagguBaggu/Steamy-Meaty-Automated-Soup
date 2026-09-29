@@ -247,6 +247,11 @@ public:
         bool characterProfiles = false;
         std::vector<uint8_t> slotCharacters;
         std::array<uint8_t, 4> powerUps{};
+        // "Always play as" (R6.4): the chosen character, whichever game's (a
+        // Randomizer::Character), or -1. When he is this game's own, a level
+        // from another game plays him as its guest player, and his power-up
+        // goes there and back through his profile (Foreign.cpp).
+        int8_t playAs = -1;
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;

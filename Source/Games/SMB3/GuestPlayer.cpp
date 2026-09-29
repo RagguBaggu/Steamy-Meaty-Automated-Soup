@@ -54,6 +54,7 @@ constexpr int kScreenTopRow = 9;            // the host screen's top in the band
 constexpr int kCameraFollow = 0x70;         // his on-screen Y under the camera that follows him
 constexpr uint8_t kObsel = 0x03;            // Game.cpp's OBSEL mirror: 8x8/16x16, base $6000
 constexpr uint32_t kPaletteRowF0 = 0x7E14E0; // SMB3_PaletteMirror[$F0], the player's
+constexpr uint8_t kPlainsSpriteSetting = 0x01;  // 1-1's graphics setting ($1EBF), for his fireball's tiles
 constexpr uint32_t kPoseVram = 0x6000;      // CODE_20F671's two rows of pose tiles, words
 constexpr uint8_t kInAir = 0xA6;
 constexpr uint8_t kDeathPose = 0x96;        // CODE_20EEE9's
@@ -65,6 +66,7 @@ constexpr uint8_t kTileCoin = 0x40;
 constexpr uint8_t kTileBlock = 0x60;
 constexpr uint8_t kTileClimb = 0x85;        // CODE_23C704's climbable tile (below page 2's floor)
 constexpr uint8_t kTileHidden = 0x03;       // below page 0's floor, in CODE_23D567's head-bump range ($03, probe 1)
+constexpr uint8_t kTileQuicksand = 0x49;    // CODE_23DD34's quicksand (below page 1's floor: sunk into)
 constexpr uint32_t kDATA_21E958 = 0x21E958; // the walking poses, power-up * 4 + frame (2 is standing)
 constexpr uint32_t kDATA_21E9DE = 0x21E9DE; // the climbing pose per power-up
 constexpr int kWalkFrameLength = 6;         // frames per step of a host-owned walk
@@ -92,6 +94,11 @@ public:
         vram_.assign(0x10000, 0x00);
         colors_.assign(0x100, 0x00);
         SpriteHomes::Globals([this](uint32_t a) { return R8(a); }, vram_.data(), colors_.data());
+        // And a plains level's six regions (1-1's setting): his fireball's
+        // tiles ($64-$67) are in the first, which the globals do not cover --
+        // without it they drew blank. (His own machine's setting is never
+        // set: it loads no level.)
+        SpriteHomes::Overlay([this](uint32_t a) { return R8(a); }, kPlainsSpriteSetting, vram_.data(), colors_.data());
     }
 
     void Begin(uint8_t powerUp, uint8_t frameCounter) override {
@@ -237,7 +244,18 @@ public:
         dx_ = X() - before;
         // His fireballs and hammers: the throw and their flight, in the
         // extended sprites' pass the level loop runs after the sprites.
+        // That pass ends one off the screen by $0216/$0217 (CODE_27B52E: from
+        // -$20 to $C0 below it), which is his own following camera -- a
+        // fireball on the ground ended as soon as he jumped well above it.
+        // For the pass, the host's screen: its top $20 up, so SMB3's $C0 is
+        // the host's $E0.
+        const uint8_t camera0216 = R8(0x0216), camera0217 = R8(0x0217);
+        const int hostScreen = hostCameraY_ - bandTop_ + 0x20;
+        W8(0x0216, static_cast<uint8_t>(hostScreen));
+        W8(0x0217, static_cast<uint8_t>(hostScreen >> 8));
         Run(0x27B299);
+        W8(0x0216, camera0216);
+        W8(0x0217, camera0217);
         W8(Ram::Global_FrameCounter, static_cast<uint8_t>(R8(Ram::Global_FrameCounter) + 1));
         sound_.fill(0);
         TakeSounds();
@@ -322,7 +340,7 @@ public:
     void Draw(std::vector<Soup::PPU::GuestObj>& out) override {
         const uint8_t bank = Guest::PlayerBankFor(Guest::kSmb3);
         UploadPose();
-        ppu_.SetGuestBank(bank, vram_.data(), colors_.data());
+        ppu_.SetGuestBank(bank, vram_.data(), colors_.data(), true);
         // Guest OAM Y is his band Y less the camera; the host's screen is
         // bandTop_ + ... less its own.
         const int offset = cameraY_ + bandTop_ - hostCameraY_;
@@ -427,14 +445,18 @@ private:
         // row of the band.
         const int firstScreen = std::max(0, view.cameraX >> 8) - 1;
         for (int screen = firstScreen; screen <= firstScreen + 2; ++screen) {
-            if (screen < 0) continue;
+            // Left of the level's start: nothing (the band's screen there,
+            // (screen & $0F), still held an earlier screen's terrain, which
+            // his probes at X < 0 read -- a wall that lifted him and let
+            // him sink through the floor at the screen's left edge).
+            const bool beforeStart = screen < 0;
             const uint32_t base = R16(kDATA_218200 + (static_cast<uint32_t>(screen) & 0x0F) * 2);
             for (int row = 0; row < kLevelRows; ++row) {
                 const int worldY = bandTop_ + row * 16 + 8;
                 const uint32_t rowBase = base + (row >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(row) * 16) & 0xF0);
                 for (int column = 0; column < 16; ++column) {
                     uint8_t tile = tileEmpty_;
-                    if (view.tileAt) {
+                    if (view.tileAt && !beforeStart) {
                         switch (view.tileAt(screen * 256 + column * 16 + 8, worldY)) {
                             case Guest::Tile::Solid: tile = tileSolid_; break;
                             case Guest::Tile::Top: tile = tileTop_; break;
@@ -442,6 +464,7 @@ private:
                             case Guest::Tile::Block: tile = kTileBlock; break;
                             case Guest::Tile::Climb: tile = kTileClimb; break;
                             case Guest::Tile::Hidden: tile = kTileHidden; break;
+                            case Guest::Tile::Quicksand: tile = kTileQuicksand; break;
                             default: break;
                         }
                     }

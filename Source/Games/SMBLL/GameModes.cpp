@@ -118,6 +118,12 @@ void Game::ProcessGameMode() {
 // ---------------------------------------------------------------------------
 
 void Game::GameMode00_TitleScreen() {
+    // Not in the cartridge: a detour's start (Foreign.cpp), once the title's
+    // own load is done.
+    if (foreignPending_ && currentState_ >= 2) {
+        FinishForeignStart();
+        return;
+    }
     switch (currentState_) {
         case 0: TitleScreen_State00_Initialize(); break;
         case 1: LevelLoader(); break;                    // CODE_0D89BD, identical

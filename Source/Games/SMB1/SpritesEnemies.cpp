@@ -469,6 +469,10 @@ void Game::HammerBroMain(uint8_t slot) {
             } else if ((SlotRead(kRAM_RandomByte1 + 1, slot) & 0x01) == 0) {
                 jumpSpeed = 0xFA;
             }
+            // Not in the cartridge: as a guest its Y is where the host's camera
+            // puts it, so a Bro on the lowest ground could take the hop down
+            // through it and off the stage. Down only onto a floor.
+            if (jumpSpeed == 0xFD && !GuestFloorBelow(slot)) jumpSpeed = 0xFA;
         }
         scratch00_ = downwards;
         HammerBroStartHop(slot, jumpSpeed, downwards);

@@ -34,6 +34,7 @@
 
 #include "Core/Fiber.h"
 #include "Games/Common/ForeignContent.h"
+#include "Randomizer/Characters.h"
 #include "Games/SMB3/Generated/Defs.h"
 
 namespace Games::SMB3 {
@@ -123,6 +124,14 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
     // upload. A native level's exit fades to black first.
     W8(Ram::Global_ScreenDisplayRegisterMirror, 0x80);
     W8(Reg::ScreenDisplayRegister, 0x80);
+    // "Always play as" his own character (R6.4): the other game's level plays
+    // him as its guest, from his profile -- so his power-up ($0747) goes
+    // there now, and comes back from it once the level is over (the map
+    // shows it).
+    const bool playsHimself = options_.playAs >= 0 && options_.characterProfiles &&
+                              Randomizer::CharacterGame(static_cast<Randomizer::Character>(options_.playAs)) == 3 &&
+                              Randomizer::CharacterIndex(static_cast<Randomizer::Character>(options_.playAs)) == player;
+    if (playsHimself) profileReports_.push_back({player, R8(0x0747 + player)});
     hostResult_ = ForeignResult::None;
     hostRequest_ = request;
     while (hostResult_ == ForeignResult::None) {
@@ -134,6 +143,15 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
     if (result == ForeignResult::Quit) {
         ExitToShell();
     }
+    if (playsHimself) {
+        const uint8_t powerUp = options_.powerUps[player];
+        W8(0x0747 + player, powerUp > 6 ? 0x00 : powerUp);
+    }
+    // The level's own load clears $7E3955 (CODE_208A53), which the entry
+    // raised (CODE_208683) and which holds back every VBlank's release of a
+    // wait. The detour replaced that load: without this, a game over's fade
+    // (CODE_29E29D) waited forever on a black screen.
+    W8(0x7E3955, 0x00);
     W8(0x0713, result == ForeignResult::Died ? 0x01 : 0x00);
     if (result == ForeignResult::ClearedBoss && Randomizer::Levels(3)[static_cast<size_t>(slot)].Boss()) {
         W8(0x073D + player, 0x01); // the airship's wand: the throne room next

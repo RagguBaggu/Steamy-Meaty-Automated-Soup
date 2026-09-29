@@ -219,12 +219,13 @@ void PPU::GetSpriteSize(bool large, int& width, int& height) const {
     height = kPairs[pair][large ? 1 : 0][1];
 }
 
-void PPU::SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors) {
+void PPU::SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors, bool outsideSnapshots) {
     if (bank <= 0 || bank > kGuestBankCount || vram == nullptr) {
         return;
     }
     GuestBank& b = guestBanks_[static_cast<size_t>(bank)];
     b.vram.assign(vram, vram + 0x10000);
+    b.outsideSnapshots = outsideSnapshots;
     if (objColors != nullptr) {
         b.objColors.assign(objColors, objColors + 256);
     } else {
@@ -1373,7 +1374,15 @@ void PPU::AttachToBus(Bus& bus) {
     // Machine snapshots (Bus::TakeSnapshot): the whole PPU, VRAM to the
     // write latches.
     bus.AddSnapshotParticipant([this] { return std::static_pointer_cast<void>(std::make_shared<PPU>(*this)); },
-                               [this](const std::shared_ptr<void>& p) { *this = *static_cast<const PPU*>(p.get()); });
+                               [this](const std::shared_ptr<void>& p) {
+                                   // The banks set outsideSnapshots stay as they are.
+                                   std::vector<std::pair<size_t, GuestBank>> kept;
+                                   for (size_t b = 0; b < guestBanks_.size(); ++b) {
+                                       if (guestBanks_[b].outsideSnapshots) kept.emplace_back(b, std::move(guestBanks_[b]));
+                                   }
+                                   *this = *static_cast<const PPU*>(p.get());
+                                   for (auto& [b, bank] : kept) guestBanks_[b] = std::move(bank);
+                               });
     bus.MapRegister(0x2100, 0x2100, nullptr, [this](uint16_t, uint8_t v) { inidisp_ = v; });
     bus.MapRegister(0x2101, 0x2101, nullptr, [this](uint16_t, uint8_t v) { obsel_ = v; });
     bus.MapRegister(0x2105, 0x2105, nullptr, [this](uint16_t, uint8_t v) { bgMode_ = v; });

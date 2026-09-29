@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "Games/Common/ForeignContent.h"
+#include "Randomizer/Characters.h"
 
 namespace Games::SMB1 {
 
@@ -40,7 +41,30 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
     slotGuest_ = start.player.guest; // another game's character as the level's guest player (R6.4)
     foreignResult_ = ForeignResult::None;
+    // The title's own first two states run first, behind a blank screen:
+    // state 1 (LevelLoader) uploads the game's graphics and draws its
+    // screens. Skipped, a detour from SMB3 or SMB2 showed their tiles on
+    // the preview. The start itself is FinishForeignStart, where state 2
+    // (the title music) would begin.
+    foreignPending_ = start;
     TitleScreen_State00_Initialize();
+}
+
+void Game::FinishForeignStart() {
+    const ForeignStart start = *std::exchange(foreignPending_, std::nullopt);
+    // Title state 2's own work, without its music: Level_State02_EnterLevel
+    // resets what the preview's screen clear (the loader's stripe image 0)
+    // needs, among them $0774. Without it the title's screens stayed under
+    // the preview.
+    freeMovementDebugFlag_ = 0;
+    Level_State02_EnterLevel();
+    // It also asks for a fade-in (the level's, from a dark screen), which
+    // here would light up the title the loader drew, under the level's first
+    // state -- and with $0ED6's title bit still set, X or Y at full
+    // brightness quits to the shell (CODE_03823B). On the cartridge Start
+    // finds the title lit and the level's first state fades it out; left
+    // blank, that fade-out has nothing to do.
+    fadeDirection_ = 0x00;
     // TitleScreen_State02_StartTitleMusic's new-game bytes (not its music or
     // its level entry): without them the player starts with a small status
     // and a big body ($0754 = 0), and every power-up flips the size wrongly.
@@ -58,6 +82,12 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     // His power-up: $0756 (0 small, 1 big, 2 fire) and the size it means.
     playerCurrentPowerUp_ = start.player.powerUp > 2 ? 0x02 : start.player.powerUp;
     playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
+    // And what that fade-out does once the screen is black (CODE_03C2B8),
+    // which a screen already blank skips: the title's tilemaps and sprites
+    // cleared (they were left under the preview), and the level's reset.
+    ClearTilemapsAfterFadeOut();
+    ClearOAMBuffer();
+    ResetAfterFadeOut();
 }
 
 ForeignPlayer Game::ForeignPlayerNow() const {
@@ -96,8 +126,21 @@ bool Game::HostForeignLevel() {
     if (!request) {
         return false;
     }
-    switch (std::exchange(hostResult_, ForeignResult::None)) {
+    const ForeignResult hostResult = std::exchange(hostResult_, ForeignResult::None);
+    // "Always play as" his own character (R6.4): the other game's level plays
+    // him as its guest, from his profile -- so his power-up goes there now,
+    // and comes back from it once the level is over.
+    const bool playsHimself = options_.playAs >= 0 && options_.characterProfiles &&
+                              Randomizer::CharacterGame(static_cast<Randomizer::Character>(options_.playAs)) == 0 &&
+                              Randomizer::CharacterIndex(static_cast<Randomizer::Character>(options_.playAs)) == (currentCharacter_ & 0x01);
+    if (playsHimself && hostResult != ForeignResult::None && hostResult != ForeignResult::Quit) {
+        const uint8_t powerUp = options_.powerUps[currentCharacter_ & 0x01];
+        playerCurrentPowerUp_ = powerUp > 2 ? 0x02 : powerUp;
+        playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
+    }
+    switch (hostResult) {
         case ForeignResult::None:
+            if (playsHimself) profileReports_.push_back({currentCharacter_, playerCurrentPowerUp_});
             hostRequest_ = request; // Cartridge runs it after this frame
             return true;
         case ForeignResult::Cleared:

@@ -52,6 +52,7 @@ enum class Tile : uint8_t {
     Block, // solid, and bumped from below (reported, the host bumps)
     Climb, // a vine or ladder: climbed with Up
     Hidden, // an invisible block: passed through, bumped from below (reported)
+    Quicksand, // sunk into slowly, jumped out of (SMB2U's $92/$93)
 };
 
 struct PlayerView {
@@ -181,6 +182,9 @@ public:
     bool Spawn(uint8_t game, uint8_t id, int x, int y, uint32_t cookie, const HostView& view);
     void Step(const HostView& view, Events& events);
     void Present();
+    // Nothing of the guests on screen this frame (a host's menu is up), though
+    // they stay where they are.
+    void Hide();
     void Clear();
     bool Empty() const;
 

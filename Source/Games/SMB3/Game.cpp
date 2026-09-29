@@ -139,7 +139,11 @@ void Game::SaveGame_CODE_00922D() {
     const uint8_t saved01 = R8(Ram::Global_ScratchRAM01);
     W16(Ram::Global_ScratchRAM00, 0x0000);
     const uint32_t file = Smas::SRAM_SMAS_Global_SaveFileBaseOffset + R16(Smas::SRAM_SMAS_Global_SaveFileIndexLo);
-    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    // Not in the cartridge: in a shuffled level (Randomizer.cpp) the world is
+    // the content's until the level's exit puts the slot's back, and the
+    // pause menu's save came first -- a world 7 fortress in world 1's slot
+    // saved the file as world 7. The file records the slot's.
+    const uint8_t world = RandoShownWorld();
     uint8_t a = R8(file);
     bool full = true;
     if (a & 0x80) {

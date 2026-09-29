@@ -287,6 +287,21 @@ GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game) {
     return out;
 }
 
+int8_t ActivePlayAs(UIContext& ctx) {
+    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer || ctx.bus->Read8(0x701FF2) != 0) {
+        return -1;
+    }
+    const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        const Randomizer::Record* record = ctx.saveData->Records().Find(file, g);
+        const std::optional<Randomizer::GameSettings> settings = record ? record->DecodedSettings() : std::nullopt;
+        if (settings && settings->playAs != 0 && settings->playAs <= Randomizer::kCharacterCount) {
+            return static_cast<int8_t>(settings->playAs - 1);
+        }
+    }
+    return -1;
+}
+
 std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game) {
     const Randomizer::Record* record = ActiveRecord(ctx, game);
     return record ? record->levelMap : std::vector<uint16_t>{};

@@ -57,14 +57,18 @@ constexpr uint32_t kDATA_209607 = 0x209642; // the Map16 floor attributes per ti
 constexpr uint8_t kGuestTileset = 0x01;     // the plains
 constexpr int kLevelRows = 27;              // a horizontal level, $1B0 lines
 constexpr uint32_t kDATA_21B0FB = 0x21B0FB; // a sprite ID's tile-detect set, high nibble
-// The screen's top in the band: rows 9 on, so there are nine rows above it
-// and the 12-row screen fits below.
-constexpr int kScreenTopRow = 9;
+// The screen's top in the band: rows 13 on, so the 14-row screen ends at the
+// band's last row. It puts an SMB1 floor (screen $D0) at $1A0, a level's
+// lowest ground: a Bro standing there has Y $180, and the Bros read Y's low
+// byte to pick a jump (CODE_22B2B8) -- from $80 up only the high one. With
+// the screen at row 9 they took the short hop, whose 40 frames of passing
+// through the ground carried them through SMB1's floor and off the stage.
+constexpr int kScreenTopRow = 13;
 constexpr uint8_t kSpawnSlots = 5;          // CODE_299BBF: slots 4 down to 0
 constexpr uint8_t kSlots = 8;
 constexpr uint8_t kObsel = 0x03;            // Game.cpp's OBSEL mirror: 8x8/16x16, base $6000
 constexpr uint8_t kStartingLives = 4;
-constexpr int kLevelCamera = 0x8F; // $0542:$0543, a row's last line
+constexpr int kLevelCamera = kScreenTopRow * 16 - 1; // $0542:$0543, a row's last line
 
 } // namespace
 
@@ -366,14 +370,18 @@ private:
         // Three screens around the camera, every row of the band.
         const int firstScreen = std::max(0, view.cameraX >> 8) - 1;
         for (int screen = firstScreen; screen <= firstScreen + 2; ++screen) {
-            if (screen < 0) continue;
+            // Left of the level's start: nothing (the band's screen there,
+            // (screen & $0F), still held an earlier screen's terrain, which
+            // his probes at X < 0 read -- a wall that lifted him and let
+            // him sink through the floor at the screen's left edge).
+            const bool beforeStart = screen < 0;
             const uint32_t base = R16(kDATA_218200 + (static_cast<uint32_t>(screen) & 0x0F) * 2);
             for (int row = 0; row < kLevelRows; ++row) {
                 const int worldY = bandTop_ + row * 16 + 8;
                 const uint32_t rowBase = base + (row >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(row) * 16) & 0xF0);
                 for (int column = 0; column < 16; ++column) {
                     uint8_t tile = tileEmpty_;
-                    if (view.tileAt) {
+                    if (view.tileAt && !beforeStart) {
                         switch (view.tileAt(screen * 256 + column * 16 + 8, worldY)) {
                             case Guest::Tile::Solid: tile = tileSolid_; break;
                             case Guest::Tile::Top: tile = tileTop_; break;
@@ -411,7 +419,7 @@ private:
         std::vector<uint8_t> vram(0x10000, 0x00), colors(0x100, 0x00);
         SpriteHomes::Globals(Reader(), vram.data(), colors.data());
         SpriteHomes::Overlay(Reader(), static_cast<uint8_t>(home), vram.data(), colors.data());
-        ppu_.SetGuestBank(bank, vram.data(), colors.data());
+        ppu_.SetGuestBank(bank, vram.data(), colors.data(), true); // the Director's: kept through a detour's restore
         bankOfHome_[static_cast<size_t>(home)] = bank;
         if (firstBank_ == 0) firstBank_ = bank;
         return bank;

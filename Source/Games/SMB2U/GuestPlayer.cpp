@@ -305,7 +305,7 @@ public:
         }
         for (uint32_t i = 0; i < 0x100; ++i) colors_[i] = R8(kPaletteMirror + 0x100 + i);
         const uint8_t bank = Guest::PlayerBankFor(Guest::kSmb2u);
-        ppu_.SetGuestBank(bank, vram_.data(), colors_.data());
+        ppu_.SetGuestBank(bank, vram_.data(), colors_.data(), true);
         for (uint32_t e = 0x20; e <= 0x21; ++e) {
             const uint32_t entry = 0x0800 + e * 4;
             const uint8_t oy = R8(entry + 1);

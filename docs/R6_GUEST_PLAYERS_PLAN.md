@@ -1037,3 +1037,58 @@ Staging lessons:
   like a one-touch kill. Changing a ridden Goomba's ID to Boom Boom's runs
   his routine on a Goomba's data and walks off the end of a table. Spawn
   the real one instead.
+
+## 19. R6.4 play-testing fixes (2026-09-29)
+
+The user played a multi-game run (SMB1, SMB2 and SMB3; levels from other
+games; enemies from all games; always SMB3 Mario) in the Release build.
+Eighteen reports: seventeen fixed, and one (the Bullet Bill hop) not
+reproduced, with a wider stomp test in its place. Each is now a check in
+`RandomizerCheck --only r64` (`CheckR64Playtest`, also in the default run's
+detour group) or in the group it belongs to.
+
+| Report | Cause | Fix |
+| --- | --- | --- |
+| SMB1's level preview garbled when reached from SMB3's map | The detour started SMB1 past title state 2, whose `Level_State02_EnterLevel` resets (`$0774` and the rest) are what let the loader's sub-state 0 clear BG1/BG3 | `StartForeignLevel` runs the title's state 0 and loader (dark), and `FinishForeignStart` does state 2's reset and the rest once `$0772` reaches 2 (SMB1 and The Lost Levels) |
+| Game over in an SMB1 detour: music on a black screen | SMB3 raises `$7E3955` at `CODE_208683` and only the level load (`CODE_208A53`) clears it; while set, VBlank never releases a wait, so `CODE_29E29D`'s fade waited forever | `HostForeignLevel` clears it on the way back |
+| SMB3 Mario choppy in SMB1 | The camera catch-up (§16.6) measured his screen X after his move, so every running frame looked a few pixels past `$70`, and it added up to 4 on top: steps of 4, 1, 4, 1 | Measured at `$0755` (his screen X before the move, where SMB1's own scroll looks), and only past `$78` (`SmbPlayerHost.inc`): steady 3-4 at a run |
+| SMB3 Mario's fireballs invisible | His bank had only `SpriteHomes::Globals`; the fireball tiles `$64`-`$67` are region 0 of a setting | `Overlay(setting 1)`, plains, after `Globals` (`SMB3/GuestPlayer.cpp`) |
+| The SMB3 map's Mario not showing his power-up after a guest level; the power-up not carried into another game's level | With "always play as", nothing moved `$0747` to his profile and back | `Options::playAs` (`UI::ActivePlayAs`); each host's `HostForeignLevel` reports his power-up before the detour and restores it from the profile after (SMB1, SMBLL, SMB3) |
+| All guest sprites invisible when a level is revisited | A detour's end restores the machine snapshot, PPU included, which put back the guest banks as they were; the Director's engines outlive it and upload a bank once, so the next visit drew from empty banks | `PPU::SetGuestBank(..., outsideSnapshots)`: the Director's banks (12 up) survive a restore; hosts' own shuffle banks (1-11, 63) stay machine state |
+| SMB3 Mario drawn inside SMB1's pause menu | SMB1 hides every sprite while the menu is up; guests were still presented | `Director::Hide` while `$0776` bit 0 is set (`SmbHost.inc`) |
+| SMB3's Hammer Bros jumping off the stage in SMB1 | The Bros pick a jump from Y's low byte (`CODE_22B2B8`): from `$80` up, only the high one. The guest band put SMB1's floor at `$160`, so a Bro on it took the short hop, whose 40 frames of passing through the ground carried it through the floor | The band's screen top is row 13 (was 9): SMB1's floor is at `$1A0`, a level's lowest ground, and a Bro standing there has Y `$180` |
+| SMB2's Pokey half in the ground | Pokey has no gravity and its feet probe is its head's; its three segments hang below the head | The guest spawn lifts it `$30`, as SMB2's lists place it |
+| SMB3 Mario falling through SMB2's quicksand | No terrain kind for it | `Guest::Tile::Quicksand` (SMB2's `$92`/`$93`, worlds 2 and 6). SMB3's band maps it to its own `$49`, and `CODE_23DD23`'s tileset test is skipped for a guest (`LevelEngine::guestPlayer`), so SMB3's own quicksand runs. SMB1's and The Lost Levels' guests stand on it. SMB2's own quicksand kill on the proxy is undone for a guest: what quicksand does to him is his own game's |
+| Touching the screen's left edge kills (SMB1's 7-1 from SMB3) | SMB3's scroll clamp (`CODE_23CFCA`) is off for a guest, so a step past the host's left edge put his on-screen X at `$F8`+, and SMB3's right-edge death (`CODE_23C324`) killed him: his death pose, a pause, his own slow fall | `CODE_23C324` is the host's for a guest (`LevelEngine::guestPlayer`); both SMB3 bands also fill any screen left of the level's start with nothing, where they left an earlier screen's terrain |
+| The SMB1 title visible while an SMB1 level loads, and Y there quitting to the SMAS title | `Level_State02_EnterLevel` (called at the start for its resets) asks for a fade-in, which lit the title the loader drew under the level's first state, with `$0ED6`'s title bit still set -- and X or Y at full brightness quits (`CODE_03823B`) | The start cancels that fade-in and makes the fade-out's own clears (`CODE_03C2B8`) itself; the screen stays blank until the preview (and reaches it ~30 frames sooner). The preview check now compares the preview proper: it had matched the title's fade frames on both sides |
+| No stomp hop off an SMB1 Bullet Bill | Not reproduced (every staged stomp bounced, small and big, falling or launched). The host detected a stomp by the proxy's Y speed changing, which misses a stomp whose speed was already the stomp's `$FD` | `StompSprite` now flags the stomp for him (`guestPlayerStomped_`), a strictly wider test |
+| SMB2's Pokeys walking through pipes | Its only probe is its head's, over a pipe its segments cross (SMB2 gives it open ground) | The guest engine turns a Pokey at a wall at any body row |
+| SMB3 Mario's fireballs vanishing in SMB1 | `CODE_27B52E` ends a fireball more than `$C0` under `$0216/$0217`, which for a guest is his own following camera: a running jump ended the ones on the ground | The extended-sprite pass runs with the host's screen as `$0216/$0217` (its top `$20` up, so SMB3's `$C0` is the host's `$E0`) |
+| A garbled SMB2 enemy (File A's seed) | Flurry's home worlds were 3 and 4 (a world 3 list names one); world 3's enemy graphics hold none of its tiles, and a guest draws from its first home | Flurry's home is world 4 alone (also fixes SMB2's own shuffle in worlds 1, 3 and 5). Every other SMB2 enemy was rendered as a guest and draws correctly |
+| SMB1's Hammer Bros falling off the stage in SMB3 | As SMB3's did in SMB1: a Bro with Y's low byte under `$80` hops down through its floor, and a guest's Y is the host camera's | In guest mode the hop down needs a floor under its own (`GuestFloorBelow`), else the high jump |
+| Saving in a shuffled SMB3 level saved the content's world (a world 1 fortress playing world 7's unlocked world 7) | `SMB3_SaveGame_Main` saves `Global_CurrentWorld`, the content's until the level's exit restores the slot's; the pause menu's save came first | The save records `RandoShownWorld()`, the slot's. (A file already saved this way keeps its world) |
+
+Notes:
+
+- **Walking into quicksand from the ground beside it stops the player at
+  its edge in SMB3 itself.** Staged in native 1-1 (tileset 3's group, `$49`
+  flush with the floor), Mario's X speed halves to 0 once a foot probe
+  touches it. The guest does the same; he has to jump in, and he climbs
+  out a hop a press, as in SMB3.
+- The detour check for "the title never runs" now checks that the title is
+  never shown and its menu never runs: its set-up and loader run, dark, on
+  purpose.
+- The Bros check spawns all four (`$81`, `$82`, `$86`, `$87`) and holds
+  1800 frames; with the old band the Hammer Bro was gone within 84.
+- Seen while tracing the fireballs, not reported: at a level's very start
+  (SMB1's 7-1 from SMB3's map) a fireball thrown on the first frame stays
+  put, undrawn, for about 15 frames before flying. It looks like SMB1's
+  level-entry freeze holding the guest's step; left alone.
+- The two diagnostics that stood in for checks while tracing (native SMB3
+  quicksand, SMB2 enemies as a contact sheet) were run once and removed;
+  their findings are the notes above.
+
+Verified: RandomizerCheck (default run and `--only guestmatrix`, where the
+quicksand case runs for all six guests), `Smb3Probe --check`,
+EnhancementsCheck, `wram_gate.py --probe` 154/154 IDENTICAL, and SMB2's
+frame check against the cartridge 1421/1421 frames identical.

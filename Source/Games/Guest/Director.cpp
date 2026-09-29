@@ -115,6 +115,13 @@ void Director::Present() {
     presented_ = true;
 }
 
+void Director::Hide() {
+    if (presented_) {
+        ppu_.ClearGuestObjs();
+        presented_ = false;
+    }
+}
+
 void Director::Clear() {
     pending_.clear();
     shownPlayer_ = nullptr;

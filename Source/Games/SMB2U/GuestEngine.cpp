@@ -92,8 +92,12 @@ public:
             if (R8(Ram::NorSpr_CurrentStatus + slot) == 0) return false;
             // (x, y) is the cell a 16-pixel enemy stands in; a taller one
             // (Ostro) starts as far above it as its feet are further down,
-            // or it would land with its lower half in the floor.
-            if (const int taller = FeetOffset(slot) - 0x10; taller > 0) {
+            // or it would land with its lower half in the floor. Pokey has
+            // no gravity and its feet are its head's: it starts where SMB2's
+            // lists put it, its head over the three segments Pokey_InitRt
+            // gives it (it stood buried to the neck).
+            const int taller = id == Def::SpriteID_NorSpr1A_Pokey ? 0x30 : FeetOffset(slot) - 0x10;
+            if (taller > 0) {
                 const int top = gy - taller;
                 W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(top));
                 W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>(top >> 8));
@@ -162,6 +166,7 @@ public:
         if (!view.frozen) {
             game_->GuestRunSprites();
             if (view.slopeAt) FollowSlopes(view);
+            TurnPokeysAtWalls(view);
         }
         events.hurt = events.hurt || game_->TakeGuestHurt();
 
@@ -286,6 +291,26 @@ private:
     }
     // Where the slot's feet are below its Y: its floor probe ($10 for a Shy
     // Guy, $20 for Ostro, two tiles tall).
+    // Not in SMB2U: a Pokey walking into a wall at any of its body's rows
+    // turns round. Its only probe is its head's, which passes over a pipe
+    // its segments walk through (SMB2's own levels give it open ground).
+    void TurnPokeysAtWalls(const Guest::HostView& view) {
+        if (!view.tileAt) return;
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_SpriteID + slot) != Def::SpriteID_NorSpr1A_Pokey) continue;
+            const int8_t xSpeed = static_cast<int8_t>(R8(Ram::NorSpr_XSpeed + slot));
+            if (xSpeed == 0) continue;
+            const int x = SlotX(slot) + windowLeft_, top = SlotY(slot) + windowTop_;
+            const int ahead = xSpeed > 0 ? x + 0x10 : x - 1;
+            const int segments = R8(Ram::NorSpr1A_Pokey_NumberOfBodySegments + slot);
+            bool wall = false;
+            for (int row = 0; row <= segments && !wall; ++row) wall = view.tileAt(ahead, top + row * 16 + 8) == Guest::Tile::Solid;
+            if (!wall) continue;
+            W8(Ram::NorSpr_XSpeed + slot, static_cast<uint8_t>(-xSpeed));
+            W8(Ram::NorSpr_FacingDirection + slot, xSpeed > 0 ? 0x02 : 0x01);
+        }
+    }
+
     int FeetOffset(uint8_t slot) const {
         const uint8_t probe = static_cast<uint8_t>(R8(kProbeSets + R8(Ram::NorSpr_PropertyBits0492 + slot)) + 1);
         return static_cast<int8_t>(R8(kProbeY + probe));
@@ -386,7 +411,7 @@ private:
         if ((banksBuilt_ & (1u << world)) == 0) {
             std::vector<uint8_t> vram, colors;
             game_->GuestBankImage(static_cast<uint8_t>(world), vram, colors);
-            ppu_.SetGuestBank(bank, vram.data(), colors.data());
+            ppu_.SetGuestBank(bank, vram.data(), colors.data(), true); // the Director's: kept through a detour's restore
             banksBuilt_ = static_cast<uint8_t>(banksBuilt_ | (1u << world));
         }
         if (firstBank_ == 0) firstBank_ = bank;

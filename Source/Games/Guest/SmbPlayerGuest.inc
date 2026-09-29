@@ -103,7 +103,8 @@ void Game::GuestPlayerEngineBand(const Guest::PlayerHostView& view) {
 uint8_t Game::GuestPlayerEngineMetatile(Guest::Tile kind) const {
     switch (kind) {
         case Guest::Tile::Solid:
-        case Guest::Tile::Top: return kGuestSolidTile;
+        case Guest::Tile::Top:
+        case Guest::Tile::Quicksand: return kGuestSolidTile; // (no quicksand of their own: a floor)
         case Guest::Tile::Coin: return kGuestCoinA;
         case Guest::Tile::Block: return kGuestBlockTile;
         case Guest::Tile::Climb: return kGuestVineTile;

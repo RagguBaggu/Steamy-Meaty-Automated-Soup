@@ -993,6 +993,16 @@ struct Rig {
         }
         return out;
     }
+    // The running file's "always play as" character, as UI::ActivePlayAs.
+    int8_t PlayAs() {
+        if (save->Mode() != SaveMode::Randomizer || bus.Read8(0x701FF2) != 0) return -1;
+        for (int g = 0; g < Randomizer::kGameCount; ++g) {
+            const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, g);
+            const auto st = rec ? rec->DecodedSettings() : std::nullopt;
+            if (st && st->playAs != 0) return static_cast<int8_t>(st->playAs - 1);
+        }
+        return -1;
+    }
     // Every character's profile power-up, for a slot's guest (R6.4).
     std::array<uint8_t, 10> GuestPowerUps() {
         std::array<uint8_t, 10> out{};
@@ -1049,6 +1059,7 @@ struct Rig {
         smb1.reportChecks = reportChecks;
         smb1.itemClasses = itemClasses;
         GuestFromRecords(0, smb1GuestPlayer, smb1GuestPowerUp, smb1.guestPlayer, smb1.guestPlayerPowerUp);
+        smb1.playAs = PlayAs();
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -1068,6 +1079,7 @@ struct Rig {
         smbll.reportChecks = reportChecks;
         smbll.itemClasses = itemClasses;
         GuestFromRecords(1, smbllGuestPlayer, smbllGuestPowerUp, smbll.guestPlayer, smbll.guestPlayerPowerUp);
+        smbll.playAs = PlayAs();
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -1102,6 +1114,7 @@ struct Rig {
         smb3.toadHouseApItems = toadHouseApItems;
         smb3.levelReentry = levelReentry;
         GuestFromRecords(3, smb3GuestPlayer, smb3GuestPowerUp, smb3.guestPlayer, smb3.guestPlayerPowerUp);
+        smb3.playAs = PlayAs();
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -1650,6 +1663,26 @@ void CheckSmb3GuestsInSmb1() {
             r.Shot("smb3_koopa_in_smb1");
         }
         Check(frames > 60, "an SMB3 red Koopa walks 1-1 (drawn on most frames)");
+    }
+    // The four Bros stay on SMB1's floor: from SMB3's lowest ground a Bro
+    // only jumps up (CODE_22B2B8), and SMB1's floor is that ground in the
+    // guest's band (they jumped down through it, off the stage).
+    for (const uint8_t id : {0x81, 0x82, 0x86, 0x87}) {
+        Rig r;
+        int drawn = 0, gone = -1;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb3_bro_in_smb1"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            r.cart->Smb1().DebugSpawnGuest(3, id, marioX(r) + 110, kCellY);
+            for (int f = 0; f < 1800 && gone < 0; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                r.Frame(0);
+                drawn += !r.ppu.GuestObjs().empty();
+                if (r.cart->DebugGuestDirector().Empty()) gone = f;
+            }
+        }
+        char what[160];
+        std::snprintf(what, sizeof what, "SMB3's Bro $%02X on 1-1's floor for 1800 frames (drawn on %d, gone at %d)", id, drawn, gone);
+        Check(gone < 0 && drawn > 1700, what);
     }
 }
 
@@ -4172,7 +4205,7 @@ void CheckDetourPair(bool smb3Host) {
 }
 
 // R4 units 2-3, SMB1 as the guest: from SMB3 1-1 (the host), a detour into
-// SMB1 1-1 must reach the level without the title ever running, and each of
+// SMB1 1-1 must reach the level without the title ever showing, and each of
 // SMB1's ways out -- staged by the RAM it reads -- must end the detour with
 // its result and hand the machine back to SMB3.
 struct Smb1GuestRun {
@@ -4190,7 +4223,11 @@ Smb1GuestRun RunSmb1Guest(uint8_t guestX2, const std::function<void(Rig&)>& stag
     r.cart->BeginDetour(guestX2, Games::ForeignStart{0, 0, 4});
     for (int f = 0; f < 600 && g.framesToLevel < 0; ++f) {
         r.Frame(0);
-        if (Wram(r, 0x0770) == 0x00 && Wram(r, 0x0772) >= 0x01) g.direct = false; // the title's states
+        // The title's set-up and loader run (dark): they are what clears the
+        // screen for the preview. Its menu never does, and it is never shown.
+        const uint8_t inidisp = r.ppu.DebugLayerRegisters()[12];
+        const bool lit = (inidisp & 0x80) == 0 && (inidisp & 0x0F) != 0;
+        if (Wram(r, 0x0770) == 0x00 && (Wram(r, 0x0772) >= 0x03 || lit)) g.direct = false;
         if (Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03) g.framesToLevel = f + 1;
     }
     g.entered = g.framesToLevel > 0 && r.cart->InDetour();
@@ -4236,7 +4273,7 @@ void CheckSmbGuest(uint8_t guestX2) {
             // (The level's own preview screen, "WORLD 1-1", is most of it.)
             Check(g.entered && g.direct && g.framesToLevel < 300,
                   "the guest reaches " + who + " 1-1 in " + std::to_string(g.framesToLevel) + " frames, through its preview, " +
-                      (g.direct ? "the title never running" : "BUT the title ran"));
+                      (g.direct ? "the title never shown, its menu never running" : "BUT the title showed"));
             // A new game's player is small in both bytes: a big body with a
             // small status made every power-up flip the size the wrong way.
             Check(g.size == 1 && g.status == 0, who + " starts small: size $0754 = " + std::to_string(g.size) +
@@ -7801,6 +7838,50 @@ void CheckGuestPlayerSmb2HostTransitions() {
         Check(sank && inside && onGround > 60, what);
         r.Shot("guest_player_smb2_host_vase");
     }
+    // Quicksand (2-1: worlds 2 and 6 have it): deep quicksand ($93) down to
+    // the level's bottom, jumped into. He never drops through it as through
+    // air -- SMB3's players sink in it by their own game's quicksand
+    // (CODE_23DD2E; as in SMB3, walked into from the ground beside it they
+    // stop at its edge), SMB1's stand on it -- and jumping takes him out.
+    {
+        Rig r;
+        Games::Guest::PlayerEngine* g = nullptr;
+        const int feetRow = enter(r, "smas_randomizer_check_smb2_host_quicksand", 0, g, 1);
+        if (feetRow < 0) return;
+        const int sandX = (g->State().x + 0x40) & ~0x0F, groundY = g->State().y;
+        auto stage = [&] {
+            FlattenSmb2(r, feetRow);
+            for (int c = 0; c < 7; ++c)
+                for (int row = feetRow; row < 15; ++row) put(r, sandX + c * 16, row, 0x93);
+        };
+        bool in = false;
+        for (int f = 0; f < 200 && !in; ++f) {
+            stage();
+            const bool jump = g->State().x >= sandX - 0x28 && g->State().x < sandX + 0x10;
+            r.Frame(static_cast<uint16_t>(Input::kRight | (jump ? Input::kB : 0)));
+            // On it: at the ground's height or below (in SMB3's quicksand he
+            // counts as in the air).
+            in = g->State().y >= groundY && g->State().x >= sandX + 0x08 && g->State().x < sandX + 0x58;
+        }
+        const int y0 = g->State().y;
+        int deepest = y0;
+        for (int f = 0; f < 30; ++f) {
+            stage();
+            r.Frame(0);
+            deepest = std::max(deepest, g->State().y);
+        }
+        const int sunk = deepest - y0, before = g->State().y;
+        int highest = before;
+        for (int f = 0; f < 60; ++f) {
+            stage();
+            r.Frame(f % 4 == 0 ? Input::kB : 0); // (SMB3's way out: a hop a press)
+            highest = std::min(highest, g->State().y);
+        }
+        std::snprintf(what, sizeof what, "%s jumps onto SMB2's quicksand: over 30 frames he goes down %d pixels (not through it), and jumping lifts him %d",
+                      Randomizer::CharacterName(who), sunk, before - highest);
+        Check(in && sunk < 16 && before - highest >= 8, what);
+        r.Shot("guest_player_smb2_host_quicksand");
+    }
     // A pit: he falls into it, and it is SMB2's death, in his own dying pose.
     {
         Rig r;
@@ -7868,6 +7949,8 @@ void CheckGuestPlayerMatrix() {
     g_guestWho = saved;
 }
 
+bool EnterSmb3DetourAsGuest(Rig& r, const char* dir, int who, uint8_t mapPowerUp, uint16_t smb1Level = 0);
+
 // R6.4: "always play as" another game's character -- the setting accepted,
 // his power-up kept in a file without his game, and in play a guest player
 // in the other games' levels and himself in his own.
@@ -7931,6 +8014,70 @@ void CheckAlwaysPlayAs() {
         for (int f = 0; f < 10; ++f) r.Frame(0);
         std::snprintf(what, sizeof what, "his power-up, changed in SMB1, goes back to his profile (%d)", r.save->Records().PowerUp(0, Character::Smb3Mario));
         Check(r.save->Records().PowerUp(0, Character::Smb3Mario) == 2, what);
+    }
+    // A level from another game in his own game's run: his power-up goes
+    // into it with him and comes back out (SMB3 Mario, fiery on SMB3's map,
+    // in SMB1's 1-1 played from SMB3's 1-1 panel; big when he leaves it).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (EnterSmb3DetourAsGuest(r, "smas_randomizer_check_play_as_detour", static_cast<int>(Character::Smb3Mario), 0x02)) {
+            for (int f = 0; f < 900 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            auto* g = r.cart->DebugGuestDirector().PlayerFor(3, 0);
+            const int into = g->PowerUp();
+            g->SetPowerUp(1);
+            for (int f = 0; f < 10; ++f) r.Frame(0);
+            // The level's end, as the castle walk's (PlayerState05_LevelEndWalk).
+            r.bus.Write8(0x7E000F, 0x05);
+            r.bus.Write8(0x7E0746, 0x05);
+            bool back = false;
+            for (int f = 0; f < 900 && !back; ++f) {
+                r.Frame(0);
+                back = !r.cart->InDetour() && r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess) != 0;
+            }
+            for (int f = 0; f < 120; ++f) r.Frame(0);
+            std::snprintf(what, sizeof what,
+                          "from SMB3's map, fiery, into SMB1's 1-1: he starts it fiery (%d), and back on the map he is what he left it as, big "
+                          "($0747 %d)",
+                          into, r.bus.Read8(0x7E0747));
+            Check(into == 2 && back && r.bus.Read8(0x7E0747) == 1, what);
+        } else {
+            Check(false, "the detour from SMB3's 1-1 panel");
+        }
+    }
+    // The guests' graphics outlive a detour: SMB1's 1-1 from SMB3's map, an
+    // SMB2 Bob-omb in it, a death back to the map. The machine snapshot's
+    // restore puts SMB3's PPU back, but the Director's engines stay built and
+    // never upload their banks again, so the banks must stay too (they were
+    // wiped, and the next visit's guests were invisible).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        auto banks = [&r] {
+            int n = 0;
+            for (int b = 12; b < Soup::PPU::kGuestBankCount; ++b) n += r.ppu.DebugGuestBankObjColors(b) != nullptr;
+            return n;
+        };
+        if (EnterSmb3DetourAsGuest(r, "smas_randomizer_check_detour_banks", -1, 0)) {
+            for (int f = 0; f < 900 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            const bool spawned = r.cart->Smb1().DebugSpawnGuest(2, 0x09, 0x90, 0xB0); // SMB2's Bob-omb
+            for (int f = 0; f < 10; ++f) r.Frame(0);
+            const int inLevel = banks();
+            r.bus.Write8(0x7E00BB, 0x02); // into the pit
+            bool back = false;
+            for (int f = 0; f < 1500 && !back; ++f) {
+                r.Frame(0);
+                back = !r.cart->InDetour() && r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess) != 0;
+            }
+            std::snprintf(what, sizeof what,
+                          "a detour's guest banks survive the restore after it (spawned %d, %d banks in the level, back on the map %d, %d banks there)",
+                          spawned, inLevel, back, banks());
+            Check(spawned && inLevel > 0 && back && banks() == inLevel, what);
+        } else {
+            Check(false, "the detour from SMB3's 1-1 panel");
+        }
     }
     // His own game: SMB3 plays him natively, with no guest.
     {
@@ -8225,6 +8372,519 @@ void CheckGuestPlayerSmb2Lifts() {
     }
 }
 
+// SMB3's 1-1 panel holding SMB1's 1-1, entered from the map: a detour.
+// `who`: "always play as" that character (a Randomizer::Character), or -1.
+// `mapPowerUp`: his SMB3 power-up on the map ($0747).
+bool EnterSmb3DetourAsGuest(Rig& r, const char* dir, int who, uint8_t mapPowerUp, uint16_t smb1Level) {
+    const auto levels = Randomizer::Levels(3);
+    Randomizer::Record rec;
+    rec.game = 3;
+    rec.levelMap.resize(levels.size());
+    for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+    rec.levelMap[LevelIndexById(3, 0x0204)] = Randomizer::ForeignContent(0, smb1Level);
+    Randomizer::GameSettings as;
+    as.playAs = static_cast<uint8_t>(who < 0 ? 0 : 1 + who);
+    rec.settingsVersion = 2;
+    rec.settings = Randomizer::EncodeSettings(as);
+    r.Boot(FreshDir(dir));
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo, 0x40);
+    r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosHi, 0x00);
+    r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo, 0x20);
+    r.bus.Write8(0x7E0747, mapPowerUp);
+    r.Frame(0);
+    for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+    return onMap && r.cart->InDetour();
+}
+
+// The screen as a frame buffer (as Shot renders it).
+std::vector<uint32_t> RenderNow(Rig& r) {
+    std::vector<uint32_t> fb(256 * 224);
+    r.ppu.RenderFrame(fb.data(), r.bus, r.hdma, r.irq);
+    return fb;
+}
+
+// SMB1's level preview, lit: the frame buffer, the first time the screen is
+// lit with the preview up ($0770 1, $0772 below 3, and $0ED6's title bit
+// clear -- natively the title is still lit as the level's first state
+// begins), 20 frames on.
+std::vector<uint32_t> Smb1PreviewFrame(Rig& r, int limit) {
+    for (int f = 0; f < limit; ++f) {
+        const uint8_t inidisp = r.ppu.DebugLayerRegisters()[12];
+        if (Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) < 0x03 && (Wram(r, 0x0ED6) & 0x80) == 0 && (inidisp & 0x80) == 0 &&
+            (inidisp & 0x0F) == 0x0F) {
+            for (int k = 0; k < 20; ++k) r.Frame(0);
+            return RenderNow(r);
+        }
+        r.Frame(0);
+    }
+    return {};
+}
+
+// Play-testing R6.4 (2026-09-29): what was reported, each as it was seen.
+void CheckR64Playtest() {
+    std::printf("\n-- R6.4 play-testing: detours, guests and the guest player --\n");
+    char what[300];
+    // SMB1's level preview reached from SMB3's map: the preview SMB1 shows
+    // from its own title (it showed the sprite graphics' garbage).
+    {
+        Rig ref;
+        ref.Boot(FreshDir("smas_randomizer_check_preview_ref"));
+        ref.bus.Write8(0x70000E, 0x00);
+        ref.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1200 && Wram(ref, 0x0770) == 0x00; ++f) ref.Frame((f % 40) < 3 ? Input::kStart : 0);
+        const std::vector<uint32_t> want = Smb1PreviewFrame(ref, 600);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        const bool in = EnterSmb3DetourAsGuest(r, "smas_randomizer_check_preview_detour", -1, 0);
+        const std::vector<uint32_t> got = in ? Smb1PreviewFrame(r, 600) : std::vector<uint32_t>{};
+        int differ = -1;
+        if (!want.empty() && got.size() == want.size()) {
+            differ = 0;
+            for (size_t i = 0; i < got.size(); ++i) {
+                // (The status bar's spinning coin, at 88-95 x 23-30, turns
+                // with the frame count, which the two starts do not share.)
+                const int x = static_cast<int>(i % 256), y = static_cast<int>(i / 256);
+                if (x >= 88 && x < 96 && y >= 23 && y < 31) continue;
+                differ += got[i] != want[i];
+            }
+        }
+        r.Shot("r64_detour_preview");
+        std::snprintf(what, sizeof what, "SMB1's preview reached from SMB3's map is the one its own title shows (%d pixels differ)", differ);
+        Check(in && differ == 0, what);
+    }
+    // The start of SMB1's level from SMB3's map, Y held throughout: the title
+    // the loader draws is never lit (Level_State02_EnterLevel's fade-in lit
+    // it under the level's first state), and Y never quits to the shell
+    // (CODE_03823B: $0ED6's title bit, at full brightness).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        int litTitle = -1;
+        bool reached = false, stayed = true;
+        if (EnterSmb3DetourAsGuest(r, "smas_randomizer_check_detour_title", static_cast<int>(Randomizer::Character::Smb3Mario), 0)) {
+            litTitle = 0;
+            for (int f = 0; f < 600 && !reached && stayed; ++f) {
+                r.Frame(Input::kY);
+                const uint8_t inidisp = r.ppu.DebugLayerRegisters()[12];
+                litTitle += (Wram(r, 0x0ED6) & 0x80) != 0 && (inidisp & 0x80) == 0 && (inidisp & 0x0F) != 0;
+                stayed = r.cart->InDetour();
+                reached = Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03;
+            }
+        }
+        std::snprintf(what, sizeof what, "Y held from SMB3's map into SMB1's 1-1: the title lit on %d frames, still in the detour (%d), in the level (%d)",
+                      litTitle, stayed, reached);
+        Check(litTitle == 0 && stayed && reached, what);
+    }
+    // SMB1's and The Lost Levels' Hammer Bros on a platform over a pit in
+    // SMB3's 1-1 stay on it: the hop down only onto a floor (as guests their
+    // Y is the host camera's, and they hopped down off the stage).
+    for (uint8_t game = 0; game < 2; ++game) {
+        Rig h;
+        h.Boot(FreshDir("smas_randomizer_check_smb1_bro_in_smb3"));
+        namespace Ram = Games::SMB3::Ram;
+        auto v8 = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        int gone = -1, drawn = 0;
+        bool in = EnterSmb3OneOne(h);
+        if (in) {
+            for (int f = 0; f < 30; ++f) h.Frame(0);
+            const int mx = v8(Ram::Level_Player_XPosLo) | (v8(Ram::Level_Player_XPosHi) << 8);
+            // A platform six rows over the ground (its top $60 higher, where a
+            // Bro's Y is low enough to hop down), and a pit under it to the
+            // level's bottom: SMB3's level buffer, by DATA_218200's rows.
+            const int px = (mx + 80) & ~0x0F;
+            auto cell = [&](int x, int row) {
+                const uint32_t screen = static_cast<uint32_t>(x >> 8) & 0x0F;
+                const uint32_t base = h.bus.Read8(0x218200 + screen * 2) | (h.bus.Read8(0x218200 + screen * 2 + 1) << 8);
+                return 0x7E0000u | ((base + (row >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(row) * 16) & 0xF0) + ((x >> 4) & 0x0F)) & 0xFFFF);
+            };
+            auto stage = [&] {
+                for (int c = -2; c < 4; ++c) {
+                    for (int row = 12; row < 27; ++row) h.bus.Write8(cell(px + c * 16, row), row == 19 && c >= 0 && c < 2 ? 0x2D : 0x00);
+                }
+            };
+            stage();
+            in = h.cart->Smb3().DebugSpawnGuest(game, 0x05, px, 400 - 0x70); // the cell over the platform (row 18)
+            for (int f = 0; f < 1800 && gone < 0 && in; ++f) {
+                h.bus.Write8(0x7E0000u | Ram::Level_Player_StarPowerTimer, 0x20); // (Mario cannot be hurt)
+                stage();
+                h.Frame(0);
+                drawn += !h.ppu.GuestObjs().empty();
+                if (h.cart->DebugGuestDirector().Empty()) gone = f;
+            }
+        }
+        std::snprintf(what, sizeof what, "%s's Hammer Bro on a platform over a pit in SMB3's 1-1 for 1800 frames (drawn on %d, gone at %d)", game == 0 ? "SMB1" : "The Lost Levels",
+                      drawn, gone);
+        Check(in && gone < 0 && drawn > 1700, what);
+    }
+    // SMB3's world 1 fortress playing world 7's first fortress, and a save
+    // made in it (the pause menu's save and quit): the file records world 1,
+    // the slot's (it recorded world 7, the content's).
+    {
+        const auto levels = Randomizer::Levels(3);
+        Randomizer::Record rec;
+        rec.game = 3;
+        rec.levelMap.resize(levels.size());
+        for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+        rec.levelMap[LevelIndexById(3, 0x0606)] = LevelIndexById(3, 0x630F);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        int playing = -1, saved = -1;
+        if (r.Boot(FreshDir("smas_randomizer_check_smb3_save_slot_world"))) {
+            r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+            r.save->Records().Put(0, rec);
+            if (EnterSmb3Panel(r, 0x6, 0x06)) {
+                for (int f = 0; f < 120; ++f) r.Frame(0);
+                playing = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Global_CurrentWorld);
+                r.cart->Smb3().SaveGame_CODE_00922D();
+                namespace Smas = Games::SMB3::Smas;
+                saved = r.bus.Read8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + r.bus.Read16(Smas::SRAM_SMAS_Global_SaveFileIndexLo));
+            }
+        }
+        std::snprintf(what, sizeof what, "a save in SMB3's world 1 fortress playing world 7's: in world %d's level, the file records world %d",
+                      playing + 1, saved + 1);
+        Check(playing == 6 && saved == 0, what);
+    }
+    // A game over in the detour: SMB3's game over is shown (it played its
+    // music on a black screen: $7E3955 held every wait).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        bool in = false;
+        {
+            // EnterSmb3DetourAsGuest, on the last life.
+            const auto levels = Randomizer::Levels(3);
+            Randomizer::Record rec;
+            rec.game = 3;
+            rec.levelMap.resize(levels.size());
+            for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+            rec.levelMap[LevelIndexById(3, 0x0204)] = Randomizer::ForeignContent(0, 0);
+            r.Boot(FreshDir("smas_randomizer_check_detour_game_over"));
+            r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+            r.save->Records().Put(0, rec);
+            auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+            for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            bool onMap = false;
+            for (int f = 0; f < 600 && !onMap; ++f) {
+                r.Frame(0);
+                onMap = w8(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D;
+            }
+            r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Level_Player_MariosLives, 0x00);
+            r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo, 0x40);
+            r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosHi, 0x00);
+            r.bus.Write8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo, 0x20);
+            r.Frame(0);
+            for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+            in = onMap && r.cart->InDetour();
+        }
+        bool back = false, lit = false;
+        if (in) {
+            for (int f = 0; f < 600 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            r.bus.Write8(0x7E00BB, 0x02); // into the pit
+            for (int f = 0, since = -1; f < 3000 && !lit; ++f) {
+                r.Frame(0);
+                if (since < 0 && !r.cart->InDetour()) since = f;
+                back = since >= 0;
+                const uint8_t inidisp = r.ppu.DebugLayerRegisters()[12];
+                lit = back && (inidisp & 0x80) == 0 && (inidisp & 0x0F) != 0;
+            }
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            r.Shot("r64_detour_game_over");
+        }
+        std::snprintf(what, sizeof what, "the last life lost in SMB1's level from SMB3's map: back in SMB3 (%d), its game over on a lit screen (%d)", back,
+                      lit);
+        Check(in && back && lit, what);
+    }
+    // SMB3 Mario running right through SMB1's 1-1: the camera moves by 2 and
+    // 3 pixels, not 4 and 1 (it caught up in 4-pixel steps).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        int least = 99, most = -1;
+        if (EnterSmb3DetourAsGuest(r, "smas_randomizer_check_detour_camera", static_cast<int>(Randomizer::Character::Smb3Mario), 0)) {
+            for (int f = 0; f < 600 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            for (int f = 0; f < 180; ++f) {
+                FlattenSmb1(r); // (flat ground, no enemies)
+                r.Frame(Input::kRight | Input::kY);
+            }
+            int last = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+            for (int f = 0; f < 60; ++f) {
+                FlattenSmb1(r);
+                r.Frame(Input::kRight | Input::kY);
+                const int cam = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+                least = std::min(least, cam - last);
+                most = std::max(most, cam - last);
+                last = cam;
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3 Mario at a run in SMB1's 1-1: the camera steps %d to %d pixels a frame", least, most);
+        Check(least > 0 && most - least <= 1, what);
+    }
+    // The screen's left edge in SMB1's 7-1 from SMB3's map, at the level's
+    // start and after scrolling: nothing happens to him (past the host's
+    // left edge his on-screen X wrapped to $F8+, and SMB3's right-edge death,
+    // CODE_23C324, killed him).
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        bool in = false, died = false;
+        int scrolled = 0, framesAtEdge = 0;
+        if (EnterSmb3DetourAsGuest(r, "smas_randomizer_check_detour_left_edge", static_cast<int>(Randomizer::Character::Smb3Mario), 0, 24)) {
+            for (int f = 0; f < 600 && !(Wram(r, 0x0770) == 0x01 && Wram(r, 0x0772) == 0x03); ++f) r.Frame(0);
+            in = Wram(r, 0x075F) == 6 && Wram(r, 0x075C) == 0;
+            auto* g = r.cart->DebugGuestDirector().PlayerFor(3, 0);
+            auto cam = [&] { return (Wram(r, 0x071A) << 8) | Wram(r, 0x071C); };
+            auto watch = [&] {
+                died = died || g->DebugPeek(Games::SMB3::Ram::Level_Player_DeathState) != 0 || Wram(r, 0x000F) != 0x08 || !g->State().onGround;
+                framesAtEdge += g->State().x <= cam() + 1;
+            };
+            for (int f = 0; f < 90; ++f) {
+                r.Frame(Input::kLeft);
+                watch();
+            }
+            for (int f = 0; f < 200; ++f) {
+                r.Frame(Input::kRight);
+                watch();
+            }
+            scrolled = cam();
+            for (int f = 0; f < 150; ++f) {
+                r.Frame(Input::kLeft);
+                watch();
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3 Mario at the screen's left edge in SMB1's 7-1 (%d frames there, the camera at %d): unharmed (%s)", framesAtEdge,
+                      scrolled, died ? "no" : "yes");
+        Check(in && scrolled > 100 && framesAtEdge > 60 && !died, what);
+    }
+    // SMB1's pause menu hides every sprite, so it hides the guests too (SMB3
+    // Mario was drawn over the menu, paused mid-jump).
+    {
+        Rig r;
+        r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+        size_t before = 0, paused = 0, after = 0;
+        if (r.Boot(FreshDir("smas_randomizer_check_guest_pause"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1200);
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            for (int f = 0; f < 60; ++f) r.Frame(Input::kRight);
+            for (int f = 0; f < 22; ++f) r.Frame(Input::kB | Input::kRight);
+            before = r.ppu.GuestObjs().size();
+            r.Frame(Input::kStart);
+            for (int f = 0; f < 60; ++f) {
+                r.Frame(0);
+                paused = std::max(paused, r.ppu.GuestObjs().size());
+            }
+            r.Shot("r64_guest_pause");
+            for (int f = 0; f < 60 && Wram(r, 0x0776) != 0; ++f) r.Frame(f < 2 ? Input::kStart : 0);
+            for (int f = 0; f < 10; ++f) r.Frame(0);
+            after = r.ppu.GuestObjs().size();
+        }
+        std::snprintf(what, sizeof what, "SMB1's pause menu: SMB3 Mario drawn before it (%zu objects), not while it is up (%zu), and again after (%zu)",
+                      before, paused, after);
+        Check(before > 0 && paused == 0 && after > 0, what);
+    }
+    // An SMB1 Bullet Bill stomped by SMB3 Mario, small and big, dropped or
+    // launched at it from many places: every stomp is his own bounce.
+    {
+        int stomps = 0, bounces = 0;
+        for (int offset = 0x04; offset <= 0x24; offset += 2) {
+            for (int rising = 0; rising < 6; ++rising) {
+                Rig r;
+                if (!EnterSmb1AsSmb3Mario(r, rising ? 1 : 0, "smas_randomizer_check_bill_stomp")) break;
+                auto* g = GuestOf(r);
+                for (int f = 0; f < 20; ++f) r.Frame(0);
+                r.cart->Smb1().DebugSpawnSprite(3, 0x08, g->State().x + 0x30, 0x90);
+                for (int f = 0; f < 3; ++f) r.Frame(0);
+                // Falling onto it, or launched upward from just below its top.
+                g->Place(Smb1SlotX(r, 3) - offset, rising ? 0x90 - 0x20 + (rising - 1) * 5 : 0x90 - 0x20, true, Smb1CameraView(r));
+                if (rising) g->Bounce();
+                bool stomped = false, bounced = false;
+                for (int f = 0; f < 40 && !bounced; ++f) {
+                    const int before = g->State().ySpeed;
+                    r.Frame(0);
+                    if (!stomped && Wram(r, 0x0029 + 3) == 0x20) {
+                        stomped = true;
+                        ++stomps;
+
+                        bounced = g->State().ySpeed <= -0x30 && g->State().ySpeed < before;
+                    }
+                }
+                bounces += bounced;
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3 Mario on an SMB1 Bullet Bill: %d stomps, %d with his bounce", stomps, bounces);
+        Check(stomps >= 10 && bounces == stomps, what);
+    }
+    // SMB3 Mario's fireball in SMB1: drawn from his bank, whose tiles hold it
+    // (the bank had only his globals, and the fireball was invisible).
+    {
+        Rig r;
+        r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+        r.smb1GuestPowerUp = 2;
+        int fireTiles = 0, drawnTiles = 0;
+        if (r.Boot(FreshDir("smas_randomizer_check_guest_fire"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1200);
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            for (int f = 0; f < 8; ++f) {
+                r.Frame(f < 2 ? Input::kY : 0);
+                for (const auto& o : r.ppu.GuestObjs()) {
+                    if ((o.tile & 0xFF) < 0x64 || (o.tile & 0xFF) > 0x67) continue;
+                    ++fireTiles;
+                    const uint8_t* vram = r.ppu.DebugGuestBankVram(o.bank);
+                    if (vram == nullptr) continue;
+                    const uint32_t base = (o.obsel & 0x07) * 0x2000u;
+                    const uint32_t words = (o.tile & 0x100) ? base + (((o.obsel >> 3) & 0x03) + 1) * 0x1000u : base;
+                    const uint32_t at = ((words + (o.tile & 0xFFu) * 16u) * 2u) & 0xFFFFu;
+                    bool any = false;
+                    for (uint32_t b = 0; b < 32; ++b) any = any || vram[(at + b) & 0xFFFF] != 0;
+                    drawnTiles += any;
+                }
+            }
+        }
+        std::snprintf(what, sizeof what, "fire SMB3 Mario's fireball in SMB1: %d of its %d tile draws have pixels in his bank", drawnTiles, fireTiles);
+        Check(fireTiles > 0 && drawnTiles == fireTiles, what);
+    }    // SMB3 Mario's fireball in SMB1's 1-1 (flat), thrown on the ground, then
+    // a running jump: it bounces on to the screen's edge (SMB3 ended it once
+    // it was $C0 under his own following camera -- when he jumped high).
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        r.smb1GuestPlayer = static_cast<int8_t>(Randomizer::Character::Smb3Mario);
+        r.smb1GuestPowerUp = 2;
+        int lived = -1, peak = 999, lastX = -1;
+        if (r.Boot(FreshDir("smas_randomizer_check_guest_fire_jump"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1200);
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            auto* g = GuestOf(r);
+            bool thrown = false;
+            for (int f = 0; f < 300; ++f) {
+                FlattenSmb1(r);
+                // Thrown, then a running jump (Y held for the run), then he stops.
+                r.Frame(static_cast<uint16_t>(f < 110 ? (Input::kY | Input::kRight | (f >= 45 && f < 80 ? Input::kB : 0)) : 0));
+                peak = std::min(peak, g->State().y);
+                bool live = false;
+                for (int i = 0; i < 2; ++i) {
+                    if (g->DebugPeek(Ram::Level_FireSpr_CurrentState + i) == 0) continue;
+                    live = true;
+                    lastX = (g->DebugPeek(Ram::Level_FireSpr_XPosLo + i) | (g->DebugPeek(Ram::Level_FireSpr_XPosHi + i) << 8)) -
+                            ((Wram(r, 0x071A) << 8) | Wram(r, 0x071C));
+                }
+                thrown = thrown || live;
+                if (thrown && !live && lived < 0) lived = f;
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3 Mario's fireball in SMB1's 1-1 while he makes a running jump (to Y %d): it ends %d frames on, at screen X %d (the edge)",
+                      peak, lived, lastX);
+        Check(lived > 50 && lastX >= 0xE8, what);
+    }
+    // SMB2's Pokey in SMB1's 1-1: it has no gravity, so it starts standing on
+    // the floor, its last segment's bottom SMB1's floor top ($D0) -- it stood
+    // buried to the neck.
+    {
+        Randomizer::GameSettings all;
+        all.enemies = Randomizer::EnemyShuffle::AllGames;
+        const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+        Rig r;
+        int top = -1, bottom = -1;
+        size_t objs = 0;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_pokey"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int mx = (Wram(r, 0x0078) << 8) | Wram(r, 0x0219);
+            r.cart->Smb1().DebugSpawnGuest(2, 0x1A, mx + 100, 0xC0);
+            for (int f = 0; f < 60; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                r.Frame(0);
+            }
+            objs = r.ppu.GuestObjs().size();
+            top = 999;
+            for (const auto& o : r.ppu.GuestObjs()) {
+                top = std::min(top, static_cast<int>(o.y));
+                bottom = std::max(bottom, o.y + (o.large ? 16 : 8));
+            }
+            r.Shot("r64_pokey");
+        }
+        std::snprintf(what, sizeof what, "SMB2's Pokey in SMB1's 1-1 stands on the floor: %zu objects from Y %d down to %d", objs, top, bottom);
+        Check(objs == 4 && bottom == 0xD0 && top == 0x90, what);
+    }
+    // SMB2's Flurry as a guest draws from world 4's bank, the one world whose
+    // enemy graphics hold it (from world 3's, the first home the scan gave
+    // it, it was a black-and-white zigzag).
+    {
+        Randomizer::GameSettings all;
+        all.enemies = Randomizer::EnemyShuffle::AllGames;
+        const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+        Rig r;
+        int bank = -1;
+        size_t objs = 0;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_flurry"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int mx = (Wram(r, 0x0078) << 8) | Wram(r, 0x0219);
+            r.cart->Smb1().DebugSpawnGuest(2, 0x29, mx + 0x50, 0xC0);
+            for (int f = 0; f < 30; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08);
+                r.Frame(0);
+            }
+            objs = r.ppu.GuestObjs().size();
+            for (const auto& o : r.ppu.GuestObjs()) bank = o.bank;
+            r.Shot("r64_flurry");
+        }
+        std::snprintf(what, sizeof what, "SMB2's Flurry as a guest in SMB1: %zu objects from bank %d (world 4's, %d)", objs, bank,
+                      Games::Guest::kSmb2uBankFirst + 3);
+        Check(objs > 0 && bank == Games::Guest::kSmb2uBankFirst + 3, what);
+    }
+    // And it turns at a pipe: a wall two tiles high (under its head, which
+    // passes over it) between it and Mario, whom it walks toward.
+    {
+        Randomizer::GameSettings all;
+        all.enemies = Randomizer::EnemyShuffle::AllGames;
+        const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+        Rig r;
+        int wallRight = -1, leftmost = 999;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_pokey_pipe"))) {
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int mx = (Wram(r, 0x0078) << 8) | Wram(r, 0x0219);
+            const int column = ((mx + 0x40) >> 4) & 0x0F;
+            wallRight = ((mx + 0x40) & ~0x0F) + 0x10;
+            auto stage = [&] {
+                for (int row : {9, 10}) r.bus.Write8(0x7E0500u + static_cast<uint32_t>(row * 16 + column), 0x54);
+            };
+            stage();
+            r.cart->Smb1().DebugSpawnGuest(2, 0x1A, mx + 0x70, 0xC0);
+            for (int f = 0; f < 300; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                stage();
+                r.Frame(0);
+                const int cam = (Wram(r, 0x071A) << 8) | Wram(r, 0x071C);
+                for (const auto& o : r.ppu.GuestObjs()) leftmost = std::min(leftmost, o.x + cam);
+            }
+            r.Shot("r64_pokey_pipe");
+        }
+        std::snprintf(what, sizeof what, "SMB2's Pokey walking at a pipe-high wall in SMB1's 1-1 turns there (the wall's right edge %d, its leftmost pixel %d)",
+                      wallRight, leftmost);
+        Check(wallRight > 0 && leftmost >= wallRight - 2 && leftmost < wallRight + 0x20, what);
+    }
+}
+
 // R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
 // each of SMB1's 32 levels as big SMB3 Mario, and the exit each reaches.
 void SweepGuestPlayerExits() {
@@ -8284,6 +8944,7 @@ void CheckDetour() {
     CheckHostCharacters();
     CheckAlwaysPlayAs();
     CheckEveryCast();
+    CheckR64Playtest();
 }
 
 void CheckSmb3ToadHouse() {
@@ -8415,6 +9076,11 @@ int main(int argc, char** argv) {
         CheckEveryCast();
     } else if (g_only == "guestmatrix") {
         CheckGuestPlayerMatrix();
+    } else if (g_only == "r64") {
+        CheckR64Playtest();
+        // SMB2's quicksand, with SMB3's Mario (his own game's quicksand).
+        g_guestWho = Randomizer::Character::Smb3Mario;
+        CheckGuestPlayerSmb2HostTransitions();
     } else if (g_only == "lifts") {
         CheckGuestPlayerSmb2Lifts();
     } else if (g_only == "smb2host") {

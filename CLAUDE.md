@@ -1140,6 +1140,12 @@ here.
   from every game's cast (`GameSettings::anyCast`): a slot dealt another
   game's character is his (`SlotGuest`, `Options::slotGuests`, a detour's
   `ForeignPlayer::guest`) over his persona's native stand-in. Plan §17.
+  Play-testing it (plan §19) fixed seventeen reports, among them two worth
+  knowing: a machine snapshot's restore put back the PPU's guest banks,
+  which the Director's engines outlive, so their banks now survive it
+  (`SetGuestBank(..., outsideSnapshots)`); and guest players have a
+  quicksand kind (`Guest::Tile::Quicksand`, SMB2's), SMB3's own quicksand
+  running for SMB3's guests.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

@@ -644,6 +644,10 @@ void LevelEngine::CODE_23C317() {
 
 // CODE_23C324 ($23C324; line 37420): off the right edge of a level.
 void LevelEngine::CODE_23C324() {
+    // Not in the cartridge: a guest player's screen edges are the host's
+    // (CODE_23CFCA's clamp is off, guestPlayer). Stepping past the host's
+    // left edge put his on-screen X at $F8+, and this killed him.
+    if (guestPlayer) { CODE_23C33D(); return; }
     Lda(Ram::Level_Player_OnScreenXPos);
     Cmp(0xF8);
     if (!C()) { CODE_23C33D(); return; }

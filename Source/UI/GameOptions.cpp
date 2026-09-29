@@ -61,6 +61,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.guestPlayer = guest.character;
         smb1.guestPlayerPowerUp = guest.powerUp;
     }
+    smb1.playAs = ActivePlayAs(ctx);
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -93,6 +94,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smbll.guestPlayer = guest.character;
         smbll.guestPlayerPowerUp = guest.powerUp;
     }
+    smbll.playAs = ActivePlayAs(ctx);
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -141,6 +143,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.guestPlayer = guest.character;
         smb3.guestPlayerPowerUp = guest.powerUp;
     }
+    smb3.playAs = ActivePlayAs(ctx);
     cart->Smb3().SetOptions(smb3);
 }
 

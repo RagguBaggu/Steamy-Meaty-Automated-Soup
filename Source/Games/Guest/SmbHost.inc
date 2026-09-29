@@ -185,9 +185,15 @@ void Game::GuestFrame() {
 }
 
 void Game::GuestPresent() {
-    if (guestDirector_ != nullptr) {
-        guestDirector_->Present();
+    if (guestDirector_ == nullptr) {
+        return;
     }
+    // The pause menu: the game's own sprites are all hidden while it is up.
+    if ((displayPauseMenuFlag_ & 0x01) != 0) {
+        guestDirector_->Hide();
+        return;
+    }
+    guestDirector_->Present();
 }
 
 void Game::GuestForget() {
