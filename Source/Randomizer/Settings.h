@@ -32,6 +32,10 @@ struct GameSettings {
     EnemyShuffle enemies = EnemyShuffle::Off;
     bool waterEnemiesAnywhere = false;
     bool randomCharacter = false;
+    // With the random character: dealt from every game's cast, not only the
+    // level's own game's -- another game's character plays it as a guest
+    // player (R6.4).
+    bool anyCast = false;
     LostLevelsWorlds lostLevelsWorlds = LostLevelsWorlds::OneToEight;
     // Without the random character: 0 plays every level as its own game's
     // Mario; 1 + a Randomizer::Character always plays as that one -- in R4,
@@ -55,7 +59,8 @@ inline constexpr uint8_t kSettingsVersion = 2;
 //   [1] logicEnhancements
 //   [2] bits 0-1 lostLevelsWorlds, 2-5 playAs (added 2026-09-28 in reserved
 //       bits: an older blob is playAs 0, and an older build refuses a newer
-//       one's), 6-7 reserved (0)
+//       one's), 6 anyCast (2026-09-29, the same way; only with
+//       randomCharacter), 7 reserved (0)
 // Version 1 is the first two bytes alone; it decodes with lostLevelsWorlds
 // at OneToEight.
 std::vector<uint8_t> EncodeSettings(const GameSettings& settings);

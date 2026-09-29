@@ -25,6 +25,9 @@ enum class ForeignResult : uint8_t {
 struct ForeignPlayer {
     uint8_t character = 0;
     uint8_t powerUp = 0;
+    // Another game's character playing the level as a guest player (a
+    // Randomizer::Character, R6.4), over `character`; -1: none.
+    int8_t guest = -1;
 };
 
 // Where the guest starts: the level in the game's own terms, as its

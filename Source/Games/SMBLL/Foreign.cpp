@@ -39,6 +39,7 @@ namespace Games::SMBLL {
 
 void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
+    slotGuest_ = start.player.guest; // another game's character as the level's guest player (R6.4)
     foreignResult_ = ForeignResult::None;
     TitleScreen_State00_Initialize();
     // TitleScreen_State02_StartTitleMusic's new-game bytes (not its music or

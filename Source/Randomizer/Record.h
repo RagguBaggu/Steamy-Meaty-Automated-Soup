@@ -58,7 +58,11 @@ struct Record {
     // §6, "character profiles"), which play changes. Layout 1: a layout byte,
     // then one power-up byte per character in CharactersOf's order, in the
     // game's own numbering (SMB1/SMBLL $0756: 0 small, 1 big, 2 fire; SMB3
-    // $0747's). Missing bytes are 0, small.
+    // $0747's). Missing bytes are 0, small. After them, in the file's first
+    // record only, one byte per Character (kCharacterCount): the power-up of
+    // a character whose own game has no record in the file -- "always play
+    // as" him in a run without his game (R6.4). Still layout 1: a reader
+    // that knows only the first part never reaches the rest.
     std::vector<uint8_t> profiles;
 
     // The seed code that reproduces this record on the same generator.
@@ -82,6 +86,17 @@ Character SlotCharacter(const Record& record, size_t slot, uint8_t contentGame);
 // as" asks (then the game's own choice -- SMB2's select, The Lost Levels'
 // title menu -- stands).
 std::vector<uint8_t> SlotCharacters(const Record& record);
+// "Always play as" (R6.4): in `hostGame`'s levels, the chosen character
+// himself when he is another game's -- a guest player (Games/Guest/Player.h)
+// -- else none (his own game plays him natively, SlotCharacter).
+std::optional<Character> GuestPlayer(const Record& record, uint8_t hostGame);
+// The Mario randomizer from every game's cast (GameSettings::anyCast, R6.4):
+// slot `slot`'s pick when he is not `contentGame`'s -- the level's guest
+// player, SlotCharacter his stand-in -- else none.
+std::optional<Character> SlotGuest(const Record& record, size_t slot, uint8_t contentGame);
+// Each of `record`'s game's own slots' guest (a Character, or -1), for the
+// game's options; empty when there are none.
+std::vector<int8_t> SlotGuests(const Record& record);
 
 class Store {
 public:
@@ -116,8 +131,10 @@ public:
     uint16_t PresenceMask() const;
 
     // Character `c`'s power-up (Record::profiles) in his game's record on
-    // `file`: 0, small, when it has none. Setting it is a change to the file
-    // (the store is dirty); false when the file has no record for his game.
+    // `file` -- or, when the file has none for his game, in its first
+    // record's guest part -- 0, small, when it has none. Setting it is a
+    // change to the file (the store is dirty); false when the file has no
+    // record at all.
     uint8_t PowerUp(int file, Character c) const;
     bool SetPowerUp(int file, Character c, uint8_t powerUp);
 

@@ -262,6 +262,28 @@ CharacterOptions ActiveCharacters(UIContext& ctx, int game) {
         out.powerUps[Randomizer::CharacterIndex(c)] = ctx.saveData->Records().PowerUp(file, c);
     }
     out.slots = Randomizer::SlotCharacters(*record);
+    out.slotGuests = Randomizer::SlotGuests(*record);
+    for (int c = 0; c < Randomizer::kCharacterCount; ++c) {
+        out.guestPowerUps[static_cast<size_t>(c)] = ctx.saveData->Records().PowerUp(file, static_cast<Randomizer::Character>(c));
+    }
+    return out;
+}
+
+GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game) {
+    GuestPlayerOptions out;
+    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer || ctx.bus->Read8(0x701FF2) != 0) {
+        return out; // (SRAM_SMAS_Global_RunningDemoFlag: the attract demos are the games' own)
+    }
+    const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        const Randomizer::Record* record = ctx.saveData->Records().Find(file, g);
+        if (!record || !record->DecodedSettings() || record->DecodedSettings()->playAs == 0) continue;
+        if (const std::optional<Randomizer::Character> c = Randomizer::GuestPlayer(*record, static_cast<uint8_t>(game))) {
+            out.character = static_cast<int8_t>(*c);
+            out.powerUp = ctx.saveData->Records().PowerUp(file, *c);
+        }
+        break;
+    }
     return out;
 }
 
@@ -327,6 +349,10 @@ void ServiceShellRequests(UIContext& ctx) {
         const Randomizer::Character c = Randomizer::SlotCharacter(*record, slot, guestGame);
         player.character = Randomizer::CharacterIndex(c);
         player.powerUp = ctx.saveData->Records().PowerUp(*file, c);
+        // Every game's cast (R6.4): another game's pick plays over him.
+        if (const std::optional<Randomizer::Character> guest = Randomizer::SlotGuest(*record, slot, guestGame)) {
+            player.guest = static_cast<int8_t>(*guest);
+        }
         return player;
     });
     for (const auto& back : cart->TakeProfileReports()) {

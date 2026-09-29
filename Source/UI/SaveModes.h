@@ -104,8 +104,22 @@ struct CharacterOptions {
     bool profiles = false;
     std::vector<uint8_t> slots;
     std::array<uint8_t, 4> powerUps{};
+    // The Mario randomizer from every game's cast (R6.4): each slot's guest
+    // player (Randomizer::SlotGuests), and every character's profile power-up.
+    std::vector<int8_t> slotGuests;
+    std::array<uint8_t, 10> guestPowerUps{};
 };
 CharacterOptions ActiveCharacters(UIContext& ctx, int game);
+
+// "Always play as" (R6.4): the running file's chosen character, when he is
+// not `game`'s own -- a guest player in `game`'s levels -- with his profile's
+// power-up. Any of the file's records says (one run, one choice), so a level
+// from a game outside the run hosts him too. `character` < 0: none.
+struct GuestPlayerOptions {
+    int8_t character = -1;
+    uint8_t powerUp = 0;
+};
+GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game);
 
 // The level table the running file's record gives `game` (Record::levelMap),
 // or empty: outside Randomizer mode, during an attract demo, or when the

@@ -52,6 +52,14 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.characterProfiles = characters.profiles;
         smb1.slotCharacters = characters.slots;
         smb1.powerUps = characters.powerUps;
+        smb1.slotGuests = characters.slotGuests;
+        smb1.guestPowerUps = characters.guestPowerUps;
+    }
+    {
+        // "Always play as" another game's character (R6.4): a guest player.
+        const GuestPlayerOptions guest = ActiveGuestPlayer(ctx, 0);
+        smb1.guestPlayer = guest.character;
+        smb1.guestPlayerPowerUp = guest.powerUp;
     }
     cart->Smb1().SetOptions(smb1);
 
@@ -77,6 +85,13 @@ void ApplyGameOptions(UIContext& ctx) {
         smbll.characterProfiles = characters.profiles;
         smbll.slotCharacters = characters.slots;
         smbll.powerUps = characters.powerUps;
+        smbll.slotGuests = characters.slotGuests;
+        smbll.guestPowerUps = characters.guestPowerUps;
+    }
+    {
+        const GuestPlayerOptions guest = ActiveGuestPlayer(ctx, 1);
+        smbll.guestPlayer = guest.character;
+        smbll.guestPlayerPowerUp = guest.powerUp;
     }
     cart->Smbll().SetOptions(smbll);
 
@@ -88,7 +103,17 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     smb2.reportChecks = ChecksActive(ctx, 2);
     smb2.itemClasses = itemClasses;
-    smb2.slotCharacters = ActiveCharacters(ctx, 2).slots; // the characters (R4 unit 6)
+    {
+        const CharacterOptions characters = ActiveCharacters(ctx, 2); // the characters (R4 unit 6)
+        smb2.slotCharacters = characters.slots;
+        smb2.slotGuests = characters.slotGuests;
+        smb2.guestPowerUps = characters.guestPowerUps;
+    }
+    {
+        const GuestPlayerOptions guest = ActiveGuestPlayer(ctx, 2);
+        smb2.guestPlayer = guest.character;
+        smb2.guestPlayerPowerUp = guest.powerUp;
+    }
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -108,6 +133,13 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.characterProfiles = characters.profiles;
         smb3.slotCharacters = characters.slots;
         smb3.powerUps = characters.powerUps;
+        smb3.slotGuests = characters.slotGuests;
+        smb3.guestPowerUps = characters.guestPowerUps;
+    }
+    {
+        const GuestPlayerOptions guest = ActiveGuestPlayer(ctx, 3);
+        smb3.guestPlayer = guest.character;
+        smb3.guestPlayerPowerUp = guest.powerUp;
     }
     cart->Smb3().SetOptions(smb3);
 }

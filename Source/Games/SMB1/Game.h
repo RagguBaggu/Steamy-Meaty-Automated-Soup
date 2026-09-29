@@ -203,6 +203,11 @@ public:
         // numbering. R6.0: SMB3's Mario only.
         int8_t guestPlayer = -1;
         uint8_t guestPlayerPowerUp = 0;
+        // The Mario randomizer from every game's cast (R6.4): each of this
+        // game's own slots' guest player (a Character, or -1; empty: none),
+        // and every character's profile power-up to begin one with.
+        std::vector<int8_t> slotGuests;
+        std::array<uint8_t, 10> guestPowerUps{};
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
@@ -1112,6 +1117,11 @@ private:
     uint8_t guestPlayerYSpeed_ = 0;       // the Y speed GuestPlayerStep gave the proxy
     bool guestPlayerStar_ = false;
     Guest::PlayerEngine* guestPlayer_ = nullptr; // this frame's, or none
+    // Who is the guest player now (R6.4): Options::guestPlayer ("always play
+    // as"), else this level's slot's (Options::slotGuests, or a detour's
+    // ForeignPlayer::guest), else nobody (-1).
+    int8_t GuestPlayerWho() const { return options_.guestPlayer >= 0 ? options_.guestPlayer : slotGuest_; }
+    int8_t slotGuest_ = -1, guestPlayerBegunAs_ = -1;
     bool guestPlayerBegun_ = false;
     bool guestPlayerFallen_ = false;      // out of the level: SMB1's physics finish the fall
     uint8_t guestPlayerState_ = 0;        // $0F last frame

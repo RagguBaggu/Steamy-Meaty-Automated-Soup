@@ -993,7 +993,34 @@ struct Rig {
         }
         return out;
     }
+    // Every character's profile power-up, for a slot's guest (R6.4).
+    std::array<uint8_t, 10> GuestPowerUps() {
+        std::array<uint8_t, 10> out{};
+        for (int c = 0; c < Randomizer::kCharacterCount; ++c) {
+            out[static_cast<size_t>(c)] = save->Records().PowerUp(bus.Read8(0x70000E) & 3, static_cast<Randomizer::Character>(c));
+        }
+        return out;
+    }
     std::vector<Games::SMAS::Cartridge::DetourPlayer> profileReports; // every report kept, in order
+    // "Always play as" (R6.4), as UI::ActiveGuestPlayer: any of the running
+    // file's records names the character; in `game`'s levels he is its guest
+    // when he is another game's, with his profile's power-up. A test's own
+    // guest (`forced` >= 0) wins.
+    void GuestFromRecords(uint8_t game, int8_t forced, uint8_t forcedPowerUp, int8_t& guest, uint8_t& powerUp) {
+        guest = forced;
+        powerUp = forcedPowerUp;
+        if (forced >= 0 || save->Mode() != SaveMode::Randomizer || bus.Read8(0x701FF2) != 0) return;
+        const int file = bus.Read8(0x70000E) & 3;
+        for (int g = 0; g < Randomizer::kGameCount; ++g) {
+            const Randomizer::Record* rec = save->Records().Find(file, g);
+            if (!rec || !rec->DecodedSettings() || rec->DecodedSettings()->playAs == 0) continue;
+            if (const auto c = Randomizer::GuestPlayer(*rec, game)) {
+                guest = static_cast<int8_t>(*c);
+                powerUp = save->Records().PowerUp(file, *c);
+            }
+            return;
+        }
+    }
 
     void Frame(uint16_t pad) {
         input.DebugSetState(0, pad);
@@ -1015,12 +1042,13 @@ struct Rig {
                 smb1.characterProfiles = true;
                 smb1.slotCharacters = Randomizer::SlotCharacters(*rec);
                 smb1.powerUps = PowerUps(0);
+                smb1.slotGuests = Randomizer::SlotGuests(*rec);
+                smb1.guestPowerUps = GuestPowerUps();
             }
         }
         smb1.reportChecks = reportChecks;
         smb1.itemClasses = itemClasses;
-        smb1.guestPlayer = smb1GuestPlayer;
-        smb1.guestPlayerPowerUp = smb1GuestPowerUp;
+        GuestFromRecords(0, smb1GuestPlayer, smb1GuestPowerUp, smb1.guestPlayer, smb1.guestPlayerPowerUp);
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -1030,6 +1058,8 @@ struct Rig {
                 smbll.characterProfiles = true;
                 smbll.slotCharacters = Randomizer::SlotCharacters(*rec);
                 smbll.powerUps = PowerUps(1);
+                smbll.slotGuests = Randomizer::SlotGuests(*rec);
+                smbll.guestPowerUps = GuestPowerUps();
                 if (const auto st = rec->DecodedSettings(); st && rec->settingsVersion >= 2) {
                     smbll.worldsPlayed = static_cast<int8_t>(st->lostLevelsWorlds);
                 }
@@ -1037,8 +1067,7 @@ struct Rig {
         }
         smbll.reportChecks = reportChecks;
         smbll.itemClasses = itemClasses;
-        smbll.guestPlayer = smbllGuestPlayer;
-        smbll.guestPlayerPowerUp = smbllGuestPowerUp;
+        GuestFromRecords(1, smbllGuestPlayer, smbllGuestPowerUp, smbll.guestPlayer, smbll.guestPlayerPowerUp);
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -1046,13 +1075,14 @@ struct Rig {
                 smb2.levelMap = rec->levelMap;
                 smb2.enemyMap = rec->enemyMap;
                 smb2.slotCharacters = Randomizer::SlotCharacters(*rec);
+                smb2.slotGuests = Randomizer::SlotGuests(*rec);
+                smb2.guestPowerUps = GuestPowerUps();
             }
         }
         smb2.reportChecks = reportChecks;
         smb2.itemClasses = itemClasses;
         if (smb2Character >= 0) smb2.slotCharacters.assign(20, static_cast<uint8_t>(smb2Character));
-        smb2.guestPlayer = smb2GuestPlayer;
-        smb2.guestPlayerPowerUp = smb2GuestPowerUp;
+        GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
         if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
@@ -1062,6 +1092,8 @@ struct Rig {
                 smb3.characterProfiles = true;
                 smb3.slotCharacters = Randomizer::SlotCharacters(*rec);
                 smb3.powerUps = PowerUps(3);
+                smb3.slotGuests = Randomizer::SlotGuests(*rec);
+                smb3.guestPowerUps = GuestPowerUps();
             }
         }
         smb3.reportChecks = reportChecks;
@@ -1069,8 +1101,7 @@ struct Rig {
         smb3.toadHouseAllChests = toadHouseAllChests;
         smb3.toadHouseApItems = toadHouseApItems;
         smb3.levelReentry = levelReentry;
-        smb3.guestPlayer = smb3GuestPlayer;
-        smb3.guestPlayerPowerUp = smb3GuestPowerUp;
+        GuestFromRecords(3, smb3GuestPlayer, smb3GuestPowerUp, smb3.guestPlayer, smb3.guestPlayerPowerUp);
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -5107,7 +5138,8 @@ void CheckHostCharacters() {
     // Always SMB1 Luigi, whose profile holds a fire flower.
     for (uint8_t game : {uint8_t{0}, uint8_t{1}}) {
         Randomizer::GameSettings as;
-        as.playAs = 1 + static_cast<uint8_t>(Character::Smb1Luigi);
+        // (Each game's own Luigi: another game's would be a guest player, R6.4.)
+        as.playAs = 1 + static_cast<uint8_t>(game == 0 ? Character::Smb1Luigi : Character::SmbllLuigi);
         auto heap = std::make_unique<Rig>();
         Rig& r = *heap;
         r.Boot(FreshDir("smas_randomizer_check_host_chars"));
@@ -7836,6 +7868,169 @@ void CheckGuestPlayerMatrix() {
     g_guestWho = saved;
 }
 
+// R6.4: "always play as" another game's character -- the setting accepted,
+// his power-up kept in a file without his game, and in play a guest player
+// in the other games' levels and himself in his own.
+void CheckAlwaysPlayAs() {
+    using Randomizer::Character;
+    std::printf("\n-- R6.4: always play as another game's character --\n");
+    char what[300];
+    auto recordFor = [](uint8_t game, const Randomizer::GameSettings& options, uint64_t seed) {
+        return Randomizer::GenerateRun(Randomizer::SeedSettings(static_cast<uint8_t>(1u << game), false, options, 0), seed)[0];
+    };
+    Randomizer::GameSettings as;
+    as.playAs = 1 + static_cast<uint8_t>(Character::Smb3Mario);
+    Check(Randomizer::SettingsAvailable(0, as) && Randomizer::SettingsAvailable(3, as),
+          "the setting is accepted in every game (his own natively, the others' with him as a guest)");
+    {
+        const Randomizer::Record smb1 = recordFor(0, as, 5);
+        Check(Randomizer::GuestPlayer(smb1, 0) == Character::Smb3Mario && !Randomizer::GuestPlayer(smb1, 3) &&
+                  Randomizer::SlotCharacter(smb1, 0, 3) == Character::Smb3Mario,
+              "GuestPlayer: SMB3 Mario is SMB1's guest, and in SMB3 he is SMB3's own player");
+        // His power-up in a file whose run has no SMB3: the first record's guest part.
+        Randomizer::Store store;
+        store.Put(0, smb1);
+        store.SetPowerUp(0, Character::Smb1Mario, 1);
+        const bool stored = store.SetPowerUp(0, Character::Smb3Mario, 2);
+        const std::vector<uint8_t>& profiles = store.Find(0, 0)->profiles;
+        const size_t at = 1 + Randomizer::CharactersOf(0).size() + static_cast<size_t>(Character::Smb3Mario);
+        std::snprintf(what, sizeof what,
+                      "a file without SMB3 keeps SMB3 Mario's power-up in its SMB1 record's guest part (stored %s, %d at byte %zu), "
+                      "SMB1 Mario's own untouched (%d)",
+                      stored ? "yes" : "no", store.PowerUp(0, Character::Smb3Mario), at, store.PowerUp(0, Character::Smb1Mario));
+        Check(stored && store.PowerUp(0, Character::Smb3Mario) == 2 && profiles.size() == at + 1 && profiles[at] == 2 &&
+                  store.PowerUp(0, Character::Smb1Mario) == 1 && profiles[1] == 1,
+              what);
+        Randomizer::Store none;
+        Check(!none.SetPowerUp(0, Character::Smb3Mario, 2) && none.PowerUp(0, Character::Smb3Mario) == 0,
+              "a file with no record at all keeps nothing");
+    }
+    // In play: an SMB1 seed, always SMB3 Mario, his profile big.
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_play_as"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, recordFor(0, as, 5));
+        r.save->Records().SetPowerUp(0, Character::Smb3Mario, 1);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        const bool in = WaitInLevel(r, 1200);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3, 0);
+        const bool drawn = !r.ppu.GuestObjs().empty();
+        const int x0 = g ? g->State().x : 0;
+        for (int f = 0; f < 60; ++f) r.Frame(Input::kRight);
+        std::snprintf(what, sizeof what, "SMB1's 1-1: SMB3 Mario plays it as himself (drawn %s, big from his profile: %d, runs %d px)",
+                      drawn ? "yes" : "no", g ? g->PowerUp() : -1, g ? g->State().x - x0 : 0);
+        Check(in && g && drawn && g->PowerUp() == 1 && g->State().x - x0 > 30, what);
+        r.Shot("play_as_smb3_mario_in_smb1");
+        // His power-up changes (as a fire flower would): back into his profile.
+        if (g) g->SetPowerUp(2);
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        std::snprintf(what, sizeof what, "his power-up, changed in SMB1, goes back to his profile (%d)", r.save->Records().PowerUp(0, Character::Smb3Mario));
+        Check(r.save->Records().PowerUp(0, Character::Smb3Mario) == 2, what);
+    }
+    // His own game: SMB3 plays him natively, with no guest.
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        r.Boot(FreshDir("smas_randomizer_check_play_as_own"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, recordFor(3, as, 5));
+        const bool in = EnterSmb3OneOne(r);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        Check(in && r.ppu.GuestObjs().empty(), "SMB3's 1-1, always SMB3 Mario: SMB3's own player, no guest drawn");
+    }
+}
+
+// R6.4: the Mario randomizer from every game's cast -- the setting, the deal,
+// and a level's guest in play.
+void CheckEveryCast() {
+    using Randomizer::Character;
+    std::printf("\n-- R6.4: the Mario randomizer from every game's cast --\n");
+    char what[300];
+    Randomizer::GameSettings cast;
+    cast.randomCharacter = true;
+    cast.anyCast = true;
+    Randomizer::GameSettings back;
+    Check(Randomizer::DecodeSettings(2, Randomizer::EncodeSettings(cast), back) && back == cast,
+          "every game's cast survives its encoding");
+    std::vector<uint8_t> bad = Randomizer::EncodeSettings(cast);
+    bad[0] = static_cast<uint8_t>(bad[0] & ~0x40); // without the random character
+    Check(!Randomizer::DecodeSettings(2, bad, back), "every game's cast without the random character is refused");
+
+    // The deal: an SMB1 run; without the option, the same seed deals as before.
+    auto dealt = [](const Randomizer::GameSettings& o, uint64_t seed) {
+        return Randomizer::GenerateRun(Randomizer::SeedSettings(0x01, false, o, 0), seed)[0];
+    };
+    Randomizer::GameSettings own;
+    own.randomCharacter = true;
+    const Randomizer::Record a = dealt(own, 11), b = dealt(own, 11), c = dealt(cast, 11);
+    int other = 0, guests = 0, standIns = 0;
+    std::set<uint8_t> games;
+    const std::vector<int8_t> slotGuests = Randomizer::SlotGuests(c);
+    for (size_t i = 0; i < c.characterMap.size(); ++i) {
+        const auto pick = static_cast<Character>(c.characterMap[i]);
+        games.insert(Randomizer::CharacterGame(pick));
+        if (Randomizer::CharacterGame(pick) == 0) continue;
+        ++other;
+        guests += i < slotGuests.size() && slotGuests[i] == static_cast<int8_t>(pick);
+        standIns += Randomizer::SlotCharacter(c, i, 0) == Randomizer::CharacterFor(0, Randomizer::CharacterPersona(pick));
+    }
+    std::snprintf(what, sizeof what,
+                  "an SMB1 seed deals from all four games (%zu games, %d of %zu slots another game's), each such slot's guest (%d) "
+                  "over his own persona's SMB1 stand-in (%d)",
+                  games.size(), other, c.characterMap.size(), guests, standIns);
+    Check(games.size() == 4 && other > 0 && guests == other && standIns == other && a.characterMap == b.characterMap, what);
+    Check(Randomizer::SlotGuests(a).empty(), "the Mario randomizer within each game has no guests");
+
+    // In play: a seed whose 1-1 is another game's character.
+    uint64_t seed = 0;
+    Randomizer::Record rec;
+    for (uint64_t s = 1; s < 400 && seed == 0; ++s) {
+        rec = dealt(cast, s);
+        if (Randomizer::SlotGuest(rec, 0, 0) == Character::Smb3Mario && Randomizer::SlotGuest(rec, 1, 0) == std::nullopt) seed = s;
+    }
+    if (seed == 0) {
+        Check(false, "a seed whose 1-1 is SMB3 Mario's and 1-2 SMB1's own");
+        return;
+    }
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    r.Boot(FreshDir("smas_randomizer_check_every_cast"));
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.save->Records().SetPowerUp(0, Character::Smb3Mario, 1);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool in = WaitInLevel(r, 1200);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    auto* g = r.cart->DebugGuestDirector().PlayerFor(3, 0);
+    const bool drawn = !r.ppu.GuestObjs().empty();
+    std::snprintf(what, sizeof what, "seed %llu, 1-1: SMB3 Mario plays it as himself (drawn %s, big from his profile: %d)",
+                  static_cast<unsigned long long>(seed), drawn ? "yes" : "no", g ? g->PowerUp() : -1);
+    Check(in && drawn && g && g->PowerUp() == 1, what);
+    r.Shot("every_cast_1_1");
+    // On to 1-2, whose pick is SMB1's own: no guest there.
+    r.bus.Write8(0x7E075C, 0x01); // (as the flagpole's walk would: the next level)
+    r.bus.Write8(0x7E0760, 0x01);
+    r.bus.Write8(0x7E0772, 0x00); // reload
+    r.bus.Write8(0x7E0770, 0x01);
+    in = false;
+    for (int f = 0; f < 600 && !in; ++f) {
+        r.Frame(0);
+        in = Wram(r, 0x0772) == 0x03 && Wram(r, 0x075C) == 0x01;
+    }
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    const auto own12 = static_cast<Character>(rec.characterMap[1]);
+    std::snprintf(what, sizeof what, "1-2, %s's: SMB1's own player, no guest drawn (reached %s)", Randomizer::CharacterName(own12), in ? "yes" : "no");
+    Check(in && r.ppu.GuestObjs().empty() && Wram(r, 0x0753) == (Randomizer::CharacterIndex(own12) == 1 ? 1 : 0), what);
+    r.Shot("every_cast_1_2");
+}
+
 // R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
 // each of SMB1's 32 levels as big SMB3 Mario, and the exit each reaches.
 void SweepGuestPlayerExits() {
@@ -7893,6 +8088,8 @@ void CheckDetour() {
     CheckSeedSlots();
     CheckDetourPlayers();
     CheckHostCharacters();
+    CheckAlwaysPlayAs();
+    CheckEveryCast();
 }
 
 void CheckSmb3ToadHouse() {
@@ -8019,6 +8216,8 @@ int main(int argc, char** argv) {
     } else if (g_only == "players") {
         CheckDetourPlayers();
         CheckHostCharacters();
+        CheckAlwaysPlayAs();
+        CheckEveryCast();
     } else if (g_only == "guestmatrix") {
         CheckGuestPlayerMatrix();
     } else if (g_only == "smb2host") {

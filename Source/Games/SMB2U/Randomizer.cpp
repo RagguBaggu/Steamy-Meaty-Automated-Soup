@@ -118,6 +118,16 @@ std::optional<uint8_t> Game::RandoSlotCharacter() const {
     return CharacterGfxSet(options_.slotCharacters[slot]);
 }
 
+void Game::RandoSetSlotGuest() {
+    // This level's guest player (R6.4): the slot's (RandoSlotCharacter's),
+    // unless a detour's.
+    if (foreign_) {
+        return;
+    }
+    const uint8_t slot = rando_.inContent ? rando_.slot : R8(Ram::Level_CurrentLevel);
+    slotGuest_ = slot < options_.slotGuests.size() ? options_.slotGuests[slot] : int8_t{-1};
+}
+
 void Game::RandoEnterSlot() {
     if (!RandoLevelShuffleOn() || rando_.inContent) {
         return;

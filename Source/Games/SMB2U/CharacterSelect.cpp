@@ -119,6 +119,7 @@ void Game::CharacterSelect_CODE_1189EC() {
     // unit 6, plan §6) is not chosen: he is picked at once, and the curtain
     // closes as soon as the preview's graphics are in.
     const std::optional<uint8_t> forced = RandoSlotCharacter();
+    RandoSetSlotGuest(); // not in the cartridge: this level's guest player (R6.4)
     if (forced) {
         if (R8(Ram::Player_CharacterGFXSet) != *forced) {
             UnhighlightPlayer_CODE_118B07();

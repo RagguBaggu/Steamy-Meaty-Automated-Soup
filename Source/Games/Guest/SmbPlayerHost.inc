@@ -178,13 +178,15 @@ void Game::GuestPlayerLevelHits(const Guest::PlayerState& s) {
 // SMB1 moves its player itself.
 // Options::guestPlayer's engine, begun on first use; null without one.
 Guest::PlayerEngine* Game::GuestPlayerAcquire() {
-    if (options_.guestPlayer < 0 || guestDirector_ == nullptr || guestMode_) {
+    const int8_t who = GuestPlayerWho();
+    if (who < 0 || guestDirector_ == nullptr || guestMode_) {
         return nullptr;
     }
-    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    const auto character = static_cast<Randomizer::Character>(who);
     Guest::PlayerEngine* player = guestDirector_->PlayerFor(Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character));
-    if (player != nullptr && !guestPlayerBegun_) {
-        player->Begin(options_.guestPlayerPowerUp, frameCounter_);
+    if (player != nullptr && (!guestPlayerBegun_ || guestPlayerBegunAs_ != who)) {
+        guestPlayerBegunAs_ = who;
+        player->Begin(options_.guestPlayer >= 0 ? options_.guestPlayerPowerUp : options_.guestPowerUps[static_cast<size_t>(who)], frameCounter_);
         guestPlayerBegun_ = true;
         guestPlayerReported_ = player->PowerUp();
     }
@@ -213,7 +215,7 @@ void Game::GuestPlayerFrame() {
         guestPlayer_->Place((playerXPosHi_ << 8) | playerXPosLo_, (playerYPosHi_ - 1) * 256 + playerYPosLo_,
                             playerFacingDirection_ == 0x01, GuestPlayerView());
     }
-    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    const auto character = static_cast<Randomizer::Character>(GuestPlayerWho());
     // SMB1's springboard let go of the proxy (SpringboardMain set the launch
     // speed from $06DB and cleared $070E): he bounces his own way, the tall
     // bounce when SMB1 chose its tall one ($F4, not $F9).

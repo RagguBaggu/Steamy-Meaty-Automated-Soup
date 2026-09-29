@@ -898,3 +898,80 @@ Two methods lessons:
   not free: every one is permanent camera lag. Four rounds of runner
   tweaks moved failures between characters before the cause was found in
   the host.
+
+## 17. R6.4 as built (2026-09-29)
+
+### 17.1 Always play as
+
+The seed panel's "Always play as" entries are live. A code asking for one is
+no longer refused (`SettingsAvailable`). The chosen character plays his own
+game natively (`SlotCharacter`, unchanged). In every other game he is the
+guest player: `Randomizer::GuestPlayer(record, hostGame)`, which the app
+hands each game as `Options::guestPlayer` (`UI::ActiveGuestPlayer`).
+
+Any of the running file's records names him, since one run has one choice.
+So a level from a game outside the run hosts him too. This matters in a
+detour: the detour's module is the same `Cartridge` slot that
+`ApplyGameOptions` sets every frame.
+
+His power-up needs a home when his own game is not in the run. A
+character's profile lives in his game's record (`Record::profiles`,
+`1 + index`). When the file has no record for his game, it goes in the
+file's first record, after its own characters, at
+`1 + own count + Character`. That is still layout 1: an older reader never
+reaches the extra bytes.
+
+### 17.2 Random from every game's cast
+
+A new setting, `GameSettings::anyCast`, is stored in byte 2, bit 6. It is
+only valid with `randomCharacter`, so an older build refuses a code using
+it. The panel lists it as "Random from every game's cast". The deal
+(`DealCharacters`) draws from all ten characters instead of the content's
+own game. Without the option, a seed deals exactly as before.
+
+A slot whose pick is another game's character:
+
+- has that character as its guest (`SlotGuest`/`SlotGuests`);
+- has a native stand-in underneath, his persona's version in the level's
+  own game (`SlotCharacter`: SMB3 Luigi's SMB1 slot is SMB1 Luigi's), so
+  the host's own character logic is unchanged.
+
+Each game takes its slots' guests as `Options::slotGuests`, plus every
+character's profile power-up as `Options::guestPowerUps`. It sets
+`slotGuest_` where it already applies its slot's character: SMB1's and The
+Lost Levels' `RandoCharacterAtLevelStart`, SMB3's
+`RandoCharacterAtLevelStart(slot)`, and SMB2's character select
+(`RandoSetSlotGuest`). A detour carries the guest in `ForeignPlayer::guest`
+(the app's player source fills it from `SlotGuest`), and `StartForeignLevel`
+sets it. `GuestPlayerWho()` is `Options::guestPlayer` if set, else
+`slotGuest_`. An engine is begun again whenever the character changes
+(`guestPlayerBegunAs_`), and his power-up reports go to whoever it is.
+
+The deal is uniform over the ten characters, so SMB2's four get 40% of the
+picks. An SMB1 seed checked here dealt 29 of its 32 slots to other games.
+Weighting by game is a possible later setting.
+
+### 17.3 Verified
+
+In `RandomizerCheck` (`CheckAlwaysPlayAs` and `CheckEveryCast`, in the
+default run and `--only players`):
+
+- **Always play as:**
+  - the setting is accepted everywhere;
+  - `GuestPlayer` and `SlotCharacter` agree;
+  - a file without SMB3 keeps SMB3 Mario's power-up in its SMB1 record's
+    guest part, and SMB1 Mario's own byte is untouched;
+  - in play, SMB3 Mario plays SMB1's 1-1 as himself, big from his profile,
+    and a change of his power-up goes back into it;
+  - SMB3's own 1-1 has no guest.
+- **Every game's cast:**
+  - the setting's encoding round-trips, and it is refused without the
+    random character;
+  - an SMB1 seed deals from all four games, and every foreign pick is its
+    slot's guest over the right stand-in;
+  - without the option, no guests;
+  - in play, SMB3 Mario plays 1-1 of a seed that dealt him there, and 1-2,
+    dealt SMB1's own Mario, has no guest.
+
+The "done when" of §11, a whole run played through with a chosen
+character, is a play session and waits on the user.

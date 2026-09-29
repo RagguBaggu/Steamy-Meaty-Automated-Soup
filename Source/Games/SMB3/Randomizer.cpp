@@ -569,6 +569,10 @@ uint8_t Game::LookCharacter() const {
 
 void Game::RandoCharacterAtLevelStart(int slot) {
     lookCharacter_ = -1;
+    // This level's guest player (R6.4): the slot's, unless a detour's.
+    if (!foreign_) {
+        slotGuest_ = slot >= 0 && static_cast<size_t>(slot) < options_.slotGuests.size() ? options_.slotGuests[static_cast<size_t>(slot)] : int8_t{-1};
+    }
     if (!options_.characterProfiles || foreign_ || R8(Ram::Global_TwoPlayerGameFlag) >= 2) {
         return;
     }

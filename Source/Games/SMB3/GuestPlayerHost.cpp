@@ -72,14 +72,16 @@ bool Game::EngineProxyHook(void* context, int point) {
 }
 
 Guest::PlayerEngine* Game::GuestPlayerAcquire() {
-    if (options_.guestPlayer < 0 || guestDirector_ == nullptr) {
+    const int8_t who = GuestPlayerWho();
+    if (who < 0 || guestDirector_ == nullptr) {
         return nullptr;
     }
-    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    const auto character = static_cast<Randomizer::Character>(who);
     Guest::PlayerEngine* player =
         guestDirector_->PlayerFor(Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character));
-    if (player != nullptr && !guestPlayerBegun_) {
-        player->Begin(options_.guestPlayerPowerUp, R8(Ram::Global_FrameCounter));
+    if (player != nullptr && (!guestPlayerBegun_ || guestPlayerBegunAs_ != who)) {
+        guestPlayerBegunAs_ = who;
+        player->Begin(options_.guestPlayer >= 0 ? options_.guestPlayerPowerUp : options_.guestPowerUps[static_cast<size_t>(who)], R8(Ram::Global_FrameCounter));
         guestPlayerBegun_ = true;
         guestPlayerReported_ = player->PowerUp();
     }
@@ -422,7 +424,7 @@ void Game::GuestPlayerAfterFrame() {
         // SMB3's sprites as its own do ($9C, which CODE_23BFA7 has just set).
         if (guestPlayer_->State().freezesWorld) W8(0x9C, 0x01);
     }
-    const auto character = static_cast<Randomizer::Character>(options_.guestPlayer);
+    const auto character = static_cast<Randomizer::Character>(GuestPlayerWho());
     if (const uint8_t now = guestPlayer_->PowerUp(); now != guestPlayerReported_) {
         guestPlayerReported_ = now;
         guestPlayerReports_.push_back({Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character), now});

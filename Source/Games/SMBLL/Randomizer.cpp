@@ -173,6 +173,11 @@ void Game::RandoRestoreAfterSave() {
 // a character keeps his power-up between sessions and between games.
 
 void Game::RandoCharacterAtLevelStart() {
+    // This level's guest player (R6.4): the slot's, unless a detour's.
+    if (!foreign_) {
+        const size_t guestSlot = static_cast<size_t>(currentWorld_ << 2) | (currentLevelNumberDisplay_ & 0x03);
+        slotGuest_ = guestSlot < options_.slotGuests.size() ? options_.slotGuests[guestSlot] : int8_t{-1};
+    }
     if (!options_.characterProfiles || foreign_) {
         return;
     }

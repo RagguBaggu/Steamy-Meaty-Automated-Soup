@@ -104,6 +104,8 @@ bool g_confirmOverwrite = false;
 
 // The request the panel describes now. A seed code's own games and settings
 // win over the controls (which show them, greyed).
+constexpr int kCharacterEveryCast = 2 + Randomizer::kCharacterCount; // the "Mario randomizer" choice after the ten "always"s
+
 UI::SeedRequest CurrentRequest() {
     UI::SeedRequest r;
     r.multi = UI::CVarGetBool(kCVarMulti, false);
@@ -115,10 +117,12 @@ UI::SeedRequest CurrentRequest() {
     r.options.waterEnemiesAnywhere = UI::CVarGetBool(kCVarWater, false);
     r.options.lostLevelsWorlds = static_cast<Randomizer::LostLevelsWorlds>(UI::CVarGetInt(kCVarWorlds, 0) % 3);
     const int character = UI::CVarGetInt(kCVarCharacter, 0);
-    r.options.randomCharacter = character == 1;
-    // ("Always play as" waits for R6: a value left in settings.ini is not used.)
-    r.options.playAs = 0;
-    if (character >= 2) UI::CVarSetInt(kCVarCharacter, 0);
+    // 0 each game's Mario, 1 random from the level's own game, 2 + a
+    // Character always him, kCharacterEveryCast random from every game's cast.
+    r.options.randomCharacter = character == 1 || character == kCharacterEveryCast;
+    r.options.anyCast = character == kCharacterEveryCast;
+    // "Always play as" (R6.4): 2 + the Character.
+    r.options.playAs = character >= 2 && character < 2 + Randomizer::kCharacterCount ? static_cast<uint8_t>(character - 1) : 0;
     r.file = UI::CVarGetInt(kCVarFile, 0) & 3;
     if (UI::CVarGetBool(kCVarManualSeed, false)) {
         if (g_manual.seed) {
@@ -275,25 +279,28 @@ void DrawSeedPanel(UI::UIContext& ctx) {
 
     // The characters (R4 unit 6): who plays each level.
     {
-        const int shown = request.options.randomCharacter ? 1 : request.options.playAs != 0 ? request.options.playAs + 1 : 0;
-        std::string preview = shown == 0   ? "Each game's Mario"
-                              : shown == 1 ? "Random for every level"
-                                           : std::string("Always play as ") +
-                                                 Randomizer::CharacterName(static_cast<Randomizer::Character>(shown - 2));
+        const int shown = request.options.randomCharacter ? (request.options.anyCast ? kCharacterEveryCast : 1)
+                          : request.options.playAs != 0 ? request.options.playAs + 1
+                                                         : 0;
+        std::string preview = shown == 0                     ? "Each game's Mario"
+                              : shown == 1                   ? "Random for every level"
+                              : shown == kCharacterEveryCast ? "Random from every game's cast"
+                                                             : std::string("Always play as ") +
+                                                                   Randomizer::CharacterName(static_cast<Randomizer::Character>(shown - 2));
         if (ImGui::BeginCombo("Mario randomizer", preview.c_str())) {
             if (ImGui::Selectable("Each game's Mario", shown == 0)) UI::CVarSetInt(kCVarCharacter, 0);
             if (ImGui::Selectable("Random for every level", shown == 1)) UI::CVarSetInt(kCVarCharacter, 1);
+            if (ImGui::Selectable("Random from every game's cast", shown == kCharacterEveryCast)) {
+                UI::CVarSetInt(kCVarCharacter, kCharacterEveryCast);
+            }
             ImGui::Separator();
             // "Always play as" is the chosen character himself -- his own
             // game's moves, power-ups and graphics -- in every game's levels:
-            // guest players (R6), not built yet.
-            ImGui::BeginDisabled(true);
+            // guest players (R6) in the other games'.
             for (int c = 0; c < Randomizer::kCharacterCount; ++c) {
-                const std::string label = std::string("Always play as ") +
-                                          Randomizer::CharacterName(static_cast<Randomizer::Character>(c)) + "  (coming with R6)";
+                const std::string label = std::string("Always play as ") + Randomizer::CharacterName(static_cast<Randomizer::Character>(c));
                 if (ImGui::Selectable(label.c_str(), shown == 2 + c)) UI::CVarSetInt(kCVarCharacter, 2 + c);
             }
-            ImGui::EndDisabled();
             ImGui::EndCombo();
         }
         UI::HelpMarker("Who plays each level -- always one of its own game's characters, with his own power-up, which "
@@ -302,8 +309,10 @@ void DrawSeedPanel(UI::UIContext& ctx) {
                        "choice).\n"
                        "Random for every level: a character of the level's own game for each level, fixed by the seed. "
                        "In SMB3's own levels, Luigi takes over the level while the map stays Mario's.\n"
-                       "Always play as (coming with guest players, R6): the chosen character himself, with his own "
-                       "game's moves and power-ups, in every game's levels.");
+                       "Random from every game's cast: any of the ten characters for each level, fixed by the seed -- "
+                       "one from another game plays it as himself, with his own game's moves.\n"
+                       "Always play as: the chosen character himself, with his own game's moves, power-ups and "
+                       "graphics, in every game's levels -- he keeps his power-up from game to game.");
     }
 
     if (request.games & 0x02) {

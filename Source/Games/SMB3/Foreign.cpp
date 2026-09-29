@@ -40,6 +40,7 @@ namespace Games::SMB3 {
 
 void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
+    slotGuest_ = start.player.guest; // another game's character as the level's guest player (R6.4)
     foreignStart_ = start;
     foreignResult_ = ForeignResult::None;
     Init(Entry::ForeignLevel);

@@ -203,10 +203,10 @@ bool SettingsAvailable(uint8_t game, const GameSettings& settings) {
     // Match themes: for levels from other games (R4).
     const bool themesOk = !settings.matchThemes || settings.levels == LevelShuffle::OtherGames;
     // The characters (R4 unit 6): each game's own, and the Mario randomizer.
-    // "Always play as" is the chosen character in every game's levels, which
-    // is guest players (R6): a code asking for it is refused until then (the
-    // native stand-in behind it, SlotCharacter, stays for R6 to build on).
-    const bool characterOk = settings.playAs == 0;
+    // "Always play as" (R6.4) is the chosen character in every game's levels:
+    // his own game's natively (SlotCharacter), the others' as a guest player
+    // (GuestPlayer).
+    const bool characterOk = settings.playAs <= kCharacterCount;
     return LevelShuffleAvailable(game, settings.levels) && themesOk && enemiesOk && waterOk && characterOk;
 }
 

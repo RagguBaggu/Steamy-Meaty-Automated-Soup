@@ -144,6 +144,11 @@ void DealCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSet
         for (size_t i = 0; i < count; ++i) {
             const uint16_t entry = i < r.levelMap.size() ? r.levelMap[i] : static_cast<uint16_t>(i);
             const uint8_t content = IsForeignContent(entry) ? ForeignContentGame(entry) : r.game;
+            if (s.anyCast) {
+                // Every game's cast (R6.4): another game's pick is a guest player.
+                r.characterMap[i] = static_cast<uint8_t>(rng.Below(kCharacterCount));
+                continue;
+            }
             const std::span<const Character> cast = CharactersOf(content);
             r.characterMap[i] = static_cast<uint8_t>(cast[static_cast<size_t>(rng.Below(static_cast<uint32_t>(cast.size())))]);
         }

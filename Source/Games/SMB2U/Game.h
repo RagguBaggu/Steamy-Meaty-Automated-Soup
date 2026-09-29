@@ -170,6 +170,11 @@ public:
         // from his profile. Only the app and the checks set it.
         int8_t guestPlayer = -1;
         uint8_t guestPlayerPowerUp = 0;
+        // The Mario randomizer from every game's cast (R6.4): each of this
+        // game's own slots' guest player (a Character, or -1; empty: none),
+        // and every character's profile power-up to begin one with.
+        std::vector<int8_t> slotGuests;
+        std::array<uint8_t, 10> guestPowerUps{};
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A Randomizer::CharacterIndex as Player_CharacterGFXSet numbers him (its
@@ -395,6 +400,7 @@ private:
     // (Options::slotCharacters), as Player_CharacterGFXSet; nullopt: the
     // player chooses.
     std::optional<uint8_t> RandoSlotCharacter() const;
+    void RandoSetSlotGuest(); // R6.4: slotGuest_ for the level being entered
     // CODE_11937D's OAM DMA: the tags go to the PPU with the OAM.
     void RandoSendGuestTags();
     // A new sublevel: its VRAM and palettes change, so the banks are rebuilt.
@@ -703,6 +709,11 @@ private:
     int guestRideSlot_ = -1, guestRideX_ = 0;
     bool GuestPlayerCollision_CODE_128565(); // Player.cpp: the tile collision alone, on the proxy
     Guest::PlayerEngine* guestPlayer_ = nullptr;
+    // Who is the guest player now (R6.4): Options::guestPlayer ("always play
+    // as"), else this level's slot's (Options::slotGuests, or a detour's
+    // ForeignPlayer::guest), else nobody (-1).
+    int8_t GuestPlayerWho() const { return options_.guestPlayer >= 0 ? options_.guestPlayer : slotGuest_; }
+    int8_t slotGuest_ = -1, guestPlayerBegunAs_ = -1;
     bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false, guestPlayerAirborne_ = false,
          guestShown_ = false;
     uint8_t guestPlayerReported_ = 0, guestPlayerHP_ = 0, guestPlayerUpgrades_ = 0, guestPlayerStarTimer_ = 0;

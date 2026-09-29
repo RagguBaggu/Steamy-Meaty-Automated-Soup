@@ -1079,8 +1079,7 @@ here.
   (`Record::profiles`), carried into and out of detours (`ForeignPlayer`)
   and handed over between characters in a game's own levels (SMB3's own
   levels: Luigi's looks over player 1's map). "Always play as" (one chosen
-  character, himself, in every game's levels) is guest players, R6: greyed
-  out until then. **R6, guest players, has started** (design:
+  character, himself, in every game's levels) is guest players, R6.4. **R6, guest players, has started** (design:
   `docs/R6_GUEST_PLAYERS_PLAN.md`): R6.0 (2026-09-28) has SMB3 Mario playing
   SMB1's levels as himself -- SMB3's own `CODE_23BFA7` on a second machine
   (`SMB3/GuestPlayer.cpp`, `Guest::PlayerEngine` in `Games/Guest/Player.h`,
@@ -1132,7 +1131,14 @@ here.
   every other game's scripts, 456 checks. That matrix found a real host bug:
   SMB1's camera scrolls by the player's own displacement, so a move that
   was not his step left it behind for good, with columns never loaded past
-  his edge. The host now lets it catch up past `$70`.
+  his edge. The host now lets it catch up past `$70`. **R6.4 (2026-09-29):**
+  "Always play as" is live -- the chosen character natively in his own game
+  and as the guest player in every other (`Randomizer::GuestPlayer`,
+  `UI::ActiveGuestPlayer`), his power-up kept in the file's first record
+  when his own game is not in the run -- and the Mario randomizer can deal
+  from every game's cast (`GameSettings::anyCast`): a slot dealt another
+  game's character is his (`SlotGuest`, `Options::slotGuests`, a detour's
+  `ForeignPlayer::guest`) over his persona's native stand-in. Plan §17.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

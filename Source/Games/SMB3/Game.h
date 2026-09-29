@@ -268,6 +268,11 @@ public:
         // profile. Only the app and the checks set it.
         int8_t guestPlayer = -1;
         uint8_t guestPlayerPowerUp = 0;
+        // The Mario randomizer from every game's cast (R6.4): each of this
+        // game's own slots' guest player (a Character, or -1; empty: none),
+        // and every character's profile power-up to begin one with.
+        std::vector<int8_t> slotGuests;
+        std::array<uint8_t, 10> guestPowerUps{};
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A guest player's power-ups for his profile since the last call
@@ -769,6 +774,11 @@ private:
     bool guestPlayerAirborne_ = false;
     std::array<uint8_t, 10> guestProbeSaved_{}; // the proxy's fields around SMB3's probe pass
     Guest::PlayerEngine* guestPlayer_ = nullptr;
+    // Who is the guest player now (R6.4): Options::guestPlayer ("always play
+    // as"), else this level's slot's (Options::slotGuests, or a detour's
+    // ForeignPlayer::guest), else nobody (-1).
+    int8_t GuestPlayerWho() const { return options_.guestPlayer >= 0 ? options_.guestPlayer : slotGuest_; }
+    int8_t slotGuest_ = -1, guestPlayerBegunAs_ = -1;
     bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false;
     uint8_t guestPlayerReported_ = 0, guestPadHi_ = 0, guestPadLo_ = 0, guestPlayerOamFirst_ = 0xFF;
     int guestPlayerX_ = 0, guestPlayerY_ = 0, guestPlayerFeet_ = 0, guestPlaceX_ = 0;

@@ -311,6 +311,9 @@ Character SlotCharacter(const Record& record, size_t slot, uint8_t contentGame) 
     if (slot < record.characterMap.size() && record.characterMap[slot] < kCharacterCount) {
         const Character c = static_cast<Character>(record.characterMap[slot]);
         if (CharacterGame(c) == contentGame) return c;
+        // Another game's pick (every game's cast, R6.4) is the slot's guest
+        // player (SlotGuest): under him, this game's version of him.
+        return CharacterFor(contentGame, CharacterPersona(c));
     }
     Persona persona = Persona::Mario;
     if (const std::optional<GameSettings> settings = record.DecodedSettings();
@@ -332,19 +335,68 @@ std::vector<uint8_t> SlotCharacters(const Record& record) {
     return slots;
 }
 
+std::optional<Character> SlotGuest(const Record& record, size_t slot, uint8_t contentGame) {
+    if (slot < record.characterMap.size() && record.characterMap[slot] < kCharacterCount) {
+        const auto c = static_cast<Character>(record.characterMap[slot]);
+        if (CharacterGame(c) != contentGame) return c;
+    }
+    return std::nullopt;
+}
+
+std::vector<int8_t> SlotGuests(const Record& record) {
+    std::vector<int8_t> out;
+    for (size_t i = 0; i < record.characterMap.size(); ++i) {
+        const std::optional<Character> c = SlotGuest(record, i, record.game);
+        out.push_back(c ? static_cast<int8_t>(*c) : int8_t{-1});
+    }
+    bool any = false;
+    for (int8_t c : out) any = any || c >= 0;
+    return any ? out : std::vector<int8_t>{};
+}
+
+std::optional<Character> GuestPlayer(const Record& record, uint8_t hostGame) {
+    const std::optional<GameSettings> settings = record.DecodedSettings();
+    if (!settings || settings->playAs == 0 || settings->playAs > kCharacterCount) {
+        return std::nullopt;
+    }
+    const auto c = static_cast<Character>(settings->playAs - 1);
+    if (CharacterGame(c) == hostGame) return std::nullopt;
+    return c;
+}
+
+namespace {
+
+// Where `c`'s power-up byte lives on a file (Record::profiles): his own
+// game's record, else the file's first record's guest part.
+template <typename R>
+std::pair<R*, size_t> ProfileSlot(R* const (&records)[kGameCount], Character c) {
+    if (R* own = records[CharacterGame(c)]) {
+        return {own, 1u + CharacterIndex(c)};
+    }
+    for (R* first : records) {
+        if (first) return {first, 1u + CharactersOf(first->game).size() + static_cast<size_t>(c)};
+    }
+    return {nullptr, 0};
+}
+
+} // namespace
+
 uint8_t Store::PowerUp(int file, Character c) const {
-    const Record* r = Find(file, CharacterGame(c));
-    const size_t at = 1u + CharacterIndex(c);
+    if (file < 0 || file >= kFileCount) return 0;
+    const Record* records[kGameCount];
+    for (int g = 0; g < kGameCount; ++g) records[g] = Find(file, g);
+    const auto [r, at] = ProfileSlot(records, c);
     return r && r->profiles.size() > at ? r->profiles[at] : 0;
 }
 
 bool Store::SetPowerUp(int file, Character c, uint8_t powerUp) {
-    if (file < 0 || file >= kFileCount || !records_[file][CharacterGame(c)]) {
-        return false;
-    }
-    std::vector<uint8_t>& profiles = records_[file][CharacterGame(c)]->profiles;
-    const size_t at = 1u + CharacterIndex(c);
-    if (profiles.size() <= at) profiles.resize(1u + CharactersOf(CharacterGame(c)).size(), 0);
+    if (file < 0 || file >= kFileCount) return false;
+    Record* records[kGameCount];
+    for (int g = 0; g < kGameCount; ++g) records[g] = records_[file][g] ? &*records_[file][g] : nullptr;
+    const auto [r, at] = ProfileSlot(records, c);
+    if (!r) return false;
+    std::vector<uint8_t>& profiles = r->profiles;
+    if (profiles.size() <= at) profiles.resize(std::max(at + 1, 1u + CharactersOf(r->game).size()), 0);
     profiles[0] = 1; // layout
     if (profiles[at] != powerUp) {
         profiles[at] = powerUp;
