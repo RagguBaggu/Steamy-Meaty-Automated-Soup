@@ -51,6 +51,7 @@ enum class Tile : uint8_t {
     Coin,  // collected by touching it (reported, the host collects)
     Block, // solid, and bumped from below (reported, the host bumps)
     Climb, // a vine or ladder: climbed with Up
+    Hidden, // an invisible block: passed through, bumped from below (reported)
 };
 
 struct PlayerView {

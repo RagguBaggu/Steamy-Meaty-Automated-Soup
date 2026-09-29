@@ -468,15 +468,52 @@ EnhancementsCheck pass.
 
 **The sweep** (`RandomizerCheck --only guestsweep`, a diagnostic, not a
 gate): a naive auto-runner (SMB1's enemies cleared, run right, jump at a
-wall or a gap) as big SMB3 Mario reaches an exit in 7 of SMB1's 32 levels
-(1-1, 3-2, 4-1 by the flagpole; 1-4, 2-4, 5-4, 6-4 by the axe); the rest
-end in the runner's own limits (mushroom platforms, lifts, lava timing,
-Hammer Bros' hammers, water). Every kind of exit is checked by its own
-staged run above; a sweep that plays each level to its end needs a real
-planner, left for later.
+wall or a gap) as big SMB3 Mario reaches an exit in 8 of SMB1's 32 levels
+(1-1, 3-1, 3-2, 4-1 by the flagpole; 1-4, 2-4, 5-4, 6-4 by the axe); the
+rest end in the runner's own limits (mushroom platforms, lava timing,
+Hammer Bros' hammers, a swimmer that needs taps, not a held button). Every
+kind of exit is checked by its own staged run; a sweep that plays each
+level to its end needs a real planner, left for later.
 
-**Left:** springboards (SMB1's springboard sprite launches its own
-player), riding SMB1's platforms and lifts, water (the band has none, so
-he walks SMB1's sea floor), hidden blocks, his pose in SMB1's scripted
-states (standing, where SMB3 has no flagpole pose), and the level
-preview's SMB1 Mario.
+**Finished the same day** (the gaps R6.2 first left):
+
+- **Invisible blocks.** SMB1's `$62`/`$63` (the port's `IsClimbableTile`,
+  which is `CODE_03E5FA`'s invisible-block test -- `ProbeLevelTile` hides
+  them from all but the head probe) are `Guest::Tile::Hidden`, SMB3's `$03`
+  (below page 0's floor, in `CODE_23D567`'s head-bump range): walked
+  through, bumped from below; SMB1's `BumpBlock` reveals it and his head
+  stops there (`PlayerEngine::HitCeiling`). R6.2 had them as vines.
+- **Springboards.** Landing on SMB1's springboard (`StartSpringboard`'s
+  `$070E`) is a trigger: SMB1's springboard holds the proxy while its plate
+  squashes, and when it lets go he bounces his own way -- SMB3's note-block
+  bounce, `$C8`, or `$90` when SMB1 chose its tall one because the jump was
+  timed (`PlayerEngine::Spring`).
+- **Platforms and lifts.** When SMB1's rider pass has the proxy standing on
+  one (it set it grounded though his frame had him in the air, or carried
+  and snapped it), he rides it where SMB1 put him (`PlayerEngine::Ride`):
+  his band cannot hold a moving sprite.
+- **Water.** SMB1's underwater levels set SMB3's whole-level water
+  (`$0584`, which `CODE_23C4BA` reads as water on every probe), so he swims
+  by SMB3's rules; above the level's top row is a ceiling, since SMB1 keeps
+  its swimmer below it.
+- **Poses.** In SMB1's scripted states he takes a pose of his own
+  (`PlaceStyle::pose`): SMB3's climb on the flagpole and a vine's exit, the
+  walk cycle (`DATA_21E958`) where SMB1 walks its player (into the castle,
+  the cutscene, a level's entrance), the death frame, else standing.
+- **The level preview.** "WORLD 1-1" shows him where SMB1's player stands
+  (`DATA_03F85B`'s screen `$60`, `$40`), its OAM entries parked, until the
+  level runs.
+
+Verified by staged runs on 1-1 and 2-2 (`CheckGuestPlayerHostMotions`): an
+invisible block walked through and bumped for its coin; a springboard's
+timed bounce launching him above the screen; 172 of 200 frames riding a
+moving girder, carried 50 pixels; strokes lifting him in 2-2 but not out of
+the water; SMB3's climb pose on 1-1's pole and a four-frame walk into the
+castle; the preview showing him in SMB1's player's place. A new
+`Game::DebugSpawnSprite` (SMB1) stages sprites the way the sprite list
+does.
+
+**Still open** (not R6.2's list): kicking SMB1's shells works (SMB1 decides
+it), but SMB3's grab-and-carry of them does not; SMB3 freezes the world
+while he grows or shrinks and SMB1's enemies keep moving; he draws behind
+SMB1's own sprites (the vine), GuGFX's fixed order.

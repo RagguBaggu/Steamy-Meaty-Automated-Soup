@@ -39,6 +39,7 @@ struct PlayerHostView {
     // This frame's controller 1, as $4219 and $4218 read it: B Y Sel St U D
     // L R, and A X L R.
     uint8_t padHi = 0, padLo = 0;
+    bool water = false; // the whole level is underwater
 };
 
 // A 16x16 cell of the host's level, its top-left in world pixels.
@@ -90,10 +91,12 @@ public:
     virtual void Begin(uint8_t powerUp, uint8_t frameCounter) = 0;
     // Put him at (x, y), standing, facing that way: a level's start, or a
     // host-owned state (a pipe, the flagpole, the death) moving the proxy.
-    // How a host-owned state shows him: `dying`, in his death pose;
-    // `behind`, behind the level's foreground (going into a pipe).
+    // How a host-owned state shows him: in a pose of his own (standing,
+    // walking, climbing a pole or vine, dying), and `behind` the level's
+    // foreground (going into a pipe).
+    enum class Pose : uint8_t { Stand, Walk, Climb, Dying };
     struct PlaceStyle {
-        bool dying = false;
+        Pose pose = Pose::Stand;
         bool behind = false;
     };
     virtual void Place(int x, int y, bool facingRight, const PlayerHostView& view, PlaceStyle style = {}) = 0;
@@ -113,6 +116,14 @@ public:
     virtual void Give(Item item) = 0;
     // One of his attacks hit something: a fireball bursts, as his own do.
     virtual void AttackUsed(int id) = 0;
+    // R6.2's host motions. Spring: a springboard launched him -- his own
+    // bounce, `tall` when the host's player timed the jump for its tall one.
+    // Ride: standing at (x, y) on something of the host's his band cannot
+    // hold (a moving platform). HitCeiling: his head stopped by a block that
+    // appeared there (an invisible block bumped).
+    virtual void Spring(bool tall) = 0;
+    virtual void Ride(int x, int y) = 0;
+    virtual void HitCeiling() = 0;
     virtual PlayerState State() const = 0;
     // This frame's sprites, host screen coordinates.
     virtual void Draw(std::vector<Soup::PPU::GuestObj>& out) = 0;

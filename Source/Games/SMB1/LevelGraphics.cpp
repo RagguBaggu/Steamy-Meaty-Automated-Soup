@@ -284,6 +284,9 @@ void Game::DrawLevelPreviewSprites() {
     // whatever Y it is handed -- which is what keeps the player's own OAM
     // entries ($34-$3B, bytes $D0-$EF) out of the wipe.
     const uint16_t parkFrom = DrawPlayerTileRows(0xB8, 0xD0);
+    if (GuestPlayerPreview()) { // not in the cartridge: a guest player stands there instead
+        for (uint32_t y = 0xD0; y < 0xF0; y += 4) bus_.Write8(kOAMBuffer + 1 + y, 0xF0);
+    }
 
     DrawPreviewSpriteRow(parkFrom); // CODE_03F885
     PlayerState00_EnterLevelSetup(); // CODE_039FBD

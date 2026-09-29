@@ -64,6 +64,12 @@ constexpr uint8_t kItemSlot = 0x07;         // a normal sprite slot, for the col
 constexpr uint8_t kTileCoin = 0x40;
 constexpr uint8_t kTileBlock = 0x60;
 constexpr uint8_t kTileClimb = 0x85;        // CODE_23C704's climbable tile (below page 2's floor)
+constexpr uint8_t kTileHidden = 0x03;       // below page 0's floor, in CODE_23D567's head-bump range ($03, probe 1)
+constexpr uint32_t kDATA_21E958 = 0x21E958; // the walking poses, power-up * 4 + frame (2 is standing)
+constexpr uint32_t kDATA_21E9DE = 0x21E9DE; // the climbing pose per power-up
+constexpr int kWalkFrameLength = 6;         // frames per step of a host-owned walk
+constexpr uint8_t kSpring = 0xC8;           // the note block's bounce
+constexpr uint8_t kSpringTall = 0x90;       // and its timed one
 constexpr uint32_t kDATA_21B02D = 0x21B02D; // the tail's box, X from him, by facing
 constexpr int kTailAttack = 2;
 
@@ -96,19 +102,19 @@ public:
         SetBand(view);
         // Deaths are the host's: none of his own is left running.
         W8(Ram::Level_Player_DeathState, 0x00);
-        if (style.dying) W8(Ram::Level_Player_CurrentPose, kDeathPose);
+        const int movedY = y - bandTop_ - Y();
         SetX(x);
         SetY(y - bandTop_);
         W8(Ram::Level_Player_XSpeed, 0x00);
         W8(Ram::Level_Player_YSpeed, 0x00);
-        W8(Ram::Level_Player_FacingDirection, facingRight ? 0x40 : 0x00);
+        if (style.pose != Pose::Climb) W8(Ram::Level_Player_FacingDirection, facingRight ? 0x40 : 0x00);
         // In the air: the host may put him anywhere (a room's drop-in), and
         // on the ground his own collision lands him on his next frame -- a
         // jump pressed then is not a jump from thin air.
         W8(kInAir, 0x01);
         dx_ = 0;
         sound_.fill(0);
-        // Drawn standing where the host put him.
+        SetPose(style.pose, movedY != 0);
         SetCamera(view);
         ParkOam();
         Run(0x20E237);
@@ -150,12 +156,35 @@ public:
         W8(Ram::Global_MusicCh1, 0x00);
     }
 
+    void Spring(bool tall) override {
+        // His own bouncy block's launch (CODE_288952's note block): $C8, and
+        // $90 for the timed jump.
+        W8(Ram::Level_Player_YSpeed, tall ? kSpringTall : kSpring);
+        W8(kInAir, 0x01);
+    }
+
+    void Ride(int x, int y) override {
+        SetX(x);
+        SetY(y - bandTop_);
+        W8(Ram::Level_Player_YSpeed, 0x00);
+        W8(kInAir, 0x00);
+    }
+
+    void HitCeiling() override {
+        // CODE_23D42D's answer to a solid tile over his head.
+        if ((R8(Ram::Level_Player_YSpeed) & 0x80) != 0) W8(Ram::Level_Player_YSpeed, 0x01);
+        W8(Ram::Level_Player_HitCeilingFlag, 0x01);
+    }
+
     void Step(const Guest::PlayerHostView& view) override {
         const int oldTop = bandTop_;
         SetBand(view);
         if (bandTop_ != oldTop) SetY(Y() - (bandTop_ - oldTop));
         SetCamera(view);
         FillTerrain(view);
+        // A whole level underwater: every probe reads as water
+        // (CODE_23C4BA's $0584 test).
+        W8(0x0584, view.water ? 0xFF : 0x00);
 
         // SMB3_PollJoypadInputs, player 1 only.
         const uint8_t press1 = static_cast<uint8_t>((view.padHi ^ lastHi_) & view.padHi);
@@ -376,12 +405,34 @@ private:
                             case Guest::Tile::Coin: tile = kTileCoin; break;
                             case Guest::Tile::Block: tile = kTileBlock; break;
                             case Guest::Tile::Climb: tile = kTileClimb; break;
+                            case Guest::Tile::Hidden: tile = kTileHidden; break;
                             default: break;
                         }
                     }
                     W8(0x7E0000u | ((rowBase + static_cast<uint32_t>(column)) & 0xFFFF), tile);
                 }
             }
+        }
+    }
+
+    // A host-owned state's pose: his own game's frames for it -- the walk
+    // cycle and standing frame of CODE_23CCE2's table, CODE_23CECA's climb
+    // (flipping as he moves), the death frame.
+    void SetPose(Guest::PlayerEngine::Pose pose, bool moving) {
+        const uint8_t powerUp = R8(Ram::Level_Player_CurrentPowerUp);
+        switch (pose) {
+            case Pose::Stand: W8(Ram::Level_Player_CurrentPose, R8(kDATA_21E958 + powerUp * 4u + 2u)); break;
+            case Pose::Walk:
+                walkTick_ = (walkTick_ + 1) % (kWalkFrameLength * 4);
+                W8(Ram::Level_Player_CurrentPose, R8(kDATA_21E958 + powerUp * 4u + static_cast<uint32_t>(walkTick_ / kWalkFrameLength)));
+                break;
+            case Pose::Climb:
+                W8(Ram::Level_Player_CurrentPose, R8(kDATA_21E9DE + powerUp));
+                if (moving && (++climbTick_ & 0x07) == 0) {
+                    W8(Ram::Level_Player_FacingDirection, static_cast<uint8_t>(R8(Ram::Level_Player_FacingDirection) ^ 0x40));
+                }
+                break;
+            case Pose::Dying: W8(Ram::Level_Player_CurrentPose, kDeathPose); break;
         }
     }
 
@@ -444,6 +495,7 @@ private:
     uint8_t lastHi_ = 0, lastLo_ = 0;
     std::array<uint8_t, 3> sound_{};
     LevelEngine::GuestPlayerHits hits_;
+    int walkTick_ = 0, climbTick_ = 0;
     uint8_t tileEmpty_ = 0, tileTop_ = 0, tileSolid_ = 0;
 };
 

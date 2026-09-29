@@ -1099,8 +1099,10 @@ here.
   triggers-only mode (`GuestPlayerTriggers`: pipes, warps, the flagpole,
   vine tops, the axe, with SMB1's conditions; his move kept when
   nothing fires), SMB1's vines are climbable in his band, and SMB1's
-  states and cutscene carry him. Next: R6.3, the other hosts and
-  characters.
+  states and cutscene carry him. Same day: SMB1's invisible blocks,
+  springboards (his own note-block bounce), platforms and lifts (ridden),
+  water (SMB3's whole-level water), his own poses in SMB1's scripted states
+  and the level preview. Next: R6.3, the other hosts and characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

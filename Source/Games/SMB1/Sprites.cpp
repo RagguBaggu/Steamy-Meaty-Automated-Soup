@@ -899,4 +899,15 @@ void Game::EraseAllSprites() {
     spriteToRandomlyGenerate_ = 0;
 }
 
+void Game::DebugSpawnSprite(uint8_t slot, uint8_t id, int x, int y) {
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, static_cast<uint8_t>(x));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, static_cast<uint8_t>(x >> 8));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, static_cast<uint8_t>(y));
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteID, slot, id);
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, slot, 0x01);
+    SlotWrite(kRAM_NorSpr_SpriteStatusFlags, slot, 0x00);
+    InitializeSprite(slot);
+}
+
 } // namespace Games::SMB1
