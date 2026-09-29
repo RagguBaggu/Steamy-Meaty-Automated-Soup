@@ -40,6 +40,10 @@ struct PlayerHostView {
     // L R, and A X L R.
     uint8_t padHi = 0, padLo = 0;
     bool water = false; // the whole level is underwater
+    // The OAM entry the host draws its own player from: he is drawn at its
+    // rank (GuestObj::before), in front of what the host's player would be
+    // in front of. 0xFF: behind every OAM entry.
+    uint8_t oamOrder = 0xFF;
 };
 
 // A 16x16 cell of the host's level, its top-left in world pixels.
@@ -52,6 +56,12 @@ struct PlayerState {
     int dx = 0;               // whole pixels moved right this frame
     int xSpeed = 0, ySpeed = 0; // 1/16 pixel a frame, + right and down
     bool onGround = true;
+    // His own game stops the world for him (a power-up's grow or shrink, the
+    // flower's flash): the host holds its enemies still too.
+    bool freezesWorld = false;
+    // He would pick up a shell he touches now: his own game's grab button is
+    // held and nothing stops him carrying (R6.x carry).
+    bool wantsCarry = false;
     bool facingRight = true;
     bool big = false;
     bool ducking = false;
@@ -122,6 +132,12 @@ public:
     // hold (a moving platform). HitCeiling: his head stopped by a block that
     // appeared there (an invisible block bumped).
     virtual void Spring(bool tall) = 0;
+    // Carrying a host object: his carrying poses while `carrying`; where the
+    // object goes this frame (the top-left of a 16x16 box, world pixels);
+    // and the kick that lets it go.
+    virtual void SetCarrying(bool carrying) = 0;
+    virtual Cell CarryPosition() const = 0;
+    virtual void KickPose() = 0;
     virtual void Ride(int x, int y) = 0;
     virtual void HitCeiling() = 0;
     virtual PlayerState State() const = 0;

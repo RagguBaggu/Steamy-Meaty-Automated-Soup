@@ -587,6 +587,9 @@ void Game::PlayerSpriteContact(uint8_t slot) {
     if ((frameCounter_ & 0x01) != 0) {
         return;
     }
+    if (static_cast<int>(slot) == guestCarrySlot_) {
+        return; // not in the cartridge: the shell a guest player carries
+    }
     if (SpriteIsFullyOffscreen()) {
         return;
     }
@@ -650,7 +653,12 @@ void Game::PlayerSpriteContact(uint8_t slot) {
         return;  // a squashed Goomba is harmless
     }
 
-    // CODE_03DEE9: kick the shell.
+    if (GuestPlayerGrabs(slot)) return; // not in the cartridge: a guest player picks it up (GuestPlayer.cpp)
+    KickShell(slot, status);
+}
+
+// CODE_03DEE9: kick the shell (status: its $0029 status flags).
+void Game::KickShell(uint8_t slot, uint8_t status) {
     soundCh1_ = kSound0060_KickShell;
     InitializeContactSprite(slot);
     SlotWrite(kRAM_NorSpr_ShellSpinFrame, slot, 0x00);

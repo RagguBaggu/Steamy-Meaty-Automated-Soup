@@ -513,7 +513,37 @@ castle; the preview showing him in SMB1's player's place. A new
 `Game::DebugSpawnSprite` (SMB1) stages sprites the way the sprite list
 does.
 
-**Still open** (not R6.2's list): kicking SMB1's shells works (SMB1 decides
-it), but SMB3's grab-and-carry of them does not; SMB3 freezes the world
-while he grows or shrinks and SMB1's enemies keep moving; he draws behind
-SMB1's own sprites (the vine), GuGFX's fixed order.
+**The three leftovers, closed the same day:**
+
+- **His game's freeze.** SMB3 stops the world while he grows, shrinks or
+  takes the flower (`$9C`, less a death or a pipe: `PlayerState::
+  freezesWorld`); SMB1 holds its sprites and timers still for it with its
+  own `$0747` freeze timer, as its own size changes do. His hurt blinking
+  is mirrored into SMB1's hurt timer exactly (set while he blinks, clear
+  otherwise): it is one of SMB1's slow timers, and left to run down it
+  outlasted his blinking by up to 40 frames, long enough for a Goomba's
+  touch to be spent on nothing.
+- **Carrying SMB1's shells.** Where SMB1 would kick a still shell
+  (`CODE_03DEE9`, split out as `Game::KickShell`), he picks it up if his
+  grab button is held (`PlayerState::wantsCarry`: SMB3's run button, not
+  swimming, climbing, in the shoe or a frog). The shell is held where SMB3
+  holds things (`CarryPosition`, `CODE_279671`'s offsets), its own motion
+  stopped, out of SMB1's contact with him, with SMB3's carrying poses
+  (`$06A4`/`$06A5`, which the held sprite's routine sets in SMB3); letting
+  go kicks it SMB1's way with SMB3's kick pose, and it is dropped if he is
+  hurt, leaves the normal state or the Koopa wakes. A held shell that
+  touches an enemy knocks both over, SMB3's rule.
+- **His sprite rank.** libSoup's `GuestObj::before` (new; the default,
+  0xFF, keeps every existing guest behind all of OAM): a guest object drawn
+  at OAM entry N's rank, in front of what N is in front of. SMB1 hands him
+  its own player's first entry (`$0B45 >> 2`, `PlayerHostView::oamOrder`),
+  so he is in front of the vine he climbs, as SMB1's player is.
+
+Verified: a guest object behind OAM by default, in front of entry 0 at its
+rank and behind it at entry 1's (a PPU-level check); shrinking freezes
+SMB1's Goomba for all 45 frames of it, and it walks on after; a staged
+Koopa stomped, its shell picked up with the run button, carried 90 frames
+in his hands with the carrying pose and kicked on letting go; his objects
+at SMB1's player's OAM entry. RandomizerCheck 361/361, `wram_gate.py
+--probe` 154/154 IDENTICAL, `Smb3Probe --check` and EnhancementsCheck
+pass.

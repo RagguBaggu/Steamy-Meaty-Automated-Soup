@@ -69,6 +69,8 @@ constexpr uint32_t kDATA_21E958 = 0x21E958; // the walking poses, power-up * 4 +
 constexpr uint32_t kDATA_21E9DE = 0x21E9DE; // the climbing pose per power-up
 constexpr int kWalkFrameLength = 6;         // frames per step of a host-owned walk
 constexpr uint8_t kSpring = 0xC8;           // the note block's bounce
+constexpr uint8_t kPowerUpFrog = 0x04;
+constexpr uint32_t kDATA_21AFC3 = 0x21AFC3; // a held sprite's X from him, by facing
 constexpr uint8_t kSpringTall = 0x90;       // and its timed one
 constexpr uint32_t kDATA_21B02D = 0x21B02D; // the tail's box, X from him, by facing
 constexpr int kTailAttack = 2;
@@ -163,6 +165,19 @@ public:
         W8(kInAir, 0x01);
     }
 
+    void SetCarrying(bool carrying) override { carrying_ = carrying; }
+
+    Guest::Cell CarryPosition() const override {
+        // CODE_279671: in front of him by DATA_21AFC3 (by facing), $0D below
+        // his box's top ($0F when small).
+        const bool right = (R8(Ram::Level_Player_FacingDirection) & 0x40) != 0;
+        const int dx = static_cast<int8_t>(R8(kDATA_21AFC3 + (right ? 0u : 1u)));
+        const int dy = R8(Ram::Level_Player_CurrentPowerUp) != 0 ? 0x0D : 0x0F;
+        return {X() + dx, Y() + bandTop_ + dy};
+    }
+
+    void KickPose() override { W8(Ram::Level_Player_KickAnimationTimer, 0x0C); } // CODE_27960x's kick
+
     void Ride(int x, int y) override {
         SetX(x);
         SetY(y - bandTop_);
@@ -205,6 +220,10 @@ public:
         W8(Ram::Level_TimerHundreds, 0x09);
         W8(Ram::Level_TimerTens, 0x09);
         W8(Ram::Level_TimerOnes, 0x09);
+        // What the held sprite's routine (CODE_279671) sets each frame for
+        // the carrying poses, the host's object being the held one.
+        W8(Ram::Level_Player_ShowCarryingAnimationFlag, carrying_ ? 0x01 : 0x00);
+        W8(Ram::Level_Player_CarryingSomethingFlag, carrying_ ? 0x01 : 0x00);
         ParkOam();
 
         const int before = X();
@@ -245,6 +264,14 @@ public:
         s.ducking = R8(Ram::Level_Player_DuckingFlag) != 0;
         s.star = R8(Ram::Level_Player_StarPowerTimer) != 0;
         s.invulnerable = R8(Ram::Level_Player_HurtTimer) != 0;
+        // CODE_23BFA7's $9C: a death, a pipe, the smoke puff, the flower's
+        // flash, a size change. The death and pipes are the host's.
+        s.freezesWorld = R8(0x9C) != 0 && R8(Ram::Level_Player_DeathState) == 0 && R8(0x0571) == 0;
+        // SMB3 grabs with the run button held (Hold1 bit 6, after CODE_23DF67's
+        // remap); not swimming, climbing, in the shoe, or as a frog.
+        s.wantsCarry = (R8(Ram::Global_ControllerHold1) & 0x40) != 0 && R8(Ram::Level_Player_IsSwimmingFlag) == 0 &&
+                       R8(Ram::Level_Player_IsClimbingFlag) == 0 && R8(Ram::Level_Player_InKuriboShoeFlag) == 0 &&
+                       R8(Ram::Level_Player_CurrentPowerUp) != kPowerUpFrog;
         std::copy(sound_.begin(), sound_.end(), s.sound);
         for (const auto& [x, y] : hits_.bumped) s.bumped.push_back({x & ~0x0F, (y & ~0x0F) + bandTop_});
         for (const auto& [x, y] : hits_.coins) s.coins.push_back({x & ~0x0F, (y & ~0x0F) + bandTop_});
@@ -311,6 +338,7 @@ public:
             o.large = (size & 0x02) != 0;
             o.bank = bank;
             o.obsel = kObsel;
+            o.before = oamOrder_;
             out.push_back(o);
         }
     }
@@ -372,6 +400,7 @@ private:
     void SetBand(const Guest::PlayerHostView& view) {
         bandTop_ = view.cameraY - kScreenTopRow * 16;
         hostCameraY_ = view.cameraY;
+        oamOrder_ = view.oamOrder;
     }
 
     void SetCamera(const Guest::PlayerHostView& view) {
@@ -496,6 +525,8 @@ private:
     std::array<uint8_t, 3> sound_{};
     LevelEngine::GuestPlayerHits hits_;
     int walkTick_ = 0, climbTick_ = 0;
+    uint8_t oamOrder_ = 0xFF;
+    bool carrying_ = false;
     uint8_t tileEmpty_ = 0, tileTop_ = 0, tileSolid_ = 0;
 };
 

@@ -1102,7 +1102,10 @@ here.
   states and cutscene carry him. Same day: SMB1's invisible blocks,
   springboards (his own note-block bounce), platforms and lifts (ridden),
   water (SMB3's whole-level water), his own poses in SMB1's scripted states
-  and the level preview. Next: R6.3, the other hosts and characters.
+  and the level preview; then his game's freeze holding SMB1 still,
+  carrying SMB1's shells, and his sprite rank (libSoup's
+  `GuestObj::before`: a guest object at an OAM entry's rank). Next: R6.3,
+  the other hosts and characters.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

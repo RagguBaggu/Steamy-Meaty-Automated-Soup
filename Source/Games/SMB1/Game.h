@@ -956,6 +956,7 @@ private:
     void BounceSpriteUpwards(uint8_t slot, uint8_t a);   // CODE_03E789 -> CODE_03E79D
     void KillSpriteWithFireball(uint8_t slot);  // CODE_03DCD5
     void PlayerSpriteContact(uint8_t slot);     // CODE_03DE55
+    void KickShell(uint8_t slot, uint8_t status); // CODE_03DEE9 (split out for a guest player's release)
     void CollectPowerup(uint8_t slot);          // CODE_03DDFA
     void StompOrHurtPlayer(uint8_t slot);       // CODE_03DF15
     void HurtPlayerFromSprite(uint8_t slot);    // CODE_03DF4D
@@ -1047,6 +1048,10 @@ private:
     void GuestPlayerLevelHits(const Guest::PlayerState& s);
     void GuestPlayerAttacks();
     void GuestPlayerTriggers();           // PlayerNormalBody: SMB1's collision, for its triggers only
+    bool GuestPlayerGrabs(uint8_t slot);  // PlayerSpriteContact: he picks the shell up instead of kicking it
+    void GuestPlayerCarry(const Guest::PlayerState& s); // GuestPlayerStep: the carried shell follows him, or is let go
+    void GuestPlayerCarryHits();          // after the sprite loop: the carried shell against SMB1's enemies
+    int guestCarrySlot_ = -1;             // the SMB1 sprite slot he carries
     bool guestTriggersOnly_ = false;
     uint8_t guestPlayerFrameAt_ = 0;      // the frame counter GuestPlayerFrame last ran at
     Guest::PlayerEngine* GuestPlayerAcquire();

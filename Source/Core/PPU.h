@@ -175,6 +175,12 @@ public:
         bool large = false;
         uint8_t bank = 0;
         uint8_t obsel = 0;  // the guest game's $2101
+        // Its place in sprite priority: in front of OAM entry `before` (and
+        // so of everything that entry is in front of), behind the entries
+        // ahead of it -- a guest standing in for a game's own sprite takes
+        // that sprite's rank. 0xFF, the default: behind every OAM entry.
+        // Either way it is outside the per-line limits.
+        uint8_t before = 0xFF;
     };
     static constexpr int kMaxGuestObjs = 128;
     void SetGuestObjs(const std::vector<GuestObj>& objs);
@@ -304,6 +310,7 @@ private:
         int priority;       // 0-3
         bool xflip, yflip;
         uint8_t guestBank;  // GuGFX: 0 = VRAM/CGRAM, else the guest bank drawn from
+        uint8_t guestBefore; // GuGFX guest objects: GuestObj::before
     };
 
     SpriteInfo DecodeSprite(int index) const;

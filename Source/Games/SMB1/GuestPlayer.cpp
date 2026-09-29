@@ -44,6 +44,7 @@ Guest::PlayerHostView Game::GuestPlayerView() {
     v.padHi = p1CtrlDisableLo_;
     v.padLo = p1CtrlDisableHi_;
     v.water = currentLevelType_ == 0x00;
+    v.oamOrder = static_cast<uint8_t>(bus_.Read8(kSpriteOAMIndexTable) >> 2); // CODE_03FB58's first entry
     return v;
 }
 
@@ -297,14 +298,21 @@ void Game::GuestPlayerStep() {
     guestPlayerStepped_ = true;
     GuestPlayerSounds(s);
     GuestPlayerLevelHits(s);
+    GuestPlayerCarry(s);
     // His blinking after a hit and his star, as SMB1's own timers, so its
-    // enemies leave him alone or die at his touch. SMB1's star music ends at
-    // 4 (Gameplay): held above it while his star lasts, brought down to it
-    // when it ends.
-    if (s.invulnerable && timers0788_[kTimerHurt] < 0x02) timers0788_[kTimerHurt] = 0x02;
+    // enemies leave him alone or die at his touch. The hurt timer is exactly
+    // his blinking: it is one of SMB1's slow timers (a step every 21
+    // frames), so left to run down it would outlast his by up to 40 frames.
+    // SMB1's star music ends at 4 (Gameplay): held above it while his star
+    // lasts, brought down to it when it ends.
+    timers0788_[kTimerHurt] = s.invulnerable ? 0x02 : 0x00;
     if (s.star && timers0788_[kTimerStarPower] < 0x05) timers0788_[kTimerStarPower] = 0x05;
     if (!s.star && guestPlayerStar_ && timers0788_[kTimerStarPower] > 0x04) timers0788_[kTimerStarPower] = 0x04;
     guestPlayerStar_ = s.star;
+    // His own game's freeze (growing, shrinking, the flower's flash) holds
+    // SMB1's enemies and timers as its own size changes do: $0747 above zero
+    // stops them (DecrementTimers, the sprite loop), and runs down after.
+    if (s.freezesWorld && freezeSpritesTimer_ < 0x02) freezeSpritesTimer_ = 0x02;
     // Out of the level: the rest is SMB1's.
     if ((static_cast<uint8_t>(playerYPosHi_ - 0x02) & 0x80) == 0) {
         guestPlayerFallen_ = true;
@@ -358,6 +366,78 @@ void Game::GuestPlayerAfterContact() {
         guestPlayer_->Ride(x, y);
     }
     GuestPlayerAttacks();
+    GuestPlayerCarryHits();
+}
+
+// PlayerSpriteContact, where SMB1 would kick a still shell: with his grab
+// button held he picks it up instead (SMB3's rule, the character's).
+bool Game::GuestPlayerGrabs(uint8_t slot) {
+    if (guestPlayer_ == nullptr || guestCarrySlot_ >= 0 || !GuestPlayerSteps() || !guestPlayer_->State().wantsCarry) {
+        return false;
+    }
+    guestCarrySlot_ = slot;
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    guestPlayer_->SetCarrying(true);
+    return true;
+}
+
+// The shell he carries: held where his game holds things, its own motion
+// stopped; let go (a kick, SMB1's own) when he lets go of the grab button,
+// and simply dropped when he cannot hold it any more (hurt, a pipe, the
+// shell waking up and walking off).
+void Game::GuestPlayerCarry(const Guest::PlayerState& s) {
+    if (guestCarrySlot_ < 0) {
+        return;
+    }
+    const auto slot = static_cast<uint8_t>(guestCarrySlot_);
+    const uint8_t status = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    const bool stillShell = SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) != 0 && (status & 0xA0) == 0 &&
+                            (status & 0x07) >= 0x02;
+    if (!stillShell || s.invulnerable || playerCurrentState_ != 0x08) {
+        guestCarrySlot_ = -1;
+        guestPlayer_->SetCarrying(false);
+        return;
+    }
+    // In his hands: an SMB1 shell's Y is its 24-pixel Koopa's top, the shell
+    // drawn in the lower 16.
+    const Guest::Cell at = guestPlayer_->CarryPosition();
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, static_cast<uint8_t>(at.x));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, static_cast<uint8_t>(at.x >> 8));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, static_cast<uint8_t>(at.y - 0x08));
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, static_cast<uint8_t>(1 + ((at.y - 0x08) >> 8)));
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
+    if (!s.wantsCarry) {
+        guestCarrySlot_ = -1;
+        guestPlayer_->SetCarrying(false);
+        guestPlayer_->KickPose();
+        KickShell(slot, status);
+    }
+}
+
+// SMB3's held shell knocks over an enemy it touches, and goes itself.
+void Game::GuestPlayerCarryHits() {
+    if (guestCarrySlot_ < 0) {
+        return;
+    }
+    const auto shell = static_cast<uint8_t>(guestCarrySlot_);
+    const uint8_t* a = wram_ + kTblHitboxLeft + (shell + 1u) * 4u;
+    for (uint8_t slot = 0; slot < 9; ++slot) {
+        if (slot == shell || SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 ||
+            SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_PulleyGirderPlatform) {
+            continue;
+        }
+        const uint8_t* b = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        if (a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1]) {
+            continue;
+        }
+        KillSprite(slot);
+        KillSprite(shell);
+        guestCarrySlot_ = -1;
+        guestPlayer_->SetCarrying(false);
+        return;
+    }
 }
 
 // His fireballs, hammers and tail against SMB1's enemies, by their hitboxes

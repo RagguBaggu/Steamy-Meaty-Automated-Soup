@@ -730,6 +730,29 @@ void CheckGuGfxPpu() {
     Check((rgb(noColors[at]) & 0xFF0000) != 0 && (rgb(noColors[at]) & 0x00FF00) == 0,
           "a bank without colours: the bank's tile (colour 2) in CGRAM's blue");
     Check(noBank == before, "a tag naming a bank that was never set up draws from VRAM");
+
+    // A guest object over OAM entry 0: behind it by default, in front of it
+    // at its rank (GuestObj::before, a guest player standing in for a game's
+    // own), behind it again at a later entry's.
+    Soup::PPU::GuestObj o;
+    o.x = 40;
+    o.y = 40;
+    o.tile = 0x01;
+    o.attr = 0x00;
+    o.bank = 3;
+    o.obsel = 0x00;
+    std::vector<uint32_t> behind(256 * 224), front(256 * 224), later(256 * 224);
+    ppu.SetGuestObjs({o});
+    render(behind);
+    o.before = 0;
+    ppu.SetGuestObjs({o});
+    render(front);
+    o.before = 1;
+    ppu.SetGuestObjs({o});
+    render(later);
+    ppu.ClearGuestObjs();
+    Check(rgb(behind[at]) == rgb(before[at]) && (rgb(front[at]) & 0x00FF00) != 0 && rgb(later[at]) == rgb(before[at]),
+          "a guest object is behind OAM by default, in front of entry 0 at its rank, behind it at entry 1's");
 }
 
 // --- SaveData's modes ---------------------------------------------------------------
@@ -5931,6 +5954,110 @@ void CheckGuestPlayerHostMotions() {
     }
 }
 
+// The three leftovers: his own game's freeze holding SMB1 still, carrying
+// an SMB1 shell, and drawing at SMB1's player's rank.
+void CheckGuestPlayerLeftovers() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- R6: his freeze, carrying SMB1's shells, his sprite rank --\n");
+    char what[300];
+    // Shrinking: SMB3 stops the world while he changes size; SMB1's Goomba
+    // stands still for it.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_freeze")) {
+            Check(false, "SMB1 1-1 with a guest player");
+            return;
+        }
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        int slot = -1;
+        bool shrinking = false;
+        for (int f = 0; f < 900 && !shrinking; ++f) {
+            bool close = false;
+            for (int k = 0; k < 6; ++k) {
+                if (Wram(r, 0x0010 + k) != 0 && Wram(r, 0x001C + k) == 0x06 && Smb1SlotX(r, k) - g->State().x < 0x50) {
+                    close = true;
+                    slot = k;
+                }
+            }
+            r.Frame(close ? 0 : Input::kRight);
+            shrinking = g->State().freezesWorld;
+        }
+        int frozenFrames = 0, movedWhileFrozen = 0;
+        int x = slot >= 0 ? Smb1SlotX(r, slot) : 0;
+        for (int f = 0; f < 120 && shrinking; ++f) {
+            r.Frame(0);
+            const int now = Smb1SlotX(r, slot);
+            if (g->State().freezesWorld) {
+                ++frozenFrames;
+                movedWhileFrozen += now != x;
+            }
+            x = now;
+        }
+        const bool movesAfter = [&] {
+            const int x0 = Smb1SlotX(r, slot);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            return Smb1SlotX(r, slot) != x0 || Wram(r, 0x0010 + slot) == 0;
+        }();
+        std::snprintf(what, sizeof what,
+                      "shrinking by SMB3's rules freezes SMB1's Goomba too (%d frames frozen, %d of them moving), and it walks on after",
+                      frozenFrames, movedWhileFrozen);
+        Check(shrinking && frozenFrames > 10 && movedWhileFrozen == 0 && movesAfter, what);
+    }
+    // A shell: stomp a Koopa, pick the shell up with the run button, carry
+    // it, let go to kick it.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_carry")) return;
+        auto* g = r.cart->DebugGuestDirector().PlayerFor(3);
+        constexpr int kSlot = 5; // out of 1-1's own spawns' way
+        r.cart->Smb1().DebugSpawnSprite(kSlot, 0x00, 0x90, 0xB0); // a green Koopa on the ground (its init adds 8)
+        r.Frame(0);
+        g->Place(0x88, 0x40, true, Smb1CameraView(r));
+        bool shelled = false;
+        for (int f = 0; f < 60 && !shelled; ++f) {
+            r.Frame(0);
+            shelled = (Wram(r, 0x0029 + kSlot) & 0x07) >= 0x02 && (Wram(r, 0x0029 + kSlot) & 0x80) == 0;
+        }
+        // Coming down on the still shell with the run button held: SMB1 would
+        // kick it; he picks it up.
+        for (int f = 0; f < 30; ++f) r.Frame(Input::kY);
+        int carried = 0, followed = 0;
+        bool pose = false;
+        for (int f = 0; f < 90; ++f) {
+            r.Frame(static_cast<uint16_t>(Input::kY | ((f / 20) % 2 ? Input::kRight : Input::kLeft)));
+            if (g->DebugPeek(0x7E0000u | Ram::Level_Player_ShowCarryingAnimationFlag) != 0) {
+                ++carried;
+                pose = true;
+                const auto c = g->CarryPosition();
+                followed += Smb1SlotX(r, kSlot) == c.x;
+            }
+        }
+        r.Shot("guest_player_carry");
+        const int heldX = Smb1SlotX(r, kSlot);
+        bool kicked = false;
+        for (int f = 0; f < 30 && !kicked; ++f) {
+            r.Frame(0);
+            kicked = (Wram(r, 0x0029 + kSlot) & 0x80) != 0 && Wram(r, 0x005E + kSlot) != 0;
+        }
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        std::snprintf(what, sizeof what,
+                      "an SMB1 shell: picked up with the run button (carried %d frames, following his hands %d), carrying pose %s, kicked on letting go (%s, from x %d to %d)",
+                      carried, followed, pose ? "yes" : "no", kicked ? "yes" : "no", heldX, Smb1SlotX(r, kSlot));
+        Check(shelled && carried > 30 && followed > 30 && kicked && std::abs(Smb1SlotX(r, kSlot) - heldX) > 0x20, what);
+    }
+    // His rank: the objects he is drawn with sit at SMB1's player's OAM entry.
+    {
+        Rig r;
+        if (!EnterSmb1AsSmb3Mario(r, 1, "smas_randomizer_check_guest_rank")) return;
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        const uint8_t entry = static_cast<uint8_t>(Wram(r, 0x0B45) >> 2);
+        bool ranked = !r.ppu.GuestObjs().empty();
+        for (const auto& o : r.ppu.GuestObjs()) ranked = ranked && o.before == entry;
+        std::snprintf(what, sizeof what, "he is drawn at SMB1's player's rank (OAM entry $%02X), not behind every sprite", entry);
+        Check(ranked, what);
+    }
+}
+
 // R6.2's sweep (a diagnostic, --only guestsweep): the auto-runner through
 // each of SMB1's 32 levels as big SMB3 Mario, and the exit each reaches.
 void SweepGuestPlayerExits() {
@@ -6092,6 +6219,7 @@ int main(int argc, char** argv) {
         CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
         CheckGuestPlayerTransitions();
         CheckGuestPlayerHostMotions();
+        CheckGuestPlayerLeftovers();
     } else if (g_only == "players") {
         CheckDetourPlayers();
         CheckHostCharacters();
@@ -6150,6 +6278,7 @@ int main(int argc, char** argv) {
         CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
         CheckGuestPlayerTransitions();
         CheckGuestPlayerHostMotions();
+        CheckGuestPlayerLeftovers();
     }
     std::printf("\nRANDOMIZER CHECK: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS", g_failures,
                 g_failures == 1 ? "" : "s");

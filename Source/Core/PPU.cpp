@@ -305,6 +305,7 @@ int PPU::DecodeGuestObjs(SpriteInfo* sprites) const {
         const uint16_t secondBase = static_cast<uint16_t>(base + (((o.obsel >> 3) & 0x03) + 1) * 0x1000);
         info.charBaseWords = (o.tile & 0x100) != 0 ? secondBase : base;
         info.guestBank = o.bank;
+        info.guestBefore = o.before;
     }
     return count;
 }
@@ -439,14 +440,35 @@ int PPU::BuildScanlineSprites(const SpriteInfo* sprites, int guestCount, int y, 
 
     // Emit survivors back in priority order: DecodeSpritePixel takes the
     // first opaque hit, so the highest-priority sprite must come first.
+    // GuGFX guest sprites are outside both limits: one with a `before` goes
+    // in at that OAM entry's rank (ahead of the first survivor ranked at or
+    // behind it), the rest last.
+    int rankOf[128];
+    bool anyRanked = false;
+    for (int g = 0; g < guestCount; ++g) anyRanked = anyRanked || sprites[128 + g].guestBefore < 128;
+    if (anyRanked) {
+        for (int n = 0; n < 128; ++n) rankOf[SpritePriorityIndex(n)] = n;
+    }
+    auto guestOnLine = [&](int g) {
+        const SpriteInfo& s = sprites[128 + g];
+        return SpriteTouchesScanline(s, y) && s.x + s.width > 0;
+    };
     int count = 0;
+    bool emitted[kMaxGuestObjs] = {};
     for (int k = keepFrom; k < candidateCount; ++k) {
+        if (anyRanked) {
+            for (int g = 0; g < guestCount; ++g) {
+                const uint8_t before = sprites[128 + g].guestBefore;
+                if (!emitted[g] && before < 128 && rankOf[before] <= rankOf[candidates[k]] && guestOnLine(g)) {
+                    outIndices[count++] = 128 + g;
+                    emitted[g] = true;
+                }
+            }
+        }
         outIndices[count++] = candidates[k];
     }
-    // GuGFX guest sprites last, outside both limits.
     for (int g = 0; g < guestCount; ++g) {
-        const SpriteInfo& s = sprites[128 + g];
-        if (SpriteTouchesScanline(s, y) && s.x + s.width > 0) {
+        if (!emitted[g] && guestOnLine(g)) {
             outIndices[count++] = 128 + g;
         }
     }
