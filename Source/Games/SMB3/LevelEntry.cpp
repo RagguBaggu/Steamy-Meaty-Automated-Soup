@@ -124,6 +124,7 @@ void Game::RunLevelSetup(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelSetup setup(bus_);
     setup.SetIoHook(&Game::TraceIo, this);
     setup.lookCharacter = lookCharacter_;
+    setup.levelIdentity = &options_.levelIdentity; // not in the cartridge: a content pack's level identity
     try {
         setup.Run(address, a, x, y);
     } catch (const LevelSetup::NotTranslated& e) {
@@ -136,6 +137,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     LevelEngine engine(bus_);
     engine.SetIoHook(&Game::TraceIo, this);
     engine.lookCharacter = lookCharacter_;
+    engine.levelIdentity = &options_.levelIdentity; // not in the cartridge: a content pack's level identity
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
@@ -383,6 +385,46 @@ Game::Next Game::EnterLevel_CODE_208516() {
     return Next::Level_208691;
 }
 
+void Game::ApplyLevelSource() {
+    // Not in the cartridge (docs/EDITOR_PLAN.md §2): a content pack may put
+    // the level just picked elsewhere. Both the current pointers and the
+    // "previous" ones CODE_29BF84 set with them move together, as
+    // DebugForceLevel's do; the tileset goes with the level. CODE_29C030
+    // leaves the previous sprite list's bank ($023C) alone -- every vanilla
+    // list shares the bank the map entry set -- but a pack's list may sit in
+    // another, and returning from the level's second area reloads it from
+    // there, so it is written too.
+    if (!options_.levelSource) {
+        return;
+    }
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    const uint8_t row = static_cast<uint8_t>(R8(Ram::Overworld_Mario_YPosLo + player) >> 4);
+    const uint8_t column = static_cast<uint8_t>((R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
+                                                (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+    const Smb3LevelQuery query{world, static_cast<uint16_t>((world << 12) | (row << 8) | column),
+                               R8(Ram::Overworld_OWSprIDBeingEntered)};
+    auto read24 = [this](uint32_t lo) {
+        return static_cast<uint32_t>(R8(lo)) | (static_cast<uint32_t>(R8(lo + 1)) << 8) |
+               (static_cast<uint32_t>(R8(lo + 2)) << 16);
+    };
+    Smb3LevelPointers pointers{read24(Ram::Level_LevelDataPtrLo), read24(Ram::Level_SpriteDataPtrLo),
+                               R8(Ram::Global_TilesetFromHeader)};
+    const Smb3LevelPointers before = pointers;
+    options_.levelSource(query, pointers);
+    if (pointers.level == before.level && pointers.sprites == before.sprites && pointers.tileset == before.tileset) {
+        return;
+    }
+    W8(Ram::Global_TilesetFromHeader, pointers.tileset);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint8_t l = static_cast<uint8_t>(pointers.level >> (8 * i)), s = static_cast<uint8_t>(pointers.sprites >> (8 * i));
+        W8(Ram::Level_LevelDataPtrLo + i, l);
+        W8(Ram::Level_PreviousLevelDataLo + i, l);
+        W8(Ram::Level_SpriteDataPtrLo + i, s);
+        W8(Ram::Level_PreviousSpriteDataLo + i, s);
+    }
+}
+
 Game::Next Game::LevelFromMap_CODE_208691() {
     // CODE_208691 ($208691; line 777): scroll and RAM cleared, the level
     // picked (CODE_29BF84) and the RAM it starts from.
@@ -435,6 +477,7 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         return *next; // not in the cartridge: another game's level, played there (Foreign.cpp)
     }
     RandoCharacterAtLevelStart(characterSlot); // not in the cartridge: the slot's character (Randomizer.cpp)
+    ApplyLevelSource(); // not in the cartridge: a content pack's level (Games/Common/LevelSource.h)
     if (debugForceLevel_ != 0) {
         // Game::DebugForceLevel: CODE_29BF84's pick replaced.
         const uint32_t level = debugForceLevel_, sprites = debugForceSprites_;

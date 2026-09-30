@@ -347,8 +347,12 @@ loop:
 void LevelSetup::CODE_22E134() {
     Rep(0x20);
     LdyImm(0x00);
-    Ldx(Ram::Level_PreviousLevelDataBank);
-    Lda(Ram::Level_PreviousLevelDataLo);
+    // LDX $1EBD / LDA $1EBB, through the level identity (not in the
+    // cartridge: a content pack's level answers as the level it names,
+    // RegisterMachine::levelIdentity; unset, these are the two bytes).
+    const uint32_t identity = PreviousLevelIdentity();
+    LdxImm(static_cast<uint16_t>(identity >> 16));
+    LdaImm(static_cast<uint16_t>(identity));
     Cpx(0x25);
     if (!Z()) goto CODE_22E173;
     Cmp(kLevel_3_1_Main);

@@ -868,10 +868,12 @@ CODE_20E72E:
     LdaImm(0x02);
     goto CODE_20E752;
 CODE_20E742:
-    Lda(Ram::Level_PreviousLevelDataLo);
+    // LDA $1EBB / LDA $1EBC, through the level identity (not in the
+    // cartridge: RegisterMachine::levelIdentity; unset, these are the bytes).
+    LdaImm(static_cast<uint8_t>(PreviousLevelIdentity()));
     Cmp(0xA4);
     if (!Z()) goto CODE_20E750;
-    Lda(Ram::Level_PreviousLevelDataHi);
+    LdaImm(static_cast<uint8_t>(PreviousLevelIdentity() >> 8));
     Cmp(0xB7);
     if (Z()) goto CODE_20E72E;
 CODE_20E750:

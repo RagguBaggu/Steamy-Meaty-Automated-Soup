@@ -79,6 +79,31 @@ builds covers every byte of state, not only the columns a mode prints.
   and build dir. `--capture` records a new baseline and pins HEAD.
   `--only` selects runs.
 
+### `relocation_ab.py`: levels played from somewhere else
+
+Content packs put levels in the ROM image's free banks and point the game at
+them through `Options::levelSource` (`docs/EDITOR_PLAN.md` §2,
+`Source/Games/Common/LevelSource.h`). `--relocate-levels` does that to the
+cartridge's own levels: SMB1's and SMBLL's level-data bank halves
+(`$04`/`$0E:8000-FFFF`) are copied `$40` banks up, and every area is pointed
+there. `--digest-mask F5,FC,FF` leaves the three bytes that hold the
+streams' bank out of the digest. `--relocate-blank` is the same with the copy
+left `$FF`.
+
+`relocation_ab.py --probe PATH` runs every probe run of `wram_gate.py` twice,
+with and without `--relocate-levels`, and requires the outputs identical.
+The level sweeps' `--ram` columns and `--map16`'s `PIPE` line print the
+pointers outright, so a line there may differ only by a level bank on one
+side and the same bank `$40` up on the other. It also runs two controls
+first:
+
+- without the mask, the digests must differ, and only in page 0;
+- with the copy blanked, play must change.
+
+The Toad scenes load no level, so they're compared but counted as not
+covering the hook. As of 2026-09-30: 152/152 identical, 216 area loads
+relocated. SMB3's counterpart is `Smb3Probe --panel-ab`.
+
 ## `--entry`: the level-entry trace
 
 `Smb1PlayerProbe --entry` is a second, input-free trace of the level-entry

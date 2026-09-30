@@ -780,6 +780,19 @@ int main(int argc, char** argv) {
     // diffs these, so a byte that moves on a path no column prints still
     // shows up.
     bool stateDigest = false;
+    // --relocate-levels: the level-source A/B (docs/EDITOR_PLAN.md §2, E0).
+    // SMB1's and The Lost Levels' level-data bank halves ($04/$0E:8000-FFFF)
+    // are copied $40 banks up, into the ROM image's free space, and every
+    // area is pointed there through Options::levelSource. The game must
+    // play identically; only the pointers' bank bytes can differ, which
+    // --digest-mask F5,FC,FF leaves out of the digest (run both sides with
+    // it). relocation_ab.py drives the comparison.
+    bool relocateLevels = false;
+    // --relocate-blank: the A/B's positive control -- the same, but the
+    // copy is left $FF, so a game that really reads the moved streams plays
+    // differently.
+    bool relocateBlank = false;
+    std::vector<uint16_t> digestMask;
     int oamSlot = -1;
     struct Poke {
         int frame;
@@ -878,6 +891,20 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--state-digest") == 0) {
             stateDigest = true;
+        } else if (std::strcmp(argv[i], "--relocate-levels") == 0) {
+            relocateLevels = true;
+        } else if (std::strcmp(argv[i], "--relocate-blank") == 0) {
+            relocateLevels = relocateBlank = true;
+        } else if (std::strcmp(argv[i], "--digest-mask") == 0 && i + 1 < argc) {
+            for (const char* p = argv[++i]; *p != '\0';) {
+                char* end = nullptr;
+                digestMask.push_back(static_cast<uint16_t>(std::strtoul(p, &end, 16)));
+                p = (*end == ',') ? end + 1 : end;
+                if (end == p && *p != '\0') {
+                    std::fprintf(stderr, "--digest-mask takes hex addresses, comma-separated\n");
+                    return 2;
+                }
+            }
         } else if (std::strcmp(argv[i], "--l2check") == 0) {
             l2check = true;
         } else if (std::strcmp(argv[i], "--scroll") == 0 && i + 1 < argc) {
@@ -1042,6 +1069,47 @@ int main(int argc, char** argv) {
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
 
+    // --relocate-levels: before anything builds a guest machine, which copies
+    // the ROM when it is made.
+    constexpr uint32_t kRelocateBanks = 0x400000;
+    int relocatedAreas = 0; // areas the level source moved: the A/B's coverage
+    struct ReportRelocated {
+        const bool& on;
+        const int& count;
+        ~ReportRelocated() {
+            if (on) {
+                std::fprintf(stderr, "relocated areas: %d\n", count);
+            }
+        }
+    } reportRelocated{relocateLevels, relocatedAreas};
+    if (relocateLevels) {
+        for (uint32_t bank : {0x048000u, 0x0E8000u}) {
+            std::vector<uint8_t> half(0x8000, 0xFF);
+            for (uint32_t k = 0; k < half.size() && !relocateBlank; ++k) {
+                half[k] = bus.Read8(bank + k);
+            }
+            bus.MapROMRegion(bank + kRelocateBanks, half.data(), half.size());
+        }
+    }
+    // Every frame, as the app's UI::ApplyGameOptions does: Cartridge makes a
+    // fresh module per launch, which starts with the faithful defaults.
+    auto applyOptions = [&]() {
+        if (!relocateLevels) {
+            return;
+        }
+        const Games::SmbLevelSource moveUp = [&](const Games::SmbAreaQuery&, Games::SmbAreaStreams& streams) {
+            streams.objects += kRelocateBanks;
+            streams.sprites += kRelocateBanks;
+            ++relocatedAreas;
+        };
+        Games::SMB1::Game::Options smb1;
+        smb1.levelSource = moveUp;
+        cart.Smb1().SetOptions(smb1);
+        Games::SMBLL::Game::Options smbll;
+        smbll.levelSource = moveUp;
+        cart.Smbll().SetOptions(smbll);
+    };
+
     int digestFrame = 0;
     auto emitDigest = [&]() {
         if (!stateDigest) {
@@ -1050,6 +1118,9 @@ int main(int argc, char** argv) {
         auto fnv = [](uint32_t h, uint8_t byte) { return (h ^ byte) * 16777619u; };
         const uint8_t active = cart.ActiveGameX2();
         auto peek = [&](uint16_t address) -> uint8_t {
+            if (std::find(digestMask.begin(), digestMask.end(), address) != digestMask.end()) {
+                return 0;
+            }
             if (active == 2) {
                 return cart.Smb1().DebugPeekRam(address);
             }
@@ -1118,6 +1189,7 @@ int main(int argc, char** argv) {
                 pad |= Soup::Input::kStart;
             }
             input.DebugSetState(0, pad);
+            applyOptions();
             cart.RunFrame();
             running = g.GameMode() == 1 && g.CurrentState() == 3;
         }
@@ -1177,6 +1249,7 @@ int main(int argc, char** argv) {
                 read != log.ports.end() && log.portsAreReads && !replayEcho) {
                 portsRead->read = read->second;
             }
+            applyOptions();
             cart.RunFrame();
             emitDigest();
             std::printf("R %04d", t);
@@ -1259,6 +1332,7 @@ int main(int argc, char** argv) {
                 }
             }
             input.DebugSetState(0, pad);
+            applyOptions();
             cart.RunFrame();
             emitDigest();
             if (!smbllLiveSprites && g.GameMode() == 1) {
@@ -1429,6 +1503,7 @@ int main(int argc, char** argv) {
                                          : g.DebugPeekRam(static_cast<uint16_t>(column)));
             }
             std::printf("%c", 10);
+            applyOptions();
             cart.RunFrame();
             emitDigest();
             if (recordFile != nullptr) {
@@ -1601,6 +1676,7 @@ int main(int argc, char** argv) {
         for (int frame = 0; frame < frames; ++frame) {
             input.DebugSetState(0, 0);
             input.DebugSetState(1, 0);
+            applyOptions();
             cart.RunFrame();
             emitDigest();
             // --at N --ppm FILE: render the SHELL's own picture at frame N.
@@ -1691,6 +1767,7 @@ int main(int argc, char** argv) {
                 }
             }
             input.DebugSetState(0, pad);
+            applyOptions();
             cart.RunFrame();
             emitDigest();
 
@@ -1824,6 +1901,7 @@ int main(int argc, char** argv) {
         // 1P/2P menu reads both pads, so mirroring the Start that
         // starts the game would pick the two-player entry.
         input.DebugSetState(1, (gMirrorToPad2 && armed) ? pad : 0);
+        applyOptions();
         cart.RunFrame();
         emitDigest();
         // Only while the level is actually being played: during a death,

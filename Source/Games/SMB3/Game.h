@@ -14,6 +14,7 @@
 #include "Games/Guest/Guest.h"
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
+#include "Games/Common/LevelSource.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Randomizer/CheckTints.h"
 
@@ -320,6 +321,14 @@ public:
         // and every character's profile power-up to begin one with.
         std::vector<int8_t> slotGuests;
         std::array<uint8_t, 10> guestPowerUps{};
+        // A content pack's levels (docs/EDITOR_PLAN.md §2,
+        // Games/Common/LevelSource.h): consulted for every level entered
+        // from the map, after the randomizer's pick, it may point the level
+        // and its sprite list elsewhere. Unset: the cartridge's own pick.
+        Smb3LevelSource levelSource;
+        // And which level the address-keyed checks take a moved level for
+        // (Games/Common/LevelSource.h). Unset: its own address.
+        Smb3LevelIdentity levelIdentity;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A guest player's power-ups for his profile since the last call
@@ -787,6 +796,8 @@ private:
     } rando_;
     // CODE_29BF84 has picked the panel's level: the slot's content instead.
     void RandoPickLevel(bool battle);
+    // And then a content pack's level (Options::levelSource), in LevelEntry.cpp.
+    void ApplyLevelSource();
     // The level is over (CODE_208F7C): the slot's world back.
     void RandoLeaveLevel();
     // The characters (R4 unit 6, Options::characterProfiles): at a level's

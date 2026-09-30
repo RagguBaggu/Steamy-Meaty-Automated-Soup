@@ -738,6 +738,7 @@ void Game::LoadLevelHeader() {
     levelDataPointer_ = static_cast<uint32_t>(bus_.Read8(kROM_LevelData_ObjectDataPtrs_Lo + y)) |
                         (static_cast<uint32_t>(bus_.Read8(kROM_LevelData_ObjectDataPtrs_Hi + y)) << 8) |
                         (kROM_LevelData_ObjectDataPtrs_Lo & 0xFF0000);
+    ApplyLevelSource(); // not in the cartridge: a content pack's area (Games/Common/LevelSource.h)
     // Header byte 0: bits 0-2 scenery type (>= 4 -> $0744 = bit 2, type
     // 0), bits 3-5 entrance position, bits 6-7 timer setting.
     uint8_t header0 = bus_.Read8(levelDataPointer_);
@@ -767,6 +768,20 @@ void Game::LoadLevelHeader() {
     SetGrowVineAtLevelEntranceFlag();
     levelDataPointer_ = (levelDataPointer_ & 0xFF0000) | ((levelDataPointer_ + 2) & 0xFFFF);
     unknownRAM0EE8_ = 0;
+}
+
+void Game::ApplyLevelSource() {
+    // Not in the cartridge (docs/EDITOR_PLAN.md §2): a content pack may put
+    // this area's streams elsewhere. Only the two pointers move; $DB and $BA
+    // stay the cartridge's, from the area byte, as the hard-coded checks on
+    // them (bonus rooms, vine areas) expect.
+    if (!options_.levelSource) {
+        return;
+    }
+    SmbAreaStreams streams{levelDataPointer_, spriteListDataPointer_};
+    options_.levelSource({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0}, streams);
+    levelDataPointer_ = streams.objects;
+    spriteListDataPointer_ = streams.sprites;
 }
 
 uint8_t Game::ComputeRightEdgeScreen() {

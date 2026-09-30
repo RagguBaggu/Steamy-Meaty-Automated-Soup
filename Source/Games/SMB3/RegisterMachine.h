@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <vector>
 
 #include "Core/Bus.h"
@@ -43,9 +44,26 @@ public:
     // lives, cards and score stay where they are. -1: $0726's. Only the
     // routines that pick his looks read it (LdaLook, LdyLook).
     int8_t lookCharacter = -1;
+    // Not in the cartridge: a content pack's level identity
+    // (Games/Common/LevelSource.h, Game::Options::levelIdentity). The two
+    // checks that recognise a level by its data address (CODE_22E134's
+    // Layer 3 water, CODE_20E742's) ask LevelIdentity() instead of reading
+    // the pointer. Null, the default: the pointer itself, as the cartridge.
+    const std::function<uint32_t(uint32_t)>* levelIdentity = nullptr;
 
 protected:
     RegisterMachine(Soup::Bus& bus, const char* unit) : bus_(bus), unit_(unit) {}
+
+    // The address the level-recognising checks should see for level data at
+    // `address` (see levelIdentity).
+    uint32_t LevelIdentity(uint32_t address) const {
+        return (levelIdentity != nullptr && *levelIdentity) ? (*levelIdentity)(address) : address;
+    }
+    // Level_PreviousLevelDataLo/Hi/Bank ($1EBB-$1EBD) as those checks see it.
+    uint32_t PreviousLevelIdentity() const {
+        return LevelIdentity(static_cast<uint32_t>(R8(0x1EBB)) | (static_cast<uint32_t>(R8(0x1EBC)) << 8) |
+                             (static_cast<uint32_t>(R8(0x1EBD)) << 16));
+    }
 
     Soup::Bus& bus_;
     const char* unit_;

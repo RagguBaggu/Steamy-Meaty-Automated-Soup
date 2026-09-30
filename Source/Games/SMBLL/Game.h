@@ -9,6 +9,7 @@
 #include "Games/Guest/Guest.h"
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
+#include "Games/Common/LevelSource.h"
 #include "Randomizer/CheckTints.h"
 #include "Randomizer/Checks.h"
 #include "Games/Common/WramView.h"
@@ -214,6 +215,11 @@ public:
         // and every character's profile power-up to begin one with.
         std::vector<int8_t> slotGuests;
         std::array<uint8_t, 10> guestPowerUps{};
+        // A content pack's levels (docs/EDITOR_PLAN.md §2,
+        // Games/Common/LevelSource.h): consulted by LoadLevelHeader for every
+        // area, it may point the object and sprite streams elsewhere. Unset:
+        // the cartridge's own tables.
+        SmbLevelSource levelSource;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
@@ -393,6 +399,7 @@ private:
     bool RandoWorld9AlwaysOpen() const { return options_.worldsPlayed == 1 || options_.worldsPlayed == 2; }
     bool RandoEndsAfterWorld8() const { return options_.worldsPlayed == 0; }
     void LoadLevelHeader();                  // CODE_0EC3BD
+    void ApplyLevelSource();                 // not in the cartridge: Options::levelSource
     uint8_t LoadWorldAToDOverworldLevelHack(uint8_t a); // SMBLL_LoadWorldAToDOverworldLevelHack ($0EC396)
     void SetGrowVineAtLevelEntranceFlag();   // CODE_0EC47E
 

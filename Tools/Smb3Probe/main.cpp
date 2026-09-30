@@ -16,6 +16,14 @@
 //   Smb3Probe --oracle-loop D --from LOADSWEEP [--rom FILE]
 //   Smb3Probe --oracle-replay D [--rom FILE]
 //   Smb3Probe --trace [SCRIPT] [--frames N] [--cols A,B,...] [--fc HH] [--shot N ...]
+//   Smb3Probe --panel-ab N [--blank | --no-identity]
+//
+// --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
+//                rig and one whose levels come from a copy $40 banks up,
+//                side by side into every catalogue level, compared byte for
+//                byte; --blank and --no-identity are its controls. See
+//                RunPanelAb. --relocate-levels makes any other mode's rig a
+//                relocated one.
 //
 // Default run: start SMB3 -- through the shell's own menus with --shell (so
 // GameMode07/08 and the music-bank upload run), else with
@@ -122,6 +130,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -136,6 +145,7 @@
 #include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMB3/Generated/Defs.h"
+#include "Randomizer/Catalog.h"
 
 namespace {
 
@@ -199,6 +209,17 @@ bool LoadTitle(const Assets::AssetStore& s, Games::SMAS::Boot::TitleScreenAssets
     return true;
 }
 
+// --relocate-levels: the level-source A/B (docs/EDITOR_PLAN.md §2, E0). The
+// halves of banks $20-$2F (the level data, the sprite lists and their
+// tables) are copied $40 banks up, into the ROM image's free space; every
+// level entered from the map is pointed there through Options::levelSource,
+// and Options::levelIdentity maps it back for the address-keyed checks. The
+// game must play the same. --panel-ab runs a faithful rig and a relocated
+// one side by side and compares them byte for byte (RunPanelAb).
+bool gRelocateLevels = false;
+constexpr uint32_t kRelocateBanks = 0x400000;
+bool InRelocatedBanks(uint32_t address) { return (address >> 16) >= 0x20 && (address >> 16) <= 0x2F; }
+
 // The whole machine, heap-allocated (a Bus plus a PPU is large).
 struct Rig {
     Soup::Bus bus;
@@ -212,6 +233,13 @@ struct Rig {
     SpyProvider* spy = nullptr;
     std::unique_ptr<Games::SMAS::Cartridge> cart;
     std::vector<uint32_t> fb = std::vector<uint32_t>(256 * 224);
+    // --relocate-levels (above): this rig's levels come from the copy
+    // $40 banks up; `relocateBlank` leaves the copy $FF (the A/B's positive
+    // control); `relocated` counts the levels the source moved.
+    bool relocate = gRelocateLevels;
+    bool relocateBlank = false;
+    bool relocateIdentity = true; // --no-identity: the identity control (RunPanelAb)
+    int relocated = 0;
 
     bool Boot() {
         ppu.AttachToBus(bus);
@@ -227,6 +255,14 @@ struct Rig {
             return false;
         }
         assets.MapOntoBus(bus);
+        if (relocate) { // (before a guest machine copies the ROM)
+            std::vector<uint8_t> half(0x8000);
+            for (uint32_t bank = 0x20; bank <= 0x2F; ++bank) {
+                const uint32_t at = (bank << 16) | 0x8000;
+                for (uint32_t k = 0; k < half.size(); ++k) half[k] = relocateBlank ? 0xFF : bus.Read8(at + k);
+                bus.MapROMRegion(at + kRelocateBanks, half.data(), half.size());
+            }
+        }
         Games::SMAS::Cartridge::ShellAssets sa;
         auto provider = std::make_unique<SpyProvider>();
         spy = provider.get();
@@ -268,6 +304,20 @@ struct Rig {
     void Frame(uint16_t pad, bool render, uint16_t pad2 = 0) {
         input.DebugSetState(0, pad);
         input.DebugSetState(1, pad2);
+        if (relocate) {
+            // Every frame, as the app's UI::ApplyGameOptions does: a launch
+            // makes a fresh module with the faithful defaults.
+            Games::SMB3::Game::Options options;
+            options.levelSource = [this](const Games::Smb3LevelQuery&, Games::Smb3LevelPointers& p) {
+                if (InRelocatedBanks(p.level)) p.level += kRelocateBanks;
+                if (InRelocatedBanks(p.sprites)) p.sprites += kRelocateBanks;
+                ++relocated;
+            };
+            if (relocateIdentity) options.levelIdentity = [](uint32_t address) {
+                return InRelocatedBanks(address - kRelocateBanks) ? address - kRelocateBanks : address;
+            };
+            cart->Smb3().SetOptions(options);
+        }
         cart->RunFrame();
         if (audio) {
             audioCarry += 32000.0 / 60.0988;
@@ -1828,6 +1878,140 @@ std::string SpriteTraceCols() {
     return cols;
 }
 
+// --panel-ab N [--blank]: the relocation A/B (docs/EDITOR_PLAN.md §2, E0; see
+// gRelocateLevels). Two rigs side by side, one faithful and one relocated,
+// fed the same pads. Every level of the randomizer's catalogue
+// (Randomizer::Levels(3), all eight worlds) is entered the way a player
+// enters it -- game select into its world, Mario put on its panel, A -- and
+// played N frames holding Right and B with a jump every 48, sprites live.
+// After every frame of both, WRAM, VRAM, CGRAM and OAM are compared byte for
+// byte. A byte may differ only where the relocation has to move it: the four
+// pointer banks ($2D, $33, $023C, $1EBD), or a copy of one elsewhere -- a
+// byte that is a relocated bank ($20-$2F) on the faithful side and the same
+// bank $40 up on the other. Those are counted and their addresses listed;
+// anything else is a failure, reported with its address and both values, and
+// that level stops. A panel no position entry reaches (a map sprite's own
+// level: the airships) is "not entered" on both sides.
+// --blank is the positive control: the relocated copy is left $FF, so the
+// relocated rig must fail on the levels it enters (exit 0 when it does).
+// --no-identity drops Options::levelIdentity from the relocated rig, so
+// exactly the levels SMB3 recognises by address (CODE_22E134's water, see
+// Games/Common/LevelSource.h) should differ: the identity hook's control.
+int RunPanelAb(int frames, bool blank, bool noIdentity) {
+    namespace Ram = Games::SMB3::Ram;
+    std::unique_ptr<Rig> a, b;
+    int relocatedLoads = 0;
+    // Both rigs from power-on: at the start, and after a level that differed
+    // (so one failure does not carry into the next level's comparison).
+    auto fresh = [&]() {
+        if (b) relocatedLoads += b->relocated;
+        a = std::make_unique<Rig>();
+        b = std::make_unique<Rig>();
+        a->relocate = false;
+        b->relocate = true;
+        b->relocateBlank = blank;
+        b->relocateIdentity = !noIdentity;
+        return a->Boot() && b->Boot();
+    };
+    if (!fresh()) return 1;
+    const uint32_t masked[] = {Ram::Level_LevelDataPtrBank, Ram::Level_SpriteDataPtrBank,
+                               Ram::Level_PreviousSpriteDataBank, Ram::Level_PreviousLevelDataBank};
+    auto w8 = [](Rig& r, uint32_t address) { return r.bus.Read8(0x7E0000u | (address & 0xFFFF)); };
+    // Both rigs, one frame. False: a difference the relocation cannot explain.
+    std::set<std::string> copies; // where a bank's copy was seen, this level
+    std::string failure;
+    auto step = [&](uint16_t pad) {
+        a->Frame(pad, false);
+        b->Frame(pad, false);
+        auto compare = [&](const char* what, uint32_t size, auto&& byteA, auto&& byteB, bool wram) {
+            for (uint32_t k = 0; k < size; ++k) {
+                const uint8_t x = byteA(k), y = byteB(k);
+                if (x == y) continue;
+                if (wram && std::find(std::begin(masked), std::end(masked), k) != std::end(masked)) continue;
+                char where[48];
+                std::snprintf(where, sizeof where, "%s $%05X", what, static_cast<unsigned>(k));
+                if (x >= 0x20 && x <= 0x2F && y == x + 0x40) {
+                    copies.insert(where);
+                    continue;
+                }
+                char text[96];
+                std::snprintf(text, sizeof text, "%s: $%02X faithful, $%02X relocated", where, x, y);
+                failure = text;
+                return false;
+            }
+            return true;
+        };
+        return compare("WRAM", 0x20000, [&](uint32_t k) { return a->bus.Read8(0x7E0000u + k); },
+                       [&](uint32_t k) { return b->bus.Read8(0x7E0000u + k); }, true) &&
+               compare("VRAM", 0x10000, [&](uint32_t k) { return a->ppu.DebugVRAM()[k]; },
+                       [&](uint32_t k) { return b->ppu.DebugVRAM()[k]; }, false) &&
+               compare("CGRAM", 512, [&](uint32_t k) { return a->ppu.DebugCGRAM()[k]; },
+                       [&](uint32_t k) { return b->ppu.DebugCGRAM()[k]; }, false) &&
+               compare("OAM", 544, [&](uint32_t k) { return a->ppu.DebugOAM()[k]; },
+                       [&](uint32_t k) { return b->ppu.DebugOAM()[k]; }, false);
+    };
+    auto poke = [&](uint32_t address, uint8_t value) {
+        a->bus.Write8(address, value);
+        b->bus.Write8(address, value);
+    };
+    int entered = 0, identical = 0, failed = 0;
+    for (const Randomizer::LevelEntry& level : Randomizer::Levels(3)) {
+        const uint8_t world = static_cast<uint8_t>(level.id >> 12);
+        const uint8_t row = static_cast<uint8_t>((level.id >> 8) & 0x0F), column = static_cast<uint8_t>(level.id & 0xFF);
+        copies.clear();
+        failure.clear();
+        poke(0x70000E, 0x00);
+        a->cart->DebugLaunchFromGameSelect(0x08, world, 0x00);
+        b->cart->DebugLaunchFromGameSelect(0x08, world, 0x00);
+        bool ok = true;
+        for (int f = 0; f < 2400 && ok && w8(*a, 0x0103) == 0; ++f) ok = step((f % 40) < 3 ? Soup::Input::kStart : 0);
+        for (int f = 0; f < 900 && ok && w8(*a, Ram::Overworld_CurrentProcess) != 0x0D; ++f) ok = step(0);
+        if (ok && (w8(*a, Ram::Overworld_CurrentProcess) != 0x0D || w8(*a, Ram::Global_CurrentWorld) != world)) {
+            std::printf("PANEL %04X: never reached world %u's map\n", level.id, world + 1);
+            continue;
+        }
+        poke(0x7E0000u | Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(column << 4));
+        poke(0x7E0000u | Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(column >> 4));
+        poke(0x7E0000u | Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(row << 4));
+        if (ok) ok = step(0);
+        poke(0xB9, 0x00); // the level engine sets it on placing the player
+        for (int f = 0; f < 600 && ok && w8(*a, 0xB9) == 0; ++f) ok = step(f < 4 ? Soup::Input::kA : 0);
+        const bool in = w8(*a, 0xB9) != 0;
+        for (int t = 0; t < frames && ok && in; ++t) {
+            uint16_t pad = Soup::Input::kRight | Soup::Input::kB;
+            if (t % 48 < 12) pad |= Soup::Input::kA;
+            ok = step(pad);
+        }
+        if (!ok) {
+            ++failed;
+            ++entered;
+            std::printf("PANEL %04X world %u: DIFFERS -- %s\n", level.id, world + 1, failure.c_str());
+            if (!fresh()) return 1;
+            continue;
+        }
+        if (!in) {
+            std::printf("PANEL %04X world %u: not entered\n", level.id, world + 1);
+            continue;
+        }
+        ++entered;
+        ++identical;
+        std::string list;
+        for (const std::string& c : copies) list += (list.empty() ? "" : ", ") + c;
+        std::printf("PANEL %04X world %u: IDENTICAL%s%s\n", level.id, world + 1,
+                    copies.empty() ? "" : " -- bank copies at ", list.c_str());
+    }
+    std::printf("PANEL-AB %d of %d entered levels identical (%zu in the catalogue), %d differ; "
+                "the relocated rig moved %d level loads\n",
+                identical, entered, Randomizer::Levels(3).size(), failed, relocatedLoads + b->relocated);
+    if (blank) {
+        const bool proved = entered > 0 && failed == entered;
+        std::printf("control: %s\n", proved ? "every entered level differs with the copy blanked -- the game reads it"
+                                             : "FAILED -- a level played the same from a blank copy");
+        return proved ? 0 : 1;
+    }
+    return (failed == 0 && entered > 0 && relocatedLoads + b->relocated > 0) ? 0 : 1;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -2105,7 +2289,9 @@ int main(int argc, char** argv) {
     bool suppressSprites = false;
     std::string traceSeed;
     bool framesGiven = false;
-    enum class Mode { Run, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    bool panelBlank = false; // --panel-ab --blank
+    bool panelNoIdentity = false; // --panel-ab --no-identity
+    enum class Mode { Run, PanelAb, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -2180,6 +2366,9 @@ int main(int argc, char** argv) {
             }
         } else if (a == "--check") mode = Mode::Check;
         else if (a == "--demo3") mode = Mode::Demo3;
+        else if (a == "--panel-ab" && more) { mode = Mode::PanelAb; frames = std::atoi(argv[++i]); }
+        else if (a == "--blank") panelBlank = true;
+        else if (a == "--no-identity") panelNoIdentity = true;
         else if (a == "--oracle-dump" && more) { mode = Mode::Oracle; oracleDir = argv[++i]; }
         else if (a == "--oracle-title" && more) { mode = Mode::OracleTitle; oracleDir = argv[++i]; }
         else if (a == "--oracle-map" && more) { mode = Mode::OracleMap; oracleDir = argv[++i]; }
@@ -2194,6 +2383,7 @@ int main(int argc, char** argv) {
         } else if (a == "--cols" && more) traceCols = argv[++i];
         else if (a == "--fc" && more) traceFc = static_cast<int>(std::strtoul(argv[++i], nullptr, 16));
         else if (a == "--suppress-sprites") suppressSprites = true;
+        else if (a == "--relocate-levels") gRelocateLevels = true;
         else if (a == "--seed-from" && more) traceSeed = argv[++i];
         else if (a == "--sprite-cols") traceCols += SpriteTraceCols();
         else if (a == "--from-levels" && more) fromLevels = argv[++i];
@@ -2215,6 +2405,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (mode == Mode::PanelAb) return RunPanelAb(frames, panelBlank, panelNoIdentity);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
     if (mode == Mode::Oracle) return RunOracleDump(oracleDir, romPath);

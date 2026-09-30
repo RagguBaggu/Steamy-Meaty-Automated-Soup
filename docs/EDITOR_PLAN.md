@@ -1,0 +1,596 @@
+# Level and overworld editor plan
+
+Written 2026-09-30; revised the same day after researching three questions:
+how to get past the SMB3 overworld's limits, how to point the games at
+custom levels, and how to make testing effortless. Nothing here has
+started.
+
+**Goal.** A separate, easy-to-use editor program, `SMASEditor`, that makes
+**content packs** the port can play:
+
+- **Levels for all four games**, each played by its own game's engine.
+- **SMB3-style overworlds** that aren't bound by SMB3's map limits. Any
+  panel can open an SMB3 level or a level from any of the other three
+  games, through the existing detour mechanism ("levels from other
+  games", R4).
+- **SMW ExGFX from SMW Central**, used to reskin a game's tiles.
+- **Music per level and per map**: any track from the four games, or an
+  imported `.spc` (§8).
+- **Alongside the originals, or instead of them.** A pack can add new
+  levels and worlds to the vanilla games, or replace them (§9).
+
+**The guiding rule: users never see an address, a pointer or a byte
+budget.** They name levels, draw maps, press Play. The pack loader works
+out where everything goes. Where the original engine has a hard limit,
+the editor either removes it (§2, §3), or shows it as a plain meter
+("enemies on this screen: 5 of 6") rather than an error after the fact.
+
+The faithful path is untouched. Every hook in this plan returns the
+original value when no pack is loaded, and every existing gate stays
+IDENTICAL.
+
+## 1. Where it lives: same repo, its own executable
+
+**Recommendation: keep it in this repo as a new top-level `Editor/`
+directory with its own target, `SMASEditor`, linked against
+`smas_engine`. Put the port-side support in a new `Source/Packs/`.**
+
+Why:
+
+- **The preview and the test play need the real engine.** It can't be
+  reimplemented, and it changes almost daily. A separate repo would have
+  to pin it and keep chasing it.
+- **About half the work is in the port.** The repointing, the map
+  overlay and the test entry below all live here, and the pack format has
+  to change in step with them.
+- **One build, one set of gates.** The editor's checks run next to
+  `RandomizerCheck` and `wram_gate.py` against the same build.
+- **No licensing gain.** Linking the GPL engine makes the editor GPL
+  wherever it lives.
+- **It stays out of the parallel sessions' way.** `Editor/` and
+  `Source/Packs/` are both new directories.
+
+Revisit a split once the engine ships as a stable library.
+
+## 2. Custom levels: repointing
+
+### What the research found
+
+The key finding: **in every game, the level number becomes an address in
+a single place, and everything after that reads through the result.**
+
+- **SMB1/SMBLL and SMB3** keep a 24-bit pointer in RAM.
+- **SMB2U** keeps a 16-bit pointer and fixes the bank in the reader.
+
+So the hooks go where the pointer is *written*, and there are few of
+them.
+
+**Space.** `Soup::Bus`'s ROM image is 4MB and SMAS (USA) fills 2MB.
+LoROM banks `$40-$7D` are **~1.94MB of free, unmapped space**:
+
+- It is not a mirror of the cartridge. Unmapped bytes read `$FF`.
+- No translated code uses a literal address there.
+- `Bus::MapROMRegion` is public and works at any time.
+
+Two things to respect:
+
+- **Map a pack before any guest machine is built.** Guest machines copy
+  the ROM when they're created.
+- **Machine snapshots don't include ROM.** That's fine, because packs are
+  loaded once, up front.
+
+| Game | Where the pointer is made | Hooks | Notes |
+|---|---|---|---|
+| SMB1 / SMBLL | `LoadLevelHeader` (SMB1 `GameModes.cpp:715`, SMBLL `:1636`) builds `$FA-$FC` (objects) and `$FD-$FF` (sprites) from the area byte `$0750`, with the bank a hard-coded constant | **1**, plus up to 3 area-byte sources (the level ID read, warp zones, `$xE` sprite entries) | One override, "area byte → 24-bit pointer from a port table", covers levels and their sub-areas. Pipes, vines and `$xE` entries all go through area bytes, so a custom level's own sub-areas link by area byte for free. Custom area IDs must avoid the hard-coded ones (`$DB`→`$BA`, the vine areas, SMBLL's 7-3 and the A-D remap). |
+| SMB3 | `$2B-$2D` / `$31-$33`, written in ~16 places (map panel, throne room, airship, Toad houses, coin ship, bonus/end rooms...) | **1-2** | `RandoPickLevel` and `DebugForceLevel` already write arbitrary 24-bit pointers plus the tileset. That's a ready-made injection point. Sub-areas are free, since the 13-byte header carries its own 24-bit alternate-area pointer. Constraints: a level's data must not cross a bank (the stream steps only its low 16 bits), and its sprite lists must share one bank. |
+| SMB2U | `$D9/$DA`, with the bank hard-coded `$11` in `RegisterMachine::LdaInd`; three pointer writers; enemy lists from `$11F4BB...` copied to `$1B00`; about 10 side tables indexed by level (cave, gradients, palettes...) plus bank `$15`'s level-data hacks | **5**, plus the side tables | The most work. Doors and sublevel links are index-based, so they work once the port supplies the tables. |
+
+### Design
+
+1. The pack loader lays each custom level out in banks `$40+`. For SMB3,
+   no level crosses a bank. The loader keeps a table of
+   (game, pack level, area) → 24-bit pointer.
+2. Each game gets one small hook at its pointer-writing point. It
+   returns the original value unless the area is a pack area.
+3. The foreign-content encoding and `ForeignStart` gain a "pack level"
+   form, so an SMB3 panel, a game's own level order, or a randomizer
+   pool can name a pack level just as it names a vanilla one.
+4. **Size caps that remain** (the editor shows them as meters):
+
+   | Game | Cap |
+   |---|---|
+   | SMB1/SMBLL | Sprite list 256 bytes; 5 simultaneous objects; 5-bit screen skips |
+   | SMB3 | 16 screens; sprite list 255 bytes |
+   | SMB2U | 10 screens; object stream 256 bytes (an 8-bit index) |
+
+   Lifting these means changing the decoders. That's a later
+   enhancement-path step (§12), not needed for v1.
+
+## 3. The SMB3 overworld without its limits
+
+### What actually limits it
+
+| Limit | Where it really lives | Verdict |
+|---|---|---|
+| **Width, 4 screens** | Not the engine. The layout buffers at `$7E2000`/`$7E4000` already hold **15 screens**, and `DATA_218200`, the column loader, BG1 (64×64, streamed), the camera, and player/sprite X all handle 15-16. The real cap is the **clear bitmap** at `$1D00`: `$40` bytes per player, with `$1D80` right after it. That bitmap is read or written at ~8 sites (the cleared pass, the setters, the hammer, events, game-over masks, both saves). | **Hook + port-side store.** Keep a per-map clear store in the port and answer those ~8 sites from it. The camera cap is an 8-byte table (data). Map pipes store their resume scroll in 3 bits (screens 0-7), which needs one more hook. |
+| **Height, 9 rows** | Player and sprite Y are 8-bit with no high byte; panels compare `Y&$F0`; the clear bits are 8 per column; BG1's vertical scroll is fixed. | **Engine rewrite.** Workaround: linked maps (below). |
+| **World count, 8 + world 9** | ~40 per-world table reads, the throne room's `world+1`, the whistle's hard-coded world 8, digit glyphs `(world+1)\|$90`. | **Don't lift it: virtualise it** (below). |
+| **Map sprites, 9** | RAM already has **14** slots and every loop runs over 14; only the load count is 9. The other 5 are for earned sprites. | **Up to 14 is a one-line hook.** More needs an engine rewrite. |
+| **Locks/events** | 17 records, first index per world, clear flags into `$1D00`. | **Data**, once the clears come from the port store. |
+| **Per-world exceptions** | World 3's canoe and drawbridge; world 5's graphics, tile animation, cloud, music, no edge scroll, sky tower, palettes; world 7's throne-room mosaic; world 8's darkness, stripe, no N-Spade; world 9's pipes and no pause. | **Turn them into features** (below). |
+
+RAM note: the only spare WRAM is `$7E5950-$7E5FFF` and `$7EA000-$7EFFEF`.
+`$7F0000-$7FBFFF` is zeroed on every overworld music reload. So the
+clear store and the other new map state are port-side `Game` members,
+like `worldClears_` already is. They are not WRAM.
+
+### Design: maps, links and styles
+
+**A pack has any number of maps, joined by links. The engine only ever
+sees one map, loaded into a "world slot".**
+
+1. **The active-map overlay.** When a map loads, the pack loader writes
+   that map's data into the world slot's entries of SMB3's per-world
+   tables: layout, panels, map sprites, events, start position, camera
+   cap. The writes go into the sparse ROM with `MapROMRegion`.
+   - **Where the data goes.** The tables are read through the data bank
+     with 16-bit pointers, so they have to stay in banks `$21`/`$2A`.
+     While one map is active, the other worlds' table space is unused,
+     so the overlay can pack the active map into **all nine worlds'
+     combined table space**. That's far more room than one world had.
+   - **Leaving the pack.** The original bytes are put back when the pack
+     is left.
+   - **No new reading code.** The engine reads its own tables as it
+     always has. This is the same trick the level repointing uses.
+2. **Map links.** A link is a tile trigger or a panel press that moves
+   the player to another map at a chosen spot. The research found it can
+   be built entirely from existing code:
+   - Trigger it where the step ends (`CODE_238BD5`, where the hand tile
+     is checked), or with A on a panel, as world 9's pipes do.
+   - Set the world slot, return through `Map_2080B9` (the new-world
+     path), then place the player after `InitOverworld`.
+   - Map sprites re-initialise on every world entry. The port keeps
+     per-map sprite state (defeated Hammer Bros, the airship) and puts it
+     back.
+   - Links remove the world count and height limits in practice: a
+     "tall" area is two linked maps.
+3. **Styles.** Each map picks a *style*, which is the world slot it's
+   loaded into. That brings that world's built-in behaviour with it:
+   "Grass Land" (plain), "Sea Side" (canoe + drawbridge), "Sky Land"
+   (clouds, sky graphics, no edge scroll), "Dark Land" (darkness),
+   "Warp Zone" (pipes). The per-world exceptions stop being traps and
+   become a dropdown.
+4. **Width up to 15 screens**, with clears in the port store for every
+   screen. **Up to 14 map sprites.**
+5. **Map names and numbers are the pack's.** The status bar's world digit
+   is hooked, so a pack can have "World 12" or "Mushroom Heights".
+6. **Progress** (which panels are cleared, which locks are open, which
+   sprites are gone) lives in the pack's own save, keyed per map. It
+   never touches vanilla saves or the Enhanced Save layout.
+
+What stays: 9 rows per map, 256 map tile IDs per graphics set, and one
+graphics style per map. Truly tall maps and more than 14 sprites are
+engine rewrites, listed in §12.
+
+## 4. Testing without fuss
+
+### What the research found
+
+- **The engine can run inside the editor.** It has no singletons. The
+  only globals are the fiber and IRQ `thread_local`s, which are safe with
+  one thread stepping one machine at a time. Guest engines already run
+  second machines in one process, and `RandomizerCheck` already drives a
+  `Cartridge` headless through detours.
+- **The UI layer can't come along** (a static registry, global CVars). The
+  editor doesn't need it.
+- **Starting straight in a level already exists.** `BeginDetour` →
+  `PrepareDetourLaunch` → `LaunchGame` → each game's `StartForeignLevel`
+  skips the title screen and game select entirely. It currently refuses
+  without a host game, so a test start is the same chain with no host
+  and no snapshot.
+- **Results are already produced.** Each game reports cleared, cleared
+  boss, died or quit, at a point where the player's RAM is still live.
+  That's also where a death position and frame count can be read.
+- **The gaps:**
+  - No level-jump command-line flag.
+  - No drag-and-drop.
+  - No file watching.
+  - No local IPC (asio is already linked for Archipelago, if it's ever
+    needed).
+  - Snapshots don't cover a game module's C++ or fiber state, so
+    "instant retry" means a fresh start, not restoring a snapshot.
+
+### Design
+
+**In the editor (the main way to test):**
+
+1. **Play button / F5: play right here.** The editor runs the level on
+   its own machine, in its own viewport, with sound, starting as the
+   selected character and power-up. **Esc** returns to editing exactly
+   where you were. No launching, no file saving, no menus.
+2. **Test from here.** Right-click the canvas and choose "Play from
+   here". The start goes through each game's own mid-level entry, so the
+   game builds its own camera and columns: SMB1/SMBLL's halfway-page
+   start set to the clicked page; SMB3 and SMB2U's pipe/door entrance
+   placement at the clicked spot. It falls back to writing the position
+   once the player is active (Dev Tools' `WritePos`). SMB1/SMBLL need the
+   game's own entry here, because they scroll by distance walked.
+3. **Retry is one key (R).** It's a fresh start with the launch frames
+   run uncapped, so it takes a moment rather than a title sequence.
+4. **Results on the canvas.** "Cleared in 1:23" or a skull where you
+   died, left in place until the next edit.
+5. **Test toggles:** character, power-up, star, infinite lives,
+   invincibility, and "all panels open" / "mark this panel cleared" for
+   maps.
+6. **Maps are testable too.** Walk a map in the editor. Entering a panel
+   plays its level, whichever game it's from, and comes back.
+
+**In the port (for playing and sharing):**
+
+1. **A `Packs/` folder**, scanned at startup, plus **drag-and-drop** of a
+   pack folder or zip onto the window (`SDL_EVENT_DROP_FILE`).
+2. **A "Packs" tab** in the Escape menu (`UI::RegisterSection`): pick a
+   pack, see its maps and levels, "Play from level..." for any of them.
+3. **A "Custom" save set** in game select's L/R switch, saves kept per
+   pack (`Save/packs/<id>/`).
+4. **`SMASPort --pack <dir> --play <game>:<level>`**, which the editor's
+   "Open in the port" button uses.
+5. **Live reload:** the port watches the loaded pack's folder. When the
+   level being played changes on disk, a toast offers "Reload level"
+   (a restart of that level). Watching the folder is enough, so no IPC
+   is needed.
+
+## 5. The content pack
+
+A pack is a folder, or the same folder zipped, holding `pack.json` plus
+binary chunks in the existing record format (tag + length + payload).
+
+**Setup work first:** move `Writer`/`Reader` out of `Record.cpp`'s
+anonymous namespace, and add 32-bit array lengths.
+
+`pack.json` holds:
+
+- the name, author and credits (ExGFX authors and SMW Central music
+  porters ask to be credited);
+- the format version, the port version it was made with, and an id;
+- its mode for each game: **Add** (alongside the originals) or
+  **Replace** (§9).
+
+| Chunk | Contents |
+|---|---|
+| `LVL ` | A custom level, identified **by name**: game, native-format bytes for each of its areas, links between its areas. |
+| `MAP ` | One map: style, width, layout, panels (position → content), map sprites, events/locks, start position, links to other maps. |
+| `SEQ ` | A game's campaign: its worlds and their levels, vanilla and custom. In Add mode, only what the pack inserts (§9). |
+| `MUS ` | An imported track (`.spc`), its name, volume, and an optional "hurry" version (§8). Levels and maps refer to it by name, or to a built-in track by (game, song). |
+| `GFX ` / `PAL ` | Graphics and palette changes for a (game, tileset), as patches. |
+| `M16 ` | Map16 overrides, for when ExGFX rearranges tiles. |
+
+**Packs never carry Nintendo's bytes.** Levels and maps are the user's
+own work, even when started from a vanilla one. Graphics and palettes are
+stored as patches against the imported ROM, never as whole banks. This
+matches the repo's "no asset bytes" policy and how SMW Central ships BPS
+patches.
+
+## 6. The editor
+
+- **Object editing inside levels.** All four games store levels as
+  object streams. The user places, drags and resizes objects and sees
+  the real decoded result. Painting tiles freely can't work, because no
+  general encoder turns a picture into objects. The world map is raw
+  tiles, so it gets a plain tile brush.
+- **Pictures, not hex.** The object and sprite palettes are thumbnails
+  rendered by the real loader. Every object has a name.
+- **Start from something.** New levels start from a vanilla level or a
+  per-game, per-theme template.
+- **Meters instead of errors** for the caps that remain (§2). A plain
+  validation strip lists real problems, such as "this panel has no
+  level" or "this level has no exit".
+- **Undo/redo everywhere, plus autosave.**
+- **Structure:** the SDL3/GL/ImGui bootstrap and the PPU → texture code
+  move out of `main.cpp` into a shared helper used by both programs. The
+  editor opens the same `Assets/` folder as the port, so it needs the ROM
+  imported first. The canvas is built from each game's decoded Map16
+  buffer:
+  - SMB2U: `DebugDecodeLevel`.
+  - SMB3: `DebugForceLevel` + `DebugLevelTile`.
+  - SMB1/SMBLL: `DebugEnterArea` + scroll-and-collect, as
+    `RandomizerCheck`'s `ScanSmbAreas` does.
+
+## 7. ExGFX
+
+1. **Phase 1:**
+   - Load raw or LZ2 `.bin` ExGFX. SMB3's decompressor is already
+     LC_LZ2-compatible, but it's a `Game` member, so the editor needs a
+     small standalone copy.
+   - Load `.pal`/`.mw3` palettes.
+   - A remap view shows the target tileset's tiles labelled by use
+     (ground, pipe, block...) from the Map16 tables. Drag ExGFX tiles
+     onto them, and use `M16 ` edits to rearrange metatiles.
+   - Graphics are DMAed by ROM address, so a same-size patch needs no
+     hook at all.
+2. **Phase 2 (enhancement path):** BG guest banks in `Soup::PPU` — a bank
+   tag per tilemap word, like `SetBgTints`' — so a pack can use more tiles
+   than a level's VRAM holds. Sprite ExGFX goes through the existing OBJ
+   guest banks. With no tags set, the PPU's output must stay
+   bit-identical.
+
+## 8. Music
+
+Every level area and every map gets a **Music** dropdown with three kinds
+of choice: the original, any track from the four games (listed by name,
+e.g. "SMB3 — Athletic", "SMB2 — Subspace"), or an imported file.
+
+### Does importing an `.spc` suffice, even with custom samples?
+
+**For playback, yes.**
+
+- **Custom samples come along.** An `.spc` is a snapshot of the whole
+  sound chip: all 64KB of its RAM plus the DSP registers. That holds the
+  music driver (usually AddmusicK, for SMW Central tracks), the song data
+  and every sample, custom ones included. The vendored `Snes_Spc` core
+  already loads the format (`Snes_Spc::load_spc`). Nothing has to be
+  compiled or converted.
+- **Where to get one.** SMW Central's music submissions normally include
+  an `.spc` next to the AddmusicK text and samples, so that's what users
+  import. Compiling AddmusicK text ourselves isn't needed.
+
+What an `.spc` *can't* do, and how the port covers it:
+
+1. **It can't be told anything.** It's a recording of a running driver,
+   not something the game can command. It plays from where it was
+   captured and loops by itself. So the port does all the controlling
+   from outside:
+   - start it when the level's track would start;
+   - stop it when the game switches to another song (star, P-switch,
+     death, course clear);
+   - silence it while the game is paused.
+   - The editor's preview has a **start-offset trim** for files captured a
+     little late or with silence at the front.
+2. **No "hurry up".** SMB1/SMBLL speed their music up when time runs low,
+   and a snapshot can't change tempo. A pack can give a second file for
+   the hurry version. Otherwise the track keeps its normal speed.
+3. **Sound effects still come from the real engine.** This needs research
+   (below).
+
+### How it plays: a second sound core
+
+The real SMAS sound engine keeps running exactly as now: it gets every
+port write and returns every echo, and it plays every sound effect. When
+a level's track is replaced, a **second `Snes_Spc` core** plays the
+replacement, and the two are mixed. That second core holds either:
+
+- the imported `.spc`, or
+- **for a built-in track from another game**, that game's own engine
+  image and music bank, sent the song's ID. This is needed even for most
+  cross-game picks: each game uploads only its own music bank when it
+  launches, and SMB3 splits its songs across banks, so the track usually
+  isn't in the running engine's memory.
+
+**The real engine still "plays" the original song, silently.** Its music
+voices are muted with `Snes_Spc::mute_voices`. Every timing the game
+depends on — waiting for a fanfare to finish, reading the echo on the
+music port — stays exactly as the cartridge's, because the real engine is
+still doing all of it. This avoids the risk the roadmap flagged: faking
+the engine's "done" states.
+
+**The research item:** music and sound effects share the chip's 8 voices.
+A sound effect borrows a music voice and gives it back. So the mute mask
+can't be a fixed list of voices. Each frame it has to be "the voices
+music owns right now", read from the engine's own bookkeeping in the
+sound chip's RAM (the SFX-in-use flags in the disassembly's
+`SPC700/Engine.asm`).
+- **If that bookkeeping reads cleanly:** the mask is exact, and sound
+  effects are never lost.
+- **If not, the fallback:** send the real engine "no music" instead of the
+  original track, and keep the echoes the game waits on. This is riskier,
+  so survey every game's port reads first.
+
+**Other details:**
+- A per-track volume slider, because imported tracks vary a lot in
+  loudness.
+- The second core only exists while a replaced track plays. With no pack,
+  nothing changes.
+- Across a detour, the music core is the port's own state, so it's
+  simply restarted with the host's music when the host comes back.
+- Later: OGG with loop points and NSF (ARCHITECTURE "Audio strategy",
+  POST_VANILLA_ROADMAP §6) can go in the same slot as another kind of
+  imported file.
+
+## 9. Alongside the original games
+
+Each game in a pack is either **Replace** (the pack's campaign is the
+game) or **Add** (the vanilla game, plus the pack's levels and worlds).
+
+**They can't collide.** Custom levels live in their own address space
+(`$40+`) and their own ID range (§2). Custom maps live in the port's map
+store (§3). Vanilla data is never overwritten, except for the active-map
+overlay, which restores the original bytes when it unloads. In Add mode,
+a vanilla level is a vanilla level.
+
+**Where the new content goes, per game:**
+
+- **SMB3:** the map graph (§3) takes vanilla worlds as nodes too.
+  "Vanilla world 1" is a node that reads the ROM's own data, and custom
+  maps link to and from it. Three ways in, all pack choices:
+  1. **The warp zone as a hub.** World 9's pipes already send the player
+     to a world picked by data, so a pack can add pipes that lead to its
+     own maps. **Recommended default.**
+  2. **A link added to a vanilla map.** A small map patch puts one tile
+     or panel on, say, world 1, and leaves the rest of the map as it was.
+  3. **After world 8.** The throne room / ending continues into the
+     pack's worlds instead of ending.
+- **SMB1 / The Lost Levels:** extra worlds after 8-4 (and after SMBLL's
+  D-4), or inserted between vanilla worlds. The world-advance hook sends
+  the player on through the pack's campaign rather than to the ending.
+  The level preview shows the pack's name or number for the world.
+  SMBLL's worlds 9 and A-D, and the randomizer's "Worlds played" setting,
+  are precedent for chaining worlds.
+- **SMB2:** extra levels after a world's last level, or extra worlds after
+  7-2, through the same kind of hook.
+
+**Saves and packs:**
+
+- **The Normal save set is never touched.** A vanilla file stays
+  byte-exact.
+- An Add pack plays in the **Custom** save set. Its file starts at the
+  vanilla 1-1 with the pack's additions reachable. Progress is kept in
+  two parts:
+  - vanilla worlds: the usual save bytes;
+  - custom levels and maps: the pack's store (`Save/packs/<id>/`).
+- **One pack at a time in v1.** Pack IDs are namespaced, so stacking
+  several Add packs is possible later.
+
+## 10. Milestones
+
+Sizes are relative. **S** ≈ one focused unit, like an R6 sub-step.
+**M** ≈ a few units, like R3 for one game. **L** ≈ an M-sized piece of
+work several times over, like a game's M3.
+
+| # | Milestone | Size | Done when |
+|---|---|---|---|
+| **E0** | Port runtime: the pack loader, the `$40+` layout, repointing for **SMB1, SMBLL and SMB3**, pack-level content IDs, the no-host test start, the Custom save set, `Packs/` + drag-and-drop + the Packs tab + `--pack --play`, live reload | M | No pack: every gate IDENTICAL. **Relocation A/B:** a vanilla level re-encoded into `$40+` plays with the same `--state-digest` as the original. |
+| **E1** | Editor shell + in-editor play: F5, test from here, R to retry, results on the canvas, test toggles | M | Any vanilla level of the three games plays inside the editor window and returns to it. |
+| **E2** | Map editor, v1: tile brush, panels → any content, map sprites (up to 14), events/locks, start position, **styles**, the **active-map overlay** | M | **Overlay A/B:** vanilla world 1, loaded as a pack map, gives the same state digest as the faithful load. A custom map whose panels open all four games plays start to finish. |
+| **E3** | Maps without limits, and alongside the originals: **links**, **15-screen** width with the port-side clear store (~8 hooks) and the pipe-scroll hook, per-map sprite state, pack world names, **vanilla worlds as map nodes**, the **warp-zone hub**, map patches, continuing after world 8, SMB3's **Add mode** | M | A pack of 12 linked maps, some 15 screens wide, plays and saves correctly, both in Replace mode and in Add mode reached from the vanilla warp zone. |
+| **E4** | Music: the voice-ownership research, the second sound core with the real engine's music muted, the catalogue of every game's tracks by name, `.spc` import with trim, volume and a hurry file, the Music dropdowns | M | A level plays an imported SMW Central `.spc` with custom samples while every sound effect still plays. Timing A/B: the same run with and without the replacement has the same state digest (the game can't tell). |
+| **E5** | SMB1 + SMBLL level editor (one shared format), and their **campaigns**: the world-advance hook, extra or inserted worlds, the preview's world names, Add mode | M | Round trip: every vanilla area decodes, re-encodes byte-identically and renders the same. A new level plays, and an Add pack's world 9 follows vanilla 8-4. |
+| **E6** | ExGFX, phase 1 | M | An SMW ExGFX ground set reskins SMB1 1-1 and SMB3's grass levels; nothing changes without the pack. |
+| **E7** | SMB3 level editor: 3/4-byte objects catalogued per tileset (~15 object sets), alternate areas, sprites, the 13-byte header | L | Same round trip over all 211 levels/areas. |
+| **E8** | SMB2U: its repointing (5 hooks + side tables), its level editor and its campaign hooks | M+M | Relocation A/B, then the round trip over all 115 sublevel cases. |
+| **E9** | ExGFX, phase 2 (BG guest banks, sprite ExGFX) | L | A pack past the VRAM budget; untagged PPU output bit-identical. |
+
+**Order: E0 → E1 → E2 → E3 → E4 → E5 → E6 → E7 → E8 → E9.**
+
+- **E0 and E1 first**, so every later milestone is tested the painless
+  way from day one.
+- **Maps next**, because they deliver the headline: an unrestricted
+  overworld that crosses into every game and sits alongside the vanilla
+  worlds, using vanilla levels only.
+- **Music early.** It's independent of the level editors and useful at
+  once: a map or vanilla level with new music is already a pack.
+- **SMB2U last among the level editors**, because its repointing is the
+  most invasive.
+
+**Overall:** somewhat larger than the randomizer's R0-R4, without the
+Archipelago work. E0 carries the most risk, because it touches the
+loaders. E4's voice-ownership question is the one real unknown. After
+that it's mostly editor-side work, checked by round trips and A/B digests
+rather than console traces.
+
+## 11. Verification
+
+- **No-pack gate:** every existing trace and `wram_gate.py` stays
+  IDENTICAL.
+- **Relocation A/B (E0, E8):** a vanilla level played from `$40+` has the
+  same state digest, frame for frame.
+- **Overlay A/B (E2):** a vanilla world played as a pack map has the same
+  state digest.
+- **Music A/B (E4):** a replaced track leaves the game's state digest
+  unchanged. Only the audio differs.
+- **Round trip per game:** decode every vanilla area, re-encode it,
+  compare bytes, then render both and compare pixels.
+- **A/B-prove each new check** once by breaking the feature it guards, so
+  it can't pass vacuously.
+- **Play-testing** in the Release build. By the project's rule, the
+  editor stays a release candidate until outside testers have used it.
+
+## 12. Later, and what to expect
+
+- **ExGFX reskins tiles; it doesn't add behaviour.** A tile's behaviour
+  comes from its metatile number, so a reskinned brick still breaks like
+  a brick. SMW's "acts like" settings and custom blocks don't carry over.
+  SMW's layouts (GFX00-33) don't line up with any SMAS tileset, which is
+  why phase 1 is a remapping tool, not a drop-in.
+- **Past the remaining caps** (enhancement path, each a decoder or engine
+  change):
+  - taller maps (a Y high byte through the map engine);
+  - more than 14 map sprites;
+  - longer SMB2U/SMB3 levels;
+  - bigger SMB1/SMBLL sprite lists.
+- **More music formats** (OGG with loop points, NSF) in the same slot as
+  `.spc`. A pack-wide override for shared songs (star, P-switch).
+- **Several Add packs at once.** Their IDs are namespaced, so they can
+  stack.
+- **Pack levels in the randomizer:** once they have content IDs, they can
+  join the shuffle pools.
+
+## 13. Decisions for the user
+
+1. Same repo with an `Editor/` target (recommended) or a separate repo.
+2. v1 overworld: linked maps up to 15 screens wide with styles
+   (recommended), or also start the engine work for tall maps.
+3. ExGFX scope for v1: backgrounds/foreground only (recommended), or
+   sprites too.
+4. The default way into an SMB3 Add pack's worlds: the warp-zone hub
+   (recommended), a link on a vanilla map, or after world 8. Packs can
+   choose any of them; this is only the default.
+
+## 14. Progress
+
+### E0, step 1: the level-source hooks (2026-09-30)
+
+Every game but SMB2U can now play a level from any address, and this is
+verified. Nothing here is visible to players yet: nothing sets these
+options except the probes.
+
+- **The hooks** (`Source/Games/Common/LevelSource.h`):
+  - **SMB1 and The Lost Levels:** `Options::levelSource`, applied in
+    `LoadLevelHeader` (`ApplyLevelSource`). It sees each area's byte,
+    world, level and hard-mode flag, and may replace the object stream
+    (`$FA-$FC`) and the sprite list (`$FD-$FF`). `$DB`, `$BA` and the A-D
+    remap stay the cartridge's, keyed on the area byte.
+  - **SMB3:** `Options::levelSource`, applied in `LevelFromMap_CODE_208691`
+    after the randomizer's pick and before `DebugForceLevel`. It sees the
+    world, the map position (keyed like `Randomizer::LevelEntry::id`) and
+    the map sprite being entered. It may replace the level pointer, the
+    sprite list and the tileset. The current and "previous" pointers move
+    together, including the previous sprite list's bank (`$023C`). The
+    cartridge's own pick never writes that byte, because every vanilla list
+    shares one bank.
+- **Finding: SMB3 recognises some levels by address.**
+  - `CODE_22E134` picks the Layer 3 water height by comparing the previous
+    level pointer, bank included, against 14 specific levels.
+  - `CODE_20E742` checks one level's low 16 bits.
+  - A moved level loses that behaviour. So SMB3 also has
+    `Options::levelIdentity`, the address those two checks see, which the
+    game hands to its register machines (`RegisterMachine::levelIdentity`).
+  - A pack's copy of a vanilla level answers as the original. Later, a pack
+    level can borrow one, which is how the editor can offer "water like
+    3-1".
+  - With no pack, both checks read exactly the bytes they always did.
+- **The relocation A/B**, SMB1 and The Lost Levels
+  (`Tools/Smb1PlayerProbe/relocation_ab.py`):
+  - Setup: the level-data bank halves are copied `$40` banks up, and every
+    area is pointed there.
+  - Result: all 152 of `wram_gate.py`'s probe runs are identical under
+    `--state-digest`, with the three pointer-bank bytes masked. 216 area
+    loads were relocated.
+  - Controls: unmasked, the only difference is page 0; with the copy
+    blanked, play changes.
+- **The relocation A/B, SMB3** (`Smb3Probe --panel-ab 60`):
+  - Setup: a faithful rig and a relocated one run side by side through all
+    81 catalogue levels. 77 are entered for real: game select, the panel,
+    A, then 60 frames running and jumping. The other 4 are map-sprite
+    levels that position entry doesn't reach.
+  - Result: every byte of WRAM, VRAM, CGRAM and OAM is compared each frame,
+    and all 77 levels are identical.
+  - The only allowed differences are the four pointer banks and exact
+    copies of one: a `$2x` bank on the faithful side and `$6x` on the
+    relocated side. The run found one such copy, a six-row tilemap column
+    at VRAM `$C22D-$C373`.
+  - Controls: `--blank` makes every level differ. `--no-identity` makes
+    exactly the 9 address-keyed water levels differ (at `$02C1`, the water
+    height).
+- **No-pack gates:** `wram_gate.py` 154/154 IDENTICAL, `Smb3Probe --check`
+  PASS.
+
+**Next in E0:**
+1. `Source/Packs/`: the pack model, reading and writing, and the layout
+   into banks `$40+`, with SMB3 levels never crossing a bank.
+2. The resolvers that turn a loaded pack into these options.
+3. The no-host test start, and `--pack --play`.
+4. The `Packs/` folder, drag-and-drop and the Packs tab.
+5. The Custom save set.
+6. Live reload.
+
+SMB2U's hooks stay with E8.
