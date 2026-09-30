@@ -1149,6 +1149,12 @@ here.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.
+  **AP1 has started (2026-09-29, `docs/AP1_PLAN.md` §11a):** an Archipelago
+  client built into the port -- `Source/Archipelago/Client` over `apclientpp`
+  (pinned submodules `ThirdParty/apclientpp`, `wswrap`, `websocketpp` 0.8.1,
+  `asio` 1.12.2; OpenSSL, zlib and nlohmann-json from vcpkg), polled once a
+  frame -- and its page, **Network > Archipelago**. `Tools/ApClientCheck`
+  tests it against a mock server on localhost.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

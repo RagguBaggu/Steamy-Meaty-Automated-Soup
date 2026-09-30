@@ -222,6 +222,51 @@ target_link_libraries(smas_engine PUBLIC
     smas_assets
 )
 
+# The Archipelago client (docs/AP1_PLAN.md §4, Source/Archipelago/):
+# apclientpp and wswrap (header-only, MIT) over websocketpp 0.8.1 (BSD-3)
+# and standalone asio 1.12.2 (BSL-1.0) -- a pair known to work together --
+# all pinned submodules under ThirdParty/, with OpenSSL for wss:// and zlib
+# for compression from vcpkg. Its own library, compiled as C++17 (this
+# websocketpp predates C++20), with those headers private to it.
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(ZLIB REQUIRED)
+# The headers, defines and libraries, shared with Tools/ApClientCheck (whose
+# mock server is websocketpp's too).
+add_library(ap_client_deps INTERFACE)
+target_include_directories(ap_client_deps SYSTEM INTERFACE
+    ThirdParty/apclientpp
+    ThirdParty/wswrap/include
+    ThirdParty/asio/asio/include
+    ThirdParty/websocketpp
+)
+target_compile_definitions(ap_client_deps INTERFACE
+    ASIO_STANDALONE
+    AP_NO_SCHEMA
+    _WEBSOCKETPP_CPP11_STL_
+    $<$<BOOL:${WIN32}>:_WIN32_WINNT=0x0A00>
+    $<$<BOOL:${WIN32}>:ASIO_NO_WIN32_LEAN_AND_MEAN>
+    $<$<BOOL:${WIN32}>:NOMINMAX>
+)
+if(MSVC)
+    target_compile_options(ap_client_deps INTERFACE /bigobj)
+endif()
+target_link_libraries(ap_client_deps INTERFACE
+    nlohmann_json::nlohmann_json
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    ZLIB::ZLIB
+)
+if(WIN32)
+    target_link_libraries(ap_client_deps INTERFACE ws2_32 crypt32)
+endif()
+add_library(smas_archipelago STATIC
+    Source/Archipelago/Client.cpp
+)
+set_target_properties(smas_archipelago PROPERTIES CXX_STANDARD 17)
+target_include_directories(smas_archipelago PUBLIC Source)
+target_link_libraries(smas_archipelago PRIVATE ap_client_deps)
+
 # The app: the platform layer plus the UI (Source/UI). The UI is compiled
 # into the executable rather than a library because its menu pages and dev
 # windows register themselves from static initialisers (UI_REGISTER), and
@@ -242,6 +287,8 @@ add_executable(SMASPort
     Source/UI/Sections/Controls.cpp
     Source/UI/Sections/Enhancements.cpp
     Source/UI/Sections/Randomizer.cpp
+    Source/UI/Sections/Archipelago.cpp
+    Source/UI/Archipelago.cpp
     Source/UI/Sections/DevTools.cpp
     Source/UI/Sections/DevWindows.cpp
 )
@@ -253,8 +300,16 @@ target_link_libraries(SMASPort PRIVATE
     imgui::imgui
     OpenGL::GL
     smas_engine
+    smas_archipelago
 )
 
+# The CA bundle for wss:// (curl's extract of Mozilla's roots, MPL-2.0),
+# beside the executable, where UI/Archipelago.cpp looks first.
+add_custom_command(TARGET SMASPort POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/ThirdParty/cacert/cacert.pem
+        $<TARGET_FILE_DIR:SMASPort>
+)
 if(WIN32)
     add_custom_command(TARGET SMASPort POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -367,3 +422,9 @@ if(WIN32)
             $<TARGET_FILE_DIR:CatalogExport>
     )
 endif()
+
+# AP1's client check (docs/AP1_PLAN.md §8): Archipelago::Client against a
+# mock Archipelago server (websocketpp) on localhost.
+add_executable(ApClientCheck Tools/ApClientCheck/main.cpp)
+set_target_properties(ApClientCheck PROPERTIES CXX_STANDARD 17)
+target_link_libraries(ApClientCheck PRIVATE smas_archipelago ap_client_deps)

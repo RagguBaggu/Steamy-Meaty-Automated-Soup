@@ -56,6 +56,14 @@ local checkout used as a porting reference.
 | SDL3 | via vcpkg | Zlib AND MIT AND Apache-2.0 AND BSD-3-Clause |
 | Dear ImGui | via vcpkg | MIT |
 | vcpkg | `ThirdParty/vcpkg/` (build tooling) | MIT |
+| apclientpp (Archipelago client, by black-sliver et al.) | `ThirdParty/apclientpp/` (submodule) | MIT |
+| wswrap (websocket wrapper, by black-sliver) | `ThirdParty/wswrap/` (submodule) | MIT |
+| WebSocket++ 0.8.1 (with its bundled base64, SHA-1, MD5 and UTF-8 validation) | `ThirdParty/websocketpp/` (submodule) | BSD-3-Clause (bundled parts: Zlib, BSD-3-Clause, Zlib, MIT) |
+| Asio 1.12.2 (standalone) | `ThirdParty/asio/` (submodule) | BSL-1.0 |
+| nlohmann/json | via vcpkg | MIT |
+| OpenSSL 3 | via vcpkg | Apache-2.0 |
+| zlib | via vcpkg | Zlib |
+| CA certificate bundle (curl's extract of Mozilla's root certificates) | `ThirdParty/cacert/cacert.pem` (data, copied beside the executable) | MPL-2.0 |
 
 All of the above are compatible with GPL-3.0. Two notes on why:
 
@@ -69,3 +77,13 @@ All of the above are compatible with GPL-3.0. Two notes on why:
 
 `ThirdParty/snes_spc/` retains its own `LICENSE.txt` and per-file notices;
 nothing here relicenses it.
+
+The Archipelago client's components (added for AP1, docs/AP1_PLAN.md) were
+checked against their own licence files: `apclientpp/LICENSE` and
+`wswrap/LICENSE` (MIT), `websocketpp/COPYING` (BSD-3-Clause for the
+library; its bundled base64 and MD5 under Zlib-style terms, SHA-1 under
+BSD-3-Clause, UTF-8 validation under an MIT-style licence),
+`asio/asio/LICENSE_1_0.txt` (BSL-1.0). OpenSSL 3 is Apache-2.0, which, like
+SDL3's parts, is compatible with GPL-3.0 only. MPL-2.0 (the CA bundle) is
+GPL-3.0-compatible through its secondary-licence clause, and the bundle is
+data the client reads, not code linked in.

@@ -123,7 +123,8 @@ games, level access as progression, the goal, and the `APST` chunk.
   - the games in the run;
   - each game's level shuffle and enemy shuffle (§4-§5 options);
   - The Lost Levels' worlds;
-  - the Mario randomizer;
+  - the Mario randomizer, **within each game only** (decided 2026-09-29,
+    §10.0);
   - which location kinds count (§10.2);
   - the goal (§10.4);
   - DeathLink.
@@ -234,6 +235,22 @@ inventory, the profiles).
 
 ## 10. Decisions for the user
 
+**Decided (2026-09-29):**
+
+0. **Characters stay in their own games.** In Archipelago mode the Mario
+   randomizer deals only each game's own characters (SMB1's Mario or Luigi
+   in SMB1, SMB2's four in SMB2, and so on). Characters between games --
+   every game's cast (`GameSettings::anyCast`) and "always play as" another
+   game's character (`playAs`) -- are not offered: they are still being
+   play-tested and have shown heavy bugs. The APWorld has no option for
+   them, and the port enforces it: the records it builds from `slot_data`
+   (AP1.2) drop both settings whatever the server sends, and a check says
+   so. This can be revisited once the cross-game characters are stable.
+00. **The client is built into the port**, on the ImGui overlay, as the
+    Network tab's Archipelago page, on `apclientpp` (was open question 7).
+
+**Open:**
+
 1. **Access granularity.** Worlds (36 items, proposed), levels (185), or
    both as an option.
 2. **Which locations by default.** Everything (5,286); the "major" ones
@@ -251,9 +268,46 @@ inventory, the profiles).
 6. **Where the APWorld lives.** `Tools/APWorld/` in this repo, a separate
    repository, or submitted to Archipelago. The APWorld is Python and
    distributes no Nintendo data. It needs the catalogue, which is ours.
-7. **External client instead** (a text client plus a local bridge, like
-   SNI)? The built-in client is proposed: the port is a PC program, and a
-   bridge adds a second program to run.
+
+## 11a. Progress
+
+**AP1.0 and the first half of AP1.1 (2026-09-29).** The user's calls: the
+client is built into the port, on the ImGui overlay, as its own page --
+**Network > Archipelago** in the menu's sidebar -- on top of the existing C++
+client, `apclientpp`.
+
+- **Dependencies**, each a pinned submodule under `ThirdParty/`:
+  `apclientpp` and `wswrap` (MIT), WebSocket++ 0.8.1 and standalone Asio
+  1.12.2 (the pair `ap-soeclient` pins as working together); from vcpkg,
+  nlohmann-json, OpenSSL 3 and zlib; curl's CA bundle for `wss://`, copied
+  beside the executable. Licences read from each component's own file and
+  recorded in `NOTICES.md`. Schema validation is off (`AP_NO_SCHEMA`), so
+  valijson is not needed.
+- **`Source/Archipelago/Client`**: the connection (the slot connected as soon
+  as `RoomInfo` arrives), a message log, the seed and `slot_data`, received
+  items queued in order, checks sent. apclientpp stays inside `Client.cpp`
+  (the `smas_archipelago` library, C++17, which this WebSocket++ needs).
+  `poll()` is non-blocking -- name lookup, socket and protocol all run in it --
+  so it runs once a frame from the UI (`UI::ServiceArchipelago`), not on a
+  thread of its own as §4 first proposed.
+- **The page** (`Source/UI/Sections/Archipelago.cpp`): server, slot name and
+  password (the password is not saved), Connect/Disconnect, the status,
+  the server's messages; then the slot's save set, the check colours and the
+  locations checked, moved from the old Network > Main. Connecting also
+  switches to the slot's save set, where switching by hand is allowed.
+- **`Tools/ApClientCheck`**: the client against a mock server (WebSocket++
+  on localhost): connect, seed and `slot_data`, an item arriving, checks
+  sent, reconnecting by itself after the server drops it, Disconnect, a
+  refused slot left disconnected, and retrying with no server. 9/9. It
+  caught a use-after-free: a refused slot's teardown ran inside apclientpp's
+  own callback; it now waits until `poll()` returns.
+
+Still to do in AP1.1: the `APST` chunk (server, slot, seed, the item index,
+unacknowledged checks) and a room with another seed refused for a file.
+
+AP1.2 also carries §10.0: records built from `slot_data` never hold a
+cross-game character setting (`anyCast`, a `playAs` from another game),
+checked by a test that feeds them in.
 
 ## 11. Order of work
 

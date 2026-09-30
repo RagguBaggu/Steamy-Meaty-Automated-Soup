@@ -39,6 +39,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Platform/SyntheticPattern.h"
+#include "UI/Archipelago.h"
 #include "UI/CVar.h"
 #include "UI/FrameCapture.h"
 #include "UI/GameTools.h"
@@ -816,6 +817,7 @@ int main(int argc, char** argv) {
         menu.Draw(ui);
         menu.DrawDevWindows(ui);
         UI::DrawRandomizerPrompt(ui);
+        UI::ServiceArchipelago(ui); // the Archipelago connection's work, menu open or not
 
         // The quit prompt, above everything; F1 does not hide it.
         if (quitPromptOpen && !ImGui::IsPopupOpen("Quit?")) {

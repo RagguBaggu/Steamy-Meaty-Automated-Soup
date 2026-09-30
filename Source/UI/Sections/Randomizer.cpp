@@ -9,8 +9,7 @@
 // rest is shown greyed, so the page says what is coming without offering
 // switches that do nothing.
 //
-// The Network tab's Main page holds everything Archipelago's: the slot's
-// save set, the check colours and the checked locations.
+// Archipelago's page is Sections/Archipelago.cpp (the Network tab).
 
 #include <imgui.h>
 
@@ -487,110 +486,10 @@ void DrawSeeds(UI::UIContext& ctx) {
     DrawSeedList(ctx);
 }
 
-// --- Network > Main: Archipelago ----------------------------------------------
-
-void DrawArchipelago(UI::UIContext& ctx) {
-    UI::SectionHeader("Archipelago");
-    UI::Notice("Not connected yet: the server connection (host, slot name, password, status) comes here. Archipelago "
-               "mode's files play the normal games for now, keeping a record of the locations checked below. SMB3's "
-               "Toad houses let every chest be opened, and Enhanced Save is always on.");
-    if (!ctx.saveData) {
-        return;
-    }
-    if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Archipelago) {
-        ImGui::TextUnformatted("Archipelago mode is on (L or R on game select switches modes).");
-    }
-
-    // Archipelago mode's save set is the slot's (Games::SMAS::SaveData).
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Slot");
-    ImGui::TextWrapped("Each Archipelago slot name has its own save files, so several slots played from this copy "
-                       "never share progress. Connecting will set this; for now, type it here.");
-    static char slotBuffer[64] = {};
-    static bool slotBufferLoaded = false;
-    if (!slotBufferLoaded) {
-        const std::string current = ctx.saveData->ArchipelagoSlot();
-        std::snprintf(slotBuffer, sizeof slotBuffer, "%s", current.c_str());
-        slotBufferLoaded = true;
-    }
-    ImGui::InputText("Slot name", slotBuffer, sizeof slotBuffer);
-    const bool canSwitch = UI::CanSwitchArchipelagoSlot(ctx);
-    const bool changed = std::string(slotBuffer) != ctx.saveData->ArchipelagoSlot();
-    ImGui::BeginDisabled(!canSwitch || !changed);
-    if (ImGui::Button("Use this slot's saves")) {
-        UI::SwitchArchipelagoSlot(ctx, slotBuffer);
-    }
-    ImGui::EndDisabled();
-    if (!canSwitch && changed) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("(return to the SMAS title or game select first)");
-    }
-    const std::string slot = ctx.saveData->ArchipelagoSlot();
-    ImGui::TextDisabled("Using: %s", slot.empty() ? "no slot (Save/)"
-                                                   : ("\"" + slot + "\" (Save/" +
-                                                      Games::SMAS::SaveData::ArchipelagoSlotDirectory(slot).generic_string() +
-                                                      "/)").c_str());
-
-    // Archipelago's item-class colours on the world's checks (Randomizer/CheckTints.h).
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Check colours");
-    ImGui::TextWrapped("Coins, item blocks, SMB2 grass and SMB3 Toad house chests take the colour of the item they "
-                       "hold until they are collected: progression (purple), useful (blue) or filler (cyan). A trap "
-                       "shows as progression or useful. Connecting will tell the port what each location holds.");
-    UI::CVarCheckbox("Preview check colours", UI::kCVarArchipelagoPreviewClasses, false,
-                     "Until Archipelago is connected: give every unchecked location a colour picked from its ID, "
-                     "to see the tints in play.");
-
-    // The check catalogue (Randomizer/Checks.h): what each file has checked.
-    if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Normal) {
-        return;
-    }
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Locations checked");
-    const Randomizer::Store& checks = ctx.saveData->Records();
-    bool any = false;
-    for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
-        const std::vector<uint32_t>& checked = checks.Checked(file);
-        if (checked.empty()) {
-            continue;
-        }
-        any = true;
-        ImGui::PushID(1000 + file);
-        if (ImGui::TreeNode("file", "File %c: %zu", 'A' + file, checked.size())) {
-            for (int game = 0; game < Randomizer::kGameCount; ++game) {
-                const auto& all = Randomizer::Locations(static_cast<uint8_t>(game));
-                const size_t done = static_cast<size_t>(std::count_if(checked.begin(), checked.end(), [game](uint32_t id) {
-                    return Randomizer::LocationGame(id) == game;
-                }));
-                if (done == 0) {
-                    continue;
-                }
-                ImGui::PushID(game);
-                if (ImGui::TreeNode("game", "%s: %zu of %zu", GameName(game), done, all.size())) {
-                    for (const Randomizer::Location& l : all) {
-                        if (checks.IsChecked(file, l.id)) ImGui::BulletText("%s", l.name.c_str());
-                    }
-                    ImGui::TreePop();
-                }
-                ImGui::PopID();
-            }
-            ImGui::TreePop();
-        }
-        ImGui::PopID();
-    }
-    if (!any) {
-        UI::Notice("None yet in this mode. Clearing a level, or opening an SMB3 Toad house chest, checks a location "
-                   "(in Randomizer mode, in a game the file has a seed for).");
-    }
-}
-
 } // namespace
 
 UI_REGISTER(RegisterRandomizerSections) {
     UI::RegisterSection("Randomizer", "Seeds", 0)
         .Keywords("seed code random save mode level enemy character shuffle file slot generate multi")
         .Common(DrawSeeds);
-    UI::RegisterSection("Network", "Main", 0)
-        .Keywords("archipelago connect online multiworld slot check colours locations")
-        .Common(DrawArchipelago);
 }
