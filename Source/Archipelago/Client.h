@@ -53,6 +53,12 @@ struct ScoutedItem {
     unsigned flags = 0; // progression 1, useful 2, trap 4
 };
 
+// Another slot's death, bounced to this one by DeathLink.
+struct DeathLinkEvent {
+    std::string source; // the slot that died
+    std::string cause;  // its words, or ""
+};
+
 class Client {
 public:
     // `certStore`: a PEM bundle for wss:// (ThirdParty/cacert/cacert.pem);
@@ -97,7 +103,25 @@ public:
     void Scout(const std::vector<int64_t>& locations);
     std::vector<ScoutedItem> TakeScouts();
 
+    // The slot's goal is met (StatusUpdate CLIENT_GOAL). apclientpp holds it
+    // until the slot is connected.
+    void SendGoal();
+
+    // DeathLink (docs/AP1_PLAN.md §7). On, the slot carries the "DeathLink"
+    // tag -- now, and on every reconnection -- so the server bounces every
+    // DeathLink slot's deaths here, and SendDeath bounces this slot's out.
+    void SetDeathLink(bool on);
+    bool DeathLink() const { return deathLink_; }
+    // This slot died: a Bounce to every DeathLink slot (dropped when not
+    // connected, as a death is news only while it is fresh). The server
+    // bounces it back here too; that echo is not taken as another's death.
+    void SendDeath(const std::string& cause);
+    // Other slots' deaths since the last call, while DeathLink is on.
+    std::vector<DeathLinkEvent> TakeDeaths();
+
 private:
+    void SendTags();
+
     struct Impl;
 
     std::unique_ptr<Impl> impl_;
@@ -108,6 +132,9 @@ private:
     std::deque<LogLine> log_;
     std::vector<ReceivedItem> items_;
     std::vector<ScoutedItem> scouts_;
+    bool deathLink_ = false;
+    std::vector<double> sentDeaths_; // our Bounces' times, to know their echoes
+    std::vector<DeathLinkEvent> deaths_;
 };
 
 } // namespace Archipelago

@@ -1195,6 +1195,10 @@ struct Rig {
         });
         cart->RunFrame();
         TakeChecks();
+        // As UI::ServiceDeathLink: the lives lost, taken every frame, and a
+        // received death waiting for the running game's clean point.
+        deaths += cart->TakeDeaths();
+        if (deathLinkPending && cart->KillForDeathLink()) deathLinkPending = false;
         // As UI::ServiceShellRequests: Archipelago's items that act once.
         if (save->Mode() == SaveMode::Archipelago && bus.Read8(0x701FF2) == 0) {
             Games::SMAS::ApplyArchipelagoItems(*cart, save->Records(), bus.Read8(0x70000E) & 3);
@@ -1278,6 +1282,8 @@ struct Rig {
     int lastErased = -1;
     int smb2LevelFrames = 0;
     int smb3LevelFrames = 0;
+    int deaths = 0;                // DeathLink: lives lost, as Cartridge::TakeDeaths reports them
+    bool deathLinkPending = false; // a received death not yet carried out
 };
 
 void CheckGameSelect() {
@@ -1663,6 +1669,50 @@ void CheckApWorldFixtures() {
                   error + ")");
     }
     Check(anyMap && anyOff, "the fixtures cover a shuffled game and an unshuffled one");
+}
+
+// AP1.6 (docs/AP1_PLAN.md §10.5): the goal, as the APWorld's completion
+// condition reads it -- each game's final boss, and all, any N or the chosen.
+void CheckArchipelagoGoal() {
+    std::printf("\n-- AP1.6: the goal --\n");
+    using Randomizer::FinalBossLocation;
+    using Randomizer::LocationName;
+    Check(LocationName(FinalBossLocation(0, 0)) == "8-4" && LocationName(FinalBossLocation(1, 0)) == "8-4" &&
+              Randomizer::LocationGame(FinalBossLocation(1, 0)) == 1 && LocationName(FinalBossLocation(1, 1)) == "D-4" &&
+              LocationName(FinalBossLocation(1, 2)) == "D-4" && LocationName(FinalBossLocation(2, 0)) == "7-2" &&
+              LocationName(FinalBossLocation(3, 0)) == "Bowser's Castle",
+          "the final bosses are SMB1 8-4, The Lost Levels 8-4 (worlds 1-8) or D-4, SMB2 7-2 and SMB3 Bowser's Castle "
+          "(the APWorld's test_final_bosses names the same)");
+    std::string error;
+    Randomizer::ArchipelagoRun run;
+    const bool parsed = Archipelago::ParseSlotData(
+        R"({"format": 1, "seed": "1", "games": {"0": {}, "1": {"lost_levels_worlds": "1-9_then_a-d"}, "2": {}},
+            "goal": "any_count", "goal_count": 2, "goal_games": ["SMB2"], "death_link": true})",
+        run, error);
+    Check(parsed && run.goal == 1 && run.goalCount == 2 && run.goalGames == 0x04 && run.deathLink,
+          "slot_data's goal, goal_count, goal_games and death_link parse (" + error + ")");
+    const uint32_t smb1 = FinalBossLocation(0, 0), ll84 = FinalBossLocation(1, 0), llD4 = FinalBossLocation(1, 1),
+                   smb2 = FinalBossLocation(2, 0), smb3 = FinalBossLocation(3, 0);
+    Check(!Randomizer::GoalMet(run, {smb1}) && !Randomizer::GoalMet(run, {smb1, ll84}) && Randomizer::GoalMet(run, {smb1, llD4}) &&
+              Randomizer::GoalMet(run, {smb2, llD4}) && !Randomizer::GoalMet(run, {smb1, smb3}),
+          "any 2 of the run's three: one is not enough; The Lost Levels' 8-4 is no final boss when it plays 1-9 then A-D; "
+          "SMB3, outside the run, never counts");
+    run.goal = 2;
+    Check(Randomizer::GoalMet(run, {smb2}) && !Randomizer::GoalMet(run, {smb1, llD4}), "chosen: SMB2 alone is the goal");
+    run.goalGames = 0x08; // SMB3, not in the run: then all of the run's games
+    Check(!Randomizer::GoalMet(run, {smb1, smb2}) && Randomizer::GoalMet(run, {smb1, llD4, smb2}),
+          "chosen games none of which are in the run: all of the run's games (the APWorld's fallback)");
+    run.goal = 0;
+    Check(!Randomizer::GoalMet(run, {smb1, smb2}) && Randomizer::GoalMet(run, {smb1, llD4, smb2, 0x12345}),
+          "all: every game of the run");
+    // The APWorld's own slot_data parses to the same goal fields.
+    Randomizer::ArchipelagoRun third;
+    std::string text;
+    if (std::ifstream in{"APWorld/fixtures/slot_data/Third.json", std::ios::binary}) {
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    Check(Archipelago::ParseSlotData(text, third, error) && third.goal == 2 && third.goalGames == 0x04 && third.deathLink,
+          "the APWorld's fixture \"Third\": chosen games, SMB2, DeathLink on");
 }
 
 // AP1.3 (docs/AP1_PLAN.md §6, §10.7-12): the item catalogue, the received
@@ -5526,6 +5576,7 @@ uint16_t LevelIndexById(uint8_t game, uint16_t id) {
 
 struct Smb1HostRun {
     bool asked = false, back = false, again = false;
+    int deaths = 0; // DeathLink's count over the run (Rig::deaths)
     uint8_t world = 0xFF, display = 0xFF, livesBefore = 0, livesAfter = 0;
 };
 
@@ -5570,6 +5621,7 @@ Smb1HostRun RunSmb1Host(uint8_t hostX2, uint16_t slot0, uint8_t died) {
         h.world = r.bus.Read8(0x7E075F);
         h.display = r.bus.Read8(0x7E075C);
     }
+    h.deaths = r.deaths;
     return h;
 }
 
@@ -5599,6 +5651,7 @@ void CheckSmbHost(uint8_t hostX2) {
 // and the slot (SMB3's level) again.
 struct Smb2uHostRun {
     bool asked = false, back = false, again = false, nextLevel = false;
+    int deaths = 0; // DeathLink's count over the run (Rig::deaths)
     uint8_t livesBefore = 0, livesAfter = 0;
 };
 
@@ -5643,6 +5696,7 @@ Smb2uHostRun RunSmb2uHost(uint8_t died) {
             break;
         }
     }
+    h.deaths = r.deaths;
     return h;
 }
 
@@ -5663,6 +5717,7 @@ void CheckSmb2uHost() {
 // died: the map again, a life lost.
 struct Smb3HostRun {
     bool asked = false, back = false, onMap = false;
+    int deaths = 0; // DeathLink's count over the run (Rig::deaths)
     int inidispAsked = -1, inidispBack = -1; // $2100 in the detour's first frame, and on the host's return
     uint8_t livesBefore = 0, livesAfter = 0;
 };
@@ -5715,6 +5770,7 @@ Smb3HostRun RunSmb3Host(bool died) {
         h.onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D && !r.cart->InDetour();
     }
     h.livesAfter = w8(Ram::Level_Player_MariosLives);
+    h.deaths = r.deaths;
     if (std::getenv("SOUP_DETOUR_DEBUG")) {
         std::printf("  [smb3 host] back %d onMap %d process %02X lives %u stubs %zu detour %d\n", h.back ? 1 : 0, h.onMap ? 1 : 0,
                     w8(Ram::Overworld_CurrentProcess), w8(Ram::Level_Player_MariosLives), r.cart->Smb3().StubsHit().size(),
@@ -5742,6 +5798,137 @@ void CheckSmb3Host() {
     Check(died.back && died.onMap && died.livesAfter + 1 == died.livesBefore,
           "a death in SMB1: SMB3's map again, a life lost (" + std::to_string(died.livesBefore) + " -> " +
               std::to_string(died.livesAfter) + ")");
+}
+
+// AP1.6 (docs/AP1_PLAN.md §7): DeathLink in every game. A received death
+// (Rig::deathLinkPending, as UI::ServiceDeathLink) kills the player at a
+// clean point and costs him a life, and that life is not reported back out;
+// a life he loses by himself is reported once. In a detour the host takes
+// the life and counts it, the guest's level none.
+void CheckDeathLink() {
+    std::printf("\n-- AP1.6: DeathLink -- a received death kills, an own death is sent, once --\n");
+    namespace R2 = Games::SMB2U::Ram;
+    namespace R3 = Games::SMB3::Ram;
+    struct GameCase {
+        const char* name;
+        uint32_t lives; // the life count's address
+        std::function<bool(Rig&)> enter;
+        std::function<void(Rig&)> die; // a death of its own
+    };
+    auto smbEnter = [](uint8_t gameX2) {
+        return [gameX2](Rig& r) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(gameX2, 0x00, 0x00);
+            for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            return WaitInLevel(r, 1500);
+        };
+    };
+    const GameCase games[] = {
+        {"SMB1", 0x7E075A, smbEnter(0x02), [](Rig& r) { r.bus.Write8(0x7E00BB, 0x02); }}, // into a pit
+        {"The Lost Levels", 0x7E075A, smbEnter(0x04), [](Rig& r) { r.bus.Write8(0x7E00BB, 0x02); }},
+        {"SMB2", 0x7E0000u | R2::Player_CurrentLifeCount,
+         [](Rig& r) {
+             r.bus.Write8(0x70000E, 0x00);
+             r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+             for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f)
+                 r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+             return r.smb2LevelFrames >= 30;
+         },
+         [](Rig& r) { // the death state, as a pit's CODE_14E39F leaves it
+             r.bus.Write8(0x7E0000u | R2::Player_PickupAnimationTimer, 0x00);
+             r.bus.Write8(0x7E0000u | R2::Player_CurrentState, 0x07);
+         }},
+        {"SMB3", 0x7E0000u | R3::Level_Player_MariosLives, [](Rig& r) { return EnterSmb3Panel(r, 0x2, 0x04); },
+         [](Rig& r) { // the death animation's end (CODE_20EE03): the level is over, as a death
+             r.bus.Write8(0x7E0713, 0x01);
+             r.bus.Write8(0x7E0014, 0x01);
+         }},
+    };
+    for (const GameCase& g : games) {
+        for (const bool received : {true, false}) {
+            auto heap = std::make_unique<Rig>();
+            Rig& r = *heap;
+            if (!r.Boot(FreshDir("smas_randomizer_check_deathlink")) || !g.enter(r)) {
+                Check(false, std::string(g.name) + ": into a level");
+                continue;
+            }
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            const uint8_t before = r.bus.Read8(g.lives);
+            r.deaths = 0;
+            if (received) {
+                r.deathLinkPending = true;
+            } else {
+                g.die(r);
+            }
+            int f = 0;
+            for (; f < 1800 && r.bus.Read8(g.lives) == before; ++f) r.Frame(0);
+            for (int settle = 0; settle < 120; ++settle) r.Frame(0);
+            const uint8_t after = r.bus.Read8(g.lives);
+            if (received) {
+                Check(!r.deathLinkPending && after + 1 == before && r.deaths == 0,
+                      std::string(g.name) + ": a received death kills him (lives " + std::to_string(before) + " -> " +
+                          std::to_string(after) + " after " + std::to_string(f) + " frames) and is not sent back out (" +
+                          std::to_string(r.deaths) + " reported)");
+            } else {
+                Check(after + 1 == before && r.deaths == 1,
+                      std::string(g.name) + ": a death of his own is sent once (" + std::to_string(r.deaths) + " reported, lives " +
+                          std::to_string(before) + " -> " + std::to_string(after) + ")");
+            }
+        }
+    }
+
+    // Detours: the host takes the life and counts it; the guest's level none.
+    const uint16_t smb3OneOne = Randomizer::ForeignContent(3, LevelIndexById(3, 0x0204));
+    const Smb1HostRun smb1Host = RunSmb1Host(0x02, smb3OneOne, 0x01);
+    Check(smb1Host.back && smb1Host.livesAfter + 1 == smb1Host.livesBefore && smb1Host.deaths == 1,
+          "a death in SMB3's level played for SMB1: SMB1 takes the life and it is sent once (" + std::to_string(smb1Host.deaths) +
+              ")");
+    const Smb2uHostRun smb2Host = RunSmb2uHost(0x01);
+    Check(smb2Host.back && smb2Host.livesAfter + 1 == smb2Host.livesBefore && smb2Host.deaths == 1,
+          "a death in SMB3's level played for SMB2: sent once (" + std::to_string(smb2Host.deaths) + ")");
+    const Smb3HostRun smb3Host = RunSmb3Host(true);
+    Check(smb3Host.back && smb3Host.livesAfter + 1 == smb3Host.livesBefore && smb3Host.deaths == 1,
+          "a death in SMB1's level played for SMB3: sent once (" + std::to_string(smb3Host.deaths) + ")");
+
+    // A received death in a detour kills the guest's player; the host takes
+    // the life, and it is not sent back out.
+    {
+        Randomizer::Record rec;
+        rec.game = 0;
+        rec.levelMap.resize(32);
+        for (uint16_t i = 0; i < 32; ++i) rec.levelMap[i] = i;
+        rec.levelMap[0] = smb3OneOne;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        bool asked = false, back = false;
+        uint8_t before = 0, after = 0;
+        if (r.Boot(FreshDir("smas_randomizer_check_deathlink_detour"))) {
+            r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+            r.save->Records().Put(0, rec);
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1500 && !r.cart->InDetour(); ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+            const int levelFrames = r.smb3LevelFrames;
+            for (int f = 0; asked && f < 1200 && r.smb3LevelFrames < levelFrames + 60; ++f) r.Frame(0);
+            r.deaths = 0;
+            r.deathLinkPending = true;
+            for (int f = 0; asked && f < 1800 && r.cart->InDetour(); ++f) r.Frame(0);
+            back = asked && !r.cart->InDetour() && r.cart->ActiveGameX2() == 0x02;
+            before = r.bus.Read8(0x7E075A);
+            after = before;
+            for (int f = 0; back && f < 900; ++f) {
+                r.Frame(0);
+                if (r.cart->InDetour()) break; // the slot again: SMB3's RAM from here
+                after = r.bus.Read8(0x7E075A);
+            }
+        }
+        Check(asked && back && after + 1 == before &&
+                  !r.deathLinkPending && r.deaths == 0,
+              "a received death in SMB3's level played for SMB1 kills the guest's player; SMB1 takes the life (" +
+                  std::to_string(before) + " -> " + std::to_string(after) + ") and nothing is sent back (" +
+                  std::to_string(r.deaths) + ")");
+    }
 }
 
 // --- R4 unit 5: runs, and levels from other games in the generator ----------------
@@ -10537,9 +10724,13 @@ int main(int argc, char** argv) {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
         CheckApWorldFixtures();
+        CheckArchipelagoGoal();
         CheckArchipelagoItems();
     } else if (g_only == "apworld") {
         CheckApWorldFixtures();
+        CheckArchipelagoGoal();
+    } else if (g_only == "deathlink") {
+        CheckDeathLink();
     } else if (g_only == "apaccess") {
         CheckArchipelagoAccess();
     } else if (g_only == "apcaps") {
@@ -10634,11 +10825,13 @@ int main(int argc, char** argv) {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
         CheckApWorldFixtures();
+        CheckArchipelagoGoal();
         CheckArchipelagoItems();
         CheckArchipelagoCaps();
         CheckArchipelagoItemsLand();
         CheckSmb3BoxOffer();
         CheckArchipelagoAccess();
+        CheckDeathLink();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

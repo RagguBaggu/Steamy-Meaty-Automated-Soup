@@ -174,6 +174,7 @@ void Game::HostPlayForeignLevel() {
         case ForeignResult::Died:
             action = 0x01;
             if (Dec8(Ram::Player_CurrentLifeCount) == 0) ++action;
+            ++deaths_; // DeathLink: the host takes the life, so the host counts it
             break;
         case ForeignResult::Quit:
             ExitToShell();

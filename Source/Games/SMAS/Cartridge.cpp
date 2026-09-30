@@ -85,6 +85,7 @@ uint8_t Cartridge::ActiveGameX2() const {
 }
 
 void Cartridge::RunFrame() {
+    ++frames_;
     uint8_t gameX2 = ActiveGameX2();
     if (gameX2 == 0) {
         boot_->RunFrame();
@@ -409,11 +410,42 @@ void Cartridge::CarryChecks() {
     if (smbll_) carry(smbll_->TakeChecks());
     if (smb2u_) carry(smb2u_->TakeChecks());
     if (smb3_) carry(smb3_->TakeChecks());
+    auto deaths = [this](int lives, int kills) {
+        carriedDeaths_ += lives;
+        for (int k = 0; k < kills; ++k) deathLinkKillEnds_.push_back(frames_ + kDeathLinkWindow);
+    };
+    if (smb1_) deaths(smb1_->TakeDeaths(), smb1_->TakeDeathLinkKills());
+    if (smbll_) deaths(smbll_->TakeDeaths(), smbll_->TakeDeathLinkKills());
+    if (smb2u_) deaths(smb2u_->TakeDeaths(), smb2u_->TakeDeathLinkKills());
+    if (smb3_) deaths(smb3_->TakeDeaths(), smb3_->TakeDeathLinkKills());
 }
 
 std::vector<uint32_t> Cartridge::TakeChecks() {
     CarryChecks();
     return std::exchange(carriedChecks_, {});
+}
+
+int Cartridge::TakeDeaths() {
+    CarryChecks();
+    while (!deathLinkKillEnds_.empty() && deathLinkKillEnds_.front() < frames_) {
+        deathLinkKillEnds_.pop_front(); // a kill whose life was never taken (it cannot happen; a guard)
+    }
+    int lives = std::exchange(carriedDeaths_, 0);
+    while (lives > 0 && !deathLinkKillEnds_.empty()) {
+        --lives; // a death DeathLink caused: not sent back out
+        deathLinkKillEnds_.pop_front();
+    }
+    return lives;
+}
+
+bool Cartridge::KillForDeathLink() {
+    switch (ActiveGameX2()) {
+        case kGameX2SMB1: return smb1_ && smb1_->KillForDeathLink();
+        case kGameX2SMBLL: return smbll_ && smbll_->KillForDeathLink();
+        case kGameX2SMB2U: return smb2u_ && smb2u_->KillForDeathLink();
+        case kGameX2SMB3: return smb3_ && smb3_->KillForDeathLink();
+        default: return false; // the shell
+    }
 }
 
 } // namespace Games::SMAS

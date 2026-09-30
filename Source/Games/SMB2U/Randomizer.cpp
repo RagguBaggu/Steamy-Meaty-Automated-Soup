@@ -443,4 +443,32 @@ bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t /*tier*/) {
     return true;
 }
 
+bool Game::KillForDeathLink() {
+    // A level frame (subspace and a vase's inside never set it), where the
+    // pause menu would open (LevelEntry.cpp's CODE_1184B6 tests), with no
+    // exit or warp under way and the player in none of the scripted states.
+    if (!apLevelFrame_ || guestMode_ || R8(Ram::Level_ExitLevelAction) != 0 || R8(Ram::Player_TeleportFlag) != 0 ||
+        R8(Reg::APUPort2) == Def::LevelMusic_WorldClear || (R8(0xD8) & 0x04) != 0 ||
+        R8(Ram::Player_VaseWarpType) != 0 || R8(Ram::Player_HideAndFreezePlayerFlag) != 0 ||
+        R8(Ram::NorSprXX_Hawkmouth_CloseMouthFlag) != 0 || R8(Ram::Player_PlayerLocked) != 0) {
+        return false;
+    }
+    switch (R8(Ram::Player_CurrentState)) {
+        case Def::PlayerState03_ClimbingScreenExit:
+        case Def::PlayerState04_EnterVase:
+        case Def::PlayerState05_ExitVase:
+        case Def::PlayerState06_InHawkmouth:
+        case Def::PlayerState07_Dead:
+            return false;
+        default:
+            break;
+    }
+    // CODE_14E39F, as L+R+Select calls it; a pit's zero pick-up timer, so
+    // the death hop starts at once (PlayerState07_Dead waits on it).
+    W8(Ram::Player_PickupAnimationTimer, 0x00);
+    KillPlayer_CODE_14E39F();
+    ++deathLinkKills_;
+    return true;
+}
+
 } // namespace Games::SMB2U

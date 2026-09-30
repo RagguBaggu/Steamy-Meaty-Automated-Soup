@@ -77,8 +77,37 @@ bool ParseSlotData(const std::string& text, Randomizer::ArchipelagoRun& out, std
         error = "slot_data's seed is not a decimal number";
         return false;
     }
-    if (!Choice(data, "access", {"worlds", "levels", "both"}, 0, out.access, error)) {
+    if (!Choice(data, "access", {"worlds", "levels", "both"}, 0, out.access, error) ||
+        !Choice(data, "goal", {"all_games", "any_count", "chosen_games"}, 0, out.goal, error) ||
+        !Flag(data, "death_link", out.deathLink, error)) {
         return false;
+    }
+    const auto goalCount = data.find("goal_count");
+    if (goalCount != data.end()) {
+        if (!goalCount->is_number_unsigned() || goalCount->get<uint64_t>() > 4) {
+            error = "\"goal_count\" is not a number of games";
+            return false;
+        }
+        out.goalCount = static_cast<uint8_t>(goalCount->get<uint64_t>());
+    }
+    const auto goalGames = data.find("goal_games");
+    if (goalGames != data.end()) {
+        if (!goalGames->is_array()) {
+            error = "\"goal_games\" is not a list";
+            return false;
+        }
+        for (const json& name : *goalGames) {
+            int game = -1;
+            for (int g = 0; g < 4; ++g) {
+                static constexpr const char* kNames[4] = {"SMB1", "Lost Levels", "SMB2", "SMB3"};
+                if (name.is_string() && name == kNames[g]) game = g;
+            }
+            if (game < 0) {
+                error = "\"goal_games\" names " + name.dump() + ", which this version does not know";
+                return false;
+            }
+            out.goalGames = static_cast<uint8_t>(out.goalGames | (1u << game));
+        }
     }
     const auto games = data.find("games");
     if (games == data.end() || !games->is_object()) {

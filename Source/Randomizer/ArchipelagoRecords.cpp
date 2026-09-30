@@ -1,6 +1,10 @@
 #include "Randomizer/ArchipelagoRecords.h"
 
+#include <algorithm>
+#include <bit>
+
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 
 namespace Randomizer {
@@ -102,6 +106,54 @@ std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::strin
         }
     }
     return records;
+}
+
+uint32_t FinalBossLocation(uint8_t game, uint8_t lostLevelsWorlds) {
+    if (game == 3) {
+        return Smb3LevelClearLocation(0x773C); // Bowser's Castle (Checks.cpp's panel names)
+    }
+    if (game == 1 && lostLevelsWorlds == 0) {
+        return LevelClearLocation(1, 7, 3); // 8-4: the run ends with world 8
+    }
+    // The last world's boss: SMB1's 8-4, The Lost Levels' D-4, SMB2's 7-2.
+    uint32_t last = 0;
+    for (const LevelEntry& e : Levels(game)) {
+        if (e.Boss()) last = LevelClearLocation(game, e.world, e.level);
+    }
+    return last;
+}
+
+uint8_t GamesBeaten(const ArchipelagoRun& run, const std::vector<uint32_t>& checked) {
+    uint8_t beaten = 0;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (!run.games[g].present) continue;
+        const uint32_t boss = FinalBossLocation(g, run.games[g].lostLevelsWorlds);
+        if (std::find(checked.begin(), checked.end(), boss) != checked.end()) beaten = static_cast<uint8_t>(beaten | (1u << g));
+    }
+    return beaten;
+}
+
+GoalNeed GoalNeeds(const ArchipelagoRun& run) {
+    uint8_t inRun = 0;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (run.games[g].present) inRun = static_cast<uint8_t>(inRun | (1u << g));
+    }
+    const int games = std::popcount(inRun);
+    switch (run.goal) {
+        case 1: return {inRun, static_cast<uint8_t>(std::clamp<int>(run.goalCount, 1, games))};
+        case 2: {
+            // The chosen games in the run; none of them there means all (the APWorld's `or beaten`).
+            const uint8_t chosen = static_cast<uint8_t>(run.goalGames & inRun);
+            const uint8_t need = chosen != 0 ? chosen : inRun;
+            return {need, static_cast<uint8_t>(std::popcount(need))};
+        }
+        default: return {inRun, static_cast<uint8_t>(games)};
+    }
+}
+
+bool GoalMet(const ArchipelagoRun& run, const std::vector<uint32_t>& checked) {
+    const GoalNeed need = GoalNeeds(run);
+    return need.count > 0 && std::popcount(static_cast<uint8_t>(GamesBeaten(run, checked) & need.games)) >= need.count;
 }
 
 } // namespace Randomizer

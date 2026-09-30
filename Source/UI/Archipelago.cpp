@@ -5,6 +5,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <imgui.h>
 
+#include <bit>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
@@ -59,8 +60,11 @@ struct Run {
     uint8_t access = 0;   // Randomizer::AccessMode
     std::vector<Randomizer::Record> records;
     std::string error;    // why slot_data cannot be played, or ""
+    Randomizer::ArchipelagoRun parsed; // the goal and DeathLink (with records: playable)
 };
 Run g_run;
+// The player's DeathLink choice on the page, for this slot_data's slot.
+std::optional<bool> g_deathLinkChoice;
 
 // The connected slot's run, read once per slot_data (a reconnect sends it
 // again, identical). Empty records while not connected.
@@ -70,6 +74,7 @@ const Run& SlotRun(Archipelago::Client& client) {
         return g_run;
     }
     if (client.SlotData() != g_run.slotData || (g_run.records.empty() && g_run.error.empty())) {
+        if (client.SlotData() != g_run.slotData) g_deathLinkChoice.reset(); // another slot's settings
         g_run = Run{};
         g_run.slotData = client.SlotData();
         Randomizer::ArchipelagoRun run;
@@ -80,6 +85,7 @@ const Run& SlotRun(Archipelago::Client& client) {
             g_run.records = Randomizer::RecordsFromArchipelago(run, error);
             g_run.access = run.access;
             g_run.error = error;
+            g_run.parsed = run;
         }
         if (!g_run.error.empty()) {
             client.AddLog(Archipelago::LogLine::Kind::Error, "This slot's settings cannot be played here: " + g_run.error);
@@ -241,6 +247,53 @@ void SyncChecks(UIContext& ctx, Archipelago::Client& client, const std::string& 
         if (item.location > 0 && item.location <= 0xFFFFFFFF) {
             store.SetLocationClass(file, static_cast<uint32_t>(item.location), ClassOf(item));
         }
+    }
+}
+
+// --- The goal and DeathLink (docs/AP1_PLAN.md §7) --------------------------------
+
+bool g_goalSent = false;     // this connection's StatusUpdate
+bool g_goalConnected = false;
+
+void ServiceGoal(UIContext& ctx, Archipelago::Client& client) {
+    const bool connected = client.GetState() == Archipelago::State::Connected;
+    if (connected != g_goalConnected) {
+        g_goalConnected = connected;
+        g_goalSent = false; // a new connection is told again (the server keeps the first)
+    }
+    const ArchipelagoGoal goal = ArchipelagoGoalNow(ctx);
+    if (goal.met && !g_goalSent) {
+        g_goalSent = true;
+        client.SendGoal();
+    }
+}
+
+// A received death waiting for the running game's clean point.
+bool g_killPending = false;
+
+void ServiceDeathLink(UIContext& ctx, Archipelago::Client& client) {
+    if (client.GetState() == Archipelago::State::Connected && !g_run.records.empty()) {
+        client.SetDeathLink(ArchipelagoDeathLinkOn());
+    }
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    // Taken every frame, so a death from before (another mode, another
+    // multiworld's file, offline) never goes out later.
+    const int lives = cart ? cart->TakeDeaths() : 0;
+    std::vector<Archipelago::DeathLinkEvent> received = client.TakeDeaths();
+    if (!cart || !client.DeathLink() || !ArchipelagoFileSyncs(ctx)) {
+        g_killPending = false; // not playing this multiworld's file: nothing to die in
+        return;
+    }
+    const uint8_t gameX2 = cart->ActiveGameX2();
+    const char* game = gameX2 >= 2 && gameX2 <= 8 ? kGameNames[gameX2 / 2 - 1] : "Super Mario All-Stars";
+    for (int i = 0; i < lives; ++i) {
+        client.SendDeath(client.Slot() + " lost a life in " + game + ".");
+    }
+    if (!received.empty()) {
+        g_killPending = true; // several at once are one death
+    }
+    if (g_killPending && cart->KillForDeathLink()) {
+        g_killPending = false;
     }
 }
 
@@ -474,6 +527,8 @@ void ServiceArchipelago(UIContext& ctx) {
     TakeItems(client);
     SyncItems(ctx);
     SyncChecks(ctx, client, seed);
+    ServiceGoal(ctx, client);
+    ServiceDeathLink(ctx, client);
     DrawStartNotice(ctx, client, seed);
     DrawBoxOffer(ctx);
 }
@@ -489,5 +544,40 @@ bool ArchipelagoFileSyncs(UIContext& ctx) {
     const std::optional<Randomizer::ArchipelagoLink>& link = ctx.saveData->Records().Archipelago(*file);
     return link && link->seed == seed;
 }
+
+ArchipelagoGoal ArchipelagoGoalNow(UIContext& ctx) {
+    ArchipelagoGoal goal;
+    Archipelago::Client& client = ApClient();
+    const std::string seed = RoomSeed(client);
+    if (client.GetState() != Archipelago::State::Connected || g_run.records.empty() || seed.empty()) {
+        return goal;
+    }
+    const Randomizer::ArchipelagoRun& run = g_run.parsed;
+    goal.known = true;
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        if (run.games[g].present) goal.inRun = static_cast<uint8_t>(goal.inRun | (1u << g));
+    }
+    const Randomizer::GoalNeed need = Randomizer::GoalNeeds(run);
+    goal.counts = need.games;
+    goal.need = need.count;
+    // This slot's files (Save/ap/<slot>/) tied to this multiworld: one of
+    // them is being played, and what any has beaten counts.
+    if (ctx.saveData && ctx.saveData->Mode() == Games::SMAS::SaveMode::Archipelago) {
+        const Randomizer::Store& store = ctx.saveData->Records();
+        for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
+            const std::optional<Randomizer::ArchipelagoLink>& link = store.Archipelago(file);
+            if (link && link->seed == seed) {
+                goal.beaten = static_cast<uint8_t>(goal.beaten | Randomizer::GamesBeaten(run, store.Checked(file)));
+            }
+        }
+    }
+    goal.met = goal.need > 0 && std::popcount(static_cast<uint8_t>(goal.beaten & goal.counts)) >= goal.need;
+    goal.sent = g_goalSent;
+    return goal;
+}
+
+bool ArchipelagoDeathLinkOn() { return g_deathLinkChoice.value_or(g_run.parsed.deathLink); }
+
+void SetArchipelagoDeathLink(bool on) { g_deathLinkChoice = on; }
 
 } // namespace UI

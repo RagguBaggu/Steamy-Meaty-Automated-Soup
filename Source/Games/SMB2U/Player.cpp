@@ -67,6 +67,8 @@ public:
         uint8_t screen, cell, tile;
     };
     std::vector<Pluck> plucks;
+    // Not in the cartridge: the lives PlayerState07_Dead took (DeathLink).
+    int livesTaken = 0;
 
 private:
     // =====================================================================
@@ -197,6 +199,7 @@ private:
             W8(Ram::Player_BasePose, 0x02);
             y = 0x01;
             if (Dec(Ram::Player_CurrentLifeCount) == 0) ++y;
+            ++livesTaken; // not in the cartridge
             W8(Ram::Level_ExitLevelAction, y); // CODE_128105
             return;
         }
@@ -1948,6 +1951,7 @@ void Game::Player_CODE_128008() {
     PlayerEngine engine(bus_, &cpu_);
     engine.Player();
     for (const char* name : engine.stubs) Stub(name, "M4");
+    if (!foreign_) deaths_ += engine.livesTaken; // not in the cartridge: a guest's lives are the host's
     GuestPlayerHostPlace(); // not in the cartridge: a guest player follows SMB2U's own
     // Not in the cartridge: a pulled patch of grass is a check (Randomizer/
     // Checks.h), keyed by the level and sublevel it is in and its cell.
@@ -1977,6 +1981,7 @@ void Game::PlayerNoInput_CODE_128000() {
     PlayerEngine engine(bus_, &cpu_);
     engine.PlayerNoInput();
     for (const char* name : engine.stubs) Stub(name, "M4");
+    if (!foreign_) deaths_ += engine.livesTaken; // not in the cartridge
     GuestPlayerHostPlace(); // not in the cartridge: a guest player follows SMB2U's own
 }
 

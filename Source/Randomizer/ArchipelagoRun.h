@@ -23,6 +23,12 @@
 //     "logic_enhancements": int       (bit 0: NES brick bounce)
 //     "level_map": [int, ...]         (optional: the APWorld's level shuffle,
 //                                     slot -> content; overrides the port's)
+//   "goal": "all_games" | "any_count" | "chosen_games" (§10.5; default all):
+//           beat every game of the run, `goal_count` of them, or `goal_games`
+//   "goal_count": int
+//   "goal_games": ["SMB1" | "Lost Levels" | "SMB2" | "SMB3", ...] (the
+//           APWorld's option names; none of them in the run means all)
+//   "death_link": bool (§7; the player can still turn it off in the client)
 // Unknown keys are ignored, so a later APWorld can add some. Nothing crosses
 // between games (§10.0): the port never reads a cross-game character setting,
 // whatever the server sends.
@@ -52,6 +58,10 @@ struct ArchipelagoRun {
     uint64_t seed = 0;
     uint8_t access = 0; // Randomizer::AccessMode: 0 worlds, 1 levels, 2 both
     std::array<ArchipelagoGame, 4> games{};
+    uint8_t goal = 0;      // 0 all the run's games, 1 any goalCount of them, 2 goalGames
+    uint8_t goalCount = 0;
+    uint8_t goalGames = 0; // bit g: game g
+    bool deathLink = false;
 };
 
 } // namespace Randomizer

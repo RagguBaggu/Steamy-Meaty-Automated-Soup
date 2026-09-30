@@ -1190,7 +1190,13 @@ here.
   multiworld with four SMAS players twice, requires it deterministic, and
   keeps their `slot_data` as fixtures that `RandomizerCheck --only apworld`
   turns into records -- rerun it whenever `slot_data`, the level shuffle or
-  the options change.
+  the options change. **AP1.6:** the goal (`Randomizer::GoalMet`: each
+  game's final-boss clear among the file's checks; `StatusUpdate` once per
+  connection) and DeathLink both ways -- a life lost is counted by the game
+  that takes it (so a detour's death is the host's), sent by the app, and a
+  received death is carried out at the running game's clean point
+  (`Cartridge::KillForDeathLink`), which then cancels the life it costs so it
+  is not sent back. `RandomizerCheck --only deathlink`, `ApClientCheck`.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

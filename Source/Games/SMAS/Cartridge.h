@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -152,11 +153,28 @@ public:
     // returning to the shell -- which would otherwise go with it.
     std::vector<uint32_t> TakeChecks();
 
+    // DeathLink (docs/AP1_PLAN.md §7). The lives lost since the last call, in
+    // every game -- counted by the game that takes the life, so a detour's
+    // death is its host's -- less those a received DeathLink caused: each
+    // kill a game carries out cancels the next life lost within
+    // kDeathLinkWindow frames, so it is not sent back out. Take it every
+    // frame (and drop it outside Archipelago), or old deaths wait here.
+    int TakeDeaths();
+    // A received DeathLink for the running game, a detour's guest while one
+    // runs: true once its player has been killed; false: not now (the shell,
+    // or no clean point yet) -- ask again next frame.
+    bool KillForDeathLink();
+    static constexpr uint64_t kDeathLinkWindow = 20 * 60;
+
 private:
-    // Each live module's queued checks into carriedChecks_, before modules
+    // Each live module's queued checks, lives lost and DeathLink kills into
+    // carriedChecks_ / carriedDeaths_ / deathLinkKillEnds_, before modules
     // are replaced.
     void CarryChecks();
     std::vector<uint32_t> carriedChecks_;
+    int carriedDeaths_ = 0;
+    std::deque<uint64_t> deathLinkKillEnds_; // the frame each applied kill stops waiting for its death
+    uint64_t frames_ = 0;
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void WriteControllerPluggedFlags();
     void ConstructShell();

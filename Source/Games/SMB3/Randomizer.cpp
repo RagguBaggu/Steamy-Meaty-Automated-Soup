@@ -365,6 +365,34 @@ void Game::RandoRaiseWhiteHouse() {
 // above theirs (a suit counts above raccoon); a suit or an inventory item
 // goes in both players' boxes, each in its first empty slot (either full:
 // later); a 1-up to the current player, capped at 99.
+// --- DeathLink's kill (docs/AP1_PLAN.md §7) --------------------------------------
+//
+// The player in control in a real level: not dying or done ($BF, $14, $0713),
+// no pipe or door move, exit, freeze, end-card walk, size change, puff,
+// airship boarding or wand grab, the world not stopped, not paused, and not a
+// Toad house or bonus room (tileset 7) or a spade game or duel ($0F up) --
+// the tests CODE_23C0E9's own controls and the pause menu make.
+bool Game::DeathLinkCanKill() {
+    const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+    return R8(Ram::Level_Player_DeathState) == 0 && R8(0x14) == 0 && R8(0x0713) == 0 && R8(0x0414) == 0 &&
+           R8(0x0571) == 0 && R8(Ram::Level_Player_FreezePlayerTimer) == 0 &&
+           R8(Ram::Level_Player_GoalWalkAnimationTimer) == 0 && R8(Ram::Level_Player_SizeChangeAnimationTimer) == 0 &&
+           R8(Ram::Level_Player_SmokePuffAnimationTimer) == 0 && R8(Ram::Level_Player_BoardAirshipAnimationState) == 0 &&
+           R8(0x07BE) < 0x03 && R8(0x9C) == 0 && R8(Ram::Level_Player_DisableControlsTimer) == 0 &&
+           R8(Ram::Level_PauseMenuStatus) == 0 && R8(0x037A) == 0 && tileset != 0x07 && tileset < 0x0F &&
+           guestPlayer_ == nullptr;
+}
+
+bool Game::KillForDeathLink() {
+    if (std::exchange(deathLinkApplied_, false)) {
+        return true;
+    }
+    if (levelFrame_ && DeathLinkCanKill()) {
+        deathLinkPending_ = true; // the loop does it, on the fiber, at its next frame
+    }
+    return false;
+}
+
 bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
     if (!onMap_ || R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
         return false;

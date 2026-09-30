@@ -179,6 +179,7 @@ bool Game::HostForeignLevel() {
             unknownRAM0E67_ = 0x01;
             copyOfDisableSpriteOAMResetFlag_ = 0x00;
             --playerCurrentLifeCount_;
+            ++deaths_; // DeathLink: the host takes the life, so the host counts it
             if (playerCurrentLifeCount_ & 0x80) { // no lives left
                 currentState_ = 0x00;
                 gameMode_ = 0x03;

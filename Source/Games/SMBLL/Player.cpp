@@ -551,6 +551,7 @@ void Game::PlayerState06_ShowLevelIntro() {
     unknownRAM0E67_ = 0x01;
     copyOfDisableSpriteOAMResetFlag_ = 0x00;
     --playerCurrentLifeCount_;
+    ++deaths_; // not in the cartridge: DeathLink's count of lives taken
     if (IsNegative(playerCurrentLifeCount_)) {
         RandoLeaveToSlot(0); // not in the cartridge: a continue restarts the slot's world
         currentState_ = 0x00;

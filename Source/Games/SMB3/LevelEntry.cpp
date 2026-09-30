@@ -779,6 +779,7 @@ Game::Next Game::EnterLevelScreen(bool iris) {
 
 Game::Next Game::LevelLoop_CODE_208CE5() {
     // CODE_208CE5 ($208D20; line 1550): the level's frame loop.
+    deathLinkPending_ = false; // not in the cartridge: a DeathLink asked of another level is not this one's
     for (;;) {
         // The USA build's `(!ROM_SMASW_E|!ROM_SMAS_E|!ROM_SMB3_E) == $00` arm.
         if (R8(0x034D) != 0) {
@@ -924,6 +925,16 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         W8(0x0780, 0x00);
         if (debugFrameHook_) debugFrameHook_(false);
         tintInLevel_ = true; // not in the cartridge: Archipelago's check colours
+        // Not in the cartridge: DeathLink's kill (KillForDeathLink), as a pit
+        // does it -- power-up gone (CODE_23C261 then makes him small), then
+        // CODE_27A547.
+        levelFrame_ = true;
+        if (std::exchange(deathLinkPending_, false) && DeathLinkCanKill()) {
+            W8(Ram::Level_Player_CurrentPowerUp, 0x00);
+            RunLevelEngine(0x27A546, 0x00, 0x00, 0x00);
+            deathLinkApplied_ = true;
+            ++deathLinkKills_;
+        }
         GuestPlayerFrame(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
         GuestPlayerAfterFrame();
@@ -1279,6 +1290,7 @@ Game::Next Game::ReturnToMap_CODE_2090BF() {
         if (R8(0x078C) == 0) {
             const uint8_t lives = static_cast<uint8_t>(R8(Ram::Level_Player_MariosLives + player) - 1);
             W8(Ram::Level_Player_MariosLives + player, lives);
+            ++deaths_; // not in the cartridge: DeathLink's count of lives taken
             if (lives & 0x80) {
                 return GameOver_CODE_20916F();
             }

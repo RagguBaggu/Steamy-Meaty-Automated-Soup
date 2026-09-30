@@ -321,6 +321,17 @@ public:
     // (`tier`, 1-based), a 1-up, an inventory item or a suit into the box -- done at a clean point (on the map, the box closed). False: not
     // now, ask again next frame (a tier two steps up takes two).
     bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
+    // Not in the cartridge: DeathLink (docs/AP1_PLAN.md §7). The lives this
+    // game took since the last call -- its own deaths and a detour's it
+    // hosted, both at ReturnToMap's decrement (a guest's level never reaches
+    // it; the 2-player duel skips it) -- and the kills KillForDeathLink
+    // carried out, which Cartridge keeps from being sent back out.
+    int TakeDeaths() { return std::exchange(deaths_, 0); }
+    int TakeDeathLinkKills() { return std::exchange(deathLinkKills_, 0); }
+    // Another slot's death. The level's own loop kills the player
+    // (CODE_27A547, which no star, shoe or statue stops) on its next frame
+    // with him in control (DeathLinkCanKill); true once it has.
+    bool KillForDeathLink();
     // Archipelago's offer from the map's box (BoxOffer.h): pending until
     // answered. true: use the item up for the tier; false: keep it.
     const BoxOffer& PendingBoxOffer() const { return boxOffer_; }
@@ -726,6 +737,12 @@ private:
     int RandoSlotBeingEntered(bool battle) const; // the level shuffle's slot for the panel entered (-1: none)
     int RandoPanelSlot(bool battle) const;        // the same, shuffle or not (the characters' slot)
     bool tintInLevel_ = false;                  // a level's frames run, until it is left
+    int deaths_ = 0;                            // TakeDeaths
+    int deathLinkKills_ = 0;                    // TakeDeathLinkKills
+    bool levelFrame_ = false;       // the level loop reached the player's frame this RunFrame
+    bool deathLinkPending_ = false; // KillForDeathLink asked; the loop kills at its next clean frame
+    bool deathLinkApplied_ = false; // ... and has
+    bool DeathLinkCanKill();        // Randomizer.cpp
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says
     // None), and whether the engine drew its icon since ResetSpriteOAM.

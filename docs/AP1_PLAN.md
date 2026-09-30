@@ -591,7 +591,67 @@ client, `apclientpp`.
   `build/Archipelago`, a venv at `build/ap-venv` with its requirements and
   `setuptools<81`. `make_fixtures.py` skips `Generate.py`'s module updater,
   which wants every bundled world's requirements.
-- The goal and DeathLink are written to `slot_data` but not read yet: AP1.6.
+- The goal and DeathLink are read by the port as of AP1.6.
+
+**AP1.6 (2026-09-29): the goal and DeathLink.**
+
+- `slot_data` format 1 gains `goal` ("all_games" | "any_count" |
+  "chosen_games"), `goal_count`, `goal_games` (the APWorld's option names)
+  and `death_link`, all parsed by `ParseSlotData` (unknown names refused).
+- **The goal** (`Randomizer::GoalMet`, `ArchipelagoRecords.h`): a game is
+  beaten when its final boss's level-clear check is among the file's checks,
+  wherever the shuffle put the level -- SMB1 8-4, The Lost Levels 8-4 when it
+  plays worlds 1-8 and D-4 otherwise, SMB2 7-2, SMB3 Bowser's Castle, the
+  same locations the APWorld's "Beaten" events sit on (a test on each side
+  names them). The file's checks hold every level clear, sent or not, so the
+  goal counts even when level clears are not locations. The app sends
+  `StatusUpdate` (CLIENT_GOAL) once per connection when any file tied to the
+  room meets it; the Network page shows the goal and which games are beaten.
+- **DeathLink**, both ways (`Client::SetDeathLink` / `SendDeath` /
+  `TakeDeaths`). On, the slot carries the "DeathLink" tag -- by
+  `ConnectUpdate` now and in every reconnection's `Connect` -- and the page's
+  checkbox overrides the slot's own setting for as long as the slot stays.
+  The server bounces a death back to its sender too; the client knows its
+  own by the time it stamped.
+  - **A death out** is a life lost, counted by the game that takes the life:
+    SMB1/The Lost Levels at `PlayerState06` (after a detour's guest has
+    handed its result over) and in their host's `Died` arm; SMB2 at
+    `PlayerState07_Dead`'s decrement (not as a guest) and in
+    `HostPlayForeignLevel`; SMB3 at `ReturnToMap`'s decrement, which native
+    and hosted deaths both reach and a guest never does. So a detour's death
+    is its host's, once. `Cartridge::TakeDeaths` gathers them every frame
+    (dropped outside this multiworld's file, so nothing old goes out later).
+  - **A death in** is kept (several are one) until the running game -- a
+    detour's guest while one runs -- reaches a clean point
+    (`Cartridge::KillForDeathLink`): SMB1/The Lost Levels as a run-out timer
+    kills (power-up 0, `HurtOrKillPlayer`), in control and outside a coin
+    heaven; SMB2 through `CODE_14E39F`, where the pause menu's own kill is
+    allowed and outside vases, the Hawkmouth and screen exits; SMB3 through
+    `CODE_27A547` on the level loop's next frame with the player in control
+    in a real level (not a Toad house, bonus room, spade game or duel). No
+    star, hurt timer, shoe or statue saves him. Dropped when no file of this
+    multiworld is running.
+  - **No echo:** each kill a game carries out cancels the next life lost
+    within 20 seconds (`Cartridge::kDeathLinkWindow`), in whichever game
+    takes it, so a received death is never sent back out.
+- Tests: `ApClientCheck` (the mock now has two slots, tags, `Bounce` to every
+  tagged connection including the sender, and `StatusUpdate`): the goal
+  reaches the server, the tag on and off, a death reaching the other slot
+  with its source and cause and not coming back as the sender's, and the tag
+  again after a reconnection. `RandomizerCheck --only deathlink`: in each of
+  the four games a received death costs a life and sends nothing, and a
+  death of his own (a pit, SMB2's death state, SMB3's level ending in death)
+  sends one; a death in a detour is sent once by SMB1, SMB2 and SMB3 as
+  hosts; and a received death in a detour kills the guest's player, the host
+  taking the life without sending it. `--only apworld` adds the goal:
+  the final bosses by name, the three goal kinds, the APWorld's fallback when
+  no chosen game is in the run, and a fixture's goal fields. The APWorld's
+  suite adds the same final bosses (32 tests). A/B: with the echo
+  cancellation off the five received deaths are sent; with SMB1's kill off it
+  never dies; with the hosts' counts off both detour deaths vanish; with the
+  client's echo test off the sender takes its own death.
+- Still the user's: a real session against a local Archipelago server, then
+  a real multiworld (the plan's AP1.6 done-when).
 
 ## 11. Order of work
 

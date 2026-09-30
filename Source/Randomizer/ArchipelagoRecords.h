@@ -31,4 +31,20 @@ bool ValidLevelMap(uint8_t game, const GameSettings& settings, const std::vector
 // does not have, or a level map ValidLevelMap refuses.
 std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::string& error);
 
+// The goal (docs/AP1_PLAN.md §10.5), as the APWorld's completion condition
+// reads it. A game is beaten when its final boss's level is cleared --
+// wherever the shuffle put it, as the check names the level, not the slot:
+// SMB1's 8-4, The Lost Levels' 8-4 when it plays worlds 1-8 and D-4 otherwise,
+// SMB2's 7-2 (Wart) and SMB3's Bowser's Castle.
+uint32_t FinalBossLocation(uint8_t game, uint8_t lostLevelsWorlds);
+// The run's games (bit g) whose final boss is among `checked`.
+uint8_t GamesBeaten(const ArchipelagoRun& run, const std::vector<uint32_t>& checked);
+// The games the goal counts (bit g) and how many of them it needs.
+struct GoalNeed {
+    uint8_t games = 0;
+    uint8_t count = 0;
+};
+GoalNeed GoalNeeds(const ArchipelagoRun& run);
+bool GoalMet(const ArchipelagoRun& run, const std::vector<uint32_t>& checked);
+
 } // namespace Randomizer

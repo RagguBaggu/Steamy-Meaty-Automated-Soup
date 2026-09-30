@@ -7,6 +7,7 @@
 #include <apclient.hpp>
 #include <apuuid.hpp>
 
+#include <chrono>
 #include <exception>
 #include <list>
 #include <utility>
@@ -18,6 +19,8 @@ constexpr size_t kLogLines = 500;
 // Every item, the slot's own and its starting inventory too (§6: they are
 // applied the same way wherever they come from).
 constexpr int kItemsHandling = 0b111;
+constexpr const char* kDeathLinkTag = "DeathLink";
+constexpr size_t kSentDeathsKept = 16;
 } // namespace
 
 const char* StateName(State state) {
@@ -71,7 +74,9 @@ void Client::Connect(const std::string& server, const std::string& slot, const s
     ap.set_socket_disconnected_handler([this] { AddLog(LogLine::Kind::Info, "Disconnected from the server; retrying."); });
     ap.set_room_info_handler([this] {
         AddLog(LogLine::Kind::Info, "Room found (seed " + impl_->ap->get_seed() + "); connecting slot \"" + slot_ + "\"...");
-        impl_->ap->ConnectSlot(slot_, password_, kItemsHandling);
+        std::list<std::string> tags;
+        if (deathLink_) tags.push_back(kDeathLinkTag);
+        impl_->ap->ConnectSlot(slot_, password_, kItemsHandling, tags);
     });
     ap.set_slot_connected_handler([this](const nlohmann::json& slotData) {
         slotData_ = slotData.dump();
@@ -100,6 +105,27 @@ void Client::Connect(const std::string& server, const std::string& slot, const s
         for (const APClient::NetworkItem& i : items) {
             scouts_.push_back({i.location, i.item, i.player, i.flags});
         }
+    });
+    ap.set_bounced_handler([this](const nlohmann::json& packet) {
+        const auto tags = packet.find("tags");
+        bool deathLink = false;
+        if (tags != packet.end() && tags->is_array()) {
+            for (const nlohmann::json& t : *tags) deathLink = deathLink || (t.is_string() && t == kDeathLinkTag);
+        }
+        const auto data = packet.find("data");
+        if (!deathLink_ || !deathLink || data == packet.end() || !data->is_object()) {
+            return;
+        }
+        const double time = data->value("time", 0.0);
+        for (double sent : sentDeaths_) {
+            if (sent == time) return; // our own, bounced back
+        }
+        DeathLinkEvent death;
+        death.source = data->value("source", std::string());
+        death.cause = data->value("cause", std::string());
+        AddLog(LogLine::Kind::Info, death.cause.empty() ? "DeathLink: " + death.source + " died."
+                                                        : "DeathLink: " + death.cause);
+        deaths_.push_back(std::move(death));
     });
 }
 
@@ -161,5 +187,40 @@ void Client::Scout(const std::vector<int64_t>& locations) {
 }
 
 std::vector<ScoutedItem> Client::TakeScouts() { return std::exchange(scouts_, {}); }
+
+void Client::SendGoal() {
+    if (!impl_->ap) return;
+    impl_->ap->StatusUpdate(APClient::ClientStatus::GOAL);
+    AddLog(LogLine::Kind::Info, "Goal complete: the server has been told.");
+}
+
+void Client::SendTags() {
+    if (!impl_->ap || impl_->ap->get_state() != APClient::State::SLOT_CONNECTED) return;
+    std::list<std::string> tags;
+    if (deathLink_) tags.push_back(kDeathLinkTag);
+    impl_->ap->ConnectUpdate(false, 0, true, tags);
+}
+
+void Client::SetDeathLink(bool on) {
+    if (on == deathLink_) return;
+    deathLink_ = on;
+    if (!on) deaths_.clear();
+    SendTags(); // a connection made later carries it in its Connect
+    AddLog(LogLine::Kind::Info, on ? "DeathLink is on." : "DeathLink is off.");
+}
+
+void Client::SendDeath(const std::string& cause) {
+    if (!deathLink_ || !impl_->ap || impl_->ap->get_state() != APClient::State::SLOT_CONNECTED) return;
+    const double time =
+        std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    sentDeaths_.push_back(time);
+    if (sentDeaths_.size() > kSentDeathsKept) sentDeaths_.erase(sentDeaths_.begin());
+    nlohmann::json data = {{"time", time}, {"source", slot_}};
+    if (!cause.empty()) data["cause"] = cause;
+    impl_->ap->Bounce(data, {}, {}, {kDeathLinkTag});
+    AddLog(LogLine::Kind::Info, "DeathLink: sent" + (cause.empty() ? std::string(".") : ": " + cause));
+}
+
+std::vector<DeathLinkEvent> Client::TakeDeaths() { return std::exchange(deaths_, {}); }
 
 } // namespace Archipelago

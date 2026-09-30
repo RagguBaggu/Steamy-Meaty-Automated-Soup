@@ -43,6 +43,29 @@ class TestDefaults(SMASTestBase):
         int(data["seed"])  # a decimal string
 
 
+class TestFinalBosses(SMASTestBase):
+    """Each game's goal event sits on its final boss's clear -- the port's Randomizer::FinalBossLocation names the
+    same levels (RandomizerCheck --only apworld)."""
+
+    def _final(self) -> dict[str, str]:
+        out = {}
+        for key, game in GAMES.items():
+            loc_id = self.world._final_clear(key)
+            out[key] = next(loc.name for loc in game.locations if loc.id == loc_id)
+        return out
+
+    def test_final_bosses(self) -> None:
+        self.assertEqual(self._final(), {"SMB1": "8-4", "SMBLL": "8-4", "SMB2U": "7-2", "SMB3": "Bowser's Castle"})
+
+
+class TestFinalBossesPastWorld8(SMASTestBase):
+    options = {"lost_levels_worlds": "nine_then_a_to_d"}
+
+    def test_lost_levels_ends_at_d4(self) -> None:
+        loc_id = self.world._final_clear("SMBLL")
+        self.assertEqual(next(loc.name for loc in GAMES["SMBLL"].locations if loc.id == loc_id), "D-4")
+
+
 class TestLevelsAccess(SMASTestBase):
     options = {"access": "levels"}
 

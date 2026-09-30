@@ -224,6 +224,7 @@ void Game::RunFrame() {
         return;
     }
     ++frameCount_;
+    levelFrame_ = false; // not in the cartridge: set again if a level frame runs (DeathLink)
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

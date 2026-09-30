@@ -228,4 +228,20 @@ bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
     }
 }
 
+bool Game::KillForDeathLink() {
+    // ApplyArchipelagoItem's clean point, outside a coin heaven ($0743), and
+    // never over another game's player (no guest players in Archipelago mode).
+    if (ReadRam(0x0770) != 0x01 || ReadRam(0x0772) != 0x03 || ReadRam(0x000F) != 0x08 || unknownRAM0743_ != 0x00 ||
+        guestPlayer_ != nullptr) {
+        return false;
+    }
+    // As DecrementLevelTimer's run-out: small, then HurtOrKillPlayer's kill
+    // arm, which neither star power nor the hurt timer stops.
+    timers0788_[kTimerStarPower] = 0x00;
+    playerCurrentPowerUp_ = 0x00;
+    HurtOrKillPlayer();
+    ++deathLinkKills_;
+    return true;
+}
+
 } // namespace Games::SMB1

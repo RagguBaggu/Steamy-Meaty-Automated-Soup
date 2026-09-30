@@ -239,6 +239,16 @@ public:
     // (`tier`, 1-based), a 1-up -- done at a clean point (the player in control in a level). False: not
     // now, ask again next frame (a tier two steps up takes two).
     bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
+    // Not in the cartridge: DeathLink (docs/AP1_PLAN.md §7). The lives this
+    // game took since the last call -- its own deaths, and a detour's it
+    // hosted (the guest's level takes none) -- and the kills KillForDeathLink
+    // carried out, which Cartridge keeps from being sent back out.
+    int TakeDeaths() { return std::exchange(deaths_, 0); }
+    int TakeDeathLinkKills() { return std::exchange(deathLinkKills_, 0); }
+    // Another slot's death: the player dies now, as a run-out timer kills
+    // him, if he is in control in a level outside a coin heaven (where a fall
+    // leaves the area and costs no life). False: not now, ask again.
+    bool KillForDeathLink();
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
@@ -1171,6 +1181,8 @@ private:
     bool exitToShellRequested_ = false;
     Options options_;                           // SetOptions
     std::vector<uint32_t> checks_;              // TakeChecks
+    int deaths_ = 0;                            // TakeDeaths
+    int deathLinkKills_ = 0;                    // TakeDeathLinkKills
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     bool profileLoaded_ = false;                // the session's character has his profile's power-up
     void RandoCharacterAtLevelStart();          // Randomizer.cpp (R4 unit 6)

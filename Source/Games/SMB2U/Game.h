@@ -209,6 +209,17 @@ public:
     // (`tier`, 1-based), a 1-up -- done at a clean point (a frame a level ran). False: not
     // now, ask again next frame (a tier two steps up takes two).
     bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
+    // Not in the cartridge: DeathLink (docs/AP1_PLAN.md §7). The lives this
+    // game took since the last call -- its own deaths, and a detour's it
+    // hosted (a guest's level takes none of the host's) -- and the kills
+    // KillForDeathLink carried out, which Cartridge keeps from being sent
+    // back out.
+    int TakeDeaths() { return std::exchange(deaths_, 0); }
+    int TakeDeathLinkKills() { return std::exchange(deathLinkKills_, 0); }
+    // Another slot's death: the player dies now, as the pause menu's
+    // L+R+Select kills him, at a level frame the pause menu would allow and
+    // outside a vase, the Hawkmouth or a screen exit. False: not now.
+    bool KillForDeathLink();
     // Not in the cartridge: subspace mushroom `which` (0 or 1) of the level
     // playing -- the content's, under the level shuffle -- was collected
     // (Sprites.cpp, the $3F mushroom's pickup). A check with
@@ -671,6 +682,8 @@ private:
     bool debugStopAfterLevelExit_ = false; // CODE_118B8D returns before the level start
     Options options_;                      // SetOptions
     std::vector<uint32_t> checks_;         // TakeChecks
+    int deaths_ = 0;                       // TakeDeaths
+    int deathLinkKills_ = 0;               // TakeDeathLinkKills
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports

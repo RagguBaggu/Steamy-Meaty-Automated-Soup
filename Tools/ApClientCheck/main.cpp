@@ -2,8 +2,8 @@
 // mock Archipelago server on localhost -- a websocketpp server speaking the
 // protocol's subset (RoomInfo, GetDataPackage, Connect / Connected /
 // ConnectionRefused, ReceivedItems, LocationChecks / RoomUpdate,
-// LocationScouts / LocationInfo). No network beyond the loopback, and no real
-// server needed.
+// LocationScouts / LocationInfo, ConnectUpdate's tags, Bounce / Bounced and
+// StatusUpdate). No network beyond the loopback, and no real server needed.
 //
 //     ApClientCheck            run every check
 //
@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -40,8 +41,10 @@ void Check(bool ok, const std::string& what) {
     if (!ok) ++g_failures;
 }
 
-// The mock server: one room, seed "MOCKSEED", slot "Player1" with password
-// "pw" (any other slot name is refused), one item waiting for it.
+// The mock server: one room, seed "MOCKSEED", slots "Player1" and "Player2"
+// with password "pw" (any other slot name is refused), one item waiting.
+// Like Archipelago's server, a Bounce goes to every connection sharing one of
+// its tags -- the sender's own included.
 class MockServer {
 public:
     explicit MockServer(uint16_t port) : port_(port) {
@@ -81,6 +84,19 @@ public:
         return checked_;
     }
     int Connects() const { return connects_.load(); }
+    // The tags `slot`'s newest connection carries (Connect, then ConnectUpdate).
+    std::set<std::string> Tags(const std::string& slot) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Conn* newest = nullptr;
+        for (const auto& [key, c] : conns_) {
+            if (c.slot == slot && (!newest || c.order > newest->order)) newest = &c;
+        }
+        return newest ? newest->tags : std::set<std::string>{};
+    }
+    std::vector<int> Statuses() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return statuses_;
+    }
 
 private:
     void Send(websocketpp::connection_hdl hdl, const json& packet) {
@@ -119,13 +135,22 @@ private:
                                                  {"checksum", "mockchecksum"}}}}}}}});
             } else if (cmd == "Connect") {
                 ++connects_;
-                if (p.value("name", "") != "Player1" || p.value("password", "") != "pw" || p.value("game", "") != Archipelago::kGameName) {
+                const std::string name = p.value("name", "");
+                if ((name != "Player1" && name != "Player2") || p.value("password", "") != "pw" || p.value("game", "") != Archipelago::kGameName) {
                     Send(hdl, {{"cmd", "ConnectionRefused"}, {"errors", json::array({"InvalidSlot"})}});
                     continue;
                 }
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    Conn& c = Find(hdl);
+                    c.slot = name;
+                    c.order = ++order_;
+                    c.tags.clear();
+                    for (const json& t : p.value("tags", json::array())) c.tags.insert(t.get<std::string>());
+                }
                 Send(hdl, {{"cmd", "Connected"},
                            {"team", 0},
-                           {"slot", 1},
+                           {"slot", name == "Player1" ? 1 : 2},
                            {"players", json::array({{{"team", 0}, {"slot", 1}, {"alias", "Player1"}, {"name", "Player1"}, {"class", "NetworkPlayer"}}})},
                            {"missing_locations", json::array({2001, 2002})},
                            {"checked_locations", json::array()},
@@ -154,6 +179,29 @@ private:
                                      {"flags", id == 2001 ? 1 : 0}, {"class", "NetworkItem"}});
                 }
                 Send(hdl, {{"cmd", "LocationInfo"}, {"locations", infos}});
+            } else if (cmd == "ConnectUpdate") {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (p.contains("tags")) {
+                    Conn& c = Find(hdl);
+                    c.tags.clear();
+                    for (const json& t : p["tags"]) c.tags.insert(t.get<std::string>());
+                }
+            } else if (cmd == "StatusUpdate") {
+                std::lock_guard<std::mutex> lock(mutex_);
+                statuses_.push_back(p.value("status", 0));
+            } else if (cmd == "Bounce") {
+                json bounced = p;
+                bounced["cmd"] = "Bounced";
+                std::vector<websocketpp::connection_hdl> to;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    for (auto& [key, c] : conns_) {
+                        bool shares = false;
+                        for (const json& t : p.value("tags", json::array())) shares = shares || c.tags.count(t.get<std::string>()) != 0;
+                        if (shares) to.push_back(c.hdl);
+                    }
+                }
+                for (auto& h : to) Send(h, bounced);
             }
         }
     }
@@ -165,6 +213,22 @@ private:
     std::vector<websocketpp::connection_hdl> connections_;
     std::vector<int64_t> checked_;
     std::atomic<int> connects_{0};
+    struct Conn {
+        websocketpp::connection_hdl hdl;
+        std::string slot;
+        std::set<std::string> tags;
+        int order = 0; // its Connect's place in all of them
+    };
+    int order_ = 0;
+    // Every connection opened, by its handle's address (a dropped one just
+    // stops being written to).
+    std::map<const void*, Conn> conns_;
+    std::vector<int> statuses_;
+    Conn& Find(websocketpp::connection_hdl hdl) {
+        Conn& c = conns_[hdl.lock().get()];
+        c.hdl = hdl;
+        return c;
+    }
 };
 
 // Polls `client` until `done` or `seconds` pass.
@@ -248,6 +312,61 @@ int Run() {
 
         client.Disconnect();
         Check(client.GetState() == Archipelago::State::Disconnected, "Disconnect leaves it disconnected");
+    }
+    // The goal and DeathLink (docs/AP1_PLAN.md §7).
+    {
+        Archipelago::Client one("", uuidFile), two("", uuidFile);
+        one.Connect(server, "Player1", "pw");
+        two.Connect(server, "Player2", "pw");
+        auto both = [&] { return one.GetState() == Archipelago::State::Connected && two.GetState() == Archipelago::State::Connected; };
+        auto pollBoth = [&](auto done, double seconds) {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+            while (std::chrono::steady_clock::now() < end) {
+                one.Poll();
+                two.Poll();
+                if (done()) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            return false;
+        };
+        Check(pollBoth(both, 10.0), "two slots connect side by side");
+        Check(mock.Tags("Player1").empty(), "without DeathLink a slot carries no tag");
+
+        one.SendGoal();
+        Check(pollBoth([&] { return !mock.Statuses().empty(); }, 5.0) && mock.Statuses().back() == 30,
+              "the goal reaches the server (StatusUpdate 30, CLIENT_GOAL)");
+
+        one.SetDeathLink(true);
+        two.SetDeathLink(true);
+        Check(pollBoth([&] { return mock.Tags("Player1").count("DeathLink") && mock.Tags("Player2").count("DeathLink"); }, 5.0),
+              "turning DeathLink on tags the connected slot (ConnectUpdate)");
+        two.SendDeath("Player2 lost a life in Super Mario Bros. 3.");
+        std::vector<Archipelago::DeathLinkEvent> oneGot, twoGot;
+        pollBoth([&] {
+            for (auto& d : one.TakeDeaths()) oneGot.push_back(d);
+            for (auto& d : two.TakeDeaths()) twoGot.push_back(d);
+            return !oneGot.empty();
+        }, 5.0);
+        pollBoth([] { return false; }, 0.3);
+        for (auto& d : two.TakeDeaths()) twoGot.push_back(d);
+        Check(oneGot.size() == 1 && oneGot[0].source == "Player2" && oneGot[0].cause == "Player2 lost a life in Super Mario Bros. 3.",
+              "a death bounces to the other DeathLink slot, with its source and cause");
+        Check(twoGot.empty(), "the sender's own death, bounced back to it, is not taken as another's");
+
+        one.SetDeathLink(false);
+        pollBoth([&] { return mock.Tags("Player1").empty(); }, 5.0);
+        two.SendDeath("");
+        pollBoth([] { return false; }, 0.5);
+        Check(mock.Tags("Player1").empty() && one.TakeDeaths().empty(), "with DeathLink off, the tag goes and no death arrives");
+
+        // A reconnection carries the tag in its Connect.
+        one.SetDeathLink(true);
+        const int before = mock.Connects();
+        mock.DropAll();
+        Check(pollBoth([&] { return mock.Connects() >= before + 2 && both() && mock.Tags("Player1").count("DeathLink") != 0; }, 20.0),
+              "after a reconnection the slot is tagged again, by its Connect");
+        one.Disconnect();
+        two.Disconnect();
     }
     // A slot the room does not have: refused, and not retried.
     {

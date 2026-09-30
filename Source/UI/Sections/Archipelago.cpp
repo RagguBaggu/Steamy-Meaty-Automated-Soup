@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <string>
 
@@ -85,6 +86,32 @@ void DrawConnection(UI::UIContext& ctx) {
         ImGui::TextDisabled("slot \"%s\", player %d, seed %s", client.Slot().c_str(), client.PlayerNumber(), client.SeedName().c_str());
     }
 
+    // The slot's goal and DeathLink (docs/AP1_PLAN.md §7).
+    const UI::ArchipelagoGoal goal = UI::ArchipelagoGoalNow(ctx);
+    if (goal.known) {
+        std::string games;
+        for (int g = 0; g < Randomizer::kGameCount; ++g) {
+            if ((goal.counts >> g & 1) == 0) continue;
+            games += std::string(games.empty() ? "" : ", ") + GameName(g) + ((goal.beaten >> g & 1) ? " (beaten)" : "");
+        }
+        const int counted = std::popcount(static_cast<unsigned>(goal.counts));
+        const std::string what = goal.need == counted ? (counted == 1 ? "Beat " : "Beat all of ")
+                                                      : "Beat any " + std::to_string(goal.need) + " of ";
+        if (goal.met) {
+            ImGui::TextColored(StateColour(Archipelago::State::Connected), "Goal complete%s: %s%s",
+                               goal.sent ? "" : " (telling the server)", what.c_str(), games.c_str());
+        } else {
+            ImGui::Text("Goal: %s%s", what.c_str(), games.c_str());
+        }
+        bool deathLink = UI::ArchipelagoDeathLinkOn();
+        if (ImGui::Checkbox("DeathLink", &deathLink)) {
+            UI::SetArchipelagoDeathLink(deathLink);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(losing a life kills every DeathLink player, and theirs kill you; the slot's own setting "
+                            "until changed here)");
+    }
+
     // The server's messages and the connection's own.
     ImGui::Spacing();
     ImGui::TextUnformatted("Messages");
@@ -105,9 +132,9 @@ void DrawArchipelago(UI::UIContext& ctx) {
     DrawConnection(ctx);
     ImGui::Spacing();
     UI::SectionHeader("This slot's files");
-    UI::Notice("Archipelago mode's files play the normal games for now, keeping a record of the locations checked "
-               "below; the items and the level access that make it a multiworld come next (docs/AP1_PLAN.md). SMB3's "
-               "Toad houses let every chest be opened, and Enhanced Save is always on.");
+    UI::Notice("Each file plays one multiworld: its levels, enemies and characters come from the server, its locations "
+               "are sent there, and its items and unlocks come back. SMB3's Toad houses let every chest be opened, and "
+               "Enhanced Save is always on.");
     if (!ctx.saveData) {
         return;
     }
