@@ -1,0 +1,8 @@
+name: RagguBaggu
+game: Super Mario All-Stars
+Super Mario All-Stars:
+  access: worlds
+  level_shuffle: within_world
+  enemy_shuffle: true
+  random_character: true
+  goal: all_games

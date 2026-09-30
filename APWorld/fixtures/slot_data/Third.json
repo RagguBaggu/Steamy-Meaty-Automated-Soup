@@ -1,0 +1,23 @@
+{
+ "access": "both",
+ "death_link": true,
+ "format": 1,
+ "games": {
+  "2": {
+   "enemy_shuffle": "off",
+   "level_shuffle": "off",
+   "random_character": false
+  },
+  "3": {
+   "enemy_shuffle": "off",
+   "level_shuffle": "off",
+   "random_character": false
+  }
+ },
+ "goal": "chosen_games",
+ "goal_count": 2,
+ "goal_games": [
+  "SMB2"
+ ],
+ "seed": "5649979903612038212"
+}

@@ -1589,6 +1589,82 @@ void CheckArchipelagoSlotData() {
     Check(!records(withMap(worlds, "any_world"), error).empty(), "the same cross-world swap is fine for \"any world\"");
 }
 
+// AP1.5 (docs/AP1_PLAN.md §8): the APWorld's side. APWorld/make_fixtures.py
+// runs a real Archipelago Generate.py over APWorld/fixtures/players/ (four
+// SMAS players on different options, beside another game) and keeps each SMAS
+// slot's slot_data; every one must become records here, one per game it names,
+// playing exactly the level map the APWorld's logic was filled against. And
+// the APWorld's catalogue is the port's own.
+void CheckApWorldFixtures() {
+    std::printf("\n-- AP1.5: the APWorld's slot_data and catalogue --\n");
+    auto slurp = [](const fs::path& path) {
+        std::string text;
+        if (std::ifstream in{path, std::ios::binary}) {
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        std::erase(text, '\r');
+        return text;
+    };
+    const std::string ours = slurp("Source/Randomizer/Catalog.json");
+    Check(!ours.empty() && slurp("APWorld/smas/data/catalog.json") == ours,
+          "APWorld/smas/data/catalog.json is Source/Randomizer/Catalog.json (else: py -3.13 APWorld/build_apworld.py)");
+    // Archipelago names every location; two of one name in a game would be one.
+    std::string clash;
+    for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+        std::set<std::string> names;
+        for (const Randomizer::Location& l : Randomizer::Locations(g)) {
+            if (!names.insert(l.name).second && clash.empty()) clash = l.name;
+        }
+    }
+    Check(clash.empty(), "every location in a game has its own name (" + clash + ")");
+
+    std::vector<fs::path> fixtures;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("APWorld/fixtures/slot_data", ec)) {
+        if (e.path().extension() == ".json") fixtures.push_back(e.path());
+    }
+    std::sort(fixtures.begin(), fixtures.end());
+    Check(fixtures.size() >= 4, "APWorld/fixtures/slot_data holds the generated slots (" +
+                                    std::to_string(fixtures.size()) + ")");
+    bool anyMap = false, anyOff = false;
+    for (const fs::path& path : fixtures) {
+        const std::string name = path.stem().string();
+        Randomizer::ArchipelagoRun run;
+        std::string error;
+        std::vector<Randomizer::Record> records;
+        if (Archipelago::ParseSlotData(slurp(path), run, error)) {
+            records = Randomizer::RecordsFromArchipelago(run, error);
+        }
+        size_t named = 0;
+        bool played = error.empty();
+        for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+            const Randomizer::ArchipelagoGame& game = run.games[g];
+            if (!game.present) continue;
+            ++named;
+            const auto r = std::find_if(records.begin(), records.end(),
+                                        [&](const Randomizer::Record& rec) { return rec.game == g; });
+            if (r == records.end()) {
+                played = false;
+                continue;
+            }
+            const size_t levels = Randomizer::Levels(g).size();
+            if (game.hasLevelMap) {
+                anyMap = true;
+                played = played && r->levelMap == game.levelMap;
+            } else {
+                anyOff = true;
+                // The APWorld's logic reads no map as every level in its own slot.
+                for (size_t i = 0; i < r->levelMap.size(); ++i) played = played && r->levelMap[i] == i;
+            }
+            played = played && (!game.randomCharacter || r->characterMap.size() == levels);
+        }
+        Check(played && named > 0 && records.size() == named,
+              name + ": its slot_data is " + std::to_string(named) + " games' records, on the APWorld's level map (" +
+                  error + ")");
+    }
+    Check(anyMap && anyOff, "the fixtures cover a shuffled game and an unshuffled one");
+}
+
 // AP1.3 (docs/AP1_PLAN.md §6, §10.7-12): the item catalogue, the received
 // items in the file ('APIT'), and the unlocks counted from them.
 void CheckArchipelagoItems() {
@@ -10460,7 +10536,10 @@ int main(int argc, char** argv) {
     } else if (g_only == "apfiles") {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckApWorldFixtures();
         CheckArchipelagoItems();
+    } else if (g_only == "apworld") {
+        CheckApWorldFixtures();
     } else if (g_only == "apaccess") {
         CheckArchipelagoAccess();
     } else if (g_only == "apcaps") {
@@ -10554,6 +10633,7 @@ int main(int argc, char** argv) {
         CheckGameSelect();
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckApWorldFixtures();
         CheckArchipelagoItems();
         CheckArchipelagoCaps();
         CheckArchipelagoItemsLand();

@@ -1,0 +1,11 @@
+name: Fourth
+game: Super Mario All-Stars
+Super Mario All-Stars:
+  games: ["SMB1", "Lost Levels"]
+  access: levels
+  level_shuffle: within_world
+  lost_levels_worlds: nine_then_a_to_d
+  smb1_locations: ["Level Clears", "Coins", "Blocks"]
+  lost_levels_locations: ["Level Clears", "Blocks"]
+  goal: chosen_games
+  goal_games: ["Lost Levels"]

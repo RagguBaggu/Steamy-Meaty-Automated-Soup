@@ -1182,6 +1182,15 @@ here.
   file -- game select offers only open slots, a locked next level or warp
   goes back to game select (`Boot::ResetToGameSelect`), SMB3's map refuses a
   locked panel and its throne room skips to the next open world.
+  **AP1.5:** the APWorld, `APWorld/smas/` (Archipelago 0.6.8), built over
+  the port's own `Catalog.json` (`APWorld/build_apworld.py` copies it and
+  writes `dist/smas.apworld`; `--install` puts it in a checkout's
+  `worlds/`). Its tests run in an Archipelago checkout (`build/Archipelago`,
+  venv `build/ap-venv`). `APWorld/make_fixtures.py` generates a real
+  multiworld with four SMAS players twice, requires it deterministic, and
+  keeps their `slot_data` as fixtures that `RandomizerCheck --only apworld`
+  turns into records -- rerun it whenever `slot_data`, the level shuffle or
+  the options change.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

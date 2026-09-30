@@ -44,3 +44,6 @@ capture.*
 
 # The WRAM migration gate's baseline (console WRAM dumps, probe outputs)
 /Tools/Smb1PlayerProbe/wram_baseline/
+
+# The built APWorld (APWorld/build_apworld.py)
+/APWorld/dist/

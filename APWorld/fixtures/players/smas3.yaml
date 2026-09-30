@@ -1,0 +1,10 @@
+name: Third
+game: Super Mario All-Stars
+Super Mario All-Stars:
+  games: ["SMB2", "SMB3"]
+  access: both
+  smb3_locations: ["Level Clears", "Toad Houses", "Hammer Bros", "Coins"]
+  smb2_locations: ["Grass", "Mushrooms"]
+  goal: chosen_games
+  goal_games: ["SMB2"]
+  death_link: true

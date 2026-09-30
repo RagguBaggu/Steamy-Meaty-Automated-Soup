@@ -1,0 +1,9 @@
+name: Second
+game: Super Mario All-Stars
+Super Mario All-Stars:
+  access: levels
+  level_shuffle: any_world
+  everything: true
+  lost_levels_worlds: all_together
+  goal: any_count
+  goal_count: 3

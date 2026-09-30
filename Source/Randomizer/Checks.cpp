@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <unordered_map>
 
 #include "Randomizer/Catalog.h"
@@ -251,6 +252,20 @@ std::vector<Location> Build(uint8_t game) {
             name += " (" + std::to_string(p.position) + ")";
         }
         out.push_back({p.Id(), name});
+    }
+    // Two pickups can share a name -- The Lost Levels' A-1 bonus coins sit in
+    // two areas at the same cell -- and Archipelago wants names unique: each
+    // of a clash gets its area.
+    std::unordered_map<std::string, int> seen;
+    for (const Location& l : out) ++seen[l.name];
+    for (Location& l : out) {
+        if (seen[l.name] > 1) {
+            if (const Pickup* p = FindPickup(l.id)) {
+                char area[16];
+                std::snprintf(area, sizeof area, " [area %02X]", p->area);
+                l.name += area;
+            }
+        }
     }
     return out;
 }

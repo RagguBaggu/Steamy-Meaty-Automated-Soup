@@ -540,7 +540,7 @@ client, `apclientpp`.
   world, or back to game select when none is left.
 - Tests: `RandomizerCheck --only apaccess` (the three modes; game select
   stepping past a locked world; a locked 2-1 sending SMB1, The Lost Levels
-  and SMB2 back to the title and an open one playing; SMB3's locked 1-2 panel
+  and SMB2 back and an open one playing; SMB3's locked 1-2 panel
   refused), each locked case landing on game select. A/B: with every slot
   open all six fail; with the reset going to the title the three game-select
   landings do.
@@ -552,6 +552,46 @@ client, `apclientpp`.
   coins and not with 43, the earned house raised on 1-4's panel in
   Archipelago mode and not in Randomizer mode, and the detour case). A/B:
   each fix off fails its checks, the detour's included.
+
+**AP1.5 (2026-09-29): the APWorld.** `APWorld/smas/`, for Archipelago 0.6.8
+(game "Super Mario All-Stars"):
+
+- `catalog.py` reads `data/catalog.json` -- the port's own
+  `Source/Randomizer/Catalog.json`, copied by `APWorld/build_apworld.py`, never
+  edited. Locations are named `"<game> <catalogue name>"` (a level clear adds
+  " Clear"); a name twice stops the world loading, and the port's
+  `Checks.cpp` gives each of a clash its area (The Lost Levels' A-1 bonus coins).
+- `options.py`: the games, access, level and enemy shuffle, the Mario
+  randomizer, The Lost Levels' worlds, "Everything" then each game's location
+  kinds, the goal (all, any N, chosen) and DeathLink.
+- `world.py`: regions Menu -> each game -> each world, a world entered with
+  its world item (worlds or both); a location sits in the region of the slot
+  its level plays in (the `level_map`) and needs that slot's level item
+  (levels or both) -- in SMB3 every level item of the world, because the map's
+  paths open as panels are cleared. Coins and blocks need the power-ups that
+  break bricks (one tier in SMB1/The Lost Levels, all three in SMB3). Each
+  game's last boss is an event; the goal is reaching the chosen ones. World 1
+  of every game is the start; the pool fills with 1-Ups. The level shuffle is
+  the APWorld's own, on the rules `ValidLevelMap` checks. `slot_data` is
+  format 1.
+- Tests: the APWorld's own (`worlds/smas/test` in an Archipelago checkout:
+  Archipelago's generic fill and reachability tests over four option sets plus
+  ours -- 24 tests, 5705 subtests), and `APWorld/make_fixtures.py`, which
+  generates a real multiworld with Archipelago's `Generate.py` from
+  `APWorld/fixtures/players/` -- four SMAS players on different options beside
+  another game, §8's "the same game more than once" -- twice on one seed,
+  requires the two identical, and keeps each SMAS slot's `slot_data` in
+  `APWorld/fixtures/slot_data/`. `RandomizerCheck --only apworld` reads those
+  through `ParseSlotData` and `RecordsFromArchipelago` (each becomes one
+  record per game, on exactly the APWorld's level map) and checks the
+  APWorld's catalogue copy and the names. A/B: a cross-world swap in a
+  within-world fixture, an edited catalogue copy and the dedupe turned off
+  each fail.
+- Environment (not committed): Archipelago 0.6.8 cloned at
+  `build/Archipelago`, a venv at `build/ap-venv` with its requirements and
+  `setuptools<81`. `make_fixtures.py` skips `Generate.py`'s module updater,
+  which wants every bundled world's requirements.
+- The goal and DeathLink are written to `slot_data` but not read yet: AP1.6.
 
 ## 11. Order of work
 
