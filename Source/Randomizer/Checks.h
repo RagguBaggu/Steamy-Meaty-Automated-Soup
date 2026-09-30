@@ -35,6 +35,11 @@ enum class CheckKind : uint8_t {
     Coin = 5,
     Block = 6,
     Grass = 7,
+    // SMB2U: one of a level's two subspace Mushrooms (the life meter's
+    // heart); place = world << 8 | level, sub = which (0: tile $41, 1: $42).
+    // Scanned like the pickups (Pickups.inc), but a sprite, never tinted
+    // through the tilemap.
+    Mushroom = 8,
 };
 
 constexpr uint32_t MakeLocation(uint8_t game, CheckKind kind, uint16_t place, uint8_t sub = 0) {
@@ -61,6 +66,13 @@ constexpr uint32_t Smb3BattleLocation(uint8_t world, uint8_t slot) {
 // Its one chest is the room's middle one (sub-index 1).
 constexpr uint32_t Smb3WhiteHouseLocation(uint16_t triggerPanel) {
     return MakeLocation(3, CheckKind::WhiteToadHouse, triggerPanel, 1);
+}
+// SMB2U: mushroom `which` (0 or 1) of level `levelIndex` (0-19, as
+// $0531 counts them: three a world, world 7 two).
+constexpr uint32_t Smb2MushroomLocation(uint8_t levelIndex, uint8_t which) {
+    const uint8_t world = static_cast<uint8_t>(levelIndex < 18 ? levelIndex / 3 : 6);
+    const uint8_t level = static_cast<uint8_t>(levelIndex < 18 ? levelIndex % 3 : levelIndex - 18);
+    return MakeLocation(2, CheckKind::Mushroom, static_cast<uint16_t>((world << 8) | level), which);
 }
 
 // A pickup's ID packs 24 bits: its area (8), a variant bit (The Lost
@@ -115,7 +127,10 @@ struct Pickup {
     uint8_t tile;
     uint8_t level; // index into Levels(game)
     bool bonus;    // not the level's main area
-    uint32_t Id() const { return PickupLocation(game, kind, area, position, variant); }
+    uint32_t Id() const {
+        return kind == CheckKind::Mushroom ? Smb2MushroomLocation(level, static_cast<uint8_t>(tile - 0x41))
+                                           : PickupLocation(game, kind, area, position, variant);
+    }
 };
 // Every scanned pickup of `game`, in scan order.
 std::vector<Pickup> Pickups(uint8_t game);
@@ -161,6 +176,9 @@ std::string LocationName(uint32_t id);
 // Sledge and Fire Bros in the map-sprite tables CODE_29A700 loads (15, in
 // worlds 1-6), named by their slot.
 const std::vector<uint16_t>& Smb3ToadHouses();
+// SMB3's white Toad houses: the panels of the seven levels that earn one
+// (1-4, 2-2, 3-8, 4-2, 5-5, 6-7, 7-2), each Smb3WhiteHouseLocation's place.
+const std::vector<uint16_t>& Smb3WhiteHouseTriggers();
 // SMB3: whether a map panel is a level-clear location.
 bool Smb3LevelPanel(uint16_t panel);
 

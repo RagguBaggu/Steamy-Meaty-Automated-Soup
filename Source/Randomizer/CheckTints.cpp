@@ -29,12 +29,16 @@ void CheckTints::Commit(Soup::PPU& ppu) {
         }
         return;
     }
-    for (int c = 1; c < kItemClassCount; ++c) {
-        ppu.SetBgTintColor(c, ItemClassColor(static_cast<ItemClass>(c)));
-    }
+    SetColors(ppu);
     ppu.SetBgTints(tints_);
     tints_.clear();
     committedAny_ = true;
+}
+
+void CheckTints::SetColors(Soup::PPU& ppu) {
+    for (int c = 1; c < kItemClassCount; ++c) {
+        ppu.SetBgTintColor(c, ItemClassColor(static_cast<ItemClass>(c)));
+    }
 }
 
 const std::vector<Pickup>& PickupsInArea(uint8_t game, uint8_t area, bool variant) {
@@ -42,6 +46,7 @@ const std::vector<Pickup>& PickupsInArea(uint8_t game, uint8_t area, bool varian
         std::map<uint32_t, std::vector<Pickup>> m;
         for (uint8_t g = 0; g < kGameCount; ++g) {
             for (const Pickup& p : Pickups(g)) {
+                if (!IsPickupKind(p.kind)) continue; // a Mushroom is a sprite, not a tile
                 m[(static_cast<uint32_t>(g) << 16) | (static_cast<uint32_t>(p.area) << 1) | (p.variant ? 1u : 0u)]
                     .push_back(p);
             }

@@ -26,6 +26,9 @@ public:
     // Latches the frame's tints in the PPU (the colours too) and starts
     // the next frame's set.
     void Commit(Soup::PPU& ppu);
+    // The tint colours alone (tint n = ItemClass n's colour), for a game
+    // tinting sprites on a frame with no BG tint (Soup::PPU::SetObjTints).
+    static void SetColors(Soup::PPU& ppu);
 
 private:
     std::vector<Soup::PPU::BgTint> tints_;

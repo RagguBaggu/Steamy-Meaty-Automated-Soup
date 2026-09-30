@@ -146,7 +146,17 @@ public:
     // before a game is left, since leaving drops its module.
     std::vector<DetourPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
 
+    // Every location checked since the last call (Randomizer/Checks.h), from
+    // every game: each module's own queue, and what a module had queued when
+    // it was dropped -- a detour's guest on the frame its level ended, a game
+    // returning to the shell -- which would otherwise go with it.
+    std::vector<uint32_t> TakeChecks();
+
 private:
+    // Each live module's queued checks into carriedChecks_, before modules
+    // are replaced.
+    void CarryChecks();
+    std::vector<uint32_t> carriedChecks_;
     void DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level);
     void WriteControllerPluggedFlags();
     void ConstructShell();

@@ -214,6 +214,9 @@ public:
     // rendering is exactly as before.
     static constexpr int kBgTintCount = 7;
     void SetBgTintColor(int tint, uint32_t rgb); // 0xRRGGBB
+    uint32_t BgTintColor(int tint) const {
+        return tint > 0 && tint <= kBgTintCount ? bgTintColors_[static_cast<size_t>(tint)] : 0;
+    }
     struct BgTint {
         uint16_t word; // VRAM word address of a tilemap entry
         uint8_t tint;  // 1..kBgTintCount
@@ -233,6 +236,22 @@ public:
     uint8_t DebugBgTintAtScreen(int bg, int x, int y) const;
     // A colour as a tint draws it: `bgr555` recoloured around `rgb`.
     static uint16_t TintColor(uint16_t bgr555, uint32_t rgb);
+
+    // --- OBJ tints: OAM entries drawn in another colour ------------------
+    // BG tints' counterpart for sprites (docs/AP1_PLAN.md §10.2: a check that
+    // is a sprite, SMB2's subspace mushroom). Each OAM entry can carry a tint
+    // (1..kBgTintCount, drawn in SetBgTintColor's colours, as TintColor does)
+    // and a mask of which of its palette's 16 colours take it (bit n: colour
+    // n), so a game can tint a mushroom's cap and not its face. Latched as a
+    // set, like the guest tags. With every tint 0 -- the default, and all a
+    // faithful game ever uses -- rendering is exactly as before.
+    struct ObjTint {
+        uint8_t tint = 0;         // 0: none
+        uint16_t colors = 0xFFFF; // bit n: palette colour n takes the tint
+    };
+    void SetObjTints(const std::array<ObjTint, 128>& tints);
+    void ClearObjTints();
+    const std::array<ObjTint, 128>& ObjTints() const { return objTints_; }
 
     // The BG configuration the compositor is about to use. Paired with
     // DebugVRAM() this lets a harness decode a tilemap offline and name the
@@ -304,6 +323,8 @@ private:
     };
     std::array<GuestBank, kGuestBankCount + 1> guestBanks_{};
     std::array<uint8_t, 128> objGuestTags_{};
+    std::array<ObjTint, 128> objTints_{}; // SetObjTints
+    bool anyObjTint_ = false;
     std::vector<GuestObj> guestObjs_;
     uint16_t oamAddress_ = 0; // word address, 0-271
     bool oamWriteHigh_ = false;
@@ -326,6 +347,8 @@ private:
         bool xflip, yflip;
         uint8_t guestBank;  // GuGFX: 0 = VRAM/CGRAM, else the guest bank drawn from
         uint8_t guestBefore; // GuGFX guest objects: GuestObj::before
+        uint8_t tint = 0;         // SetObjTints: 0 = none
+        uint16_t tintColors = 0;  // ObjTint::colors
     };
 
     SpriteInfo DecodeSprite(int index) const;

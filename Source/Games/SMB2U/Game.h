@@ -14,6 +14,7 @@
 #include "Games/Guest/Player.h"
 #include "Games/SMB2U/RegisterMachine.h"
 #include "Games/Common/Foreign.h"
+#include "Core/PPU.h"
 #include "Randomizer/CheckTints.h"
 
 namespace Soup {
@@ -186,6 +187,11 @@ public:
     }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge: subspace mushroom `which` (0 or 1) of the level
+    // playing -- the content's, under the level shuffle -- was collected
+    // (Sprites.cpp, the $3F mushroom's pickup). A check with
+    // Options::reportChecks.
+    void ReportMushroom(uint8_t which);
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles; R4 unit 6).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
@@ -401,8 +407,11 @@ private:
     // player chooses.
     std::optional<uint8_t> RandoSlotCharacter() const;
     void RandoSetSlotGuest(); // R6.4: slotGuest_ for the level being entered
-    // CODE_11937D's OAM DMA: the tags go to the PPU with the OAM.
+    // CODE_11937D's OAM DMA: the tags go to the PPU with the OAM, and so do
+    // the OBJ tints of Archipelago's check colours (a subspace mushroom's
+    // cap: MushroomTints).
     void RandoSendGuestTags();
+    std::array<Soup::PPU::ObjTint, 128> MushroomTints() const;
     // A new sublevel: its VRAM and palettes change, so the banks are rebuilt.
     void RandoForgetGuestBanks();
     // The guest bank an enemy draws from here: 0 when this world's enemy
@@ -674,6 +683,12 @@ private:
     std::array<uint8_t, 0x200> oamBefore_{};
     uint8_t guestBanksBuilt_ = 0; // bit per world
     bool guestTagsLive_ = false;
+    // Archipelago's check colours on sprites (Options::itemClasses): the
+    // slot that drew each OAM entry this frame (0xFF: none), and whether
+    // OBJ tints were sent, so they are cleared once they stop.
+    std::array<uint8_t, 128> tintOamOwner_{};
+    bool tintOamLive_ = false;
+    bool objTintsSent_ = false;
     std::function<uint16_t(unsigned)> debugInstantPad_; // DebugLeaveLevel's scripted pad
     std::function<void(unsigned)> debugWaitHook_;       // DebugSetWaitHook
     unsigned debugInstantVBlanks_ = 0;

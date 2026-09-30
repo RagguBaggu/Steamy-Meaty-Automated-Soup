@@ -173,7 +173,8 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
             // The icon's colour: the class as the chest opens, before the check marks it.
             game->apIconClass_ = id != 0 && game->options_.itemClasses ? game->options_.itemClasses(id)
                                                                        : Randomizer::ItemClass::None;
-            if (id != 0 && game->options_.reportChecks) game->checks_.push_back(id);
+            // A white house's check was earned with its coins (CheckLeaveLevel).
+            if (id != 0 && game->options_.reportChecks && game->checkWhiteHouse_ == 0) game->checks_.push_back(id);
         }
     } reportChest{this, house};
     std::vector<uint32_t> pickupHits; // not in the cartridge: the check catalogue (Randomizer.cpp)

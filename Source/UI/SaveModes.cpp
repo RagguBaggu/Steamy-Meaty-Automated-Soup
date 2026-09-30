@@ -346,14 +346,12 @@ void ServiceShellRequests(UIContext& ctx) {
 
     // The frame's checks (Randomizer/Checks.h), into the running file. The
     // games only report with Options::reportChecks, which ChecksActive set.
-    const std::vector<uint32_t> checks[Randomizer::kGameCount] = {
-        cart->Smb1().TakeChecks(), cart->Smbll().TakeChecks(), cart->Smb2u().TakeChecks(), cart->Smb3().TakeChecks()};
+    // (Cartridge::TakeChecks: every game's, a dropped module's included.)
+    const std::vector<uint32_t> checks = cart->TakeChecks();
     if (const std::optional<int> file = RunningFile(ctx)) {
-        for (const auto& list : checks) {
-            for (uint32_t id : list) {
-                if (Randomizer::IsLocation(id)) {
-                    ctx.saveData->Records().MarkChecked(*file, id);
-                }
+        for (uint32_t id : checks) {
+            if (Randomizer::IsLocation(id)) {
+                ctx.saveData->Records().MarkChecked(*file, id);
             }
         }
     }

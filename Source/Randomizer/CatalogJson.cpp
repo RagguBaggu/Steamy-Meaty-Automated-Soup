@@ -43,6 +43,7 @@ const char* CheckKindName(CheckKind k) {
         case CheckKind::Coin: return "coin";
         case CheckKind::Block: return "block";
         case CheckKind::Grass: return "grass";
+        case CheckKind::Mushroom: return "mushroom";
     }
     return "?";
 }

@@ -247,6 +247,10 @@ uint8_t Game::RandoGuestBank(uint8_t id) {
 }
 
 void Game::RandoBeginSpriteFrame() {
+    if (options_.itemClasses) {
+        tintOamOwner_.fill(0xFF);
+        tintOamLive_ = true;
+    }
     if (options_.enemyMap.empty()) {
         return;
     }
@@ -255,7 +259,7 @@ void Game::RandoBeginSpriteFrame() {
 }
 
 void Game::RandoBeforeSlot() {
-    if (options_.enemyMap.empty() && !guestMode_) {
+    if (options_.enemyMap.empty() && !guestMode_ && !options_.itemClasses) {
         return;
     }
     for (uint32_t i = 0; i < oamBefore_.size(); ++i) {
@@ -277,6 +281,17 @@ void Game::RandoAfterSlot(uint8_t slot) {
         }
         return;
     }
+    if (options_.itemClasses) {
+        // Which slot drew each entry, for the check colours (MushroomTints).
+        for (uint32_t e = 0; e < 128; ++e) {
+            for (uint32_t b = 0; b < 4; ++b) {
+                if (R8(OAMBuffer::Base + e * 4 + b) != oamBefore_[e * 4 + b]) {
+                    tintOamOwner_[e] = slot;
+                    break;
+                }
+            }
+        }
+    }
     if (options_.enemyMap.empty() || slot >= randoGuests_.size()) {
         return;
     }
@@ -297,10 +312,59 @@ void Game::RandoAfterSlot(uint8_t slot) {
 }
 
 void Game::RandoSendGuestTags() {
+    // Archipelago's check colours on a subspace mushroom (OBJ tints).
+    if (std::exchange(tintOamLive_, false)) {
+        const std::array<Soup::PPU::ObjTint, 128> tints = MushroomTints();
+        bool any = false;
+        for (const Soup::PPU::ObjTint& t : tints) any = any || t.tint != 0;
+        if (any) Randomizer::CheckTints::SetColors(ppu_); // subspace has no BG tint to set them
+        if (any || objTintsSent_) ppu_.SetObjTints(tints);
+        objTintsSent_ = any;
+    } else if (std::exchange(objTintsSent_, false)) {
+        ppu_.ClearObjTints();
+    }
     if (!guestTagsLive_) {
         return;
     }
     ppu_.SetObjGuestTags(guestTags_);
+}
+
+// A subspace mushroom that is still a check shows its item's class on its
+// cap: every OAM entry its slot drew this frame, in the class's tint
+// (Randomizer::ItemClass numbers the PPU's tint colours, as CheckTints sets
+// them), on the palette colours that are red or orange -- the cap -- and not
+// the face, the spots or the outline.
+std::array<Soup::PPU::ObjTint, 128> Game::MushroomTints() const {
+    std::array<Soup::PPU::ObjTint, 128> tints{};
+    if (!options_.itemClasses) {
+        return tints;
+    }
+    const uint8_t level = R8(Ram::Level_CurrentLevel);
+    const uint8_t* cgram = ppu_.DebugCGRAM();
+    for (uint32_t e = 0; e < 128; ++e) {
+        const uint8_t slot = tintOamOwner_[e];
+        if (slot >= 9 || R8(Ram::NorSpr_SpriteID + slot) != Def::SpriteID_NorSpr3F_Mushroom ||
+            R8(Ram::NorSpr_CurrentStatus + slot) == 0 || level >= 20) {
+            continue;
+        }
+        const uint8_t which = R8(0x79 + slot); // SMB2U_SpawnSubspaceMushroom's $79: which mushroom
+        if (which >= 2) continue;
+        const Randomizer::ItemClass c = options_.itemClasses(Randomizer::Smb2MushroomLocation(level, which));
+        if (c == Randomizer::ItemClass::None) continue;
+        const uint8_t palette = static_cast<uint8_t>((R8(OAMBuffer::Base + e * 4 + 3) >> 1) & 0x07);
+        uint16_t red = 0;
+        for (int n = 1; n < 16; ++n) {
+            const int i = (128 + palette * 16 + n) * 2;
+            const int word = cgram[i] | (cgram[i + 1] << 8);
+            const int r = word & 0x1F, g = (word >> 5) & 0x1F, b = (word >> 10) & 0x1F;
+            // The cap's reds and its orange ring (bright, green and blue well
+            // under red); not the brown outline (too dark) or the peach face
+            // (too much green).
+            if (r >= 20 && g * 20 <= r * 11 && b * 5 <= r * 2) red = static_cast<uint16_t>(red | (1u << n));
+        }
+        tints[e] = {static_cast<uint8_t>(c), red != 0 ? red : static_cast<uint16_t>(0xFFFE)};
+    }
+    return tints;
 }
 
 void Game::RandoForgetGuestBanks() {

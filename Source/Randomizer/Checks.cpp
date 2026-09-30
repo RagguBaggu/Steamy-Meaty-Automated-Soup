@@ -230,6 +230,10 @@ std::vector<Location> Build(uint8_t game) {
         std::string name = p.level < levels.size() ? WorldName(game, levels[p.level].world) + "-" +
                                                          std::to_string(levels[p.level].level + 1)
                                                    : std::string("?");
+        if (p.kind == CheckKind::Mushroom) {
+            out.push_back({p.Id(), name + " Mushroom " + std::to_string(p.tile - 0x40)});
+            continue;
+        }
         if (game == 2) {
             // Area = level * 10 + sublevel; position = buffer screen << 8 |
             // row << 4 | column.
@@ -320,6 +324,15 @@ std::string LocationName(uint32_t id) {
 const std::vector<uint16_t>& Smb3ToadHouses() {
     static const std::vector<uint16_t> houses(kSmb3ToadHouses.begin(), kSmb3ToadHouses.end());
     return houses;
+}
+
+const std::vector<uint16_t>& Smb3WhiteHouseTriggers() {
+    static const std::vector<uint16_t> triggers = [] {
+        std::vector<uint16_t> out;
+        for (const NamedTrigger& t : kSmb3WhiteHouses) out.push_back(t.panel);
+        return out;
+    }();
+    return triggers;
 }
 
 bool Smb3LevelPanel(uint16_t panel) {

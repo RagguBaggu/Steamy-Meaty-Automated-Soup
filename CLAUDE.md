@@ -1164,7 +1164,13 @@ here.
   sends one, checked by `ValidLevelMap`; never a cross-game character), so
   every Randomizer hook runs in Archipelago mode; the running file's checks
   go to the server (a location's AP ID is its catalogue ID) and its missing
-  locations are scouted into the check colours.
+  locations are scouted into the check colours. **AP1.2b is done:** SMB2's
+  subspace Mushrooms are checks (`CheckKind::Mushroom`, scanned into
+  `Pickups.inc`), their caps tinted through libSoup's new **OBJ tints**
+  (`PPU::SetObjTints`); SMB3's white houses are checked on their coin
+  condition wherever the level plays, and an earned one is raised on the map
+  in Archipelago mode. Checks now go through `Cartridge::TakeChecks`, which
+  keeps a dropped module's (a detour ending) -- they used to be lost.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

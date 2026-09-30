@@ -2325,4 +2325,11 @@ void Game::DebugVBlank() {
     VBlankRoutine();
 }
 
+void Game::ReportMushroom(uint8_t which) {
+    const uint8_t level = R8(Ram::Level_CurrentLevel);
+    if (options_.reportChecks && which < 2 && level < Randomizer::Levels(2).size()) {
+        checks_.push_back(Randomizer::Smb2MushroomLocation(level, which));
+    }
+}
+
 } // namespace Games::SMB2U

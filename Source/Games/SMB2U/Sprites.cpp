@@ -4435,6 +4435,7 @@ private:
         } else if (Cmp(a, Def::SpriteID_NorSpr3F_Mushroom) == 0) {
             x = R8(0x79); // LDX.b $79 (slot 0's byte, as the cartridge does)
             Inc(Ram::NorSpr3F_Mushroom_CollectedMushroom1 + x);
+            game_.ReportMushroom(x); // not in the cartridge: the check catalogue
             x = R8(Ram::NorSpr_CurrentSlotID);
             // Game::Options::keepExtraHearts carries the upgrades across
             // levels, so a mushroom can arrive at the most there is (2, four

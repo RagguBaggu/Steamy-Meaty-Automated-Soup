@@ -315,6 +315,17 @@ void PPU::ClearObjGuestTags() {
     objGuestTags_.fill(0);
 }
 
+void PPU::SetObjTints(const std::array<ObjTint, 128>& tints) {
+    objTints_ = tints;
+    anyObjTint_ = false;
+    for (const ObjTint& t : objTints_) anyObjTint_ = anyObjTint_ || (t.tint != 0 && t.tint <= kBgTintCount && t.colors != 0);
+}
+
+void PPU::ClearObjTints() {
+    objTints_.fill(ObjTint{});
+    anyObjTint_ = false;
+}
+
 PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     uint8_t byte0 = oam_[index * 4];
     uint8_t byte1 = oam_[index * 4 + 1];
@@ -357,6 +368,13 @@ PPU::SpriteInfo PPU::DecodeSprite(int index) const {
     // from VRAM, as an untagged entry does.
     const uint8_t bank = objGuestTags_[static_cast<size_t>(index)];
     info.guestBank = (bank != 0 && bank <= kGuestBankCount && !guestBanks_[bank].vram.empty()) ? bank : 0;
+    if (anyObjTint_) {
+        const ObjTint& t = objTints_[static_cast<size_t>(index)];
+        if (t.tint != 0 && t.tint <= kBgTintCount) {
+            info.tint = t.tint;
+            info.tintColors = t.colors;
+        }
+    }
     // charBaseWords carries the name bit, and tileNumber deliberately does
     // not: the two OBJ name tables are not always contiguous (secondBase is
     // base + (nameSelect+1)*$1000, not base + $1000*nameBit), so the table
@@ -529,6 +547,10 @@ PPU::SpritePixel PPU::DecodeSpritePixel(int x, int y, const SpriteInfo* sprites,
             const std::vector<uint8_t>& colors = guestBanks_[s.guestBank].objColors;
             const int i = (cgramIndex - 128) * 2;
             colorWord = static_cast<uint16_t>(colors[static_cast<size_t>(i)] | (colors[static_cast<size_t>(i) + 1] << 8));
+        }
+        // OBJ tints: this entry's chosen colours, recoloured as BG tints are.
+        if (s.tint != 0 && ((s.tintColors >> colorIndex) & 1) != 0) {
+            colorWord = TintColor(colorWord, bgTintColors_[s.tint]);
         }
         return {true, s.priority, DecodeColor(colorWord), s.palette};
     }

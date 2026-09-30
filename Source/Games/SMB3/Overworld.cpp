@@ -301,6 +301,7 @@ bool Game::MapLoad_CODE_2080E5() {
     if (R8(0x0103) == 0) {
         UnpackSaveBuffer_CODE_2081B5(); // ends at CODE_20824E's INC $0103
     }
+    RandoRaiseWhiteHouse(); // not in the cartridge: an earned white Toad house (Randomizer.cpp)
     return MapLoad_CODE_208251();
 }
 

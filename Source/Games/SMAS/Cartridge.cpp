@@ -19,6 +19,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     : bus_(bus), ppu_(ppu), apu_(apu), input_(input), irq_(irq), assets_(assets) {
     // GuGFX (Soup::PPU): no sprite starts out drawing from a guest bank.
     ppu_.ClearObjGuestTags();
+    ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     guestDirector_.Clear();
     ConstructSubgames();
@@ -29,6 +30,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
 // debug panels can read their state; LaunchGame replaces them, which is
 // what makes each launch start from zeroed WRAM.
 void Cartridge::ConstructSubgames() {
+    CarryChecks();
     smb1_.emplace(bus_, ppu_, apu_, input_, irq_);
     smb1_->SetGuestDirector(&guestDirector_);
     smbll_.emplace(bus_, ppu_, apu_, input_, irq_);
@@ -163,8 +165,10 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     // GuGFX: a game that uses guest banks sets its tags with its own OAM;
     // one that does not must never see another game's.
     ppu_.ClearObjGuestTags();
+    ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     guestDirector_.Clear();
+    CarryChecks();
     switch (gameX2) {
         case kGameX2SMB1:
             // A fresh module first: its members are the WRAM the shell's
@@ -208,6 +212,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
 }
 
 void Cartridge::ResetModule(uint8_t gameX2) {
+    CarryChecks();
     switch (gameX2) {
         case kGameX2SMB1: smb1_.emplace(bus_, ppu_, apu_, input_, irq_); smb1_->SetGuestDirector(&guestDirector_); break;
         case kGameX2SMBLL: smbll_.emplace(bus_, ppu_, apu_, input_, irq_); smbll_->SetGuestDirector(&guestDirector_); break;
@@ -384,11 +389,27 @@ void Cartridge::ReturnToShell() {
     detour_.reset(); // a detour's host is abandoned with the rest
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
+    ppu_.ClearObjTints();
     ppu_.ClearBgTints();
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
     boot_->ResetToTitleScreen();
+}
+
+void Cartridge::CarryChecks() {
+    auto carry = [this](std::vector<uint32_t> checks) {
+        carriedChecks_.insert(carriedChecks_.end(), checks.begin(), checks.end());
+    };
+    if (smb1_) carry(smb1_->TakeChecks());
+    if (smbll_) carry(smbll_->TakeChecks());
+    if (smb2u_) carry(smb2u_->TakeChecks());
+    if (smb3_) carry(smb3_->TakeChecks());
+}
+
+std::vector<uint32_t> Cartridge::TakeChecks() {
+    CarryChecks();
+    return std::exchange(carriedChecks_, {});
 }
 
 } // namespace Games::SMAS

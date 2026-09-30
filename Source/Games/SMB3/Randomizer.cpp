@@ -254,7 +254,8 @@ void Game::CheckLeaveLevel() {
     // A clear of a level whose $D4 controller asked for the white Toad house
     // ($7E3964 = 1, reset at every level's start): the house the map may now
     // raise is this level's.
-    if (R8(0x0713) == 0 && R8(0x7E3964) == 0x01 && checkPanel_ != 0) {
+    const bool whiteHouseLevel = R8(0x0713) == 0 && R8(0x7E3964) == 0x01 && checkPanel_ != 0;
+    if (whiteHouseLevel) {
         whiteHouseEarnedBy_ = checkPanel_;
     }
     if (options_.reportChecks && R8(0x0713) == 0) {
@@ -264,9 +265,63 @@ void Game::CheckLeaveLevel() {
         } else if (Randomizer::Smb3LevelPanel(checkPanel_)) {
             checks_.push_back(Randomizer::Smb3LevelClearLocation(checkPanel_));
         }
+        // Not in the cartridge: the white house's check is earned here, when
+        // its condition is met (CODE_29B22C's: the level's coins, $7E3966, at
+        // least its $D4 controller's count, $7E3965) -- not when its chest
+        // opens, which a level played away from its own world could never
+        // reach (docs/AP1_PLAN.md §10.2).
+        if (whiteHouseLevel && R8(0x7E3966) >= R8(0x7E3965)) {
+            const uint32_t id = Randomizer::Smb3WhiteHouseLocation(checkPanel_);
+            if (Randomizer::IsLocation(id)) checks_.push_back(id);
+        }
     }
     checkPanel_ = 0;
     checkMapSprite_ = 0;
+}
+
+// Not in the cartridge (Options::whiteHousesEarned): a white Toad house the
+// file earned, raised as CODE_29B22C raises one -- the next free map-sprite
+// slot from 2, sprite $0A on the panel, $7E3970 counted -- on the panel that
+// holds its trigger level in this world's map: the level shuffle's slot for
+// it, or its own panel when no SMB3 slot holds it (another game's does). Only
+// while this world has raised none ($7E3970, cleared when a world starts), so
+// a house raised the cartridge's own way is never doubled.
+void Game::RandoRaiseWhiteHouse() {
+    if (options_.whiteHousesEarned.empty() || !options_.toadHouseApItems || foreign_ || R8(0x7E3970) != 0) {
+        return;
+    }
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    const auto levels = Randomizer::Levels(3);
+    for (uint16_t trigger : options_.whiteHousesEarned) {
+        uint16_t panel = trigger;
+        if (options_.levelMap.size() == levels.size()) {
+            for (size_t i = 0; i < levels.size(); ++i) {
+                if (options_.levelMap[i] < levels.size() && levels[options_.levelMap[i]].id == trigger) {
+                    panel = levels[i].id;
+                    break;
+                }
+            }
+        }
+        if ((panel >> 12) != world) {
+            continue;
+        }
+        uint8_t slot = 2;
+        while (slot < 9 && R8(Ram::Overworld_OWSpr_SpriteID + slot) != 0) ++slot;
+        if (slot >= 9) {
+            return; // no free map sprite: the cartridge's own search would run off the table
+        }
+        const uint8_t row = static_cast<uint8_t>((panel >> 8) & 0x0F), column = static_cast<uint8_t>(panel);
+        W8(Ram::Overworld_OWSpr_SpriteID + slot, kWhiteHouseMapSprite);
+        W8(Ram::Overworld_OWSpr_InitialYPosLo + slot, static_cast<uint8_t>(row << 4));
+        W8(Ram::Overworld_OWSpr_YPosLo + slot, static_cast<uint8_t>(row << 4));
+        W8(Ram::Overworld_OWSpr_InitialXPosHi + slot, static_cast<uint8_t>(column >> 4));
+        W8(Ram::Overworld_OWSpr_XPosHi + slot, static_cast<uint8_t>(column >> 4));
+        W8(Ram::Overworld_OWSpr_InitialXPosLo + slot, static_cast<uint8_t>(column << 4));
+        W8(Ram::Overworld_OWSpr_XPosLo + slot, static_cast<uint8_t>(column << 4));
+        W8(0x7E3970, static_cast<uint8_t>(R8(0x7E3970) + 1));
+        whiteHouseEarnedBy_ = trigger; // its chest is this house's location (CheckEnterLevel)
+        return;
+    }
 }
 
 void Game::ReportPickupHits(const std::vector<uint32_t>& hits) {

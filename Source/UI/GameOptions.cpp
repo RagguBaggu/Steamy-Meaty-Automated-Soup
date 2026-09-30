@@ -132,6 +132,17 @@ void ApplyGameOptions(UIContext& ctx) {
     smb3.itemClasses = itemClasses;
     smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
     smb3.toadHouseApItems = ArchipelagoActive(ctx);   // and another world's item, shown as the AP icon
+    if (ArchipelagoActive(ctx)) {
+        // The white Toad houses the file has earned (their checks), for the
+        // map to raise wherever their levels were played.
+        if (const std::optional<int> file = RunningSaveFile(ctx)) {
+            for (uint16_t trigger : Randomizer::Smb3WhiteHouseTriggers()) {
+                if (ctx.saveData->Records().IsChecked(*file, Randomizer::Smb3WhiteHouseLocation(trigger))) {
+                    smb3.whiteHousesEarned.push_back(trigger);
+                }
+            }
+        }
+    }
     {
         // The characters (R4 unit 6): who plays each slot, and their profiles.
         const CharacterOptions characters = ActiveCharacters(ctx, 3);

@@ -264,6 +264,15 @@ public:
         // gives nothing here and shows the Archipelago icon in its item's
         // class colour instead (LevelEngine::ToadHouse::apItems).
         bool toadHouseApItems = false;
+        // Archipelago: the white Toad houses the file has earned -- each
+        // trigger level's panel (Randomizer::Smb3WhiteHouseTriggers) whose
+        // location it has checked, wherever that level was played (its own
+        // panel, another SMB3 panel, or another game's slot). The map raises
+        // an earned house when it shows the house's world, if that world has
+        // not raised one yet (RandoRaiseWhiteHouse). Only with
+        // toadHouseApItems, whose chests give nothing here: a house raised
+        // again on a later visit is harmless.
+        std::vector<uint16_t> whiteHousesEarned;
         // A randomized run: a cleared level panel can be entered again, as
         // with Enhanced Save, whatever that option says (CODE_238BA7's
         // re-entry; the cleared bits themselves are Enhanced Save's).
@@ -696,6 +705,7 @@ private:
     void ReportPickupHits(const std::vector<uint32_t>& hits);
     void CheckEnterLevel(bool battle);               // CODE_2086FB, before RandoPickLevel
     void CheckLeaveLevel();                          // CODE_208F7C
+    void RandoRaiseWhiteHouse();                     // the map loaded (CODE_2080E5): an earned white house
     static bool ToadHouseChestClosed(void* context, int chest); // LevelEngine::ToadHouse::chestClosed
     uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;
     // The randomizer's level shuffle (Randomizer.cpp): while a shuffled level

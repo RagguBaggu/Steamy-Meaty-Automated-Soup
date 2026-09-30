@@ -421,6 +421,47 @@ client, `apclientpp`.
   eleven refusals), `ApClientCheck` (the mock now answers `LocationScouts`
   and confirms checks with `RoomUpdate`: 12/12).
 
+**AP1.2b is done (2026-09-29): the catalogue's additions.**
+
+- **SMB2's subspace Mushrooms are checks** (`CheckKind::Mushroom`,
+  `Smb2MushroomLocation(level, which)`: place = world << 8 | level, sub =
+  which). `--scan-pickups` finds their tiles ($41, $42) with the grass, so
+  they sit in `Pickups.inc` and `Catalog.json` (kind `"mushroom"`): 38 of
+  them -- every level has two but 2-1 and 6-2, which have one. Collecting one
+  reports it (`SMB2U::Game::ReportMushroom`, from the $3F pickup).
+- **A Mushroom's cap shows its item's class.** libSoup has **OBJ tints**
+  (`PPU::SetObjTints`: a tint and a 16-colour mask per OAM entry, drawn as
+  BG tints are; nothing tinted by default). SMB2 notes which OAM entries each
+  sprite slot drew (the GuGFX hooks, now also on with the check colours) and
+  tints an uncollected Mushroom's entries on its palette's bright reds and
+  orange -- the cap -- leaving the face, spots and outline alone. The tint
+  colours are set with the sprite tints too (`CheckTints::SetColors`):
+  subspace has no BG tint that would set them, and without it the cap drew
+  toward black.
+- **White Toad houses are checked on their condition** -- the level's coins
+  ($7E3966) at least its $D4 controller's count ($7E3965), at the clear
+  (`SMB3::Game::CheckLeaveLevel`) -- wherever the level is played: its own
+  panel, another SMB3 panel, or a detour from another game. The chest no
+  longer reports it again. **The file's check is the flag:** in Archipelago
+  mode the map raises an earned house when it shows the house's world and
+  that world has raised none (`RandoRaiseWhiteHouse`, `$7E3970`), on the
+  panel holding its level (the shuffle's slot, or its own panel when another
+  game's slot holds it). Only in Archipelago mode, whose chests give nothing
+  in the game; in Randomizer mode a raised-again house would hand out its
+  item again. A house raised again on a later visit is empty.
+- **A real bug the detour test found:** a detour's guest module is dropped
+  on the frame its level ends, so every check it queued then -- the level's
+  clear too -- was lost. `Cartridge::TakeChecks` now carries each module's
+  checks across a rebuild (`CarryChecks`), and the app and RandomizerCheck
+  take checks from the cartridge, not from each game.
+- 1-3's secret house was already its own check (AP0).
+- Tests: `--only mushrooms` (a report per Mushroom, the cap tinted in the
+  useful colour and only its reds, untinted once collected; the PPU's OBJ
+  tint unit check), `--only white` (the house's check at the clear with 44
+  coins and not with 43, the earned house raised on 1-4's panel in
+  Archipelago mode and not in Randomizer mode, and the detour case). A/B:
+  each fix off fails its checks, the detour's included.
+
 ## 11. Order of work
 
 | Step | What | Done when |
