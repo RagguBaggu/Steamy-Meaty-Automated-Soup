@@ -42,6 +42,19 @@ struct Prompt {
 };
 Prompt g_prompt;
 
+// --- Archipelago mode's stopped start ------------------------------------------
+
+std::string g_roomSeed; // SetArchipelagoRoomSeed
+
+struct ArchipelagoPrompt {
+    bool open = false;
+    uint8_t chunk = 0;
+    uint64_t openedAtFrame = 0; // pad answers count from the frame after
+    bool back = false;
+    int startOverHeld = 0;
+};
+ArchipelagoPrompt g_apPrompt;
+
 std::optional<SeedPanelTarget> g_panelTarget;
 
 // The chunk's SRAM world byte: bit 7 set while the file is NEW.
@@ -195,6 +208,10 @@ static std::optional<int> RunningFile(UIContext& ctx) {
     return ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
 }
 
+std::optional<int> RunningSaveFile(UIContext& ctx) {
+    return RunningFile(ctx);
+}
+
 bool ChecksActive(UIContext& ctx, int game) {
     const std::optional<int> file = RunningFile(ctx);
     if (!file) {
@@ -221,23 +238,18 @@ Randomizer::ItemClassLookup ItemClasses(UIContext& ctx) {
         return {};
     }
     const Randomizer::Store* store = &ctx.saveData->Records();
-    const bool preview = CVarGetBool(kCVarArchipelagoPreviewClasses, false);
-    return [store, f = *file, preview](uint32_t id) {
-        if (store->IsChecked(f, id)) {
-            return Randomizer::ItemClass::None;
-        }
-        const Randomizer::ItemClass c = store->LocationClass(f, id);
-        if (c != Randomizer::ItemClass::None || !preview) {
-            return c;
-        }
-        uint32_t h = id * 0x9E3779B1u;
-        h ^= h >> 15;
-        return static_cast<Randomizer::ItemClass>(1 + h % 3);
+    return [store, f = *file](uint32_t id) {
+        return store->IsChecked(f, id) ? Randomizer::ItemClass::None : store->LocationClass(f, id);
     };
 }
 
+// Randomizer mode's seeds, or Archipelago mode's run from slot_data.
+static bool HasRecords(UIContext& ctx) {
+    return ctx.saveData && ctx.bus && ctx.saveData->Mode() != SaveMode::Normal;
+}
+
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
-    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer) {
+    if (!HasRecords(ctx)) {
         return nullptr;
     }
     // SRAM_SMAS_Global_RunningDemoFlag: the attract demos play their own
@@ -271,7 +283,7 @@ CharacterOptions ActiveCharacters(UIContext& ctx, int game) {
 
 GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game) {
     GuestPlayerOptions out;
-    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer || ctx.bus->Read8(0x701FF2) != 0) {
+    if (!HasRecords(ctx) || ctx.bus->Read8(0x701FF2) != 0) {
         return out; // (SRAM_SMAS_Global_RunningDemoFlag: the attract demos are the games' own)
     }
     const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
@@ -288,7 +300,7 @@ GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game) {
 }
 
 int8_t ActivePlayAs(UIContext& ctx) {
-    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() != SaveMode::Randomizer || ctx.bus->Read8(0x701FF2) != 0) {
+    if (!HasRecords(ctx) || ctx.bus->Read8(0x701FF2) != 0) {
         return -1;
     }
     const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
@@ -388,8 +400,30 @@ void ServiceShellRequests(UIContext& ctx) {
     const std::optional<uint8_t> pending = shell.PendingRecordRequest();
     if (!pending) {
         g_prompt.open = false;
+        g_apPrompt.open = false;
         return;
     }
+    // Archipelago mode: a file of another multiworld. UI/Archipelago.cpp
+    // explains it; the pad is read here, once a game frame.
+    if (ctx.saveData->Mode() == SaveMode::Archipelago) {
+        g_prompt.open = false;
+        if (!g_apPrompt.open || g_apPrompt.chunk != *pending) {
+            g_apPrompt = ArchipelagoPrompt{};
+            g_apPrompt.open = true;
+            g_apPrompt.chunk = *pending;
+            g_apPrompt.openedAtFrame = ctx.stats.totalGameFrames;
+            return; // the Start that asked is still this frame's press
+        }
+        if (ctx.stats.totalGameFrames <= g_apPrompt.openedAtFrame) {
+            return;
+        }
+        const uint16_t pressed = static_cast<uint16_t>(shell.PressedP1() | shell.PressedP2());
+        const uint16_t held = static_cast<uint16_t>(shell.HeldP1() | shell.HeldP2());
+        g_apPrompt.back = g_apPrompt.back || (pressed & Soup::Input::kB) != 0;
+        g_apPrompt.startOverHeld = (held & Soup::Input::kY) ? g_apPrompt.startOverHeld + 1 : 0;
+        return;
+    }
+    g_apPrompt.open = false;
     if (!g_prompt.open || g_prompt.chunk != *pending) {
         g_prompt = Prompt{};
         g_prompt.open = true;
@@ -406,6 +440,62 @@ void ServiceShellRequests(UIContext& ctx) {
     } else if (pressed & Soup::Input::kB) {
         CloseNotice(ctx, false);
     }
+}
+
+void SetArchipelagoRoomSeed(const std::string& seed) {
+    g_roomSeed = seed;
+}
+
+const std::string& ArchipelagoRoomSeed() {
+    return g_roomSeed;
+}
+
+std::optional<ArchipelagoStartRequest> PendingArchipelagoStart(UIContext& ctx) {
+    if (!g_apPrompt.open || !ctx.Cart() || !ctx.saveData || ctx.saveData->Mode() != SaveMode::Archipelago) {
+        return std::nullopt;
+    }
+    ArchipelagoStartRequest request;
+    request.file = g_apPrompt.chunk >> 2;
+    request.game = g_apPrompt.chunk & 3;
+    request.back = g_apPrompt.back;
+    request.startOverHeld = g_apPrompt.startOverHeld;
+    return request;
+}
+
+void AnswerArchipelagoStart(UIContext& ctx, bool proceed) {
+    if (!g_apPrompt.open || !ctx.Cart()) {
+        return;
+    }
+    ctx.Cart()->Shell().AnswerRecordRequest(proceed);
+    g_apPrompt.open = false;
+}
+
+bool TieArchipelagoFile(UIContext& ctx, int file, const Randomizer::ArchipelagoLink& link,
+                        const std::vector<Randomizer::Record>& records) {
+    if (!CanSwitchArchipelagoSlot(ctx) || ctx.saveData->Mode() != SaveMode::Archipelago || file < 0 ||
+        file >= Randomizer::Store::kFileCount || records.empty()) {
+        return false;
+    }
+    Randomizer::Store& store = ctx.saveData->Records();
+    store.SetArchipelago(file, link);
+    for (const Randomizer::Record& r : records) {
+        if (!store.Find(file, r.game)) store.Put(file, r);
+    }
+    RefreshShell(ctx);
+    return true;
+}
+
+bool StartArchipelagoFileOver(UIContext& ctx, int file, const Randomizer::ArchipelagoLink& link,
+                              const std::vector<Randomizer::Record>& records) {
+    if (!CanSwitchArchipelagoSlot(ctx) || ctx.saveData->Mode() != SaveMode::Archipelago || file < 0 ||
+        file >= Randomizer::Store::kFileCount || records.empty()) {
+        return false;
+    }
+    ctx.saveData->Records().ClearFile(file);
+    for (int g = 0; g < Randomizer::kGameCount; ++g) {
+        ctx.Cart()->Shell().EraseChunk(file * 4 + g); // as the erase menu's YES: back to NEW
+    }
+    return TieArchipelagoFile(ctx, file, link, records);
 }
 
 void DrawRandomizerPrompt(UIContext& ctx) {

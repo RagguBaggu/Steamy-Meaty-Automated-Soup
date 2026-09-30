@@ -30,6 +30,7 @@
 #include <tuple>
 #include <vector>
 
+#include "Archipelago/SlotData.h"
 #include "Assets/AssetStore.h"
 #include "Core/APU.h"
 #include "Core/Bus.h"
@@ -50,6 +51,7 @@
 #include "Games/SMB3/Generated/Defs.h"
 #include "Games/SMB3/SpriteHomes.h"
 #include "Randomizer/ApIcon.h"
+#include "Randomizer/ArchipelagoRecords.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Characters.h"
 #include "Randomizer/CatalogJson.h"
@@ -995,7 +997,7 @@ struct Rig {
     }
     // The running file's "always play as" character, as UI::ActivePlayAs.
     int8_t PlayAs() {
-        if (save->Mode() != SaveMode::Randomizer || bus.Read8(0x701FF2) != 0) return -1;
+        if (save->Mode() == SaveMode::Normal || bus.Read8(0x701FF2) != 0) return -1;
         for (int g = 0; g < Randomizer::kGameCount; ++g) {
             const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, g);
             const auto st = rec ? rec->DecodedSettings() : std::nullopt;
@@ -1019,7 +1021,7 @@ struct Rig {
     void GuestFromRecords(uint8_t game, int8_t forced, uint8_t forcedPowerUp, int8_t& guest, uint8_t& powerUp) {
         guest = forced;
         powerUp = forcedPowerUp;
-        if (forced >= 0 || save->Mode() != SaveMode::Randomizer || bus.Read8(0x701FF2) != 0) return;
+        if (forced >= 0 || save->Mode() == SaveMode::Normal || bus.Read8(0x701FF2) != 0) return;
         const int file = bus.Read8(0x70000E) & 3;
         for (int g = 0; g < Randomizer::kGameCount; ++g) {
             const Randomizer::Record* rec = save->Records().Find(file, g);
@@ -1039,12 +1041,14 @@ struct Rig {
         shell.saveModeSwitcher = switcher;
         shell.saveMode = static_cast<uint8_t>(save->Mode());
         shell.randomizerRecordMask = save->Records().PresenceMask();
+        // As UI::ApplyGameOptions: the Archipelago starts the app has to answer.
+        shell.archipelagoAskMask = Randomizer::ArchipelagoStartsToAsk(save->Records(), apRoomSeed);
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
         Games::SMB1::Game::Options smb1;
         smb1.enhancedSave = true;
-        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+        if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 0)) {
                 smb1.levelMap = rec->levelMap;
                 smb1.enemyMap = rec->enemyMap;
@@ -1062,7 +1066,7 @@ struct Rig {
         smb1.playAs = PlayAs();
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
-        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+        if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 1)) {
                 smbll.levelMap = rec->levelMap;
                 smbll.enemyMap = rec->enemyMap;
@@ -1082,7 +1086,7 @@ struct Rig {
         smbll.playAs = PlayAs();
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
-        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+        if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 2)) {
                 smb2.levelMap = rec->levelMap;
                 smb2.enemyMap = rec->enemyMap;
@@ -1097,7 +1101,7 @@ struct Rig {
         GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
-        if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+        if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 3)) {
                 smb3.levelMap = rec->levelMap;
                 smb3.enemyMap = rec->enemyMap;
@@ -1188,6 +1192,7 @@ struct Rig {
         }
     }
     bool reportChecks = false;
+    std::string apRoomSeed; // the connected Archipelago room's seed (UI::ArchipelagoRoomSeed), "" offline
     int8_t smb1GuestPlayer = -1; // R6: a guest player in SMB1's levels
     uint8_t smb1GuestPowerUp = 0;
     int8_t smbllGuestPlayer = -1; // and in The Lost Levels'
@@ -1302,6 +1307,213 @@ void CheckGameSelect() {
     Check(!r3.save->Records().Find(1, 3), "and the app drops that record");
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+// AP1.1 (docs/AP1_PLAN.md §4): an Archipelago-mode file belongs to the
+// multiworld it was first started in ('APST'), with that run's records. Game
+// select starts it by itself only for its own room (or offline) and a game
+// in its run; a file of another multiworld is stopped, and can be started
+// over for this room: every game's save back to NEW, the store's file
+// cleared, tied to the new seed with the new run's records.
+void CheckArchipelagoMultiworld() {
+    std::printf("\n-- AP1.1: a file's multiworld, and what game select starts by itself --\n");
+    using Randomizer::ArchipelagoLink;
+    const uint32_t location = Randomizer::Locations(3).front().id;
+    {
+        Randomizer::Store store;
+        const ArchipelagoLink link{"archipelago.gg:38281", "RagguBaggu", "SEED1", 7};
+        store.SetArchipelago(1, link);
+        store.MarkChecked(1, location);
+        Randomizer::Store back;
+        back.LoadFileTail(1, store.SaveFileTail(1));
+        Check(back.Archipelago(1) == link && back.IsChecked(1, location) && !back.Archipelago(0),
+              "'APST' round-trips: server, slot, seed and item index, beside the file's checks");
+
+        // File B: SEED1's, with SMB1 and SMB3 in its run (bits 4 and 7).
+        store.Put(1, Randomizer::Generate(0, 1, {0, 0}, 1));
+        store.Put(1, Randomizer::Generate(3, 1, {0, 0}, 1));
+        const uint16_t playable = (1u << 4) | (1u << 7);
+        Check(Randomizer::ArchipelagoStartsToAsk(store, "SEED1") == (0xFFFF & ~playable),
+              "its own room: only file B's SMB1 and SMB3 start by themselves (untied files and games outside the run ask)");
+        Check(Randomizer::ArchipelagoStartsToAsk(store, "SEED2") == 0xFFFF, "another room: file B asks too");
+        Check(Randomizer::ArchipelagoStartsToAsk(store, "") == (0xFFFF & ~playable),
+              "offline: file B still plays its run's games");
+        store.ClearFile(1);
+        Check(!store.Archipelago(1) && store.Checked(1).empty() && !store.Find(1, 0) && store.SaveFileTail(1).empty(),
+              "ClearFile: no multiworld, records or checks, and no tail");
+    }
+
+    const fs::path dir = FreshDir("smas_randomizer_check_apfiles");
+    // File A's SMB3, world 3, SEED1's with SMB3 in its run; game select on
+    // SMB3's cartridge.
+    auto stage = [&](Rig& r, const std::string& roomSeed) {
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        const uint32_t chunk = 0x700010 + 0x1A; // file A, SMB3
+        r.bus.Write8(chunk, 0x02);              // world 3
+        uint16_t sum = 0;
+        for (uint32_t i = 0; i < 0x104; ++i) sum = static_cast<uint16_t>(sum + r.bus.Read8(chunk + i));
+        r.bus.Write16(chunk + 0x104, static_cast<uint16_t>(0 - sum));
+        r.save->Records().Put(0, Randomizer::Generate(3, 1, {0, 0}, 1));
+        r.save->Records().SetArchipelago(0, {"localhost:38281", "RagguBaggu", "SEED1", 12});
+        r.save->Records().MarkChecked(0, location);
+        r.apRoomSeed = roomSeed;
+        r.bus.Write8(0x70000E, 0x00);
+        r.bus.Write8(0x70000F, 3);
+        r.cart->Shell().DebugForceGamemodeInit(1);
+        for (int f = 0; f < 120; ++f) r.Frame(0);
+        r.Tap(Input::kStart, 60); // SMB3's file window
+    };
+    auto launches = [](Rig& r) {
+        for (int f = 0; f < 400; ++f) {
+            r.Frame(0);
+            if (r.bus.Read8(0x7FFF00) == 0x08) return true;
+        }
+        return false;
+    };
+    for (const char* seed : {"SEED1", ""}) {
+        Rig r;
+        if (!r.Boot(dir)) {
+            Check(false, "boot the cartridge (import the ROM first)");
+            return;
+        }
+        stage(r, seed);
+        r.Tap(Input::kStart, 10);
+        Check(!r.cart->Shell().PendingRecordRequest() && launches(r),
+              std::string(*seed ? "its own room connected" : "no room connected") + ": file A starts straight away");
+    }
+
+    Rig r;
+    r.Boot(dir);
+    stage(r, "SEED2");
+    Check(r.cart->Shell().DebugSelectedWorld(3) == 3, "file A's SMB3 shows world 3");
+    r.Tap(Input::kStart, 10);
+    const auto pending = r.cart->Shell().PendingRecordRequest();
+    Check(pending && *pending == 3, "another room connected (SEED2): Start on file A stops and asks (chunk 3)");
+    for (int f = 0; f < 60; ++f) r.Frame(f % 20 < 3 ? Input::kStart : 0);
+    Check(r.cart->Shell().GameMode() == 2 && r.bus.Read8(0x7FFF00) == 0, "game select holds still while it asks");
+    r.cart->Shell().AnswerRecordRequest(false);
+    r.Tap(0, 5);
+    Check(!r.cart->Shell().PendingRecordRequest() && r.save->Records().Archipelago(0)->seed == "SEED1" &&
+              r.save->Records().IsChecked(0, location) && (r.bus.Read8(0x700010 + 0x1A) & 0x80) == 0,
+          "Back: the file window again, and nothing changed (SEED1, its check, world 3)");
+
+    // Start over, as UI::StartArchipelagoFileOver, then the start goes ahead.
+    r.Tap(Input::kStart, 10);
+    Check(r.cart->Shell().PendingRecordRequest().has_value(), "Start asks again");
+    r.save->Records().ClearFile(0);
+    for (int g = 0; g < 4; ++g) r.cart->Shell().EraseChunk(g);
+    r.save->Records().SetArchipelago(0, {"localhost:38281", "RagguBaggu", "SEED2", 0});
+    r.save->Records().Put(0, Randomizer::Generate(3, 1, {0, 0}, 2));
+    r.cart->Shell().RefreshSaveTables();
+    Check((r.bus.Read8(0x700010 + 0x1A) & 0x80) != 0 && r.cart->Shell().DebugSelectedWorld(3) == 1,
+          "started over: file A's SMB3 is NEW again, shown at world 1 (a seeded NEW file)");
+    Check(r.save->Records().Archipelago(0)->seed == "SEED2" && r.save->Records().Checked(0).empty() &&
+              Randomizer::ArchipelagoStartsToAsk(r.save->Records(), "SEED2") == (0xFFFF & ~(1u << 3)),
+          "and the file is SEED2's, with its record and no checks");
+    r.cart->Shell().AnswerRecordRequest(true);
+    Check(launches(r) && r.bus.Read8(0x700008) == 0, "then it starts, as a NEW file: SMB3 from world 1");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// AP1.2 (docs/AP1_PLAN.md §3, Randomizer/ArchipelagoRun.h): slot_data as the
+// file's records -- the same tables a Randomizer-mode seed with the same
+// settings makes, never a cross-game character, and the APWorld's own level
+// map only when the shuffle could have made it.
+void CheckArchipelagoSlotData() {
+    std::printf("\n-- AP1.2: slot_data into records --\n");
+    auto records = [](const std::string& json, std::string& error) {
+        Randomizer::ArchipelagoRun run;
+        if (!Archipelago::ParseSlotData(json, run, error)) return std::vector<Randomizer::Record>{};
+        return Randomizer::RecordsFromArchipelago(run, error);
+    };
+    std::string error;
+
+    // The same settings as a Randomizer-mode run of SMB1 and SMB3.
+    const std::string sample = R"({"format": 1, "seed": "18446744073709551557",
+        "games": {"0": {"level_shuffle": "any_world", "enemy_shuffle": "own_game", "random_character": true},
+                  "3": {"level_shuffle": "within_world"}},
+        "unknown_later_key": [1, 2]})";
+    const std::vector<Randomizer::Record> fromSlot = records(sample, error);
+    Randomizer::GameSettings each[Randomizer::kGameCount];
+    each[0].levels = Randomizer::LevelShuffle::AnyWorld;
+    each[0].enemies = Randomizer::EnemyShuffle::OwnGame;
+    each[0].randomCharacter = true;
+    each[3].levels = Randomizer::LevelShuffle::WithinWorld;
+    const std::vector<Randomizer::Record> fromSeed =
+        Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x09, each), 18446744073709551557ull);
+    Check(error.empty() && fromSlot.size() == 2 && fromSlot == fromSeed && !fromSlot[0].levelMap.empty() &&
+              !fromSlot[0].characterMap.empty(),
+          "slot_data plays exactly the Randomizer-mode run with the same settings and seed (" + error + ")");
+
+    // Cross-game characters, however they are asked for, never reach a record.
+    const std::vector<Randomizer::Record> cross = records(R"({"format": 1, "seed": "7",
+        "games": {"0": {"random_character": true, "any_cast": true, "play_as": 9, "anyCast": true, "playAs": 9},
+                  "2": {"random_character": true, "any_cast": true}}})",
+                                                          error);
+    bool ownOnly = cross.size() == 2;
+    for (const Randomizer::Record& r : cross) {
+        const auto s = r.DecodedSettings();
+        ownOnly = ownOnly && s && !s->anyCast && s->playAs == 0 && r.characterMap.size() == Randomizer::Levels(r.game).size();
+        for (uint8_t c : r.characterMap) {
+            ownOnly = ownOnly && Randomizer::CharacterGame(static_cast<Randomizer::Character>(c)) == r.game;
+        }
+    }
+    Check(ownOnly, "every cast and \"always play as\" in slot_data are dropped: each slot plays its own game's character");
+
+    // The APWorld's level map: taken when the shuffle could have made it.
+    const std::vector<uint16_t> other = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x09, each), 99)[0].levelMap;
+    auto withMap = [](const std::vector<uint16_t>& map, const char* shuffle) {
+        std::string list;
+        for (uint16_t v : map) list += (list.empty() ? "" : ",") + std::to_string(v);
+        return std::string(R"({"format": 1, "seed": "5", "games": {"0": {"level_shuffle": ")") + shuffle +
+               R"(", "level_map": [)" + list + "]}}}";
+    };
+    const std::vector<Randomizer::Record> mapped = records(withMap(other, "any_world"), error);
+    Check(mapped.size() == 1 && mapped[0].levelMap == other, "a valid level map from slot_data is the record's");
+    const auto levels = Randomizer::Levels(0);
+    size_t castle = 0, normal = 0;
+    for (size_t i = 0; i < levels.size(); ++i) {
+        if (levels[i].kind == Randomizer::LevelKind::WorldBoss) {
+            castle = i;
+        } else {
+            normal = i;
+        }
+    }
+    std::vector<uint16_t> identity(levels.size());
+    for (size_t i = 0; i < identity.size(); ++i) identity[i] = static_cast<uint16_t>(i);
+    std::vector<uint16_t> kinds = identity;
+    std::swap(kinds[castle], kinds[normal]);
+    std::vector<uint16_t> twice = identity;
+    twice[1] = twice[0];
+    std::vector<uint16_t> worlds = identity;
+    std::swap(worlds[0], worlds[4]); // 1-1 and 2-1: both normal levels, different worlds
+    const std::vector<uint16_t> shortMap(identity.begin(), identity.end() - 1);
+    struct Bad {
+        std::string json;
+        const char* what;
+    };
+    const Bad bad[] = {
+        {withMap(kinds, "any_world"), "a castle dealt to a normal level's slot"},
+        {withMap(twice, "any_world"), "a level dealt twice"},
+        {withMap(worlds, "within_world"), "\"within world\" with a level from another world"},
+        {withMap(shortMap, "any_world"), "a map one level short"},
+        {withMap(identity, "off"), "a map with the level shuffle off"},
+        {R"({"format": 2, "seed": "1", "games": {"0": {}}})", "an unknown format"},
+        {R"({"format": 1, "games": {"0": {}}})", "no seed"},
+        {R"({"format": 1, "seed": "1", "games": {}})", "no games"},
+        {R"({"format": 1, "seed": "1", "games": {"0": {"level_shuffle": "other_games"}}})", "levels from other games (AP2)"},
+        {R"({"format": 1, "seed": "1", "games": {"0": {"enemy_shuffle": "all_games"}}})", "enemies from all games (AP2)"},
+        {R"({"format": 1, "seed": "1", "games": {"3": {"level_shuffle": "any_world", "match_themes": true}}})",
+         "match themes, which only means something for levels from other games"},
+    };
+    for (const Bad& b : bad) {
+        error.clear();
+        const bool refused = records(b.json, error).empty() && !error.empty();
+        Check(refused, std::string("refused: ") + b.what + " (" + error + ")");
+    }
+    error.clear();
+    Check(!records(withMap(worlds, "any_world"), error).empty(), "the same cross-world swap is fine for \"any world\"");
 }
 
 // --- SMB1 at runtime ----------------------------------------------------------------
@@ -9490,6 +9702,9 @@ int main(int argc, char** argv) {
         CheckSmbGuestOnSlopes();
     } else if (g_only == "gameselect") {
         CheckGameSelect();
+    } else if (g_only == "apfiles") {
+        CheckArchipelagoMultiworld();
+        CheckArchipelagoSlotData();
     } else if (g_only == "tall") {
         CheckSmb3TallPick();
     } else if (g_only == "smb3host") {
@@ -9574,6 +9789,8 @@ int main(int argc, char** argv) {
         CheckSaveModes(blank);
         CheckArchipelagoSlots(blank);
         CheckGameSelect();
+        CheckArchipelagoMultiworld();
+        CheckArchipelagoSlotData();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

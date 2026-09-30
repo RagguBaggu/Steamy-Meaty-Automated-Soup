@@ -17,7 +17,19 @@ inline constexpr const char* kCVarArchipelagoServer = "gArchipelago.Server";
 // client UUID under Save/ap/.
 Archipelago::Client& ApClient();
 
-// Once a frame, menu open or not: the connection's work (Client::Poll).
+// Once a frame, inside the ImGui frame, menu open or not: the connection's
+// work (Client::Poll); the room's seed for game select
+// (SetArchipelagoRoomSeed); the slot's run from slot_data
+// (Randomizer::RecordsFromArchipelago); the running file's checks to the
+// server and the scouted item classes for its colours; and game select's
+// stopped starts -- a new file tied to this multiworld with its records and
+// started, or a notice: connect first, a game outside the run, or a file of
+// another multiworld (Back, or delete it and start it over for this one).
 void ServiceArchipelago(UIContext& ctx);
+
+// Whether the running file is the connected multiworld's, so items and checks
+// flow for it (AP1.2 on): connected, in Archipelago mode, and the file tied
+// to this room's seed.
+bool ArchipelagoFileSyncs(UIContext& ctx);
 
 } // namespace UI

@@ -1046,8 +1046,8 @@ here.
   chest takes Archipelago's colour for its item class until it is collected
   (the file's `'SCOU'` chunk, `Randomizer/CheckTints.h`), through a new
   libSoup enhancement, `PPU::SetBgTints` (a tint per VRAM tilemap word,
-  never set in the faithful path). The Randomizer page's "Preview check
-  colours" shows them before a client exists.
+  never set in the faithful path). The classes come from the client's
+  scouts alone (AP1.2); the old ID-picked preview option is gone.
   **R4, levels from other games, has started (same day):** a host is frozen
   between frames by a **machine snapshot** (`Soup::Bus::TakeSnapshot`: WRAM,
   SRAM, and every component attached to the bus -- PPU, HDMA, IRQ timer,
@@ -1154,7 +1154,17 @@ here.
   (pinned submodules `ThirdParty/apclientpp`, `wswrap`, `websocketpp` 0.8.1,
   `asio` 1.12.2; OpenSSL, zlib and nlohmann-json from vcpkg), polled once a
   frame -- and its page, **Network > Archipelago**. `Tools/ApClientCheck`
-  tests it against a mock server on localhost.
+  tests it against a mock server on localhost. **AP1.1 is done:** each
+  Archipelago file belongs to one multiworld (`'APST'`,
+  `Randomizer::ArchipelagoLink`); while a room with another seed is
+  connected, game select stops that file and offers Back or deleting it and
+  starting over (`RandomizerCheck --only apfiles`). **AP1.2 is done:** the
+  slot's `slot_data` (format 1, `Randomizer/ArchipelagoRun.h`) becomes the
+  file's records (`RecordsFromArchipelago`; the APWorld's level map when it
+  sends one, checked by `ValidLevelMap`; never a cross-game character), so
+  every Randomizer hook runs in Archipelago mode; the running file's checks
+  go to the server (a location's AP ID is its catalogue ID) and its missing
+  locations are scouted into the check colours.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

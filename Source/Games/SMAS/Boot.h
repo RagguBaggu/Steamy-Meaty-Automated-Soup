@@ -250,6 +250,12 @@ public:
         // with a seed whose file is still NEW shows as world 1 (1-1 in The
         // Lost Levels) and starts as a NEW file does, at the first level.
         uint16_t randomizerRecordMask = 0;
+        // Archipelago mode: chunks (bit file * 4 + game) that cannot simply
+        // start (Randomizer::ArchipelagoStartsToAsk) -- a file of another
+        // multiworld, one not yet tied to one, a game outside the run.
+        // Starting one asks the app first (PendingRecordRequest), which ties
+        // the file or explains why not.
+        uint16_t archipelagoAskMask = 0;
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -286,11 +292,14 @@ public:
     // cartridge sliding, no request pending. The L/R hints show only then.
     bool SaveModeSwitchAvailable() const;
 
-    // The chunk (file * 4 + game) whose start is waiting for a randomizer
-    // record, if any. Game select holds still until AnswerRecordRequest.
+    // The chunk (file * 4 + game) whose start is waiting for the app, if any:
+    // a randomizer record in Randomizer mode, or, in Archipelago mode, what
+    // Options::archipelagoAskMask names. Game select holds still until
+    // AnswerRecordRequest.
     std::optional<uint8_t> PendingRecordRequest() const;
-    // true: the record exists now, start the file. false: back to the file
-    // window. Acted on in the next frame, like a button press.
+    // true: the file can start now (its record made, or it was started over).
+    // false: back to the file window. Acted on in the next frame, like a
+    // button press.
     void AnswerRecordRequest(bool proceed);
     // The chunk the erase menu just erased, once, so the app can drop its
     // record.
@@ -393,9 +402,10 @@ private:
     uint8_t pendingRecordChunk_ = 0xFF;  // 0xFF: none
     uint8_t recordAnswer_ = 0;           // 0 none, 1 proceed, 2 back
     uint8_t erasedChunk_ = 0xFF;         // 0xFF: none
-    // Randomizer mode, and `x` has no record: its start waits for one.
+    // Randomizer mode, and `x` has no record: its start waits for one. Or
+    // Archipelago mode, and `x` is in Options::archipelagoAskMask.
     bool NeedsRandomizerRecord(int x) const;
-    // GameSelectConfirmFile, unless a record is needed first.
+    // GameSelectConfirmFile, unless the app has to answer first.
     void ConfirmFileOrRequestRecord(int x);
     // SMAS_ClearSaveData_Main's writes for chunk x (the erase menu's YES and
     // EraseChunk), before VerifySaveDataIsValid restores it as NEW.

@@ -26,8 +26,11 @@
 //   'SCOU' u32 length, u8 layout, u32 count, count x (u32 location ID, u8
 //          ItemClass): what the file's Archipelago locations hold, as
 //          shown (Randomizer/Checks.h), sorted by ID
+//   'APST' u32 length, u8 layout, then u16-counted strings server, slot and
+//          seed, and u32 itemIndex: the multiworld an Archipelago-mode
+//          file belongs to (ArchipelagoLink)
 //   anything else: kept byte for byte and written back, so a file written by
-//   a newer port (an Archipelago 'APST' chunk, say) survives an older one.
+//   a newer port survives an older one.
 //
 // A record is authoritative for its file: it holds the tables the generator
 // produced, not just the seed, so a later port version whose generator
@@ -98,6 +101,21 @@ std::optional<Character> SlotGuest(const Record& record, size_t slot, uint8_t co
 // game's options; empty when there are none.
 std::vector<int8_t> SlotGuests(const Record& record);
 
+// The multiworld an Archipelago-mode file belongs to (docs/AP1_PLAN.md §4):
+// set, with the run's records from slot_data, when the file is first started
+// while the slot is connected, and from then on only that room's seed may
+// sync with it. The checks it has made are the file's
+// own ('CHKD'), and the ones the server has not confirmed are resent from
+// there on connecting, so they need no list of their own.
+struct ArchipelagoLink {
+    std::string server; // as last connected (a re-hosted room moves port)
+    std::string slot;
+    std::string seed;   // the room's seed_name: what identifies the multiworld
+    uint32_t itemIndex = 0; // ReceivedItems applied so far: the next index wanted
+
+    bool operator==(const ArchipelagoLink&) const = default;
+};
+
 class Store {
 public:
     static constexpr int kFileCount = 4;
@@ -144,6 +162,14 @@ public:
     // (a run of one, or a record from before runs).
     uint8_t MultiGames(int file) const;
 
+    // The file's Archipelago multiworld ('APST'), if it has been tied to one.
+    const std::optional<ArchipelagoLink>& Archipelago(int file) const;
+    void SetArchipelago(int file, const ArchipelagoLink& link);
+    // Everything the store keeps for `file` -- records, checks, item classes,
+    // its multiworld and any chunk it does not know -- gone, as for a file
+    // started over.
+    void ClearFile(int file);
+
     bool Dirty() const { return dirty_; }
     void ClearDirty() { dirty_ = false; }
 
@@ -161,7 +187,18 @@ private:
     std::array<std::vector<Unknown>, kFileCount> unknown_{};
     std::array<std::vector<uint32_t>, kFileCount> checked_{};
     std::array<std::map<uint32_t, ItemClass>, kFileCount> classes_{};
+    std::array<std::optional<ArchipelagoLink>, kFileCount> archipelago_{};
     bool dirty_ = false;
 };
+
+// Archipelago mode: which chunks (bit file * 4 + game, as
+// Games::SMAS::Boot::Options) cannot simply start, so the app is asked first
+// (UI/SaveModes.h). A chunk starts by itself only when its file belongs to a
+// multiworld, that multiworld is the connected room's (`roomSeed`) or none is
+// connected (offline play), and the file has a record for the game (the game
+// is in the run). Everything else asks: a file of another multiworld, a file
+// not yet tied to one (connecting ties it and writes its records), a game
+// outside the run.
+uint16_t ArchipelagoStartsToAsk(const Store& store, const std::string& roomSeed);
 
 } // namespace Randomizer

@@ -22,6 +22,8 @@ constexpr uint32_t kTagChecked = Tag("CHKD");
 constexpr uint8_t kCheckedLayout = 1;
 constexpr uint32_t kTagClasses = Tag("SCOU");
 constexpr uint8_t kClassesLayout = 1;
+constexpr uint32_t kTagArchipelago = Tag("APST");
+constexpr uint8_t kArchipelagoLayout = 1;
 
 // Record payload layout, version 1 (little-endian throughout):
 //   u8 layout version (1), u8 game, u16 generatorVersion, u8 settingsVersion,
@@ -55,6 +57,7 @@ public:
             U16(w);
         }
     }
+    void String(const std::string& v) { Bytes(std::vector<uint8_t>(v.begin(), v.end())); }
     void Chunk(uint32_t tag, const std::vector<uint8_t>& payload) {
         U32(tag);
         U32(static_cast<uint32_t>(payload.size()));
@@ -104,6 +107,10 @@ public:
             v.push_back(U16());
         }
         return v;
+    }
+    std::string String() {
+        const std::vector<uint8_t> v = Bytes();
+        return std::string(v.begin(), v.end());
     }
 
 private:
@@ -292,6 +299,9 @@ void Store::Clear() {
     for (auto& c : classes_) {
         c.clear();
     }
+    for (auto& a : archipelago_) {
+        a.reset();
+    }
     dirty_ = false;
 }
 
@@ -415,6 +425,52 @@ uint8_t Store::MultiGames(int file) const {
     return 0;
 }
 
+const std::optional<ArchipelagoLink>& Store::Archipelago(int file) const {
+    static const std::optional<ArchipelagoLink> none;
+    return file >= 0 && file < kFileCount ? archipelago_[static_cast<size_t>(file)] : none;
+}
+
+void Store::SetArchipelago(int file, const ArchipelagoLink& link) {
+    if (file < 0 || file >= kFileCount) {
+        return;
+    }
+    std::optional<ArchipelagoLink>& current = archipelago_[static_cast<size_t>(file)];
+    if (current != link) {
+        current = link;
+        dirty_ = true;
+    }
+}
+
+void Store::ClearFile(int file) {
+    if (file < 0 || file >= kFileCount) {
+        return;
+    }
+    const size_t f = static_cast<size_t>(file);
+    for (auto& r : records_[f]) {
+        dirty_ = dirty_ || r.has_value();
+        r.reset();
+    }
+    dirty_ = dirty_ || !unknown_[f].empty() || !checked_[f].empty() || !classes_[f].empty() || archipelago_[f].has_value();
+    unknown_[f].clear();
+    checked_[f].clear();
+    classes_[f].clear();
+    archipelago_[f].reset();
+}
+
+uint16_t ArchipelagoStartsToAsk(const Store& store, const std::string& roomSeed) {
+    uint16_t mask = 0;
+    for (int f = 0; f < Store::kFileCount; ++f) {
+        const std::optional<ArchipelagoLink>& link = store.Archipelago(f);
+        const bool ours = link && (roomSeed.empty() || link->seed == roomSeed);
+        for (int g = 0; g < kGameCount; ++g) {
+            if (!ours || !store.Find(f, g)) {
+                mask = static_cast<uint16_t>(mask | (1u << (f * 4 + g)));
+            }
+        }
+    }
+    return mask;
+}
+
 void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     if (file < 0 || file >= kFileCount) {
         return;
@@ -428,6 +484,8 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     checked.clear();
     std::map<uint32_t, ItemClass>& classes = classes_[static_cast<size_t>(file)];
     classes.clear();
+    std::optional<ArchipelagoLink>& archipelago = archipelago_[static_cast<size_t>(file)];
+    archipelago.reset();
 
     Reader rd(tail.data(), tail.size());
     while (!rd.AtEnd()) {
@@ -480,6 +538,18 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
+        if (tag == kTagArchipelago && !payload.empty() && payload[0] == kArchipelagoLayout) {
+            Reader ar(payload.data() + 1, payload.size() - 1);
+            ArchipelagoLink link;
+            link.server = ar.String();
+            link.slot = ar.String();
+            link.seed = ar.String();
+            link.itemIndex = ar.U32();
+            if (ar.Ok()) {
+                archipelago = std::move(link);
+                continue;
+            }
+        }
         unknown.push_back({tag, std::move(payload)});
     }
 }
@@ -489,7 +559,7 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
         return {};
     }
     bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty() ||
-               !classes_[static_cast<size_t>(file)].empty();
+               !classes_[static_cast<size_t>(file)].empty() || archipelago_[static_cast<size_t>(file)].has_value();
     for (const auto& r : records_[static_cast<size_t>(file)]) {
         any = any || r.has_value();
     }
@@ -523,6 +593,15 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
             c.U8(static_cast<uint8_t>(itemClass));
         }
         w.Chunk(kTagClasses, c.out);
+    }
+    if (const std::optional<ArchipelagoLink>& link = archipelago_[static_cast<size_t>(file)]) {
+        Writer a;
+        a.U8(kArchipelagoLayout);
+        a.String(link->server);
+        a.String(link->slot);
+        a.String(link->seed);
+        a.U32(link->itemIndex);
+        w.Chunk(kTagArchipelago, a.out);
     }
     for (const Unknown& u : unknown_[static_cast<size_t>(file)]) {
         w.Chunk(u.tag, u.bytes);

@@ -1526,9 +1526,9 @@ grass in SMB2U.
   - **Where the class comes from.** `Randomizer::ItemClass` is stored per
     file in a new `'SCOU'` chunk (`Store::SetLocationClass`), which the
     client will fill when it scouts. `UI::ItemClasses` hands each game a
-    lookup that returns None once a location is checked. Until the client
-    exists, the Randomizer page's "Preview check colours" gives every
-    location a class picked from its ID.
+    lookup that returns None once a location is checked. (A "Preview check
+    colours" debug option, a class picked from each location's ID, was
+    removed in AP1: the client's scouts are the only source.)
   - **The PPU (libSoup, outside SNES limits).** BG tints tag a tilemap
     word in VRAM with a tint number (`PPU::SetBgTints`). A pixel drawn
     through a tagged word keeps its lightness and takes the tint's hue:

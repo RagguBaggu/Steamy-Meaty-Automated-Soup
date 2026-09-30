@@ -56,8 +56,9 @@ those is a larger design of its own (§9).
 - **A Python model of the generator** (the seed stream and the shuffles),
   pinned against the C++ by RandomizerCheck. The APWorld can build on it.
 
-Missing: the network client, the APWorld itself, items arriving in the
-games, level access as progression, the goal, and the `APST` chunk.
+Missing at the start of AP1: the network client, the APWorld itself, items
+arriving in the games, level access as progression, the goal, and the
+`APST` chunk. (§11a says what has landed since.)
 
 ## 3. Shape
 
@@ -70,13 +71,15 @@ games, level access as progression, the goal, and the `APST` chunk.
   reads Catalog.json                    (levelMap, enemyMap, characters)
 ```
 
-- **The APWorld generates.** Level and enemy shuffles are decided at
-  multiworld generation (Archipelago's logic has to know them) and sent in
-  `slot_data`. The port never regenerates. It builds one in-memory
-  `Randomizer::Record` per game from `slot_data`, and every existing hook
-  (level map, enemy map, characters, profiles) runs as it does in
-  Randomizer mode. That is the main reason Archipelago stays cheap on the
-  C++ side.
+- **The APWorld decides what its logic needs; the port deals the rest.**
+  The level shuffle is decided at multiworld generation (Archipelago's
+  logic places locations by it) and sent as each game's `level_map`. The
+  options and a seed go in `slot_data` too, and the port's own generator
+  deals what the logic never looks at -- enemies, characters -- from them
+  (AP1.2, §11a). The port builds a `Randomizer::Record` per game, stored in
+  the file, and every existing hook (level map, enemy map, characters,
+  profiles) runs as it does in Randomizer mode. That is the main reason
+  Archipelago stays cheap on the C++ side.
 - **One catalogue.** The APWorld reads the exported `Catalog.json`, never a
   hand copy. A new table exported from C++ reaches both sides at once.
 
@@ -125,8 +128,9 @@ games, level access as progression, the goal, and the `APST` chunk.
   - The Lost Levels' worlds;
   - the Mario randomizer, **within each game only** (decided 2026-09-29,
     §10.0);
-  - which location kinds count (§10.2);
-  - the goal (§10.4);
+  - access by world, level or both (§10.1);
+  - "Everything", then each game's location kinds (§10.2);
+  - the goal: all the run's games, any N, or chosen ones (§10.5);
   - DeathLink.
 - **Generation:** it builds the shuffle tables with the Python model of our
   generator, with the same stream and settings version, so a table from
@@ -137,9 +141,7 @@ games, level access as progression, the goal, and the `APST` chunk.
 - **Regions** (§7): a world of a game is a region, entered with that
   world's access item. A level's locations sit in the world of the *slot*
   the level plays in, which is how the level shuffle enters the logic.
-- **Where it lives:** its own repository, or `Tools/APWorld/` here. §10.6
-  decides. Archipelago's own contribution rules apply if it is submitted to
-  their repository.
+- **Where it lives:** `APWorld/` in this repository (§10.8).
 
 ## 6. Items and where they land
 
@@ -173,9 +175,9 @@ How access shows in each game:
 
 | Item | Where it lands |
 |---|---|
-| Power-up (mushroom, fire flower, SMB3's leaf, tanooki, frog and hammer suits, SMB2 heart container) | The current character's profile. Profiles already persist per character between games, so this works even for a game that is not running. |
+| Power-up unlocks (§10.7: SMB1/SMBLL progressive big/fire; SMB3 progressive big/fire/raccoon and the frog, tanooki and hammer suits; SMB2's two permanent hearts; every game's three Starman tiers) | The file's unlocks, which cap what a power-up found in a level gives; a received tier also goes into the current character's profile (profiles already persist per character between games, so this works even for a game that is not running). |
 | 1-up / lives | The game's own lives count, at a clean point. |
-| SMB3 inventory items (P-wing, warp whistle, clouds, music box, anchor, hammer) | SMB3's inventory, when a slot is free. The whistle and the P-wing need logic care: §10.5. |
+| SMB3 inventory items (P-wing, warp whistle, clouds, music box, anchor, hammer) | SMB3's inventory, when a slot is free. The P-wing is in the pool; the whistle only goes to unlocked worlds (§10.6). |
 | Coins | The game's coin counter (and its 1-up at 100). |
 | Traps (optional) | A poison mushroom where The Lost Levels has one, a lost power-up elsewhere. The "Traps" option, default off. |
 
@@ -214,6 +216,14 @@ inventory, the profiles).
 - **The APWorld's own tests** (Archipelago's framework): every location
   reachable, generation deterministic, and `slot_data` round-tripped
   against the port through a fixture file.
+- **Several SMAS players in one multiworld** (the user asked, 2026-09-29:
+  other APWorlds have broken when their game appears more than once). A
+  generation with two and three SMAS slots on different options must give
+  each its own locations, rules and `slot_data`, and be deterministic. The
+  APWorld keeps no per-player state in class attributes or module globals,
+  never mutates the shared catalogue, and draws only from `self.random`.
+  The port side needs nothing: the server tells slots apart, names are
+  unique per multiworld, and saves are per slot name.
 - **One real session** against a local Archipelago server, then one real
   multiworld. Those are the user's.
 - **The faithful path stays byte-exact:** nothing runs outside Archipelago
@@ -233,7 +243,7 @@ inventory, the profiles).
 - **Characters as items** ("SMB2 Peach" unlocking her), from randomizer
   plan §7.
 
-## 10. Decisions for the user
+## 10. Decisions
 
 **Decided (2026-09-29):**
 
@@ -249,25 +259,62 @@ inventory, the profiles).
 00. **The client is built into the port**, on the ImGui overlay, as the
     Network tab's Archipelago page, on `apclientpp` (was open question 7).
 
-**Open:**
+**Decided (2026-09-29, the user's answers to the rest):**
 
-1. **Access granularity.** Worlds (36 items, proposed), levels (185), or
-   both as an option.
-2. **Which locations by default.** Everything (5,286); the "major" ones
-   only (185 level clears, 66 Toad house chests, 8 white and secret
-   houses, 15 Hammer Bros: 274); or
-   majors plus blocks without coins. An option either way. The proposed
-   default is majors.
-3. **Starting access.** World 1 of every game in the run, or one random
-   world of one game.
-4. **The goal.** Beat every game in the run (its final boss), N of them, or
-   a chosen game.
-5. **SMB3's warp whistle and P-wing.** As items they can skip access.
-   Either leave them out of the pool, or make a whistle go only to held
-   worlds.
-6. **Where the APWorld lives.** `Tools/APWorld/` in this repo, a separate
-   repository, or submitted to Archipelago. The APWorld is Python and
-   distributes no Nintendo data. It needs the catalogue, which is ours.
+1. **Access: world unlocks, level unlocks, or both** -- a YAML option. World
+   unlocks are one item per world per game (36 for all four); level unlocks
+   one per level (185); "both" needs a level's world and the level itself.
+2. **Locations: an "Everything" switch, then options per game**, which
+   "Everything" overrides. The kinds each game offers:
+   - SMB1 and The Lost Levels: coins, blocks, level clears;
+   - SMB2: grass tufts, **Mushrooms** (new: the two per level that raise
+     the life meter, AP0 did not have them), level clears;
+   - SMB3: coins, blocks, level clears, Toad houses, Hammer Bros, and **1-3's
+     secret house** (its own check; levels can be re-entered, so it is
+     always reachable).
+   - **White Toad houses:** the check fires when the house's condition is
+     met in its level's content, wherever that content is played (its own
+     panel, another SMB3 panel, or a detour from another game), and the file
+     keeps a flag so the house then appears on that world's map the next
+     time it is shown. The check never depends on the house spawning.
+   - A Mushroom check's cap takes its item class's colour, like the other
+     checks' tiles (a sprite, so it needs OBJ tints -- `PPU::SetBgTints` is
+     BG only).
+3. **Games in the run** -- a YAML option. It decides which games' checks
+   exist and which games' levels the level shuffle covers.
+4. **Start:** world 1 of every game in the run. (To revisit.)
+5. **Goal:** beat all the run's games, any N of them, or chosen games. Each
+   game's win is its final boss: SMB1's and The Lost Levels' last Bowser,
+   SMB2's Wart, SMB3's Bowser.
+6. **SMB3's warp whistle** only goes to unlocked worlds; the **P-wing** is in
+   the item pool.
+7. **Power-ups are items** (the user's list):
+   - SMB1 and The Lost Levels: *progressive* power-up (1st: big, 2nd: fire).
+   - SMB3: *progressive* power-up (big, fire, raccoon); *useful*: the frog,
+     tanooki and hammer suits.
+   - SMB2: *useful*: up to two permanent extra hearts (four in all once both
+     arrive).
+   - Every game: **the Starman starts unusable**, then three *useful*
+     upgrades: half its normal time, normal, one and a half times.
+8. **Where the APWorld lives: in this repository** (`APWorld/`), packaged
+   as an `.apworld` per release -- one commit changes the catalogue, the
+   port and the APWorld together, and the `slot_data` fixture is shared by
+   both sides' tests. It can move to its own repository later (for
+   submitting to Archipelago, whose repository is MIT: the folder would be
+   relicensed then).
+
+**Proposed, to confirm before AP1.3 (the items):**
+
+- An unlock is a **cap**: a power-up found in a level gives at most the
+  tier unlocked (below the first unlock a mushroom gives nothing more than
+  its points), and receiving an unlock also grants that tier at the next
+  clean point. After a hit, power-ups work again up to the cap.
+- SMB2's in-level Mushrooms become checks only; the life meter's extra
+  hearts come from the two items alone.
+- SMB3's suits unlock like the tiers: found in a level or a chest they work
+  only once held, and receiving one puts it in the inventory.
+- An unlock applies to whoever plays that game's levels (Luigi, SMB2's
+  four).
 
 ## 11a. Progress
 
@@ -292,9 +339,10 @@ client, `apclientpp`.
   thread of its own as §4 first proposed.
 - **The page** (`Source/UI/Sections/Archipelago.cpp`): server, slot name and
   password (the password is not saved), Connect/Disconnect, the status,
-  the server's messages; then the slot's save set, the check colours and the
-  locations checked, moved from the old Network > Main. Connecting also
-  switches to the slot's save set, where switching by hand is allowed.
+  the server's messages; then the slot's save folder and the locations
+  checked, moved from the old Network > Main. Connecting switches to the
+  slot's save set (the only way now: the separate slot box, and the check
+  colours' ID-picked preview, were removed after the user tried the page).
 - **`Tools/ApClientCheck`**: the client against a mock server (WebSocket++
   on localhost): connect, seed and `slot_data`, an item arriving, checks
   sent, reconnecting by itself after the server drops it, Disconnect, a
@@ -302,12 +350,76 @@ client, `apclientpp`.
   caught a use-after-free: a refused slot's teardown ran inside apclientpp's
   own callback; it now waits until `poll()` returns.
 
-Still to do in AP1.1: the `APST` chunk (server, slot, seed, the item index,
-unacknowledged checks) and a room with another seed refused for a file.
+**AP1.1 is done (2026-09-29)** with each file's multiworld:
 
-AP1.2 also carries §10.0: records built from `slot_data` never hold a
-cross-game character setting (`anyCast`, a `playAs` from another game),
-checked by a test that feeds them in.
+- **`'APST'`** (`Randomizer::ArchipelagoLink`, in the file's tail beside
+  `'CHKD'`): server, slot, the room's seed and the item index (the next
+  `ReceivedItems` index wanted; AP1.3 advances it). A file is tied to a
+  multiworld the first time it plays while the slot is connected
+  (`UI::ServiceArchipelago`). A re-hosted room keeps its seed, so only the
+  seed is compared, and the server and slot follow it. Unacknowledged checks
+  need no list of their own: the file's `'CHKD'` has every check, and on
+  connecting the ones missing from the server's `checked_locations` are
+  resent (AP1.2).
+- **A room with another seed** (the user's call): game select stops the file
+  (`Boot::Options::archipelagoForeignMask`, from
+  `Randomizer::ForeignArchipelagoFiles`, through the no-seed notice's
+  `PendingRecordRequest`) and a notice explains it -- which multiworld the
+  file is, why playing it here would mix the two -- with **Back (B)** and
+  **Delete file X and start over** (a click, or Y held for a second). Starting
+  over erases the file in all four games as the erase menu does, clears the
+  store's file (`Store::ClearFile`) and ties it to the new seed, then the
+  start goes ahead as a NEW file. Offline (no room), every file plays. A
+  mismatched file already running when a room connects is not tied or synced
+  (`UI::ArchipelagoFileSyncs`), and the Messages window says so once.
+- The page lists which multiworld each file belongs to.
+- `RandomizerCheck --only apfiles`: the chunk round trip, the mask, a file
+  stopped and left unchanged on Back, and started over (every game NEW, the
+  new seed, then SMB3 from world 1). A/B: with the shell's gate off, four of
+  its checks fail.
+
+**AP1.2 is done (2026-09-29): the slot's run, checks out, colours in.**
+
+- **`slot_data` format 1** is written down in `Randomizer/ArchipelagoRun.h`:
+  a decimal seed, and per game in the run its options by name
+  (`level_shuffle`, `enemy_shuffle`, `random_character`,
+  `lost_levels_worlds`, ...) plus an optional `level_map`. Unknown keys are
+  ignored. `Archipelago::ParseSlotData` reads it (C++17, beside the client),
+  and `Randomizer::RecordsFromArchipelago` makes the records: the options as
+  one run blob, `GenerateRun` with the seed, so enemies and characters are
+  exactly what a Randomizer-mode seed with the same settings deals.
+- **The level map comes from the APWorld when it sends one**, because its
+  logic places locations by it; the port only checks it
+  (`ValidLevelMap`: every level once, kinds and pools kept, worlds kept for
+  "within world", unplayed worlds untouched). This replaces §3's "the
+  APWorld runs a Python model of our generator": that model was never
+  committed (only its golden tables are, in RandomizerCheck), and the
+  APWorld only needs to own the logic-relevant shuffle.
+- **§10.0 enforced:** a cross-game character setting cannot be expressed in
+  format 1, and `ArchipelagoSettings` forces `anyCast` off and `playAs` 0
+  anyway. A/B: forcing every cast on fails both of its checks.
+- **Game select** now starts an Archipelago file by itself only when it is
+  tied to the connected room's multiworld (or offline) and has a record for
+  that game (`Randomizer::ArchipelagoStartsToAsk`). Otherwise the app
+  answers: a new file is tied to the slot and gets its records, then starts;
+  or a notice says to connect first, that the game is not in this run, that
+  the slot's settings cannot be played (a newer APWorld), or that the file is
+  another multiworld's (AP1.1's notice). Every record hook
+  (`UI::ActiveRecord` and the rest) now applies in Archipelago mode too.
+- **A location's Archipelago ID is its catalogue ID** (`Randomizer/Checks.h`,
+  a 32-bit `MakeLocation`), so no table maps between them.
+- **Checks out:** while the running file is this multiworld's, every check it
+  has that the server still lists as missing is sent -- new ones as they
+  come, and on each (re)connection the ones made offline or never
+  confirmed. A location outside the slot (a kind the YAML left out) is never
+  sent.
+- **Colours in:** on connecting, the slot's missing locations are scouted
+  and each one's class (progression, useful, filler; a trap as progression or
+  useful, fixed per location) goes into the file's `'SCOU'` chunk.
+- Tests: `RandomizerCheck --only apfiles` (slot_data into records: the same
+  run as a Randomizer seed, the character rule, the level map taken, and
+  eleven refusals), `ApClientCheck` (the mock now answers `LocationScouts`
+  and confirms checks with `RoomUpdate`: 12/12).
 
 ## 11. Order of work
 
@@ -315,9 +427,10 @@ checked by a test that feeds them in.
 |---|---|---|
 | **AP1.0** | Licences checked and recorded; `apclientpp` and its dependencies building in both presets | A connect to a local Archipelago server logs `RoomInfo` |
 | **AP1.1** | `Source/Archipelago/`: the connection, the queues, `APST`; the Network tab | Connect, reconnect and room refusal against the mock server |
-| **AP1.2** | Records from `slot_data`; checks sent; `LocationScouts` into the colours | The mock's `slot_data` plays the same tables as the Randomizer-mode seed made from the same settings; checks round-trip |
-| **AP1.3** | Items: the per-game application tables, the clean points, the pending queue | Every item kind lands in every game, running and not (mock) |
-| **AP1.4** | Access: game select's held worlds, the next-world rule, SMB3's map and throne room | A run with worlds withheld cannot enter them; receiving one opens it |
+| **AP1.2** | Records from `slot_data` (the games in the run, the shuffles, no cross-game characters); checks sent, only the slot's own, and resent on connecting; `LocationScouts` into the colours | The mock's `slot_data` plays the same tables as the Randomizer-mode seed made from the same settings; checks round-trip |
+| **AP1.2b** | The catalogue's additions (§10.2): SMB2's Mushrooms, white Toad houses checked on their condition wherever their level plays (and the house flagged for the map), OBJ tints for a Mushroom's cap | Each new location reported where it is earned, in its own game and in a detour; the cap takes its class's colour |
+| **AP1.3** | Items: the per-game application tables, the clean points, the pending queue; the power-up caps and Starman tiers, SMB2's hearts, SMB3's suits and P-wing (§10.7) | Every item kind lands in every game, running and not (mock) |
+| **AP1.4** | Access (§10.1, worlds, levels or both): game select's held worlds and levels, the next-world rule, SMB3's map, throne room and warp whistle | A run with worlds withheld cannot enter them; receiving one opens it |
 | **AP1.5** | The APWorld: options, regions, rules, `slot_data`, its tests | Archipelago's generator makes a seed the port plays |
 | **AP1.6** | Goal and DeathLink | Both through the mock; then a real local multiworld, played by the user |
 

@@ -58,6 +58,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Seeds.cpp
     Source/Randomizer/Characters.cpp
     Source/Randomizer/Catalog.cpp
+    Source/Randomizer/ArchipelagoRecords.cpp
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
     Source/Randomizer/ApIcon.cpp
@@ -262,6 +263,7 @@ if(WIN32)
 endif()
 add_library(smas_archipelago STATIC
     Source/Archipelago/Client.cpp
+    Source/Archipelago/SlotData.cpp
 )
 set_target_properties(smas_archipelago PROPERTIES CXX_STANDARD 17)
 target_include_directories(smas_archipelago PUBLIC Source)
@@ -402,7 +404,7 @@ endif()
 # the record store's format, SaveData's three modes (Normal's files
 # untouched) and game select's L/R switcher and record request.
 add_executable(RandomizerCheck Tools/RandomizerCheck/main.cpp)
-target_link_libraries(RandomizerCheck PRIVATE smas_engine)
+target_link_libraries(RandomizerCheck PRIVATE smas_engine smas_archipelago) # slot_data (AP1.2)
 if(WIN32)
     add_custom_command(TARGET RandomizerCheck POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

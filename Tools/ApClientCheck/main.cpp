@@ -1,8 +1,9 @@
 // AP1's client check (docs/AP1_PLAN.md §8): Archipelago::Client against a
 // mock Archipelago server on localhost -- a websocketpp server speaking the
 // protocol's subset (RoomInfo, GetDataPackage, Connect / Connected /
-// ConnectionRefused, ReceivedItems, LocationChecks). No network beyond the
-// loopback, and no real server needed.
+// ConnectionRefused, ReceivedItems, LocationChecks / RoomUpdate,
+// LocationScouts / LocationInfo). No network beyond the loopback, and no real
+// server needed.
 //
 //     ApClientCheck            run every check
 //
@@ -25,6 +26,7 @@
 #include <vector>
 
 #include "Archipelago/Client.h"
+#include "Archipelago/SlotData.h"
 
 namespace {
 
@@ -127,15 +129,31 @@ private:
                            {"players", json::array({{{"team", 0}, {"slot", 1}, {"alias", "Player1"}, {"name", "Player1"}, {"class", "NetworkPlayer"}}})},
                            {"missing_locations", json::array({2001, 2002})},
                            {"checked_locations", json::array()},
-                           {"slot_data", {{"format", 1}, {"games", 13}}},
+                           {"slot_data", {{"format", 1}, {"seed", "42"}, {"games", {{"3", {{"level_shuffle", "within_world"}}}}}}},
                            {"slot_info", {{"1", {{"name", "Player1"}, {"game", Archipelago::kGameName}, {"type", 1}, {"group_members", json::array()}, {"class", "NetworkSlot"}}}}},
                            {"hint_points", 0}});
                 Send(hdl, {{"cmd", "ReceivedItems"},
                            {"index", 0},
                            {"items", json::array({{{"item", 1001}, {"location", 2002}, {"player", 1}, {"flags", 1}, {"class", "NetworkItem"}}})}});
             } else if (cmd == "LocationChecks") {
-                std::lock_guard<std::mutex> lock(mutex_);
-                for (const json& l : p.value("locations", json::array())) checked_.push_back(l.get<int64_t>());
+                json confirmed = json::array();
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    for (const json& l : p.value("locations", json::array())) {
+                        checked_.push_back(l.get<int64_t>());
+                        confirmed.push_back(l);
+                    }
+                }
+                Send(hdl, {{"cmd", "RoomUpdate"}, {"checked_locations", confirmed}});
+            } else if (cmd == "LocationScouts") {
+                // 2001 holds a progression item for player 2, 2002 filler of our own.
+                json infos = json::array();
+                for (const json& l : p.value("locations", json::array())) {
+                    const int64_t id = l.get<int64_t>();
+                    infos.push_back({{"item", id == 2001 ? 77 : 1001}, {"location", id}, {"player", id == 2001 ? 2 : 1},
+                                     {"flags", id == 2001 ? 1 : 0}, {"class", "NetworkItem"}});
+                }
+                Send(hdl, {{"cmd", "LocationInfo"}, {"locations", infos}});
             }
         }
     }
@@ -192,16 +210,35 @@ int Run() {
         const bool connected = PollUntil(client, [&] { return client.GetState() == Archipelago::State::Connected; }, 10.0);
         Check(connected, "connects: RoomInfo, then the slot (state Connected)");
         Check(client.SeedName() == "MOCKSEED" && client.PlayerNumber() == 1, "the room's seed (" + client.SeedName() + ") and this slot's player number");
-        const json slotData = json::parse(client.SlotData(), nullptr, false);
-        Check(slotData.is_object() && slotData.value("games", 0) == 13, "slot_data arrives: " + client.SlotData());
+        Randomizer::ArchipelagoRun run;
+        std::string error;
+        Check(Archipelago::ParseSlotData(client.SlotData(), run, error) && run.seed == 42 && run.games[3].present &&
+                  run.games[3].levelShuffle == 1 && !run.games[0].present,
+              "slot_data arrives and parses (format 1, seed 42, SMB3 within worlds): " + client.SlotData() + " " + error);
+        Check(client.ServerMissing() == std::set<int64_t>{2001, 2002} && client.ServerChecked().empty(),
+              "the slot's locations: 2001 and 2002 missing, none checked");
+
+        // What the locations hold (LocationScouts).
+        client.Scout({2001, 2002});
+        std::vector<Archipelago::ScoutedItem> scouts;
+        PollUntil(client, [&] {
+            for (const auto& s : client.TakeScouts()) scouts.push_back(s);
+            return scouts.size() >= 2;
+        }, 5.0);
+        Check(scouts.size() == 2 && scouts[0].location == 2001 && scouts[0].flags == 1 && scouts[0].player == 2 &&
+                  scouts[1].location == 2002 && scouts[1].flags == 0,
+              "scouting answers what each location holds (2001 progression for player 2, 2002 filler)");
         PollUntil(client, [] { return false; }, 0.3);
         const auto items = client.TakeItems();
         Check(items.size() == 1 && items[0].item == 1001 && items[0].index == 0 && items[0].flags == 1, "the waiting item arrives (ReceivedItems index 0, item 1001)");
 
-        // Checks go to the server.
+        // Checks go to the server, and its RoomUpdate moves them to checked.
         client.SendChecks({2001, 2002});
         const bool sent = PollUntil(client, [&] { return mock.Checked().size() >= 2; }, 5.0);
         Check(sent, "checks reach the server (LocationChecks 2001, 2002)");
+        const bool confirmed = PollUntil(client, [&] { return client.ServerChecked().count(2001) != 0; }, 5.0);
+        Check(confirmed && client.ServerChecked() == std::set<int64_t>{2001, 2002} && client.ServerMissing().empty(),
+              "the server's RoomUpdate confirms them: both checked, none missing");
 
         // The server drops the connection: the client comes back by itself.
         const int connectsBefore = mock.Connects();

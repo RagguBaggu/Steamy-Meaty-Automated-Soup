@@ -1,7 +1,7 @@
 // The Network tab's Archipelago page (docs/AP1_PLAN.md §4): the connection
 // to an Archipelago server -- server, slot name, password, Connect, the
-// status and the server's messages -- then the slot's save set, the check
-// colours and the locations checked.
+// status and the server's messages -- then the slot's save set and the
+// locations checked.
 //
 // Connecting also picks the slot's save set (Save/ap/<slot>/), which only
 // happens at the SMAS title or game select.
@@ -94,8 +94,7 @@ void DrawConnection(UI::UIContext& ctx) {
     for (const Archipelago::LogLine& line : client.Log()) {
         switch (line.kind) {
             case Archipelago::LogLine::Kind::Error: ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "%s", line.text.c_str()); break;
-            case Archipelago::LogLine::Kind::Info: ImGui::TextDisabled("%s", line.text.c_str()); break;
-            default: ImGui::TextWrapped("%s", line.text.c_str()); break;
+            default: ImGui::TextWrapped("%s", line.text.c_str()); break; // the connection's and the server's, in white
         }
     }
     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
@@ -123,16 +122,25 @@ void DrawArchipelago(UI::UIContext& ctx) {
                                                    : ("\"" + slot + "\" (Save/" +
                                                       Games::SMAS::SaveData::ArchipelagoSlotDirectory(slot).generic_string() +
                                                       "/)").c_str());
-
-    // Archipelago's item-class colours on the world's checks (Randomizer/CheckTints.h).
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Check colours");
-    ImGui::TextWrapped("Coins, item blocks, SMB2 grass and SMB3 Toad house chests take the colour of the item they "
-                       "hold until they are collected: progression (purple), useful (blue) or filler (cyan). A trap "
-                       "shows as progression or useful. Connecting will tell the port what each location holds.");
-    UI::CVarCheckbox("Preview check colours", UI::kCVarArchipelagoPreviewClasses, false,
-                     "Until Archipelago is connected: give every unchecked location a colour picked from its ID, "
-                     "to see the tints in play.");
+    // Which multiworld each file belongs to (Randomizer::ArchipelagoLink): a
+    // file is tied to one the first time it plays connected.
+    if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Archipelago) {
+        const std::string& roomSeed = UI::ArchipelagoRoomSeed();
+        for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
+            const std::optional<Randomizer::ArchipelagoLink>& link = ctx.saveData->Records().Archipelago(file);
+            if (!link) {
+                ImGui::TextDisabled("File %c: not tied to a multiworld yet", 'A' + file);
+            } else if (roomSeed.empty()) {
+                ImGui::Text("File %c: multiworld %s", 'A' + file, link->seed.c_str());
+            } else if (link->seed == roomSeed) {
+                ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.50f, 1.0f), "File %c: this multiworld (%s)", 'A' + file,
+                                   link->seed.c_str());
+            } else {
+                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "File %c: another multiworld (%s)", 'A' + file,
+                                   link->seed.c_str());
+            }
+        }
+    }
 
     // The check catalogue (Randomizer/Checks.h): what each file has checked.
     if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Normal) {
@@ -181,6 +189,6 @@ void DrawArchipelago(UI::UIContext& ctx) {
 
 UI_REGISTER(RegisterArchipelagoSections) {
     UI::RegisterSection("Network", "Archipelago", 0)
-        .Keywords("archipelago connect online multiworld server slot password check colours locations")
+        .Keywords("archipelago connect online multiworld server slot password locations")
         .Common(DrawArchipelago);
 }

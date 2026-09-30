@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,14 @@ struct ReceivedItem {
     unsigned flags = 0;   // progression 1, useful 2, trap 4
 };
 
+// What one of this slot's locations holds (LocationScouts' answer).
+struct ScoutedItem {
+    int64_t location = 0;
+    int64_t item = 0;
+    int player = 0;     // whose item it is
+    unsigned flags = 0; // progression 1, useful 2, trap 4
+};
+
 class Client {
 public:
     // `certStore`: a PEM bundle for wss:// (ThirdParty/cacert/cacert.pem);
@@ -70,6 +79,8 @@ public:
 
     const std::deque<LogLine>& Log() const { return log_; }
     void ClearLog() { log_.clear(); }
+    // A line of the app's own in the log (the page's Messages).
+    void AddLog(LogLine::Kind kind, std::string text);
 
     // Items received since the last call, in order.
     std::vector<ReceivedItem> TakeItems();
@@ -77,9 +88,17 @@ public:
     // connection (apclientpp queues them).
     void SendChecks(const std::vector<int64_t>& locations);
 
+    // The slot's locations as the server knows them, once connected: checked
+    // already, and still to check. Together they are every location the slot
+    // has -- a location outside both is not in this multiworld.
+    std::set<int64_t> ServerChecked() const;
+    std::set<int64_t> ServerMissing() const;
+    // Asks what `locations` hold; the answers come back through TakeScouts.
+    void Scout(const std::vector<int64_t>& locations);
+    std::vector<ScoutedItem> TakeScouts();
+
 private:
     struct Impl;
-    void AddLog(LogLine::Kind kind, std::string text);
 
     std::unique_ptr<Impl> impl_;
     std::string certStore_, uuidFile_;
@@ -88,6 +107,7 @@ private:
     std::vector<std::string> refusal_;
     std::deque<LogLine> log_;
     std::vector<ReceivedItem> items_;
+    std::vector<ScoutedItem> scouts_;
 };
 
 } // namespace Archipelago

@@ -37,8 +37,48 @@ bool CanSwitchArchipelagoSlot(UIContext& ctx);
 // After every game frame: takes the frame's checks into the running file,
 // carries out the shell's save-mode step, drops an erased file's record (a
 // multi-game seed's other games with it), and reads the pad for the no-seed
-// notice (A or Start: the Randomizer menu; B: back).
+// notice (A or Start: the Randomizer menu; B: back) and for Archipelago's
+// start request (below).
 void ServiceShellRequests(UIContext& ctx);
+
+// The running save file (0-3, A-D) outside Normal mode and the attract demos.
+std::optional<int> RunningSaveFile(UIContext& ctx);
+
+// --- Archipelago mode's files and the connected room (docs/AP1_PLAN.md §4) ---
+
+// The connected room's seed, "" when there is none; set once a frame by the
+// Archipelago client (UI/Archipelago.cpp). Game select asks before starting
+// what Randomizer::ArchipelagoStartsToAsk names for it: offline, every file
+// tied to a multiworld plays its run's games.
+void SetArchipelagoRoomSeed(const std::string& seed);
+const std::string& ArchipelagoRoomSeed();
+
+// An Archipelago-mode start game select stopped (ArchipelagoStartsToAsk),
+// with the pad since it was stopped: B pressed (back), and how many game
+// frames Y has been held (for a file of another multiworld: start it over at
+// kArchipelagoStartOverHold).
+struct ArchipelagoStartRequest {
+    int file = 0;
+    int game = 0;
+    bool back = false;
+    int startOverHeld = 0;
+};
+inline constexpr int kArchipelagoStartOverHold = 60;
+std::optional<ArchipelagoStartRequest> PendingArchipelagoStart(UIContext& ctx);
+// false: back to the file window. true: start it (once it is tied, or
+// started over).
+void AnswerArchipelagoStart(UIContext& ctx, bool proceed);
+// Ties `file` to `link`'s multiworld with its run's records (from slot_data,
+// Randomizer::RecordsFromArchipelago). For a file not tied to one yet, or
+// tied to it without records. Only while the shell runs; false if refused.
+bool TieArchipelagoFile(UIContext& ctx, int file, const Randomizer::ArchipelagoLink& link,
+                        const std::vector<Randomizer::Record>& records);
+// Deletes `file` in every game -- each game's save back to NEW, its Enhanced
+// Save sections, its checks, item colours and multiworld -- and ties it to
+// `link`'s multiworld instead, with `records`. Only while the shell runs;
+// false if refused.
+bool StartArchipelagoFileOver(UIContext& ctx, int file, const Randomizer::ArchipelagoLink& link,
+                              const std::vector<Randomizer::Record>& records);
 
 // Every host frame, inside the ImGui frame: the no-seed notice while the
 // shell is waiting on a Randomizer-mode start with no seed.
@@ -92,8 +132,9 @@ struct SeedPanelTarget {
 };
 std::optional<SeedPanelTarget> TakeSeedPanelTarget();
 
-// The running file's record for `game`, or nullptr: outside Randomizer
-// mode, during an attract demo, or when the file has none.
+// The running file's record for `game`, or nullptr: in Normal mode, during
+// an attract demo, or when the file has none. Randomizer mode's come from its
+// seeds, Archipelago mode's from the slot's slot_data.
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game);
 
 // The running file's characters for `game` (R4 unit 6, plan §6), for its
@@ -133,10 +174,6 @@ std::vector<uint16_t> ActiveLevelMap(UIContext& ctx, int game);
 // `game`'s checks -- Archipelago mode, or Randomizer mode on a file with a
 // record for it; never during an attract demo.
 bool ChecksActive(UIContext& ctx, int game);
-// Debug, until the Archipelago client scouts locations: every unchecked
-// location with no class of its own shows one picked from its ID, so the
-// tints can be seen (Randomizer::ItemClass).
-inline constexpr const char* kCVarArchipelagoPreviewClasses = "gArchipelago.PreviewItemClasses";
 // What each of the running file's locations shows until it is checked
 // (Randomizer::ItemClass, from the file's scouted classes): empty outside
 // Archipelago mode, so the games tint nothing.

@@ -30,6 +30,9 @@ void ApplyGameOptions(UIContext& ctx) {
         shell.saveModeSwitcher = true;
         shell.saveMode = static_cast<uint8_t>(ctx.saveData->Mode());
         shell.randomizerRecordMask = ctx.saveData->Records().PresenceMask(); // which files have seeds
+        // Archipelago: the starts the app has to answer (another multiworld's
+        // file, an untied one, a game outside the run).
+        shell.archipelagoAskMask = Randomizer::ArchipelagoStartsToAsk(ctx.saveData->Records(), ArchipelagoRoomSeed());
     }
     cart->Shell().SetOptions(shell);
 

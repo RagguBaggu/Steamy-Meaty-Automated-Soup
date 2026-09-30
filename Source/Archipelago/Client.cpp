@@ -96,6 +96,11 @@ void Client::Connect(const std::string& server, const std::string& slot, const s
         AddLog(LogLine::Kind::Server, impl_->ap->render_json(message, APClient::RenderFormat::TEXT));
     });
     ap.set_print_handler([this](const std::string& text) { AddLog(LogLine::Kind::Server, text); });
+    ap.set_location_info_handler([this](const std::list<APClient::NetworkItem>& items) {
+        for (const APClient::NetworkItem& i : items) {
+            scouts_.push_back({i.location, i.item, i.player, i.flags});
+        }
+    });
 }
 
 void Client::Disconnect() {
@@ -141,5 +146,20 @@ void Client::SendChecks(const std::vector<int64_t>& locations) {
     if (!impl_->ap || locations.empty()) return;
     impl_->ap->LocationChecks(std::list<int64_t>(locations.begin(), locations.end()));
 }
+
+std::set<int64_t> Client::ServerChecked() const {
+    return impl_->ap ? impl_->ap->get_checked_locations() : std::set<int64_t>{};
+}
+
+std::set<int64_t> Client::ServerMissing() const {
+    return impl_->ap ? impl_->ap->get_missing_locations() : std::set<int64_t>{};
+}
+
+void Client::Scout(const std::vector<int64_t>& locations) {
+    if (!impl_->ap || locations.empty()) return;
+    impl_->ap->LocationScouts(std::list<int64_t>(locations.begin(), locations.end()));
+}
+
+std::vector<ScoutedItem> Client::TakeScouts() { return std::exchange(scouts_, {}); }
 
 } // namespace Archipelago

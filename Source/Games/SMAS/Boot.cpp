@@ -1449,10 +1449,10 @@ void Boot::ReadGameSelectSaveTables() {
         uint32_t chunkOffset = 0x700010 + static_cast<uint32_t>(file) * 0x120 + kSaveChunkOffsets[subgame];
 
         uint8_t worldByte = bus_.Read8(chunkOffset);
-        // Not in the cartridge: in Randomizer mode a file with a seed that
-        // has not been played yet is shown at the first level (world 0, level
-        // 0 saved), and starts as a NEW file does, there.
-        const bool seededNew = options_.saveModeSwitcher && options_.saveMode == 1 &&
+        // Not in the cartridge: in Randomizer (and Archipelago) mode a file
+        // with a seed that has not been played yet is shown at the first
+        // level (world 0, level 0 saved), and starts as a NEW file does, there.
+        const bool seededNew = options_.saveModeSwitcher && (options_.saveMode == 1 || options_.saveMode == 2) &&
                                ((options_.randomizerRecordMask >> chunk) & 1) != 0 && (worldByte & 0x80) != 0;
         if (seededNew) {
             worldByte = 0x00;
@@ -1546,9 +1546,10 @@ void Boot::GameMode02_GameSelectScreen() {
         return;
     }
 
-    // Not in the cartridge: a Randomizer-mode start is waiting for the app
-    // to make its record (ConfirmFileOrRequestRecord). Game select holds
-    // still until the answer, then acts on it as the Start press would have.
+    // Not in the cartridge: a start is waiting for the app -- a Randomizer
+    // file's record, or an Archipelago file that is not ready to play here
+    // (ConfirmFileOrRequestRecord). Game select holds still until the
+    // answer, then acts on it as the Start press would have.
     if (pendingRecordChunk_ != 0xFF) {
         if (recordAnswer_ == 0) {
             return;
@@ -1929,8 +1930,13 @@ std::optional<uint8_t> Boot::TakeErasedChunk() {
 }
 
 bool Boot::NeedsRandomizerRecord(int x) const {
-    return options_.saveModeSwitcher && options_.saveMode == 1 &&
-           ((options_.randomizerRecordMask >> (x & 0x0F)) & 1) == 0;
+    if (!options_.saveModeSwitcher) {
+        return false;
+    }
+    if (options_.saveMode == 1) {
+        return ((options_.randomizerRecordMask >> (x & 0x0F)) & 1) == 0;
+    }
+    return options_.saveMode == 2 && ((options_.archipelagoAskMask >> (x & 0x0F)) & 1) != 0;
 }
 
 void Boot::ConfirmFileOrRequestRecord(int x) {
