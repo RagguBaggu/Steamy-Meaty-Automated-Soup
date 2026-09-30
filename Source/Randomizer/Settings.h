@@ -42,7 +42,9 @@ struct GameSettings {
     // as its own game's version of him (Characters.h, CharacterFor).
     uint8_t playAs = 0;
     // Enhancements that change what a player can reach, frozen with the
-    // seed (plan §2.4). Bit 0: SMB1/SMBLL's NES brick bounce.
+    // seed (plan §2.4). Bit 0: SMB1/SMBLL's NES brick bounce. Bit 1: SMB3's
+    // drawbridges raised until the Water Land Drawbridge Controller
+    // (Archipelago only: Items.h, Smb3MapKey).
     uint8_t logicEnhancements = 0;
 
     bool operator==(const GameSettings&) const = default;

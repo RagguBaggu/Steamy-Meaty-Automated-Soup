@@ -166,6 +166,20 @@ void Game::RandoPickLevel(bool battle) {
             return;
         }
     }
+    // The slot's own fortress lock (a fix, not in the cartridge): a
+    // defeated Boom Boom's lock number ($0746, from his spawn row) is looked
+    // up in the current world's events (CODE_238652), so another fortress's
+    // Boom Boom in this slot opened that fortress's lock number here -- the
+    // wrong lock, or none, and the map path shut. His own, from the slot's
+    // own sprite list (CODE_29BF84 has just loaded it), goes in at the end.
+    {
+        // His own area's list, or its second area's (the level header's
+        // sprite pointer, bytes 3-5): a fortress's Boom Boom can be past a
+        // door or a pipe.
+        auto ptr = [&](uint32_t a) { return R8(a) | (R8(a + 1) << 8) | (static_cast<uint32_t>(R8(a + 2)) << 16); };
+        rando_.slotLock = BoomBoomLock(ptr(Ram::Level_SpriteDataPtrLo));
+        if (rando_.slotLock == 0) rando_.slotLock = BoomBoomLock(ptr(ptr(Ram::Level_LevelDataPtrLo) + 3));
+    }
     W8(Ram::Global_TilesetFromHeader, tileset);
     for (uint32_t i = 0; i < 3; ++i) {
         const uint8_t l = static_cast<uint8_t>(level >> (8 * i)), s = static_cast<uint8_t>(sprites >> (8 * i));
@@ -186,7 +200,21 @@ void Game::RandoLeaveLevel() {
         return;
     }
     W8(Ram::Global_CurrentWorld, rando_.slotWorld);
+    if (R8(0x0746) != 0 && rando_.slotLock != 0) {
+        W8(0x0746, rando_.slotLock); // the slot's own lock (RandoPickLevel)
+    }
     rando_.inContent = false;
+}
+
+uint8_t Game::BoomBoomLock(uint32_t list) const {
+    // A sprite list: a header byte, then ID / column / row entries to $FF.
+    // Boom Boom ($4B, flying $4C) keeps his spawn's Y high byte -- row >> 4
+    // -- as his lock number ($4D, SMB3_NorSprXXX_BoomBoom_Status01_Main).
+    for (uint32_t e = list + 1; e < list + 1 + 3 * 96 && R8(e) != 0xFF; e += 3) {
+        const uint8_t id = R8(e);
+        if (id == 0x4B || id == 0x4C) return static_cast<uint8_t>(R8(e + 2) >> 4);
+    }
+    return 0;
 }
 
 // --- The check catalogue (Randomizer/Checks.h) --------------------------------
@@ -383,18 +411,23 @@ bool Game::DeathLinkCanKill() {
            guestPlayer_ == nullptr;
 }
 
-void Game::RestockPWing() {
-    if (!options_.pWingRestock) return;
-    for (uint8_t p = 0; p < 2; ++p) {
-        const uint32_t box = IndividualPlayerData::ReserveSlots(p);
-        int free = -1;
-        bool has = false;
-        for (uint32_t s = 0; s < 0x1C; ++s) {
-            const uint8_t item = R8(box + s);
-            has = has || item == 0x08;
-            if (item == 0 && free < 0) free = static_cast<int>(s);
+void Game::RestockBoxItems() {
+    if (options_.restock == 0 || R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
+        return; // (the box open, or an item being used: after it)
+    }
+    for (uint16_t id : Randomizer::kSmb3Reusable) {
+        if ((options_.restock & (1u << id)) == 0) continue;
+        for (uint8_t p = 0; p < 2; ++p) {
+            const uint32_t box = IndividualPlayerData::ReserveSlots(p);
+            int free = -1;
+            bool has = false;
+            for (uint32_t s = 0; s < 0x1C; ++s) {
+                const uint8_t item = R8(box + s);
+                has = has || item == id;
+                if (item == 0 && free < 0) free = static_cast<int>(s);
+            }
+            if (!has && free >= 0) W8(box + static_cast<uint32_t>(free), static_cast<uint8_t>(id));
         }
-        if (!has && free >= 0) W8(box + static_cast<uint32_t>(free), 0x08);
     }
 }
 

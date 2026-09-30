@@ -176,6 +176,10 @@ public:
         uint8_t StarTime() const { return starTime >= 0 ? static_cast<uint8_t>(starTime) : 0xE0; }
     };
     void SetPowerUpRules(const PowerUpRules* rules) { powerUpRules_ = rules; }
+    // Not in the cartridge: world 3's drawbridges held (Game::Options::
+    // drawbridges): 1 none passable, 2 every one, whatever $07BC says. 0,
+    // the default, is CODE_238ED1's own test.
+    void SetDrawbridges(uint8_t mode) { drawbridges_ = mode; }
     // With the rules: where the box marks Archipelago's offer (BoxOffer.h).
     void SetBoxOffer(BoxOffer* offer) { boxOffer_ = offer; }
     // Not in the cartridge: the check catalogue's pickups. A touched coin
@@ -211,6 +215,7 @@ private:
     }
     ToadHouse* toadHouse_ = nullptr;
     const PowerUpRules* powerUpRules_ = nullptr; // SetPowerUpRules
+    uint8_t drawbridges_ = 0;                    // SetDrawbridges
     BoxOffer* boxOffer_ = nullptr;               // SetBoxOffer
     // The chest item's main routine with ToadHouse::apItems (LevelEngineSprites28a.cpp).
     void ApChestItem();

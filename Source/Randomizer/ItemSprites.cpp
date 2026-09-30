@@ -68,6 +68,7 @@ enum class Icon : uint8_t {
     Smb2OneUp,
     Smb3Inventory, // + the inventory item's number in the key
     Smb3OneUp,
+    Smb3Drawbridge,
 };
 
 // The icon for `item`, and (for SMB1/The Lost Levels and SMB3's inventory)
@@ -102,6 +103,7 @@ Icon IconOf(uint32_t item, uint32_t& variant) {
         case ItemKind::ExtraHeart: return Icon::Smb2Heart;
         case ItemKind::Suit: variant = 4 + ItemArg(item); return Icon::Smb3Inventory; // frog 4, tanooki 5, hammer 6
         case ItemKind::InventoryItem: variant = ItemArg(item); return Icon::Smb3Inventory;
+        case ItemKind::MapKey: return Icon::Smb3Drawbridge;
     }
     return Icon::None;
 }
@@ -142,6 +144,16 @@ bool RecipeFor(const Soup::Bus& bus, uint32_t item, SpriteRecipe& out) {
         case Icon::Smb3OneUp:
             out = Mirrored(kSmb3LevelTiles + (0x50 - 0x40) * 32u, kSmb3LevelTiles + (0x51 - 0x40) * 32u, kSmb3Palettes + 2 * 0x20u);
             return true;
+        case Icon::Smb3Drawbridge: {
+            // World 3's lowered bridge across (map tile $B2: BG tiles $36-$39,
+            // left column then right, the second half of the drawbridge
+            // upload's frame 0, $378000 + $21CA3E[0] << 8 + $40 + $80) in the
+            // map's BG row 5 (world 3's rows 4-7, DATA_29C7BF[2], + $20).
+            const uint32_t half = 0x370000u | (static_cast<uint32_t>(bus.Read8(0x21CA3E)) << 8) | 0xC0u;
+            const uint32_t rows = 0x3C0000u | bus.Read8(0x29C7BF + 4) | (static_cast<uint32_t>(bus.Read8(0x29C7BF + 5)) << 8);
+            out = {{{half}, {half + 64}, {half + 32}, {half + 96}}, rows + 0x20};
+            return true;
+        }
     }
     return false;
 }

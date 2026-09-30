@@ -20,7 +20,9 @@
 //     "water_enemies_anywhere": bool
 //     "random_character": bool        (the Mario randomizer: own game only)
 //     "lost_levels_worlds": "1-8" | "1-9_then_a-d" | "1-d_together"
-//     "logic_enhancements": int       (bit 0: NES brick bounce)
+//     "logic_enhancements": int       (bit 0: NES brick bounce; bit 1, SMB3:
+//                                     the drawbridges wait for the Water Land
+//                                     Drawbridge Controller)
 //     "level_map": [int, ...]         (optional: the APWorld's level shuffle,
 //                                     slot -> content; overrides the port's)
 //   "goal": "all_games" | "any_count" | "chosen_games" (§10.5; default all):

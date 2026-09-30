@@ -3,6 +3,7 @@
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Randomizer/Settings.h"
 #include "UI/CVar.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
@@ -188,7 +189,15 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.suits = o.suits;
         smb3.starTime = o.starTime;
         smb3.starSlow = o.starSlow;
-        smb3.pWingRestock = o.pWingRestock;
+        smb3.restock = o.restock;
+        // The drawbridge option (Randomizer::Smb3MapKey), frozen in the record's settings.
+        if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) {
+            Randomizer::GameSettings s;
+            if (Randomizer::DecodeSettingsForGame(record->settingsVersion, record->settings, 3, s) &&
+                (s.logicEnhancements & 0x02)) {
+                smb3.drawbridges = o.drawbridgesLowered ? 2 : 1;
+            }
+        }
         smb3.slotAccess = slots(3);
         if (unlocks && access) smb3.worldAccess = Randomizer::WorldAccess(*unlocks, 3, *access);
     }

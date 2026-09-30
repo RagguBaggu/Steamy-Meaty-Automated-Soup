@@ -20,12 +20,14 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 WORLD = HERE / "smas"
 CATALOG = REPO / "Source" / "Randomizer" / "Catalog.json"
+SMB3_MAP = REPO / "Source" / "Randomizer" / "Smb3Map.json"
 
 
 def copy_catalog() -> None:
     target = WORLD / "data" / "catalog.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(CATALOG, target)
+    shutil.copyfile(SMB3_MAP, WORLD / "data" / "smb3_map.json")
 
 
 def world_files() -> list[pathlib.Path]:

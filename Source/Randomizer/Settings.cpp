@@ -137,6 +137,9 @@ std::string DescribeSettings(const GameSettings& s, uint8_t game) {
     if (s.logicEnhancements & 0x01) {
         text += " | NES brick bounce";
     }
+    if (game == 3 && (s.logicEnhancements & 0x02)) {
+        text += " | Drawbridge Controller";
+    }
     return text;
 }
 

@@ -665,14 +665,15 @@ list of what does was turned into locations and reviewed on the level maps.
   tail strike (the Raccoon unlock: the third Progressive Power-Up), the P-Wing,
   and the few never reachable (2-3's far-right column), which are left out --
   and three level clears: 6-5 and World 7 Fortress 1 need flight, 7-7 (and all
-  of it) two Starmen. The map's paths are not modelled, so a clear's need
-  applies to its whole map world. 6-3's beanstalk brick needs a tail when
+  of it) two Starmen. (A clear's need applied to its whole map world until
+  the maps were modelled, below.) 6-3's beanstalk brick needs a tail when
   enemies are shuffled (no shell may be left). Two options,
   `smb3_tower_pwing_blocks` and `smb3_tower_descent_block`, keep 5-Tower's
   three P-Wing 1-ups and its descent's tail-strike 1-up to filler by default.
-- **The port:** the P-Wing restocks in Archipelago mode (`Game::RestockPWing`,
-  `Options::pWingRestock`): once received, each return to the map puts one in
-  a box that has none, so it is a lasting key and now progression. SMB3's
+- **The port:** the P-Wing restocks in Archipelago mode (now
+  `Game::RestockBoxItems`, `Options::restock`, with the Hammer and the Warp
+  Whistle, below): once received, each return to the map puts one in a box
+  that has none, so it is a lasting key and now progression. SMB3's
   Progressive Starman is progression too (7-7).
 - **Giant ? blocks are checks.** SMB3's giant ?-blocks are sprites ($94-$9A),
   which the tile scan never saw: the scanner now reads each area's sprite
@@ -721,6 +722,62 @@ folded into "and N more". It is drawn behind the menu, and F1 keeps it.
   sheet of them, checked by eye); `--only apcaps` (tiers leave SMB1 and both
   SMB3 players small). The notice itself was not seen by the author: screen
   captures of the app's OpenGL window come back black here.
+
+**SMB3's maps, modelled (2026-09-30).** The user's calls: the Hammer is one
+reusable, required item like the P-Wing (a player could spend hammers on
+boulders that only open side paths -- world 2's hidden corner with the Frog
+Suit house and the Fire Bros); Hammer Bros stay world-wide; the Warp Whistle
+is one reusable convenience item, never in logic; and the drawbridges get an
+opt-in item, one for all of them, the **Water Land Drawbridge Controller**.
+
+- **The graph** comes from the port's own map engine:
+  `RandomizerCheck --smb3-map DIR` writes `Source/Randomizer/Smb3Map.json`
+  (the APWorld's `data/smb3_map.json`, copied by `build_apworld.py`) and a
+  grid per world into DIR. Each cell Mario can stop on is a node (`blocks`: a
+  level or fortress panel, left only the way he came until cleared); each
+  step an edge with its need -- a boulder (`hammer`), a lock (`lock <cell>`),
+  a drawbridge (`bridge across`: `$B2`, passable at `$07BC` 0; `bridge
+  updown`: `$B1`, at 1), `pipe` (`$21BC38`'s two ends) or `canoe` (a dock to
+  any dock on the same water, world 3). The locks are the 17 Boom Boom events
+  (`$218C29`), each on the fortress (or world 8 tank, ship) whose Boom Boom
+  carries its number, in its first or second area. The other `$9D` tiles
+  (worlds 1, 6-8) no event opens: retail's own dead ends, never passable.
+- **Checked against the engine:** `--only smb3mapcheck` drives every step of
+  every world through the map engine in three states (as loaded; locks and
+  boulders open; the drawbridges flipped) -- 8,256 steps, all where the graph
+  says (world 8's hands grab 33 times; the map is reloaded). `--only smb3map`
+  fails when the committed graph is stale.
+- **A level-shuffle bug came out of it:** a fortress played in another
+  fortress's slot opened its content's lock, not the slot's. `RandoPickLevel`
+  now keeps the slot's own Boom Boom lock (`RandoState::slotLock`) and
+  `RandoLeaveLevel` opens that one (`--only smb3lock`; A/B: without it,
+  Fortress 2's lock opened).
+- **The APWorld:** each map cell is a region; the world's region leads to its
+  start. A step needs its own condition (the Hammer; a lock's owner cleared;
+  the Controller under its option) and, leaving a level or fortress panel,
+  that panel's "Cleared" event -- the slot's unlock plus its content's clear
+  needs, so 6-5's flight now gates only what lies past 6-5 (a Toad house), and
+  7-7 is a dead end. World 8's tanks and ships (map sprites on the path, not
+  slots) get their own events and block like panels; the hands do not. A
+  location sits on its slot's panel (or its own: Toad houses, Bowser's
+  castle); Hammer Bros and the world rooms need every clear of their world.
+- **The items:** "SMB3 Hammer" (progression) and "SMB3 Warp Whistle"
+  (useful), one copy each, restocked like the P-Wing (`kSmb3Reusable`).
+- **The drawbridges** (`smb3_drawbridges`: vanilla, the default, or
+  controller). With the controller, slot_data sets SMB3's
+  `logic_enhancements` bit 1, the item "SMB3 Water Land Drawbridge
+  Controller" (`ItemKind::MapKey`) joins the pool, and every bridge edge needs
+  it. In the port, `Options::drawbridges` (1 raised, 2 lowered) holds the
+  step (`LevelEngine::SetDrawbridges`, at `CODE_238ED1`) and the graphics: the
+  VBlank's drawbridge upload takes each half from the frame that shows it
+  that way (the first `$80` bytes are `$B1`'s tiles `$32-$35`, the second
+  `$B2`'s `$36-$39`). Its notice shows the lowered bridge in world 3's colours.
+- Tests: `test_logic.py` (6-5 and what lies past it, 7-7 a dead end, a
+  boulder and the Hammer, a lock's entrance, the drawbridges both ways);
+  `--only drawbridges` (12 bridge steps driven per mode and state, and the
+  VRAM halves); the fixture "Third" has the controller on. A/B: without the
+  Hammer or lock rule, without the bridge rule, and without the engine hook
+  or the upload, their tests fail.
 
 ## 11. Order of work
 

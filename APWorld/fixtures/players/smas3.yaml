@@ -8,3 +8,4 @@ Super Mario All-Stars:
   goal: chosen_games
   goal_games: ["SMB2"]
   death_link: true
+  smb3_drawbridges: controller

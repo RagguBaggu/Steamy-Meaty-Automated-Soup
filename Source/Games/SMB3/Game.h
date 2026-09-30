@@ -286,9 +286,17 @@ public:
         uint8_t suits = 0x07;
         int16_t starTime = -1;
         bool starSlow = false; // the 1.5x Starman: $E0 counted down two frames in three
-        // Archipelago (docs/AP1_PLAN.md §10.6): the P-Wing is received, so
-        // each return to the map puts one back in a box that has none.
-        bool pWingRestock = false;
+        // Archipelago (docs/AP1_PLAN.md §10.6): the reusable box items
+        // received (bit n: inventory item n -- the P-Wing, the Hammer, the
+        // Warp Whistle), each put back in a box that has none of it, on the
+        // map with the box closed.
+        uint16_t restock = 0;
+        // Archipelago's drawbridge option (Randomizer::Smb3MapKey): 0 the
+        // cartridge's (world 3's bridges flip on every level entered and
+        // left), 1 all raised, 2 all lowered for good (the Controller
+        // received). Both the step (LevelEngine::SetDrawbridges) and the
+        // bridges' graphics (the VBlank) follow it.
+        uint8_t drawbridges = 0;
         // Archipelago's access (docs/AP1_PLAN.md §10.1): per level panel
         // (Randomizer::Levels(3)'s order) and per world, whether the file may
         // play it. Entering a panel that is not open, or a warp zone pipe to
@@ -750,7 +758,8 @@ private:
     bool deathLinkPending_ = false; // KillForDeathLink asked; the loop kills at its next clean frame
     bool deathLinkApplied_ = false; // ... and has
     bool DeathLinkCanKill();        // Randomizer.cpp
-    void RestockPWing();            // Randomizer.cpp (Options::pWingRestock)
+    void RestockBoxItems();         // Randomizer.cpp (Options::restock)
+    uint8_t BoomBoomLock(uint32_t spriteList) const; // Randomizer.cpp: a list's Boom Boom lock number, 0 none
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says
     // None), and whether the engine drew its icon since ResetSpriteOAM.
@@ -774,6 +783,7 @@ private:
     struct RandoState {
         bool inContent = false;
         uint8_t slotWorld = 0;
+        uint8_t slotLock = 0; // the slot's own Boom Boom's lock number (0: none)
     } rando_;
     // CODE_29BF84 has picked the panel's level: the slot's content instead.
     void RandoPickLevel(bool battle);

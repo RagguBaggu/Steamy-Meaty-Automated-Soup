@@ -118,7 +118,8 @@ std::string CatalogJson() {
         // many the pool holds (a progressive item's tiers; 0 for filler, as
         // many as needed), class Archipelago's classification.
         static const char* const kItemKinds[] = {"?", "world_unlock", "level_unlock", "progressive_power_up", "suit",
-                                                 "progressive_starman", "extra_heart", "inventory_item", "one_up"};
+                                                 "progressive_starman", "extra_heart", "inventory_item", "one_up",
+                                                 "map_key"};
         static const char* const kClasses[] = {"filler", "progression", "useful"};
         j += "      \"items\": [";
         const auto& items = Items(g);

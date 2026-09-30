@@ -20,9 +20,12 @@ The logic is conservative, so a seed is never unbeatable:
     reading of every level, 2026-09-30); SMB3's locations that do -- flight,
     a tail, the P-Wing, two Starmen, and the few never reachable -- are listed
     in logic_smb3.py, by location;
-  - an SMB3 level whose clear needs something (6-5 and 7-Fortress 1 flight,
-    7-7 two Starmen) may stand on its world's map path, so everything played
-    in that world needs it too;
+  - SMB3's maps are modelled (smb3_map.json, checked step by step against the
+    port's map engine): each cell a region, each step an entrance -- a
+    boulder needs the Hammer, a lock its fortress's clear, and leaving a level
+    or fortress panel its own clear, an event with the slot's unlock and its
+    content's clear needs (6-5 and 7-Fortress 1 flight, 7-7 two Starmen).
+    Hammer Bros and each world's rooms are world-wide: every clear of it;
   - every other level clear needs nothing but access: beatable small.
 """
 
@@ -37,7 +40,7 @@ from BaseClasses import CollectionState, Item, ItemClassification, Location, Loc
 from Options import OptionError
 from worlds.AutoWorld import World
 
-from .catalog import GAME_KEYS, GAME_NAMES, GAMES, CatalogLocation, Game, Level
+from .catalog import GAME_KEYS, GAME_NAMES, GAMES, SMB3_MAP, CatalogLocation, Game, Level
 from .logic_smb3 import CLEARS as SMB3_CLEARS, LEVELS as SMB3_LEVELS, NEEDS as SMB3_NEEDS
 from .options import SMASOptions
 
@@ -104,6 +107,11 @@ CLASSIFICATIONS = {
     "filler": ItemClassification.filler,
 }
 
+
+# World 8's panels that are map sprites (the ships and tanks): they stand on the path, and only beating
+# them moves them off it. The hands do not: they grab him or let him by.
+SMB3_DRAWBRIDGE_ITEM = "SMB3 Water Land Drawbridge Controller"
+SMB3_SPRITE_LEVELS = {"World 8 Tank 1", "World 8 Navy", "World 8 Air Force", "World 8 Tank 2"}
 
 class SMASItem(Item):
     game = GAME_NAME
@@ -249,6 +257,8 @@ class SMASWorld(World):
             for item in game.items:
                 if item.kind in ("world_unlock", "level_unlock", "one_up"):
                     continue
+                if item.kind == "map_key" and not self.options.smb3_drawbridges:
+                    continue    # the Controller: only with its option
                 pool += [item.name] * item.count
         for name in start:
             pool.remove(name)
@@ -283,29 +293,109 @@ class SMASWorld(World):
                 rule = self._has_all([self._world_item(key, w)]) if access in (0, 2) else None
                 hub.connect(region, f"{label} to World {w + 1}", rule)
                 worlds[w] = region
+            self.cells: dict[int, Region] = {}
+            if key == "SMB3":
+                self._create_smb3_map(worlds)
             self._create_game_locations(key, worlds)
 
     def _slot_rule(self, key: str, slot: int) -> list[str]:
-        """What the slot's own unlocks need (levels or both): its unlock -- and in SMB3, whose map paths open
-        as panels are cleared, every level unlock of its world (_world_rule)."""
+        """What the slot's own unlocks need (levels or both): its unlock."""
         if self.options.access.value == 0:
             return []
-        if key == "SMB3":
-            return self._world_rule(key, GAMES[key].levels[slot].world)
         return [self._level_item(key, slot)]
 
     def _world_rule(self, key: str, world: int) -> list[str]:
-        """What is not a level slot in a world: every slot of it (levels or both)."""
+        """What is not a level slot in a world: every slot of it (levels or both) -- and in SMB3, where the
+        map is modelled, every clear of it (the Hammer Bros and the world's rooms, world-wide)."""
+        game = GAMES[key]
+        if key == "SMB3":
+            return [self._cleared(lv) for lv in game.levels if lv.world == world and self.played(game, lv)]
         if self.options.access.value == 0:
             return []
-        game = GAMES[key]
         return [self._level_item(key, lv.index) for lv in game.levels if lv.world == world]
+
+    # --- SMB3's map (smb3_map.json) ---------------------------------------------------------
+
+    @staticmethod
+    def _cleared(lv: Level) -> str:
+        return f"SMB3 {lv.name} Cleared"
+
+    def _create_smb3_map(self, worlds: dict[int, Region]) -> None:
+        """Each map cell a region, reached from its world's region at the start; each step an entrance."""
+        player = self.player
+        game = GAMES["SMB3"]
+        # What clears each panel: a slot's event, or (a panel that is no slot: world 8's tanks, ships and
+        # hands, Bowser's castle) its own. A slot the run never plays has none, and does not block.
+        slots = {lv.panel for lv in game.levels}
+        cleared_at: dict[int, str] = {lv.panel: self._cleared(lv) for lv in game.levels if self.played(game, lv)}
+        panels = [loc for loc in game.locations if loc.kind == "level_clear" and loc.place not in slots
+                  and (loc.place >> 12) in worlds and loc.place in SMB3_MAP[loc.place >> 12].nodes]
+        for loc in panels:
+            cleared_at[loc.place] = f"SMB3 {loc.name} Cleared"
+        # World 8's tanks and ships are map sprites standing on their panel: passed only once beaten.
+        sprite_levels = {loc.place for loc in panels if loc.name in SMB3_SPRITE_LEVELS}
+        for w, region in worlds.items():
+            mw = SMB3_MAP[w]
+            for cell in mw.nodes:
+                r = Region(f"SMB3 World {w + 1} map {cell & 0xFFF:03X}", player, self.multiworld)
+                self.multiworld.regions.append(r)
+                self.cells[cell] = r
+            region.connect(self.cells[mw.start], f"SMB3 World {w + 1} start")
+            for e in mw.edges:
+                needs: list[str] = []
+                blocked = False
+                if (mw.nodes[e.frm].blocks or e.frm in sprite_levels) and e.frm in cleared_at:
+                    needs.append(cleared_at[e.frm])
+                if e.needs == "hammer":
+                    needs.append("SMB3 Hammer")
+                elif e.needs.startswith("bridge") and self.options.smb3_drawbridges:
+                    needs.append(SMB3_DRAWBRIDGE_ITEM)   # (vanilla: entering and leaving a level flips them)
+                elif e.needs.startswith("lock "):
+                    # A lock no Boom Boom opens stays shut (retail's own dead-end $9D fences).
+                    owner = mw.locks.get(int(e.needs[5:], 16), -1)
+                    if owner in cleared_at:
+                        needs.append(cleared_at[owner])
+                    else:
+                        blocked = True
+                rule = (lambda state: False) if blocked else (self._has_all(needs) if needs else None)
+                self.cells[e.frm].connect(self.cells[e.to], f"SMB3 {e.frm:04X} to {e.to:04X} ({e.needs or 'walk'})", rule)
+        # Each slot's clear, an event on its panel: its unlock, and its content's clear needs.
+        levels = game.levels
+        for slot, content in enumerate(self.level_maps["SMB3"]):
+            lv = levels[slot]
+            if not self.played(game, lv) or lv.world not in worlds:
+                continue
+            region = self.cells.get(lv.panel, worlds[lv.world])
+            clear_loc = next(loc for loc in game.locations if loc.id == levels[content].clear)
+            counts = Counter(self._slot_rule("SMB3", slot))
+            for need in self._smb3_needs(clear_loc, levels[content].clear):
+                for item, count in SMB3_NEED_ITEMS[need].items():
+                    counts[item] = max(counts[item], count)
+            event = SMASLocation(player, f"SMB3 {lv.name} Cleared (map)", None, region)
+            if counts:
+                event.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
+            event.place_locked_item(SMASItem(self._cleared(lv), ItemClassification.progression, None, player))
+            region.locations.append(event)
+        for loc in panels:
+            counts = Counter()
+            for need in self._smb3_needs(loc, loc.id):
+                for item, count in SMB3_NEED_ITEMS[need].items():
+                    counts[item] = max(counts[item], count)
+            event = SMASLocation(player, f"SMB3 {loc.name} Cleared (map)", None, self.cells[loc.place])
+            if counts:
+                event.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
+            event.place_locked_item(SMASItem(cleared_at[loc.place], ItemClassification.progression, None, player))
+            self.cells[loc.place].locations.append(event)
 
     def _create_game_locations(self, key: str, worlds: dict[int, Region]) -> None:
         game = GAMES[key]
         kinds = self._location_kinds(key)
         slot_of = self._slot_of_content(key)
         panel_level = {lv.panel: lv for lv in game.levels if lv.panel}
+
+        def on_map(loc: CatalogLocation) -> bool:
+            """An SMB3 panel that is not a level slot (a Toad house, Bowser's castle): its own map cell."""
+            return key == "SMB3" and loc.kind in ("toad_house_chest", "level_clear") and loc.place in self.cells
 
         def place(loc: CatalogLocation) -> tuple[int, list[str], int] | None:
             """The world region a location goes in, what its slot needs, and its level's clear (0: none); None
@@ -332,15 +422,23 @@ class SMASWorld(World):
                 world = -1
             if world not in worlds:
                 return None
-            return world, self._world_rule(key, world), clear or 0
+            return world, [] if on_map(loc) else self._world_rule(key, world), clear or 0
 
-        world_needs = self._smb3_world_needs() if key == "SMB3" else {}
         excluded = self._smb3_excluded() if key == "SMB3" else set()
+
+        def region_of(loc: CatalogLocation, world: int, clear: int) -> Region:
+            """SMB3: the cell of the slot the location's level plays in, or of its own panel; otherwise (a
+            Hammer Bro, a world room, every other game) the world's region."""
+            if key == "SMB3" and clear and clear in slot_of:
+                return self.cells.get(game.levels[slot_of[clear]].panel, worlds[world])
+            if on_map(loc):
+                return self.cells[loc.place]
+            return worlds[world]
 
         def needs_of(loc: CatalogLocation, world: int, unlocks: list[str], clear: int) -> Counter:
             counts = Counter(unlocks)
             if key == "SMB3":
-                for need in self._smb3_needs(loc, clear) + world_needs.get(world, []):
+                for need in self._smb3_needs(loc, clear):
                     for item, count in SMB3_NEED_ITEMS[need].items():
                         counts[item] = max(counts[item], count)
             return counts
@@ -353,19 +451,20 @@ class SMASWorld(World):
             if where is None:
                 continue
             world, unlocks, clear = where
-            location = SMASLocation(self.player, location_name(game, loc), loc.id, worlds[world])
+            region = region_of(loc, world, clear)
+            location = SMASLocation(self.player, location_name(game, loc), loc.id, region)
             counts = needs_of(loc, world, unlocks, clear)
             if counts:
                 location.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
             if loc.id in excluded:
                 location.progress_type = LocationProgressType.EXCLUDED
-            worlds[world].locations.append(location)
+            region.locations.append(location)
 
         # The goal: this game's final boss, wherever its content plays (SMB3's
         # Bowser's castle is not a slot: it stays on world 8's map).
         final = next(loc for loc in game.locations if loc.id == self._final_clear(key))
         world, unlocks, clear = place(final)
-        region = worlds[world]
+        region = region_of(final, world, clear)
         event = SMASLocation(self.player, f"{GAME_NAMES[key]} Final Boss", None, region)
         counts = needs_of(final, world, unlocks, clear)
         if counts:
@@ -396,17 +495,6 @@ class SMASWorld(World):
                 if loc.kind == "level_clear":
                     needs += SMB3_CLEARS.get(lv.name, [])
         return needs
-
-    def _smb3_world_needs(self) -> dict[int, list[str]]:
-        """Per map world: the needs of every clear played in it (a level whose clear needs something may stand
-        on the world's path, and the map's paths are not modelled)."""
-        levels = GAMES["SMB3"].levels
-        out: dict[int, list[str]] = {}
-        for slot, content in enumerate(self.level_maps["SMB3"]):
-            needs = SMB3_CLEARS.get(levels[content].name, [])
-            if needs:
-                out.setdefault(levels[slot].world, []).extend(needs)
-        return out
 
     def _smb3_excluded(self) -> set[int]:
         """5-Tower's blocks the options leave to filler."""
@@ -459,6 +547,8 @@ class SMASWorld(World):
                     self.options.lost_levels_worlds.value]
             if shuffle != "off":
                 options["level_map"] = self.level_maps[key]
+            if key == "SMB3" and self.options.smb3_drawbridges:
+                options["logic_enhancements"] = 0x02    # the drawbridges wait for the Controller
             games[str(game.index)] = options
         goal_games = sorted(o for o in self.options.goal_games.value if OPTION_TO_KEY[o] in self.run)
         return {

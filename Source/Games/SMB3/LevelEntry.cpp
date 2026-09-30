@@ -150,6 +150,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
             return Game::EngineProxyHook(context, static_cast<int>(point));
         }, this);
     }
+    engine.SetDrawbridges(options_.drawbridges); // not in the cartridge: Archipelago's drawbridge option
     LevelEngine::PowerUpRules powerUpRules; // not in the cartridge: Archipelago's power-up items
     if (options_.powerUpCap >= 0) {
         powerUpRules.cap = options_.powerUpCap;

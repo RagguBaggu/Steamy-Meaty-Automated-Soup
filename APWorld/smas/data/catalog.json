@@ -5806,6 +5806,9 @@
         {"id": 54525953, "hex": "0x03400001", "kind": "suit", "arg": 1, "count": 1, "class": "useful", "name": "SMB3 Tanooki Suit"},
         {"id": 54525954, "hex": "0x03400002", "kind": "suit", "arg": 2, "count": 1, "class": "useful", "name": "SMB3 Hammer Suit"},
         {"id": 57671688, "hex": "0x03700008", "kind": "inventory_item", "arg": 8, "count": 1, "class": "progression", "name": "SMB3 P-Wing"},
+        {"id": 57671691, "hex": "0x0370000B", "kind": "inventory_item", "arg": 11, "count": 1, "class": "progression", "name": "SMB3 Hammer"},
+        {"id": 57671692, "hex": "0x0370000C", "kind": "inventory_item", "arg": 12, "count": 1, "class": "useful", "name": "SMB3 Warp Whistle"},
+        {"id": 59768832, "hex": "0x03900000", "kind": "map_key", "arg": 0, "count": 1, "class": "progression", "name": "SMB3 Water Land Drawbridge Controller"},
         {"id": 55574528, "hex": "0x03500000", "kind": "progressive_starman", "arg": 0, "count": 3, "class": "progression", "name": "SMB3 Progressive Starman"},
         {"id": 58720256, "hex": "0x03800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB3 1-Up"}
       ],

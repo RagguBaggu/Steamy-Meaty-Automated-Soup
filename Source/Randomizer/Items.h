@@ -29,6 +29,7 @@ enum class ItemKind : uint8_t {
     ExtraHeart = 6,         // SMB2: one of two permanent extra hearts (§10.10)
     InventoryItem = 7,      // SMB3: an item for the map's inventory (the P-wing, §10.6)
     OneUp = 8,              // every game: an extra life (filler)
+    MapKey = 9,             // SMB3: something that changes the map for good (Smb3MapKey)
 };
 
 // Archipelago's classification, as the catalogue suggests it to the APWorld.
@@ -39,6 +40,18 @@ enum class Smb3Suit : uint8_t { Frog = 0, Tanooki = 1, Hammer = 2 };
 // SMB3's inventory items (ItemKind::InventoryItem's argument): the game's
 // own item numbers (IndividualPlayerData::ReserveSlots' values).
 inline constexpr uint16_t kSmb3InventoryPWing = 0x08;
+inline constexpr uint16_t kSmb3InventoryHammer = 0x0B;      // breaks a map boulder
+inline constexpr uint16_t kSmb3InventoryWarpWhistle = 0x0C;
+// SMB3's map keys (ItemKind::MapKey's argument). The Water Land Drawbridge
+// Controller lowers world 3's drawbridges for good -- in a run with the
+// drawbridge option (GameSettings::logicEnhancements bit 1), which keeps them
+// raised until it arrives (the user, 2026-09-30; opt-in, since it changes the
+// cartridge's toggle on every level entered and left).
+enum class Smb3MapKey : uint8_t { Drawbridges = 0 };
+
+// The box items Archipelago gives as one reusable copy each (the user,
+// 2026-09-30): back in a player's box whenever it has none of it.
+inline constexpr uint16_t kSmb3Reusable[] = {kSmb3InventoryPWing, kSmb3InventoryHammer, kSmb3InventoryWarpWhistle};
 
 constexpr uint32_t MakeItem(uint8_t game, ItemKind kind, uint16_t arg = 0) {
     return (static_cast<uint32_t>(game & 0x0F) << 24) | (static_cast<uint32_t>(kind) << 20) | arg;
@@ -76,6 +89,7 @@ struct Unlocks {
     std::array<std::vector<bool>, 4> worlds;  // per game, per world
     std::array<std::vector<bool>, 4> levels;  // per game, per Levels(game) index
     std::vector<uint16_t> inventory;          // SMB3 items received, in order
+    uint8_t smb3MapKeys = 0;                  // SMB3: bit Smb3MapKey
     std::array<uint16_t, 4> oneUps{};         // lives received, per game
 };
 Unlocks UnlocksFrom(const std::vector<uint32_t>& items);
@@ -100,7 +114,8 @@ struct GameItemOptions {
     int16_t starTime = -1;      // the Starman's timer value, 0 none
     bool starSlow = false;      // SMB3's 1.5x Starman: $E0 counted two frames in three
     int8_t healthUpgrades = -1; // SMB2: the extra hearts held
-    bool pWingRestock = false;  // SMB3: the P-Wing received, back in the box on each return to the map
+    uint16_t restock = 0;       // SMB3: bit n, inventory item n received and reusable (kSmb3Reusable)
+    bool drawbridgesLowered = false; // SMB3: the Water Land Drawbridge Controller received
 };
 // The Starman's own timer values: SMB1/SMBLL $07AF $23, SMB2 $04E1 $3F,
 // SMB3 $0553 $E0 (eight bits, so its 1.5x is $E0 slowed, not $150).

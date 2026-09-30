@@ -11,6 +11,7 @@
   "3": {
    "enemy_shuffle": "off",
    "level_shuffle": "off",
+   "logic_enhancements": 2,
    "random_character": false
   }
  },
@@ -19,5 +20,5 @@
  "goal_games": [
   "SMB2"
  ],
- "seed": "5649979903612038212"
+ "seed": "12762811257957385670"
 }

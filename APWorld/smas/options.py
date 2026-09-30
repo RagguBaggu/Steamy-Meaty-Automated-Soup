@@ -106,6 +106,16 @@ class Smb3TowerDescentBlock(Choice):
     default = 0
 
 
+class Smb3Drawbridges(Choice):
+    """World 3's drawbridges. Vanilla: they rise and fall each time a level is entered and left, as in the
+    game (logic: always passable). Controller: they stay raised until the Water Land Drawbridge Controller
+    arrives, then stay down for good (logic: the Controller)."""
+    display_name = "SMB3 Drawbridges"
+    option_vanilla = 0
+    option_controller = 1
+    default = 0
+
+
 class Goal(Choice):
     """What finishes the run: beat every game in it (its final boss), any number of them (Goal Count), or the
     chosen ones (Goal Games)."""
@@ -146,6 +156,7 @@ class SMASOptions(PerGameCommonOptions):
     smb3_locations: Smb3Locations
     smb3_tower_pwing_blocks: Smb3TowerPWingBlocks
     smb3_tower_descent_block: Smb3TowerDescentBlock
+    smb3_drawbridges: Smb3Drawbridges
     goal: Goal
     goal_count: GoalCount
     goal_games: GoalGames
@@ -154,7 +165,7 @@ class SMASOptions(PerGameCommonOptions):
 
 option_groups = [
     OptionGroup("Games and Progression", [Games, Access, Goal, GoalCount, GoalGames]),
-    OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, LostLevelsWorlds]),
+    OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, LostLevelsWorlds, Smb3Drawbridges]),
     OptionGroup("Locations", [Everything, Smb1Locations, LostLevelsLocations, Smb2Locations, Smb3Locations,
                               Smb3TowerPWingBlocks, Smb3TowerDescentBlock]),
 ]

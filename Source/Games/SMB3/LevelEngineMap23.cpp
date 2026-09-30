@@ -1697,6 +1697,8 @@ CODE_238ED1:
     Ldy(0x04);
     CmpM(kDATA_218DE8 + y);
     if (!Z()) goto CODE_238EE0;
+    if (drawbridges_ == 1) return; // not in the cartridge: held raised
+    if (drawbridges_ == 2) goto CODE_238EE0; // or lowered
     Lda(Ram::Overworld_DrawbridgeState);
     CmpM(kDATA_218DEC + y);
     if (!Z()) return;

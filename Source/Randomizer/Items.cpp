@@ -43,9 +43,19 @@ std::vector<Item> Build(uint8_t game) {
                        ItemClassification::Useful});
         out.push_back({MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Smb3Suit::Hammer)), "SMB3 Hammer Suit", 1,
                        ItemClassification::Useful});
-        // Progression: it restocks, so it is a lasting key (5-6's coins, 5-Tower's three 1-ups).
+        // One reusable copy each (kSmb3Reusable). The P-Wing and the Hammer are
+        // lasting keys (5-6's coins, 5-Tower's 1-ups; the map's boulders); the
+        // Warp Whistle is a convenience, never in logic.
         out.push_back({MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryPWing), "SMB3 P-Wing", 1,
                        ItemClassification::Progression});
+        out.push_back({MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryHammer), "SMB3 Hammer", 1,
+                       ItemClassification::Progression});
+        out.push_back({MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryWarpWhistle), "SMB3 Warp Whistle", 1,
+                       ItemClassification::Useful});
+        // Only in a run with the drawbridge option (the APWorld leaves it out
+        // otherwise): a key to world 3's bridges.
+        out.push_back({MakeItem(3, ItemKind::MapKey, static_cast<uint16_t>(Smb3MapKey::Drawbridges)),
+                       "SMB3 Water Land Drawbridge Controller", 1, ItemClassification::Progression});
     }
     // SMB3's is progression: 7-7 is a Starman run, with its second tier (the normal time).
     out.push_back({MakeItem(game, ItemKind::ProgressiveStarman), p + " Progressive Starman", kStarmanTiers,
@@ -138,6 +148,9 @@ Unlocks UnlocksFrom(const std::vector<uint32_t>& items) {
             case ItemKind::OneUp:
                 ++u.oneUps[g];
                 break;
+            case ItemKind::MapKey:
+                if (arg < 8) u.smb3MapKeys = static_cast<uint8_t>(u.smb3MapKeys | (1u << arg));
+                break;
         }
     }
     return u;
@@ -191,7 +204,12 @@ GameItemOptions ItemOptionsFor(const Unlocks& u, uint8_t game) {
             o.suits = u.suits;
             o.starTime = static_cast<int16_t>(star >= 3 ? 0xE0 : StarmanTime(star, 0xE0));
             o.starSlow = star >= 3;
-            o.pWingRestock = std::find(u.inventory.begin(), u.inventory.end(), kSmb3InventoryPWing) != u.inventory.end();
+            for (uint16_t item : kSmb3Reusable) {
+                if (std::find(u.inventory.begin(), u.inventory.end(), item) != u.inventory.end()) {
+                    o.restock = static_cast<uint16_t>(o.restock | (1u << item));
+                }
+            }
+            o.drawbridgesLowered = (u.smb3MapKeys >> static_cast<int>(Smb3MapKey::Drawbridges) & 1) != 0;
             break;
     }
     return o;

@@ -1185,7 +1185,8 @@ struct Rig {
         smb3.suits = Items(3).suits;
         smb3.starTime = Items(3).starTime;
         smb3.starSlow = Items(3).starSlow;
-        smb3.pWingRestock = Items(3).pWingRestock;
+        smb3.restock = Items(3).restock;
+        smb3.drawbridges = smb3Drawbridges;
         smb3.slotAccess = Access(3);
         smb3.worldAccess = Access(3, true);
         cart->Smb3().SetOptions(smb3);
@@ -1279,6 +1280,7 @@ struct Rig {
     bool toadHouseAllChests = false;
     bool toadHouseApItems = false;
     bool levelReentry = false;
+    uint8_t smb3Drawbridges = 0; // Games::SMB3::Game::Options::drawbridges
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
@@ -1715,6 +1717,17 @@ void CheckArchipelagoGoal() {
     }
     Check(Archipelago::ParseSlotData(text, third, error) && third.goal == 2 && third.goalGames == 0x04 && third.deathLink,
           "the APWorld's fixture \"Third\": chosen games, SMB2, DeathLink on");
+    // And its drawbridge option, into SMB3's record's settings (bit 1), where
+    // UI::ApplyGameOptions reads it.
+    bool bridges = false;
+    for (const Randomizer::Record& rec : Randomizer::RecordsFromArchipelago(third, error)) {
+        Randomizer::GameSettings s;
+        if (rec.game == 3 && Randomizer::DecodeSettingsForGame(rec.settingsVersion, rec.settings, 3, s)) {
+            bridges = (s.logicEnhancements & 0x02) != 0;
+        }
+    }
+    Check(third.games[3].logicEnhancements == 0x02 && bridges,
+          "the APWorld's fixture \"Third\": the drawbridges wait for the Controller (SMB3's settings, bit 1)");
 }
 
 // AP1.3 (docs/AP1_PLAN.md §6, §10.7-12): the item catalogue, the received
@@ -3920,6 +3933,569 @@ Smb3ScanResult ScanSmb3Pickups(const Smb3AreaVisitor& visit = {}) {
     return result;
 }
 
+// A shuffled fortress opens its slot's own lock (Game::RandoLeaveLevel): World
+// 3 Fortress 1's slot playing Fortress 2, whose Boom Boom carries lock number
+// 2, opens Fortress 1's lock (0x2809) and leaves Fortress 2's (0x2516) shut.
+uint16_t LevelIndexById(uint8_t game, uint16_t id);
+
+void CheckSmb3FortressLock() {
+    std::printf("\n-- SMB3: a shuffled fortress opens its slot's own lock --\n");
+    namespace Ram = Games::SMB3::Ram;
+    const int f1 = LevelIndexById(3, 0x2608), f2 = LevelIndexById(3, 0x2416);
+    const auto levels = Randomizer::Levels(3);
+    const bool named = f1 < static_cast<int>(levels.size()) && f2 < static_cast<int>(levels.size()) &&
+                       levels[static_cast<size_t>(f1)].id == 0x2608 && levels[static_cast<size_t>(f2)].id == 0x2416;
+    Randomizer::Record rec;
+    rec.game = 3;
+    rec.levelMap.resize(Randomizer::Levels(3).size());
+    for (size_t i = 0; i < rec.levelMap.size(); ++i) rec.levelMap[i] = static_cast<uint16_t>(i);
+    rec.levelMap[static_cast<size_t>(f1)] = static_cast<uint16_t>(f2);
+    rec.levelMap[static_cast<size_t>(f2)] = static_cast<uint16_t>(f1);
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    if (!named || !r.Boot(FreshDir("smas_randomizer_check_smb3_lock"))) {
+        Check(false, "boot, and World 3's two fortresses in the catalogue");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    auto tile = [&](int cell) {
+        const int row = (cell >> 8) & 0x0F, col = cell & 0xFF;
+        return r.bus.Read8(0x7E2000u + static_cast<uint32_t>((col >> 4) * 0x1B0 + 0xF0 + row * 16 + (col & 15)));
+    };
+    bool in = false;
+    uint8_t lock1 = 0, lock2 = 0, before1 = 0, before2 = 0;
+    if (Smb3ToMap(r, 2)) {
+        before1 = tile(0x2809);
+        before2 = tile(0x2516);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x60);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x80);
+        r.Frame(0);
+        const int levelFrames = r.smb3LevelFrames;
+        for (int f = 0; f < 900 && r.smb3LevelFrames < levelFrames + 30; ++f) r.Frame(f < 4 ? Input::kA : 0);
+        in = r.smb3LevelFrames >= levelFrames + 30;
+        r.bus.Write8(0x7E0746, 0x02); // the content's Boom Boom defeated: lock number 2
+        Smb3StageExit(r, true);
+        for (int f = 0; f < 240; ++f) r.Frame(0); // process 8: the lock opens
+        lock1 = tile(0x2809);
+        lock2 = tile(0x2516);
+    }
+    char text[160];
+    std::snprintf(text, sizeof text, " (Fortress 1's lock $%02X -> $%02X, Fortress 2's $%02X -> $%02X)", before1, lock1, before2, lock2);
+    Check(in && lock1 != before1 && lock2 == before2,
+          std::string("World 3 Fortress 1's slot playing Fortress 2: its own lock opens, Fortress 2's stays shut") + text);
+}
+
+// --- SMB3's world maps as graphs (the APWorld's map logic) ----------------------
+//
+// Each world's map as its engine walks it (CODE_238E15): Mario steps two
+// tiles when the tile between is on the direction's list ($218DC4 right and
+// left, $218DD6 up and down); a tile at or past its page's threshold ($1E9A:
+// a level or fortress not cleared) lets him leave only the way he came. The
+// graph's nodes are the cells he stops on, from the world's start; an edge
+// is a step, with what it needs: a boulder ($51/$52: the Hammer), a lock
+// ($54/$56/$E4/$9D: the fortress that opens it), a drawbridge ($B2 across,
+// $B1 up and down: world 3's). Map pipes ($BC) join the two ends their table
+// ($21BC38...) names. The map's cells are read from WRAM once it is loaded
+// ($7E2000 + screen * $1B0 + $F0 + Y + column), rows as the catalogue counts
+// them (Y / 16).
+struct Smb3MapEdge {
+    int from = 0, to = 0; // cell ids: world << 12 | row << 8 | column
+    char dir = 'R';
+    std::string needs;    // "", "hammer", "lock 0x0504", "bridge across", "bridge updown", "pipe"
+};
+struct Smb3MapGraph {
+    int world = 0, start = 0, screens = 1;
+    std::map<int, uint8_t> tiles;   // every cell's tile
+    std::map<int, bool> blocks;     // a stopping cell that lets him leave only the way he came
+    std::vector<int> nodes;         // stopping cells reached from the start
+    std::vector<Smb3MapEdge> edges;
+    std::map<int, int> locks;       // a panel with a Boom Boom -> the lock cell his defeat opens
+};
+
+constexpr int kSmb3MapScreens[8] = {1, 2, 3, 2, 2, 3, 2, 4}; // the layout pointers' screens per world
+
+Smb3MapGraph ExtractSmb3Map(Rig& r, int world) {
+    Smb3MapGraph g;
+    g.world = world;
+    g.screens = kSmb3MapScreens[world];
+    auto rom = [&](uint32_t a) { return r.bus.Read8(a); };
+    const int columns = g.screens * 16;
+    auto id = [&](int row, int col) { return (world << 12) | (row << 8) | col; };
+    // The tile a step reads (CODE_238EFC): a cell whose byte in the $7E4000
+    // plane is set reads as $238EF9[tile] (world 8's first screen).
+    auto tileAt = [&](int row, int col) -> int {
+        if (row < 2 || row > 10 || col < 0 || col >= columns) return -1;
+        const uint32_t at = static_cast<uint32_t>((col >> 4) * 0x1B0 + 0xF0 + row * 16 + (col & 15));
+        const uint8_t tile = r.bus.Read8(0x7E2000u + at);
+        return r.bus.Read8(0x7E4000u + at) != 0 ? rom(0x238EF9 + tile) : tile;
+    };
+    for (int row = 2; row <= 10; ++row) {
+        for (int col = 0; col < columns; ++col) g.tiles[id(row, col)] = static_cast<uint8_t>(tileAt(row, col));
+    }
+    // Each direction's list of nine, through its pointer ($218DBC: right,
+    // left, down, up; right's and left's are the same, and down's and up's).
+    auto list = [&](uint32_t dir) {
+        std::set<uint8_t> out;
+        const uint32_t at = 0x210000u | rom(0x218DBC + 2 * dir) | (rom(0x218DBD + 2 * dir) << 8);
+        for (uint32_t i = 0; i < 9; ++i) out.insert(rom(at + i));
+        return out;
+    };
+    const std::set<uint8_t> across = list(0), updown = list(2);
+    // The cleared pass's replacements ($21D790 -> $21D798): a lock or a
+    // boulder's cell becomes this path tile once opened.
+    std::map<uint8_t, uint8_t> opened;
+    for (uint32_t i = 0; i < 8; ++i) opened[rom(0x21D790 + i)] = rom(0x21D798 + i);
+    auto blocking = [&](int tile) { return tile >= 0 && tile >= r.bus.Read8(0x7E1E9Au + static_cast<uint32_t>(tile >> 6)); };
+    g.start = id(rom(0x21C96D + static_cast<uint32_t>(world)) >> 4, 2);
+
+    std::vector<int> todo{g.start};
+    std::set<int> seen{g.start};
+    auto visit = [&](int to) {
+        if (seen.insert(to).second) todo.push_back(to);
+    };
+    struct Dir { char name; int dr, dc; bool horizontal; };
+    const Dir dirs[4] = {{'R', 0, 1, true}, {'L', 0, -1, true}, {'D', 1, 0, false}, {'U', -1, 0, false}};
+    while (!todo.empty()) {
+        const int cell = todo.back();
+        todo.pop_back();
+        g.nodes.push_back(cell);
+        const int row = (cell >> 8) & 0x0F, col = cell & 0xFF;
+        g.blocks[cell] = blocking(tileAt(row, col));
+        for (const Dir& d : dirs) {
+            const int mid = tileAt(row + d.dr, col + d.dc);
+            if (mid < 0 || tileAt(row + 2 * d.dr, col + 2 * d.dc) < 0) continue;
+            const std::set<uint8_t>& list = d.horizontal ? across : updown;
+            std::string needs;
+            if (list.count(static_cast<uint8_t>(mid))) {
+                if (mid == 0xB2 || mid == 0xB1) needs = mid == 0xB2 ? "bridge across" : "bridge updown";
+            } else if (const auto o = opened.find(static_cast<uint8_t>(mid)); o != opened.end() && list.count(o->second)) {
+                char text[24];
+                std::snprintf(text, sizeof text, "lock 0x%04X", id(row + d.dr, col + d.dc));
+                needs = (mid == 0x51 || mid == 0x52) ? std::string("hammer") : std::string(text);
+            } else {
+                continue;
+            }
+            const int to = id(row + 2 * d.dr, col + 2 * d.dc);
+            g.edges.push_back({cell, to, d.name, needs});
+            visit(to);
+        }
+        // A dock ($4B): the canoe crosses water ($82-$A9) a tile a step to any
+        // dock on the same water (world 3's islands). It waits where it was
+        // left, and starts at the mainland's dock.
+        if (tileAt(row, col) == 0x4B) {
+            auto water = [&](int rr, int cc) {
+                const int t = tileAt(rr, cc);
+                return t >= 0x82 && t <= 0xA9;
+            };
+            std::set<int> sea;
+            std::vector<std::pair<int, int>> front;
+            for (const Dir& d : dirs) {
+                if (water(row + d.dr, col + d.dc) && sea.insert(id(row + d.dr, col + d.dc)).second) {
+                    front.push_back({row + d.dr, col + d.dc});
+                }
+            }
+            while (!front.empty()) {
+                const auto [rr, cc] = front.back();
+                front.pop_back();
+                for (const Dir& d : dirs) {
+                    const int nr = rr + d.dr, nc = cc + d.dc;
+                    if (tileAt(nr, nc) == 0x4B && id(nr, nc) != cell) {
+                        const int dock = id(nr, nc);
+                        bool known = false;
+                        for (const Smb3MapEdge& e : g.edges) known = known || (e.from == cell && e.to == dock);
+                        if (!known) {
+                            g.edges.push_back({cell, dock, 'C', "canoe"});
+                            visit(dock);
+                        }
+                    } else if (water(nr, nc) && sea.insert(id(nr, nc)).second) {
+                        front.push_back({nr, nc});
+                    }
+                }
+            }
+        }
+        // A map pipe: its table entry's other end (both ends pipes in this world).
+        if (tileAt(row, col) == 0xBC || tileAt(row, col) == 0x5F) {
+            for (uint32_t e = 0; e < 24; ++e) {
+                const uint8_t hi = rom(0x21BC38 + e), cols = rom(0x21BC50 + e), rows = rom(0x21BC68 + e);
+                const int a = id(rows >> 4, ((hi >> 4) << 4) | (cols >> 4)), b = id(rows & 0x0F, ((hi & 0x0F) << 4) | (cols & 0x0F));
+                const int other = a == cell ? b : b == cell ? a : -1;
+                if (other < 0) continue;
+                const int ot = tileAt((other >> 8) & 0x0F, other & 0xFF);
+                if (ot != 0xBC && ot != 0x5F) continue;
+                g.edges.push_back({cell, other, 'P', "pipe"});
+                visit(other);
+            }
+        }
+    }
+    std::sort(g.nodes.begin(), g.nodes.end());
+    // The locks: each of the world's panels whose sprite list holds a Boom
+    // Boom ($4B/$4C) opens event $218C29[$218C49[world] + lock - 1], his lock
+    // number the row >> 4 he spawns on (CODE_238652), at the event's cell
+    // ($218BF6 Y, $218C07 column << 4 | screen).
+    {
+        const uint32_t w2 = static_cast<uint32_t>(world) * 2u;
+        auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(rom(a) | (rom(a + 1) << 8)); };
+        const uint32_t yTable = 0x210000u | r16(0x21D87D + w2), xTable = 0x210000u | r16(0x21D88F + w2);
+        const uint32_t spriteTable = 0x210000u | r16(0x21D8A1 + w2), levelTable = 0x210000u | r16(0x21D8B3 + w2);
+        auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(rom(a + 2)) << 16); };
+        auto boomBoom = [&](uint32_t list) -> uint8_t {
+            for (uint32_t e = list + 1; e < list + 1 + 3 * 96 && rom(e) != 0xFF; e += 3) {
+                if (rom(e) == 0x4B || rom(e) == 0x4C) return static_cast<uint8_t>(rom(e + 2) >> 4);
+            }
+            return 0;
+        };
+        for (uint32_t i = 0; i < xTable - yTable; ++i) {
+            // Boom Boom in the panel's own area, or its second (the level
+            // header's: level bytes 0-2, sprites 3-5), past a door or pipe.
+            uint8_t lock = boomBoom(r24(spriteTable + 3 * i));
+            if (lock == 0) lock = boomBoom(r24(r24(levelTable + 3 * i) + 3));
+            if (lock == 0) continue;
+            const uint8_t event = rom(0x218C29 + rom(0x218C49 + static_cast<uint32_t>(world)) + lock - 1u);
+            const uint8_t ey = rom(0x218BF6 + event), ex = rom(0x218C07 + event);
+            const int panel = id(rom(yTable + i) >> 4, rom(xTable + i));
+            g.locks[panel] = id(ey >> 4, ((ex & 0x0F) << 4) | (ex >> 4));
+        }
+    }
+    return g;
+}
+
+// The graph as the APWorld reads it (returned), and with a `dir`, a grid of
+// the map for review in it.
+std::string Smb3MapGraphs(const std::string& dir) {
+    if (!dir.empty()) fs::create_directories(dir);
+    std::map<int, std::string> names; // cell -> the catalogue's panel name
+    for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+        if (Randomizer::LocationKind(l.id) == Randomizer::CheckKind::LevelClear) names[Randomizer::LocationPlace(l.id)] = l.name;
+    }
+    for (uint16_t house : Randomizer::Smb3ToadHouses()) names.emplace(house, "Toad House");
+    std::string json = "{\"format\": 1, \"worlds\": [\n";
+    for (int world = 0; world < 8; ++world) {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_smb3_map")) || !Smb3ToMap(r, static_cast<uint8_t>(world))) {
+            std::printf("  map: world %d did not load\n", world + 1);
+            continue;
+        }
+        const Smb3MapGraph g = ExtractSmb3Map(r, world);
+        // The grid: two hex digits a cell; a stopping cell reached is marked.
+        std::string text = "SMB3 world " + std::to_string(world + 1) + " map (rows 2-10, columns 0-" +
+                           std::to_string(g.screens * 16 - 1) + "); * = a cell Mario can stop on, ! = one that "
+                           "lets him leave only the way he came\n";
+        for (int row = 2; row <= 10; ++row) {
+            char label[8];
+            std::snprintf(label, sizeof label, "%2d  ", row);
+            text += label;
+            for (int col = 0; col < g.screens * 16; ++col) {
+                const int cell = (world << 12) | (row << 8) | col;
+                char c[8];
+                const bool node = std::binary_search(g.nodes.begin(), g.nodes.end(), cell);
+                std::snprintf(c, sizeof c, "%02X%c", g.tiles.at(cell), node ? (g.blocks.at(cell) ? '!' : '*') : ' ');
+                text += c;
+            }
+            text += "\n";
+        }
+        text += "\nlocks (a Boom Boom's panel -> the cell it opens):\n";
+        for (const auto& [panel, cell] : g.locks) {
+            char line[64];
+            std::snprintf(line, sizeof line, "  0x%04X -> 0x%04X\n", panel, cell);
+            text += line;
+        }
+        text += "\nedges needing something:\n";
+        for (const Smb3MapEdge& e : g.edges) {
+            if (e.needs.empty()) continue;
+            char line[96];
+            std::snprintf(line, sizeof line, "  0x%04X -%c-> 0x%04X  %s\n", e.from, e.dir, e.to, e.needs.c_str());
+            text += line;
+        }
+        if (!dir.empty()) {
+            std::ofstream{fs::path(dir) / ("world" + std::to_string(world + 1) + ".txt"), std::ios::binary} << text;
+        }
+
+        char head[64];
+        std::snprintf(head, sizeof head, "  {\"world\": %d, \"start\": %d, \"nodes\": [", world, g.start);
+        json += head;
+        for (size_t i = 0; i < g.nodes.size(); ++i) {
+            const int cell = g.nodes[i];
+            const auto n = names.find(cell & 0xFFFF);
+            char node[160];
+            std::snprintf(node, sizeof node, "%s{\"id\": %d, \"blocks\": %s%s%s%s}", i ? ", " : "", cell,
+                          g.blocks.at(cell) ? "true" : "false", n != names.end() ? ", \"name\": \"" : "",
+                          n != names.end() ? n->second.c_str() : "", n != names.end() ? "\"" : "");
+            json += node;
+        }
+        json += "],\n   \"locks\": [";
+        {
+            bool firstLock = true;
+            for (const auto& [panel, cell] : g.locks) {
+                char lock[64];
+                std::snprintf(lock, sizeof lock, "%s{\"panel\": %d, \"cell\": %d}", firstLock ? "" : ", ", panel, cell);
+                json += lock;
+                firstLock = false;
+            }
+        }
+        json += "],\n   \"edges\": [";
+        for (size_t i = 0; i < g.edges.size(); ++i) {
+            const Smb3MapEdge& e = g.edges[i];
+            char edge[128];
+            std::snprintf(edge, sizeof edge, "%s{\"from\": %d, \"to\": %d, \"needs\": \"%s\"}", i ? ", " : "", e.from, e.to,
+                          e.needs.c_str());
+            json += edge;
+        }
+        json += world < 7 ? "]},\n" : "]}\n";
+        if (!dir.empty()) {
+            std::printf("  map: world %d, %zu stopping cells, %zu steps\n", world + 1, g.nodes.size(), g.edges.size());
+        }
+    }
+    json += "]}\n";
+    return json;
+}
+
+inline constexpr const char* kSmb3MapPath = "Source/Randomizer/Smb3Map.json";
+
+// The committed graph is the one the map engine gives now, and the APWorld's
+// copy is it.
+void CheckSmb3MapCurrent() {
+    std::printf("\n-- SMB3's map graph --\n");
+    auto slurp = [](const fs::path& path) {
+        std::string text;
+        if (std::ifstream in{path, std::ios::binary}) {
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        std::erase(text, '\r');
+        return text;
+    };
+    const std::string ours = slurp(kSmb3MapPath);
+    Check(!ours.empty() && Smb3MapGraphs("") == ours,
+          "Source/Randomizer/Smb3Map.json is current (else: RandomizerCheck --smb3-map build/smb3-map)");
+    Check(!ours.empty() && slurp("APWorld/smas/data/smb3_map.json") == ours,
+          "APWorld/smas/data/smb3_map.json is Source/Randomizer/Smb3Map.json (else: py -3.13 APWorld/build_apworld.py)");
+}
+
+// One step on the map, driven through the map engine itself: Mario put on
+// `cell` as if his last step had been `last` ($1DD5: right 1, left 2, down 4,
+// up 8), the map sprites parked off the map, then `pad` pressed. The cell he
+// stops on; `left` is set if the step took him off the map (world 8's hands
+// grab one step in two), and the cell is where he was then.
+int Smb3DriveStep(Rig& r, int cell, uint8_t last, uint16_t pad, bool& left) {
+    left = false;
+    namespace Ram = Games::SMB3::Ram;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    auto park = [&] {
+        for (uint32_t s2 = 0; s2 < 15; ++s2) {
+            put(Ram::Overworld_OWSpr_SpriteID + s2, 0x00); // no sprite: nothing to meet
+            put(Ram::Overworld_OWSpr_YPosLo + s2, 0xF0);
+            put(Ram::Overworld_OWSpr_XPosHi + s2, 0x0F);
+        }
+    };
+    const int row = (cell >> 8) & 0x0F, col = cell & 0xFF;
+    park();
+    put(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(row << 4));
+    put(Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(col >> 4));
+    put(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>((col & 0x0F) << 4));
+    put(0x1DD5, last);
+    r.cart->Smb3().DebugRunLevelEngine(0x238DD8, 0x00); // the tile he stands on ($B3)
+    r.Frame(0);
+    auto where = [&] {
+        return (cell & 0xF000) | (w8(Ram::Overworld_Mario_YPosLo) >> 4) << 8 | (w8(Ram::Overworld_Mario_XPosHi) << 4) |
+               (w8(Ram::Overworld_Mario_XPosLo) >> 4);
+    };
+    // A press; a step toward the view's edge scrolls the map first ($0710)
+    // and wants the press again, as a player would give it.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        bool scrolled = false;
+        for (int f = 0; f < 120; ++f) {
+            park();
+            r.Frame(f < 3 ? pad : 0);
+            if (w8(Ram::Overworld_CurrentProcess) >= 0x0F) {
+                left = true;
+                return where();
+            }
+            scrolled = scrolled || w8(0x0710) != 0;
+            if (f > 3 && w8(0x49) == 0 && w8(0x0710) == 0 && w8(0x0417) == 0 && w8(Ram::Overworld_CurrentProcess) == 0x0D) break;
+        }
+        if (where() != cell || !scrolled) break;
+        put(0x1DD5, last);
+    }
+    return where();
+}
+
+// The map graphs (--smb3-map) against the map engine: from every cell Mario
+// can stop on, in every direction, both as if he had just come from that way
+// (so he may go back) and as if carrying on, the engine stops him where the
+// graph says -- a step to the edge's cell when its need is met as the map
+// stands (a lock still shut, a boulder whole, the bridges as they are), and
+// not at all past a level or fortress not cleared unless going back.
+void CheckSmb3MapGraphs(int only) {
+    std::printf("\n-- SMB3: the world maps' graphs against the map engine --\n");
+    struct Dir { uint8_t bit, back; uint16_t pad; char name; };
+    const Dir dirs[4] = {{1, 2, Input::kRight, 'R'}, {2, 1, Input::kLeft, 'L'}, {4, 8, Input::kDown, 'D'}, {8, 4, Input::kUp, 'U'}};
+    for (int world = 0; world < 8; ++world) {
+        if (only >= 0 && world != only) continue;
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_smb3_map_check")) || !Smb3ToMap(r, static_cast<uint8_t>(world))) {
+            Check(false, "world " + std::to_string(world + 1) + ": its map loads");
+            continue;
+        }
+        const Smb3MapGraph g = ExtractSmb3Map(r, world);
+        int trials = 0, wrong = 0, battles = 0;
+        std::string first;
+        // Three states of the map: as loaded; every lock and boulder open
+        // (its tile the cleared pass's path, $21D790 -> $21D798); and that
+        // with the drawbridges the other way.
+        std::map<uint8_t, uint8_t> opened;
+        for (uint32_t i = 0; i < 8; ++i) opened[r.bus.Read8(0x21D790 + i)] = r.bus.Read8(0x21D798 + i);
+        const uint8_t loadedBridge = r.bus.Read8(0x7E07BC);
+        // A state onto the map as loaded (again, after a step that left it).
+        auto apply = [&](int state) {
+            if (state >= 1) {
+                for (const Smb3MapEdge& e : g.edges) {
+                    if (e.needs != "hammer" && e.needs.rfind("lock", 0) != 0) continue;
+                    const int mid = (e.from + e.to) / 2; // the cell between (same world, row or column)
+                    const int row = (mid >> 8) & 0x0F, col = mid & 0xFF;
+                    const uint32_t a = 0x7E2000u + static_cast<uint32_t>((col >> 4) * 0x1B0 + 0xF0 + row * 16 + (col & 15));
+                    const auto o = opened.find(r.bus.Read8(a));
+                    if (o != opened.end()) r.bus.Write8(a, o->second);
+                }
+            }
+            r.bus.Write8(0x7E07BC, static_cast<uint8_t>(state == 2 ? loadedBridge ^ 1 : loadedBridge));
+        };
+        for (int state = 0; state < 3; ++state) {
+            apply(state);
+            const uint8_t bridge = r.bus.Read8(0x7E07BC);
+            const bool locksOpen = state >= 1;
+            for (int cell : g.nodes) {
+                for (const Dir& d : dirs) {
+                    int to = cell;
+                    for (const Smb3MapEdge& e : g.edges) {
+                        if (e.from != cell || e.dir != d.name) continue;
+                        const bool met = e.needs.empty() || (e.needs == "bridge across" && bridge == 0) ||
+                                         (e.needs == "bridge updown" && bridge == 1) ||
+                                         (locksOpen && (e.needs == "hammer" || e.needs.rfind("lock", 0) == 0));
+                        if (met) to = e.to;
+                    }
+                    for (const bool goingBack : {true, false}) {
+                        const int want = !goingBack && g.blocks.at(cell) ? cell : to;
+                        bool left = false;
+                        const int got = Smb3DriveStep(r, cell, goingBack ? d.back : d.bit, d.pad, left);
+                        ++trials;
+                        if (left) {
+                            ++battles; // (counted: a grab, never a mismatch by itself)
+                            if (!Smb3ToMap(r, static_cast<uint8_t>(world))) break;
+                            apply(state);
+                        }
+                        if (got != want && std::getenv("SOUP_MAP_DEBUG")) {
+                            auto tileOf = [&](int c) {
+                                const int rr = (c >> 8) & 0x0F, cc = c & 0xFF;
+                                return r.bus.Read8(0x7E2000u + static_cast<uint32_t>((cc >> 4) * 0x1B0 + 0xF0 + rr * 16 + (cc & 15)));
+                            };
+                            const int dc = d.name == 'R' ? 1 : d.name == 'L' ? -1 : 0, dr = d.name == 'D' ? 1 : d.name == 'U' ? -1 : 0;
+                            const int midCell = (cell & 0xF000) | ((((cell >> 8) & 0x0F) + dr) << 8) | ((cell & 0xFF) + dc);
+                            std::printf("  [map] w%d s%d 0x%04X %c %s: engine 0x%04X graph 0x%04X; here %02X, between %02X, blocks %d\n",
+                                        world + 1, state, cell, d.name, goingBack ? "back" : "on", got, want, tileOf(cell),
+                                        tileOf(midCell), g.blocks.at(cell) ? 1 : 0);
+                        }
+                        if (got != want) {
+                            ++wrong;
+                            if (first.empty()) {
+                                char text[160];
+                                std::snprintf(text, sizeof text,
+                                              "; first (state %d): from 0x%04X %c (%s) the engine stops at 0x%04X, the graph 0x%04X",
+                                              state, cell, d.name, goingBack ? "back" : "on", got, want);
+                                first = text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Check(wrong == 0, "world " + std::to_string(world + 1) + ": " + std::to_string(trials) +
+                              " driven steps as the graph says (" + std::to_string(wrong) + " not; " +
+                              std::to_string(battles) + " ended in a hand's grab, the map reloaded)" + first);
+    }
+}
+
+// The drawbridge option (Game::Options::drawbridges, the Water Land Drawbridge
+// Controller): on world 3's map, every bridge step of the graph driven through
+// the map engine in both of $07BC's states -- held raised, none is taken; held
+// lowered, every one is; the cartridge's own, only the state's. And the
+// bridges' graphics at VRAM $2320: the cartridge's frame, or each half from
+// the frame that shows it the held way.
+void CheckSmb3Drawbridges() {
+    std::printf("\n-- SMB3: the Water Land Drawbridge Controller --\n");
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    if (!r.Boot(FreshDir("smas_randomizer_check_drawbridges")) || !Smb3ToMap(r, 2)) {
+        Check(false, "world 3's map loads");
+        return;
+    }
+    const Smb3MapGraph g = ExtractSmb3Map(r, 2);
+    struct Step { int from, to; uint8_t last; uint16_t pad; bool across; };
+    std::vector<Step> steps;
+    for (const Smb3MapEdge& e : g.edges) {
+        if (e.needs.rfind("bridge", 0) != 0) continue;
+        const uint8_t bit = e.dir == 'R' ? 1 : e.dir == 'L' ? 2 : e.dir == 'D' ? 4 : 8;
+        const uint8_t back = e.dir == 'R' ? 2 : e.dir == 'L' ? 1 : e.dir == 'D' ? 8 : 4;
+        const uint16_t pad = e.dir == 'R' ? Input::kRight : e.dir == 'L' ? Input::kLeft : e.dir == 'D' ? Input::kDown : Input::kUp;
+        (void)bit;
+        steps.push_back({e.from, e.to, back, pad, e.needs == "bridge across"}); // as if come from that way: never blocked
+    }
+    auto rom = [&](uint32_t a) { return r.bus.Read8(a); };
+    for (uint8_t mode = 0; mode < 3; ++mode) {
+        r.smb3Drawbridges = mode;
+        int wrong = 0, taken = 0, total = 0;
+        std::string first;
+        for (uint8_t state = 0; state < 2; ++state) {
+            for (const Step& s : steps) {
+                r.bus.Write8(0x7E07BC, state);
+                bool left = false;
+                const int got = Smb3DriveStep(r, s.from, s.last, s.pad, left);
+                if (left && !Smb3ToMap(r, 2)) break;
+                const bool open = mode == 2 || (mode == 0 && state == (s.across ? 0 : 1));
+                const int want = open ? s.to : s.from;
+                ++total;
+                taken += got == s.to;
+                if (got != want) {
+                    ++wrong;
+                    if (first.empty()) {
+                        char text[128];
+                        std::snprintf(text, sizeof text, "; first: $07BC %d, 0x%04X -> 0x%04X stopped at 0x%04X", state, s.from, s.to, got);
+                        first = text;
+                    }
+                }
+            }
+        }
+        static const char* kMode[] = {"the cartridge's", "held raised", "held lowered"};
+        Check(total > 0 && wrong == 0, std::string(kMode[mode]) + ": " + std::to_string(total) + " bridge steps driven, " +
+                                           std::to_string(taken) + " taken, as the option says (" + std::to_string(wrong) +
+                                           " not)" + first);
+        // The graphics, a frame later on the map.
+        for (uint8_t state = 0; state < 2; ++state) {
+            r.bus.Write8(0x7E07BC, state);
+            r.Frame(0);
+            r.Frame(0);
+            const uint8_t halves[2] = {static_cast<uint8_t>(mode == 0 ? r.bus.Read8(0x7E07BC) : mode == 2 ? 1 : 0),
+                                       static_cast<uint8_t>(mode == 0 ? r.bus.Read8(0x7E07BC) : mode == 2 ? 0 : 1)};
+            bool same = true;
+            for (uint32_t i = 0; i < 0x100; ++i) {
+                const uint8_t frame = halves[i / 0x80];
+                const uint32_t src = 0x370000u | (static_cast<uint32_t>(rom(0x21CA3E + frame)) << 8) | 0x40u;
+                same = same && r.ppu.DebugVRAM()[0x4640 + i] == rom(src + i);
+            }
+            Check(same, std::string(kMode[mode]) + ", $07BC " + std::to_string(state) +
+                            ": the bridges' tiles at VRAM $2320 are the frame halves that show it");
+            GuestShots(r.ppu, r.bus, r.hdma, r.irq, "drawbridges_" + std::to_string(mode) + "_" + std::to_string(state));
+        }
+    }
+    // What the notice shows: the lowered bridge across, in the map's colours.
+    std::array<uint32_t, Randomizer::kItemSpriteSize * Randomizer::kItemSpriteSize> rgba{};
+    Check(Randomizer::ItemSprite(r.bus, Randomizer::MakeItem(3, Randomizer::ItemKind::MapKey, 0), rgba),
+          "the Water Land Drawbridge Controller has a notice sprite");
+}
+
 // SMB3's areas as text schematics, for placing the APWorld's logic
 // (docs/AP1_PLAN.md): one file per area, `<dir>/<level>_<index>.txt`, each
 // cell a character -- '#' solid, '=' a floor only (stood on from above), '/'
@@ -6057,11 +6633,14 @@ void CheckSmb3Host() {
               std::to_string(died.livesAfter) + ")");
 }
 
-// The SMB3 logic (2026-09-30): the P-Wing, once received, is back in each
-// player's box on every return to the map (Game::RestockPWing), so the
-// APWorld may make it a key (5-6's coins, 5-Tower's three 1-ups).
+// The SMB3 logic (2026-09-30): the reusable box items -- the P-Wing, the
+// Hammer, the Warp Whistle -- once received, are back in each player's box
+// whenever it has none (Game::RestockBoxItems): after a level, and on the
+// map itself (a Hammer used on one boulder is there for the next).
 void CheckPWingRestock() {
-    std::printf("\n-- AP: SMB3's P-Wing restocks on the map --\n");
+    std::printf("\n-- AP: SMB3's reusable box items restock --\n");
+    const uint16_t items[] = {Randomizer::kSmb3InventoryPWing, Randomizer::kSmb3InventoryHammer,
+                              Randomizer::kSmb3InventoryWarpWhistle};
     for (const bool received : {true, false}) {
         auto heap = std::make_unique<Rig>();
         Rig& r = *heap;
@@ -6071,34 +6650,42 @@ void CheckPWingRestock() {
         }
         r.save->SwitchMode(r.bus, SaveMode::Archipelago);
         if (received) {
-            r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::InventoryItem,
-                                                                         Randomizer::kSmb3InventoryPWing));
+            for (uint16_t id : items) {
+                r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::InventoryItem, id));
+            }
         }
+        // How many (item, player) pairs the boxes hold, and optionally take them out.
         auto boxes = [&](bool clear) {
             int with = 0;
-            for (uint8_t who = 0; who < 2; ++who) {
-                const uint32_t box = 0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(who);
-                bool has = false;
-                for (uint32_t s = 0; s < 0x1C; ++s) {
-                    if (r.bus.Read8(box + s) != 0x08) continue;
-                    has = true;
-                    if (clear) r.bus.Write8(box + s, 0x00);
+            for (uint16_t id : items) {
+                for (uint8_t who = 0; who < 2; ++who) {
+                    const uint32_t box = 0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(who);
+                    bool has = false;
+                    for (uint32_t s2 = 0; s2 < 0x1C; ++s2) {
+                        if (r.bus.Read8(box + s2) != id) continue;
+                        has = true;
+                        if (clear) r.bus.Write8(box + s2, 0x00);
+                    }
+                    with += has ? 1 : 0;
                 }
-                with += has ? 1 : 0;
             }
             return with;
         };
-        const bool entered = EnterSmb3Panel(r, 0x2, 0x04); // the map first (the item lands), then 1-1
-        const int before = boxes(true);                      // flown with, from both boxes
+        const bool entered = EnterSmb3Panel(r, 0x2, 0x04); // the map first (the items land), then 1-1
+        const int before = boxes(true);                      // used, from both boxes
         Smb3StageExit(r, true);
         for (int f = 0; f < 30; ++f) r.Frame(0);
-        const int after = boxes(false);
+        const int afterLevel = boxes(true);                  // back after the level; used again, on the map
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        const int onMap = boxes(false);
         if (received) {
-            Check(entered && before == 2 && after == 2,
-                  "received: the P-Wing is in both boxes (" + std::to_string(before) + "), and after it is used and a "
-                  "level is left, back in both (" + std::to_string(after) + ")");
+            Check(entered && before == 6 && afterLevel == 6 && onMap == 6,
+                  "received: the P-Wing, Hammer and Warp Whistle are in both boxes (" + std::to_string(before) +
+                      " of 6), back after a level (" + std::to_string(afterLevel) + ") and, used on the map, back at "
+                      "once (" + std::to_string(onMap) + ")");
         } else {
-            Check(entered && before == 0 && after == 0, "not received: none appears (" + std::to_string(after) + ")");
+            Check(entered && before == 0 && afterLevel == 0 && onMap == 0,
+                  "not received: none appears (" + std::to_string(onMap) + ")");
         }
     }
 }
@@ -6128,7 +6715,10 @@ void CheckItemSprites() {
             }
             int opaque = 0;
             for (uint32_t px : rgba) opaque += (px >> 24) != 0 ? 1 : 0;
-            if (opaque < 24 || opaque == 256) blank.push_back(info.name + " (" + std::to_string(opaque) + ")");
+            // (A map key's icon is a map tile, opaque edge to edge: SMB3's
+            // lowered drawbridge.)
+            const bool tile = Randomizer::ItemKindOf(info.id) == Randomizer::ItemKind::MapKey;
+            if (opaque < 24 || (opaque == 256 && !tile)) blank.push_back(info.name + " (" + std::to_string(opaque) + ")");
             keys.push_back(key);
             sprites.push_back(rgba);
         }
@@ -6140,7 +6730,7 @@ void CheckItemSprites() {
     };
     Check(missing.empty(), "every kind of item has a sprite (" + std::to_string(sprites.size()) + " sprites)" +
                                (missing.empty() ? "" : "; none for: " + list(missing)));
-    Check(blank.empty(), "each has visible pixels on a transparent ground" + (blank.empty() ? "" : ": not " + list(blank)));
+    Check(blank.empty(), "each has visible pixels on a transparent ground (a map tile: visible pixels)" + (blank.empty() ? "" : ": not " + list(blank)));
     if (!g_shotDir.empty() && !sprites.empty()) {
         // A sheet, eight to a row, each 4x on a mid grey.
         constexpr int kScale = 4, kCell = 16 * kScale + 8, kPerRow = 8;
@@ -11052,6 +11642,10 @@ int main(int argc, char** argv) {
         if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
         if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
         if (arg == "--scan-pickups") g_only = "scan-pickups";
+        if (arg == "--smb3-map" && i + 1 < argc) {
+            g_only = "smb3-map";
+            g_shotDir = argv[++i]; // (the graphs' directory)
+        }
         if (arg == "--smb3-schematics" && i + 1 < argc) {
             g_only = "smb3-schematics";
             g_shotDir = argv[++i]; // (the schematics' directory)
@@ -11071,6 +11665,17 @@ int main(int argc, char** argv) {
         std::ofstream{kPickupsIncPath, std::ios::binary} << PickupsInc(scan.pickups);
         std::ofstream{kSmb3AreasIncPath, std::ios::binary} << Smb3AreasInc(scan.smb3Areas);
         std::printf("wrote %s\n", kPickupsIncPath);
+    } else if (g_only == "smb3lock") {
+        CheckSmb3FortressLock();
+    } else if (g_only == "smb3mapcheck") {
+        CheckSmb3MapGraphs(std::getenv("SOUP_MAP_WORLD") ? std::atoi(std::getenv("SOUP_MAP_WORLD")) - 1 : -1);
+    } else if (g_only == "smb3-map") {
+        std::ofstream{kSmb3MapPath, std::ios::binary} << Smb3MapGraphs(g_shotDir);
+        std::printf("wrote %s\n", kSmb3MapPath);
+    } else if (g_only == "smb3map") {
+        CheckSmb3MapCurrent();
+    } else if (g_only == "drawbridges") {
+        CheckSmb3Drawbridges();
     } else if (g_only == "smb3-schematics") {
         WriteSmb3Schematics(g_shotDir);
     } else if (g_only == "pickups") {
@@ -11213,6 +11818,10 @@ int main(int argc, char** argv) {
         CheckDeathLink();
         CheckPWingRestock();
         CheckItemSprites();
+        CheckSmb3MapCurrent();
+        CheckSmb3MapGraphs(-1);
+        CheckSmb3FortressLock();
+        CheckSmb3Drawbridges();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

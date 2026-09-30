@@ -85,3 +85,46 @@ def _load() -> dict[str, Game]:
 
 
 GAMES: dict[str, Game] = _load()
+
+
+@dataclass
+class MapNode:
+    id: int            # world << 12 | row << 8 | column, as the catalogue's panels
+    blocks: bool       # a level or fortress panel: left only the way he came until it is cleared
+    name: str = ""     # the catalogue's panel name, if it is one
+
+
+@dataclass
+class MapEdge:
+    frm: int
+    to: int
+    needs: str         # "", "hammer", "lock <cell>", "bridge across", "bridge updown", "canoe", "pipe"
+
+
+@dataclass
+class MapWorld:
+    world: int
+    start: int
+    nodes: dict[int, MapNode] = field(default_factory=dict)
+    edges: list[MapEdge] = field(default_factory=list)
+    locks: dict[int, int] = field(default_factory=dict)   # a lock's cell -> the panel whose Boom Boom opens it
+
+
+def _load_map() -> dict[int, MapWorld]:
+    """SMB3's world maps as the port's map engine walks them (data/smb3_map.json, from the port's
+    RandomizerCheck --smb3-map, checked there step by step against the engine)."""
+    data = json.loads(pkgutil.get_data(__name__, "data/smb3_map.json").decode("utf-8"))
+    worlds: dict[int, MapWorld] = {}
+    for w in data["worlds"]:
+        world = MapWorld(w["world"], w["start"])
+        for n in w["nodes"]:
+            world.nodes[n["id"]] = MapNode(n["id"], n["blocks"], n.get("name", ""))
+        for e in w["edges"]:
+            world.edges.append(MapEdge(e["from"], e["to"], e["needs"]))
+        for lk in w["locks"]:
+            world.locks[lk["cell"]] = lk["panel"]
+        worlds[world.world] = world
+    return worlds
+
+
+SMB3_MAP: dict[int, MapWorld] = _load_map()

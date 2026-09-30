@@ -1206,6 +1206,18 @@ here.
   each received item gets a notice over the game picture (`UI/ItemToasts`)
   with its own game's sprite, decoded from the imported ROM
   (`Randomizer/ItemSprites`, `RandomizerCheck --only itemsprites`).
+  **SMB3's maps are modelled (same day):** `RandomizerCheck --smb3-map DIR`
+  extracts each world's map graph from the port's map engine into
+  `Source/Randomizer/Smb3Map.json` (cells, steps and their needs: boulders,
+  the 17 Boom Boom locks, drawbridges, pipes, the canoe), `--only
+  smb3mapcheck` drives all 8,256 steps back through the engine, and `--only
+  smb3map` fails when the file is stale. The APWorld makes each cell a region
+  and each step an entrance; leaving a panel needs its "Cleared" event. The
+  Hammer and Warp Whistle are one reusable item each, like the P-Wing, and an
+  opt-in `smb3_drawbridges: controller` keeps world 3's drawbridges raised
+  until the "Water Land Drawbridge Controller" (`Options::drawbridges`). It
+  found a level-shuffle bug: a fortress in another fortress's slot opened
+  the wrong lock (`RandoState::slotLock`). See `docs/AP1_PLAN.md`.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls
