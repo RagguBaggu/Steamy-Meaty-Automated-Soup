@@ -320,6 +320,7 @@ void Game::SpriteWallProbe(uint8_t slot) {
         if (tile == 0 || IsPassthroughTile(tile)) {
             continue;
         }
+        GuestReportsShellHit(slot); // not in the cartridge: guest mode only (SmbGuest.inc)
         BumpAndTurnSprite(slot);
         return;
     }

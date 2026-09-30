@@ -36,6 +36,15 @@ inline constexpr uint32_t kSmb1SectionSize = 0x10;
 inline constexpr uint32_t kSmb3Section = 0x40;       // to the end of the block
 inline constexpr uint32_t kSmb3Valid = kSmb3Section + 0;   // $01 once SMB3 saved with the option on
 inline constexpr uint32_t kSmb3PowerUp = kSmb3Section + 1; // +0 Mario's, +1 Luigi's ($0747/$0748)
+// Every world's clears, not only the current world's (SMB3 keeps one world's
+// in $1D00): $01 once written. Then, per player (Mario's $30 bytes, then
+// Luigi's), a bit for each of every world's clearable cells
+// (Games::SMB3::EnhancedSaveMap::ClearableCells), world 1's first, from bit
+// 7 of the first byte. The eight worlds have 279 cells; a player has 384 bits.
+inline constexpr uint32_t kSmb3WorldsValid = kSmb3Section + 3;
+inline constexpr uint32_t kSmb3WorldClears = kSmb3Section + 4;
+inline constexpr uint32_t kSmb3WorldClearsPlayerSize = 0x30;
 inline constexpr uint32_t kSmb3SectionSize = 0xC0;
+static_assert(kSmb3WorldClears + 2 * kSmb3WorldClearsPlayerSize <= kSmb3Section + kSmb3SectionSize);
 
 } // namespace Games::SMAS::EnhancedSave

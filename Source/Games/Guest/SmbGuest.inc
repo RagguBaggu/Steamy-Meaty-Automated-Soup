@@ -408,12 +408,33 @@ void Game::GuestFollowSlopes(const Guest::HostView& view, int bandTop) {
     }
 }
 
+bool Game::GuestKickedShell(uint8_t slot) const {
+    // Status bit 7: kicked (BumpAndTurnSprite's thrown sprite). Both red
+    // Koopas, the green one and the Buzzy Beetle have shells.
+    const uint8_t id = wram_[kRAM_NorSpr_SpriteID + slot];
+    return wram_[kRAM_NorSpr_SpriteSlotExistsFlag + slot] != 0 && (wram_[kRAM_NorSpr_SpriteStatusFlags + slot] & 0x80) != 0 &&
+           (id == kSpriteID_GreenKoopa || id == kSpriteID_RedKoopa || id == kSpriteID_RedKoopaNoLedgeWalk ||
+            id == kSpriteID_BuzzyBeetle);
+}
+
+void Game::GuestReportsShellHit(uint8_t slot) {
+    // Not in SMB1: SpriteWallProbe found a wall in front of a kicked shell,
+    // at the cell ProbeLevelTile just read -- a column of the level, a row
+    // of the $0500 band, which GuestFillTerrain filled from the host's world
+    // from 32 pixels under the band's top. The host decides what the hit
+    // does to its own level (SMB3's shells break bricks). Outside guest
+    // mode, nothing.
+    if (!guestMode_ || guestEvents_ == nullptr || slot == 0x09 || !GuestKickedShell(slot)) return;
+    Guest::Events::Point p;
+    p.x = lastProbeColumn_ * 16 + 8;
+    p.y = guestCameraY_ + 0x20 + lastProbeRow_ * 16 + 8;
+    guestEvents_->shellHits.push_back(p);
+}
+
 void Game::GuestHazards(std::vector<Guest::Attack>& out) const {
-    // Kicked shells (status bit 7): their hitboxes, band screen space.
+    // Kicked shells: their hitboxes, band screen space.
     for (uint8_t slot = 0; slot < kGuestSlots; ++slot) {
-        const uint8_t id = wram_[kRAM_NorSpr_SpriteID + slot];
-        if (wram_[kRAM_NorSpr_SpriteSlotExistsFlag + slot] == 0 || (wram_[kRAM_NorSpr_SpriteStatusFlags + slot] & 0x80) == 0 ||
-            (id != kSpriteID_GreenKoopa && id != kSpriteID_RedKoopa && id != kSpriteID_BuzzyBeetle)) {
+        if (!GuestKickedShell(slot)) {
             continue;
         }
         const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;

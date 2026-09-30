@@ -178,6 +178,13 @@ void Game::SaveGame_CODE_00922D() {
         W8(block + Ex::kSmb3Valid, 0x01);
         W8(block + Ex::kSmb3PowerUp + 0, R8(0x0747));
         W8(block + Ex::kSmb3PowerUp + 1, R8(0x0748));
+        // And every world's clears (Overworld.cpp): this world's as the map
+        // stands now, the others' as they were left.
+        if (!foreign_) {
+            WorldClearsLoad();
+            WorldClearsKeep();
+            WorldClearsWrite();
+        }
     }
     W8(0x7FFF03, 0x00);
     W8(Ram::Global_ScratchRAM01, saved00);
@@ -195,6 +202,8 @@ void Game::Init(Entry entry) {
     entry_ = entry;
     exitToShellRequested_ = false;
     nmiEnabled_ = false;
+    worldClearsLoaded_ = false; // Enhanced Save's every-world clears: read the file again
+    clearsWorld_ = -1;
     // The Podoboo's `$2137` latch / `$213C & 7` (NorSpr09E_Podoboo_Status02,
     // $298010) is the game's only H/V counter read. A translated port has no
     // beam position, so the counters report a stand-in derived from the

@@ -408,6 +408,118 @@ void CheckSmb3() {
     }
 }
 
+// SMB3 from game select on file 1, starting on `world` (0-based), until the
+// map is under control. False if it never was.
+bool LaunchSmb3(Rig& r, uint8_t world) {
+    r.ApplyOptions();
+    r.cart->DebugLaunchFromGameSelect(0x08, world, 0x00);
+    if (!r.PressStartWhile([&] { return r.bus.Read8(0x7E0103) == 0x00; }, 2400)) return false;
+    for (int f = 0; f < 900; ++f) {
+        r.Frame(0);
+        if (r.bus.Read8(0x7E0000 + Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D) return true;
+    }
+    return false;
+}
+
+// Enhanced Save keeps every world's clears (Overworld.cpp), not only the
+// current world's: a file that has reached world 3 plays world 1 again,
+// clears 1-1 for real and saves; world 1 picked again shows it cleared, and
+// still does after world 3 is played and saved. Then, in one session, 1-2
+// is cleared without a save and the throne room moves the game on to world
+// 2, whose save keeps world 1's 1-2 as well. With the option off, world 1
+// comes back fresh every time, as on the cartridge.
+void CheckSmb3EveryWorld() {
+    std::printf("\n-- SMB3: Enhanced Save keeps every world's clears --\n");
+    namespace Map = Games::SMB3::EnhancedSaveMap;
+    namespace Ram = Games::SMB3::Ram;
+    const Cell level11{0, 0, 4}, level12{0, 0, 8};
+    {
+        auto probe = NewRig(false);
+        if (!probe) { Check(false, "boot"); return; }
+        auto read8 = [&](uint32_t a) { return probe->bus.Read8(a); };
+        size_t total = 0;
+        bool has11 = false, has12 = false, hasToad = false;
+        for (uint8_t w = 0; w < 8; ++w) {
+            std::vector<Map::Cell> cells;
+            Map::ClearableCells(read8, w, cells);
+            total += cells.size();
+            for (const Map::Cell& c : cells) {
+                if (w == 0 && c.byte == level11.Byte() && c.bit == level11.Bit()) has11 = true;
+                if (w == 0 && c.byte == level12.Byte() && c.bit == level12.Bit()) has12 = true;
+                const int t = Map::ClearedPassTile(read8, w, c);
+                hasToad = hasToad || (t >= 0 && Map::IsBonusPanel(static_cast<uint8_t>(t)));
+            }
+        }
+        char what[180];
+        std::snprintf(what, sizeof what,
+                      "every world's clearable cells: %zu, within the %u bits a player has; 1-1 and 1-2 among them, no toad house",
+                      total, Ex::kSmb3WorldClearsPlayerSize * 8);
+        Check(total <= Ex::kSmb3WorldClearsPlayerSize * 8 && has11 && has12 && !hasToad, what);
+    }
+    for (const bool enhanced : {false, true}) {
+        const std::string mode = enhanced ? "option on: " : "option off: ";
+        auto r = NewRig(enhanced);
+        if (!r) { Check(false, "boot"); return; }
+        r->bus.Write8(kSmb3Chunk + 0x00, 0x02); // world 3 reached, nothing cleared
+        Rechecksum(r->bus, kSmb3Chunk, 0x104);
+        auto bit = [&](const Cell& c) { return (r->bus.Read8(0x7E1D00 + c.Byte()) & c.Bit()) != 0; };
+        auto world = [&] { return r->bus.Read8(0x7E0000 + Ram::Global_CurrentWorld); };
+        auto onMap = [&] { return r->bus.Read8(0x7E0000 + Ram::Overworld_CurrentProcess) == 0x0D; };
+
+        // World 1 again: 1-1 entered from its panel and won (as a level's
+        // end leaves it: $0713 clear, the loop's $14), then saved.
+        bool ok = LaunchSmb3(*r, 0) && world() == 0 && r->bus.Read8(Ram::Global_FurthestReachedWorld) == 0x02;
+        Check(ok, mode + "a world-3 file plays world 1");
+        for (uint16_t pad : {Input::kRight, Input::kRight, Input::kUp, Input::kUp}) r->Tap(pad, 20, 4);
+        bool inLevel = false;
+        for (int f = 0; f < 600 && !inLevel; ++f) {
+            r->Frame(f < 4 ? Input::kA : 0);
+            inLevel = !onMap() && r->bus.Read8(0x7E0014) == 0x00 && f > 60;
+        }
+        for (int f = 0; f < 120; ++f) r->Frame(0);
+        r->bus.Write8(0x7E0713, 0x00);
+        r->bus.Write8(0x7E0014, 0x01);
+        bool back = false;
+        for (int f = 0; f < 1500 && !back; ++f) {
+            r->Frame(0);
+            back = onMap();
+        }
+        Check(inLevel && back && bit(level11), mode + "1-1 won: back on the map, its bit set");
+        r->cart->Smb3().DebugCallRoutine(0x00922D); // SMB3_SaveGame_Main, as the pause menu's SAVE
+        Check((r->bus.Read8(Ex::Block(0) + Ex::kSmb3WorldsValid) == 0x01) == enhanced,
+              mode + (enhanced ? "the save writes every world's clears" : "the save writes no world clears"));
+
+        ok = LaunchSmb3(*r, 0) && world() == 0;
+        Check(ok && bit(level11) == enhanced, mode + (enhanced ? "world 1 picked again: 1-1 still cleared"
+                                                               : "world 1 picked again: 1-1 back uncleared"));
+        r->Shot(enhanced ? "smb3_world1_again_on" : "smb3_world1_again_off");
+        ok = LaunchSmb3(*r, 2) && world() == 2;
+        r->cart->Smb3().DebugCallRoutine(0x00922D);
+        ok = ok && LaunchSmb3(*r, 0) && world() == 0;
+        Check(ok && bit(level11) == enhanced, mode + "after world 3 is played and saved, world 1's 1-1 " +
+                                                  (enhanced ? "is still cleared" : "is uncleared"));
+        if (!enhanced) continue;
+
+        // One session: 1-2 cleared (its bit, as CODE_29BC69 sets it) and not
+        // saved; 1-1's panel entered with a boss's wand in hand ($073D), so
+        // the level load goes to the throne room and on to world 2.
+        r->bus.Write8(0x7E1D00 + level12.Byte(), static_cast<uint8_t>(r->bus.Read8(0x7E1D00 + level12.Byte()) | level12.Bit()));
+        for (uint16_t pad : {Input::kRight, Input::kRight, Input::kUp, Input::kUp}) r->Tap(pad, 20, 4);
+        r->bus.Write8(0x7E073D, 0x01);
+        bool world2 = false;
+        for (int f = 0; f < 6000 && !world2; ++f) {
+            r->Frame(f < 4 || (f % 30) < 2 ? Input::kA : 0);
+            world2 = world() == 1 && onMap();
+        }
+        Check(world2 && !bit(level11) && !bit(level12), "the throne room moves on to world 2, whose map has nothing cleared");
+        r->Shot("smb3_world2_after_throne");
+        r->cart->Smb3().DebugCallRoutine(0x00922D);
+        ok = LaunchSmb3(*r, 0) && world() == 0;
+        Check(ok && bit(level11) && bit(level12), "world 1 picked again: 1-1 and the unsaved 1-2 both cleared");
+        r->Shot("smb3_world1_both");
+    }
+}
+
 // --- the EX files ------------------------------------------------------------
 
 void CheckSaveFiles() {
@@ -622,13 +734,22 @@ void CheckGreenMushroom() {
 } // namespace
 
 int main(int argc, char** argv) {
+    std::string only; // --only smb3worlds: one test, for development
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--shots") == 0) g_shotDir = argv[i + 1];
+        if (std::strcmp(argv[i], "--only") == 0) only = argv[i + 1];
+    }
+    if (only == "smb3worlds") {
+        CheckSmb3EveryWorld();
+        std::printf("\nENHANCEMENTS CHECK: %s (%d failure%s)\n", g_failures == 0 ? "PASS" : "FAIL", g_failures,
+                    g_failures == 1 ? "" : "s");
+        return g_failures == 0 ? 0 : 1;
     }
     CheckSaveFiles();
     CheckGameSelect();
     CheckSmb1Recording();
     CheckSmb3();
+    CheckSmb3EveryWorld();
     CheckForgivingDamage(0x02, "SMB1");
     CheckForgivingDamage(0x04, "Lost Levels");
     CheckKeepExtraHearts();

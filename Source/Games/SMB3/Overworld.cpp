@@ -90,6 +90,15 @@ constexpr uint8_t kScoreOffset = IndividualPlayerData::Score(0) - IndividualPlay
 // --- CODE_2080B9 ($2080B9; line 106) ---------------------------------------------
 
 void Game::NewGame_CODE_2080B9() {
+    // Not in the cartridge (Options::enhancedSave): every way into a world
+    // comes here -- the game's start, the throne room's next world, the warp
+    // zone -- and the wipe below forgets the world being left. It is kept
+    // first, and the world being entered gets its own clears back after.
+    const bool everyWorld = options_.enhancedSave && !foreign_;
+    if (everyWorld) {
+        WorldClearsLoad();
+        WorldClearsKeep();
+    }
     InitOverworld_CODE_29A700();
     W8(Ram::Overworld_CurrentProcess, 0x00);
     W8(Ram::NorSprXXX_GiantQuestionMarkBlock_BlockHitFlags, 0x00);
@@ -101,7 +110,84 @@ void Game::NewGame_CODE_2080B9() {
     for (int x = 0x7F; x >= 0; --x) {
         W8(Ram::Overworld_LevelsClearedBits + static_cast<uint32_t>(x), 0x00);
     }
+    if (everyWorld) {
+        const uint8_t world = R8(Ram::Global_CurrentWorld);
+        clearsWorld_ = world < 8 ? static_cast<int8_t>(world) : -1; // not the warp zone
+        if (clearsWorld_ >= 0) {
+            for (uint32_t x = 0; x < 0x80; ++x) W8(Ram::Overworld_LevelsClearedBits + x, worldClears_[world][x]);
+        }
+    }
     // Falls into CODE_2080E5 (MainFlow's Map_2080E5).
+}
+
+// --- every world's clears (Enhanced Save) -------------------------------------------
+//
+// Not in the cartridge: SMB3 remembers one world's clears, $1D00-$1D7F (both
+// players' halves), and wipes them on entering the next -- so a world played
+// again (picked on game select, or reached again after one) starts fresh.
+// With Enhanced Save each world keeps its own. The game over's reset of the
+// current world and the ending's are kept: they change $1D00 before the save
+// that follows, which records it.
+
+const std::vector<EnhancedSaveMap::Cell>& Game::ClearableCells(uint8_t world) {
+    std::vector<EnhancedSaveMap::Cell>& cells = clearableCells_[world];
+    if (cells.empty()) {
+        EnhancedSaveMap::ClearableCells([this](uint32_t a) { return R8(a); }, world, cells);
+    }
+    return cells;
+}
+
+void Game::WorldClearsLoad() {
+    if (worldClearsLoaded_) return;
+    worldClearsLoaded_ = true;
+    for (auto& world : worldClears_) world.fill(0x00);
+    namespace Ex = Games::SMAS::EnhancedSave;
+    const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+    if (R8(block + Ex::kSmb3WorldsValid) != 0x01) return;
+    for (uint32_t player = 0; player < 2; ++player) {
+        const uint32_t base = block + Ex::kSmb3WorldClears + player * Ex::kSmb3WorldClearsPlayerSize;
+        uint32_t k = 0;
+        for (uint8_t world = 0; world < 8; ++world) {
+            for (const EnhancedSaveMap::Cell& c : ClearableCells(world)) {
+                if (k >= Ex::kSmb3WorldClearsPlayerSize * 8) break;
+                if ((R8(base + k / 8) & (0x80 >> (k % 8))) != 0) {
+                    worldClears_[world][player * 0x40 + c.byte] |= c.bit;
+                }
+                ++k;
+            }
+        }
+    }
+}
+
+void Game::WorldClearsKeep() {
+    if (clearsWorld_ < 0) return;
+    std::array<uint8_t, 0x80>& kept = worldClears_[static_cast<size_t>(clearsWorld_)];
+    kept.fill(0x00);
+    for (const EnhancedSaveMap::Cell& c : ClearableCells(static_cast<uint8_t>(clearsWorld_))) {
+        for (uint32_t half = 0; half < 0x80; half += 0x40) {
+            kept[half + c.byte] |= R8(Ram::Overworld_LevelsClearedBits + half + c.byte) & c.bit;
+        }
+    }
+}
+
+void Game::WorldClearsWrite() {
+    namespace Ex = Games::SMAS::EnhancedSave;
+    const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+    for (uint32_t player = 0; player < 2; ++player) {
+        const uint32_t base = block + Ex::kSmb3WorldClears + player * Ex::kSmb3WorldClearsPlayerSize;
+        for (uint32_t i = 0; i < Ex::kSmb3WorldClearsPlayerSize; ++i) W8(base + i, 0x00);
+        uint32_t k = 0;
+        for (uint8_t world = 0; world < 8; ++world) {
+            for (const EnhancedSaveMap::Cell& c : ClearableCells(world)) {
+                if (k >= Ex::kSmb3WorldClearsPlayerSize * 8) break;
+                if ((worldClears_[world][player * 0x40 + c.byte] & c.bit) != 0) {
+                    W8(base + k / 8, static_cast<uint8_t>(R8(base + k / 8) | (0x80 >> (k % 8))));
+                }
+                ++k;
+            }
+        }
+    }
+    W8(block + Ex::kSmb3WorldsValid, 0x01);
 }
 
 void Game::InitOverworld_CODE_29A700() {

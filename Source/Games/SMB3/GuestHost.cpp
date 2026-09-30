@@ -17,6 +17,8 @@
 //  - What they did: a hurt is CODE_27A4C7 (which checks every protection
 //    itself), a stomp CODE_279A76's bounce, points go to PointsToGive, a
 //    1UP to the player's lives, a fireball that hit bursts.
+//  - A guest's kicked shell that runs into a brick or a ? block hits it
+//    as SMB3's own shells do (GuestShellHit).
 //  - Their sprites go to the PPU with the OAM (Director::Present).
 
 #include "Games/SMB3/Game.h"
@@ -41,6 +43,10 @@ constexpr uint32_t kDATA_21B016 = 0x21B016;  // the player's hitbox: small or du
 constexpr uint32_t kDATA_21B02D = 0x21B02D;  // the tail's X offset by facing
 constexpr uint8_t kSoundContact = 0x02;      // Define_SMAS_Sound0060_Contact
 constexpr uint8_t kStompYSpeed = 0xC0;       // CODE_279A76
+constexpr uint32_t kCODE_23D83B = 0x23D83B;  // a kicked shell's block hit (CODE_2793E1's walls)
+constexpr uint32_t kDATA_21AF92 = 0x21AF92;  // the Map16 tiles a P-switch changes
+constexpr uint32_t kDATA_21AF96 = 0x21AF96;  // what each one becomes
+constexpr uint32_t kDATA_21AF9A = 0x21AF9A;  // and the $B4 value that goes with it
 
 } // namespace
 
@@ -292,6 +298,9 @@ void Game::GuestFrame() {
         W8(0x07, 0x10);
         RunLevelEngine(0x27A614, 0x00, static_cast<uint8_t>(slot), 0x00);
     }
+    for (const Guest::Events::Point& hit : events.shellHits) {
+        GuestShellHit(hit.x, hit.y);
+    }
     for (const Guest::Despawn& d : events.despawned) {
         // Gone off screen: its entry may spawn again, as a culled sprite's
         // does (CODE_279C34). Killed: it stays spawned.
@@ -300,6 +309,33 @@ void Game::GuestFrame() {
             W8(0x1B10 + index, static_cast<uint8_t>(R8(0x1B10 + index) & 0x7F));
         }
     }
+}
+
+// A guest's kicked shell ran into the cell at world (x, y): what SMB3's own
+// kicked shell does there (CODE_2793E1's wall hit) -- the tile its probe
+// reads (CODE_278EA9, with SMB3_ModifyMap16IDForPSwitchAffectedBlocks: a
+// brick a P-switch made a coin is a coin), its cell in $0C-$0F as
+// $1F78-$1F7B hold it, and CODE_23D83B, which breaks a brick, bumps a ?
+// block for its item, and leaves any other wall alone. Only on screen, as
+// CODE_279414 asks. Run after the sprite passes, as GuestPlayerLevelHits is.
+void Game::GuestShellHit(int x, int y) {
+    const int cameraX = R8(0x0210) | (R8(0x12) << 8);
+    if (x < cameraX || x >= cameraX + 0x100 || y < 0) return;
+    uint8_t tile = GuestLevelTile(x, y);
+    if (R8(Ram::Level_PSwitchTimer) != 0) {
+        for (uint32_t i = 0; i < 4; ++i) {
+            if (tile == R8(kDATA_21AF92 + i)) {
+                W8(0xB4, R8(kDATA_21AF9A + i));
+                tile = R8(kDATA_21AF96 + i);
+                break;
+            }
+        }
+    }
+    W8(0x0C, static_cast<uint8_t>(y >> 8));
+    W8(0x0D, static_cast<uint8_t>(y & 0xF0));
+    W8(0x0E, static_cast<uint8_t>(x >> 8));
+    W8(0x0F, static_cast<uint8_t>(x));
+    RunLevelEngine(kCODE_23D83B, tile, 0x00, 0x00);
 }
 
 bool Game::DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y) {

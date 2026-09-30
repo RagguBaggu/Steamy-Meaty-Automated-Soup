@@ -16,6 +16,12 @@ constexpr uint32_t kPanelYAndTilesetPtrs = 0x21D87D;
 constexpr uint32_t kPanelXPtrs = 0x21D88F;
 constexpr uint32_t kPanelSpritePtrs = 0x21D8A1;
 constexpr uint32_t kPanelLevelPtrs = 0x21D8B3;
+// SMB3_LevelData_UnknownSpriteData_27E5ED: the list of world 8's eighteen
+// filler panels, the map's path spots that pair 7-7's level with it
+// (World8SpritePtrs/World8LevelDataPtrs). No level plays it, so its enemies
+// (a Buzzy Beetle among them) are not at home in 7-7's setting, which lacks
+// their tiles.
+constexpr uint32_t kFillerPanelSprites = 0x27E5ED;
 
 // CODE_20ADCA's six sprite regions: each setting's source word table and
 // bank table, and the VRAM byte offset its $800 bytes go to.
@@ -57,8 +63,9 @@ uint32_t R24(const Reader& read, uint32_t a) { return R16(read, a) | (static_cas
 std::array<uint64_t, 256> Scan(const Reader& read) {
     std::array<uint64_t, 256> homes{};
     // Every map panel's level and sprite list (entries that are not levels
-    // -- Toad houses, spades -- point outside the level banks), then each
-    // level's alternate area, its header's first six bytes.
+    // -- Toad houses, spades -- point outside the level banks; world 8's
+    // filler panels are skipped), then each level's alternate area, its
+    // header's first six bytes.
     std::vector<std::pair<uint32_t, uint32_t>> work;
     for (uint32_t world = 0; world < 8; ++world) {
         const uint32_t yTable = 0x210000u | R16(read, kPanelYAndTilesetPtrs + world * 2);
@@ -73,7 +80,8 @@ std::array<uint64_t, 256> Scan(const Reader& read) {
     while (!work.empty()) {
         const auto [level, sprites] = work.back();
         work.pop_back();
-        if (!RomPointer(level) || !RomPointer(sprites) || !seen.insert({level, sprites}).second) {
+        if (!RomPointer(level) || !RomPointer(sprites) || sprites == kFillerPanelSprites ||
+            !seen.insert({level, sprites}).second) {
             continue;
         }
         const uint8_t setting = static_cast<uint8_t>((read(level + 9) & 0x1F) | ((read(level + 10) & 0x30) << 1));

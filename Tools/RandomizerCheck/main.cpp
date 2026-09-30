@@ -2184,6 +2184,14 @@ void CheckSmb3Enemies() {
         }
     }
     Check(!anyTag, "Normal mode: 600 frames of 1-1, no OAM entry ever tagged");
+    // World 8's filler panels pair 7-7's level with a list no level plays: a
+    // Buzzy Beetle there is not at home in 7-7's setting ($01), whose sprite
+    // regions lack its tiles. Its one home is setting $03's.
+    const auto homes = Games::SMB3::SpriteHomes::Scan([&](uint32_t a) { return r.bus.Read8(a); });
+    char buzzy[120];
+    std::snprintf(buzzy, sizeof buzzy, "the Buzzy Beetle's homes are setting $03 alone (%016llX), not world 8's filler panels'",
+                  static_cast<unsigned long long>(homes[0x70]));
+    Check(homes[0x70] == uint64_t{1} << 0x03, buzzy);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -9145,6 +9153,303 @@ void CheckSmb3ToadHouse() {
               " items), and the house lets go after the third");
 }
 
+// SMB1's and The Lost Levels' shells as guests in SMB3: a kicked one that
+// runs into a brick breaks it, as SMB3's own shells do (GuestShellHit). In
+// 1-1: the guest is stomped into its shell, small Mario walks into it from
+// the left, and it slides into a brick column a few cells on.
+void CheckSmb3GuestShellBricks() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3 as host: SMB1 and Lost Levels shells break SMB3's bricks --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 3);
+    struct Case {
+        uint8_t game, id;
+        const char* name;
+    };
+    for (const Case c : {Case{0, 0x00, "SMB1 green Koopa"}, Case{0, 0x02, "SMB1 Buzzy Beetle"},
+                         Case{0, 0x03, "SMB1 red Koopa"}, Case{1, 0x00, "Lost Levels green Koopa"},
+                         Case{1, 0x02, "Lost Levels Buzzy Beetle"}}) {
+        Rig h;
+        h.Boot(FreshDir("smas_randomizer_check_smb3_guest_shell"));
+        h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+        h.save->Records().Put(0, rec);
+        auto v8 = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        auto w8 = [&](uint32_t a, int v) { h.bus.Write8(0x7E0000u | (a & 0xFFFF), static_cast<uint8_t>(v)); };
+        bool stomped = false, broken = false;
+        int shellX = -1;
+        if (EnterSmb3OneOne(h)) {
+            for (int f = 0; f < 30; ++f) h.Frame(0);
+            const int mx = v8(Ram::Level_Player_XPosLo) | (v8(Ram::Level_Player_XPosHi) << 8);
+            // A tile CODE_23D567 breaks from the side (X = 4): in a range of
+            // DATA_21EC13/DATA_21EC03 that probe's bit allows, whose reward
+            // (DATA_21EBC3) is 6, a plain brick.
+            uint8_t brick = 0;
+            for (int t = 1; t < 256 && brick == 0; ++t) {
+                for (int i = 6; i >= 0; --i) {
+                    const auto u = static_cast<uint32_t>(i);
+                    const uint8_t base = h.bus.Read8(0x21EC13 + u);
+                    if (static_cast<uint8_t>(t - base) >= h.bus.Read8(0x21EC03 + u) ||
+                        (h.bus.Read8(0x21EC23 + 4) & h.bus.Read8(0x21EC1B + u)) == 0) {
+                        continue;
+                    }
+                    if (h.bus.Read8(0x21EBC3 + static_cast<uint8_t>(t - base + h.bus.Read8(0x21EC0B + u))) == 6) {
+                        brick = static_cast<uint8_t>(t);
+                    }
+                    break;
+                }
+            }
+            // The brick column, 128 pixels right of the guest, on the
+            // ground row and the one above it (no tileset remap).
+            const int brickX = (mx + 48 + 128) & ~0x0F;
+            auto cell = [&](int x, int y, bool flags) {
+                const uint32_t screen = static_cast<uint32_t>(x >> 8) & 0x0F;
+                const uint32_t table = flags ? 0x21821E : 0x218200;
+                uint32_t row = h.bus.Read8(table + screen * 2) | (h.bus.Read8(table + screen * 2 + 1) << 8);
+                if ((y >> 8) != 0) row += 0x100;
+                return 0x7E0000u | ((row + ((static_cast<uint32_t>(y) & 0xF0) | ((static_cast<uint32_t>(x) & 0xFF) >> 4))) & 0xFFFF);
+            };
+            for (int y : {384, 400}) {
+                h.bus.Write8(cell(brickX, y, false), brick);
+                h.bus.Write8(cell(brickX, y, true), 0x00);
+            }
+            Check(brick != 0 && h.cart->Smb3().DebugLevelTile(brickX + 8, 408) == brick,
+                  std::string(c.name) + ": a brick column staged in 1-1's tiles");
+            h.cart->Smb3().DebugSpawnGuest(c.game, c.id, mx + 48, 400);
+            h.Frame(0);
+            // Mario dropped onto it: its shell.
+            const int x = mx + 48;
+            w8(Ram::Level_Player_XPosLo, x);
+            w8(Ram::Level_Player_XPosHi, x >> 8);
+            w8(Ram::Level_Player_YPosLo, 330);
+            w8(Ram::Level_Player_YPosHi, 330 >> 8);
+            w8(Ram::Level_Player_YSpeed, 0x20);
+            w8(0xA6, 0x01);
+            bool wasFalling = false;
+            for (int f = 0; f < 120 && !stomped; ++f) {
+                h.Frame(0);
+                const int8_t ySpeed = static_cast<int8_t>(v8(Ram::Level_Player_YSpeed));
+                wasFalling = wasFalling || ySpeed > 0;
+                stomped = wasFalling && ySpeed <= -0x30;
+            }
+            // Mario back on the ground two cells left of the shell, which
+            // he walks into (blinking, so nothing hurts him).
+            for (int f = 0; f < 8; ++f) h.Frame(0);
+            const int cameraX = v8(0x0210) | (v8(0x12) << 8);
+            for (const auto& o : h.ppu.GuestObjs()) {
+                if (o.y < 192 && (shellX < 0 || cameraX + o.x < shellX)) shellX = cameraX + o.x;
+            }
+            if (shellX >= 0) {
+                const int start = shellX - 32;
+                w8(Ram::Level_Player_XPosLo, start);
+                w8(Ram::Level_Player_XPosHi, start >> 8);
+                w8(Ram::Level_Player_YPosLo, 384);
+                w8(Ram::Level_Player_YPosHi, 384 >> 8);
+                w8(Ram::Level_Player_YSpeed, 0x00);
+                for (int f = 0; f < 240 && !broken; ++f) {
+                    w8(Ram::Level_Player_HurtTimer, 0x20);
+                    h.Frame(f < 30 ? Input::kRight : 0);
+                    broken = h.cart->Smb3().DebugLevelTile(brickX + 8, 408) != brick;
+                }
+            }
+        }
+        Check(stomped && shellX >= 0 && broken,
+              std::string(c.name) + ": stomped (" + (stomped ? "yes" : "no") + "), kicked, and its shell breaks the brick (" +
+                  (broken ? "yes" : "no") + ")");
+    }
+}
+
+// Entries a level needs (Randomizer::ShellEntries, KeptEntries): 2-3's two
+// green Koopas at the end of its main area are only ever dealt a shell that
+// breaks SMB3's bricks, and 5-6's Para-Beetles are never shuffled -- in both
+// pool versions, with or without enemies from all games -- while the same
+// enemies elsewhere still shuffle. Then 2-3 and 5-6 loaded, their buffered
+// lists read back.
+void CheckSmb3RequiredEnemies() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: 2-3's Koopas stay shells, 5-6's Para-Beetles stay --\n");
+    constexpr uint32_t kList23 = 0x27F7A0, kList56 = 0x27F4F0;
+    const fs::path boot = FreshDir("smas_randomizer_check_required");
+    Rig b;
+    if (!b.Boot(boot)) {
+        Check(false, "boot");
+        return;
+    }
+    auto rom = [&](uint32_t a) { return b.bus.Read8(a); };
+    Check(rom(kList23 + 0x2B) == 0x6C && rom(kList23 + 0x2C) == 0x8B && rom(kList23 + 0x2E) == 0x6C &&
+              rom(kList23 + 0x2F) == 0x8D && rom(kList23 + 0x31) == 0xFF,
+          "2-3's main list ends with the two green Koopas, at columns $8B and $8D");
+    std::vector<uint32_t> beetles;
+    for (uint32_t y = 1; rom(kList56 + y) != 0xFF && y < 0x300; y += 3) {
+        if (rom(kList56 + y) == 0x9F) beetles.push_back(y);
+    }
+    Check(beetles.size() == 16, "5-6's main list holds 16 Para-Beetles (" + std::to_string(beetles.size()) + ")");
+
+    const auto smb3Shells = Randomizer::ShellEnemies(3), smbShells = Randomizer::ShellEnemies(0);
+    auto isShell = [&](const Randomizer::EnemyPick& p) {
+        const auto pool = p.game == 3 ? smb3Shells : (p.game <= 1 ? smbShells : std::span<const uint8_t>{});
+        return std::find(pool.begin(), pool.end(), p.id) != pool.end();
+    };
+    int picks = 0, shells = 0, guestShells = 0, kept = 0, elsewhereMoved = 0, elsewhere = 0;
+    for (uint64_t seed = 1; seed <= 64; ++seed) {
+        for (auto shuffle : {Randomizer::EnemyShuffle::OwnGame, Randomizer::EnemyShuffle::AllGames}) {
+            Randomizer::GameSettings s;
+            s.enemies = shuffle;
+            auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(s), seed);
+            for (uint16_t pool : {uint16_t{1}, uint16_t{2}}) {
+                rec.enemyMap[5] = pool;
+                for (uint32_t y : {0x2Bu, 0x2Eu}) {
+                    const auto p = Randomizer::PickEnemyAcross(3, rec.enemyMap, 0x6C, (kList23 << 8) | y);
+                    ++picks;
+                    shells += isShell(p);
+                    guestShells += isShell(p) && p.game != 3;
+                    // PickEnemy (no guests) too.
+                    const uint8_t own = Randomizer::PickEnemy(3, rec.enemyMap, 0x6C, (kList23 << 8) | y);
+                    shells -= std::find(smb3Shells.begin(), smb3Shells.end(), own) == smb3Shells.end();
+                }
+                for (uint32_t y : beetles) {
+                    const auto p = Randomizer::PickEnemyAcross(3, rec.enemyMap, 0x9F, (kList56 << 8) | y);
+                    kept += p.game == 3 && p.id == 0x9F && Randomizer::PickEnemy(3, rec.enemyMap, 0x9F, (kList56 << 8) | y) == 0x9F;
+                    // The same Para-Beetle in another list (5-6's own key
+                    // with the list moved) still shuffles.
+                    const auto q = Randomizer::PickEnemyAcross(3, rec.enemyMap, 0x9F, ((kList56 + 0x100) << 8) | y);
+                    ++elsewhere;
+                    elsewhereMoved += q.game != 3 || q.id != 0x9F;
+                }
+            }
+        }
+    }
+    char what[200];
+    std::snprintf(what, sizeof what, "2-3's two entries: %d of %d picks a brick-breaking shell (%d of them a guest's)", shells,
+                  picks, guestShells);
+    Check(shells == picks && guestShells > 0, what);
+    std::snprintf(what, sizeof what, "5-6's Para-Beetles: %d of %zu kept; the same entries in another list moved %d of %d times",
+                  kept, beetles.size() * 256, elsewhereMoved, elsewhere);
+    Check(kept == static_cast<int>(beetles.size()) * 256 && elsewhereMoved > elsewhere / 2, what);
+
+    // In play: each level loaded with an own-game record, its buffered list.
+    Randomizer::GameSettings own;
+    own.enemies = Randomizer::EnemyShuffle::OwnGame;
+    const auto rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(own), 5);
+    struct Level {
+        uint32_t level, sprites;
+        uint8_t tileset;
+        const char* name;
+    };
+    for (const Level l : {Level{0x25E920, kList23, 9, "2-3"}, Level{0x25BC18, kList56, 13, "5-6"}}) {
+        Rig r;
+        r.Boot(FreshDir("smas_randomizer_check_required_play"));
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        bool in = false;
+        if (Smb3ToMap(r, 0)) {
+            r.cart->Smb3().DebugForceLevel(l.level, l.sprites, l.tileset);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+            r.Frame(0);
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+            in = r.smb3LevelFrames >= before + 2;
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        const uint32_t list = w8(Ram::Level_SpriteDataPtrLo) | (w8(Ram::Level_SpriteDataPtrLo + 1) << 8) |
+                              (static_cast<uint32_t>(w8(Ram::Level_SpriteDataPtrLo + 2)) << 16);
+        std::string got;
+        bool ok = in && list == l.sprites;
+        int moved = 0;
+        for (uint32_t y = 1; ok && r.bus.Read8(list + y) != 0xFF && y < 0x300; y += 3) {
+            const uint8_t was = r.bus.Read8(list + y), now = w8(Ram::Level_SpriteListData + y);
+            moved += was != now;
+            if (l.sprites == kList23 && (y == 0x2B || y == 0x2E)) {
+                ok = ok && std::find(smb3Shells.begin(), smb3Shells.end(), now) != smb3Shells.end();
+                char e[16];
+                std::snprintf(e, sizeof e, " $%02X", now);
+                got += e;
+            }
+            if (l.sprites == kList56 && was == 0x9F) ok = ok && now == 0x9F;
+        }
+        std::snprintf(what, sizeof what, "%s loaded (list $%06X): %s%s; %d other entries moved", l.name, list,
+                      l.sprites == kList23 ? "its Koopas' entries hold" : "every Para-Beetle stays",
+                      got.c_str(), moved);
+        Check(ok, what);
+        if (l.sprites == kList23) r.Shot("smb3_2_3_start");
+    }
+    std::error_code ec;
+    fs::remove_all(boot, ec);
+}
+
+// 2-3 played with its end Koopas dealt SMB1's (enemies from all games): the
+// brick mound over the exit pipe, between its staircase and its column. Mario,
+// small the whole way (so every brick broken is a shell's), is carried over
+// the level to the Koopas, drops onto one and walks into the shells.
+void CheckSmb3GuestShellsIn23() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: 2-3's end with SMB1 Koopas, their shells dig to the pipe --\n");
+    constexpr uint32_t kList23 = 0x27F7A0;
+    constexpr uint8_t kBrick = 0x67; // 2-3's brick (tileset 9)
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    Randomizer::Record rec;
+    bool found = false;
+    for (uint64_t seed = 1; seed < 200 && !found; ++seed) {
+        rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), seed);
+        const auto p = Randomizer::PickEnemyAcross(3, rec.enemyMap, 0x6C, (kList23 << 8) | 0x2B);
+        const auto q = Randomizer::PickEnemyAcross(3, rec.enemyMap, 0x6C, (kList23 << 8) | 0x2E);
+        found = p.game == 0 && q.game == 0;
+    }
+    Check(found, "a seed deals both of 2-3's end Koopas to SMB1");
+    Rig r;
+    r.Boot(FreshDir("smas_randomizer_check_2_3"));
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    bool in = false;
+    if (Smb3ToMap(r, 0)) {
+        r.cart->Smb3().DebugForceLevel(0x25E920, kList23, 9);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+        r.Frame(0);
+        const int before = r.smb3LevelFrames;
+        for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+        in = r.smb3LevelFrames >= before + 2;
+    }
+    auto v8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto w8 = [&](uint32_t a, int v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), static_cast<uint8_t>(v)); };
+    auto bricks = [&] {
+        int n = 0;
+        for (int row = 0x0C; row <= 0x19; ++row) {
+            for (int col = 0x80; col <= 0x90; ++col) n += r.cart->Smb3().DebugLevelTile(col * 16 + 8, row * 16 + 8) == kBrick;
+        }
+        return n;
+    };
+    const int before = bricks();
+    // Carried: X two pixels a frame at row $0E, over column $8A.
+    for (int f = 0; in && f < 3000; ++f) {
+        const int mx = v8(Ram::Level_Player_XPosLo) | (v8(Ram::Level_Player_XPosHi) << 8);
+        if (mx >= 0x8A * 16) break;
+        w8(Ram::Level_Player_HurtTimer, 0x20);
+        w8(Ram::Level_Player_XPosLo, mx + 2);
+        w8(Ram::Level_Player_XPosHi, (mx + 2) >> 8);
+        w8(Ram::Level_Player_YPosLo, 0xE0);
+        w8(Ram::Level_Player_YPosHi, 0x00);
+        w8(Ram::Level_Player_YSpeed, 0x00);
+        r.Frame(0);
+    }
+    // Dropped, a step right into the shells and one back, then left alone.
+    bool small = true;
+    for (int g = 0; in && g < 600; ++g) {
+        w8(Ram::Level_Player_HurtTimer, 0x20);
+        r.Frame(g >= 60 && g < 90 ? Input::kRight : (g >= 150 && g < 180 ? Input::kLeft : 0));
+        small = small && v8(Ram::Level_Player_CurrentPowerUp) == 0;
+    }
+    r.Shot("smb3_2_3_guest_shells");
+    char what[160];
+    std::snprintf(what, sizeof what, "the SMB1 shells break %d of the mound's %d bricks (small Mario breaks none)",
+                  before - bricks(), before);
+    Check(in && small && before - bricks() >= 5, what);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -9257,6 +9562,10 @@ int main(int argc, char** argv) {
         CheckSmb3SpecialHouses();
     } else if (g_only == "slopes") {
         CheckSmbGuestOnSlopes();
+    } else if (g_only == "shellbricks") {
+        CheckSmb3GuestShellBricks();
+        CheckSmb3RequiredEnemies();
+        CheckSmb3GuestShellsIn23();
     } else if (g_only == "bros") {
         CheckCatalogue();
         CheckSmb3MapSprites();
@@ -9281,6 +9590,9 @@ int main(int argc, char** argv) {
         CheckSmb3Enemies();
         CheckSmb3TallPick();
         CheckSmb3Guests();
+        CheckSmb3GuestShellBricks();
+        CheckSmb3RequiredEnemies();
+        CheckSmb3GuestShellsIn23();
         CheckSmb3ToadHouse();
         CheckSmb3ToadHouseMessage();
         CheckSmb3MapSprites();

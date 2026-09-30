@@ -137,6 +137,13 @@ struct Events {
     std::vector<int> attacksUsed;      // Attack::id of each attack a guest absorbed
     std::vector<Despawn> despawned;
     std::vector<int> enemiesHit; // HostEnemy::id of each host enemy a guest's shell hit
+    // The cells a guest's kicked shell ran into this frame (a world point in
+    // each). A host whose own shells break bricks and bump blocks from the
+    // side (SMB3) treats each as its own shell's hit; the others ignore them.
+    struct Point {
+        int x = 0, y = 0;
+    };
+    std::vector<Point> shellHits;
 };
 
 // One guest game's copy of itself.

@@ -100,6 +100,30 @@ EnemyKind EnemyKindOf(uint8_t game, uint8_t id);
 const char* EnemyKindName(EnemyKind kind);
 // The IDs that rule keeps, for a test to sweep.
 std::span<const uint8_t> ProgressionEnemies(uint8_t game);
+// A list entry whose enemy the level needs for its kicked shell, which
+// breaks the bricks it bounces between (SMB3's 2-3): whatever the pools say,
+// it is dealt one of ShellEnemies' -- the host's own, or a guest game's when
+// the record has enemies from all games. `id` is the entry's own enemy; the
+// entry's key is (list << 8) | offset, as SMB3's list shuffle makes it.
+struct ShellEntry {
+    uint8_t game;
+    uint32_t list;
+    uint8_t offset;
+    uint8_t id;
+};
+std::span<const ShellEntry> ShellEntries();
+// A level's enemies it cannot be finished without, where the same enemy
+// elsewhere is shuffled (SMB3's 5-6 and its Para-Beetles): every entry of
+// the list at `list` naming `id` spawns as itself, in every pool version.
+struct KeptEntry {
+    uint8_t game;
+    uint32_t list;
+    uint8_t id;
+};
+std::span<const KeptEntry> KeptEntries();
+// `game`'s enemies whose kicked shell breaks a host's bricks (for SMB1's and
+// The Lost Levels', as guests in SMB3).
+std::span<const uint8_t> ShellEnemies(uint8_t game);
 
 // Record::enemyMap for an enemy shuffle: the enemy seed (four 16-bit words,
 // low first), the flags and the version of the pools it was made for (1:

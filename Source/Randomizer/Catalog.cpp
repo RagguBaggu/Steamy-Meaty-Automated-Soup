@@ -1,6 +1,7 @@
 #include "Randomizer/Catalog.h"
 
 #include <array>
+#include <optional>
 
 #include "Randomizer/Characters.h"
 #include "Randomizer/Rng.h"
@@ -330,6 +331,30 @@ bool KindsTrade(EnemyKind entry, EnemyKind k, bool waterAnywhere) {
 // gaps; the falling log, a platform.
 constexpr std::array<uint8_t, 10> kSmb2uProgression = {0x0A, 0x0B, 0x0C, 0x12, 0x13, 0x1C, 0x1E, 0x26, 0x3B, 0x41};
 
+// Entries whose enemy a level needs for its shell (plan §5): a kicked shell
+// that breaks bricks as it bounces between them. SMB3's 2-3: the two green
+// Koopas at the end of the main area ($27F7A0, SMB3_LevelData_2_3_Sprite_Main,
+// its last two entries) are the way through the brick wall there; without
+// them it takes a P-switch run few players can make. Such an entry is dealt
+// only enemies with a shell that breaks the host's bricks: SMB3's Koopas and
+// Buzzy Beetle, and as guests (GuestShellHit) SMB1's and The Lost Levels'.
+// Checked before the pools, in every pool version, like the progression
+// enemies: a record made before this rule still gets a shell there. (The
+// same for KeptEntries, below.)
+constexpr ShellEntry kShellEntries[] = {
+    {3, 0x27F7A0, 0x2B, 0x6C},
+    {3, 0x27F7A0, 0x2E, 0x6C},
+};
+// SMB3's 5-6 ($27F4F0, SMB3_LevelData_5_6_Sprite_Main): its sixteen
+// Para-Beetles ($9F) are the auto-scroller's ground -- ridden across the
+// sky, near impossible without them. Para-Beetles in other lists shuffle.
+constexpr KeptEntry kKeptEntries[] = {
+    {3, 0x27F4F0, 0x9F},
+};
+// Each game's enemies with such a shell. SMB2U has none.
+constexpr std::array<uint8_t, 4> kSmbShells = {0x00, 0x01, 0x02, 0x03}; // the Koopas, the Buzzy Beetle
+constexpr std::array<uint8_t, 3> kSmb3Shells = {0x6C, 0x6D, 0x70};       // the Koopas, the Buzzy Beetle
+
 bool Contains(std::span<const uint8_t> pool, uint8_t id) {
     for (uint8_t p : pool) {
         if (p == id) return true;
@@ -341,6 +366,20 @@ bool Contains(std::span<const uint8_t> pool, uint8_t id) {
 
 std::span<const uint8_t> ProgressionEnemies(uint8_t game) {
     if (game == 2) return kSmb2uProgression;
+    return {};
+}
+
+std::span<const ShellEntry> ShellEntries() {
+    return kShellEntries;
+}
+
+std::span<const KeptEntry> KeptEntries() {
+    return kKeptEntries;
+}
+
+std::span<const uint8_t> ShellEnemies(uint8_t game) {
+    if (game == 0 || game == 1) return kSmbShells;
+    if (game == 3) return kSmb3Shells;
     return {};
 }
 
@@ -395,6 +434,27 @@ uint64_t EnemySeed(const std::vector<uint16_t>& enemyMap) {
            (static_cast<uint64_t>(enemyMap[2]) << 32) | (static_cast<uint64_t>(enemyMap[3]) << 48);
 }
 
+// The pick the level's own needs make, before any pool: a KeptEntries
+// entry's own enemy; a ShellEntries entry's one of the host's shells or,
+// with `guests`, a guest game's. Nothing for any other entry.
+std::optional<EnemyPick> PickRequired(uint8_t game, uint8_t guests, const std::vector<uint16_t>& enemyMap, uint8_t id,
+                                      uint32_t key) {
+    for (const KeptEntry& e : kKeptEntries) {
+        if (e.game == game && e.id == id && (key >> 8) == e.list) return EnemyPick{game, id};
+    }
+    for (const ShellEntry& e : kShellEntries) {
+        if (e.game != game || e.id != id || key != ((e.list << 8) | e.offset)) continue;
+        std::vector<EnemyPick> pool;
+        for (int step = 0; step < kGameCount + 1; ++step) {
+            const uint8_t g = step == 0 ? game : static_cast<uint8_t>(step - 1);
+            if (step > 0 && (g == game || (guests & (1u << g)) == 0)) continue;
+            for (uint8_t shell : ShellEnemies(g)) pool.push_back({g, shell});
+        }
+        return pool[static_cast<size_t>(HashU64(key, EnemySeed(enemyMap)) % pool.size())];
+    }
+    return std::nullopt;
+}
+
 // Pool version 2: every enemy of a kind that may take `id`'s entry, from
 // `game` and then each game in `guests` in game order.
 EnemyPick PickByKind(uint8_t game, uint8_t guests, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
@@ -426,6 +486,9 @@ EnemyPick PickEnemyAcross(uint8_t game, const std::vector<uint16_t>& enemyMap, u
     }
     // The record's guest games, less any this build cannot run.
     const uint8_t guests = static_cast<uint8_t>((enemyMap[4] >> kEnemyFlagGuestShift) & GuestEnemyGames());
+    if (const auto required = PickRequired(game, guests, enemyMap, id, key)) {
+        return *required;
+    }
     if (enemyMap[5] == 2) {
         return PickByKind(game, guests, enemyMap, id, key);
     }
@@ -456,6 +519,9 @@ EnemyPick PickEnemyAcross(uint8_t game, const std::vector<uint16_t>& enemyMap, u
 uint8_t PickEnemy(uint8_t game, const std::vector<uint16_t>& enemyMap, uint8_t id, uint32_t key) {
     if (enemyMap.size() < kEnemyMapSize || (enemyMap[5] != 1 && enemyMap[5] != 2)) {
         return id;
+    }
+    if (const auto required = PickRequired(game, 0, enemyMap, id, key)) {
+        return required->id;
     }
     if (enemyMap[5] == 2) {
         return PickByKind(game, 0, enemyMap, id, key).id;

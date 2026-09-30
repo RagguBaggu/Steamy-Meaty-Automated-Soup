@@ -13,6 +13,7 @@
 #include "Games/Guest/Guest.h"
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
+#include "Games/SMB3/EnhancedSaveMap.h"
 #include "Randomizer/CheckTints.h"
 
 namespace Soup {
@@ -520,6 +521,18 @@ private:
     bool MapLoad_CODE_2080E5();                 // $2080E5: every return to the map, up to the loop
     void UnpackSaveBuffer_CODE_2081B5();        // $2081B5: $7FFB00 into the game's RAM
     bool MapLoad_CODE_208251();                 // $208251: the load proper, up to the loop
+    // --- every world's clears (Enhanced Save; Overworld.cpp): port state ---
+    // Each world's $1D00-$1D7F as it was left, but only its clearable cells
+    // (EnhancedSaveMap::ClearableCells): loaded from the file's block once,
+    // kept as worlds are left, written back at every save.
+    void WorldClearsLoad();            // from the block, once a game
+    void WorldClearsKeep();            // $1D00 into the world it belongs to
+    void WorldClearsWrite();           // every world into the block
+    const std::vector<EnhancedSaveMap::Cell>& ClearableCells(uint8_t world);
+    std::array<std::array<uint8_t, 0x80>, 8> worldClears_{};
+    std::array<std::vector<EnhancedSaveMap::Cell>, 8> clearableCells_{};
+    bool worldClearsLoaded_ = false;
+    int8_t clearsWorld_ = -1; // the world $1D00 holds, or -1
     Next MapLoop_CODE_20843B(bool fromHead);    // $20843B: the map's frame loop, until it leaves
 
     // --- the level entry (LevelEntry.cpp, M3 Unit 3) ---
@@ -750,6 +763,7 @@ private:
     Guest::HostView GuestHostView() const;
     static bool EngineSpawnHook(void* context, uint16_t idOffset, bool vertical);
     void GuestFrame();   // the level loop, after the sprite passes
+    void GuestShellHit(int x, int y); // a guest's kicked shell ran into a block
     void GuestPresent(); // with the OAM
     void GuestForget();  // a new list, or the level is over
     // A guest player (GuestPlayerHost.cpp, R6.3): port state, not WRAM.

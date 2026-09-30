@@ -1052,6 +1052,8 @@ private:
     bool GuestReportsHurt();
     bool GuestReportsScore();
     bool GuestReportsExtraLife();
+    bool GuestKickedShell(uint8_t slot) const; // a Koopa's or Buzzy Beetle's shell, kicked
+    void GuestReportsShellHit(uint8_t slot);   // SpriteWallProbe: a kicked shell ran into a wall
     bool guestMode_ = false;
     // --- as a host (SmbHost.inc): port state, not WRAM ---
     Guest::Director* guestDirector_ = nullptr;

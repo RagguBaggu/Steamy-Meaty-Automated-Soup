@@ -134,8 +134,26 @@ std::string CatalogJson() {
             }
             kinds += std::string(kinds.empty() ? "" : ", ") + Quoted(EnemyKindName(k)) + ": [" + list + "]";
         }
+        // The entries a level needs: dealt only a brick-breaking shell
+        // (ShellEntries, from this game's shells or a guest game's), or kept
+        // as themselves (KeptEntries).
+        std::string shells, shellEntries, keptEntries;
+        for (uint8_t id : ShellEnemies(g)) {
+            shells += (shells.empty() ? "" : ", ") + Hex(id, 2);
+        }
+        for (const ShellEntry& e : ShellEntries()) {
+            if (e.game != g) continue;
+            shellEntries += std::string(shellEntries.empty() ? "" : ", ") + "{\"list\": " + Hex(e.list, 6) +
+                            ", \"offset\": " + Hex(e.offset, 2) + ", \"id\": " + Hex(e.id, 2) + "}";
+        }
+        for (const KeptEntry& e : KeptEntries()) {
+            if (e.game != g) continue;
+            keptEntries += std::string(keptEntries.empty() ? "" : ", ") + "{\"list\": " + Hex(e.list, 6) +
+                           ", \"id\": " + Hex(e.id, 2) + "}";
+        }
         j += "      \"enemies\": {\"land\": [" + land + "], \"water\": [" + water + "], \"progression\": [" +
-             progression + "], \"kinds\": {" + kinds + "}}\n";
+             progression + "], \"kinds\": {" + kinds + "}, \"shells\": [" + shells + "], \"shell_entries\": [" +
+             shellEntries + "], \"kept_entries\": [" + keptEntries + "]}\n";
         j += std::string("    }") + (g + 1 < kGameCount ? ",\n" : "\n");
     }
     j += "  ]\n}\n";
