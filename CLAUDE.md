@@ -1177,7 +1177,11 @@ here.
   (`ItemOptionsFor`; SMB3's through `LevelEngine::PowerUpRules` at
   `CODE_23C261`), and what acts once -- tiers, 1-ups, SMB3 box items --
   through `Games::SMAS::ApplyArchipelagoItems` and each game's
-  `ApplyArchipelagoItem` at a clean point.
+  `ApplyArchipelagoItem` at a clean point. **AP1.4:** the world and level
+  unlocks (`slot_data`'s `access`, `Randomizer::SlotAccess`) gate a tied
+  file -- game select offers only open slots, a locked next level or warp
+  goes back to game select (`Boot::ResetToGameSelect`), SMB3's map refuses a
+  locked panel and its throne room skips to the next open world.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

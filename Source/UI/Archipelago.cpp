@@ -56,6 +56,7 @@ std::string RoomSeed(Archipelago::Client& client) {
 
 struct Run {
     std::string slotData; // the text these came from
+    uint8_t access = 0;   // Randomizer::AccessMode
     std::vector<Randomizer::Record> records;
     std::string error;    // why slot_data cannot be played, or ""
 };
@@ -77,6 +78,7 @@ const Run& SlotRun(Archipelago::Client& client) {
             g_run.error = error;
         } else {
             g_run.records = Randomizer::RecordsFromArchipelago(run, error);
+            g_run.access = run.access;
             g_run.error = error;
         }
         if (!g_run.error.empty()) {
@@ -256,7 +258,7 @@ void DrawStartNotice(UIContext& ctx, Archipelago::Client& client, const std::str
     const Run& run = SlotRun(client);
     const bool slotReady = client.GetState() == Archipelago::State::Connected && !run.records.empty();
     const char letter = static_cast<char>('A' + request->file);
-    const Randomizer::ArchipelagoLink here{client.Server(), client.Slot(), seed, 0};
+    const Randomizer::ArchipelagoLink here{client.Server(), client.Slot(), seed, 0, run.access};
 
     // What is wrong -- or nothing, once the file can be tied to this slot's
     // run: a new file, or one of this multiworld without its records.

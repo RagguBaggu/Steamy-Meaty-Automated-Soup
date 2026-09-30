@@ -84,6 +84,14 @@ Unlocks UnlocksFrom(const std::vector<uint32_t>& items);
 // 3/2 -- `normal` scaled and rounded down, at least 1 once held.
 uint16_t StarmanTime(uint8_t tier, uint16_t normal);
 
+// What a slot needs to be played (docs/AP1_PLAN.md §10.1): its world's
+// unlock, its own, or both.
+enum class AccessMode : uint8_t { Worlds = 0, Levels = 1, Both = 2 };
+// Per slot of `game` (Levels(game)'s order), whether it may be played.
+std::vector<bool> SlotAccess(const Unlocks& unlocks, uint8_t game, AccessMode mode);
+// Per world of `game`, whether any of its slots may be played.
+std::vector<bool> WorldAccess(const Unlocks& unlocks, uint8_t game, AccessMode mode);
+
 // What a game's Options take from the unlocks (each game's Options say what
 // the fields do there; -1 is the cartridge's own).
 struct GameItemOptions {

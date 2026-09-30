@@ -90,6 +90,9 @@ public:
     // Set by every `JML SMAS_ResetToSMASTitleScreen_Main` site; Cartridge
     // consumes it after the frame.
     bool TakeExitToShellRequest();
+    // Not in the cartridge: the exit is Archipelago's access sending the game
+    // back to game select (not the title). Taken once, with the exit.
+    bool TakeExitToGameSelect() { return std::exchange(exitToGameSelect_, false); }
 
     // Not in the cartridge: levels from other games (Games/Common/Foreign.h,
     // plan §4.4). As a guest, after Init: straight into the level the save
@@ -175,6 +178,12 @@ public:
         // points); -1, the default, the cartridge's $23.
         int8_t powerUpCap = -1;
         int16_t starTime = -1;
+        // Archipelago's access (docs/AP1_PLAN.md §10.1): per slot (world << 2
+        // | level), whether the file may play it. A level about to load in a
+        // slot that is not open -- the next one after a clear, a warp's --
+        // sends the game back to game select instead, which offers only open
+        // slots. Empty, the default: every slot.
+        std::vector<bool> slotAccess;
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
@@ -285,6 +294,7 @@ public:
     void DebugRunVBlank() { VBlankRoutine(); }
 
 private:
+    bool exitToGameSelect_ = false; // TakeExitToGameSelect
     // --- RAM by address (RamMap.cpp): every RAM variable is a view onto
     // bus WRAM (Games/Common/WramView.h), so these are bus accesses ---
     uint8_t ReadRam(uint16_t address) const;
@@ -353,6 +363,9 @@ private:
     };
     bool RandoLevelShuffleOn() const;
     bool RandoEnterSlot();
+    // Options::slotAccess: the counters name a slot the file may not play
+    // (not while they hold a content's coordinates: a death replays it).
+    bool RandoSlotLocked() const;
     void RandoLeaveToSlot(int player);
     // The check catalogue: the level the counters name (the content's, in a
     // shuffled level) was left by the flagpole, the axe or a warp pipe.

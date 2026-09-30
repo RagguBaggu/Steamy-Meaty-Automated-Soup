@@ -147,6 +147,29 @@ uint16_t StarmanTime(uint8_t tier, uint16_t normal) {
     return static_cast<uint16_t>(std::max<uint32_t>(t, 1));
 }
 
+std::vector<bool> SlotAccess(const Unlocks& u, uint8_t game, AccessMode mode) {
+    std::vector<bool> out;
+    if (game >= kGameCount) return out;
+    const auto levels = Levels(game);
+    out.resize(levels.size(), false);
+    for (size_t i = 0; i < levels.size(); ++i) {
+        const bool world = levels[i].world < u.worlds[game].size() && u.worlds[game][levels[i].world];
+        const bool level = i < u.levels[game].size() && u.levels[game][i];
+        out[i] = mode == AccessMode::Worlds ? world : mode == AccessMode::Levels ? level : world && level;
+    }
+    return out;
+}
+
+std::vector<bool> WorldAccess(const Unlocks& u, uint8_t game, AccessMode mode) {
+    std::vector<bool> out(WorldCount(game), false);
+    const auto levels = Levels(game);
+    const std::vector<bool> slots = SlotAccess(u, game, mode);
+    for (size_t i = 0; i < slots.size(); ++i) {
+        if (slots[i] && levels[i].world < out.size()) out[levels[i].world] = true;
+    }
+    return out;
+}
+
 GameItemOptions ItemOptionsFor(const Unlocks& u, uint8_t game) {
     GameItemOptions o;
     if (game >= kGameCount) return o;

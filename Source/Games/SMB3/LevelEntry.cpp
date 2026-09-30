@@ -420,6 +420,13 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
     // CODE_2086FB.
+    if (RandoPanelLocked(battle != 0)) {
+        // Not in the cartridge: Archipelago's access -- a panel (or a warp
+        // pipe's world) the file may not play yet: a buzz, and the map again.
+        W8(Ram::Global_SoundCh3, 0x2A); // Sound0063_Wrong
+        W8(Ram::Overworld_CurrentProcess, 0x06); // as CODE_209164 leaves a return, with nothing cleared
+        return Next::Map_2080E5;
+    }
     CheckEnterLevel(battle != 0); // not in the cartridge: the check catalogue (Randomizer.cpp)
     const int characterSlot = RandoPanelSlot(battle != 0); // (before the pick marks it played)
     RandoPickLevel(battle != 0); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
@@ -1139,6 +1146,17 @@ Game::Next Game::ThroneRoom_CODE_208FC2() {
         ++y;
     }
     W8(Ram::Global_CurrentWorld, static_cast<uint8_t>(R8(Ram::Global_CurrentWorld) + 1));
+    // Not in the cartridge: Archipelago's access -- on to the next world the
+    // file may play, or back to game select when none is left.
+    if (!options_.worldAccess.empty()) {
+        uint8_t next = R8(Ram::Global_CurrentWorld);
+        while (next < 8 && next < options_.worldAccess.size() && !options_.worldAccess[next]) ++next;
+        if (next >= 8 || next >= options_.worldAccess.size()) {
+            exitToGameSelect_ = true;
+            ExitToShell();
+        }
+        W8(Ram::Global_CurrentWorld, next);
+    }
     return Next::Map_2080B9;
 }
 

@@ -251,6 +251,39 @@ void Game::CheckEnterLevel(bool battle) {
     checkPanel_ = panel;
 }
 
+// The panel the player stands on, before the level shuffle names its
+// content (CheckEnterLevel's reading of the map), against the access; the
+// warp zone's pipes against the worlds (CODE_29BF84 put the pipe's world in
+// $042A). What is not a level panel -- a Toad house, a spade game, a Hammer
+// Bro -- is the world's, which the player is already in.
+bool Game::RandoPanelLocked(bool battle) const {
+    if (battle || foreign_ || (options_.slotAccess.empty() && options_.worldAccess.empty())) {
+        return false;
+    }
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    if (world == 0x08) {
+        const uint8_t to = R8(0x042A);
+        return to < options_.worldAccess.size() && !options_.worldAccess[to];
+    }
+    const auto levels = Randomizer::Levels(3);
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    const uint8_t mapSprite = R8(Ram::Overworld_OWSprIDBeingEntered);
+    uint16_t panel = 0;
+    if (LevelByPosition(mapSprite) && !BattleMapSprite(mapSprite)) {
+        const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + player);
+        const uint8_t xHi = R8(Ram::Overworld_Mario_XPosHi + player), xLo = R8(Ram::Overworld_Mario_XPosLo + player);
+        panel = static_cast<uint16_t>((world << 12) | ((yPos >> 4) << 8) | static_cast<uint8_t>((xHi << 4) | (xLo >> 4)));
+    } else if (mapSprite == kAirshipMapSprite) {
+        for (const Randomizer::LevelEntry& e : levels) {
+            if (e.world == world && e.kind == Randomizer::LevelKind::WorldBoss) panel = e.id;
+        }
+    }
+    for (size_t i = 0; i < levels.size(); ++i) {
+        if (levels[i].id == panel) return i < options_.slotAccess.size() && !options_.slotAccess[i];
+    }
+    return false;
+}
+
 void Game::CheckLeaveLevel() {
     // A clear of a level whose $D4 controller asked for the white Toad house
     // ($7E3964 = 1, reset at every level's start): the house the map may now

@@ -513,8 +513,39 @@ client, `apclientpp`.
   (the catalogue and `'APIT'`). A/B: with `ItemOptionsFor` returning the
   cartridge's defaults all eight cap checks fail; with the games' hooks
   stubbed the three landing checks do.
-- Not yet: the warp whistle limited to unlocked worlds, and the world and
-  level unlocks themselves -- AP1.4.
+- The world and level unlocks themselves are AP1.4.
+
+**AP1.4 (2026-09-29): the world and level unlocks.**
+
+- `slot_data` has `"access": "worlds" | "levels" | "both"` (default worlds),
+  kept in the file's `'APST'` (layout 2; layout 1 reads as worlds) so
+  offline play knows it. `Randomizer::SlotAccess` / `WorldAccess` turn the
+  unlocks into the open slots. Only a file tied to its multiworld is gated.
+- **Game select** (`Boot::Options::archipelagoSlots`, filled by
+  `Games::SMAS::ArchipelagoAccessFor` for every tied file): the position
+  shown is an open slot (the saved one if open, else the first), Left/Right
+  step through the open slots only -- worlds and levels in SMB1, The Lost
+  Levels and SMB2, worlds in SMB3 -- and a Start where nothing is open
+  buzzes. The "furthest reached" limit does not apply: the items decide.
+- **In the games**, a level about to load in a locked slot goes back to
+  game select (the user's call; `Boot::ResetToGameSelect`, the reset then
+  GameMode01's own set-up and sample upload, never the title), which offers
+  the open ones: SMB1's and The Lost Levels' `LoadLevelID` and their warp
+  zones (`RandoSlotLocked`), SMB2's level preview. A death replays the
+  content, never gated. The pause menu's END still goes to the title.
+- **SMB3**: a panel that is not open -- its slot as the map position names it,
+  before the shuffle -- buzzes and the map comes back with the player on it
+  (process 6, nothing cleared); so does a warp zone pipe to a locked world
+  (the whistle's way into a world). The throne room goes on to the next open
+  world, or back to game select when none is left.
+- Tests: `RandomizerCheck --only apaccess` (the three modes; game select
+  stepping past a locked world; a locked 2-1 sending SMB1, The Lost Levels
+  and SMB2 back to the title and an open one playing; SMB3's locked 1-2 panel
+  refused), each locked case landing on game select. A/B: with every slot
+  open all six fail; with the reset going to the title the three game-select
+  landings do.
+- Not covered by a run yet: the throne room's next open world and the warp
+  zone's locked pipe (both reached only after a world's boss or a whistle).
 - Tests: `--only mushrooms` (a report per Mushroom, the cap tinted in the
   useful colour and only its reds, untinted once collected; the PPU's OBJ
   tint unit check), `--only white` (the house's check at the clear with 44

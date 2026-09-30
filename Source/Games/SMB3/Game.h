@@ -142,6 +142,9 @@ public:
 
     // Set by ExitToShell(); Cartridge consumes it after the frame.
     bool TakeExitToShellRequest();
+    // Not in the cartridge: the exit is Archipelago's access sending the game
+    // back to game select (not the title). Taken once, with the exit.
+    bool TakeExitToGameSelect() { return std::exchange(exitToGameSelect_, false); }
 
     // --- debug / headless verification ---
     bool NmiEnabled() const { return nmiEnabled_; }
@@ -283,6 +286,14 @@ public:
         uint8_t suits = 0x07;
         int16_t starTime = -1;
         bool starSlow = false; // the 1.5x Starman: $E0 counted down two frames in three
+        // Archipelago's access (docs/AP1_PLAN.md §10.1): per level panel
+        // (Randomizer::Levels(3)'s order) and per world, whether the file may
+        // play it. Entering a panel that is not open, or a warp zone pipe to
+        // a world that is not, buzzes and puts the map back; the throne room
+        // goes on to the next open world, or back to game select when none
+        // is left. Empty, the default: every panel and world.
+        std::vector<bool> slotAccess;
+        std::vector<bool> worldAccess;
         // A randomized run: a cleared level panel can be entered again, as
         // with Enhanced Save, whatever that option says (CODE_238BA7's
         // re-entry; the cleared bits themselves are Enhanced Save's).
@@ -340,6 +351,7 @@ public:
     uint32_t DebugAreaData() const { return pickupAreaData_; }
 
 private:
+    bool exitToGameSelect_ = false; // TakeExitToGameSelect
     // --- WRAM and registers, through the bus (see point 2 above) ---
     uint8_t R8(uint32_t address) const;
     void W8(uint32_t address, uint8_t value);
@@ -728,6 +740,7 @@ private:
     void ReportPickupHits(const std::vector<uint32_t>& hits);
     void CheckEnterLevel(bool battle);               // CODE_2086FB, before RandoPickLevel
     void CheckLeaveLevel();                          // CODE_208F7C
+    bool RandoPanelLocked(bool battle) const;        // Options::slotAccess, at CODE_2086FB
     void RandoRaiseWhiteHouse();                     // the map loaded (CODE_2080E5): an earned white house
     static bool ToadHouseChestClosed(void* context, int chest); // LevelEngine::ToadHouse::chestClosed
     uint32_t debugForceLevel_ = 0, debugForceSprites_ = 0;

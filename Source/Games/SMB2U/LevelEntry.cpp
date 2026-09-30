@@ -112,6 +112,12 @@ constexpr uint8_t kDATA_14D863[] = {0xF0, 0x00, 0x00, 0xF0, 0x00, 0x00, 0x00};
 
 void Game::LevelPreviewHoldAndExit_CODE_118921() {
     // CODE_118921 ($1188C5; line 1086).
+    // Not in the cartridge: Archipelago's access -- a slot the file may not
+    // play yet goes back to game select (Options::slotAccess).
+    if (RandoSlotLocked()) {
+        exitToGameSelect_ = true;
+        ExitToShell();
+    }
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));

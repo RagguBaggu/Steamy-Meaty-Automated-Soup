@@ -1582,6 +1582,9 @@ uint8_t Game::ReadLevelIDByte() {
 
 void Game::LoadLevelID() {
     // CODE_0EC34C.
+    // Not in the cartridge: Archipelago's access -- a slot the file may not
+    // play yet goes back to game select (Options::slotAccess).
+    if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true;
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     sublevelIDAndTileset_ = ReadLevelIDByte();
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);

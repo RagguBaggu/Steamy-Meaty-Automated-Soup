@@ -136,6 +136,9 @@ public:
 
     // Set by ExitToShell(); Cartridge consumes it after the frame.
     bool TakeExitToShellRequest();
+    // Not in the cartridge: the exit is Archipelago's access sending the game
+    // back to game select (not the title). Taken once, with the exit.
+    bool TakeExitToGameSelect() { return std::exchange(exitToGameSelect_, false); }
 
     // Opt-in changes from the cartridge's behaviour (the app's Enhancements
     // menu): faithful defaults, set by the app before each frame, never read
@@ -166,6 +169,11 @@ public:
         // $3F.
         int8_t healthUpgrades = -1;
         int16_t starTime = -1;
+        // Archipelago's access (docs/AP1_PLAN.md §10.1): per slot
+        // (Level_CurrentLevel's numbering), whether the file may play it. A
+        // slot that is not open -- the next one after a clear, a warp jar's --
+        // goes back to game select at its preview. Empty: every slot.
+        std::vector<bool> slotAccess;
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
@@ -326,6 +334,7 @@ public:
     void GuestPlayerEngineHurt();               // CODE_129A52
 
 private:
+    bool exitToGameSelect_ = false; // TakeExitToGameSelect
     // --- WRAM, through the bus (see point 2 above) ---
     uint8_t R8(uint32_t address) const;
     void W8(uint32_t address, uint8_t value);
@@ -403,7 +412,8 @@ private:
     // world, $0629 and the checkpoint hold the content's; the slot comes back
     // at a clear, a game over and a save.
     bool RandoLevelShuffleOn() const;
-    void RandoEnterSlot();        // top of CODE_118921: the slot -> its level
+    void RandoEnterSlot();
+    bool RandoSlotLocked() const; // Options::slotAccess: Level_CurrentLevel names a slot not open        // top of CODE_118921: the slot -> its level
     void RandoLeaveToSlot();      // a clear or a game over
     uint8_t RandoShownLevel() const;  // the level the screens name: the slot
     uint8_t RandoWorldOfLevel(uint8_t level) const;

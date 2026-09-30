@@ -1,5 +1,6 @@
 #include "UI/GameOptions.h"
 
+#include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "UI/CVar.h"
@@ -33,6 +34,10 @@ void ApplyGameOptions(UIContext& ctx) {
         // Archipelago: the starts the app has to answer (another multiworld's
         // file, an untied one, a game outside the run).
         shell.archipelagoAskMask = Randomizer::ArchipelagoStartsToAsk(ctx.saveData->Records(), ArchipelagoRoomSeed());
+        // And which slots each tied file's unlocks open (docs/AP1_PLAN.md §10.1).
+        if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Archipelago) {
+            Games::SMAS::ArchipelagoAccessFor(ctx.saveData->Records(), shell);
+        }
     }
     cart->Shell().SetOptions(shell);
 
@@ -42,6 +47,11 @@ void ApplyGameOptions(UIContext& ctx) {
     const std::optional<Randomizer::Unlocks> unlocks = ActiveUnlocks(ctx);
     auto items = [&unlocks](uint8_t game) {
         return unlocks ? Randomizer::ItemOptionsFor(*unlocks, game) : Randomizer::GameItemOptions{};
+    };
+    // And the access (§10.1): the slots each game may play.
+    const std::optional<Randomizer::AccessMode> access = ActiveAccessMode(ctx);
+    auto slots = [&unlocks, access](uint8_t game) {
+        return unlocks && access ? Randomizer::SlotAccess(*unlocks, game, *access) : std::vector<bool>{};
     };
 
     Games::SMB1::Game::Options smb1;
@@ -72,6 +82,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smb1.playAs = ActivePlayAs(ctx);
     smb1.powerUpCap = items(0).powerUpCap;
     smb1.starTime = items(0).starTime;
+    smb1.slotAccess = slots(0);
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -107,6 +118,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smbll.playAs = ActivePlayAs(ctx);
     smbll.powerUpCap = items(1).powerUpCap;
     smbll.starTime = items(1).starTime;
+    smbll.slotAccess = slots(1);
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -130,6 +142,7 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     smb2.healthUpgrades = items(2).healthUpgrades;
     smb2.starTime = items(2).starTime;
+    smb2.slotAccess = slots(2);
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -175,6 +188,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.suits = o.suits;
         smb3.starTime = o.starTime;
         smb3.starSlow = o.starSlow;
+        smb3.slotAccess = slots(3);
+        if (unlocks && access) smb3.worldAccess = Randomizer::WorldAccess(*unlocks, 3, *access);
     }
     cart->Smb3().SetOptions(smb3);
 }

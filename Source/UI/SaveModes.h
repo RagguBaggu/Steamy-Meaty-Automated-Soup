@@ -183,6 +183,9 @@ Randomizer::ItemClassLookup ItemClasses(UIContext& ctx);
 // Archipelago mode: the running file's unlocks (Randomizer::UnlocksFrom its
 // received items); nullopt outside Archipelago mode or an attract demo.
 std::optional<Randomizer::Unlocks> ActiveUnlocks(UIContext& ctx);
+// And its multiworld's access mode (docs/AP1_PLAN.md §10.1); nullopt for a
+// file not tied to a multiworld, which nothing gates.
+std::optional<Randomizer::AccessMode> ActiveAccessMode(UIContext& ctx);
 
 // Archipelago mode, outside an attract demo: what turns on the play changes
 // that make more checks (SMB3's every-chest Toad houses).

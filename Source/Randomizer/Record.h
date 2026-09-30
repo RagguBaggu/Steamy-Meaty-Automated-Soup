@@ -27,8 +27,8 @@
 //          ItemClass): what the file's Archipelago locations hold, as
 //          shown (Randomizer/Checks.h), sorted by ID
 //   'APST' u32 length, u8 layout, then u16-counted strings server, slot and
-//          seed, and u32 itemIndex: the multiworld an Archipelago-mode
-//          file belongs to (ArchipelagoLink)
+//          seed, u32 itemIndex and (layout 2) u8 access: the multiworld an
+//          Archipelago-mode file belongs to (ArchipelagoLink)
 //   'APIT' u32 length, u8 layout, u32 count, count x (u32 item ID, u8
 //          applied): the items the server sent the file, in its order
 //          (Randomizer/Items.h), each with whether a game has taken it
@@ -115,6 +115,7 @@ struct ArchipelagoLink {
     std::string slot;
     std::string seed;   // the room's seed_name: what identifies the multiworld
     uint32_t itemIndex = 0; // ReceivedItems kept so far ('APIT's count): the next index wanted
+    uint8_t access = 0;     // Randomizer::AccessMode, from slot_data (0 worlds, 1 levels, 2 both)
 
     bool operator==(const ArchipelagoLink&) const = default;
 };

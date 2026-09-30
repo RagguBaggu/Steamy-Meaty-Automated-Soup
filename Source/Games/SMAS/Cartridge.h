@@ -162,7 +162,9 @@ private:
     void ConstructShell();
     void ConstructSubgames();
     void LaunchGame(uint8_t gameX2);
-    void ReturnToShell();
+    // `toGameSelect`: Boot::ResetToGameSelect, not the title (Archipelago's
+    // access sent the game back: TakeExitToGameSelect).
+    void ReturnToShell(bool toGameSelect = false);
 
     Soup::Bus& bus_;
     Soup::PPU& ppu_;

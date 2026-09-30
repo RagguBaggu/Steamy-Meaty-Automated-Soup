@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Games/SMAS/Boot.h"
 #include "Randomizer/Record.h"
 
 // Archipelago's items that act once (docs/AP1_PLAN.md §6, §10.9-12), for the
@@ -19,5 +20,10 @@ namespace Games::SMAS {
 class Cartridge;
 
 void ApplyArchipelagoItems(Cartridge& cart, Randomizer::Store& store, int file);
+
+// Game select's side of the access (docs/AP1_PLAN.md §10.1): every file tied
+// to a multiworld, each game of its run -- which slots its unlocks open
+// (Boot::Options::archipelagoSlots, archipelagoAccessKnown).
+void ArchipelagoAccessFor(const Randomizer::Store& store, Boot::Options& options);
 
 } // namespace Games::SMAS

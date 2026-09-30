@@ -237,6 +237,14 @@ std::optional<Randomizer::Unlocks> ActiveUnlocks(UIContext& ctx) {
     return Randomizer::UnlocksFrom(ctx.saveData->Records().ArchipelagoItems(*file));
 }
 
+std::optional<Randomizer::AccessMode> ActiveAccessMode(UIContext& ctx) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file || ctx.saveData->Mode() != SaveMode::Archipelago) return std::nullopt;
+    const std::optional<Randomizer::ArchipelagoLink>& link = ctx.saveData->Records().Archipelago(*file);
+    if (!link) return std::nullopt;
+    return static_cast<Randomizer::AccessMode>(link->access);
+}
+
 bool ArchipelagoActive(UIContext& ctx) {
     return RunningFile(ctx) && ctx.saveData->Mode() == SaveMode::Archipelago;
 }

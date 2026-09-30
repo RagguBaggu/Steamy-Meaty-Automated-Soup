@@ -158,6 +158,10 @@ public:
     // the original zeroes); this method does the rest: the register/APU
     // resets and the handful of fields the original sets afterwards.
     void ResetToTitleScreen();
+    // Not in the cartridge: ResetToTitleScreen, then game select instead of
+    // the title -- GameMode01's own set-up (its sample upload included),
+    // as the title's Start leads there.
+    void ResetToGameSelect();
 
     // SMAS_IRQ (Routine_Macros_SMAS.asm:811-822), the shell's V-count
     // raster-split handler; Cartridge routes Soup::IRQ here while the
@@ -256,6 +260,16 @@ public:
         // Starting one asks the app first (PendingRecordRequest), which ties
         // the file or explains why not.
         uint16_t archipelagoAskMask = 0;
+        // Archipelago mode (docs/AP1_PLAN.md §10.1): per chunk, which of its
+        // game's slots the file's unlocks let it play -- bit n is slot n of
+        // Randomizer::Levels (world-major: SMB1 and The Lost Levels four a
+        // world, SMB2U three, world 7 two); for SMB3, bit w is world w (its
+        // map decides the levels). Only for the chunks in
+        // archipelagoAccessKnown (a file tied to its multiworld): game select
+        // then offers only those slots, starts a new file at the first, and
+        // buzzes a Start on a locked one.
+        uint16_t archipelagoAccessKnown = 0;
+        std::array<uint64_t, 16> archipelagoSlots{};
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -402,6 +416,14 @@ private:
     uint8_t pendingRecordChunk_ = 0xFF;  // 0xFF: none
     uint8_t recordAnswer_ = 0;           // 0 none, 1 proceed, 2 back
     uint8_t erasedChunk_ = 0xFF;         // 0xFF: none
+    // Archipelago's access (Options::archipelagoSlots): whether chunk x's
+    // game select position (world, level: 1-based, as the tables hold them)
+    // is a slot its file may play; the next such position (step +1 or -1,
+    // wrapping) into the tables; and the first, when the one shown is not.
+    bool ArchipelagoAccessKnown(int x) const;
+    bool ArchipelagoSlotOpen(int x, int world, int level) const;
+    bool ArchipelagoStep(int x, int step);
+    void GameSelectAdjustArchipelago(int x);
     // Randomizer mode, and `x` has no record: its start waits for one. Or
     // Archipelago mode, and `x` is in Options::archipelagoAskMask.
     bool NeedsRandomizerRecord(int x) const;

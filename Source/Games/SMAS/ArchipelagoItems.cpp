@@ -82,4 +82,27 @@ void ApplyArchipelagoItems(Cartridge& cart, Randomizer::Store& store, int file) 
     }
 }
 
+void ArchipelagoAccessFor(const Randomizer::Store& store, Boot::Options& options) {
+    options.archipelagoAccessKnown = 0;
+    options.archipelagoSlots.fill(0);
+    for (int file = 0; file < Randomizer::Store::kFileCount; ++file) {
+        const std::optional<Randomizer::ArchipelagoLink>& link = store.Archipelago(file);
+        if (!link) continue;
+        const Randomizer::Unlocks unlocks = Randomizer::UnlocksFrom(store.ArchipelagoItems(file));
+        const auto mode = static_cast<Randomizer::AccessMode>(link->access);
+        for (uint8_t game = 0; game < Randomizer::kGameCount; ++game) {
+            if (!store.Find(file, game)) continue;
+            const int chunk = file * 4 + game;
+            const std::vector<bool> open = game == 3 ? Randomizer::WorldAccess(unlocks, game, mode)
+                                                     : Randomizer::SlotAccess(unlocks, game, mode);
+            uint64_t bits = 0;
+            for (size_t i = 0; i < open.size() && i < 64; ++i) {
+                if (open[i]) bits |= uint64_t{1} << i;
+            }
+            options.archipelagoSlots[static_cast<size_t>(chunk)] = bits;
+            options.archipelagoAccessKnown = static_cast<uint16_t>(options.archipelagoAccessKnown | (1u << chunk));
+        }
+    }
+}
+
 } // namespace Games::SMAS

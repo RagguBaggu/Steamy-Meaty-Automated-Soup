@@ -77,6 +77,9 @@ bool ParseSlotData(const std::string& text, Randomizer::ArchipelagoRun& out, std
         error = "slot_data's seed is not a decimal number";
         return false;
     }
+    if (!Choice(data, "access", {"worlds", "levels", "both"}, 0, out.access, error)) {
+        return false;
+    }
     const auto games = data.find("games");
     if (games == data.end() || !games->is_object()) {
         error = "slot_data has no games";

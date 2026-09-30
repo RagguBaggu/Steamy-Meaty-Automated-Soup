@@ -1,6 +1,8 @@
 #include "Games/SMAS/Boot.h"
 
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "Core/APU.h"
 #include "Core/Bus.h"
@@ -1510,7 +1512,95 @@ void Boot::ReadGameSelectSaveTables() {
         uint8_t hardModeSelected = bus_.Read8(chunkOffset + 5);
         hardModeWorldSelectedTable_[chunk] = hardModeSelected;
         bus_.Write8(0x700490 + static_cast<uint32_t>(chunk), hardModeSelected); // SRAM_SMAS_GameSelect_CanSelectHardModeWorldTable
+
+        // Not in the cartridge: Archipelago's access. The position shown is
+        // an open slot -- the file's saved one if open, else the first.
+        if (ArchipelagoAccessKnown(chunk) && selectedWorldTable_[chunk] != 0xFF &&
+            !ArchipelagoSlotOpen(chunk, selectedWorldTable_[chunk], selectedLevelTable_[chunk])) {
+            selectedWorldTable_[chunk] = 1;
+            selectedLevelTable_[chunk] = subgame == 3 ? 0xFF : 1;
+            if (!ArchipelagoSlotOpen(chunk, 1, selectedLevelTable_[chunk])) ArchipelagoStep(chunk, +1);
+        }
     }
+}
+
+// --- Archipelago's access (Options::archipelagoSlots) ---------------------------------
+// Not in the cartridge (docs/AP1_PLAN.md §10.1).
+
+namespace {
+
+// A game's slots per world (Randomizer::Levels' layout) and its worlds.
+int SlotsInWorld(int subgame, int world) { // world 1-based
+    if (subgame == 2) return world == 7 ? 2 : 3;
+    return 4;
+}
+int WorldsOf(int subgame) {
+    switch (subgame) {
+        case 0: return 8;
+        case 1: return 13;
+        case 2: return 7;
+        default: return 8;
+    }
+}
+int SlotIndex(int subgame, int world, int level) { // both 1-based
+    if (subgame == 2) return (world - 1) * 3 + (level - 1);
+    return (world - 1) * 4 + (level - 1);
+}
+
+} // namespace
+
+bool Boot::ArchipelagoAccessKnown(int x) const {
+    return options_.saveModeSwitcher && options_.saveMode == 2 && ((options_.archipelagoAccessKnown >> (x & 0x0F)) & 1) != 0;
+}
+
+bool Boot::ArchipelagoSlotOpen(int x, int world, int level) const {
+    const int subgame = x & 3;
+    const uint64_t bits = options_.archipelagoSlots[static_cast<size_t>(x & 0x0F)];
+    if (world < 1 || world > WorldsOf(subgame)) return false;
+    if (subgame == 3) return ((bits >> (world - 1)) & 1) != 0;
+    if (level < 1 || level > SlotsInWorld(subgame, world)) return false;
+    return ((bits >> SlotIndex(subgame, world, level)) & 1) != 0;
+}
+
+bool Boot::ArchipelagoStep(int x, int step) {
+    const int subgame = x & 3;
+    // Every position in order, world-major; SMB3's are its worlds.
+    std::vector<std::pair<int, int>> order;
+    for (int w = 1; w <= WorldsOf(subgame); ++w) {
+        if (subgame == 3) {
+            order.emplace_back(w, 0xFF);
+            continue;
+        }
+        for (int l = 1; l <= SlotsInWorld(subgame, w); ++l) order.emplace_back(w, l);
+    }
+    const int count = static_cast<int>(order.size());
+    int at = 0;
+    for (int i = 0; i < count; ++i) {
+        if (order[i].first == selectedWorldTable_[x] && (subgame == 3 || order[i].second == selectedLevelTable_[x])) at = i;
+    }
+    for (int k = 1; k <= count; ++k) {
+        const auto& [w, l] = order[static_cast<size_t>((at + step * k + count * k) % count)];
+        if (ArchipelagoSlotOpen(x, w, l)) {
+            selectedWorldTable_[x] = static_cast<uint8_t>(w);
+            selectedLevelTable_[x] = static_cast<uint8_t>(l);
+            return true;
+        }
+    }
+    return false;
+}
+
+void Boot::GameSelectAdjustArchipelago(int x) {
+    const uint16_t dpad = static_cast<uint16_t>((pressedP1_ | pressedP2_) &
+        (Soup::Input::kLeft | Soup::Input::kRight | Soup::Input::kB));
+    if (dpad == 0) {
+        return;
+    }
+    const uint8_t world = selectedWorldTable_[x], level = selectedLevelTable_[x];
+    ArchipelagoStep(x, (dpad & Soup::Input::kLeft) ? -1 : +1);
+    const bool moved = selectedWorldTable_[x] != world || selectedLevelTable_[x] != level;
+    soundCh3_ = moved ? 0x4C : 0x2A; // FinishAddTimerToScore, or Wrong: nothing else is open
+    UpdateStartingAreaDisplayWorld();
+    if ((x & 3) != 3 && selectedLevelTable_[x] != 0xFF) UpdateStartingAreaDisplayLevel();
 }
 
 void Boot::GameMode02_GameSelectScreen() {
@@ -1712,7 +1802,9 @@ perFileEditingGate:
         return;
     }
 
-    if ((x & 3) == 1) {
+    if (ArchipelagoAccessKnown(x)) {
+        GameSelectAdjustArchipelago(x); // not in the cartridge: the file's open slots
+    } else if ((x & 3) == 1) {
         GameSelectAdjustWorldAndLevel(x); // Lost Levels: world+level cycling.
     } else if (EnhancedLevelSelect(x & 3) && maxLevelTable_[x] != 0xFF) {
         GameSelectAdjustWorldAndLevelEnhanced(x); // Options::enhancedSave*
@@ -1729,6 +1821,10 @@ perFileEditingGate:
         }
         uint16_t start = static_cast<uint16_t>(pressed & Soup::Input::kStart);
         if (start == 0) {
+            return;
+        }
+        if (ArchipelagoAccessKnown(x) && !ArchipelagoSlotOpen(x, selectedWorldTable_[x], selectedLevelTable_[x])) {
+            soundCh3_ = 0x2A; // not in the cartridge: nothing of this file is open (Wrong)
             return;
         }
         ConfirmFileOrRequestRecord(x);
@@ -3171,6 +3267,11 @@ void Boot::ResetToTitleScreen() {
     splashScreenDisplayTimer_ = 0x81;
     // JMP SMAS_InitAndMainLoop_CODE_00807D: the main loop resumes with the
     // next RunFrame().
+}
+
+void Boot::ResetToGameSelect() {
+    ResetToTitleScreen();
+    gameMode_ = 0x01; // GameMode01_InitializeGameSelectScreen next frame
 }
 
 void Boot::CompressOAMTileSizeBuffer() {

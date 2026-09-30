@@ -9,6 +9,9 @@
 //   "format": 1
 //   "seed": the port's generator seed, a decimal string (64 bits do not fit a
 //           JSON number exactly)
+//   "access": "worlds" | "levels" | "both" (docs/AP1_PLAN.md §10.1; default
+//           "worlds"): what a slot needs to be played -- its world's unlock,
+//           its own, or both (Randomizer/Items.h)
 //   "games": { "<game>": { ...options... }, ... } -- the games in the run,
 //           keyed "0" SMB1, "1" The Lost Levels, "2" SMB2, "3" SMB3, each:
 //     "level_shuffle": "off" | "within_world" | "any_world"
@@ -47,6 +50,7 @@ struct ArchipelagoGame {
 struct ArchipelagoRun {
     int format = 0;
     uint64_t seed = 0;
+    uint8_t access = 0; // Randomizer::AccessMode: 0 worlds, 1 levels, 2 both
     std::array<ArchipelagoGame, 4> games{};
 };
 

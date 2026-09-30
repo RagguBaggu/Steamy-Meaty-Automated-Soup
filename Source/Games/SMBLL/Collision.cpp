@@ -458,6 +458,7 @@ void Game::EnterPipeDownwards() {
         // Not in the cartridge: the warp's world is a randomizer slot, so
         // load the level that plays there.
         RandoAbandonContent();
+        if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true; // not in the cartridge: a warp to a locked world (Archipelago)
         if (RandoEnterSlot()) {
             sublevelIDAndTileset_ = ReadLevelIDByte();
         }

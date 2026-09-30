@@ -132,6 +132,14 @@ void Game::RandoSetSlotGuest() {
     slotGuest_ = slot < options_.slotGuests.size() ? options_.slotGuests[slot] : int8_t{-1};
 }
 
+bool Game::RandoSlotLocked() const {
+    if (options_.slotAccess.empty() || foreign_ || rando_.inContent) {
+        return false; // (a death's return replays the content)
+    }
+    const uint8_t slot = R8(Ram::Level_CurrentLevel);
+    return slot < options_.slotAccess.size() && !options_.slotAccess[slot];
+}
+
 void Game::RandoEnterSlot() {
     if (!RandoLevelShuffleOn() || rando_.inContent) {
         return;

@@ -71,6 +71,14 @@ uint8_t Game::RandoFirstArea(uint8_t world, uint8_t display) const {
     return static_cast<uint8_t>(main - previous == 2 ? main - 1 : main);
 }
 
+bool Game::RandoSlotLocked() const {
+    if (options_.slotAccess.empty() || foreign_ || rando_[0].inContent || currentWorld_ >= kWorldCount) {
+        return false;
+    }
+    const size_t slot = static_cast<size_t>((currentWorld_ << 2) | (currentLevelNumberDisplay_ & 0x03));
+    return slot < options_.slotAccess.size() && !options_.slotAccess[slot];
+}
+
 bool Game::RandoEnterSlot() {
     if (!RandoLevelShuffleOn() || rando_[0].inContent || currentWorld_ >= kWorldCount) {
         return false;

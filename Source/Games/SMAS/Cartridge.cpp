@@ -104,7 +104,7 @@ void Cartridge::RunFrame() {
             if (smb1_->TakeExitToShellRequest()) {
                 CollectProfileReports(0, smb1_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb1_->TakeGuestPlayerReports());
-                ReturnToShell();
+                ReturnToShell(smb1_->TakeExitToGameSelect());
                 break;
             }
             ServeHostRequest(smb1_->TakeForeignRequest());
@@ -118,7 +118,7 @@ void Cartridge::RunFrame() {
             if (smbll_->TakeExitToShellRequest()) {
                 CollectProfileReports(1, smbll_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smbll_->TakeGuestPlayerReports());
-                ReturnToShell();
+                ReturnToShell(smbll_->TakeExitToGameSelect());
                 break;
             }
             ServeHostRequest(smbll_->TakeForeignRequest());
@@ -132,7 +132,7 @@ void Cartridge::RunFrame() {
             if (smb2u_->TakeExitToShellRequest()) {
                 CollectProfileReports(2, smb2u_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb2u_->TakeGuestPlayerReports());
-                ReturnToShell(); // destroys the module, abandoning its fiber
+                ReturnToShell(smb2u_->TakeExitToGameSelect()); // destroys the module, abandoning its fiber
                 break;
             }
             ServeHostRequest(smb2u_->TakeForeignRequest());
@@ -146,7 +146,7 @@ void Cartridge::RunFrame() {
             if (smb3_->TakeExitToShellRequest()) {
                 CollectProfileReports(3, smb3_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb3_->TakeGuestPlayerReports());
-                ReturnToShell();
+                ReturnToShell(smb3_->TakeExitToGameSelect());
                 break;
             }
             ServeHostRequest(smb3_->TakeForeignRequest());
@@ -384,7 +384,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
     LaunchGame(gameX2);
 }
 
-void Cartridge::ReturnToShell() {
+void Cartridge::ReturnToShell(bool toGameSelect) {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     detour_.reset(); // a detour's host is abandoned with the rest
     irq_.SetHandlerMayWaitForHBlank(false);
@@ -394,7 +394,11 @@ void Cartridge::ReturnToShell() {
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
-    boot_->ResetToTitleScreen();
+    if (toGameSelect) {
+        boot_->ResetToGameSelect();
+    } else {
+        boot_->ResetToTitleScreen();
+    }
 }
 
 void Cartridge::CarryChecks() {

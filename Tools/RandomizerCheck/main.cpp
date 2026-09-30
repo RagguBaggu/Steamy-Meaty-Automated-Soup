@@ -1066,6 +1066,16 @@ struct Rig {
         return Randomizer::ItemOptionsFor(
             Randomizer::UnlocksFrom(save->Records().ArchipelagoItems(bus.Read8(0x70000E) & 3)), game);
     }
+    // And the access (UI::ActiveAccessMode): per slot, and SMB3's worlds.
+    std::vector<bool> Access(uint8_t game, bool worlds = false) {
+        if (save->Mode() != SaveMode::Archipelago || bus.Read8(0x701FF2) != 0) return {};
+        const int file = bus.Read8(0x70000E) & 3;
+        const auto& link = save->Records().Archipelago(file);
+        if (!link) return {}; // a file not tied to a multiworld: nothing gated
+        const auto mode = static_cast<Randomizer::AccessMode>(link->access);
+        const Randomizer::Unlocks u = Randomizer::UnlocksFrom(save->Records().ArchipelagoItems(file));
+        return worlds ? Randomizer::WorldAccess(u, game, mode) : Randomizer::SlotAccess(u, game, mode);
+    }
 
     void Frame(uint16_t pad) {
         input.DebugSetState(0, pad);
@@ -1076,6 +1086,7 @@ struct Rig {
         shell.randomizerRecordMask = save->Records().PresenceMask();
         // As UI::ApplyGameOptions: the Archipelago starts the app has to answer.
         shell.archipelagoAskMask = Randomizer::ArchipelagoStartsToAsk(save->Records(), apRoomSeed);
+        if (save->Mode() == SaveMode::Archipelago) Games::SMAS::ArchipelagoAccessFor(save->Records(), shell);
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
@@ -1099,6 +1110,7 @@ struct Rig {
         smb1.playAs = PlayAs();
         smb1.powerUpCap = Items(0).powerUpCap;
         smb1.starTime = Items(0).starTime;
+        smb1.slotAccess = Access(0);
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1121,6 +1133,7 @@ struct Rig {
         smbll.playAs = PlayAs();
         smbll.powerUpCap = Items(1).powerUpCap;
         smbll.starTime = Items(1).starTime;
+        smbll.slotAccess = Access(1);
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1138,6 +1151,7 @@ struct Rig {
         GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
         smb2.healthUpgrades = Items(2).healthUpgrades;
         smb2.starTime = Items(2).starTime;
+        smb2.slotAccess = Access(2);
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1170,6 +1184,8 @@ struct Rig {
         smb3.suits = Items(3).suits;
         smb3.starTime = Items(3).starTime;
         smb3.starSlow = Items(3).starSlow;
+        smb3.slotAccess = Access(3);
+        smb3.worldAccess = Access(3, true);
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -1407,6 +1423,9 @@ void CheckArchipelagoMultiworld() {
         r.bus.Write16(chunk + 0x104, static_cast<uint16_t>(0 - sum));
         r.save->Records().Put(0, Randomizer::Generate(3, 1, {0, 0}, 1));
         r.save->Records().SetArchipelago(0, {"localhost:38281", "RagguBaggu", "SEED1", 12});
+        for (uint16_t w = 0; w < 8; ++w) { // SMB3's worlds open (AP1.4's access), as a run's start would give
+            r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::WorldUnlock, w));
+        }
         r.save->Records().MarkChecked(0, location);
         r.apRoomSeed = roomSeed;
         r.bus.Write8(0x70000E, 0x00);
@@ -1456,6 +1475,8 @@ void CheckArchipelagoMultiworld() {
     for (int g = 0; g < 4; ++g) r.cart->Shell().EraseChunk(g);
     r.save->Records().SetArchipelago(0, {"localhost:38281", "RagguBaggu", "SEED2", 0});
     r.save->Records().Put(0, Randomizer::Generate(3, 1, {0, 0}, 2));
+    r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::WorldUnlock, 0)); // SEED2's start
+    r.Frame(0);
     r.cart->Shell().RefreshSaveTables();
     Check((r.bus.Read8(0x700010 + 0x1A) & 0x80) != 0 && r.cart->Shell().DebugSelectedWorld(3) == 1,
           "started over: file A's SMB3 is NEW again, shown at world 1 (a seeded NEW file)");
@@ -5291,6 +5312,125 @@ void CheckSmb3BoxOffer() {
             Check(onMap && offer.pending && quiet && r.bus.Read8(0x7E0747) == 0x00 && r.bus.Read8(slot0) == 0x03 &&
                       !r.cart->Smb3().PendingBoxOffer().pending,
                   "kept: the leaf stays in the box and Mario stays small");
+        }
+    }
+}
+
+// AP1.4 (docs/AP1_PLAN.md §10.1): the world and level unlocks. A file tied to
+// its multiworld plays only the slots its items open -- game select offers
+// only those, a locked next level or warp goes back to the SMAS title, and
+// SMB3's map refuses a locked panel.
+void CheckArchipelagoAccess() {
+    std::printf("\n-- AP1.4: the world and level unlocks --\n");
+    using Randomizer::ItemKind;
+    using Randomizer::MakeItem;
+    using Randomizer::AccessMode;
+    {
+        // The three modes, from SMB1's World 3 and its level 1-2.
+        const Randomizer::Unlocks u =
+            Randomizer::UnlocksFrom({MakeItem(0, ItemKind::WorldUnlock, 2), MakeItem(0, ItemKind::LevelUnlock, 1),
+                                     MakeItem(0, ItemKind::LevelUnlock, 8)});
+        const auto worlds = Randomizer::SlotAccess(u, 0, AccessMode::Worlds);
+        const auto levels = Randomizer::SlotAccess(u, 0, AccessMode::Levels);
+        const auto both = Randomizer::SlotAccess(u, 0, AccessMode::Both);
+        Check(worlds[8] && worlds[11] && !worlds[1] && levels[1] && levels[8] && !levels[9] && both[8] && !both[1] &&
+                  !both[9] && Randomizer::WorldAccess(u, 0, AccessMode::Levels)[0],
+              "worlds: every level of World 3; levels: 1-2 and 3-1 alone; both: only 3-1 (its world and its own)");
+    }
+    // A tied file: SMB1 in the run, offline, the given items.
+    auto tied = [](Rig& r, std::initializer_list<uint32_t> items, uint8_t access, uint8_t game) {
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.save->Records().Put(0, Randomizer::Generate(game, 1, {0, 0}, 1));
+        r.save->Records().SetArchipelago(0, {"localhost", "P", "SEED", 0, access});
+        for (uint32_t id : items) r.save->Records().AddArchipelagoItem(0, id);
+    };
+    {
+        // Game select: worlds 1 and 3 open -- 1-1 shown, Right runs 1-1 .. 1-4
+        // then 3-1, past world 2.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_access_select"))) {
+            Check(false, "boot");
+            return;
+        }
+        tied(r, {MakeItem(0, ItemKind::WorldUnlock, 0), MakeItem(0, ItemKind::WorldUnlock, 2)}, 0, 0);
+        r.ToGameSelect(0);
+        r.cart->Shell().RefreshSaveTables();
+        r.Tap(Input::kStart, 60); // SMB1's file window
+        const int w0 = r.cart->Shell().DebugSelectedWorld(0), l0 = r.cart->Shell().DebugSelectedLevel(0);
+        for (int i = 0; i < 4; ++i) r.Tap(Input::kRight, 12);
+        const int w1 = r.cart->Shell().DebugSelectedWorld(0), l1 = r.cart->Shell().DebugSelectedLevel(0);
+        r.Tap(Input::kLeft, 12);
+        const int w2 = r.cart->Shell().DebugSelectedWorld(0), l2 = r.cart->Shell().DebugSelectedLevel(0);
+        Check(w0 == 1 && l0 == 1 && w1 == 3 && l1 == 1 && w2 == 1 && l2 == 4,
+              "game select, worlds 1 and 3 open: 1-1 shown (" + std::to_string(w0) + "-" + std::to_string(l0) +
+                  "), four Rights reach 3-1 past world 2 (" + std::to_string(w1) + "-" + std::to_string(l1) +
+                  "), Left back to 1-4 (" + std::to_string(w2) + "-" + std::to_string(l2) + ")");
+    }
+    // A level about to load in a locked slot goes back to the title: SMB1's
+    // 2-1 and SMB2's 2-1 with only World 1, then with World 2 too.
+    struct Launch {
+        uint8_t game, gameX2;
+        const char* name;
+    };
+    for (const Launch& g : {Launch{0, 0x02, "SMB1"}, Launch{1, 0x04, "The Lost Levels"}, Launch{2, 0x06, "SMB2"}}) {
+        for (const bool open : {false, true}) {
+            Rig r;
+            if (!r.Boot(FreshDir("smas_randomizer_check_access_launch"))) return;
+            if (open) {
+                tied(r, {MakeItem(g.game, ItemKind::WorldUnlock, 0), MakeItem(g.game, ItemKind::WorldUnlock, 1)}, 0, g.game);
+            } else {
+                tied(r, {MakeItem(g.game, ItemKind::WorldUnlock, 0)}, 0, g.game);
+            }
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(g.gameX2, 0x01, 0x00);
+            bool left = false;
+            for (int f = 0; f < 1500 && !left; ++f) {
+                r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+                left = r.cart->ActiveGameX2() == 0x00;
+            }
+            bool select = false;
+            for (int f = 0; f < 300 && left && !select; ++f) {
+                r.Frame(0);
+                select = r.cart->Shell().GameMode() == 2;
+            }
+            if (select) {
+                for (int f = 0; f < 90; ++f) r.Frame(0);
+                r.Shot(std::string("access_back_to_select_") + std::to_string(g.game));
+            }
+            if (open) {
+                Check(!left, std::string(g.name) + ": World 2 open, its 2-1 plays");
+            } else {
+                Check(left && select, std::string(g.name) + ": World 2 locked, its 2-1 goes back to game select instead" +
+                                          (left && !select ? " (NOT game select)" : ""));
+            }
+        }
+    }
+    {
+        // SMB3, "levels": only 1-1 open -- 1-1's panel enters, 1-2's buzzes
+        // and the map comes back.
+        const auto levels = Randomizer::Levels(3);
+        for (const size_t which : {size_t{0}, size_t{1}}) {
+            Rig r;
+            if (!r.Boot(FreshDir("smas_randomizer_check_access_smb3"))) return;
+            tied(r, {MakeItem(3, ItemKind::LevelUnlock, 0)}, 1, 3);
+            const uint16_t panel = levels[which].id;
+            const bool entered = EnterSmb3Panel(r, static_cast<uint8_t>((panel >> 8) & 0x0F), static_cast<uint8_t>(panel & 0xFF));
+            bool mapBack = false;
+            for (int f = 0; f < 400 && !mapBack && !entered; ++f) {
+                r.Frame(0);
+                mapBack = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D;
+            }
+            if (which == 0) {
+                Check(entered, "SMB3, level unlocks: 1-1 open, its panel enters");
+            } else {
+                const bool onPanel = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo) == ((panel >> 8) & 0x0F) << 4 &&
+                                     r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo) == static_cast<uint8_t>(panel << 4);
+                Check(!entered && mapBack && onPanel && r.cart->ActiveGameX2() == 0x08,
+                      "SMB3, level unlocks: 1-2 locked, its panel is refused and the map comes back, the player on it (entered " +
+                          std::to_string(entered) + ", map " + std::to_string(mapBack) + ", process " +
+                          std::to_string(r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess)) + ", panel " +
+                          std::to_string(panel) + ")");
+            }
         }
     }
 }
@@ -10321,6 +10461,8 @@ int main(int argc, char** argv) {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
         CheckArchipelagoItems();
+    } else if (g_only == "apaccess") {
+        CheckArchipelagoAccess();
     } else if (g_only == "apcaps") {
         CheckArchipelagoCaps();
         CheckArchipelagoItemsLand();
@@ -10416,6 +10558,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoCaps();
         CheckArchipelagoItemsLand();
         CheckSmb3BoxOffer();
+        CheckArchipelagoAccess();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();
