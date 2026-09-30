@@ -320,10 +320,10 @@ public:
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // Not in the cartridge: an Archipelago item that acts once
-    // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a power-up tier granted
-    // (`tier`, 1-based), a 1-up, an inventory item or a suit into the box -- done at a clean point (on the map, the box closed). False: not
-    // now, ask again next frame (a tier two steps up takes two).
-    bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
+    // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a 1-up, an inventory item or a suit into the box -- done at a
+    // clean point (on the map, the box closed). False: not now, ask again next frame. (A
+    // power-up tier never comes here: it only unlocks, as a cap.)
+    bool ApplyArchipelagoItem(uint32_t item);
     // Not in the cartridge: DeathLink (docs/AP1_PLAN.md §7). The lives this
     // game took since the last call -- its own deaths and a detour's it
     // hosted, both at ReturnToMap's decrement (a guest's level never reaches

@@ -499,17 +499,20 @@ client, `apclientpp`.
     it. With nothing to gain, the box buzzes and keeps the item, as does a
     Starman not held.
 - **What acts once** (`Games::SMAS::ApplyArchipelagoItems`, after every
-  frame, offline too): a power-up tier raises every character of its game in
-  the profiles (§10.12) and, if that game is running, grows the player at a
-  clean point; a 1-up, a suit or an inventory item waits for its game. Each
-  game's `ApplyArchipelagoItem` says when it is clean: SMB1/SMBLL the player
-  in control in a level, SMB2 a frame a level ran, SMB3 the map with the box
-  closed (both players' $0747/$0748 for a tier; both players' boxes for a
-  suit, tanooki = item 5, or the P-wing, item 8, once both have room).
+  frame, offline too): a 1-up, a suit or an inventory item waits for its
+  game. Each game's `ApplyArchipelagoItem` says when it is clean: SMB1/SMBLL
+  the player in control in a level, SMB2 a frame a level ran, SMB3 the map
+  with the box closed (both players' boxes for a suit, tanooki = item 5, or
+  the P-wing, item 8, once both have room; a suit is never worn by itself).
+  **A power-up tier only unlocks** (the user, 2026-09-30: growing someone in
+  the middle of play could hurt them): it raises the cap, so that tier's
+  pickups can be had, and nobody grows. (Until then a tier also grew the
+  running game's player and raised the profiles.)
 - Tests: `RandomizerCheck --only apcaps` (the caps in all four games and
-  Normal mode untouched; the items landing: SMB1 grown two tiers and a life,
-  SMB3's tier into its profiles while SMB1 runs and its P-wing waiting, SMB3's
-  map taking tiers, box items and a life, SMB2 a life), `--only apfiles`
+  Normal mode untouched; the items landing: SMB1 two tiers raising the cap
+  and leaving him small, and a life; SMB3's tier only counted while SMB1
+  runs, its P-wing waiting; SMB3's map: tiers leaving both players small, box
+  items and a life; SMB2 a life), `--only apfiles`
   (the catalogue and `'APIT'`). A/B: with `ItemOptionsFor` returning the
   cartridge's defaults all eight cap checks fail; with the games' hooks
   stubbed the three landing checks do.
@@ -696,6 +699,28 @@ list of what does was turned into locations and reviewed on the level maps.
   A/B: without the flight need the flight tests fail; without the restock the
   P-Wing never comes back; without the hit hook or the slot's tint, their
   checks fail.
+
+**Received items, announced (2026-09-30).** A power-up tier only unlocks now
+(nobody grows mid-play; suits and the P-Wing were only ever put in the box),
+and each item new to the file gets a notice (`UI/ItemToasts`): a rounded box
+in the bottom right of the game picture, clear of SMB3's status bar, with the
+item's own sprite, its name in its class colour and "from <player>" ("found
+by you", "a starting item"), about four seconds, three at a time, a flood
+folded into "and N more". It is drawn behind the menu, and F1 keeps it.
+
+- **The sprites are the games' own**, decoded from the imported ROM on the
+  bus (`Randomizer/ItemSprites`), none of them in the repository: SMB1's and
+  The Lost Levels' power-up tiles (mushroom, star, green 1-up) in each game's
+  own palette rows, SMB2's life-meter heart, Starman and 1-up, SMB3's map
+  inventory icons (mushroom, the suits, P-Wing, star) and its 1-up; a world
+  unlock shows SMB3's Warp Whistle, a level unlock SMB2's key.
+- The Network > Archipelago page has a "Preview a received item" button
+  (and `SOUP_TOAST_PREVIEW=1` shows three at startup).
+- Tests: `RandomizerCheck --only itemsprites` (every kind of item decodes to
+  a sprite with visible pixels on a transparent ground; with `--shots`, a
+  sheet of them, checked by eye); `--only apcaps` (tiers leave SMB1 and both
+  SMB3 players small). The notice itself was not seen by the author: screen
+  captures of the app's OpenGL window come back black here.
 
 ## 11. Order of work
 

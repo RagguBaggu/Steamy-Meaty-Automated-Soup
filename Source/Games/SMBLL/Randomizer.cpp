@@ -213,26 +213,13 @@ void Game::RandoCharacterAtLevelStart() {
 
 // --- Archipelago's items that act once (docs/AP1_PLAN.md §6) ------------------------
 
-bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
+bool Game::ApplyArchipelagoItem(uint32_t item) {
     // A clean point: OperMode 1 (a level), its task 3 (playing), the player
     // in control ($000F 8).
     if (ReadRam(0x0770) != 0x01 || ReadRam(0x0772) != 0x03 || ReadRam(0x000F) != 0x08) {
         return false;
     }
     switch (Randomizer::ItemKindOf(item)) {
-        case Randomizer::ItemKind::ProgressivePowerUp:
-            // As CollectPowerup grows him, a step at a time.
-            if (playerCurrentPowerUp_ >= tier) return true;
-            soundCh1_ = kSound0060_GetPowerup;
-            if (playerCurrentPowerUp_ == 0x00) {
-                playerCurrentPowerUp_ = 0x01;
-                StartPlayerSizeChange(0x09, 0x00);
-                return tier <= 1;
-            }
-            playerCurrentPowerUp_ = 0x02;
-            SetLevelPalette();
-            StartPlayerSizeChange(0x0C, 0x00);
-            return true;
         case Randomizer::ItemKind::OneUp:
             GiveExtraLife();
             soundCh3_ = kSound0063_1up;

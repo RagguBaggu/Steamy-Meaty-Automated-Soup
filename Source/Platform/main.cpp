@@ -44,6 +44,7 @@
 #include "UI/FrameCapture.h"
 #include "UI/GameTools.h"
 #include "UI/InputBindings.h"
+#include "UI/ItemToasts.h"
 #include "UI/Menu.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
@@ -536,6 +537,16 @@ int main(int argc, char** argv) {
     glBindTexture(GL_TEXTURE_2D, ppuTexture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    // Small textures for the UI (the received-item notices' sprites).
+    ui.makeTexture = [](const uint32_t* rgba, int w, int h) -> uint64_t {
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        return texture;
+    };
 
     // Settings > Video and > Audio, applied when they change (and once at
     // startup: the "applied" values start out impossible).
@@ -783,6 +794,10 @@ int main(int argc, char** argv) {
             ImVec2 topLeft, bottomRight;
             PictureRect(vp->Pos, vp->Size, topLeft, bottomRight);
             ImGui::GetBackgroundDrawList()->AddImage(static_cast<ImTextureID>(ppuTexture), topLeft, bottomRight);
+            ui.pictureMinX = topLeft.x;
+            ui.pictureMinY = topLeft.y;
+            ui.pictureMaxX = bottomRight.x;
+            ui.pictureMaxY = bottomRight.y;
         }
         if (UI::CVarGetBool("gUI.ShowFps", false)) {
             char text[64];
@@ -818,6 +833,7 @@ int main(int argc, char** argv) {
         menu.DrawDevWindows(ui);
         UI::DrawRandomizerPrompt(ui);
         UI::ServiceArchipelago(ui); // the Archipelago connection's work, menu open or not
+        UI::DrawItemToasts(ui);     // its received items, over the game picture (F1 keeps them)
 
         // The quit prompt, above everything; F1 does not hide it.
         if (quitPromptOpen && !ImGui::IsPopupOpen("Quit?")) {

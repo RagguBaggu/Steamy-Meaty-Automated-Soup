@@ -408,7 +408,7 @@ bool Game::KillForDeathLink() {
     return false;
 }
 
-bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
+bool Game::ApplyArchipelagoItem(uint32_t item) {
     if (!onMap_ || R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
         return false;
     }
@@ -429,14 +429,6 @@ bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
         return true;
     };
     switch (Randomizer::ItemKindOf(item)) {
-        case Randomizer::ItemKind::ProgressivePowerUp: {
-            auto rank = [](uint8_t p) { return p >= 4 && p <= 6 ? 4 : p; };
-            for (uint32_t c = 0; c < 2; ++c) {
-                if (rank(R8(0x0747 + c)) < tier) W8(0x0747 + c, tier);
-            }
-            W8(Ram::Global_SoundCh1, 0x0A);
-            return true;
-        }
         case Randomizer::ItemKind::Suit:
             return addToBox(static_cast<uint8_t>(0x04 + Randomizer::ItemArg(item))); // frog 4, tanooki 5, hammer 6
         case Randomizer::ItemKind::InventoryItem:

@@ -59,6 +59,7 @@
 #include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
+#include "Randomizer/ItemSprites.h"
 #include "Randomizer/Items.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
@@ -5556,9 +5557,10 @@ void CheckArchipelagoItemsLand() {
         return true;
     };
     {
-        // SMB1 running: two power-up tiers grow him to fire at clean points, a
-        // 1-up adds a life; SMB3's tier raises its characters' profiles at
-        // once, while its P-wing waits for SMB3.
+        // SMB1 running: two power-up tiers are only unlocks -- he stays small
+        // (the user, 2026-09-30: nothing grows mid-play) -- and a 1-up adds a
+        // life at a clean point; SMB3's tier leaves its characters' profiles
+        // as they were, while its P-wing waits for SMB3.
         Rig r;
         if (!r.Boot(FreshDir("smas_randomizer_check_items_land"))) {
             Check(false, "boot");
@@ -5579,18 +5581,20 @@ void CheckArchipelagoItemsLand() {
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
         store.AddArchipelagoItem(0, MakeItem(1, ItemKind::WorldUnlock, 3));
         for (int f = 0; f < 240; ++f) r.Frame(0);
-        Check(Wram(r, 0x0756) == 2 && Wram(r, 0x075A) == lives + 1 && store.ArchipelagoItemApplied(0, 0) &&
-                  store.ArchipelagoItemApplied(0, 2) && store.ArchipelagoItemApplied(0, 3),
-              "SMB1 running: two power-up tiers make him fire (" + std::to_string(Wram(r, 0x0756)) + "), a 1-up adds a life (" +
-                  std::to_string(lives) + " -> " + std::to_string(Wram(r, 0x075A)) + ")");
-        Check(store.PowerUp(0, Randomizer::Character::Smb3Mario) == 1 && store.PowerUp(0, Randomizer::Character::Smb3Luigi) == 1 &&
+        Check(Wram(r, 0x0756) == 0 && Wram(r, 0x075A) == lives + 1 && store.ArchipelagoItemApplied(0, 0) &&
+                  store.ArchipelagoItemApplied(0, 2) && store.ArchipelagoItemApplied(0, 3) &&
+                  Randomizer::ItemOptionsFor(Randomizer::UnlocksFrom(store.ArchipelagoItems(0)), 0).powerUpCap == 2,
+              "SMB1 running: two power-up tiers raise the cap to fire but leave him small ($0756 " +
+                  std::to_string(Wram(r, 0x0756)) + "), a 1-up adds a life (" + std::to_string(lives) + " -> " +
+                  std::to_string(Wram(r, 0x075A)) + ")");
+        Check(store.PowerUp(0, Randomizer::Character::Smb3Mario) == 0 && store.PowerUp(0, Randomizer::Character::Smb3Luigi) == 0 &&
                   store.ArchipelagoItemApplied(0, 4) && !store.ArchipelagoItemApplied(0, 1) && store.ArchipelagoItemApplied(0, 5),
-              "SMB3 not running: its tier raises SMB3 Mario's and Luigi's profiles (big) at once; its P-wing waits for "
-              "SMB3; a world unlock is only counted");
+              "SMB3 not running: its tier is only counted (SMB3 Mario's and Luigi's profiles stay small); its P-wing "
+              "waits for SMB3; a world unlock is only counted");
     }
     {
-        // SMB3's map: a tier for both players, a P-wing and a suit into the box,
-        // a 1-up.
+        // SMB3's map: two tiers (only unlocks: both players stay small), a
+        // P-wing and a suit into the box, a 1-up.
         namespace Ram = Games::SMB3::Ram;
         Rig r;
         if (!r.Boot(FreshDir("smas_randomizer_check_items_land_smb3"))) return;
@@ -5616,9 +5620,9 @@ void CheckArchipelagoItemsLand() {
             pWing = pWing && w;
             tanooki = tanooki && t;
         }
-        Check(map && r.bus.Read8(0x7E0747) == 2 && r.bus.Read8(0x7E0748) == 2 && pWing && tanooki &&
+        Check(map && r.bus.Read8(0x7E0747) == 0 && r.bus.Read8(0x7E0748) == 0 && pWing && tanooki &&
                   r.bus.Read8(0x7E0000u | Ram::Level_Player_MariosLives) == lives + 1 && allApplied(r),
-              "SMB3's map: two tiers make both players fire ($0747 " + std::to_string(r.bus.Read8(0x7E0747)) + ", $0748 " +
+              "SMB3's map: two tiers leave both players small ($0747 " + std::to_string(r.bus.Read8(0x7E0747)) + ", $0748 " +
                   std::to_string(r.bus.Read8(0x7E0748)) + "), the P-wing and the tanooki suit go in both boxes (" +
                   (pWing ? "yes" : "no") + ", " + (tanooki ? "yes" : "no") + "), a 1-up; all applied");
     }
@@ -6095,6 +6099,72 @@ void CheckPWingRestock() {
                   "level is left, back in both (" + std::to_string(after) + ")");
         } else {
             Check(entered && before == 0 && after == 0, "not received: none appears (" + std::to_string(after) + ")");
+        }
+    }
+}
+
+// Archipelago's received-item notices (UI/ItemToasts.h): every kind of item
+// has its own game's sprite, decoded from the imported ROM on the bus
+// (Randomizer/ItemSprites.h) -- visible pixels, and a transparent ground.
+// With --shots, a sheet of them all (item_sprites.ppm, 4x).
+void CheckItemSprites() {
+    std::printf("\n-- AP: the received items' sprites --\n");
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_item_sprites"))) {
+        Check(false, "boot");
+        return;
+    }
+    std::vector<uint32_t> keys;
+    std::vector<std::array<uint32_t, 256>> sprites;
+    std::vector<std::string> missing, blank;
+    for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+        for (const Randomizer::Item& info : Randomizer::Items(g)) {
+            const uint32_t key = Randomizer::ItemSpriteKey(info.id);
+            if (std::find(keys.begin(), keys.end(), key) != keys.end()) continue;
+            std::array<uint32_t, 256> rgba{};
+            if (!Randomizer::ItemSprite(r.bus, info.id, rgba)) {
+                missing.push_back(info.name);
+                continue;
+            }
+            int opaque = 0;
+            for (uint32_t px : rgba) opaque += (px >> 24) != 0 ? 1 : 0;
+            if (opaque < 24 || opaque == 256) blank.push_back(info.name + " (" + std::to_string(opaque) + ")");
+            keys.push_back(key);
+            sprites.push_back(rgba);
+        }
+    }
+    auto list = [](const std::vector<std::string>& names) {
+        std::string text;
+        for (const std::string& n : names) text += (text.empty() ? "" : ", ") + n;
+        return text;
+    };
+    Check(missing.empty(), "every kind of item has a sprite (" + std::to_string(sprites.size()) + " sprites)" +
+                               (missing.empty() ? "" : "; none for: " + list(missing)));
+    Check(blank.empty(), "each has visible pixels on a transparent ground" + (blank.empty() ? "" : ": not " + list(blank)));
+    if (!g_shotDir.empty() && !sprites.empty()) {
+        // A sheet, eight to a row, each 4x on a mid grey.
+        constexpr int kScale = 4, kCell = 16 * kScale + 8, kPerRow = 8;
+        const int rows = static_cast<int>((sprites.size() + kPerRow - 1) / kPerRow);
+        const int w = kPerRow * kCell, h = rows * kCell;
+        std::vector<uint8_t> image(static_cast<size_t>(w) * h * 3, 0x60);
+        for (size_t i = 0; i < sprites.size(); ++i) {
+            const int ox = static_cast<int>(i % kPerRow) * kCell + 4, oy = static_cast<int>(i / kPerRow) * kCell + 4;
+            for (int y = 0; y < 16 * kScale; ++y) {
+                for (int x = 0; x < 16 * kScale; ++x) {
+                    const uint32_t px = sprites[i][static_cast<size_t>((y / kScale) * 16 + x / kScale)];
+                    if ((px >> 24) == 0) continue;
+                    uint8_t* d = &image[(static_cast<size_t>(oy + y) * w + ox + x) * 3];
+                    d[0] = static_cast<uint8_t>(px);
+                    d[1] = static_cast<uint8_t>(px >> 8);
+                    d[2] = static_cast<uint8_t>(px >> 16);
+                }
+            }
+        }
+        fs::create_directories(g_shotDir);
+        if (std::FILE* out = std::fopen((fs::path(g_shotDir) / "item_sprites.ppm").string().c_str(), "wb")) {
+            std::fprintf(out, "P6\n%d %d\n255\n", w, h);
+            std::fwrite(image.data(), 1, image.size(), out);
+            std::fclose(out);
         }
     }
 }
@@ -11038,6 +11108,8 @@ int main(int argc, char** argv) {
         CheckDeathLink();
     } else if (g_only == "pwing") {
         CheckPWingRestock();
+    } else if (g_only == "itemsprites") {
+        CheckItemSprites();
     } else if (g_only == "apaccess") {
         CheckArchipelagoAccess();
     } else if (g_only == "apcaps") {
@@ -11140,6 +11212,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoAccess();
         CheckDeathLink();
         CheckPWingRestock();
+        CheckItemSprites();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

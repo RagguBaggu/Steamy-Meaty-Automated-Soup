@@ -64,6 +64,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
     Source/Randomizer/ApIcon.cpp
+    Source/Randomizer/ItemSprites.cpp
     Source/Randomizer/CatalogJson.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
@@ -293,6 +294,8 @@ add_executable(SMASPort
     Source/UI/Sections/Randomizer.cpp
     Source/UI/Sections/Archipelago.cpp
     Source/UI/Archipelago.cpp
+    Source/UI/ItemToasts.cpp
+    Source/UI/ItemIcons.cpp
     Source/UI/Sections/DevTools.cpp
     Source/UI/Sections/DevWindows.cpp
 )

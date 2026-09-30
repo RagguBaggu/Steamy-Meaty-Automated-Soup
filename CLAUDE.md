@@ -1202,7 +1202,10 @@ here.
   never-reachable) are per location in `APWorld/smas/logic_smb3.py`, made
   from `RandomizerCheck --smb3-schematics` maps with `APWorld/tools/`. The
   P-Wing restocks in Archipelago mode, and SMB3's giant ? blocks are checks
-  (scanned from sprite lists).
+  (scanned from sprite lists). A power-up tier only unlocks (nobody grows);
+  each received item gets a notice over the game picture (`UI/ItemToasts`)
+  with its own game's sprite, decoded from the imported ROM
+  (`Randomizer/ItemSprites`, `RandomizerCheck --only itemsprites`).
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

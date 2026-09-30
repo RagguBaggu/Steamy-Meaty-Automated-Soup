@@ -166,6 +166,8 @@ std::string Client::SeedName() const { return impl_->ap ? impl_->ap->get_seed() 
 
 int Client::PlayerNumber() const { return impl_->ap ? impl_->ap->get_player_number() : -1; }
 
+std::string Client::PlayerName(int slot) const { return impl_->ap ? impl_->ap->get_player_alias(slot) : std::string(); }
+
 std::vector<ReceivedItem> Client::TakeItems() { return std::exchange(items_, {}); }
 
 void Client::SendChecks(const std::vector<int64_t>& locations) {

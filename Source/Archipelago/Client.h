@@ -79,6 +79,7 @@ public:
     const std::string& Slot() const { return slot_; }
     std::string SeedName() const;  // the room's seed, once RoomInfo arrived
     int PlayerNumber() const;      // this slot's, once connected
+    std::string PlayerName(int slot) const; // a slot's alias in this room ("" when unknown)
     const std::string& SlotData() const { return slotData_; } // Connected's slot_data, as JSON text
     // Why the last slot connection was refused (the server's words), if it was.
     const std::vector<std::string>& Refusal() const { return refusal_; }

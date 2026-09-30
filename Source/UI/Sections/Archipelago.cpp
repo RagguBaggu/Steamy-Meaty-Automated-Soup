@@ -17,6 +17,7 @@
 #include "Randomizer/Checks.h"
 #include "Randomizer/Record.h"
 #include "UI/Archipelago.h"
+#include "UI/ItemToasts.h"
 #include "UI/CVar.h"
 #include "UI/Menu.h"
 #include "UI/SaveModes.h"
@@ -111,6 +112,11 @@ void DrawConnection(UI::UIContext& ctx) {
         ImGui::TextDisabled("(losing a life kills every DeathLink player, and theirs kill you; the slot's own setting "
                             "until changed here)");
     }
+
+    // What a received item looks like, over the game picture (UI/ItemToasts.h).
+    if (ImGui::SmallButton("Preview a received item")) UI::PushSampleItemToasts();
+    ImGui::SameLine();
+    ImGui::TextDisabled("(the notice each item the multiworld sends you gets)");
 
     // The server's messages and the connection's own.
     ImGui::Spacing();

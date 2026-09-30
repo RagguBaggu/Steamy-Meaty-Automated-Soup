@@ -20,6 +20,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Randomizer/ArchipelagoRecords.h"
+#include "UI/ItemToasts.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
 
@@ -150,7 +151,7 @@ void WatchRunningFile(UIContext& ctx, Archipelago::Client& client, const std::st
 // The connection's items, index n at [n]: ReceivedItems starts again from 0
 // on every (re)connection, so the list is rebuilt then, and an index already
 // held is a repeat. Items for this slot are all this world's (Items.h).
-std::vector<uint32_t> g_received;
+std::vector<Archipelago::ReceivedItem> g_received;
 
 void TakeItems(Archipelago::Client& client) {
     if (client.GetState() != Archipelago::State::Connected) {
@@ -160,9 +161,17 @@ void TakeItems(Archipelago::Client& client) {
     for (const Archipelago::ReceivedItem& item : client.TakeItems()) {
         if (item.index == 0) g_received.clear(); // a full list again
         if (item.index == static_cast<int>(g_received.size()) && item.item >= 0 && item.item <= 0xFFFFFFFF) {
-            g_received.push_back(static_cast<uint32_t>(item.item));
+            g_received.push_back(item);
         }
     }
+}
+
+// Who a received item came from, for its notice.
+std::string FromWhom(Archipelago::Client& client, const Archipelago::ReceivedItem& item) {
+    if (item.location < 0) return "a starting item"; // Archipelago's start inventory (-2) and cheats (-1)
+    if (item.player == client.PlayerNumber()) return "found by you";
+    const std::string name = client.PlayerName(item.player);
+    return name.empty() ? "from player " + std::to_string(item.player) : "from " + name;
 }
 
 // The running file, this multiworld's, takes what it has not had yet -- in
@@ -174,7 +183,10 @@ void SyncItems(UIContext& ctx) {
     const int file = *RunningSaveFile(ctx);
     Randomizer::Store& store = ctx.saveData->Records();
     while (store.ArchipelagoItems(file).size() < g_received.size()) {
-        store.AddArchipelagoItem(file, g_received[store.ArchipelagoItems(file).size()]);
+        // A new one for this file: kept, and announced (UI/ItemToasts.h).
+        const Archipelago::ReceivedItem& item = g_received[store.ArchipelagoItems(file).size()];
+        store.AddArchipelagoItem(file, static_cast<uint32_t>(item.item));
+        PushItemToast({static_cast<uint32_t>(item.item), FromWhom(ApClient(), item), item.flags});
     }
 }
 

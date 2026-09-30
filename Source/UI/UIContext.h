@@ -89,6 +89,11 @@ struct UIContext {
     std::function<const std::vector<uint8_t>*(const char* name)> findAsset;
     // The last rendered picture: 256x224 pixels, byte order R G B A.
     const uint32_t* framebuffer = nullptr;
+    // Where the game picture is drawn in the window this frame (pixels).
+    float pictureMinX = 0.0f, pictureMinY = 0.0f, pictureMaxX = 0.0f, pictureMaxY = 0.0f;
+    // A texture of `rgba` (w x h, byte order R G B A, nearest filtering) for
+    // ImGui to draw -- an ImTextureID; 0 when it cannot be made.
+    std::function<uint64_t(const uint32_t* rgba, int w, int h)> makeTexture;
 
     AppStats stats;
     AssetStatus assets;

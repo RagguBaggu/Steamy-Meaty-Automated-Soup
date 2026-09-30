@@ -431,7 +431,7 @@ void Game::UpdateCheckTints() {
 
 // --- Archipelago's items that act once (docs/AP1_PLAN.md §6) ------------------------
 
-bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t /*tier*/) {
+bool Game::ApplyArchipelagoItem(uint32_t item) {
     if (!apLevelFrame_) {
         return false; // a clean point: a frame a level ran
     }
