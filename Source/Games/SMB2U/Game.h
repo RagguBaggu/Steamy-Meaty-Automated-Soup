@@ -157,6 +157,15 @@ public:
         // The check catalogue (Randomizer/Checks.h): keep each location
         // checked -- a level left by a clear or a warp -- for TakeChecks.
         bool reportChecks = false;
+        // Archipelago's items (docs/AP1_PLAN.md §10.7, §10.10), from the
+        // file's unlocks. healthUpgrades: the life meter's extra hearts (0-2),
+        // set whenever a level loads the meter (LoadCheckpointHP), and a
+        // subspace mushroom then only refills it and is its check; -1, the
+        // default, the cartridge's (a mushroom adds a heart). starTime: the
+        // Starman's $04E1, 0 for none (it only vanishes); -1, the cartridge's
+        // $3F.
+        int8_t healthUpgrades = -1;
+        int16_t starTime = -1;
         // Archipelago: what each location shows until it is checked
         // (Randomizer/CheckTints.h). Empty in the faithful path: no tints.
         Randomizer::ItemClassLookup itemClasses;
@@ -187,6 +196,11 @@ public:
     }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge: an Archipelago item that acts once
+    // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a power-up tier granted
+    // (`tier`, 1-based), a 1-up -- done at a clean point (a frame a level ran). False: not
+    // now, ask again next frame (a tier two steps up takes two).
+    bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
     // Not in the cartridge: subspace mushroom `which` (0 or 1) of the level
     // playing -- the content's, under the level shuffle -- was collected
     // (Sprites.cpp, the $3F mushroom's pickup). A check with
@@ -663,6 +677,7 @@ private:
     void HostNoteForeignSlot();                  // CODE_118921's first step
     void HostPlayForeignLevel();                 // in place of the sublevel and its main loop
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
+    bool apLevelFrame_ = false;                 // a level frame ran this RunFrame (ApplyArchipelagoItem)
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game
     // starts (the save buffer unpacked).

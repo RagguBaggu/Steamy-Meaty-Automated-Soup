@@ -40,6 +40,7 @@
 #include "Randomizer/ApIcon.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
+#include "Randomizer/Items.h"
 
 namespace Games::SMB3 {
 
@@ -322,6 +323,63 @@ void Game::RandoRaiseWhiteHouse() {
         whiteHouseEarnedBy_ = trigger; // its chest is this house's location (CheckEnterLevel)
         return;
     }
+}
+
+// --- Archipelago's items that act once (docs/AP1_PLAN.md §6) ------------------------
+//
+// On the map with the box closed. A tier granted goes to both players'
+// power-ups ($0747, $0748: every character of the game, §10.12) when it is
+// above theirs (a suit counts above raccoon); a suit or an inventory item
+// goes in both players' boxes, each in its first empty slot (either full:
+// later); a 1-up to the current player, capped at 99.
+bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t tier) {
+    if (!onMap_ || R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
+        return false;
+    }
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 0x01;
+    // A suit or the P-wing goes in both players' boxes (every character of
+    // the game, §10.12), once both have room.
+    auto addToBox = [&](uint8_t id) {
+        int free[2] = {-1, -1};
+        for (uint8_t p = 0; p < 2; ++p) {
+            const uint32_t box = IndividualPlayerData::ReserveSlots(p);
+            for (uint32_t s = 0; s < 0x1C && free[p] < 0; ++s) {
+                if (R8(box + s) == 0) free[p] = static_cast<int>(s);
+            }
+        }
+        if (free[0] < 0 || free[1] < 0) return false;
+        for (uint8_t p = 0; p < 2; ++p) W8(IndividualPlayerData::ReserveSlots(p) + static_cast<uint32_t>(free[p]), id);
+        W8(Ram::Global_SoundCh1, 0x0A); // Sound0060_GetPowerup
+        return true;
+    };
+    switch (Randomizer::ItemKindOf(item)) {
+        case Randomizer::ItemKind::ProgressivePowerUp: {
+            auto rank = [](uint8_t p) { return p >= 4 && p <= 6 ? 4 : p; };
+            for (uint32_t c = 0; c < 2; ++c) {
+                if (rank(R8(0x0747 + c)) < tier) W8(0x0747 + c, tier);
+            }
+            W8(Ram::Global_SoundCh1, 0x0A);
+            return true;
+        }
+        case Randomizer::ItemKind::Suit:
+            return addToBox(static_cast<uint8_t>(0x04 + Randomizer::ItemArg(item))); // frog 4, tanooki 5, hammer 6
+        case Randomizer::ItemKind::InventoryItem:
+            return addToBox(static_cast<uint8_t>(Randomizer::ItemArg(item)));
+        case Randomizer::ItemKind::OneUp: {
+            const uint8_t lives = R8(Ram::Level_Player_MariosLives + player);
+            W8(Ram::Level_Player_MariosLives + player, static_cast<uint8_t>(lives < 0x63 ? lives + 1 : 0x63));
+            W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_1up));
+            return true;
+        }
+        default:
+            return true;
+    }
+}
+
+void Game::AnswerBoxOffer(bool use) {
+    if (!boxOffer_.pending) return;
+    boxOfferAnswer_ = use ? 1 : 2;
+    padMutedUntilRelease_ = true;
 }
 
 void Game::ReportPickupHits(const std::vector<uint32_t>& hits) {

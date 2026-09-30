@@ -39,6 +39,7 @@
 #include "Core/PPU.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Items.h"
 
 namespace Games::SMB2U {
 
@@ -418,6 +419,20 @@ void Game::UpdateCheckTints() {
         }
     }
     checkTints_.Commit(ppu_);
+}
+
+// --- Archipelago's items that act once (docs/AP1_PLAN.md §6) ------------------------
+
+bool Game::ApplyArchipelagoItem(uint32_t item, uint8_t /*tier*/) {
+    if (!apLevelFrame_) {
+        return false; // a clean point: a frame a level ran
+    }
+    if (Randomizer::ItemKindOf(item) == Randomizer::ItemKind::OneUp) {
+        const uint8_t lives = R8(Ram::Player_CurrentLifeCount);
+        W8(Ram::Player_CurrentLifeCount, static_cast<uint8_t>(lives < 0x63 ? lives + 1 : 0x63)); // OneUp_Status01's cap of 99
+        W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_1up));
+    }
+    return true;
 }
 
 } // namespace Games::SMB2U

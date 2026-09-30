@@ -642,12 +642,16 @@ CODE_288D42:
 void LevelEngine::CODE_288D47() {
     Lda(Ram::NorSpr00C_BouncingPowerUps_AnimationFrame + x);
     if (!Z()) goto CODE_288D65;
+    if (powerUpRules_ != nullptr && powerUpRules_->StarTime() == 0) {
+        CODE_288D81(); // not in the cartridge: Archipelago's Starman not held yet (only collected)
+        return;
+    }
     Lda(Ram::Level_PSwitchTimer);
     if (!Z()) goto CODE_288D56;
     LdaImm(Def::LevelMusic_HaveStar);
     Sta(Ram::Global_MusicCh1);
 CODE_288D56:
-    LdaImm(0xE0);
+    LdaImm(powerUpRules_ != nullptr ? powerUpRules_->StarTime() : 0xE0); // not in the cartridge's: Archipelago's Starman
     Sta(Ram::Level_Player_StarPowerTimer);
     Stz(0x02C7);
     LdaImm(0x03);

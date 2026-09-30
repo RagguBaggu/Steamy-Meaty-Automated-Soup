@@ -10,6 +10,7 @@
 
 #include "Core/Bus.h"
 #include "Core/Input.h"
+#include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
@@ -228,6 +229,14 @@ bool RandomizedRun(UIContext& ctx, int game) {
     return ChecksActive(ctx, game); // the same files: Archipelago's, or a Randomizer record's
 }
 
+std::optional<Randomizer::Unlocks> ActiveUnlocks(UIContext& ctx) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file || ctx.saveData->Mode() != SaveMode::Archipelago) {
+        return std::nullopt;
+    }
+    return Randomizer::UnlocksFrom(ctx.saveData->Records().ArchipelagoItems(*file));
+}
+
 bool ArchipelagoActive(UIContext& ctx) {
     return RunningFile(ctx) && ctx.saveData->Mode() == SaveMode::Archipelago;
 }
@@ -354,6 +363,12 @@ void ServiceShellRequests(UIContext& ctx) {
                 ctx.saveData->Records().MarkChecked(*file, id);
             }
         }
+    }
+
+    // Archipelago's items that act once (Games/SMAS/ArchipelagoItems.h): the
+    // running file's, offline too -- they are in the file.
+    if (const std::optional<int> file = RunningFile(ctx); file && ctx.saveData->Mode() == SaveMode::Archipelago) {
+        Games::SMAS::ApplyArchipelagoItems(*cart, ctx.saveData->Records(), *file);
     }
 
     if (const int step = shell.TakeSaveModeStep(); step != 0) {

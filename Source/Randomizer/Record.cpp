@@ -24,6 +24,8 @@ constexpr uint32_t kTagClasses = Tag("SCOU");
 constexpr uint8_t kClassesLayout = 1;
 constexpr uint32_t kTagArchipelago = Tag("APST");
 constexpr uint8_t kArchipelagoLayout = 1;
+constexpr uint32_t kTagArchipelagoItems = Tag("APIT");
+constexpr uint8_t kArchipelagoItemsLayout = 1;
 
 // Record payload layout, version 1 (little-endian throughout):
 //   u8 layout version (1), u8 game, u16 generatorVersion, u8 settingsVersion,
@@ -302,6 +304,12 @@ void Store::Clear() {
     for (auto& a : archipelago_) {
         a.reset();
     }
+    for (auto& i : apItems_) {
+        i.clear();
+    }
+    for (auto& a : apItemsApplied_) {
+        a.clear();
+    }
     dirty_ = false;
 }
 
@@ -441,6 +449,39 @@ void Store::SetArchipelago(int file, const ArchipelagoLink& link) {
     }
 }
 
+const std::vector<uint32_t>& Store::ArchipelagoItems(int file) const {
+    static const std::vector<uint32_t> none;
+    return file >= 0 && file < kFileCount ? apItems_[static_cast<size_t>(file)] : none;
+}
+
+void Store::AddArchipelagoItem(int file, uint32_t item) {
+    if (file < 0 || file >= kFileCount) {
+        return;
+    }
+    std::vector<uint32_t>& items = apItems_[static_cast<size_t>(file)];
+    items.push_back(item);
+    apItemsApplied_[static_cast<size_t>(file)].push_back(false);
+    if (std::optional<ArchipelagoLink>& link = archipelago_[static_cast<size_t>(file)]) {
+        link->itemIndex = static_cast<uint32_t>(items.size());
+    }
+    dirty_ = true;
+}
+
+bool Store::ArchipelagoItemApplied(int file, size_t index) const {
+    if (file < 0 || file >= kFileCount) return false;
+    const std::vector<bool>& applied = apItemsApplied_[static_cast<size_t>(file)];
+    return index < applied.size() && applied[index];
+}
+
+void Store::SetArchipelagoItemApplied(int file, size_t index) {
+    if (file < 0 || file >= kFileCount) return;
+    std::vector<bool>& applied = apItemsApplied_[static_cast<size_t>(file)];
+    if (index < applied.size() && !applied[index]) {
+        applied[index] = true;
+        dirty_ = true;
+    }
+}
+
 void Store::ClearFile(int file) {
     if (file < 0 || file >= kFileCount) {
         return;
@@ -450,11 +491,14 @@ void Store::ClearFile(int file) {
         dirty_ = dirty_ || r.has_value();
         r.reset();
     }
-    dirty_ = dirty_ || !unknown_[f].empty() || !checked_[f].empty() || !classes_[f].empty() || archipelago_[f].has_value();
+    dirty_ = dirty_ || !unknown_[f].empty() || !checked_[f].empty() || !classes_[f].empty() || archipelago_[f].has_value() ||
+             !apItems_[f].empty();
     unknown_[f].clear();
     checked_[f].clear();
     classes_[f].clear();
     archipelago_[f].reset();
+    apItems_[f].clear();
+    apItemsApplied_[f].clear();
 }
 
 uint16_t ArchipelagoStartsToAsk(const Store& store, const std::string& roomSeed) {
@@ -486,6 +530,10 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     classes.clear();
     std::optional<ArchipelagoLink>& archipelago = archipelago_[static_cast<size_t>(file)];
     archipelago.reset();
+    std::vector<uint32_t>& apItems = apItems_[static_cast<size_t>(file)];
+    apItems.clear();
+    std::vector<bool>& apApplied = apItemsApplied_[static_cast<size_t>(file)];
+    apApplied.clear();
 
     Reader rd(tail.data(), tail.size());
     while (!rd.AtEnd()) {
@@ -550,6 +598,21 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
+        if (tag == kTagArchipelagoItems && !payload.empty() && payload[0] == kArchipelagoItemsLayout) {
+            Reader ir(payload.data() + 1, payload.size() - 1);
+            const uint32_t count = ir.U32();
+            std::vector<uint32_t> read;
+            std::vector<bool> readApplied;
+            for (uint32_t i = 0; i < count && ir.Ok(); ++i) {
+                read.push_back(ir.U32());
+                readApplied.push_back(ir.U8() != 0);
+            }
+            if (ir.Ok()) {
+                apItems = std::move(read);
+                apApplied = std::move(readApplied);
+                continue;
+            }
+        }
         unknown.push_back({tag, std::move(payload)});
     }
 }
@@ -559,7 +622,8 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
         return {};
     }
     bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty() ||
-               !classes_[static_cast<size_t>(file)].empty() || archipelago_[static_cast<size_t>(file)].has_value();
+               !classes_[static_cast<size_t>(file)].empty() || archipelago_[static_cast<size_t>(file)].has_value() ||
+               !apItems_[static_cast<size_t>(file)].empty();
     for (const auto& r : records_[static_cast<size_t>(file)]) {
         any = any || r.has_value();
     }
@@ -602,6 +666,17 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
         a.String(link->seed);
         a.U32(link->itemIndex);
         w.Chunk(kTagArchipelago, a.out);
+    }
+    if (const std::vector<uint32_t>& items = apItems_[static_cast<size_t>(file)]; !items.empty()) {
+        Writer it;
+        it.U8(kArchipelagoItemsLayout);
+        it.U32(static_cast<uint32_t>(items.size()));
+        const std::vector<bool>& applied = apItemsApplied_[static_cast<size_t>(file)];
+        for (size_t i = 0; i < items.size(); ++i) {
+            it.U32(items[i]);
+            it.U8(i < applied.size() && applied[i] ? 1 : 0);
+        }
+        w.Chunk(kTagArchipelagoItems, it.out);
     }
     for (const Unknown& u : unknown_[static_cast<size_t>(file)]) {
         w.Chunk(u.tag, u.bytes);

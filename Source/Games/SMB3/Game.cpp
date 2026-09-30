@@ -467,9 +467,18 @@ void Game::PollJoypadInputs() {
     // (the flags double as $4218-relative offsets); the current player's
     // B/Y/Select/Start/D-pad half also goes to ControllerHold1/Press1.
     W8(Reg::JoypadSerialPort1, 0x00);
+    // Not in the cartridge: while Archipelago's box offer waits for its
+    // answer, and until the buttons that gave it are let go, the pads read as
+    // released (the app reads them for the answer).
+    if (padMutedUntilRelease_ && R8(Reg::Joypad1Lo) == 0 && R8(Reg::Joypad1Hi) == 0 && R8(Reg::Joypad1Lo + 2) == 0 &&
+        R8(Reg::Joypad1Hi + 2) == 0) {
+        padMutedUntilRelease_ = false;
+    }
+    const bool muted = boxOffer_.pending || padMutedUntilRelease_;
+    auto pad = [&](uint32_t reg) { return muted ? uint8_t{0} : R8(reg); };
     uint8_t x = R8(Smas::SRAM_SMAS_Global_Controller1PluggedInFlag);
-    W8(Ram::Global_ScratchRAM00, R8(Reg::Joypad1Lo + x)); // A X L R
-    W8(Ram::Global_ScratchRAM01, R8(Reg::Joypad1Hi + x)); // B Y Sel St U D L R
+    W8(Ram::Global_ScratchRAM00, pad(Reg::Joypad1Lo + x)); // A X L R
+    W8(Ram::Global_ScratchRAM01, pad(Reg::Joypad1Hi + x)); // B Y Sel St U D L R
     uint8_t a = R8(Ram::Global_ScratchRAM00);
     W8(Ram::Global_ControllerHold2P1, a);
     W8(Ram::Global_ControllerPress2P1, static_cast<uint8_t>((a ^ R8(Ram::Global_P1CtrlDisableHi)) & a));
@@ -483,8 +492,8 @@ void Game::PollJoypadInputs() {
     W8(Ram::Global_P1CtrlDisableLo, a);
 
     x = R8(Smas::SRAM_SMAS_Global_Controller2PluggedInFlag);
-    W8(Ram::Global_ScratchRAM00, R8(Reg::Joypad1Lo + x));
-    W8(Ram::Global_ScratchRAM01, R8(Reg::Joypad1Hi + x));
+    W8(Ram::Global_ScratchRAM00, pad(Reg::Joypad1Lo + x));
+    W8(Ram::Global_ScratchRAM01, pad(Reg::Joypad1Hi + x));
     a = R8(Ram::Global_ScratchRAM00);
     W8(Ram::Global_ControllerHold2P2, a);
     W8(Ram::Global_ControllerPress2P2, static_cast<uint8_t>((a ^ R8(Ram::Global_P2CtrlDisableHi)) & a));

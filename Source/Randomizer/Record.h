@@ -29,6 +29,9 @@
 //   'APST' u32 length, u8 layout, then u16-counted strings server, slot and
 //          seed, and u32 itemIndex: the multiworld an Archipelago-mode
 //          file belongs to (ArchipelagoLink)
+//   'APIT' u32 length, u8 layout, u32 count, count x (u32 item ID, u8
+//          applied): the items the server sent the file, in its order
+//          (Randomizer/Items.h), each with whether a game has taken it
 //   anything else: kept byte for byte and written back, so a file written by
 //   a newer port survives an older one.
 //
@@ -111,7 +114,7 @@ struct ArchipelagoLink {
     std::string server; // as last connected (a re-hosted room moves port)
     std::string slot;
     std::string seed;   // the room's seed_name: what identifies the multiworld
-    uint32_t itemIndex = 0; // ReceivedItems applied so far: the next index wanted
+    uint32_t itemIndex = 0; // ReceivedItems kept so far ('APIT's count): the next index wanted
 
     bool operator==(const ArchipelagoLink&) const = default;
 };
@@ -165,6 +168,17 @@ public:
     // The file's Archipelago multiworld ('APST'), if it has been tied to one.
     const std::optional<ArchipelagoLink>& Archipelago(int file) const;
     void SetArchipelago(int file, const ArchipelagoLink& link);
+    // The items the server sent the file ('APIT'), in the server's order:
+    // index n is ReceivedItems index n. AddArchipelagoItem appends one (and
+    // moves the link's itemIndex on). The unlocks are counted from the whole
+    // list; what an item does once -- a 1-up, a tier granted, an SMB3
+    // inventory item -- its game does at a clean point, which marks it
+    // applied. Games apply out of each other's order: SMB2's 1-up can wait
+    // for SMB2 while SMB3 takes a P-wing received after it.
+    const std::vector<uint32_t>& ArchipelagoItems(int file) const;
+    void AddArchipelagoItem(int file, uint32_t item);
+    bool ArchipelagoItemApplied(int file, size_t index) const;
+    void SetArchipelagoItemApplied(int file, size_t index);
     // Everything the store keeps for `file` -- records, checks, item classes,
     // its multiworld and any chunk it does not know -- gone, as for a file
     // started over.
@@ -188,6 +202,8 @@ private:
     std::array<std::vector<uint32_t>, kFileCount> checked_{};
     std::array<std::map<uint32_t, ItemClass>, kFileCount> classes_{};
     std::array<std::optional<ArchipelagoLink>, kFileCount> archipelago_{};
+    std::array<std::vector<uint32_t>, kFileCount> apItems_{};
+    std::array<std::vector<bool>, kFileCount> apItemsApplied_{};
     bool dirty_ = false;
 };
 

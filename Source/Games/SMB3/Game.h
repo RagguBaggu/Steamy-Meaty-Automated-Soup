@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Games/SMB3/BoxOffer.h"
 #include "Games/Guest/Guest.h"
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
@@ -273,6 +274,15 @@ public:
         // toadHouseApItems, whose chests give nothing here: a house raised
         // again on a later visit is harmless.
         std::vector<uint16_t> whiteHousesEarned;
+        // Archipelago's power-up items (docs/AP1_PLAN.md §10.7, §10.9,
+        // §10.11), from the file's unlocks: LevelEngine::PowerUpRules, on
+        // when powerUpCap is 0 or more. powerUpCap: the progressive tier held
+        // (0 small, 1 big, 2 fire, 3 raccoon); suits: bit 0 frog, 1 tanooki,
+        // 2 hammer; starTime: $0553 for a Starman, 0 none, -1 the cartridge's.
+        int8_t powerUpCap = -1;
+        uint8_t suits = 0x07;
+        int16_t starTime = -1;
+        bool starSlow = false; // the 1.5x Starman: $E0 counted down two frames in three
         // A randomized run: a cleared level panel can be entered again, as
         // with Enhanced Save, whatever that option says (CODE_238BA7's
         // re-entry; the cleared bits themselves are Enhanced Save's).
@@ -295,6 +305,15 @@ public:
     std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge: an Archipelago item that acts once
+    // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a power-up tier granted
+    // (`tier`, 1-based), a 1-up, an inventory item or a suit into the box -- done at a clean point (on the map, the box closed). False: not
+    // now, ask again next frame (a tier two steps up takes two).
+    bool ApplyArchipelagoItem(uint32_t item, uint8_t tier);
+    // Archipelago's offer from the map's box (BoxOffer.h): pending until
+    // answered. true: use the item up for the tier; false: keep it.
+    const BoxOffer& PendingBoxOffer() const { return boxOffer_; }
+    void AnswerBoxOffer(bool use);
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles; R4 unit 6).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
@@ -524,6 +543,10 @@ private:
         Level_208F7C, // CODE_208F76 past its two stores (the map duel's exit, CODE_209571)
     };
     [[noreturn]] void MainFlow(Next at);
+    bool onMap_ = false; // not in the cartridge: the map's frame loop is running (ApplyArchipelagoItem)
+    BoxOffer boxOffer_;            // not in the cartridge: Archipelago's box offer (BoxOffer.h)
+    uint8_t boxOfferAnswer_ = 0;   // 0 none, 1 use it, 2 keep it: the map loop acts on it
+    bool padMutedUntilRelease_ = false; // the answer's buttons are not the game's
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
     // The two loads return whether they fall into CODE_20843B (true) or
     // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.

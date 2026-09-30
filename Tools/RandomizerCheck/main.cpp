@@ -41,6 +41,7 @@
 #include "Core/PPU.h"
 #include "Core/SpcSongProvider.h"
 #include "Games/Guest/Guest.h"
+#include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
@@ -49,6 +50,7 @@
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Games/SMB3/Generated/Defs.h"
+#include "Games/SMB3/LevelEngine.h"
 #include "Games/SMB3/SpriteHomes.h"
 #include "Randomizer/ApIcon.h"
 #include "Randomizer/ArchipelagoRecords.h"
@@ -57,6 +59,7 @@
 #include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
+#include "Randomizer/Items.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
 #include "Randomizer/Seeds.h"
@@ -1056,6 +1059,14 @@ struct Rig {
         }
     }
 
+    // As UI::ActiveUnlocks and ApplyGameOptions: in Archipelago mode, the
+    // running file's received items as each game's caps.
+    Randomizer::GameItemOptions Items(uint8_t game) {
+        if (save->Mode() != SaveMode::Archipelago || bus.Read8(0x701FF2) != 0) return {};
+        return Randomizer::ItemOptionsFor(
+            Randomizer::UnlocksFrom(save->Records().ArchipelagoItems(bus.Read8(0x70000E) & 3)), game);
+    }
+
     void Frame(uint16_t pad) {
         input.DebugSetState(0, pad);
         input.DebugSetState(1, 0);
@@ -1086,6 +1097,8 @@ struct Rig {
         smb1.itemClasses = itemClasses;
         GuestFromRecords(0, smb1GuestPlayer, smb1GuestPowerUp, smb1.guestPlayer, smb1.guestPlayerPowerUp);
         smb1.playAs = PlayAs();
+        smb1.powerUpCap = Items(0).powerUpCap;
+        smb1.starTime = Items(0).starTime;
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1106,6 +1119,8 @@ struct Rig {
         smbll.itemClasses = itemClasses;
         GuestFromRecords(1, smbllGuestPlayer, smbllGuestPowerUp, smbll.guestPlayer, smbll.guestPlayerPowerUp);
         smbll.playAs = PlayAs();
+        smbll.powerUpCap = Items(1).powerUpCap;
+        smbll.starTime = Items(1).starTime;
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1121,6 +1136,8 @@ struct Rig {
         smb2.itemClasses = itemClasses;
         if (smb2Character >= 0) smb2.slotCharacters.assign(20, static_cast<uint8_t>(smb2Character));
         GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
+        smb2.healthUpgrades = Items(2).healthUpgrades;
+        smb2.starTime = Items(2).starTime;
         cart->Smb2u().SetOptions(smb2);
         Games::SMB3::Game::Options smb3;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
@@ -1149,6 +1166,10 @@ struct Rig {
         smb3.levelReentry = levelReentry;
         GuestFromRecords(3, smb3GuestPlayer, smb3GuestPowerUp, smb3.guestPlayer, smb3.guestPlayerPowerUp);
         smb3.playAs = PlayAs();
+        smb3.powerUpCap = Items(3).powerUpCap;
+        smb3.suits = Items(3).suits;
+        smb3.starTime = Items(3).starTime;
+        smb3.starSlow = Items(3).starSlow;
         cart->Smb3().SetOptions(smb3);
         cart->Smb2u().SetDebugFrameHook([this](bool after) {
             if (after) ++smb2LevelFrames;
@@ -1158,6 +1179,10 @@ struct Rig {
         });
         cart->RunFrame();
         TakeChecks();
+        // As UI::ServiceShellRequests: Archipelago's items that act once.
+        if (save->Mode() == SaveMode::Archipelago && bus.Read8(0x701FF2) == 0) {
+            Games::SMAS::ApplyArchipelagoItems(*cart, save->Records(), bus.Read8(0x70000E) & 3);
+        }
         // The characters' power-ups into the profiles, as UI::ServiceShellRequests.
         for (const auto& report : cart->TakeProfileReports()) {
             profileReports.push_back(report);
@@ -1541,6 +1566,64 @@ void CheckArchipelagoSlotData() {
     }
     error.clear();
     Check(!records(withMap(worlds, "any_world"), error).empty(), "the same cross-world swap is fine for \"any world\"");
+}
+
+// AP1.3 (docs/AP1_PLAN.md §6, §10.7-12): the item catalogue, the received
+// items in the file ('APIT'), and the unlocks counted from them.
+void CheckArchipelagoItems() {
+    std::printf("\n-- AP1.3: the item catalogue and the file's received items --\n");
+    using namespace Randomizer;
+    std::set<uint32_t> ids;
+    bool unique = true, named = true;
+    size_t worlds = 0, levels = 0;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        for (const Item& i : Items(g)) {
+            unique = ids.insert(i.id).second && unique;
+            named = named && !i.name.empty() && ItemGame(i.id) == g && IsItem(i.id) && ItemName(i.id) == i.name;
+            worlds += ItemKindOf(i.id) == ItemKind::WorldUnlock;
+            levels += ItemKindOf(i.id) == ItemKind::LevelUnlock;
+        }
+    }
+    Check(unique && named, "every item has one ID and a name: " + std::to_string(ids.size()) + " items");
+    Check(worlds == 36 && levels == Levels(0).size() + Levels(1).size() + Levels(2).size() + Levels(3).size(),
+          "a world unlock per world (" + std::to_string(worlds) + ", want 36) and a level unlock per level (" +
+              std::to_string(levels) + ")");
+    Check(IsItem(MakeItem(3, ItemKind::Suit, 0)) && IsItem(MakeItem(3, ItemKind::Suit, 1)) &&
+              IsItem(MakeItem(3, ItemKind::Suit, 2)) && !IsItem(MakeItem(0, ItemKind::Suit, 0)) &&
+              IsItem(MakeItem(2, ItemKind::ExtraHeart)) && !IsItem(MakeItem(2, ItemKind::ProgressivePowerUp)),
+          "SMB3's three suits are items of their own; SMB2 has extra hearts and no progressive power-up");
+
+    // Unlocks: progressive items count up to their tiers, whatever the order.
+    const std::vector<uint32_t> got = {
+        MakeItem(0, ItemKind::ProgressivePowerUp), MakeItem(3, ItemKind::Suit, 2), MakeItem(0, ItemKind::ProgressivePowerUp),
+        MakeItem(0, ItemKind::ProgressivePowerUp), MakeItem(3, ItemKind::ProgressiveStarman), MakeItem(2, ItemKind::ExtraHeart),
+        MakeItem(1, ItemKind::WorldUnlock, 12), MakeItem(3, ItemKind::LevelUnlock, 5), MakeItem(0, ItemKind::OneUp),
+        MakeItem(0, ItemKind::OneUp), MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryPWing), 0x0FFFFFFFu};
+    const Unlocks u = UnlocksFrom(got);
+    Check(u.powerUp[0] == 2 && u.powerUp[3] == 0 && u.suits == 0x04 && u.starman[3] == 1 && u.starman[0] == 0 &&
+              u.extraHearts == 1 && u.worlds[1][12] && !u.worlds[1][0] && u.levels[3][5] && u.oneUps[0] == 2 &&
+              u.inventory == std::vector<uint16_t>{kSmb3InventoryPWing},
+          "unlocks from received items: SMB1 fire (a third tier ignored), the hammer suit, SMB3 Starman 1, one heart, "
+          "world D, SMB3 level 6, two 1-ups, a P-wing; an unknown item ignored");
+    Check(StarmanTime(0, 0x23) == 0 && StarmanTime(1, 0x23) == 0x11 && StarmanTime(2, 0x23) == 0x23 &&
+              StarmanTime(3, 0x23) == 0x34,
+          "the Starman's tiers: none, half, normal, one and a half its time");
+
+    // 'APIT': the list and the applied count survive the file.
+    Store store;
+    store.SetArchipelago(2, {"localhost", "P", "SEED", 0});
+    for (uint32_t id : got) store.AddArchipelagoItem(2, id);
+    store.SetArchipelagoItemApplied(2, 8);
+    store.SetArchipelagoItemApplied(2, 3);
+    Store back;
+    back.LoadFileTail(2, store.SaveFileTail(2));
+    bool flags = true;
+    for (size_t i = 0; i < got.size(); ++i) flags = flags && back.ArchipelagoItemApplied(2, i) == (i == 3 || i == 8);
+    Check(back.ArchipelagoItems(2) == got && flags && back.Archipelago(2)->itemIndex == got.size(),
+          "'APIT' round-trips the received items in order, each with whether it was applied (items 4 and 9, out of "
+          "order); the link's index follows");
+    back.ClearFile(2);
+    Check(back.ArchipelagoItems(2).empty() && !back.ArchipelagoItemApplied(2, 3), "ClearFile drops them");
 }
 
 // --- SMB1 at runtime ----------------------------------------------------------------
@@ -4924,6 +5007,292 @@ void CheckSmb3WhiteHouseInDetour() {
           std::string("SMB3 1-4 as SMB1's guest") + (armed ? "" : " (its controller NOT armed)") +
               ", cleared with 44 coins: its clear and its white house come back to the file" +
               (back ? "" : " (SMB1 NOT running again)") + ":" + got);
+}
+
+// AP1.3 (docs/AP1_PLAN.md §10.7, §10.9-12): the power-up items are caps. In
+// Archipelago mode each game gives from a power-up found in a level at most
+// what the file's received items hold; the Starman nothing until its first
+// tier, then half its time; SMB2's hearts are the items'. Normal mode's
+// games stay the cartridge's.
+template <typename GameT>
+void CheckSmbPowerUpCaps(uint8_t gameIndex, uint8_t gameX2, GameT& (Games::SMAS::Cartridge::*module)()) {
+    const char* who = gameIndex == 0 ? "SMB1" : "The Lost Levels";
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_caps_smb"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(gameX2, 0x00, 0x00);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    WaitInLevel(r, 1500);
+    GameT& game = ((*r.cart).*module)();
+    auto collect = [&](uint8_t type) {
+        game.DebugCollectPowerup(9, type);
+        for (int f = 0; f < 90; ++f) r.Frame(0);
+    };
+    collect(0x00);
+    const uint8_t none = Wram(r, 0x0756);
+    r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(gameIndex, Randomizer::ItemKind::ProgressivePowerUp));
+    r.Frame(0);
+    collect(0x00);
+    const uint8_t one = Wram(r, 0x0756);
+    collect(0x01);
+    const uint8_t capped = Wram(r, 0x0756);
+    Check(none == 0 && one == 1 && capped == 1,
+          std::string(who) + ": no power-up item, a mushroom leaves him small (" + std::to_string(none) +
+              "); one, it makes him big (" + std::to_string(one) + "); a flower then stays big (" +
+              std::to_string(capped) + ")");
+    game.DebugCollectPowerup(9, 0x02);
+    const uint8_t noStar = Wram(r, 0x07AF);
+    r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(gameIndex, Randomizer::ItemKind::ProgressiveStarman));
+    r.Frame(0);
+    game.DebugCollectPowerup(9, 0x02);
+    const uint8_t halfStar = Wram(r, 0x07AF);
+    Check(noStar == 0 && halfStar == 0x11, std::string(who) + ": the Starman gives nothing before its item ($07AF " +
+                                               std::to_string(noStar) + "), half its time ($11) after the first (" +
+                                               std::to_string(halfStar) + ")");
+}
+
+void CheckArchipelagoCaps() {
+    std::printf("\n-- AP1.3: the power-up items are caps --\n");
+    CheckSmbPowerUpCaps(0, 0x02, &Games::SMAS::Cartridge::Smb1);
+    CheckSmbPowerUpCaps(1, 0x04, &Games::SMAS::Cartridge::Smbll);
+    {
+        // Normal mode: SMB1's own rules (a mushroom grows him).
+        Rig r;
+        r.Boot(FreshDir("smas_randomizer_check_caps_normal"));
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        WaitInLevel(r, 1500);
+        r.cart->Smb1().DebugCollectPowerup(9, 0x00);
+        for (int f = 0; f < 90; ++f) r.Frame(0);
+        Check(Wram(r, 0x0756) == 1, "Normal mode: SMB1's mushroom grows him, as on the cartridge");
+    }
+
+    // SMB2: the mushroom only refills the meter; the hearts are the items'.
+    for (const uint8_t hearts : {uint8_t{0}, uint8_t{2}}) {
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_caps_smb2"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        for (uint8_t h = 0; h < hearts; ++h) r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(2, Randomizer::ItemKind::ExtraHeart));
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+        for (int f = 0; f < 300 && w8(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+        put(Ram::NorSpr_SpriteID, 0x3F);
+        put(Ram::NorSpr_CurrentStatus, 0x01);
+        put(Ram::NorSpr_XPosLo, w8(Ram::Player_XPosLo));
+        put(Ram::NorSpr_XPosHi, w8(Ram::Player_XPosHi));
+        put(Ram::NorSpr_YPosLo, w8(Ram::Player_YPosLo));
+        put(Ram::NorSpr_YPosHi, w8(Ram::Player_YPosHi));
+        put(0x79, 0x00);
+        put(Ram::NorSpr_IsBeingCarriedFlag, 0x01);
+        put(Ram::Player_CarryingSomethingFlag, 0x01);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        const uint8_t upgrades = w8(Ram::Player_NumberOfHealthUpgrades);
+        Check(w8(Ram::NorSpr3F_Mushroom_CollectedMushroom1) == 1 && upgrades == hearts &&
+                  w8(Ram::Player_CurrentHP) == r.bus.Read8(0x11CBEE + hearts),
+              "SMB2 with " + std::to_string(hearts) + " extra-heart items: a mushroom is collected and refills the meter, "
+              "the hearts stay the items' (" + std::to_string(upgrades) + ")");
+    }
+
+    // SMB3: every in-level change passes CODE_23C261 ($0578 = the new
+    // power-up + 1): above the cap, or a suit not held, it is kept out.
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_caps_smb3"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        const bool in = EnterSmb3Panel(r, 0x2, 0x04); // 1-1
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        auto bb = [&]() { return r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp); };
+        auto change = [&](uint8_t power) {
+            r.bus.Write8(0x7E0578, static_cast<uint8_t>(power + 1));
+            for (int f = 0; f < 40; ++f) r.Frame(0);
+            return bb();
+        };
+        const uint8_t small = change(1);
+        r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::ProgressivePowerUp));
+        const uint8_t big = change(1);
+        const uint8_t noFire = change(2);
+        const uint8_t noFrog = change(4);
+        r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::Suit, 0));
+        const uint8_t frog = change(4);
+        Check(in && small == 0 && big == 1 && noFire == 1 && noFrog == 1 && frog == 4,
+              "SMB3: no item, a mushroom's change is kept out (" + std::to_string(small) + "); one, big (" +
+                  std::to_string(big) + "); fire past the cap kept out (" + std::to_string(noFire) +
+                  "); the frog suit only once held (" + std::to_string(noFrog) + ", then " + std::to_string(frog) + ")");
+        Games::SMB3::LevelEngine::PowerUpRules rules;
+        rules.cap = 1;
+        rules.suits = 0x00;
+        Check(rules.Adjust(2, 1) == -1 && rules.Adjust(1, 3) == 1 && rules.Adjust(2, 3) == 1 && rules.Adjust(0, 2) == 0 &&
+                  rules.Adjust(4, 1) == -1 && rules.Adjust(1, 0) == 1,
+              "SMB3's rule: an upgrade past the cap is kept out, a hurt past it lands on it, small is always allowed");
+    }
+    const Randomizer::Unlocks three = Randomizer::UnlocksFrom(
+        {Randomizer::MakeItem(3, Randomizer::ItemKind::ProgressiveStarman), Randomizer::MakeItem(3, Randomizer::ItemKind::ProgressiveStarman),
+         Randomizer::MakeItem(3, Randomizer::ItemKind::ProgressiveStarman)});
+    const Randomizer::GameItemOptions smb3 = Randomizer::ItemOptionsFor(three, 3);
+    Check(smb3.starTime == 0xE0 && smb3.starSlow && Randomizer::ItemOptionsFor(Randomizer::Unlocks{}, 3).starTime == 0,
+          "SMB3's 1.5x Starman is $E0 counted down two frames in three ($0553 is eight bits)");
+}
+
+// AP1.3 (docs/AP1_PLAN.md §6): the items that act once
+// (Games::SMAS::ApplyArchipelagoItems) land in every game, running and not.
+void CheckArchipelagoItemsLand() {
+    std::printf("\n-- AP1.3: items that act once land, in the game running and not --\n");
+    using Randomizer::ItemKind;
+    using Randomizer::MakeItem;
+    auto allApplied = [](Rig& r) {
+        for (size_t i = 0; i < r.save->Records().ArchipelagoItems(0).size(); ++i) {
+            if (!r.save->Records().ArchipelagoItemApplied(0, i)) return false;
+        }
+        return true;
+    };
+    {
+        // SMB1 running: two power-up tiers grow him to fire at clean points, a
+        // 1-up adds a life; SMB3's tier raises its characters' profiles at
+        // once, while its P-wing waits for SMB3.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_items_land"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.save->Records().Put(0, Randomizer::Generate(3, 1, {0, 0}, 1));
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+        for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        WaitInLevel(r, 1500);
+        const uint8_t lives = Wram(r, 0x075A);
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, Randomizer::kSmb3InventoryPWing));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::OneUp));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(1, ItemKind::WorldUnlock, 3));
+        for (int f = 0; f < 240; ++f) r.Frame(0);
+        Check(Wram(r, 0x0756) == 2 && Wram(r, 0x075A) == lives + 1 && store.ArchipelagoItemApplied(0, 0) &&
+                  store.ArchipelagoItemApplied(0, 2) && store.ArchipelagoItemApplied(0, 3),
+              "SMB1 running: two power-up tiers make him fire (" + std::to_string(Wram(r, 0x0756)) + "), a 1-up adds a life (" +
+                  std::to_string(lives) + " -> " + std::to_string(Wram(r, 0x075A)) + ")");
+        Check(store.PowerUp(0, Randomizer::Character::Smb3Mario) == 1 && store.PowerUp(0, Randomizer::Character::Smb3Luigi) == 1 &&
+                  store.ArchipelagoItemApplied(0, 4) && !store.ArchipelagoItemApplied(0, 1) && store.ArchipelagoItemApplied(0, 5),
+              "SMB3 not running: its tier raises SMB3 Mario's and Luigi's profiles (big) at once; its P-wing waits for "
+              "SMB3; a world unlock is only counted");
+    }
+    {
+        // SMB3's map: a tier for both players, a P-wing and a suit into the box,
+        // a 1-up.
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_items_land_smb3"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        const bool map = Smb3ToMap(r, 0);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        const uint8_t lives = r.bus.Read8(0x7E0000u | Ram::Level_Player_MariosLives);
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, Randomizer::kSmb3InventoryPWing));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Randomizer::Smb3Suit::Tanooki)));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::OneUp));
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        bool pWing = true, tanooki = true;
+        for (uint8_t who = 0; who < 2; ++who) { // both players' boxes (§10.12)
+            const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(who);
+            bool w = false, t = false;
+            for (uint32_t s2 = 0; s2 < 0x1C; ++s2) {
+                w = w || r.bus.Read8(0x7E0000u | (box + s2)) == 0x08;
+                t = t || r.bus.Read8(0x7E0000u | (box + s2)) == 0x05;
+            }
+            pWing = pWing && w;
+            tanooki = tanooki && t;
+        }
+        Check(map && r.bus.Read8(0x7E0747) == 2 && r.bus.Read8(0x7E0748) == 2 && pWing && tanooki &&
+                  r.bus.Read8(0x7E0000u | Ram::Level_Player_MariosLives) == lives + 1 && allApplied(r),
+              "SMB3's map: two tiers make both players fire ($0747 " + std::to_string(r.bus.Read8(0x7E0747)) + ", $0748 " +
+                  std::to_string(r.bus.Read8(0x7E0748)) + "), the P-wing and the tanooki suit go in both boxes (" +
+                  (pWing ? "yes" : "no") + ", " + (tanooki ? "yes" : "no") + "), a 1-up; all applied");
+    }
+    {
+        // SMB2: a 1-up in a level.
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_items_land_smb2"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        const uint8_t lives = r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount);
+        r.save->Records().AddArchipelagoItem(0, MakeItem(2, ItemKind::OneUp));
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        Check(r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount) == lives + 1 && allApplied(r),
+              "SMB2 in a level: a 1-up adds a life (" + std::to_string(lives) + " -> " +
+                  std::to_string(r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount)) + ")");
+    }
+}
+
+// AP1.3 (docs/AP1_PLAN.md §10.9, Games/SMB3/BoxOffer.h): a power-up in
+// SMB3's box past the tier held is offered for that tier -- the controllers
+// quiet while the offer waits -- then used up for it, or kept.
+void CheckSmb3BoxOffer() {
+    std::printf("\n-- AP1.3: SMB3's box offers a power-up past the unlocks for the tier held --\n");
+    namespace Ram = Games::SMB3::Ram;
+    using Randomizer::ItemKind;
+    for (const bool use : {true, false}) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_box_offer"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, Randomizer::MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, Randomizer::MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.SetArchipelagoItemApplied(0, 0); // fire held, Mario still small
+        store.SetArchipelagoItemApplied(0, 1);
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+        for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        bool onMap = false;
+        for (int f = 0; f < 900 && !onMap; ++f) {
+            r.Frame(0);
+            onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+        }
+        const uint32_t slot0 = 0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(0);
+        r.bus.Write8(slot0, 0x03); // a Super Leaf
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        r.Tap(Input::kX, 60);
+        r.Tap(Input::kA, 60);
+        const Games::SMB3::BoxOffer offer = r.cart->Smb3().PendingBoxOffer();
+        const uint8_t cursor = w8(Ram::Overworld_ReserveBoxSlotIndex);
+        r.Tap(Input::kRight, 30);
+        r.Tap(Input::kA, 30);
+        const bool quiet = r.cart->Smb3().PendingBoxOffer().pending && w8(Ram::Overworld_ReserveBoxSlotIndex) == cursor &&
+                           r.bus.Read8(slot0) == 0x03 && r.bus.Read8(0x7E0747) == 0x00;
+        r.cart->Smb3().AnswerBoxOffer(use);
+        for (int f = 0; f < 120; ++f) r.Frame(0);
+        if (use) {
+            Check(onMap && offer.pending && offer.item == 0x03 && offer.tier == 2 && quiet && r.bus.Read8(0x7E0747) == 0x02 &&
+                      r.bus.Read8(slot0) != 0x03 && !r.cart->Smb3().PendingBoxOffer().pending,
+                  "a Super Leaf with fire held: offered for fire (item " + std::to_string(offer.item) + ", tier " +
+                      std::to_string(offer.tier) + "), the controllers quiet while it waits (" + (quiet ? "yes" : "no") +
+                      "); used, Mario is fire ($0747 " + std::to_string(r.bus.Read8(0x7E0747)) + ") and the leaf is gone");
+        } else {
+            Check(onMap && offer.pending && quiet && r.bus.Read8(0x7E0747) == 0x00 && r.bus.Read8(slot0) == 0x03 &&
+                      !r.cart->Smb3().PendingBoxOffer().pending,
+                  "kept: the leaf stays in the box and Mario stays small");
+        }
+    }
 }
 
 // R4 unit 4, SMB1 as the host: a record whose slot 1-1 holds another game's
@@ -9951,6 +10320,11 @@ int main(int argc, char** argv) {
     } else if (g_only == "apfiles") {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckArchipelagoItems();
+    } else if (g_only == "apcaps") {
+        CheckArchipelagoCaps();
+        CheckArchipelagoItemsLand();
+        CheckSmb3BoxOffer();
     } else if (g_only == "tall") {
         CheckSmb3TallPick();
     } else if (g_only == "smb3host") {
@@ -10038,6 +10412,10 @@ int main(int argc, char** argv) {
         CheckGameSelect();
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckArchipelagoItems();
+        CheckArchipelagoCaps();
+        CheckArchipelagoItemsLand();
+        CheckSmb3BoxOffer();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

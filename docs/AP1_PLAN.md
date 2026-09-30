@@ -53,8 +53,10 @@ those is a larger design of its own (§9).
 - **Item-class colours on unchecked locations** (`SCOU` chunk,
   `Randomizer/CheckTints.h`), and the Archipelago icon for another world's
   item in an SMB3 chest.
-- **A Python model of the generator** (the seed stream and the shuffles),
-  pinned against the C++ by RandomizerCheck. The APWorld can build on it.
+- **Golden tables from a Python model of the generator**, pinned in
+  RandomizerCheck. The model itself was never committed, so the APWorld does
+  not reuse it: it makes its own level shuffle and the port deals the rest
+  (§3, §11a AP1.2).
 
 Missing at the start of AP1: the network client, the APWorld itself, items
 arriving in the games, level access as progression, the goal, and the
@@ -132,12 +134,12 @@ arriving in the games, level access as progression, the goal, and the
   - "Everything", then each game's location kinds (§10.2);
   - the goal: all the run's games, any N, or chosen ones (§10.5);
   - DeathLink.
-- **Generation:** it builds the shuffle tables with the Python model of our
-  generator, with the same stream and settings version, so a table from
-  `slot_data` is exactly what the port would have made from those settings.
-  RandomizerCheck already pins that model to the C++. It then creates
-  regions and locations from `Catalog.json`, and puts the tables, the
-  settings and the catalogue's format version in `slot_data`.
+- **Generation:** it shuffles each game's levels itself (the rules the
+  port's `ValidLevelMap` checks: kinds and pools kept, worlds kept for
+  "within world"), creates regions and locations from `Catalog.json`, and
+  writes `slot_data` format 1 (`Randomizer/ArchipelagoRun.h`): a seed, each
+  game's options, and its `level_map`. The port deals enemies and characters
+  from the seed.
 - **Regions** (§7): a world of a game is a region, entered with that
   world's access item. A level's locations sit in the world of the *slot*
   the level plays in, which is how the level shuffle enters the logic.
@@ -175,7 +177,7 @@ How access shows in each game:
 
 | Item | Where it lands |
 |---|---|
-| Power-up unlocks (§10.7: SMB1/SMBLL progressive big/fire; SMB3 progressive big/fire/raccoon and the frog, tanooki and hammer suits; SMB2's two permanent hearts; every game's three Starman tiers) | The file's unlocks, which cap what a power-up found in a level gives; a received tier also goes into the current character's profile (profiles already persist per character between games, so this works even for a game that is not running). |
+| Power-up unlocks (§10.7, §10.9-12: SMB1/SMBLL progressive big/fire; SMB3 progressive big/fire/raccoon and the frog, tanooki and hammer suits; SMB2's two permanent hearts; every game's three Starman tiers) | The file's unlocks, which cap what a power-up found in a level gives; a received tier also goes into the current character's profile (profiles already persist per character between games, so this works even for a game that is not running). |
 | 1-up / lives | The game's own lives count, at a clean point. |
 | SMB3 inventory items (P-wing, warp whistle, clouds, music box, anchor, hammer) | SMB3's inventory, when a slot is free. The P-wing is in the pool; the whistle only goes to unlocked worlds (§10.6). |
 | Coins | The game's coin counter (and its 1-up at 100). |
@@ -303,18 +305,22 @@ inventory, the profiles).
    submitting to Archipelago, whose repository is MIT: the folder would be
    relicensed then).
 
-**Proposed, to confirm before AP1.3 (the items):**
+**Decided (2026-09-29, the items -- the user confirmed the proposals, with
+two changes):**
 
-- An unlock is a **cap**: a power-up found in a level gives at most the
-  tier unlocked (below the first unlock a mushroom gives nothing more than
-  its points), and receiving an unlock also grants that tier at the next
-  clean point. After a hit, power-ups work again up to the cap.
-- SMB2's in-level Mushrooms become checks only; the life meter's extra
-  hearts come from the two items alone.
-- SMB3's suits unlock like the tiers: found in a level or a chest they work
-  only once held, and receiving one puts it in the inventory.
-- An unlock applies to whoever plays that game's levels (Luigi, SMB2's
-  four).
+9. **An unlock is a cap.** A power-up found in a level gives at most the
+   tier unlocked (below the first unlock a mushroom gives nothing more than
+   its points), and receiving an unlock also grants that tier at the next
+   clean point. After a hit, power-ups work again up to the cap.
+10. **SMB2's in-level Mushrooms are checks only;** the life meter's extra
+    hearts come from the two items alone.
+11. **SMB3's suits are three separate items**, not tiers of the progressive
+    power-up (which stays big, fire, raccoon). Each works like a tier: found
+    in a level or a chest it works only once held, and receiving one puts
+    it in the inventory.
+12. **An unlock applies to every character of its game:** SMB3's to SMB3
+    Mario and Luigi, SMB2's to its four, SMB1's and The Lost Levels' to
+    their Mario and Luigi. Never to another game's characters.
 
 ## 11a. Progress
 
@@ -455,6 +461,60 @@ client, `apclientpp`.
   checks across a rebuild (`CarryChecks`), and the app and RandomizerCheck
   take checks from the cartridge, not from each game.
 - 1-3's secret house was already its own check (AP0).
+
+**AP1.3 is done (2026-09-29): items land in every game.**
+
+- **The item catalogue** (`Randomizer/Items.h`): 237 items, each with a
+  32-bit ID (game, `ItemKind`, argument), a name, a pool count and a
+  suggested classification, exported in `Catalog.json` (format 4, each
+  game's `"items"`). Per game: a world unlock per world (36 in all), a level
+  unlock per level (185), a progressive power-up (SMB1/SMBLL 2 tiers, SMB3
+  3), SMB3's three suits and the P-wing, a progressive Starman (3 tiers),
+  SMB2's two extra hearts, and a 1-up as filler.
+- **The file keeps what it received** (`'APIT'`): the items in the server's
+  order, each with an applied flag, so games apply out of each other's
+  order. The app takes the connection's full list (ReceivedItems restarts at
+  0 on every connect) and copies what the running file lacks.
+- **Unlocks are caps**, counted from the list (`UnlocksFrom`) and handed to
+  each game's Options every frame (`ItemOptionsFor`):
+  - SMB1/SMBLL: `CollectPowerup` grows the player only below the tier held;
+    the Starman gives nothing before its first tier, then $07AF at half,
+    normal, 1.5x ($11, $23, $34).
+  - SMB2: the life meter's hearts are the items' (`healthUpgrades`, set
+    whenever a level loads the meter); a subspace mushroom refills it and is
+    its check. The Starman's $04E1 likewise.
+  - SMB3: `LevelEngine::PowerUpRules` at `CODE_23C261`, the choke point every
+    in-level change passes -- an upgrade past the cap or a suit not held is
+    kept out, a hurt past the cap lands on it. Its Starman is $0553, eight
+    bits, so 1.5x is $E0 counted down two frames in three.
+  - **SMB3's box** (the user's call): a power-up past what is unlocked --
+    a tier above the cap, or a suit not held -- is *offered* for the highest
+    tier held when that would raise the player (`Games/SMB3/BoxOffer.h`): the
+    box marks the offer, the game's controllers read as released while it
+    waits (and until the answering buttons are let go), and the app's popup
+    names the item, the form it would give and the tier held ("Use the Super
+    Leaf up to become Fire Mario?"), answered with the mouse or the
+    controller (A or Start: use it; B: keep it). Used, the map's own loop
+    rewrites the slot to the tier's item and runs the box's use routine on
+    it. With nothing to gain, the box buzzes and keeps the item, as does a
+    Starman not held.
+- **What acts once** (`Games::SMAS::ApplyArchipelagoItems`, after every
+  frame, offline too): a power-up tier raises every character of its game in
+  the profiles (§10.12) and, if that game is running, grows the player at a
+  clean point; a 1-up, a suit or an inventory item waits for its game. Each
+  game's `ApplyArchipelagoItem` says when it is clean: SMB1/SMBLL the player
+  in control in a level, SMB2 a frame a level ran, SMB3 the map with the box
+  closed (both players' $0747/$0748 for a tier; both players' boxes for a
+  suit, tanooki = item 5, or the P-wing, item 8, once both have room).
+- Tests: `RandomizerCheck --only apcaps` (the caps in all four games and
+  Normal mode untouched; the items landing: SMB1 grown two tiers and a life,
+  SMB3's tier into its profiles while SMB1 runs and its P-wing waiting, SMB3's
+  map taking tiers, box items and a life, SMB2 a life), `--only apfiles`
+  (the catalogue and `'APIT'`). A/B: with `ItemOptionsFor` returning the
+  cartridge's defaults all eight cap checks fail; with the games' hooks
+  stubbed the three landing checks do.
+- Not yet: the warp whistle limited to unlocked worlds, and the world and
+  level unlocks themselves -- AP1.4.
 - Tests: `--only mushrooms` (a report per Mushroom, the cap tinted in the
   useful colour and only its reds, untinted once collected; the PPU's OBJ
   tint unit check), `--only white` (the house's check at the clear with 44

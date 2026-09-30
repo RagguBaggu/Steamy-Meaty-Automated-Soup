@@ -1,0 +1,174 @@
+#include "Randomizer/Items.h"
+
+#include <algorithm>
+#include <unordered_map>
+
+#include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
+#include "Randomizer/Settings.h"
+
+namespace Randomizer {
+
+namespace {
+
+constexpr const char* kPrefix[kGameCount] = {"SMB1", "Lost Levels", "SMB2", "SMB3"};
+
+std::string WorldLabel(uint8_t game, uint8_t world) {
+    if (game == 1 && world >= 9) return std::string(1, static_cast<char>('A' + (world - 9)));
+    return std::to_string(world + 1);
+}
+
+std::vector<Item> Build(uint8_t game) {
+    std::vector<Item> out;
+    const std::string p = kPrefix[game];
+    for (uint8_t w = 0; w < WorldCount(game); ++w) {
+        out.push_back({MakeItem(game, ItemKind::WorldUnlock, w), p + " World " + WorldLabel(game, w), 1,
+                       ItemClassification::Progression});
+    }
+    const auto levels = Levels(game);
+    for (size_t i = 0; i < levels.size(); ++i) {
+        const LevelEntry& e = levels[i];
+        const uint32_t clear = game == 3 ? Smb3LevelClearLocation(e.id) : LevelClearLocation(game, e.world, e.level);
+        out.push_back({MakeItem(game, ItemKind::LevelUnlock, static_cast<uint16_t>(i)), p + " " + LocationName(clear), 1,
+                       ItemClassification::Progression});
+    }
+    if (PowerUpTiers(game) != 0) {
+        out.push_back({MakeItem(game, ItemKind::ProgressivePowerUp), p + " Progressive Power-Up", PowerUpTiers(game),
+                       ItemClassification::Progression});
+    }
+    if (game == 3) {
+        out.push_back({MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Smb3Suit::Frog)), "SMB3 Frog Suit", 1,
+                       ItemClassification::Useful});
+        out.push_back({MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Smb3Suit::Tanooki)), "SMB3 Tanooki Suit", 1,
+                       ItemClassification::Useful});
+        out.push_back({MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Smb3Suit::Hammer)), "SMB3 Hammer Suit", 1,
+                       ItemClassification::Useful});
+        out.push_back({MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryPWing), "SMB3 P-Wing", 1,
+                       ItemClassification::Useful});
+    }
+    out.push_back({MakeItem(game, ItemKind::ProgressiveStarman), p + " Progressive Starman", kStarmanTiers,
+                   ItemClassification::Useful});
+    if (game == 2) {
+        out.push_back({MakeItem(2, ItemKind::ExtraHeart), "SMB2 Extra Heart", kExtraHearts, ItemClassification::Useful});
+    }
+    // Filler: as many as the pool needs (count 0).
+    out.push_back({MakeItem(game, ItemKind::OneUp), p + " 1-Up", 0, ItemClassification::Filler});
+    return out;
+}
+
+const std::unordered_map<uint32_t, std::string>& Index() {
+    static const std::unordered_map<uint32_t, std::string> index = [] {
+        std::unordered_map<uint32_t, std::string> m;
+        for (uint8_t g = 0; g < kGameCount; ++g) {
+            for (const Item& i : Items(g)) m.emplace(i.id, i.name);
+        }
+        return m;
+    }();
+    return index;
+}
+
+} // namespace
+
+uint8_t WorldCount(uint8_t game) {
+    switch (game) {
+        case 0: return 8;
+        case 1: return 13;
+        case 2: return 7;
+        case 3: return 8;
+        default: return 0;
+    }
+}
+
+uint8_t PowerUpTiers(uint8_t game) {
+    switch (game) {
+        case 0:
+        case 1: return 2;
+        case 3: return 3;
+        default: return 0;
+    }
+}
+
+const std::vector<Item>& Items(uint8_t game) {
+    static const std::array<std::vector<Item>, kGameCount> all = {Build(0), Build(1), Build(2), Build(3)};
+    static const std::vector<Item> none;
+    return game < kGameCount ? all[game] : none;
+}
+
+bool IsItem(uint32_t id) { return Index().count(id) != 0; }
+
+std::string ItemName(uint32_t id) {
+    const auto it = Index().find(id);
+    return it == Index().end() ? std::string() : it->second;
+}
+
+Unlocks UnlocksFrom(const std::vector<uint32_t>& items) {
+    Unlocks u;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        u.worlds[g].assign(WorldCount(g), false);
+        u.levels[g].assign(Levels(g).size(), false);
+    }
+    for (uint32_t id : items) {
+        if (!IsItem(id)) continue; // a newer APWorld's item: kept in the file, ignored here
+        const uint8_t g = ItemGame(id);
+        const uint16_t arg = ItemArg(id);
+        switch (ItemKindOf(id)) {
+            case ItemKind::WorldUnlock:
+                if (arg < u.worlds[g].size()) u.worlds[g][arg] = true;
+                break;
+            case ItemKind::LevelUnlock:
+                if (arg < u.levels[g].size()) u.levels[g][arg] = true;
+                break;
+            case ItemKind::ProgressivePowerUp:
+                u.powerUp[g] = static_cast<uint8_t>(std::min<int>(u.powerUp[g] + 1, PowerUpTiers(g)));
+                break;
+            case ItemKind::Suit:
+                if (arg < 3) u.suits = static_cast<uint8_t>(u.suits | (1u << arg));
+                break;
+            case ItemKind::ProgressiveStarman:
+                u.starman[g] = static_cast<uint8_t>(std::min<int>(u.starman[g] + 1, kStarmanTiers));
+                break;
+            case ItemKind::ExtraHeart:
+                u.extraHearts = static_cast<uint8_t>(std::min<int>(u.extraHearts + 1, kExtraHearts));
+                break;
+            case ItemKind::InventoryItem:
+                u.inventory.push_back(arg);
+                break;
+            case ItemKind::OneUp:
+                ++u.oneUps[g];
+                break;
+        }
+    }
+    return u;
+}
+
+uint16_t StarmanTime(uint8_t tier, uint16_t normal) {
+    if (tier == 0) return 0;
+    const uint32_t t = static_cast<uint32_t>(normal) * std::min<uint8_t>(tier, kStarmanTiers) / 2;
+    return static_cast<uint16_t>(std::max<uint32_t>(t, 1));
+}
+
+GameItemOptions ItemOptionsFor(const Unlocks& u, uint8_t game) {
+    GameItemOptions o;
+    if (game >= kGameCount) return o;
+    const uint8_t star = u.starman[game];
+    switch (game) {
+        case 0:
+        case 1:
+            o.powerUpCap = static_cast<int8_t>(u.powerUp[game]);
+            o.starTime = static_cast<int16_t>(StarmanTime(star, 0x23));
+            break;
+        case 2:
+            o.healthUpgrades = static_cast<int8_t>(u.extraHearts);
+            o.starTime = static_cast<int16_t>(StarmanTime(star, 0x3F));
+            break;
+        case 3:
+            o.powerUpCap = static_cast<int8_t>(u.powerUp[3]);
+            o.suits = u.suits;
+            o.starTime = static_cast<int16_t>(star >= 3 ? 0xE0 : StarmanTime(star, 0xE0));
+            o.starSlow = star >= 3;
+            break;
+    }
+    return o;
+}
+
+} // namespace Randomizer

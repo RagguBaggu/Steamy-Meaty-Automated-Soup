@@ -209,7 +209,7 @@ CODE_23BFD2:
     Cmp(0x09);
     if (Z()) goto CODE_23BFF7;
     DecM(Ram::Overworld_UsedReserveStarFlag);
-    LdaImm(0xE0);
+    LdaImm(powerUpRules_ != nullptr ? powerUpRules_->StarTime() : 0xE0); // not in the cartridge's: Archipelago's Starman
     Sta(Ram::Level_Player_StarPowerTimer);
     Stz(0x02C7);
     LdaImm(0x03);
@@ -561,6 +561,12 @@ CODE_23C281:
 CODE_23C286:
     And(0x0F);
     Tay();
+    if (powerUpRules_ != nullptr) {
+        // Not in the cartridge: Archipelago's caps (PowerUpRules).
+        const int next = powerUpRules_->Adjust(static_cast<int>(y) - 1, R8(Ram::Level_Player_CurrentPowerUp));
+        if (next < 0) goto CODE_23C2BA;
+        LdyImm(static_cast<uint8_t>(next + 1));
+    }
     Lda(Ram::Level_Player_CurrentPowerUp);
     Cmp(0x02);
     if (Z()) goto CODE_23C293;

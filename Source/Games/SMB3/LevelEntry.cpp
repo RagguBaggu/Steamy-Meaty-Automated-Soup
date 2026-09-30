@@ -150,6 +150,15 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
             return Game::EngineProxyHook(context, static_cast<int>(point));
         }, this);
     }
+    LevelEngine::PowerUpRules powerUpRules; // not in the cartridge: Archipelago's power-up items
+    if (options_.powerUpCap >= 0) {
+        powerUpRules.cap = options_.powerUpCap;
+        powerUpRules.suits = options_.suits;
+        powerUpRules.starTime = options_.starTime;
+        powerUpRules.starSlow = options_.starSlow;
+        engine.SetPowerUpRules(&powerUpRules);
+        engine.SetBoxOffer(&boxOffer_);
+    }
     LevelEngine::ToadHouse house; // not in the cartridge: the check catalogue (Randomizer.cpp)
     if (options_.reportChecks || options_.toadHouseAllChests || options_.toadHouseApItems) {
         house.allChests = options_.toadHouseAllChests;

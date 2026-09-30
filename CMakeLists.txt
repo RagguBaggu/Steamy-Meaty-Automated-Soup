@@ -52,6 +52,7 @@ add_library(smas_engine STATIC
     Source/Core/SpcSongProvider.cpp
     Source/Games/SMAS/SaveData.cpp
     Source/Games/SMAS/SaveModeOverlay.cpp
+    Source/Games/SMAS/ArchipelagoItems.cpp
     Source/Randomizer/Settings.cpp
     Source/Randomizer/Record.cpp
     Source/Randomizer/Generator.cpp
@@ -59,6 +60,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/Characters.cpp
     Source/Randomizer/Catalog.cpp
     Source/Randomizer/ArchipelagoRecords.cpp
+    Source/Randomizer/Items.cpp
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
     Source/Randomizer/ApIcon.cpp

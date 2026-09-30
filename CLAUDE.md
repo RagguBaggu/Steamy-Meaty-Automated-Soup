@@ -1171,6 +1171,13 @@ here.
   condition wherever the level plays, and an earned one is raised on the map
   in Archipelago mode. Checks now go through `Cartridge::TakeChecks`, which
   keeps a dropped module's (a detour ending) -- they used to be lost.
+  **AP1.3 is done:** the item catalogue (`Randomizer/Items.h`, 237 items,
+  exported in `Catalog.json`), the file's received items (`'APIT'`, each
+  with an applied flag), the power-up unlocks as caps in every game
+  (`ItemOptionsFor`; SMB3's through `LevelEngine::PowerUpRules` at
+  `CODE_23C261`), and what acts once -- tiers, 1-ups, SMB3 box items --
+  through `Games::SMAS::ApplyArchipelagoItems` and each game's
+  `ApplyArchipelagoItem` at a clean point.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

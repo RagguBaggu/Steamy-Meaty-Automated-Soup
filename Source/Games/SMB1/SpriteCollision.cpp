@@ -703,11 +703,15 @@ void Game::CollectPowerup(uint8_t slot) {
             return;
         }
         // A star.
-        timers0788_[kTimerStarPower] = 0x23;
+        if (options_.starTime == 0) return; // not in the cartridge: Archipelago's Starman not held yet
+        timers0788_[kTimerStarPower] = options_.starTime > 0 ? static_cast<uint8_t>(options_.starTime) : 0x23;
         musicCh1_ = kLevelMusic_HaveStar;
         return;
     }
     // CODE_03DE1D: a mushroom or a flower.
+    if (options_.powerUpCap >= 0 && playerCurrentPowerUp_ >= options_.powerUpCap) {
+        return; // not in the cartridge: Archipelago's power-up cap (only the points)
+    }
     if (playerCurrentPowerUp_ == 0x00) {
         // CODE_03DE42
         playerCurrentPowerUp_ = 0x01;
@@ -720,6 +724,11 @@ void Game::CollectPowerup(uint8_t slot) {
     playerCurrentPowerUp_ = 0x02;
     SetLevelPalette();  // CODE_049A88
     StartPlayerSizeChange(0x0C);
+}
+
+void Game::DebugCollectPowerup(uint8_t slot, uint8_t type) {
+    WriteRam(kRAM_Powerup_PowerupType, type);
+    CollectPowerup(slot);
 }
 
 // CODE_03DF6C: hand the player over to a grow/shrink/death state.

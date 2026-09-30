@@ -941,6 +941,33 @@ void LevelEngine::ProcessUsedReservePowerup_Main() {
     };
 
     Lda(kReserveSlots + y);
+    if (powerUpRules_ != nullptr) {
+        // Not in the cartridge: Archipelago's caps. A power-up the file may
+        // not use yet (its pose, DATA_21EF00: the power-up it makes; the
+        // cloud and the P-wing are their own) is offered for the highest
+        // tier held when that would raise the player (BoxOffer.h); else it,
+        // or a Starman not held, buzzes and stays in the box, as a second
+        // anchor does.
+        const uint8_t item = R8(kReserveSlots + y);
+        const uint8_t pose = item >= 1 && item <= 8 ? R8(kDATA_21EF00 + item) : 0;
+        if (item >= 1 && item <= 8 && pose < 7 && !powerUpRules_->Allows(pose)) {
+            const uint8_t now = R8(0x0747 + (R8(Ram::Level_Player_CurrentCharacter) & 0x01));
+            const int rank = now >= 4 && now <= 6 ? 4 : now;
+            if (boxOffer_ != nullptr && powerUpRules_->cap >= 1 && powerUpRules_->cap > rank) {
+                *boxOffer_ = BoxOffer{true, static_cast<uint8_t>(y), item, static_cast<uint8_t>(powerUpRules_->cap)};
+                LdaImm(0x22);  // Sound0063_MessageBox
+                Sta(Ram::Global_SoundCh3);
+                return;
+            }
+            codeDD66();
+            return;
+        }
+        if (item == 0x09 && powerUpRules_->StarTime() == 0) {
+            codeDD66();
+            return;
+        }
+        Lda(kReserveSlots + y);
+    }
     switch (const uint8_t i = ExecutePtrAbsolute(kDATA_29DC6C); i) {
         case 0x00: CODE_29DBBA(); return;
         case 0x01: case 0x02: case 0x03: case 0x04:

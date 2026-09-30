@@ -38,6 +38,11 @@ void ApplyGameOptions(UIContext& ctx) {
 
     // Archipelago's item-class colours on the checks (Randomizer/CheckTints.h).
     const Randomizer::ItemClassLookup itemClasses = ItemClasses(ctx);
+    // And its items' unlocks (Randomizer/Items.h): each game's caps.
+    const std::optional<Randomizer::Unlocks> unlocks = ActiveUnlocks(ctx);
+    auto items = [&unlocks](uint8_t game) {
+        return unlocks ? Randomizer::ItemOptionsFor(*unlocks, game) : Randomizer::GameItemOptions{};
+    };
 
     Games::SMB1::Game::Options smb1;
     smb1.nesBrickBounce = CVarGetBool(kCVarSmb1NesBrickBounce, false);
@@ -65,6 +70,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.guestPlayerPowerUp = guest.powerUp;
     }
     smb1.playAs = ActivePlayAs(ctx);
+    smb1.powerUpCap = items(0).powerUpCap;
+    smb1.starTime = items(0).starTime;
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -98,6 +105,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smbll.guestPlayerPowerUp = guest.powerUp;
     }
     smbll.playAs = ActivePlayAs(ctx);
+    smbll.powerUpCap = items(1).powerUpCap;
+    smbll.starTime = items(1).starTime;
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -119,6 +128,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smb2.guestPlayer = guest.character;
         smb2.guestPlayerPowerUp = guest.powerUp;
     }
+    smb2.healthUpgrades = items(2).healthUpgrades;
+    smb2.starTime = items(2).starTime;
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;
@@ -158,6 +169,13 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.guestPlayerPowerUp = guest.powerUp;
     }
     smb3.playAs = ActivePlayAs(ctx);
+    {
+        const Randomizer::GameItemOptions o = items(3);
+        smb3.powerUpCap = o.powerUpCap;
+        smb3.suits = o.suits;
+        smb3.starTime = o.starTime;
+        smb3.starSlow = o.starSlow;
+    }
     cart->Smb3().SetOptions(smb3);
 }
 

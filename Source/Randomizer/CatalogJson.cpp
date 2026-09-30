@@ -1,9 +1,11 @@
 #include "Randomizer/CatalogJson.h"
 
 #include <cstdio>
+#include <iterator>
 
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
+#include "Randomizer/Items.h"
 #include "Randomizer/Settings.h"
 
 namespace Randomizer {
@@ -111,6 +113,25 @@ std::string CatalogJson() {
                  PlaceFields(l.id) + ", \"name\": " + Quoted(l.name) + "}";
         }
         j += locations.empty() ? "],\n" : "\n      ],\n";
+
+        // Every item the slot can receive (Randomizer/Items.h): count is how
+        // many the pool holds (a progressive item's tiers; 0 for filler, as
+        // many as needed), class Archipelago's classification.
+        static const char* const kItemKinds[] = {"?", "world_unlock", "level_unlock", "progressive_power_up", "suit",
+                                                 "progressive_starman", "extra_heart", "inventory_item", "one_up"};
+        static const char* const kClasses[] = {"filler", "progression", "useful"};
+        j += "      \"items\": [";
+        const auto& items = Items(g);
+        for (size_t i = 0; i < items.size(); ++i) {
+            const Item& it = items[i];
+            const auto kind = static_cast<size_t>(ItemKindOf(it.id));
+            j += std::string(i == 0 ? "\n" : ",\n") + "        {\"id\": " + std::to_string(it.id) + ", \"hex\": " +
+                 Hex(it.id, 8) + ", \"kind\": " + Quoted(kind < std::size(kItemKinds) ? kItemKinds[kind] : "?") +
+                 ", \"arg\": " + std::to_string(ItemArg(it.id)) + ", \"count\": " + std::to_string(it.count) +
+                 ", \"class\": " + Quoted(kClasses[static_cast<size_t>(it.classification)]) + ", \"name\": " +
+                 Quoted(it.name) + "}";
+        }
+        j += items.empty() ? "],\n" : "\n      ],\n";
 
         // The enemy shuffle's classes by sprite ID (pool version 1).
         std::string land, water;

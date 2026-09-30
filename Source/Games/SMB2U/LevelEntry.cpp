@@ -151,6 +151,8 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
 }
 
 void Game::LoadCheckpointHP_CODE_14E098() {
+    // Not in the cartridge (Options::healthUpgrades): Archipelago's hearts.
+    if (options_.healthUpgrades >= 0) W8(Ram::Player_NumberOfHealthUpgrades, static_cast<uint8_t>(options_.healthUpgrades));
     // SMB2U_LoadCheckpointInformation's CODE_14E098 entry ($14E098): the
     // HP for the number of health upgrades (PHB / PLB $11).
     W8(Ram::Player_CurrentHP, R8(kDATA_11CBEE + R8(Ram::Player_NumberOfHealthUpgrades)));
@@ -1357,6 +1359,7 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
+                apLevelFrame_ = true;
                 if (debugFrameHook_) debugFrameHook_(true);
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
             }
@@ -1390,6 +1393,7 @@ bool Game::MainLoopVertical_CODE_1183F9() {
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
+                apLevelFrame_ = true;
                 if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D

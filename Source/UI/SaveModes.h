@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "Randomizer/Items.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Settings.h"
 
@@ -178,6 +179,10 @@ bool ChecksActive(UIContext& ctx, int game);
 // (Randomizer::ItemClass, from the file's scouted classes): empty outside
 // Archipelago mode, so the games tint nothing.
 Randomizer::ItemClassLookup ItemClasses(UIContext& ctx);
+
+// Archipelago mode: the running file's unlocks (Randomizer::UnlocksFrom its
+// received items); nullopt outside Archipelago mode or an attract demo.
+std::optional<Randomizer::Unlocks> ActiveUnlocks(UIContext& ctx);
 
 // Archipelago mode, outside an attract demo: what turns on the play changes
 // that make more checks (SMB3's every-chest Toad houses).

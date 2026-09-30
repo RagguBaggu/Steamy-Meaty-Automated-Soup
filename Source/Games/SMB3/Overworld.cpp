@@ -580,10 +580,21 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
             }
         }
         // CODE_208452.
+        onMap_ = true; // not in the cartridge: a clean point for Archipelago's items
         WaitForVBlank_CODE_20801F();
         ResetSpriteOAM();
         OverworldTileAnimations();
         if (R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
+            // Not in the cartridge: Archipelago's box offer answered
+            // (BoxOffer.h) -- used up for the tier held, through the box's
+            // own use routine, or kept.
+            if (const uint8_t answer = std::exchange(boxOfferAnswer_, 0); answer != 0 && boxOffer_.pending) {
+                boxOffer_.pending = false;
+                if (answer == 1) {
+                    W8(IndividualPlayerData::ReserveSlots(0) + boxOffer_.slot, boxOffer_.tier); // 1 mushroom, 2 flower, 3 leaf
+                    RunLevelEngine(0x29DC65, 0x00, 0x00, boxOffer_.slot); // ProcessUsedReservePowerup_Main
+                }
+            }
             // CODE_208467: the item inventory, then back to CODE_20843B.
             RunLevelEngine(0x29D8E0, 0x00, 0x00, 0x00);
             RunLevelEngine(0x2382A3, 0x00, 0x00, 0x00);  // SMB3_DrawWorld5CloudSprite_Main
@@ -599,14 +610,17 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
             StatusBar_CODE_29EAA5();
         }
         if (process == 0x0D && R8(Ram::Overworld_CurrentWarpWhistleState) == 0x03) {
+            onMap_ = false;
             return Next::Map_2084A1;
         }
         if (process == 0x04) {
+            onMap_ = false;
             return Next::Map_2084A1;
         }
         if (process < 0x0F) {
             continue;
         }
+        onMap_ = false;
         // Process $0F and up: a level, unless this player's $073F is set.
         if (R8(0x073F + R8(Ram::Level_Player_CurrentCharacter)) == 0) {
             return Next::Level_208516;

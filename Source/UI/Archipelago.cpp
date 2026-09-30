@@ -15,6 +15,8 @@
 
 #include "Archipelago/SlotData.h"
 #include "Core/Bus.h"
+#include "Core/Input.h"
+#include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Randomizer/ArchipelagoRecords.h"
 #include "UI/SaveModes.h"
@@ -132,6 +134,39 @@ void WatchRunningFile(UIContext& ctx, Archipelago::Client& client, const std::st
                       std::string("File ") + static_cast<char>('A' + *file) + " belongs to another multiworld (seed " +
                           link->seed + "), so nothing is sent or received for it here. Return to game select and pick "
                           "it again to start it over for this one, or pick another file.");
+    }
+}
+
+// --- Items in (docs/AP1_PLAN.md §6) ----------------------------------------------
+
+// The connection's items, index n at [n]: ReceivedItems starts again from 0
+// on every (re)connection, so the list is rebuilt then, and an index already
+// held is a repeat. Items for this slot are all this world's (Items.h).
+std::vector<uint32_t> g_received;
+
+void TakeItems(Archipelago::Client& client) {
+    if (client.GetState() != Archipelago::State::Connected) {
+        g_received.clear();
+        return;
+    }
+    for (const Archipelago::ReceivedItem& item : client.TakeItems()) {
+        if (item.index == 0) g_received.clear(); // a full list again
+        if (item.index == static_cast<int>(g_received.size()) && item.item >= 0 && item.item <= 0xFFFFFFFF) {
+            g_received.push_back(static_cast<uint32_t>(item.item));
+        }
+    }
+}
+
+// The running file, this multiworld's, takes what it has not had yet -- in
+// the server's order, so its list's index n is the server's n.
+void SyncItems(UIContext& ctx) {
+    if (!ArchipelagoFileSyncs(ctx)) {
+        return;
+    }
+    const int file = *RunningSaveFile(ctx);
+    Randomizer::Store& store = ctx.saveData->Records();
+    while (store.ArchipelagoItems(file).size() < g_received.size()) {
+        store.AddArchipelagoItem(file, g_received[store.ArchipelagoItems(file).size()]);
     }
 }
 
@@ -358,6 +393,68 @@ void DrawStartNotice(UIContext& ctx, Archipelago::Client& client, const std::str
     }
 }
 
+// --- SMB3's box: a power-up past the unlocks (Games/SMB3/BoxOffer.h) -----------
+
+// The popup waits for the buttons to be let go before it listens, so the A
+// that chose the item in the box does not answer it too.
+bool g_offerArmed = false;
+uint16_t g_offerLastPad = 0;
+
+void DrawBoxOffer(UIContext& ctx) {
+    constexpr const char* kTitle = "Use it for a lower power-up?###apboxoffer";
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    if (!cart || cart->ActiveGameX2() != 0x08 || !cart->Smb3().PendingBoxOffer().pending) {
+        g_offerArmed = false;
+        return;
+    }
+    const Games::SMB3::BoxOffer& offer = cart->Smb3().PendingBoxOffer();
+    const bool luigi = ctx.bus && (ctx.bus->Read8(0x7E0726) & 0x01) != 0; // Level_Player_CurrentCharacter
+    const char* who = luigi ? "Luigi" : "Mario";
+    static const char* const kItems[7] = {"?", "Super Mushroom", "Fire Flower", "Super Leaf", "Frog Suit", "Tanooki Suit",
+                                          "Hammer Suit"};
+    static const char* const kForms[7] = {"?", "Super", "Fire", "Raccoon", "Frog", "Tanooki", "Hammer"};
+    const char* item = offer.item < 7 ? kItems[offer.item] : "item";
+    const std::string wants = std::string(offer.item < 7 ? kForms[offer.item] : "?") + " " + who;
+    const std::string tier = std::string(offer.tier < 4 ? kForms[offer.tier] : "?") + " " + who;
+
+    // The controller: A or Start uses it, B keeps it (either pad).
+    const uint16_t pad = ctx.input ? static_cast<uint16_t>(ctx.input->ControllerState(0) | ctx.input->ControllerState(1)) : 0;
+    if (!g_offerArmed) {
+        g_offerArmed = pad == 0;
+        g_offerLastPad = pad;
+    }
+    const uint16_t pressed = g_offerArmed ? static_cast<uint16_t>(pad & ~g_offerLastPad) : 0;
+    g_offerLastPad = pad;
+    bool use = (pressed & (Soup::Input::kA | Soup::Input::kStart)) != 0;
+    bool keep = (pressed & Soup::Input::kB) != 0;
+
+    if (!ImGui::IsPopupOpen("###apboxoffer")) {
+        ImGui::OpenPopup("###apboxoffer");
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(460.0f);
+        ImGui::TextWrapped("The %s would make you %s, which you have not unlocked yet.", item, wants.c_str());
+        ImGui::Spacing();
+        ImGui::TextWrapped("Your highest unlocked power-up is %s.", tier.c_str());
+        ImGui::Spacing();
+        ImGui::TextWrapped("Use the %s up to become %s?", item, tier.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Separator();
+        char label[96];
+        std::snprintf(label, sizeof label, "Use it: become %s  (A)", tier.c_str());
+        if (ImGui::Button(label)) use = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Keep it  (B)")) keep = true;
+        if (use || keep) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (use || keep) {
+        cart->Smb3().AnswerBoxOffer(use);
+        g_offerArmed = false;
+    }
+}
+
 } // namespace
 
 Archipelago::Client& ApClient() {
@@ -372,8 +469,11 @@ void ServiceArchipelago(UIContext& ctx) {
     SetArchipelagoRoomSeed(seed);
     SlotRun(client);
     WatchRunningFile(ctx, client, seed);
+    TakeItems(client);
+    SyncItems(ctx);
     SyncChecks(ctx, client, seed);
     DrawStartNotice(ctx, client, seed);
+    DrawBoxOffer(ctx);
 }
 
 bool ArchipelagoFileSyncs(UIContext& ctx) {

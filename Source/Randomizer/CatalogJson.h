@@ -19,7 +19,7 @@
 // changes (not when entries are added).
 namespace Randomizer {
 
-inline constexpr int kCatalogJsonFormat = 3; // 3: the enemies' kinds
+inline constexpr int kCatalogJsonFormat = 4; // 3: the enemies' kinds; 4: the items
 
 std::string CatalogJson();
 

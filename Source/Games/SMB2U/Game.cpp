@@ -87,6 +87,7 @@ void Game::RunFrame() {
         return;
     }
     ++frameCount_;
+    apLevelFrame_ = false;
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

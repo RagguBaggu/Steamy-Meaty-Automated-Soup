@@ -2221,7 +2221,11 @@ private:
         }
         // CODE_12E0E2: the USA arm's $3F.
         if (Cmp(a, Def::SpriteID_NorSpr45_Star) == 0) {
-            a = 0x3F;
+            if (game_.options_.starTime == 0) { // not in the cartridge: Archipelago's Starman not held yet
+                W8(Ram::NorSpr_CurrentStatus + y, static_cast<uint8_t>(Def::NorSprStatus00_EmptySlot));
+                return;
+            }
+            a = game_.options_.starTime > 0 ? static_cast<uint8_t>(game_.options_.starTime) : 0x3F;
             W8(Ram::Player_StarPowerTimer, a);
             a = static_cast<uint8_t>(Def::LevelMusic_HaveStar);
             W8(Ram::Global_MusicCh1, a);
@@ -4437,6 +4441,14 @@ private:
             Inc(Ram::NorSpr3F_Mushroom_CollectedMushroom1 + x);
             game_.ReportMushroom(x); // not in the cartridge: the check catalogue
             x = R8(Ram::NorSpr_CurrentSlotID);
+            if (game_.options_.healthUpgrades >= 0) {
+                // Not in the cartridge: Archipelago's hearts come from items;
+                // the mushroom is a check, and refills the meter.
+                game_.LoadCheckpointHP_CODE_14E098();
+                W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_Fanfare1));
+                W8(0x079B, 0x58);
+                return;
+            }
             // Game::Options::keepExtraHearts carries the upgrades across
             // levels, so a mushroom can arrive at the most there is (2, four
             // hearts; DATA_11CBEE has three entries). It is then a 1-up

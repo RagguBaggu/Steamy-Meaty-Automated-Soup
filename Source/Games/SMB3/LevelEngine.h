@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Games/SMB3/BoxOffer.h"
 #include <utility>
 #include <vector>
 
@@ -143,6 +144,40 @@ public:
         void* context = nullptr;
     };
     void SetToadHouse(ToadHouse* house) { toadHouse_ = house; }
+
+    // Not in the cartridge: Archipelago's power-up items (docs/AP1_PLAN.md
+    // §10.7, §10.9, §10.11), from Game::Options. A power-up is $BB's number:
+    // 0 small, 1 big, 2 fire, 3 raccoon, 4 frog, 5 tanooki, 6 hammer. An
+    // unlock is a cap: a pickup or an inventory item may give a tier up to
+    // `cap` and a suit that is held; a hurt that would land above the cap
+    // lands on it. Null -- every engine but the ones Game runs in Archipelago
+    // mode -- leaves every routine as the cartridge's.
+    struct PowerUpRules {
+        int8_t cap = -1;        // the progressive tier held (0-3); -1 none
+        uint8_t suits = 0x07;   // bit 0 frog, 1 tanooki, 2 hammer
+        int16_t starTime = -1;  // $0553 for a Starman, 0 none; -1 the cartridge's $E0
+        // $0553 is eight bits and counts down every other frame, so a Starman
+        // at 1.5x its time starts at $E0 and skips every third count.
+        bool starSlow = false;
+
+        bool Allows(int power) const {
+            if (power >= 1 && power <= 3) return cap < 0 || power <= cap;
+            if (power >= 4 && power <= 6) return (suits >> (power - 4) & 1) != 0;
+            return true;
+        }
+        // What a change from `current` to `next` becomes: `next`, the cap for
+        // a hurt past it, or -1 to keep `current` (a pickup it may not give).
+        int Adjust(int next, int current) const {
+            if (Allows(next)) return next;
+            auto rank = [](int p) { return p >= 4 && p <= 6 ? 4 : p; };
+            if (rank(next) < rank(current) && next >= 1 && next <= 3) return cap;
+            return -1;
+        }
+        uint8_t StarTime() const { return starTime >= 0 ? static_cast<uint8_t>(starTime) : 0xE0; }
+    };
+    void SetPowerUpRules(const PowerUpRules* rules) { powerUpRules_ = rules; }
+    // With the rules: where the box marks Archipelago's offer (BoxOffer.h).
+    void SetBoxOffer(BoxOffer* offer) { boxOffer_ = offer; }
     // Not in the cartridge: the check catalogue's pickups. A touched coin
     // (CODE_23D4FC), the coin a bump collects (CODE_23D7ED) and a bumped
     // block that gives something (CODE_23D61C) are added here as kind << 28
@@ -162,6 +197,8 @@ private:
                                (static_cast<uint32_t>(x >> 4) & 0xFFF));
     }
     ToadHouse* toadHouse_ = nullptr;
+    const PowerUpRules* powerUpRules_ = nullptr; // SetPowerUpRules
+    BoxOffer* boxOffer_ = nullptr;               // SetBoxOffer
     // The chest item's main routine with ToadHouse::apItems (LevelEngineSprites28a.cpp).
     void ApChestItem();
     // SMB3_GetToadHouseChestItem_Main's pick: the player's third of the room.

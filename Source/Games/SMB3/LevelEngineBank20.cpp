@@ -323,6 +323,8 @@ CODE_20E28D:
     Lda(Ram::Global_FrameCounter);
     And(0x01);
     if (Z()) goto CODE_20E2A0;
+    // Not in the cartridge: Archipelago's longest Starman (PowerUpRules).
+    if (powerUpRules_ != nullptr && powerUpRules_->starSlow && (R8(Ram::Global_FrameCounter) >> 1) % 3 == 0) goto CODE_20E2A0;
     DecM(Ram::Level_Player_StarPowerTimer);
 CODE_20E2A0:
     Lda(Ram::Global_FrameCounter);
