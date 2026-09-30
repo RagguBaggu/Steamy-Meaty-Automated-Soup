@@ -139,7 +139,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
-    if (!options_.enemyMap.empty()) {
+    if (!options_.enemyMap.empty() || options_.itemClasses) { // (the giant ?-blocks' check colours)
         engine.SetSlotHook(&Game::EngineSlotHook, this);
     }
     if (guestEntries_) {

@@ -88,6 +88,24 @@ class Smb3Locations(OptionSet):
     default = frozenset({"Level Clears", "Toad Houses", "Hammer Bros"})
 
 
+class Smb3TowerPWingBlocks(Choice):
+    """World 5's tower: the three 1-up blocks hanging over nothing, which all but need the P-Wing. Junk only
+    keeps anything important off them; normal lets anything go there (logic: the P-Wing)."""
+    display_name = "SMB3 5-Tower P-Wing Blocks"
+    option_junk_only = 0
+    option_normal = 1
+    default = 0
+
+
+class Smb3TowerDescentBlock(Choice):
+    """World 5's way back down: the 1-up block only a tail strike reaches, after which the climb back up is a
+    long one. Junk only keeps anything important off it; normal lets anything go there (logic: the Raccoon)."""
+    display_name = "SMB3 5-Tower Descent Block"
+    option_junk_only = 0
+    option_normal = 1
+    default = 0
+
+
 class Goal(Choice):
     """What finishes the run: beat every game in it (its final boss), any number of them (Goal Count), or the
     chosen ones (Goal Games)."""
@@ -126,6 +144,8 @@ class SMASOptions(PerGameCommonOptions):
     lost_levels_locations: LostLevelsLocations
     smb2_locations: Smb2Locations
     smb3_locations: Smb3Locations
+    smb3_tower_pwing_blocks: Smb3TowerPWingBlocks
+    smb3_tower_descent_block: Smb3TowerDescentBlock
     goal: Goal
     goal_count: GoalCount
     goal_games: GoalGames
@@ -135,5 +155,6 @@ class SMASOptions(PerGameCommonOptions):
 option_groups = [
     OptionGroup("Games and Progression", [Games, Access, Goal, GoalCount, GoalGames]),
     OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, LostLevelsWorlds]),
-    OptionGroup("Locations", [Everything, Smb1Locations, LostLevelsLocations, Smb2Locations, Smb3Locations]),
+    OptionGroup("Locations", [Everything, Smb1Locations, LostLevelsLocations, Smb2Locations, Smb3Locations,
+                              Smb3TowerPWingBlocks, Smb3TowerDescentBlock]),
 ]

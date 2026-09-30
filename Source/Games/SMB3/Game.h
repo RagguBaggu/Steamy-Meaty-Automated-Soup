@@ -286,6 +286,9 @@ public:
         uint8_t suits = 0x07;
         int16_t starTime = -1;
         bool starSlow = false; // the 1.5x Starman: $E0 counted down two frames in three
+        // Archipelago (docs/AP1_PLAN.md §10.6): the P-Wing is received, so
+        // each return to the map puts one back in a box that has none.
+        bool pWingRestock = false;
         // Archipelago's access (docs/AP1_PLAN.md §10.1): per level panel
         // (Randomizer::Levels(3)'s order) and per world, whether the file may
         // play it. Entering a panel that is not open, or a warp zone pipe to
@@ -355,6 +358,10 @@ public:
     // Debug, for the pickup scanner: the level's tile at world (x, y), its
     // cell (tile memory address less $2000), and the loaded area's data.
     uint8_t DebugLevelTile(int x, int y) const { return GuestLevelTile(x, y); }
+    int DebugSlopeAt(int x, int y) const { return GuestSlopeAt(x, y); } // (the schematics)
+    // Debug: one level-engine routine by its address, X = `x`, with the
+    // check catalogue's hooks (RunLevelEngine), between frames.
+    void DebugRunLevelEngine(uint32_t address, uint8_t x) { RunLevelEngine(address, 0x00, x, 0x00); }
     uint16_t DebugLevelTilePosition(int x, int y) const {
         return static_cast<uint16_t>((GuestLevelTileAddress(x, y) - 0x2000) & 0x7FFF);
     }
@@ -743,6 +750,7 @@ private:
     bool deathLinkPending_ = false; // KillForDeathLink asked; the loop kills at its next clean frame
     bool deathLinkApplied_ = false; // ... and has
     bool DeathLinkCanKill();        // Randomizer.cpp
+    void RestockPWing();            // Randomizer.cpp (Options::pWingRestock)
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says
     // None), and whether the engine drew its icon since ResetSpriteOAM.
@@ -800,6 +808,14 @@ private:
         std::array<uint8_t, 0x200> oamBefore{};
         bool live = false;                    // tags have been sent since the last clear
     } randoGfx_;
+    // Archipelago's check colours on the giant ?-blocks (sprites): each OAM
+    // entry a giant block's slot drew, with its check's item class (0: none),
+    // from the last frame a sprite pass ran (GiantBlockSlotTint, sent as OBJ
+    // tints by UpdateCheckTints).
+    std::array<uint8_t, 128> giantTintClass_{};
+    unsigned long long giantTintFrame_ = ~0ull;
+    bool objTintsSent_ = false;
+    void GiantBlockSlotTint(uint8_t slot); // Randomizer.cpp
     // BufferSpriteListData has copied the level's list: each entry's enemy
     // becomes its pick, and the guests' banks are decided.
     void RandoShuffleSpriteList();

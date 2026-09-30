@@ -1184,6 +1184,7 @@ struct Rig {
         smb3.suits = Items(3).suits;
         smb3.starTime = Items(3).starTime;
         smb3.starSlow = Items(3).starSlow;
+        smb3.pWingRestock = Items(3).pWingRestock;
         smb3.slotAccess = Access(3);
         smb3.worldAccess = Access(3, true);
         cart->Smb3().SetOptions(smb3);
@@ -3758,7 +3759,19 @@ struct Smb3ScanResult {
     std::vector<uint32_t> areas; // the committed order, new ones appended
 };
 
-Smb3ScanResult ScanSmb3Pickups() {
+// One loaded area, for ScanSmb3Pickups' caller (the schematics): its index
+// in Smb3Areas.inc, level-data pointer, tileset, place (a level-clear index,
+// or $E0+ for a world's rooms), whether it is a sublevel, and its pickups.
+struct Smb3ScannedArea {
+    uint8_t index = 0;
+    uint32_t level = 0;
+    uint8_t tileset = 0, place = 0;
+    bool bonus = false;
+    std::vector<Randomizer::Pickup> pickups;
+};
+using Smb3AreaVisitor = std::function<void(Rig&, Games::SMB3::Game&, const Smb3ScannedArea&)>;
+
+Smb3ScanResult ScanSmb3Pickups(const Smb3AreaVisitor& visit = {}) {
     Smb3ScanResult result;
     result.areas = Randomizer::Smb3AreaPointers();
     Rig r;
@@ -3809,15 +3822,18 @@ Smb3ScanResult ScanSmb3Pickups() {
         }
     }
     for (uint8_t w = 0; w < 8; ++w) {
-        auto room = [&](uint32_t levels, uint32_t tilesets, uint8_t place) {
+        // A room's sprite list: its table's two bytes in the bank of the
+        // level it is entered from (LevelEngineExit.cpp); 1-1's bank here.
+        auto room = [&](uint32_t levels, uint32_t tilesets, uint32_t sprites, uint8_t place) {
             const uint32_t level = r24(levels + 3u * w);
             const uint8_t t = tilesets != 0 ? r8(tilesets + w) : 0x0A;
-            if (valid(level) && t != 0 && t <= 0x0E) todo.push_back({level, oneOneSprites, t, place, false});
+            const uint32_t list = sprites != 0 ? (oneOneSprites & 0xFF0000u) | r16(sprites + 3u * w) : oneOneSprites;
+            if (valid(level) && t != 0 && t <= 0x0E) todo.push_back({level, list, t, place, false});
         };
-        room(0x21EF56, 0x21EF86, static_cast<uint8_t>(0xE0 + w)); // generic bonus room
-        room(0x21EF9E, 0x21EFCE, static_cast<uint8_t>(0xE8 + w)); // end-of-level pipe room
-        room(0x21D835, 0, static_cast<uint8_t>(0xF0 + w));        // coin ship
-        room(0x21D7DD, 0, static_cast<uint8_t>(0xF8 + w));        // fleeing airship
+        room(0x21EF56, 0x21EF86, 0x21EF6E, static_cast<uint8_t>(0xE0 + w)); // generic bonus room
+        room(0x21EF9E, 0x21EFCE, 0x21EFB6, static_cast<uint8_t>(0xE8 + w)); // end-of-level pipe room
+        room(0x21D835, 0, 0, static_cast<uint8_t>(0xF0 + w));        // coin ship
+        room(0x21D7DD, 0, 0, static_cast<uint8_t>(0xF8 + w));        // fleeing airship
     }
 
     // The tile classes: a coin ($40, and the ice tileset's frozen coin $56,
@@ -3868,6 +3884,7 @@ Smb3ScanResult ScanSmb3Pickups() {
         }
         const bool vertical = g.DebugVerticalLevel();
         const int width = vertical ? 0x100 : 0xF00, height = vertical ? 0x1000 : 0x1B0;
+        Smb3ScannedArea scanned{index, a.level, a.tileset, a.place, a.bonus, {}};
         for (int y = 0; y < height; y += 16) {
             for (int x = 0; x < width; x += 16) {
                 const uint8_t tile = g.DebugLevelTile(x, y);
@@ -3878,13 +3895,114 @@ Smb3ScanResult ScanSmb3Pickups() {
                 Randomizer::Pickup p{3, coin ? Randomizer::CheckKind::Coin : Randomizer::CheckKind::Block, index,
                                      g.DebugLevelTilePosition(x, y), false, tile, a.place, a.bonus};
                 found.emplace(p.Id(), p);
+                scanned.pickups.push_back(p);
             }
         }
+        // The giant ?-blocks ($94-$9A): sprites, from the area's list (a
+        // header byte, then ID / column / row entries until $FF).
+        if (valid(a.sprites)) {
+            for (uint32_t e = a.sprites + 1; r8(e) != 0xFF && e < a.sprites + 1 + 3 * 96; e += 3) {
+                const uint8_t id = r8(e);
+                if (id < 0x94 || id > 0x9A) continue;
+                const int x = r8(e + 1) * 16, y = r8(e + 2) * 16;
+                Randomizer::Pickup p{3, Randomizer::CheckKind::Block, index, g.DebugLevelTilePosition(x, y), true, id,
+                                     a.place, a.bonus};
+                found.emplace(p.Id(), p);
+                scanned.pickups.push_back(p);
+            }
+        }
+        if (visit) visit(r, g, scanned);
         Smb3StageExit(r, true);
     }
     for (const auto& [id, p] : found) result.pickups.push_back(p);
     std::printf("  scan: SMB3, %d areas, %zu pickups\n", scanned, result.pickups.size());
     return result;
+}
+
+// SMB3's areas as text schematics, for placing the APWorld's logic
+// (docs/AP1_PLAN.md): one file per area, `<dir>/<level>_<index>.txt`, each
+// cell a character -- '#' solid, '=' a floor only (stood on from above), '/'
+// a slope, '.' empty, 'o' a coin and '?' a block that is a location -- then
+// every location in it with its cell, kind and ID. The columns are 16-pixel
+// cells; rows count down from the top.
+void WriteSmb3Schematics(const std::string& dir) {
+    fs::create_directories(dir);
+    // A level's name by its place (the level-clear index), rooms by world.
+    std::vector<std::string> names;
+    for (const Randomizer::Location& l : Randomizer::Locations(3)) {
+        if (Randomizer::LocationKind(l.id) == Randomizer::CheckKind::LevelClear) names.push_back(l.name);
+    }
+    int written = 0;
+    ScanSmb3Pickups([&](Rig& r, Games::SMB3::Game& g, const Smb3ScannedArea& a) {
+        namespace Ram = Games::SMB3::Ram;
+        auto r8 = [&](uint32_t address) { return r.bus.Read8(0x7E0000u | address); };
+        const bool vertical = g.DebugVerticalLevel();
+        const int columns = vertical ? 16 : 240, rows = vertical ? 256 : 27;
+        std::map<std::pair<int, int>, const Randomizer::Pickup*> at;
+        for (const Randomizer::Pickup& p : a.pickups) {
+            for (int y = 0; y < rows; ++y) {
+                for (int x = 0; x < columns; ++x) {
+                    if (g.DebugLevelTilePosition(x * 16, y * 16) == p.position) at[{x, y}] = &p;
+                }
+            }
+        }
+        std::vector<std::string> grid(static_cast<size_t>(rows), std::string(static_cast<size_t>(columns), '.'));
+        int lastColumn = 0, lastRow = 0;
+        for (int y = 0; y < rows; ++y) {
+            for (int x = 0; x < columns; ++x) {
+                const uint8_t tile = g.DebugLevelTile(x * 16, y * 16);
+                const uint8_t page = static_cast<uint8_t>(tile >> 6);
+                char c = '.';
+                if (at.count({x, y})) {
+                    c = at[{x, y}]->kind == Randomizer::CheckKind::Coin ? 'o' : '?';
+                } else if (tile >= r8(Ram::Global_Map16WallTileAttributeTable + page)) {
+                    c = '#';
+                } else if (tile >= r8(Ram::Global_Map16FloorTileAttributeTable + page)) {
+                    c = g.DebugSlopeAt(x * 16 + 8, y * 16) >= 0 ? '/' : '=';
+                }
+                grid[static_cast<size_t>(y)][static_cast<size_t>(x)] = c;
+                if (c != '.') {
+                    lastColumn = std::max(lastColumn, x);
+                    lastRow = std::max(lastRow, y);
+                }
+            }
+        }
+        std::string name = a.place < names.size() ? names[a.place]
+                           : a.place >= 0xE0     ? std::string(a.place < 0xE8   ? "bonus room"
+                                                               : a.place < 0xF0 ? "pipe room"
+                                                               : a.place < 0xF8 ? "coin ship"
+                                                                                : "fleeing airship") +
+                                                   " w" + std::to_string((a.place & 7) + 1)
+                                                 : "?";
+        char head[160];
+        std::snprintf(head, sizeof head, "SMB3 %s -- area %u ($%06X), tileset %u, %s%s\n", name.c_str(), a.index, a.level,
+                      a.tileset, vertical ? "vertical" : "horizontal", a.bonus ? ", a sublevel" : "");
+        std::string text = head;
+        // A ruler every screen (16 columns): the screen's number.
+        std::string ruler;
+        for (int x = 0; x <= lastColumn; ++x) ruler += x % 16 == 0 ? static_cast<char>('0' + (x / 16) % 10) : ' ';
+        text += "     " + ruler + "\n";
+        for (int y = 0; y <= (vertical ? lastRow : rows - 1); ++y) {
+            char label[8];
+            std::snprintf(label, sizeof label, "%3d  ", y);
+            text += label + grid[static_cast<size_t>(y)].substr(0, static_cast<size_t>(lastColumn + 1)) + "\n";
+        }
+        text += "\nlocations (column, row):\n";
+        for (const auto& [cell, p] : at) {
+            char line[160];
+            std::snprintf(line, sizeof line, "  %3d,%3d  %-5s  %u  %s\n", cell.first, cell.second,
+                          p->kind == Randomizer::CheckKind::Coin ? "coin" : "block", p->Id(),
+                          Randomizer::LocationName(p->Id()).c_str());
+            text += line;
+        }
+        std::string file = name + "_" + std::to_string(a.index) + ".txt";
+        for (char& c : file) {
+            if (c == ' ' || c == '/' || c == '\'') c = '_';
+        }
+        std::ofstream{fs::path(dir) / file, std::ios::binary} << text;
+        ++written;
+    });
+    std::printf("  schematics: %d areas into %s\n", written, dir.c_str());
 }
 
 std::string Smb3AreasInc(const std::vector<uint32_t>& areas) {
@@ -4325,6 +4443,65 @@ void CheckItemClassTints() {
                                     ", " + total.Text());
     }
 
+    // SMB3's giant ?-blocks are sprites: one put in a free slot on 1-1's
+    // screen is tinted -- OBJ tints on the entries its slot drew -- in the
+    // class of the check its hit would name; with no class, not at all.
+    for (const bool classed : {true, false}) {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_tints"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.reportChecks = true;
+        r.itemClasses = classed ? Randomizer::ItemClassLookup(TestItemClass)
+                                : Randomizer::ItemClassLookup([](uint32_t) { return Randomizer::ItemClass::None; });
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+        const bool in = EnterSmb3Panel(r, 0x2, 0x04);
+        for (int f = 0; f < 150 && in; ++f) r.Frame(0); // past the iris
+        int slot = -1;
+        for (int s2 = 4; s2 >= 0 && slot < 0; --s2) {
+            if (w8(Ram::Level_NorSpr_CurrentStatus + s2) == 0) slot = s2;
+        }
+        auto& g = r.cart->Smb3();
+        const int px = w8(Ram::Level_Player_XPosLo) | (w8(Ram::Level_Player_XPosHi) << 8);
+        const int py = w8(Ram::Level_Player_YPosLo) | (w8(Ram::Level_Player_YPosHi) << 8);
+        const int x = (px + 48) & ~0x0F, y = (py - 48) & ~0x0F;
+        Randomizer::ItemClass want = Randomizer::ItemClass::None;
+        int tinted = 0, wrong = 0;
+        if (in && slot >= 0) {
+            put(Ram::Level_NorSpr_SpriteID + slot, 0x98);
+            put(Ram::Level_NorSpr_CurrentStatus + slot, 0x01);
+            put(Ram::Level_NorSpr_XPosLo + slot, static_cast<uint8_t>(x));
+            put(Ram::Level_NorSpr_XPosHi + slot, static_cast<uint8_t>(x >> 8));
+            put(Ram::Level_NorSpr_YPosLo + slot, static_cast<uint8_t>(y));
+            put(Ram::Level_NorSpr_YPosHi + slot, static_cast<uint8_t>(y >> 8));
+            for (int f = 0; f < 6; ++f) r.Frame(0);
+            if (classed) r.Shot("tints_smb3_giant");
+            const int area = Randomizer::Smb3AreaIndex(g.DebugAreaData());
+            if (area >= 0) {
+                want = TestItemClass(Randomizer::PickupLocation(3, Randomizer::CheckKind::Block, static_cast<uint8_t>(area),
+                                                                g.DebugLevelTilePosition(x, y), true));
+            }
+            for (const Soup::PPU::ObjTint& t : r.ppu.ObjTints()) {
+                if (t.tint == 0) continue;
+                ++tinted;
+                if (t.tint != static_cast<uint8_t>(want)) ++wrong;
+            }
+        }
+        if (classed) {
+            Check(in && slot >= 0 && want != Randomizer::ItemClass::None && tinted >= 4 && wrong == 0,
+                  "SMB3: a giant ? block on screen takes its check's colour: " + std::to_string(tinted) +
+                      " OBJ entries tinted, " + std::to_string(wrong) + " in another class (block still there: " +
+                      (w8(Ram::Level_NorSpr_SpriteID + (slot < 0 ? 0 : slot)) == 0x98 ? "yes" : "no") + ")");
+        } else {
+            Check(in && slot >= 0 && tinted == 0, "SMB3: with no class for it, a giant ? block is not tinted (" +
+                                                      std::to_string(tinted) + ")");
+        }
+    }
+
     // The faithful path: no lookup, no tints.
     {
         Rig r;
@@ -4573,6 +4750,82 @@ void CheckSmb3PickupReports() {
     Check(coin != nullptr && collected, "SMB3: Mario on a coin the scan lists reports it: " +
                                             (coin ? Randomizer::LocationName(coin->Id()) : std::string("(none found)")) +
                                             (collected ? "" : " -- got" + names(r.checks)));
+
+    // A giant ?-block: a sprite, which the scan reads from its area's sprite
+    // list. World 6's bonus rooms hold 6-3's Tanooki suit block; the rooms'
+    // sprite list is their table's two bytes in 1-1's bank (LevelEngineExit).
+    const Randomizer::Pickup* giant = nullptr;
+    int world = -1;
+    for (const auto& pk : pickups) {
+        if (pk.kind != Randomizer::CheckKind::Block || !pk.variant || pk.tile != 0x98 || giant != nullptr) continue;
+        for (uint32_t w = 0; w < 8; ++w) {
+            if (r24(0x21EF56 + 3 * w) == Randomizer::Smb3AreaPointers()[pk.area]) {
+                giant = &pk; // (the first in a world's bonus rooms)
+                world = static_cast<int>(w);
+            }
+        }
+    }
+    bool hit = false;
+    std::string where;
+    uint32_t oneOneSprites = 0;
+    uint8_t oneOneTileset = 0;
+    if (giant != nullptr && panelOf(0x249F2E, oneOneSprites, oneOneTileset)) {
+        const uint32_t level = Randomizer::Smb3AreaPointers()[giant->area];
+        if (world >= 0) {
+            Smb3StageExit(r, true);
+            const uint32_t sprites = (oneOneSprites & 0xFF0000u) | r16(0x21EF6E + 3u * static_cast<uint32_t>(world));
+            r.cart->Smb3().DebugForceLevel(level, sprites, r.bus.Read8(0x21EF86 + static_cast<uint32_t>(world)));
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+            r.Frame(0);
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            // Its cell: a horizontal area's tile memory is $1B0 bytes a screen.
+            const int offset = giant->position, screen = offset / 0x1B0, rem = offset % 0x1B0;
+            const int x = (screen * 16 + (rem & 0x0F)) * 16, y = (rem >> 4) * 16;
+            where = " at (" + std::to_string(x) + ", " + std::to_string(y) + ")";
+            // The camera carried there (sprites spawn as it reaches their
+            // column), the player a little under the block.
+            const int from = w8(Ram::Level_Player_XPosLo) | (w8(Ram::Level_Player_XPosHi) << 8);
+            auto place = [&](int px, int py) {
+                put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(px));
+                put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(px >> 8));
+                put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(py));
+                put(Ram::Level_Player_YPosHi, static_cast<uint8_t>(py >> 8));
+            };
+            for (int px = from; px != x + 8; px += px < x + 8 ? std::min(4, x + 8 - px) : std::max(-4, x + 8 - px)) {
+                place(px, y + 40);
+                r.Frame(0);
+            }
+            // The block in sprite slot 0 as its list entry spawns it (Status01
+            // lifts it a pixel), then its hit from below (CODE_29992B) run
+            // directly: a forced load leaves the room in its entry, the
+            // player frozen and the spawner still. What is checked is the
+            // port's own part -- the hit names the block the scan listed.
+            put(Ram::Level_NorSpr_SpriteID + 0, 0x98);
+            put(Ram::Level_NorSpr_CurrentStatus + 0, 0x02);
+            put(Ram::Level_NorSpr_XPosLo + 0, static_cast<uint8_t>(x));
+            put(Ram::Level_NorSpr_XPosHi + 0, static_cast<uint8_t>(x >> 8));
+            put(Ram::Level_NorSpr_YPosLo + 0, static_cast<uint8_t>(y - 1));
+            put(Ram::Level_NorSpr_YPosHi + 0, static_cast<uint8_t>((y - 1) >> 8));
+            put(Ram::NorSprXXX_GiantQuestionMarkBlock_AnimationFrame + 0, 0x00);
+            r.checks.clear();
+            r.cart->Smb3().DebugRunLevelEngine(0x29992B, 0x00);
+            r.Frame(0);
+            hit = std::find(r.checks.begin(), r.checks.end(), giant->Id()) != r.checks.end();
+            // Once used (its frame set), a second hit reports nothing.
+            r.checks.clear();
+            put(Ram::NorSprXXX_GiantQuestionMarkBlock_AnimationFrame + 0, 0x01);
+            r.cart->Smb3().DebugRunLevelEngine(0x29992B, 0x00);
+            r.Frame(0);
+            hit = hit && std::find(r.checks.begin(), r.checks.end(), giant->Id()) == r.checks.end();
+        }
+    }
+    Check(giant != nullptr && hit, "SMB3: hitting a giant ? block from below reports it: " +
+                                       (giant ? Randomizer::LocationName(giant->Id()) + where : std::string("(none scanned)")) +
+                                       (hit ? "" : " -- got" + names(r.checks)));
 }
 
 constexpr const char* kPickupsIncPath = "Source/Randomizer/Generated/Pickups.inc";
@@ -5798,6 +6051,52 @@ void CheckSmb3Host() {
     Check(died.back && died.onMap && died.livesAfter + 1 == died.livesBefore,
           "a death in SMB1: SMB3's map again, a life lost (" + std::to_string(died.livesBefore) + " -> " +
               std::to_string(died.livesAfter) + ")");
+}
+
+// The SMB3 logic (2026-09-30): the P-Wing, once received, is back in each
+// player's box on every return to the map (Game::RestockPWing), so the
+// APWorld may make it a key (5-6's coins, 5-Tower's three 1-ups).
+void CheckPWingRestock() {
+    std::printf("\n-- AP: SMB3's P-Wing restocks on the map --\n");
+    for (const bool received : {true, false}) {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_check_pwing"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        if (received) {
+            r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::InventoryItem,
+                                                                         Randomizer::kSmb3InventoryPWing));
+        }
+        auto boxes = [&](bool clear) {
+            int with = 0;
+            for (uint8_t who = 0; who < 2; ++who) {
+                const uint32_t box = 0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(who);
+                bool has = false;
+                for (uint32_t s = 0; s < 0x1C; ++s) {
+                    if (r.bus.Read8(box + s) != 0x08) continue;
+                    has = true;
+                    if (clear) r.bus.Write8(box + s, 0x00);
+                }
+                with += has ? 1 : 0;
+            }
+            return with;
+        };
+        const bool entered = EnterSmb3Panel(r, 0x2, 0x04); // the map first (the item lands), then 1-1
+        const int before = boxes(true);                      // flown with, from both boxes
+        Smb3StageExit(r, true);
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        const int after = boxes(false);
+        if (received) {
+            Check(entered && before == 2 && after == 2,
+                  "received: the P-Wing is in both boxes (" + std::to_string(before) + "), and after it is used and a "
+                  "level is left, back in both (" + std::to_string(after) + ")");
+        } else {
+            Check(entered && before == 0 && after == 0, "not received: none appears (" + std::to_string(after) + ")");
+        }
+    }
 }
 
 // AP1.6 (docs/AP1_PLAN.md §7): DeathLink in every game. A received death
@@ -10683,6 +10982,10 @@ int main(int argc, char** argv) {
         if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
         if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
         if (arg == "--scan-pickups") g_only = "scan-pickups";
+        if (arg == "--smb3-schematics" && i + 1 < argc) {
+            g_only = "smb3-schematics";
+            g_shotDir = argv[++i]; // (the schematics' directory)
+        }
     }
     CheckSeeds();
     CheckStore();
@@ -10698,6 +11001,8 @@ int main(int argc, char** argv) {
         std::ofstream{kPickupsIncPath, std::ios::binary} << PickupsInc(scan.pickups);
         std::ofstream{kSmb3AreasIncPath, std::ios::binary} << Smb3AreasInc(scan.smb3Areas);
         std::printf("wrote %s\n", kPickupsIncPath);
+    } else if (g_only == "smb3-schematics") {
+        WriteSmb3Schematics(g_shotDir);
     } else if (g_only == "pickups") {
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
@@ -10731,6 +11036,8 @@ int main(int argc, char** argv) {
         CheckArchipelagoGoal();
     } else if (g_only == "deathlink") {
         CheckDeathLink();
+    } else if (g_only == "pwing") {
+        CheckPWingRestock();
     } else if (g_only == "apaccess") {
         CheckArchipelagoAccess();
     } else if (g_only == "apcaps") {
@@ -10832,6 +11139,7 @@ int main(int argc, char** argv) {
         CheckSmb3BoxOffer();
         CheckArchipelagoAccess();
         CheckDeathLink();
+        CheckPWingRestock();
         CheckSmb1LevelShuffle();
         CheckSmb1EnemyShuffle();
         CheckSmb1Guests();

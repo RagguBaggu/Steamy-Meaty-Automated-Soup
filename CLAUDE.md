@@ -1034,7 +1034,7 @@ here.
   (`LevelEngine::ToadHouse`). The catalogue is exported as
   `Source/Randomizer/Catalog.json` for the APWorld (`Tools/CatalogExport`;
   RandomizerCheck fails when it is stale). **Pickups are checks** too:
-  every coin and item-giving block (SMB1 647, SMBLL 1444, SMB3 2573) and
+  every coin and item-giving block (SMB1 647, SMBLL 1444, SMB3 2589, its 16 giant ? blocks included) and
   every pluckable patch of SMB2U grass (338; not subspace's copies), from
   `RandomizerCheck --scan-pickups`, which drives each game's own loader or
   decoder over every reachable area into
@@ -1197,6 +1197,12 @@ here.
   received death is carried out at the running game's clean point
   (`Cartridge::KillForDeathLink`), which then cancels the life it costs so it
   is not sent back. `RandomizerCheck --only deathlink`, `ApClientCheck`.
+  **The location logic (2026-09-30):** SMB1, The Lost Levels and SMB2 need no
+  power-up anywhere; SMB3's needs (flight, tail, P-Wing, two Starmen, and the
+  never-reachable) are per location in `APWorld/smas/logic_smb3.py`, made
+  from `RandomizerCheck --smb3-schematics` maps with `APWorld/tools/`. The
+  P-Wing restocks in Archipelago mode, and SMB3's giant ? blocks are checks
+  (scanned from sprite lists).
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

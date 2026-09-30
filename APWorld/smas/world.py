@@ -16,9 +16,14 @@ The logic is conservative, so a seed is never unbeatable:
     order is not the paths' (world 2 lists 2-2 before 2-1), so with level
     unlocks anything in an SMB3 world -- a panel, a Toad house, a Hammer Bro,
     a world room's pickup -- needs every level unlock of that world;
-  - a coin or block needs SMB1's or The Lost Levels' big Mario (bricks) and
-    SMB3's raccoon (the sky's coins);
-  - level clears need nothing but access: every level is beatable small.
+  - SMB1, The Lost Levels and SMB2 need no power-up anywhere (the user's
+    reading of every level, 2026-09-30); SMB3's locations that do -- flight,
+    a tail, the P-Wing, two Starmen, and the few never reachable -- are listed
+    in logic_smb3.py, by location;
+  - an SMB3 level whose clear needs something (6-5 and 7-Fortress 1 flight,
+    7-7 two Starmen) may stand on its world's map path, so everything played
+    in that world needs it too;
+  - every other level clear needs nothing but access: beatable small.
 """
 
 from __future__ import annotations
@@ -26,12 +31,27 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Callable
 
-from BaseClasses import CollectionState, Item, ItemClassification, Location, Region
+from collections import Counter
+
+from BaseClasses import CollectionState, Item, ItemClassification, Location, LocationProgressType, Region
 from Options import OptionError
 from worlds.AutoWorld import World
 
 from .catalog import GAME_KEYS, GAME_NAMES, GAMES, CatalogLocation, Game, Level
+from .logic_smb3 import CLEARS as SMB3_CLEARS, LEVELS as SMB3_LEVELS, NEEDS as SMB3_NEEDS
 from .options import SMASOptions
+
+# SMB3's logic needs (logic_smb3.py) as items: flight and a tail are the
+# Raccoon unlock, the third Progressive Power-Up.
+SMB3_RACCOON = {"SMB3 Progressive Power-Up": 3}
+SMB3_NEED_ITEMS = {
+    "flight": SMB3_RACCOON,
+    "tail": SMB3_RACCOON,
+    "pwing": {"SMB3 P-Wing": 1},
+    "star2": {"SMB3 Progressive Starman": 2},
+}
+# Each location's need, by ID.
+SMB3_NEED_OF = {ident: need for need, ids in SMB3_NEEDS.items() for ident in ids}
 
 GAME_NAME = "Super Mario All-Stars"
 
@@ -286,11 +306,10 @@ class SMASWorld(World):
         kinds = self._location_kinds(key)
         slot_of = self._slot_of_content(key)
         panel_level = {lv.panel: lv for lv in game.levels if lv.panel}
-        power = {"SMB1": 1, "SMBLL": 1, "SMB3": 3}.get(key, 0)
-        power_item = f"{GAME_NAMES[key]} Progressive Power-Up"
 
-        def place(loc: CatalogLocation) -> tuple[int, list[str]] | None:
-            """The world region a location goes in, and what it needs; None when the run never plays it."""
+        def place(loc: CatalogLocation) -> tuple[int, list[str], int] | None:
+            """The world region a location goes in, what its slot needs, and its level's clear (0: none); None
+            when the run never plays it."""
             clear = loc.id if loc.kind == "level_clear" else loc.in_level
             if loc.kind in ("white_toad_house", "toad_house_chest") and loc.place in panel_level:
                 clear = panel_level[loc.place].clear   # a white house, 1-3's secret house: its level's
@@ -299,7 +318,7 @@ class SMASWorld(World):
                 lv = game.levels[slot]
                 if not self.played(game, lv) or lv.world not in worlds:
                     return None
-                return lv.world, self._slot_rule(key, slot)
+                return lv.world, self._slot_rule(key, slot), clear
             # Not a level slot: an SMB3 panel that stays put, a Toad house, a Hammer Bro, a world room.
             if loc.kind == "map_sprite":
                 world = loc.place >> 8
@@ -313,37 +332,90 @@ class SMASWorld(World):
                 world = -1
             if world not in worlds:
                 return None
-            return world, self._world_rule(key, world)
+            return world, self._world_rule(key, world), clear or 0
 
+        world_needs = self._smb3_world_needs() if key == "SMB3" else {}
+        excluded = self._smb3_excluded() if key == "SMB3" else set()
+
+        def needs_of(loc: CatalogLocation, world: int, unlocks: list[str], clear: int) -> Counter:
+            counts = Counter(unlocks)
+            if key == "SMB3":
+                for need in self._smb3_needs(loc, clear) + world_needs.get(world, []):
+                    for item, count in SMB3_NEED_ITEMS[need].items():
+                        counts[item] = max(counts[item], count)
+            return counts
+
+        player = self.player
         for loc in game.locations:
-            if loc.kind not in kinds:
+            if loc.kind not in kinds or SMB3_NEED_OF.get(loc.id) == "impossible":
                 continue
             where = place(loc)
             if where is None:
                 continue
-            world, needs = where
-            if loc.kind in ("coin", "block") and power:
-                needs = needs + [power_item] * power
+            world, unlocks, clear = where
             location = SMASLocation(self.player, location_name(game, loc), loc.id, worlds[world])
-            if needs:
-                counts: dict[str, int] = {}
-                for n in needs:
-                    counts[n] = counts.get(n, 0) + 1
-                player = self.player
-                location.access_rule = lambda state, c=counts: all(state.has(n, player, k) for n, k in c.items())
+            counts = needs_of(loc, world, unlocks, clear)
+            if counts:
+                location.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
+            if loc.id in excluded:
+                location.progress_type = LocationProgressType.EXCLUDED
             worlds[world].locations.append(location)
 
         # The goal: this game's final boss, wherever its content plays (SMB3's
         # Bowser's castle is not a slot: it stays on world 8's map).
         final = next(loc for loc in game.locations if loc.id == self._final_clear(key))
-        world, needs = place(final)
+        world, unlocks, clear = place(final)
         region = worlds[world]
         event = SMASLocation(self.player, f"{GAME_NAMES[key]} Final Boss", None, region)
-        if needs:
-            event.access_rule = self._has_all(needs)
+        counts = needs_of(final, world, unlocks, clear)
+        if counts:
+            event.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
         event.place_locked_item(SMASItem(f"{GAME_NAMES[key]} Beaten", ItemClassification.progression, None,
                                          self.player))
         region.locations.append(event)
+
+    # --- SMB3's logic (logic_smb3.py) ------------------------------------------------------
+
+    def _smb3_needs(self, loc: CatalogLocation, clear: int) -> list[str]:
+        """What an SMB3 location needs of its own: its listed need, its level's (every location of 7-7), and a
+        clear's."""
+        needs: list[str] = []
+        need = SMB3_NEED_OF.get(loc.id)
+        if need in SMB3_NEED_ITEMS:
+            needs.append(need)
+        elif need == "tail_if_enemy_shuffle" and self.options.enemy_shuffle:
+            needs.append("tail")   # no shell may be left to throw at it
+        elif need == "tower_pwing":
+            needs.append("pwing")
+        elif need == "tower_descent":
+            needs.append("tail")
+        levels = GAMES["SMB3"].levels
+        for lv in levels:
+            if lv.clear == clear:
+                needs += SMB3_LEVELS.get(lv.name, [])
+                if loc.kind == "level_clear":
+                    needs += SMB3_CLEARS.get(lv.name, [])
+        return needs
+
+    def _smb3_world_needs(self) -> dict[int, list[str]]:
+        """Per map world: the needs of every clear played in it (a level whose clear needs something may stand
+        on the world's path, and the map's paths are not modelled)."""
+        levels = GAMES["SMB3"].levels
+        out: dict[int, list[str]] = {}
+        for slot, content in enumerate(self.level_maps["SMB3"]):
+            needs = SMB3_CLEARS.get(levels[content].name, [])
+            if needs:
+                out.setdefault(levels[slot].world, []).extend(needs)
+        return out
+
+    def _smb3_excluded(self) -> set[int]:
+        """5-Tower's blocks the options leave to filler."""
+        out: set[int] = set()
+        if self.options.smb3_tower_pwing_blocks.value == 0:
+            out |= set(SMB3_NEEDS.get("tower_pwing", {}))
+        if self.options.smb3_tower_descent_block.value == 0:
+            out |= set(SMB3_NEEDS.get("tower_descent", {}))
+        return out
 
     def _final_clear(self, key: str) -> int:
         """The final boss's level-clear location."""

@@ -43,11 +43,13 @@ std::vector<Item> Build(uint8_t game) {
                        ItemClassification::Useful});
         out.push_back({MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Smb3Suit::Hammer)), "SMB3 Hammer Suit", 1,
                        ItemClassification::Useful});
+        // Progression: it restocks, so it is a lasting key (5-6's coins, 5-Tower's three 1-ups).
         out.push_back({MakeItem(3, ItemKind::InventoryItem, kSmb3InventoryPWing), "SMB3 P-Wing", 1,
-                       ItemClassification::Useful});
+                       ItemClassification::Progression});
     }
+    // SMB3's is progression: 7-7 is a Starman run, with its second tier (the normal time).
     out.push_back({MakeItem(game, ItemKind::ProgressiveStarman), p + " Progressive Starman", kStarmanTiers,
-                   ItemClassification::Useful});
+                   game == 3 ? ItemClassification::Progression : ItemClassification::Useful});
     if (game == 2) {
         out.push_back({MakeItem(2, ItemKind::ExtraHeart), "SMB2 Extra Heart", kExtraHearts, ItemClassification::Useful});
     }
@@ -189,6 +191,7 @@ GameItemOptions ItemOptionsFor(const Unlocks& u, uint8_t game) {
             o.suits = u.suits;
             o.starTime = static_cast<int16_t>(star >= 3 ? 0xE0 : StarmanTime(star, 0xE0));
             o.starSlow = star >= 3;
+            o.pWingRestock = std::find(u.inventory.begin(), u.inventory.end(), kSmb3InventoryPWing) != u.inventory.end();
             break;
     }
     return o;

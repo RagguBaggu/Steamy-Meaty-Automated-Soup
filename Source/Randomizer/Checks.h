@@ -31,7 +31,8 @@ enum class CheckKind : uint8_t {
     WhiteToadHouse = 4, // SMB3: a white Toad house's chest; place = the panel of the level that earned it
     // Pickups (PickupLocation): coins, blocks that give something (? blocks,
     // hidden blocks, multi-coin blocks, item bricks; never a plain brick),
-    // and SMB2U's pluckable grass.
+    // and SMB2U's pluckable grass. SMB3's giant ?-blocks are sprites: a Block
+    // with the variant bit, at the sprite's cell, its "tile" the sprite ID.
     Coin = 5,
     Block = 6,
     Grass = 7,

@@ -1464,6 +1464,7 @@ CODE_299926:
 void LevelEngine::SMB3_NorSprXXX_GiantQuestionMarkBlock_Status02_CODE_29992B() {
     Lda(Ram::NorSprXXX_GiantQuestionMarkBlock_AnimationFrame + x);
     if (!Z()) return;
+    PickupHitSprite(kPickupGiantBlock, x); // not in the cartridge: the check catalogue
     LdyImm(0x05);
     SMB3_NorSprXXX_GiantQuestionMarkBlock_Status02_CODE_299959();
     Lda(Ram::Level_NorSpr_SpriteID + x);

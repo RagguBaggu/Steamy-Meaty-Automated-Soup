@@ -653,6 +653,50 @@ client, `apclientpp`.
 - Still the user's: a real session against a local Archipelago server, then
   a real multiworld (the plan's AP1.6 done-when).
 
+**The location logic (2026-09-30).** The user read every level of all four
+games: SMB1, The Lost Levels and SMB2 need no power-up anywhere, and SMB3's
+list of what does was turned into locations and reviewed on the level maps.
+
+- **The APWorld:** the flat "coins and blocks need power-ups" rule is gone.
+  `APWorld/smas/logic_smb3.py` lists SMB3's locations by need -- flight and a
+  tail strike (the Raccoon unlock: the third Progressive Power-Up), the P-Wing,
+  and the few never reachable (2-3's far-right column), which are left out --
+  and three level clears: 6-5 and World 7 Fortress 1 need flight, 7-7 (and all
+  of it) two Starmen. The map's paths are not modelled, so a clear's need
+  applies to its whole map world. 6-3's beanstalk brick needs a tail when
+  enemies are shuffled (no shell may be left). Two options,
+  `smb3_tower_pwing_blocks` and `smb3_tower_descent_block`, keep 5-Tower's
+  three P-Wing 1-ups and its descent's tail-strike 1-up to filler by default.
+- **The port:** the P-Wing restocks in Archipelago mode (`Game::RestockPWing`,
+  `Options::pWingRestock`): once received, each return to the map puts one in
+  a box that has none, so it is a lasting key and now progression. SMB3's
+  Progressive Starman is progression too (7-7).
+- **Giant ? blocks are checks.** SMB3's giant ?-blocks are sprites ($94-$9A),
+  which the tile scan never saw: the scanner now reads each area's sprite
+  list for them (and gives the per-world bonus and end-of-level rooms their
+  own sprite lists, `$21EF6E`/`$21EFB6`), and `CODE_29992B` reports the hit
+  (`LevelEngine::PickupHitSprite`). Each is a Block pickup with the ID's
+  variant bit, at the sprite's cell. In Archipelago mode each takes its check's
+  colour as OBJ tints on the entries its sprite slot drew (the slot bracket,
+  `Game::GiantBlockSlotTint`), like SMB2's Mushroom caps.
+- **How the picks were made:** `RandomizerCheck --smb3-schematics DIR` writes
+  every SMB3 area as a text map (solid, floor, slope, and each location with
+  its ID). `APWorld/tools/` has the scripts: `reach.py` (a location's height
+  above the nearest floor, and crops), `resolve.py` (the picks -- area, need,
+  cells, why -- into `logic_smb3.py`) and `review_page.py` (the review page).
+  Rerun the schematics and `resolve.py` whenever the pickup scan changes.
+- Tests: the APWorld's `test_logic.py` (every listed ID is in the catalogue;
+  no power-up in the other games; flight, the impossible blocks, the tower
+  options, 7-7 and world 7, 6-5 and world 6, the beanstalk brick);
+  `RandomizerCheck --only pwing` (restocked when received, never otherwise);
+  `--only pickups` (a giant block's hit reports the scanned ID, once) and
+  `--only tints` (one on screen tinted in its class, none without a class).
+  The hit test runs `CODE_29992B` directly: a force-loaded bonus room stays
+  in its entry with nothing spawning, so a real jump into one is unplayed.
+  A/B: without the flight need the flight tests fail; without the restock the
+  P-Wing never comes back; without the hit hook or the slot's tint, their
+  checks fail.
+
 ## 11. Order of work
 
 | Step | What | Done when |

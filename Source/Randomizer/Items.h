@@ -100,6 +100,7 @@ struct GameItemOptions {
     int16_t starTime = -1;      // the Starman's timer value, 0 none
     bool starSlow = false;      // SMB3's 1.5x Starman: $E0 counted two frames in three
     int8_t healthUpgrades = -1; // SMB2: the extra hearts held
+    bool pWingRestock = false;  // SMB3: the P-Wing received, back in the box on each return to the map
 };
 // The Starman's own timer values: SMB1/SMBLL $07AF $23, SMB2 $04E1 $3F,
 // SMB3 $0553 $E0 (eight bits, so its 1.5x is $E0 slowed, not $150).

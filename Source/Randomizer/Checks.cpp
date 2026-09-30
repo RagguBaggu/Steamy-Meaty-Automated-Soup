@@ -170,6 +170,14 @@ std::string BlockName(uint8_t game, uint8_t tile) {
             case 0x75: return "Wood Block (star)";
             case 0x44: return "Hidden Block (coin)";
             case 0x45: return "Hidden Block (1-up)";
+            // The giant ?-blocks: sprites $94-$9A (the scan keeps the ID as the tile).
+            case 0x94: return "Giant ? Block (three 1-ups)";
+            case 0x95: return "Giant ? Block (mushroom)";
+            case 0x96: return "Giant ? Block (fire flower)";
+            case 0x97: return "Giant ? Block (leaf)";
+            case 0x98: return "Giant ? Block (tanooki suit)";
+            case 0x99: return "Giant ? Block (frog suit)";
+            case 0x9A: return "Giant ? Block (hammer suit)";
         }
     }
     return "Block";

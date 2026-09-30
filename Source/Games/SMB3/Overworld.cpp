@@ -570,6 +570,7 @@ bool Game::MapLoad_CODE_208251() {
 
 Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
     // CODE_20843B ($20843B; line 496): the map's frame loop.
+    RestockPWing(); // not in the cartridge: Archipelago's P-Wing, back on the map
     for (bool head = fromHead;; head = true) {
         if (head) {
             // CODE_20843B.

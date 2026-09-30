@@ -188,6 +188,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.suits = o.suits;
         smb3.starTime = o.starTime;
         smb3.starSlow = o.starSlow;
+        smb3.pWingRestock = o.pWingRestock;
         smb3.slotAccess = slots(3);
         if (unlocks && access) smb3.worldAccess = Randomizer::WorldAccess(*unlocks, 3, *access);
     }

@@ -185,6 +185,9 @@ public:
     // unless Game::Options::reportChecks.
     void SetPickupHits(std::vector<uint32_t>* hits) { pickupHits_ = hits; }
     static constexpr uint32_t kPickupCoin = 5, kPickupBlock = 6; // Randomizer::CheckKind's values
+    // A giant ?-block (a sprite, CODE_29992B), at the sprite's cell: a Block
+    // with the variant bit (Game::ReportPickupHits).
+    static constexpr uint32_t kPickupGiantBlock = 14;
 
 private:
     std::vector<uint32_t>* pickupHits_ = nullptr;
@@ -193,6 +196,16 @@ private:
         if (pickupHits_ == nullptr) return;
         const int x = (R8(0x7E000E) << 8) | R8(0x7E000F);
         const int y = ((R8(0x7E000C) << 8) | R8(0x7E000D)) + dy;
+        pickupHits_->push_back((kind << 28) | ((static_cast<uint32_t>(y >> 4) & 0xFFF) << 12) |
+                               (static_cast<uint32_t>(x >> 4) & 0xFFF));
+    }
+    // Sprite slot `slot`'s cell (its top-left, the list's row: Status01 lifts
+    // a giant block a pixel, so the Y is rounded).
+    void PickupHitSprite(uint32_t kind, uint32_t slot) {
+        if (pickupHits_ == nullptr) return;
+        // (Level_NorSpr_XPosHi $44, XPosLo $5F, YPosHi $56, YPosLo $71: Defs.h is not included here.)
+        const int x = (R8(0x7E0044u + slot) << 8) | R8(0x7E005Fu + slot);
+        const int y = ((R8(0x7E0056u + slot) << 8) | R8(0x7E0071u + slot)) + 8;
         pickupHits_->push_back((kind << 28) | ((static_cast<uint32_t>(y >> 4) & 0xFFF) << 12) |
                                (static_cast<uint32_t>(x >> 4) & 0xFFF));
     }

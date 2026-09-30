@@ -383,6 +383,21 @@ bool Game::DeathLinkCanKill() {
            guestPlayer_ == nullptr;
 }
 
+void Game::RestockPWing() {
+    if (!options_.pWingRestock) return;
+    for (uint8_t p = 0; p < 2; ++p) {
+        const uint32_t box = IndividualPlayerData::ReserveSlots(p);
+        int free = -1;
+        bool has = false;
+        for (uint32_t s = 0; s < 0x1C; ++s) {
+            const uint8_t item = R8(box + s);
+            has = has || item == 0x08;
+            if (item == 0 && free < 0) free = static_cast<int>(s);
+        }
+        if (!has && free >= 0) W8(box + static_cast<uint32_t>(free), 0x08);
+    }
+}
+
 bool Game::KillForDeathLink() {
     if (std::exchange(deathLinkApplied_, false)) {
         return true;
@@ -450,9 +465,10 @@ void Game::ReportPickupHits(const std::vector<uint32_t>& hits) {
     if (area < 0) return;
     for (uint32_t hit : hits) {
         const int x = static_cast<int>(hit & 0xFFF) << 4, y = static_cast<int>((hit >> 12) & 0xFFF) << 4;
-        const auto kind = static_cast<Randomizer::CheckKind>(hit >> 28);
+        const bool giant = (hit >> 28) == LevelEngine::kPickupGiantBlock;
+        const auto kind = giant ? Randomizer::CheckKind::Block : static_cast<Randomizer::CheckKind>(hit >> 28);
         const uint16_t position = static_cast<uint16_t>((GuestLevelTileAddress(x, y) - 0x2000) & 0x7FFF);
-        checks_.push_back(Randomizer::PickupLocation(3, kind, static_cast<uint8_t>(area), position, false));
+        checks_.push_back(Randomizer::PickupLocation(3, kind, static_cast<uint8_t>(area), position, giant));
     }
 }
 
@@ -620,6 +636,34 @@ void Game::EngineSlotHook(void* context, uint8_t kind, uint8_t slot, bool after)
             }
         }
     }
+    if (kind == 0 && game.options_.itemClasses) game.GiantBlockSlotTint(slot);
+}
+
+void Game::GiantBlockSlotTint(uint8_t slot) {
+    if (giantTintFrame_ != frameCount_) { // this frame's sprite pass: last frame's entries are gone
+        giantTintFrame_ = frameCount_;
+        giantTintClass_.fill(0);
+    }
+    const uint8_t id = R8(Ram::Level_NorSpr_SpriteID + slot);
+    if (id < 0x94 || id > 0x9A || R8(Ram::Level_NorSpr_CurrentStatus + slot) == 0) return;
+    const int area = Randomizer::Smb3AreaIndex(pickupAreaData_);
+    if (area < 0) return;
+    // Its check, as the hit names it (LevelEngine::PickupHitSprite): the cell
+    // of its position, Y rounded (Status01 lifts it a pixel).
+    const int x = (R8(Ram::Level_NorSpr_XPosHi + slot) << 8) | R8(Ram::Level_NorSpr_XPosLo + slot);
+    const int y = ((R8(Ram::Level_NorSpr_YPosHi + slot) << 8) | R8(Ram::Level_NorSpr_YPosLo + slot)) + 8;
+    const uint16_t position = static_cast<uint16_t>((GuestLevelTileAddress(x & ~0x0F, y & ~0x0F) - 0x2000) & 0x7FFF);
+    const Randomizer::ItemClass c =
+        options_.itemClasses(Randomizer::PickupLocation(3, Randomizer::CheckKind::Block, static_cast<uint8_t>(area), position, true));
+    if (c == Randomizer::ItemClass::None) return;
+    for (uint32_t e = 0; e < 128; ++e) {
+        for (uint32_t b = 0; b < 4; ++b) {
+            if (R8(OAMBuffer::Base + e * 4 + b) != randoGfx_.oamBefore[e * 4 + b]) {
+                giantTintClass_[e] = static_cast<uint8_t>(c);
+                break;
+            }
+        }
+    }
 }
 
 void Game::RandoSendGuestTags() {
@@ -724,6 +768,34 @@ void Game::UpdateCheckTints() {
         }
     }
     checkTints_.Commit(ppu_);
+    // The giant ?-blocks (sprites): OBJ tints on the entries their slots drew,
+    // every colour of the block's own but the dark outline and "?".
+    std::array<Soup::PPU::ObjTint, 128> tints{};
+    bool any = false;
+    if (options_.itemClasses && tintInLevel_) {
+        const uint8_t* cgram = ppu_.DebugCGRAM();
+        for (uint32_t e = 0; e < 128; ++e) {
+            if (giantTintClass_[e] == 0) continue;
+            const uint8_t palette = static_cast<uint8_t>((R8(OAMBuffer::Base + e * 4 + 3) >> 1) & 0x07);
+            uint16_t bright = 0;
+            for (int n = 1; n < 16; ++n) {
+                const int i = (128 + palette * 16 + n) * 2;
+                const int word = cgram[i] | (cgram[i + 1] << 8);
+                if ((word & 0x1F) + ((word >> 5) & 0x1F) + ((word >> 10) & 0x1F) >= 24) bright = static_cast<uint16_t>(bright | (1u << n));
+            }
+            tints[e] = {giantTintClass_[e], bright != 0 ? bright : static_cast<uint16_t>(0xFFFE)};
+            any = true;
+        }
+    } else {
+        giantTintClass_.fill(0);
+    }
+    if (any) {
+        Randomizer::CheckTints::SetColors(ppu_);
+        ppu_.SetObjTints(tints);
+        objTintsSent_ = true;
+    } else if (std::exchange(objTintsSent_, false)) {
+        ppu_.ClearObjTints();
+    }
 }
 
 // --- Characters (R4 unit 6, plan §6) --------------------------------------------
