@@ -29,34 +29,6 @@ void WriteSprite(Soup::Bus& bus, int index, uint8_t x, uint8_t y, uint8_t tile, 
 
 } // namespace
 
-// TEST-ONLY: SetupPPUTestPattern (and friends) assume BG1's tilemap word
-// range ($0000+) starts zeroed, which is only true the very first time --
-// once real SMAS graphics have been uploaded there (its character data
-// also lands at word $0000), switching back to the synthetic pattern
-// would otherwise show whatever was left over from that upload instead of
-// a clean, deterministic pattern. Clearing all of VRAM/CGRAM (and hiding
-// every real OAM sprite, since nothing else -- see oamBuffer_'s comment
-// in Boot.h -- ever flushes OAM state on a mode switch either) before
-// each display-mode switch keeps the three modes independent of each
-// other and of switch order.
-void ClearVRAMAndCGRAM(Soup::Bus& bus) {
-    bus.Write8(0x2115, 0x80);
-    bus.Write8(0x2116, 0x00);
-    bus.Write8(0x2117, 0x00);
-    for (int i = 0; i < 0x8000; ++i) { // 32768 words = full 64KB VRAM
-        bus.Write8(0x2118, 0x00);
-        bus.Write8(0x2119, 0x00);
-    }
-    bus.Write8(0x2121, 0x00);
-    for (int i = 0; i < 256; ++i) {
-        bus.Write8(0x2122, 0x00);
-        bus.Write8(0x2122, 0x00);
-    }
-    for (int i = 0; i < 128; ++i) {
-        WriteSprite(bus, i, 0, 0xF0, 0, 0); // Y=$F0: off the visible 224-line screen.
-    }
-}
-
 namespace {
 
 // Mode 7 matrix/center/scroll registers ($211B-$2120, and $210D/$210E for

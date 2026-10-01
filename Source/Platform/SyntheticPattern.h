@@ -15,11 +15,8 @@ namespace Platform {
 // cap, Mode 7 and EXTBG, HDMA, mosaic, windows, colour math) -- the
 // Milestone 0 smoke test, still reachable from Dev Tools > General.
 
-// Clears all of VRAM and CGRAM and hides every OAM sprite, so a switch
-// between the synthetic pattern and the real cartridge never shows
-// leftovers of the other.
-void ClearVRAMAndCGRAM(Soup::Bus& bus);
-// Uploads the whole synthetic scene (after ClearVRAMAndCGRAM).
+// Uploads the whole synthetic scene (after Platform::ClearVRAMAndCGRAM,
+// Platform/Machine.h).
 void SetupSyntheticPattern(Soup::Bus& bus);
 // Writes the registers the PPU Test Pattern window's toggles control.
 // Every frame while the pattern is on screen, and never otherwise: these

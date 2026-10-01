@@ -916,6 +916,13 @@ here.
   the cartridge's own Battle Mode and duels identical frame by frame. A new
   manifest entry (`SMB3_GFX_Bank3DBlank`) means **re-import the ROM once**.
   The only stubs left are two the cartridge cannot reach.
+- `Source/Editor/` — the level and overworld editor, `SMASEditor`
+  (`docs/EDITOR_PLAN.md`, E1 in progress since 2026-09-30). It shares the
+  port's `Assets/` and links `smas_platform`: `Platform/Host.h` (the
+  SDL/GL/ImGui window, the picture texture, audio out) and
+  `Platform/Machine.h` (libSoup's pieces, `LoadGameAssets`,
+  `PowerOnCartridge`). `SMASEditor --self-test` plays 1-1 of each game in
+  the editor's own play path.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

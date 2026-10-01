@@ -5,11 +5,9 @@
 // in one UI::UIContext.
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_opengl.h>
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
-#include <imgui_impl_opengl3.h>
 
 #include <algorithm>
 #include <array>
@@ -43,6 +41,8 @@
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
+#include "Platform/Host.h"
+#include "Platform/Machine.h"
 #include "Platform/SyntheticPattern.h"
 #include "UI/Archipelago.h"
 #include "UI/CVar.h"
@@ -58,41 +58,6 @@
 #include "UI/Widgets.h"
 
 namespace {
-
-// Fills a Boot::TitleScreenAssets from the asset store's 14 title/game-
-// select blobs (see Assets/AssetManifest.h). Every array is exactly its
-// manifest entry's size, so a mismatch means a stale file.
-bool LoadTitleScreenAssets(const Assets::AssetStore& store, Games::SMAS::Boot::TitleScreenAssets& out,
-                            std::string& errorOut) {
-    struct FileSpec {
-        const char* name;
-        uint8_t* dest;
-        size_t size;
-    };
-    const FileSpec files[] = {
-        {"SMAS_TitleScreenGFX_Section1", out.titleScreenGfxSection1.data(), out.titleScreenGfxSection1.size()},
-        {"SMAS_TitleScreenGFX_Section2", out.titleScreenGfxSection2.data(), out.titleScreenGfxSection2.size()},
-        {"SMAS_SplashScreenGFX", out.splashScreenGfx.data(), out.splashScreenGfx.size()},
-        {"SMAS_TriangleTransitionalEffectGFX", out.triangleTransitionalEffectGfx.data(), out.triangleTransitionalEffectGfx.size()},
-        {"SMAS_TriangleTransitionalEffectTilemap", out.triangleTransitionalEffectTilemap.data(), out.triangleTransitionalEffectTilemap.size()},
-        {"SMAS_TitleScreenTilemap", out.titleScreenTilemap.data(), out.titleScreenTilemap.size()},
-        {"SMAS_BoxArtGFX_Section1", out.boxArtGfxSection1.data(), out.boxArtGfxSection1.size()},
-        {"SMAS_BoxArtGFX_Section2", out.boxArtGfxSection2.data(), out.boxArtGfxSection2.size()},
-        {"SMAS_GameSelectScreenTilemap", out.gameSelectScreenTilemap.data(), out.gameSelectScreenTilemap.size()},
-        {"SMAS_GameSelectScreenPalette", out.gameSelectScreenPalette.data(), out.gameSelectScreenPalette.size()},
-        {"SMAS_TitleScreenPalette_Dark", out.titleScreenPaletteDark.data(), out.titleScreenPaletteDark.size()},
-        {"SMAS_TitleScreenPalette_Light", out.titleScreenPaletteLight.data(), out.titleScreenPaletteLight.size()},
-        {"SMAS_TitleScreenTextGFX", out.titleScreenTextGfx.data(), out.titleScreenTextGfx.size()},
-        {"SMAS_FileSelectGFX", out.fileSelectGfx.data(), out.fileSelectGfx.size()},
-    };
-    for (const FileSpec& f : files) {
-        if (!store.CopyExact(f.name, f.dest, f.size)) {
-            errorOut = std::string("asset ") + f.name + " missing or not " + std::to_string(f.size) + " bytes";
-            return false;
-        }
-    }
-    return true;
-}
 
 // SDL_ShowOpenFileDialog's result, handed back on whatever thread SDL
 // chooses, so the main loop polls it under a lock.
@@ -112,29 +77,8 @@ void OnRomFileChosen(void* userdata, const char* const* fileList, int) {
     result->ready = true;
 }
 
-// Matches Snes_Spc's fixed native output rate (real APU hardware's actual
-// rate) rather than a conventional PC default -- SDL's audio stream
-// converts to whatever the physical device actually wants, so there's no
-// reason to resample ourselves. SilentSongProvider doesn't care either way.
-constexpr int kAudioSampleRateHz = Snes_Spc::sample_rate;
-
-// NTSC SNES frame rate: the console's 21.477272 MHz master clock over one
-// 262-line non-interlaced frame (1364 master cycles per line, less the one
-// short line) = 60.0988 Hz. The game loop below runs Boot::RunFrame at
-// exactly this rate regardless of the host's display refresh, and each
-// game frame renders exactly its own share of audio: 32000 / 60.0988 =
-// 532.457 stereo samples, carried as a fraction across frames.
-constexpr double kSnesFrameHz = 60.0988;
-constexpr double kAudioSamplesPerFrame = kAudioSampleRateHz / kSnesFrameHz;
-
-// How much rendered audio to keep queued ahead of the device, in game
-// frames: 4 frames ~= 66 ms of latency. The main loop nudges the SDL
-// stream's playback ratio by up to +/-1% to hold the queue here, absorbing
-// the tiny drift between the host's wall clock (which paces the game) and
-// the audio device's own crystal without ever dropping or repeating
-// samples -- a 1% pitch change is far below audibility, and real clock
-// drift is an order of magnitude smaller than that anyway.
-constexpr double kAudioTargetQueuedFrames = 4.0;
+// The game clock (Platform/Host.h): the NTSC SNES frame rate.
+using Platform::kSnesFrameHz;
 
 // SOUP_BG2_WATCH=1: report any BG2 column that is visible on screen while
 // still holding $0000 -- never written, not even cleared. Such a column
@@ -209,21 +153,8 @@ void RunBg2Watch(Games::SMAS::Cartridge* cart, const Soup::PPU& ppu) {
 // fills the window. Integer scaling rounds the height's scale down to a
 // whole multiple when the picture fits at 1x or more.
 void PictureRect(const ImVec2& origin, const ImVec2& size, ImVec2& topLeft, ImVec2& bottomRight) {
-    const int aspect = UI::CVarGetInt("gVideo.Aspect", 0);
-    const float pixelAspect = aspect == 1 ? 8.0f / 7.0f : 1.0f;
-    float drawW = size.x;
-    float drawH = size.y;
-    if (aspect != 2) {
-        const float frameW = Soup::PPU::kScreenWidth * pixelAspect;
-        const float frameH = static_cast<float>(Soup::PPU::kScreenHeight);
-        const float fitScale = std::min(size.x / frameW, size.y / frameH);
-        const float scale = (UI::CVarGetBool("gVideo.IntegerScale", true) && fitScale >= 1.0f)
-            ? std::floor(fitScale) : fitScale;
-        drawW = frameW * scale;
-        drawH = frameH * scale;
-    }
-    topLeft = ImVec2(origin.x + (size.x - drawW) * 0.5f, origin.y + (size.y - drawH) * 0.5f);
-    bottomRight = ImVec2(topLeft.x + drawW, topLeft.y + drawH);
+    Platform::PictureRect(origin, size, UI::CVarGetInt("gVideo.Aspect", 0), UI::CVarGetBool("gVideo.IntegerScale", true),
+                          topLeft, bottomRight);
 }
 
 } // namespace
@@ -270,32 +201,12 @@ int main(int argc, char** argv) {
     // before the window so the Video settings apply from the first frame.
     UI::CVarLoad("settings.ini");
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+    // The window, its GL context and ImGui (Platform/Host.h).
+    Platform::HostWindow host;
+    if (!host.Open("Steamy Meaty Automated Soup v" SMASPORT_VERSION, 1280, 720)) {
         return 1;
     }
-
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-
-    SDL_Window* window = SDL_CreateWindow(
-        "Steamy Meaty Automated Soup v" SMASPORT_VERSION,
-        1280, 720,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (!window) {
-        SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
-        return 1;
-    }
-    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-
-    SDL_GLContext glContext = SDL_GL_CreateContext(window);
-    SDL_GL_MakeCurrent(window, glContext);
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    SDL_Window* window = host.Window();
     ImGuiIO& io = ImGui::GetIO();
     // ImGuiConfigFlags_NavEnableKeyboard is switched on only while the menu
     // is open (the game is paused then). With the menu closed, arrow keys
@@ -304,30 +215,22 @@ int main(int argc, char** argv) {
     // window widgets -- which once fought with navigating the real SMAS
     // game-select screen.
 
-    ImGui_ImplSDL3_InitForOpenGL(window, glContext);
-    ImGui_ImplOpenGL3_Init("#version 330");
     // Runs every UI_REGISTER (the menu's pages and the dev windows), loads
     // the font and applies the style.
     UI::Menu& menu = UI::Menu::Get();
     menu.Init();
 
-    Soup::Bus bus;
-    Soup::Input input;
-    input.AttachToBus(bus);
+    // The emulated machine (Platform/Machine.h), under the names the rest
+    // of this file and the UI use.
+    Platform::Machine machine;
+    Soup::Bus& bus = machine.bus;
+    Soup::Input& input = machine.input;
+    Soup::PPU& ppu = machine.ppu;
+    Soup::HDMA& hdma = machine.hdma;
+    Soup::IRQ& irq = machine.irq;
+    Soup::APU& apu = machine.apu;
     // Settings > Controls' bindings (UI/InputBindings.h), from settings.ini.
     UI::LoadInputBindings(input);
-
-    Soup::PPU ppu;
-    ppu.AttachToBus(bus);
-    Soup::HDMA hdma;
-    hdma.AttachToBus(bus);
-    Soup::DMA dma(hdma);
-    dma.AttachToBus(bus);
-    Soup::IRQ irq;
-    irq.AttachToBus(bus);
-
-    Soup::APU apu;
-    apu.AttachToBus(bus);
 
     // The asset pipeline (Source/Assets): nothing Nintendo-owned ships with
     // this port. Every blob the ported code needs is listed in
@@ -343,51 +246,12 @@ int main(int argc, char** argv) {
     bool assetsReady = false;
     size_t assetsMissingCount = assets.MissingEntries().size();
 
-    bool haveSpcEngine = false;
-    Games::SMAS::Boot::AudioSampleData audioSampleData;
-    bool haveAudioSampleData = false;
-    Games::SMAS::Boot::TitleScreenAssets titleAssets;
-    bool haveTitleAssets = false;
-    std::array<uint8_t, 288> premadeSaveFileData{};
-    bool havePremadeSaveFileData = false;
-
+    // What the cartridge is built from (Platform::LoadGameAssets: the ROM-
+    // resident blobs mapped onto the bus, the SPC engine into the APU).
+    Platform::GameAssets gameAssets;
     auto LoadAssetsIntoGame = [&]() -> bool {
         assetsMissingCount = assets.MissingEntries().size();
-        if (assetsMissingCount != 0) {
-            assetsError = std::to_string(assetsMissingCount) + " asset file(s) missing";
-            return false;
-        }
-        if (!assets.LoadAll(assetsError)) {
-            return false;
-        }
-        assets.MapOntoBus(bus);
-
-        // The power-on APU RAM image goes into a real Snes_Spc-backed
-        // provider -- installed before Boot exists, since Boot::Init's
-        // engine "upload" is a StopAll() power-cycle of the active
-        // provider. $0500 = !ARAM_SMAS_EngineLoc, the entry point every
-        // upload terminator in the ROM jumps to (the importer checks).
-        const std::vector<uint8_t>* engine = assets.Find("SMAS_SPCEngine");
-        auto spcProvider = std::make_unique<Soup::Audio::SpcSongProvider>();
-        haveSpcEngine = engine && spcProvider->LoadEngine(engine->data(), engine->size(), 0x0500);
-        if (haveSpcEngine) {
-            apu.SetSongProvider(std::move(spcProvider));
-        }
-        // LoadAll succeeded, so every manifest name resolves from here on.
-        audioSampleData.randomChatterSamples = *assets.Find("SMAS_RandomChatterSamples");
-        audioSampleData.mainSamples = *assets.Find("SMAS_MainSamples");
-        audioSampleData.smb1MusicBank = *assets.Find("SMB1_MusicBank");
-        audioSampleData.smb2uMusicBank = *assets.Find("SMB2U_MusicBank");
-        audioSampleData.smb3LevelMusicBank = *assets.Find("SMB3_MusicBank_Level");
-        audioSampleData.smb3OverworldMusicBank = *assets.Find("SMB3_MusicBank_Overworld");
-        haveAudioSampleData = true;
-        // Both must be set before Boot::Init(): it uses the title assets
-        // in InitializeCurrentGamemode(0) and the save template in
-        // VerifySaveDataIsValid straight away.
-        haveTitleAssets = LoadTitleScreenAssets(assets, titleAssets, assetsError);
-        havePremadeSaveFileData = assets.CopyExact("SMAS_PremadeSaveFileData",
-            premadeSaveFileData.data(), premadeSaveFileData.size());
-        return haveTitleAssets && havePremadeSaveFileData;
+        return Platform::LoadGameAssets(assets, machine, gameAssets, assetsError);
     };
 
     if (romPathArg && assetsMissingCount != 0) {
@@ -420,8 +284,8 @@ int main(int argc, char** argv) {
     // stripe so a mode's missing files load as NEW, not as started ones.
     saveData.SetMode(static_cast<Games::SMAS::SaveMode>(
         std::clamp(UI::CVarGetInt(UI::kCVarSaveMode, 0), 0, Games::SMAS::kSaveModeCount - 1)));
-    if (havePremadeSaveFileData) {
-        saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
+    if (gameAssets.shell.hasPremadeSaveFileData) {
+        saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(gameAssets.shell.premadeSaveFileData));
     }
     saveData.SetArchipelagoSlot(UI::CVarGetString(UI::kCVarArchipelagoSlot, "")); // Archipelago mode's save set
     if (!packSource.empty()) {
@@ -472,18 +336,7 @@ int main(int argc, char** argv) {
     // game's module, none of its set-up done -- a garbled screen.
     std::optional<Games::SMAS::Cartridge> cart;
     auto ResetBoot = [&](std::optional<uint8_t> jumpToMode) {
-        cart.reset(); // (its destructor puts back SRAM a test level changed)
-        std::fill(bus.Wram(), bus.Wram() + Soup::Bus::kWRAMSize, uint8_t{0});
-        Platform::ClearVRAMAndCGRAM(bus);
-        Games::SMAS::Cartridge::ShellAssets shellAssets;
-        shellAssets.hasTitleScreen = haveTitleAssets;
-        shellAssets.titleScreen = titleAssets;
-        shellAssets.hasPremadeSaveFileData = havePremadeSaveFileData;
-        shellAssets.premadeSaveFileData = premadeSaveFileData;
-        shellAssets.hasAudio = haveAudioSampleData;
-        shellAssets.audio = audioSampleData;
-        cart.emplace(bus, ppu, apu, input, irq, shellAssets);
-        cart->PowerOn();
+        Platform::PowerOnCartridge(machine, cart, gameAssets); // (the old one puts back SRAM a test level changed)
         if (jumpToMode) {
             // Skips the splash/title wait -- everything from here on
             // (palette upload, brightness fade-in, tilemap/OAM flush) is
@@ -727,7 +580,7 @@ int main(int argc, char** argv) {
         if (report.ok) {
             assetsReady = LoadAssetsIntoGame();
             if (assetsReady) {
-                saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
+                saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(gameAssets.shell.premadeSaveFileData));
                 InstallPack();
                 if (!playRequest) SyncCustomSaves(false);
                 RestartCartridge(std::nullopt);
@@ -743,64 +596,16 @@ int main(int argc, char** argv) {
         StartPlayRequest();
     }
 
-    SDL_AudioSpec audioSpec{};
-    audioSpec.format = SDL_AUDIO_S16;
-    audioSpec.channels = 2;
-    audioSpec.freq = kAudioSampleRateHz;
-    // No callback: the game loop pushes each game frame's audio into the
-    // stream itself (see PumpGameFrameAudio below), so the emulated APU
-    // advances in lockstep with the emulated CPU rather than on the audio
-    // thread's own schedule.
-    SDL_AudioStream* audioStream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &audioSpec, nullptr, nullptr);
-    if (!audioStream) {
-        SDL_Log("SDL_OpenAudioDeviceStream failed: %s", SDL_GetError());
-    } else {
-        SDL_ResumeAudioStreamDevice(audioStream);
-    }
-    double audioSampleCarry = 0.0;   // fractional sample owed to the next frame
-    double audioQueuedFramesEma = kAudioTargetQueuedFrames; // smoothed queue depth, in game frames
-    float audioPlaybackRatio = 1.0f;
-    std::vector<int16_t> audioFrameBuffer;
-    auto PumpGameFrameAudio = [&]() {
-        audioSampleCarry += kAudioSamplesPerFrame;
-        int sampleCount = static_cast<int>(audioSampleCarry);
-        audioSampleCarry -= sampleCount;
-        audioFrameBuffer.resize(static_cast<size_t>(sampleCount) * 2);
-        apu.SongProvider().RenderAudio(audioFrameBuffer.data(), static_cast<size_t>(sampleCount), kAudioSampleRateHz);
-        if (!audioStream) {
-            return;
-        }
-        SDL_PutAudioStreamData(audioStream, audioFrameBuffer.data(),
-            sampleCount * static_cast<int>(2 * sizeof(int16_t)));
-        // Queue-depth servo (see kAudioTargetQueuedFrames). The raw reading
-        // jumps by a whole device chunk each time the device pulls, so it's
-        // smoothed before feeding the ratio.
-        double queuedFrames = SDL_GetAudioStreamQueued(audioStream) / (2.0 * sizeof(int16_t)) / kAudioSamplesPerFrame;
-        audioQueuedFramesEma = audioQueuedFramesEma * 0.9 + queuedFrames * 0.1;
-        double ratio = 1.0 + 0.02 * (audioQueuedFramesEma - kAudioTargetQueuedFrames) / kAudioTargetQueuedFrames;
-        ratio = std::clamp(ratio, 0.99, 1.01);
-        audioPlaybackRatio = static_cast<float>(ratio);
-        SDL_SetAudioStreamFrequencyRatio(audioStream, audioPlaybackRatio);
-    };
+    // The audio device, fed a game frame at a time (Platform/Host.h).
+    Platform::AudioOut audio;
+    audio.Open();
 
     std::array<uint32_t, Soup::PPU::kScreenWidth * Soup::PPU::kScreenHeight> framebuffer{};
     ui.framebuffer = framebuffer.data();
-    GLuint ppuTexture;
-    glGenTextures(1, &ppuTexture);
-    glBindTexture(GL_TEXTURE_2D, ppuTexture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    Platform::PictureTexture picture;
+    picture.Create();
     // Small textures for the UI (the received-item notices' sprites).
-    ui.makeTexture = [](const uint32_t* rgba, int w, int h) -> uint64_t {
-        GLuint texture = 0;
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-        return texture;
-    };
+    ui.makeTexture = Platform::MakeTexture;
 
     // Settings > Video and > Audio, applied when they change (and once at
     // startup: the "applied" values start out impossible).
@@ -823,17 +628,11 @@ int main(int argc, char** argv) {
         }
         const int linear = UI::CVarGetBool("gVideo.LinearFilter", false) ? 1 : 0;
         if (linear != appliedLinearFilter) {
-            glBindTexture(GL_TEXTURE_2D, ppuTexture);
-            const GLint filter = linear ? GL_LINEAR : GL_NEAREST;
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            picture.SetLinear(linear != 0);
             appliedLinearFilter = linear;
         }
-        if (audioStream) {
-            const float volume = UI::CVarGetBool("gAudio.Mute", false)
-                ? 0.0f : std::clamp(UI::CVarGetInt("gAudio.Volume", 100), 0, 100) / 100.0f;
-            SDL_SetAudioStreamGain(audioStream, volume);
-        }
+        audio.SetGain(UI::CVarGetBool("gAudio.Mute", false)
+                          ? 0.0f : std::clamp(UI::CVarGetInt("gAudio.Volume", 100), 0, 100) / 100.0f);
     };
     ApplyDisplaySettings();
 
@@ -899,7 +698,7 @@ int main(int argc, char** argv) {
             UI::AfterGameFrame(ui);
             UI::ServiceShellRequests(ui);
         }
-        PumpGameFrameAudio();
+        audio.PumpFrame(apu);
         ++ui.stats.totalGameFrames;
         ++gameFramesThisWindow;
     };
@@ -1009,12 +808,12 @@ int main(int argc, char** argv) {
         ui.stats.measuredGameHz = measuredGameHz;
         ui.stats.targetGameHz = kSnesFrameHz;
         ui.stats.gameFramesThisHostFrame = gameFramesThisHostFrame;
-        ui.stats.audioDeviceOpen = audioStream != nullptr;
-        ui.stats.audioQueuedFrames = audioQueuedFramesEma;
-        ui.stats.audioTargetQueuedFrames = kAudioTargetQueuedFrames;
-        ui.stats.audioPlaybackRatio = audioPlaybackRatio;
-        ui.stats.haveSpcEngine = haveSpcEngine;
-        ui.stats.haveAudioSampleData = haveAudioSampleData;
+        ui.stats.audioDeviceOpen = audio.IsOpen();
+        ui.stats.audioQueuedFrames = audio.QueuedFrames();
+        ui.stats.audioTargetQueuedFrames = Platform::AudioOut::kTargetQueuedFrames;
+        ui.stats.audioPlaybackRatio = audio.PlaybackRatio();
+        ui.stats.haveSpcEngine = gameAssets.haveSpcEngine;
+        ui.stats.haveAudioSampleData = gameAssets.shell.hasAudio;
         ui.assets.ready = assetsReady;
         ui.assets.missing = assetsMissingCount;
         ui.assets.total = Assets::Manifest().size();
@@ -1039,15 +838,11 @@ int main(int argc, char** argv) {
             }
             ppu.RenderFrame(framebuffer.data(), bus, hdma, irq);
             UI::DrawFrameOverlay(ui, framebuffer.data()); // game select's save-mode text
-            glBindTexture(GL_TEXTURE_2D, ppuTexture);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, Soup::PPU::kScreenWidth, Soup::PPU::kScreenHeight,
-                0, GL_RGBA, GL_UNSIGNED_BYTE, framebuffer.data());
+            picture.Upload(framebuffer.data());
         }
 
         menu.UpdateStyle();
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
+        host.NewFrame();
 
         // The video output is the window's own backdrop, drawn into the
         // main viewport's background draw list -- ImGui renders that
@@ -1057,7 +852,7 @@ int main(int argc, char** argv) {
             const ImGuiViewport* vp = ImGui::GetMainViewport();
             ImVec2 topLeft, bottomRight;
             PictureRect(vp->Pos, vp->Size, topLeft, bottomRight);
-            ImGui::GetBackgroundDrawList()->AddImage(static_cast<ImTextureID>(ppuTexture), topLeft, bottomRight);
+            ImGui::GetBackgroundDrawList()->AddImage(picture.Id(), topLeft, bottomRight);
             ui.pictureMinX = topLeft.x;
             ui.pictureMinY = topLeft.y;
             ui.pictureMaxX = bottomRight.x;
@@ -1134,14 +929,7 @@ int main(int argc, char** argv) {
             if (assetsReady) WatchPack();
         }
 
-        int drawableW, drawableH;
-        SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
-        glViewport(0, 0, drawableW, drawableH);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // letterbox around the picture
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-        SDL_GL_SwapWindow(window);
+        host.Present();
 
         // Without vsync the swap returns immediately, so pace the host loop
         // ourselves: sleep until the next game frame is due (leaving a
@@ -1163,18 +951,10 @@ int main(int argc, char** argv) {
     }
     UI::CVarSaveIfDirty();
 
-    glDeleteTextures(1, &ppuTexture);
+    picture.Destroy();
 
-    if (audioStream) {
-        SDL_DestroyAudioStream(audioStream); // also closes the device it opened
-    }
+    audio.Close();
 
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
-
-    SDL_GL_DestroyContext(glContext);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
+    host.Close();
     return 0;
 }

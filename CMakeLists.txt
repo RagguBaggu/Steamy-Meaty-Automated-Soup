@@ -281,6 +281,22 @@ set_target_properties(smas_archipelago PROPERTIES CXX_STANDARD 17)
 target_include_directories(smas_archipelago PUBLIC Source)
 target_link_libraries(smas_archipelago PRIVATE ap_client_deps)
 
+# The host side both programs share -- the port and the level editor
+# (docs/EDITOR_PLAN.md §6): the SDL3/GL/ImGui window, the game picture and
+# the audio device (Platform/Host.h), and the emulated machine with its
+# assets and cartridge (Platform/Machine.h).
+add_library(smas_platform STATIC
+    Source/Platform/Host.cpp
+    Source/Platform/Machine.cpp
+)
+target_include_directories(smas_platform PUBLIC Source)
+target_link_libraries(smas_platform PUBLIC
+    SDL3::SDL3
+    imgui::imgui
+    OpenGL::GL
+    smas_engine
+)
+
 # The app: the platform layer plus the UI (Source/UI). The UI is compiled
 # into the executable rather than a library because its menu pages and dev
 # windows register themselves from static initialisers (UI_REGISTER), and
@@ -316,6 +332,7 @@ target_link_libraries(SMASPort PRIVATE
     $<IF:$<TARGET_EXISTS:SDL3::SDL3main>,SDL3::SDL3main,>
     imgui::imgui
     OpenGL::GL
+    smas_platform
     smas_engine
     smas_archipelago
 )
@@ -332,6 +349,23 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:SMASPort>
+    )
+endif()
+
+# The level and overworld editor (docs/EDITOR_PLAN.md), its own program on
+# the same platform layer and Assets/ folder as the port.
+add_executable(SMASEditor Source/Editor/main.cpp)
+target_compile_definitions(SMASEditor PRIVATE SMASPORT_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+target_link_libraries(SMASEditor PRIVATE
+    $<IF:$<TARGET_EXISTS:SDL3::SDL3main>,SDL3::SDL3main,>
+    smas_platform
+    smas_engine
+)
+if(WIN32)
+    add_custom_command(TARGET SMASEditor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:SMASEditor>
     )
 endif()
 

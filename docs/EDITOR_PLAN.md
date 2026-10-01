@@ -938,3 +938,63 @@ cartridge.
 **E0 is complete.** Next is E1, the editor shell and in-editor play.
 
 SMB2U's hooks stay with E8.
+
+### E1: the steps
+
+E1's done-when (any vanilla level of the three games plays inside the
+editor window and returns to it) comes early. "Test from here" and
+results on the canvas need a level canvas, which is its own step:
+
+1. **The shell and in-editor play.** A shared platform library, the
+   `SMASEditor` program, a level list, F5 / R / Esc, and the test results.
+   Meets the done-when.
+2. **Test toggles:** character, power-up, star, infinite lives,
+   invincibility (the randomizer's `ForeignPlayer` and `star` already carry
+   the first three into a start).
+3. **The level canvas:** each game's decoded level drawn whole (§6,
+   "Structure"), scrollable and zoomable, read-only for now.
+4. **Test from here** and **results on the canvas:** a right-click start at
+   a spot (§4's mid-level entries), and the skull or "cleared in 1:23" left
+   where it happened.
+5. **Packs in the editor:** open a pack, list its levels and slots, play
+   them (`ForeignStart::packLevel`), save it back, and "Open in the port"
+   (`--pack --play level:<name>`).
+
+### E1, step 1: the shell and in-editor play (2026-09-30)
+
+- **`smas_platform`, a library both programs link** (§6's "Structure"):
+  - `Platform/Host.h`: the SDL3 window with its OpenGL 3.3 context and
+    ImGui (`HostWindow`), the game picture's texture and placement
+    (`PictureTexture`, `PictureRect`), and the audio device fed a game
+    frame at a time with its queue servo (`AudioOut`).
+  - `Platform/Machine.h`: libSoup's pieces on one bus (`Machine`), the
+    assets a cartridge is built from (`LoadGameAssets`), and the power-on
+    with zeroed WRAM (`PowerOnCartridge`). No SDL. `ClearVRAMAndCGRAM`
+    moved here from `SyntheticPattern`.
+  - `main.cpp` refers to them through local references (`Soup::Bus& bus =
+    machine.bus;`), so the rest of the port reads as before: 50 lines in,
+    270 out.
+- **`SMASEditor`** (`Source/Editor/main.cpp`):
+  - the level list of SMB1, The Lost Levels and SMB3 from
+    `Randomizer::Levels` (used only as a list of the cartridge's levels);
+  - **F5** or a level's Play plays it in the viewport on the editor's own
+    machine, with sound; **R** starts it again; **Esc** comes back to
+    editing with a fresh power-on;
+  - each end of a test is listed with its time, and the pause menu's END
+    also comes back;
+  - it writes nothing: no saves, no settings, no ImGui layout file.
+- **`SMASEditor --self-test`** drives that path with no input and a hidden
+  window. In each game it plays 1-1, waits for the player to be in control
+  with the picture lit, kills him, requires the death in the list, retries
+  and comes back. All three pass. A/B: with the results not collected,
+  all three fail.
+  - **SMB1 puts the player in control while the screen is still dark**,
+    between the preview's fade-out and the level's fade-in (frame 218,
+    brightness 1 and falling). So the check takes the brightest frame of
+    the run, not the last one.
+- **The port after the move:** builds clean, and `--play smb3:1-1` comes
+  up in the level with its picture. The engine is untouched, so the gates
+  are not rerun.
+- **Not driven by hand:** the editor's keys and mouse. The desktop was in
+  use, so no input was sent to it; the self-test calls the same functions
+  the keys do.
