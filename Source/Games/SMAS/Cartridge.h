@@ -147,6 +147,12 @@ public:
     // persist it while Testing().
     void StartTestLevel(uint8_t gameX2, const ForeignStart& start);
     bool Testing() const { return test_.has_value(); }
+    // The level under test, StartTestLevel's game and start (the app's live
+    // reload starts it again with a changed pack).
+    std::optional<std::pair<uint8_t, ForeignStart>> TestedLevel() const {
+        if (!test_) return std::nullopt;
+        return std::make_pair(test_->gameX2, test_->start);
+    }
     struct TestResult {
         ForeignResult result = ForeignResult::None;
         uint64_t frames = 0; // from the start to the result

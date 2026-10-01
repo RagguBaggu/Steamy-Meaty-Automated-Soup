@@ -1,10 +1,12 @@
 // PackCheck: the content packs' check (docs/EDITOR_PLAN.md, E0).
 //
-//   PackCheck                        --io, --layout and --library
+//   PackCheck                        --io, --layout, --library and --save-sets
 //   PackCheck --io                   the pack format: a pack saved and loaded
 //                                    back is equal; damaged files are refused
 //   PackCheck --layout               the free-bank layout's rules
 //   PackCheck --library              the Packs folder: scan, import, slots
+//   PackCheck --save-sets            Custom mode's save set per pack
+//                                    (Games::SMAS::SaveData)
 //   PackCheck --test-start [PACK]    the app's --play (Cartridge::
 //                                    StartTestLevel) in all four games; with
 //                                    PACK, SMB1's level from a pack
@@ -43,6 +45,7 @@
 #include "Core/PPU.h"
 #include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMAS/SaveData.h"
 #include "Packs/Layout.h"
 #include "Packs/Library.h"
 #include "Packs/Pack.h"
@@ -291,6 +294,80 @@ void CheckLibrary() {
           "and a slot's start takes the level the game shows (1-3 is index 3, level 2)");
 }
 
+// --save-sets: Custom mode (Games::SMAS::SaveData), the save set a pack's
+// levels play in. Each set gets its own bytes in its file stripes and
+// header; switching packs in Custom mode, and modes either way, must bring
+// each set's bytes back exactly and never let one reach another's files.
+void CheckSaveSets() {
+    using Games::SMAS::SaveData;
+    using Games::SMAS::SaveMode;
+    std::printf("\n-- Custom mode's save sets --\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "smas_packcheck_saves";
+    std::filesystem::remove_all(dir);
+
+    Soup::Bus bus;
+    SaveData save(dir);
+    save.LoadInto(bus);
+    // A set's mark: file A's and file D's first bytes, and the current-file
+    // byte ($0E, which every mode keeps for itself).
+    auto mark = [&](uint8_t m) {
+        bus.SRAMData()[0x0010] = m;
+        bus.SRAMData()[0x0010 + 3 * 0x120 + 0x11F] = m;
+        bus.SRAMData()[0x000E] = m & 3;
+    };
+    auto marked = [&](uint8_t m) {
+        return bus.SRAMData()[0x0010] == m && bus.SRAMData()[0x0010 + 3 * 0x120 + 0x11F] == m &&
+               bus.SRAMData()[0x000E] == (m & 3);
+    };
+    mark(0xA1); // Normal's
+    save.SwitchCustomSet(bus, "pack one");
+    Check(marked(0xA1) && save.Mode() == SaveMode::Normal, "outside Custom mode, choosing a pack's set loads nothing");
+    save.SwitchMode(bus, SaveMode::Custom);
+    Check(marked(0x00), "a pack's set starts empty");
+    mark(0xB2);
+    save.SwitchCustomSet(bus, "pack two");
+    Check(marked(0x00), "another pack's set is its own");
+    mark(0xC3);
+    save.SwitchMode(bus, SaveMode::Normal);
+    Check(marked(0xA1), "Normal's files come back as they were");
+    save.SwitchMode(bus, SaveMode::Custom);
+    Check(marked(0xC3), "and Custom mode reopens on the pack in use's set");
+    save.SwitchCustomSet(bus, "pack one");
+    Check(marked(0xB2), "and the first pack's set is kept");
+    save.SaveFrom(bus);
+
+    const std::filesystem::path one = dir / SaveData::CustomSetDirectory("pack one");
+    const std::filesystem::path two = dir / SaveData::CustomSetDirectory("pack two");
+    auto firstByte = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        char c = 0;
+        return in.get(c) ? static_cast<int>(static_cast<uint8_t>(c)) : -1;
+    };
+    Check(firstByte(dir / "file1.sav") == 0xA1 && firstByte(one / "file1custom.sav") == 0xB2 &&
+              firstByte(two / "file1custom.sav") == 0xC3 && !std::filesystem::exists(dir / "file1custom.sav"),
+          "on disk: file1.sav is Normal's, each pack's are in " + one.parent_path().filename().string() + "/" +
+              one.filename().string() + " and its neighbour");
+
+    // A fresh start in Custom mode on the second pack, as the app's next run.
+    Soup::Bus again;
+    SaveData reopened(dir);
+    reopened.SetMode(SaveMode::Custom);
+    reopened.SetCustomSet("pack two");
+    reopened.LoadInto(again);
+    Check(again.SRAMData()[0x0010] == 0xC3 && again.SRAMData()[0x000E] == (0xC3 & 3) &&
+              reopened.Records().PresenceMask() == 0,
+          "the next run reopens it, with no randomizer records");
+
+    using Games::SMAS::StepSaveMode;
+    Check(StepSaveMode(SaveMode::Archipelago, 1, false) == SaveMode::Normal &&
+              StepSaveMode(SaveMode::Normal, -1, false) == SaveMode::Archipelago &&
+              StepSaveMode(SaveMode::Archipelago, 1, true) == SaveMode::Custom &&
+              StepSaveMode(SaveMode::Custom, 1, true) == SaveMode::Normal &&
+              StepSaveMode(SaveMode::Normal, -1, true) == SaveMode::Custom,
+          "L and R reach Custom only with a pack in use");
+    std::filesystem::remove_all(dir);
+}
+
 // --test-start [PACK]: Cartridge::StartTestLevel, the app's --play. Each
 // case starts a level straight from power-on, with no title or game select,
 // in a fresh machine; waits until the player is in control (a DeathLink
@@ -459,12 +536,13 @@ void CheckTestStart(const std::string& packDir) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, layout = false, testStart = false, library = false;
+    bool io = false, layout = false, testStart = false, library = false, saveSets = false;
     std::string testPack;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
         else if (std::strcmp(argv[i], "--library") == 0) library = true;
+        else if (std::strcmp(argv[i], "--save-sets") == 0) saveSets = true;
         else if (std::strcmp(argv[i], "--test-start") == 0) {
             testStart = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') testPack = argv[++i];
@@ -480,10 +558,11 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !layout && !testStart && !library) io = layout = library = true;
+    if (!io && !layout && !testStart && !library && !saveSets) io = layout = library = saveSets = true;
     if (io) CheckIo();
     if (layout) CheckLayout();
     if (library) CheckLibrary();
+    if (saveSets) CheckSaveSets();
     if (testStart) CheckTestStart(testPack);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

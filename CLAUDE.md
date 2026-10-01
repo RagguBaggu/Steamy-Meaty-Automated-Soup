@@ -1238,6 +1238,13 @@ here.
   - **In the app:** the `Packs/` folder (git-ignored) and the Escape menu's
     Packs tab: use a pack (CVar `gPacks.Active`), Play any of its levels,
     or drop a pack's folder on the window.
+  - **Custom mode** (the fourth save set, in game select's L/R cycle only
+    while a pack is in use) is the only place a pack's levels play, apart
+    from testing. Each pack's files are in `Save/packs/<id>-<hash>/`.
+    Normal is always the original games.
+  - **Live reload:** the app watches the installed pack's two files. A
+    change restarts a level under test at once, asks first in a Custom-mode
+    game, and otherwise reinstalls in place.
   - **Restarts zero WRAM** (2026-09-30): the shell's power-on never clears
     `$7FFF00`, so the app's `ResetBoot` must. A Reset during a game or an
     attract demo used to garble the screen.

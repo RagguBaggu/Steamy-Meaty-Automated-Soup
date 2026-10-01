@@ -51,6 +51,7 @@
 #include "UI/GameTools.h"
 #include "UI/InputBindings.h"
 #include "UI/ItemToasts.h"
+#include "UI/PackReload.h"
 #include "UI/Menu.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
@@ -399,6 +400,15 @@ int main(int argc, char** argv) {
     // restart below untouched -- exactly like a real console's cart SRAM
     // survives a power cycle.
     Games::SMAS::SaveData saveData("Save");
+    // The pack in use: --pack's folder, else the one the Packs tab picked
+    // (gPacks.Active, a folder under Packs/), else none. Custom mode's save
+    // set is its own (Save/packs/<id>/); with no pack that loads there is no
+    // Custom mode, so a session left in it starts in Normal.
+    constexpr const char* kPacksRoot = "Packs";
+    std::string packSource = packDirArg ? packDirArg : UI::CVarGetString("gPacks.Active", "");
+    auto PackDir = [&](const std::string& source) {
+        return packDirArg ? std::filesystem::path(packDirArg) : std::filesystem::path(kPacksRoot) / source;
+    };
     // The save mode the app was left in (UI/SaveModes.h), and a NEW file's
     // stripe so a mode's missing files load as NEW, not as started ones.
     saveData.SetMode(static_cast<Games::SMAS::SaveMode>(
@@ -407,6 +417,15 @@ int main(int argc, char** argv) {
         saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
     }
     saveData.SetArchipelagoSlot(UI::CVarGetString(UI::kCVarArchipelagoSlot, "")); // Archipelago mode's save set
+    if (!packSource.empty()) {
+        std::string packError;
+        if (const std::optional<Packs::Pack> pack = Packs::Load(PackDir(packSource), packError)) {
+            saveData.SetCustomSet(Packs::SaveSetName(*pack, PackDir(packSource)));
+        }
+    }
+    if (saveData.Mode() == Games::SMAS::SaveMode::Custom && saveData.CustomSet().empty()) {
+        saveData.SetMode(Games::SMAS::SaveMode::Normal);
+    }
     saveData.LoadInto(bus);
 
     // ...and write it back out again when it changes. LoadInto alone was
@@ -497,23 +516,46 @@ int main(int argc, char** argv) {
     ui.restartAtGameSelect = [&] { RestartCartridge(uint8_t{1}); };
     ui.showSyntheticPattern = ShowSyntheticPattern;
 
-    // --pack: laid out and mapped once the assets are on the bus (the
-    // runtime reads the cartridge's level-ID tables) and before the
-    // cartridge is built (a guest machine copies the ROM when it is made).
-    // The pack in use: --pack's folder, else the one the Packs tab picked
-    // (gPacks.Active, a folder under Packs/), else none.
-    constexpr const char* kPacksRoot = "Packs";
-    ui.packSource = packDirArg ? packDirArg : UI::CVarGetString("gPacks.Active", "");
+    // The pack in use (above): laid out and mapped once the assets are on
+    // the bus (the runtime reads the cartridge's level-ID tables) and before
+    // the cartridge is built (a guest machine copies the ROM when it is made).
+    ui.packSource = packSource;
+    std::string installedSaveSet; // the installed pack's Custom save set
+    // Live reload (docs/EDITOR_PLAN.md §4): the installed pack, and its two
+    // files' times as they were when it was read. WatchPack compares them
+    // once a second.
+    struct PackFileTimes {
+        std::filesystem::file_time_type json{}, content{};
+        bool operator==(const PackFileTimes&) const = default;
+    };
+    auto ReadPackFileTimes = [](const std::filesystem::path& dir) {
+        PackFileTimes t;
+        std::error_code ec;
+        t.json = std::filesystem::last_write_time(dir / "pack.json", ec);
+        t.content = std::filesystem::last_write_time(dir / "content.bin", ec);
+        return t;
+    };
+    std::filesystem::path installedDir;
+    std::optional<Packs::Pack> installedPack;
+    PackFileTimes installedTimes, failedTimes;
     auto InstallPack = [&]() {
         Packs::ClearExpansion(bus); // whatever pack was there before
         ui.pack = nullptr;
+        ++ui.packGeneration;
+        ui.packReloadPending = false;
+        installedSaveSet.clear();
+        installedDir.clear();
+        installedPack.reset();
         if (ui.packSource.empty()) return;
-        const std::filesystem::path dir =
-            packDirArg ? std::filesystem::path(packDirArg) : std::filesystem::path(kPacksRoot) / ui.packSource;
+        const std::filesystem::path dir = PackDir(ui.packSource);
+        installedDir = dir;
+        installedTimes = ReadPackFileTimes(dir); // before reading: a write meanwhile shows as a change
         std::string packError;
         const std::optional<Packs::Pack> pack = Packs::Load(dir, packError);
         if (pack) ui.pack = Packs::Installed::Install(*pack, bus, packError);
         if (ui.pack) {
+            installedPack = pack;
+            installedSaveSet = Packs::SaveSetName(*pack, dir);
             SDL_Log("Pack \"%s\" installed: %zu levels, %zu bytes", pack->name.c_str(), pack->levels.size(),
                     ui.pack->Placed().BytesUsed());
         } else {
@@ -521,11 +563,32 @@ int main(int argc, char** argv) {
             ui.packNotice = "The pack in " + dir.string() + " could not be used: " + packError;
         }
     };
+    // Custom mode follows the installed pack: its save set is the pack's,
+    // and with no pack it gives way to Normal. `enter`: the player chose a
+    // pack, so play it -- switch to Custom mode.
+    auto SyncCustomSaves = [&](bool enter) {
+        using Games::SMAS::SaveMode;
+        if (installedSaveSet.empty()) {
+            if (saveData.Mode() == SaveMode::Custom) {
+                saveData.SwitchMode(bus, SaveMode::Normal);
+                UI::CVarSetInt(UI::kCVarSaveMode, static_cast<int32_t>(SaveMode::Normal));
+            }
+            saveData.SwitchCustomSet(bus, "");
+            return;
+        }
+        saveData.SwitchCustomSet(bus, installedSaveSet);
+        if (enter && saveData.Mode() != SaveMode::Custom) {
+            saveData.SwitchMode(bus, SaveMode::Custom);
+            UI::CVarSetInt(UI::kCVarSaveMode, static_cast<int32_t>(SaveMode::Custom));
+        }
+    };
     ui.setActivePack = [&](const std::string& folder) {
+        cart.reset(); // first: a test level's SRAM goes back before any save set is written
         packDirArg = nullptr; // the tab's choice replaces --pack's
         ui.packSource = folder;
         UI::CVarSetString("gPacks.Active", folder);
         InstallPack();
+        SyncCustomSaves(true);
         RestartCartridge(std::nullopt); // a pack must be in place before anything copies the ROM
     };
     // A pack's folder dropped on the window: copied into Packs/ and used.
@@ -540,6 +603,63 @@ int main(int argc, char** argv) {
         ui.setActivePack(*folder);
         ui.packNotice = ui.pack ? "Added and now in use: " + *folder : ui.packNotice;
     };
+    // Live reload, the three cases (docs/EDITOR_PLAN.md §4):
+    //  - testing: the level under test starts again with the changed pack;
+    //  - a Custom-mode game playing the pack's levels: the player is asked
+    //    (ui.packReloadPending), as a reload means starting at the title;
+    //  - otherwise nothing reads the pack yet (the shell, the attract demos,
+    //    another mode's games), so it is reinstalled where it is.
+    auto PackLevelsPlaying = [&]() {
+        return cart && saveData.Mode() == Games::SMAS::SaveMode::Custom && bus.Read8(0x7FFF00) != 0 &&
+               bus.Read8(0x701FF2) == 0; // RAM_SMAS_Global_CurrentGameX2, SRAM_SMAS_Global_RunningDemoFlag
+    };
+    ui.reloadPack = [&]() {
+        cart.reset(); // first: a test level's SRAM goes back before any save set is written
+        InstallPack();
+        if (!playRequest) SyncCustomSaves(false); // (its id may have changed)
+        RestartCartridge(std::nullopt);
+    };
+    auto ReloadPack = [&]() {
+        if (cart && cart->Testing()) {
+            const auto tested = cart->TestedLevel();
+            ui.reloadPack();
+            if (ui.pack && tested) {
+                UI::ApplyGameOptions(ui); // the new pack's options on the modules before the level loads
+                cart->StartTestLevel(tested->first, tested->second);
+            }
+            SDL_Log("The pack changed on disk: the test level started again with it");
+            return;
+        }
+        if (PackLevelsPlaying()) {
+            ui.packReloadPending = true;
+            return;
+        }
+        InstallPack();
+        if (!playRequest) SyncCustomSaves(false);
+        SDL_Log("The pack changed on disk: reinstalled");
+    };
+    auto WatchPack = [&]() {
+        if (ui.packReloadPending && !PackLevelsPlaying()) {
+            ReloadPack(); // the player left the pack's levels: in place now
+            return;
+        }
+        if (installedDir.empty()) return;
+        const PackFileTimes now = ReadPackFileTimes(installedDir);
+        if (now == installedTimes || now == failedTimes) return;
+        std::string error;
+        const std::optional<Packs::Pack> changed = Packs::Load(installedDir, error);
+        if (!changed) {
+            // Half written, perhaps: tried again once the files move on.
+            failedTimes = now;
+            ui.packNotice = "The pack changed on disk, and can't be used as it is now: " + error;
+            return;
+        }
+        installedTimes = now;
+        if (installedPack && *changed == *installedPack) return; // saved again, nothing new
+        ui.packNotice.clear();
+        ReloadPack();
+    };
+
     // --play: straight into the level, as soon as the cartridge is built.
     // The pack's options have to be on the modules before the level loads,
     // so they are applied here once as well as every frame.
@@ -569,6 +689,7 @@ int main(int argc, char** argv) {
             if (assetsReady) {
                 saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
                 InstallPack();
+                if (!playRequest) SyncCustomSaves(false);
                 RestartCartridge(std::nullopt);
                 StartPlayRequest();
             }
@@ -577,6 +698,7 @@ int main(int argc, char** argv) {
 
     if (assetsReady) {
         InstallPack();
+        if (!playRequest) SyncCustomSaves(false); // (a test session writes no saves)
         RestartCartridge(std::nullopt);
         StartPlayRequest();
     }
@@ -936,6 +1058,7 @@ int main(int argc, char** argv) {
         UI::DrawRandomizerPrompt(ui);
         UI::ServiceArchipelago(ui); // the Archipelago connection's work, menu open or not
         UI::DrawItemToasts(ui);     // its received items, over the game picture (F1 keeps them)
+        UI::DrawPackReloadNotice(ui); // the pack changed on disk mid-game (live reload)
 
         // The quit prompt, above everything; F1 does not hide it.
         if (quitPromptOpen && !ImGui::IsPopupOpen("Quit?")) {
@@ -968,6 +1091,7 @@ int main(int argc, char** argv) {
             saveCheckTick = nowTick;
             if (!(cart && cart->Testing())) flushSaveIfDirty(); // (testing: Save/ is left as it was)
             UI::CVarSaveIfDirty();
+            if (assetsReady) WatchPack();
         }
 
         int drawableW, drawableH;

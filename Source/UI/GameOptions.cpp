@@ -1,5 +1,6 @@
 #include "UI/GameOptions.h"
 
+#include "Core/Bus.h"
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
@@ -43,6 +44,14 @@ void ApplyGameOptions(UIContext& ctx) {
     }
     cart->Shell().SetOptions(shell);
 
+    // A content pack's levels (Source/Packs/) play in its own save set,
+    // Custom mode, and in a level the Packs tab or --play started -- never
+    // in the other modes' files, nor in the attract demos, whose canned
+    // inputs are for the cartridge's levels (SRAM_SMAS_Global_RunningDemoFlag).
+    const bool packPlays = ctx.pack && ctx.bus &&
+                           (cart->Testing() || (ctx.saveData && ctx.saveData->Mode() == Games::SMAS::SaveMode::Custom &&
+                                                ctx.bus->Read8(0x701FF2) == 0));
+
     // Archipelago's item-class colours on the checks (Randomizer/CheckTints.h).
     const Randomizer::ItemClassLookup itemClasses = ItemClasses(ctx);
     // And its items' unlocks (Randomizer/Items.h): each game's caps.
@@ -85,7 +94,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smb1.powerUpCap = items(0).powerUpCap;
     smb1.starTime = items(0).starTime;
     smb1.slotAccess = slots(0);
-    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+    if (packPlays) { // a content pack's levels (Source/Packs/)
         smb1.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = ctx.pack->SmbSource(Packs::Game::Smb1);
     }
@@ -125,7 +134,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smbll.powerUpCap = items(1).powerUpCap;
     smbll.starTime = items(1).starTime;
     smbll.slotAccess = slots(1);
-    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+    if (packPlays) { // a content pack's levels (Source/Packs/)
         smbll.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = ctx.pack->SmbSource(Packs::Game::Smbll);
     }
@@ -210,7 +219,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.slotAccess = slots(3);
         if (unlocks && access) smb3.worldAccess = Randomizer::WorldAccess(*unlocks, 3, *access);
     }
-    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+    if (packPlays) { // a content pack's levels (Source/Packs/)
         smb3.levelSource = ctx.pack->Smb3Source();
         smb3.levelIdentity = ctx.pack->Smb3Identity();
     }

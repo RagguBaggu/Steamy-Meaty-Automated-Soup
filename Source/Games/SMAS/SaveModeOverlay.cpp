@@ -60,6 +60,7 @@ uint32_t ModeColour(SaveMode mode) {
     switch (mode) {
         case SaveMode::Randomizer: return Rgba(0xF8, 0xD0, 0x38);  // gold
         case SaveMode::Archipelago: return Rgba(0x70, 0xD0, 0xF8); // sky blue
+        case SaveMode::Custom: return Rgba(0x88, 0xE0, 0x58);      // green
         default: return kWhite;
     }
 }
@@ -85,10 +86,10 @@ void DrawText(uint32_t* fb, const std::vector<uint8_t>& tiles, const std::string
 } // namespace
 
 void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints,
-                         uint8_t multiRows) {
+                         uint8_t multiRows, bool withCustom) {
     if (hints) {
-        const std::string left = std::string("L=") + SaveModeName(StepSaveMode(mode, -1));
-        const std::string right = std::string("R=") + SaveModeName(StepSaveMode(mode, 1));
+        const std::string left = std::string("L=") + SaveModeName(StepSaveMode(mode, -1, withCustom));
+        const std::string right = std::string("R=") + SaveModeName(StepSaveMode(mode, 1, withCustom));
         DrawText(framebuffer, fontTiles, left, 4, 3, kWhite);
         DrawText(framebuffer, fontTiles, right, kWidth - 4 - static_cast<int>(right.size()) * 8, 3, kWhite);
     }

@@ -129,6 +129,13 @@ struct UIContext {
     // on the bus, then the cartridge restarted, as a pack must be in place
     // before anything copies the ROM. Remembered across runs.
     std::function<void(const std::string& folder)> setActivePack;
+    // Counts installs, so a page showing the pack can tell it was reloaded.
+    uint32_t packGeneration = 0;
+    // Live reload (docs/EDITOR_PLAN.md §4): the pack changed on disk while a
+    // Custom-mode game was playing it; DrawPackReloadNotice offers
+    // reloadPack, which restarts at the title with the new pack.
+    bool packReloadPending = false;
+    std::function<void()> reloadPack;
     char romPath[1024] = {};
 
     // The cartridge, or nullptr before the assets are imported.

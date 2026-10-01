@@ -198,9 +198,10 @@ bool GenerateSeed(UIContext& ctx, const SeedRequest& request, std::string& error
     return true;
 }
 
-// The running save file, outside Normal mode and the attract demos.
+// The running save file, in the modes with records and outside the attract
+// demos.
 static std::optional<int> RunningFile(UIContext& ctx) {
-    if (!ctx.saveData || !ctx.bus || ctx.saveData->Mode() == SaveMode::Normal) {
+    if (!ctx.saveData || !ctx.bus || !Games::SMAS::ModeHasRecords(ctx.saveData->Mode())) {
         return std::nullopt;
     }
     if (ctx.bus->Read8(0x701FF2) != 0) { // SRAM_SMAS_Global_RunningDemoFlag
@@ -262,7 +263,7 @@ Randomizer::ItemClassLookup ItemClasses(UIContext& ctx) {
 
 // Randomizer mode's seeds, or Archipelago mode's run from slot_data.
 static bool HasRecords(UIContext& ctx) {
-    return ctx.saveData && ctx.bus && ctx.saveData->Mode() != SaveMode::Normal;
+    return ctx.saveData && ctx.bus && Games::SMAS::ModeHasRecords(ctx.saveData->Mode());
 }
 
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {
@@ -380,7 +381,7 @@ void ServiceShellRequests(UIContext& ctx) {
     }
 
     if (const int step = shell.TakeSaveModeStep(); step != 0) {
-        const SaveMode next = Games::SMAS::StepSaveMode(ctx.saveData->Mode(), step);
+        const SaveMode next = Games::SMAS::StepSaveMode(ctx.saveData->Mode(), step, ctx.pack != nullptr);
         ctx.saveData->SwitchMode(*ctx.bus, next);
         CVarSetInt(kCVarSaveMode, static_cast<int32_t>(next));
         shell.OnSaveModeSwitched();
@@ -572,7 +573,8 @@ void DrawFrameOverlay(UIContext& ctx, uint32_t* framebuffer) {
             if (ctx.saveData->Records().MultiGames(file) & (1u << *game)) multiRows = static_cast<uint8_t>(multiRows | (1u << file));
         }
     }
-    Games::SMAS::DrawSaveModeOverlay(framebuffer, *tiles, ctx.saveData->Mode(), shell.SaveModeSwitchAvailable(), multiRows);
+    Games::SMAS::DrawSaveModeOverlay(framebuffer, *tiles, ctx.saveData->Mode(), shell.SaveModeSwitchAvailable(), multiRows,
+                                     ctx.pack != nullptr);
 }
 
 } // namespace UI

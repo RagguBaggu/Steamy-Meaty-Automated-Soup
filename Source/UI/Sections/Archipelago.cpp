@@ -176,7 +176,7 @@ void DrawArchipelago(UI::UIContext& ctx) {
     }
 
     // The check catalogue (Randomizer/Checks.h): what each file has checked.
-    if (ctx.saveData->Mode() == Games::SMAS::SaveMode::Normal) {
+    if (!Games::SMAS::ModeHasRecords(ctx.saveData->Mode())) {
         return;
     }
     ImGui::Spacing();

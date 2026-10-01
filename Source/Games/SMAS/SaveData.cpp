@@ -84,6 +84,7 @@ const char* ModeSuffix(SaveMode mode) {
     switch (mode) {
         case SaveMode::Randomizer: return "rand";
         case SaveMode::Archipelago: return "ap";
+        case SaveMode::Custom: return "custom";
         default: return "";
     }
 }
@@ -164,12 +165,15 @@ const char* SaveModeName(SaveMode mode) {
     switch (mode) {
         case SaveMode::Randomizer: return "RANDOMIZER";
         case SaveMode::Archipelago: return "ARCHIPELAGO";
+        case SaveMode::Custom: return "CUSTOM";
         default: return "NORMAL";
     }
 }
 
-SaveMode StepSaveMode(SaveMode mode, int step) {
-    const int n = (static_cast<int>(mode) + step % kSaveModeCount + kSaveModeCount) % kSaveModeCount;
+SaveMode StepSaveMode(SaveMode mode, int step, bool withCustom) {
+    const int count = withCustom ? kSaveModeCount : kSaveModeCount - 1; // Custom is last
+    const int from = std::min(static_cast<int>(mode), count - 1);
+    const int n = (from + step % count + count) % count;
     return static_cast<SaveMode>(n);
 }
 
@@ -221,7 +225,7 @@ void SaveData::LoadModeFiles(uint8_t* image) {
         bytes.assign(range.length, 0);
         std::copy_n(whole.begin(), std::min(whole.size(), range.length), bytes.begin());
         ScatterRanges(image, &range, 1, bytes);
-        if (mode_ != SaveMode::Normal && whole.size() > range.length) {
+        if (ModeHasRecords(mode_) && whole.size() > range.length) {
             records_.LoadFileTail(i, std::vector<uint8_t>(whole.begin() + static_cast<ptrdiff_t>(range.length), whole.end()));
         }
     }
@@ -274,7 +278,7 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
         // Normal the mode's records follow the block.
         range = ExRange(i);
         ExtractRanges(image, &range, 1, bytes);
-        const std::vector<uint8_t> tail = normal ? std::vector<uint8_t>{} : records_.SaveFileTail(i);
+        const std::vector<uint8_t> tail = ModeHasRecords(mode_) ? records_.SaveFileTail(i) : std::vector<uint8_t>{};
         const std::filesystem::path exPath = ExSavePath(ModeDirectory(), i, mode_);
         if (anyNonZero(bytes) || !tail.empty() || FileExists(exPath)) {
             bytes.insert(bytes.end(), tail.begin(), tail.end());
@@ -284,10 +288,15 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
     records_.ClearDirty();
 }
 
-std::filesystem::path SaveData::ArchipelagoSlotDirectory(const std::string& slot) {
+namespace {
+
+// `under`/<name tidied>-<hash>: anything but letters, digits, '-' and '_'
+// made '_', then a hash of the name as given, so names that tidy to the
+// same text stay apart.
+std::filesystem::path TidyFolder(const char* under, const std::string& name) {
     std::string tidy;
     uint32_t hash = 2166136261u; // FNV-1a over the name as given
-    for (char c : slot) {
+    for (char c : name) {
         const unsigned char u = static_cast<unsigned char>(c);
         hash = (hash ^ u) * 16777619u;
         const bool keep = (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || c == '-' || c == '_';
@@ -296,14 +305,40 @@ std::filesystem::path SaveData::ArchipelagoSlotDirectory(const std::string& slot
     if (tidy.size() > 32) tidy.resize(32);
     char suffix[16];
     std::snprintf(suffix, sizeof suffix, "-%08x", hash);
-    return std::filesystem::path("ap") / (tidy + suffix);
+    return std::filesystem::path(under) / (tidy + suffix);
+}
+
+} // namespace
+
+std::filesystem::path SaveData::ArchipelagoSlotDirectory(const std::string& slot) {
+    return TidyFolder("ap", slot);
+}
+
+std::filesystem::path SaveData::CustomSetDirectory(const std::string& id) {
+    return TidyFolder("packs", id);
 }
 
 std::filesystem::path SaveData::ModeDirectory() const {
     if (mode_ == SaveMode::Archipelago && !apSlot_.empty()) {
         return saveDirectory_ / ArchipelagoSlotDirectory(apSlot_);
     }
+    if (mode_ == SaveMode::Custom && !customSet_.empty()) {
+        return saveDirectory_ / CustomSetDirectory(customSet_);
+    }
     return saveDirectory_;
+}
+
+void SaveData::SwitchCustomSet(Soup::Bus& bus, const std::string& id) {
+    if (id == customSet_) {
+        return;
+    }
+    if (mode_ != SaveMode::Custom) {
+        customSet_ = id;
+        return;
+    }
+    SaveFrom(bus); // as SwitchArchipelagoSlot
+    customSet_ = id;
+    LoadModeFiles(bus.SRAMData());
 }
 
 void SaveData::SwitchArchipelagoSlot(Soup::Bus& bus, const std::string& slot) {

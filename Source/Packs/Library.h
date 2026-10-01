@@ -36,6 +36,10 @@ std::vector<Listing> ScanLibrary(const std::filesystem::path& root);
 std::optional<std::string> ImportIntoLibrary(const std::filesystem::path& source, const std::filesystem::path& root,
                                              std::string& error);
 
+// The name of the pack's save set (Custom mode, Games::SMAS::SaveData): its
+// id, or its folder's name when it has none.
+std::string SaveSetName(const Pack& pack, const std::filesystem::path& dir);
+
 // Every free bank back to $FF, as the ROM image had it before any pack: what
 // switching packs off (or to another) does before a new install.
 void ClearExpansion(Soup::Bus& bus);

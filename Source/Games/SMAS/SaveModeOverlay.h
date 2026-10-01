@@ -22,7 +22,8 @@ namespace Games::SMAS {
 //    banner, "L=<previous mode>" flush left, "R=<next mode>" flush right.
 //  - "MULTI" at the right of each open file window row in `multiRows` (bit
 //    n: file n), a file whose seed was made for several games at once.
+// `withCustom`: a pack is in use, so Custom is in the L/R cycle.
 void DrawSaveModeOverlay(uint32_t* framebuffer, const std::vector<uint8_t>& fontTiles, SaveMode mode, bool hints,
-                         uint8_t multiRows = 0);
+                         uint8_t multiRows = 0, bool withCustom = false);
 
 } // namespace Games::SMAS

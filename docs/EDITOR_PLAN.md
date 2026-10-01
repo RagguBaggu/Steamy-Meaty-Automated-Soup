@@ -733,8 +733,89 @@ cartridge.
   killed mid-demo had saved it), and it has not recurred since the fix. But
   a headless boot over the flag did not reproduce it, so it is not proven.
 
-**Next in E0:**
-1. The Custom save set.
-2. Live reload.
+### E0, step 5: the Custom save set (2026-09-30)
+
+- **A fourth save mode, Custom** (`Games::SMAS::SaveMode::Custom`), last in
+  game select's L/R cycle and in it only while a pack is in use
+  (`StepSaveMode(..., withCustom)`). Its label is green.
+- **A pack's levels play only there**, and in a level started from the
+  Packs tab or `--play` (`Cartridge::Testing()`). `UI::ApplyGameOptions`
+  hands the games the pack's hooks on those terms alone, and never during
+  an attract demo (`$701FF2`), whose canned inputs are for the cartridge's
+  levels. **Normal is always the original games**, with a pack in use or
+  not, and the Randomizer and Archipelago modes are untouched.
+- **Each pack has its own files**, in `Save/packs/<id>-<hash>/`
+  (`SaveData::CustomSetDirectory`, the same tidying as an Archipelago
+  slot's folder): `fileNcustom.sav`, `fileNexcustom.sav`,
+  `globalcustom.sav`, written only once they hold more than a NEW file.
+  The set is the pack's `id`, or its folder's name when it has none
+  (`Packs::SaveSetName`). Custom has no randomizer records
+  (`ModeHasRecords`).
+- **The app** (`SyncCustomSaves` in `main.cpp`):
+  - "Use this pack" (and a dropped pack) switches to the pack's set and to
+    Custom mode; "Stop using it" goes back to Normal.
+  - The cartridge is dropped first, so a test level's SRAM is put back
+    before any set is written.
+  - At startup the set is chosen before SRAM loads. A session left in
+    Custom mode with no pack that loads starts in Normal.
+  - A `--play` session writes no saves, so it never switches sets.
+- **Verified:**
+  - `PackCheck --save-sets`: two packs' sets and Normal's kept apart
+    through every switch, on disk too, and reopened by a fresh start; the
+    L/R cycle. A/B: with `ModeDirectory` ignoring the pack, 3 checks fail.
+  - `RandomizerCheck` PASS (its save-mode checks run the three-mode cycle).
+  - In the app, with a tampered pack (each area's timer changed):
+    - "Use this pack" restarts in CUSTOM MODE, with four NEW files;
+    - SMB1 1-1 starts with TIME 299 in Custom and 399 in Normal (R), where
+      your own files are as they were;
+    - switching to the vanilla pack gives it a set of its own, and its 1-1
+      plays 399;
+    - "Stop using it" returns to Normal.
+  - `Save/` and `settings.ini` were backed up before and restored after.
+- **Seen once, not reproduced:** on the first try, SMB1's title did not
+  start on three Start presses. In three later tries, the same route
+  started every time. The likeliest cause is the test driver's 80 ms key
+  taps, but this is not proven.
+
+### E0, step 6: live reload (2026-09-30)
+
+- **Watching:** once a second, with the save check, the app compares the
+  installed pack's `pack.json` and `content.bin` times with those read at
+  install (`WatchPack` in `main.cpp`).
+  - The times are taken before the pack is read, so a write meanwhile shows
+    as a change.
+  - A pack that changed but doesn't load (half written) is tried again once
+    its files move on. The Packs tab says why it can't be used.
+  - A pack that loads equal to the installed one (saved again, nothing new)
+    is left alone.
+- **What a change does depends on what is playing:**
+  - **Testing** (Play, `--play`): the level under test starts again with
+    the new pack, straight away (`Cartridge::TestedLevel`). This is the
+    editor's loop: save, and the port is already playing the new version.
+  - **A Custom-mode game playing the pack's levels:** a notice over the
+    game picture (`UI::DrawPackReloadNotice`) offers **Reload**, which
+    restarts at the title (saves kept), or **Not now**. A level reads its
+    stream from the banks while it scrolls, so swapping them under it isn't
+    safe, and the player decides when to lose their place.
+  - **Otherwise** (the shell, an attract demo, another mode's games),
+    nothing reads the pack, so it is reinstalled where it is. A postponed
+    reload is applied this way as soon as the player leaves the game.
+- The Packs tab reads the pack again after any install (`packGeneration`).
+- **Verified in the app**, with the tampered pack's `content.bin` copied
+  over a scratch pack's (the tampered 1-1 starts at TIME 300):
+  - `--pack <scratch> --play smb1:1-1`: the copy restarted the level at 300;
+    re-saving the same bytes did nothing; copying the vanilla bytes back
+    restarted it at 400; a truncated `content.bin` did nothing until it was
+    whole.
+  - A library pack in Custom mode, in 1-1: the notice appeared and the game
+    played on. After **Not now**, the notice went away; after leaving the
+    game (Reset), the log said "reinstalled" and 1-1 started at 300. After
+    another change, **Reload** restarted at the splash.
+  - `Save/` and `settings.ini` were backed up before and restored after.
+
+**Next in E0:** pack-level content IDs (§2, design item 3): a "pack level"
+form of `ForeignStart` and the foreign-content encoding, so a map panel, a
+game's level order or a randomizer pool can name a pack level directly
+rather than only through a slot. That is what Add packs (§9) need.
 
 SMB2U's hooks stay with E8.

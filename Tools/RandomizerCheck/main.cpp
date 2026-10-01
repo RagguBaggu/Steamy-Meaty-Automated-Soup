@@ -1213,7 +1213,7 @@ struct Rig {
                                        report.player.powerUp);
         }
         if (const int step = cart->Shell().TakeSaveModeStep(); step != 0) {
-            save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step));
+            save->SwitchMode(bus, Games::SMAS::StepSaveMode(save->Mode(), step, false));
             cart->Shell().OnSaveModeSwitched();
         }
         if (const auto erased = cart->Shell().TakeErasedChunk()) {

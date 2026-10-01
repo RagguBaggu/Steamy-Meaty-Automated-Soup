@@ -15,17 +15,23 @@ class Bus;
 
 namespace Games::SMAS {
 
-// The three save sets game select switches between with L and R
+// The save sets game select switches between with L and R
 // (docs/RANDOMIZER_PLAN.md §2). Each has its own files; SRAM holds exactly
 // one mode's at a time. Normal is the cartridge's own and keeps today's
-// file names and bytes.
-enum class SaveMode : uint8_t { Normal = 0, Randomizer = 1, Archipelago = 2 };
-inline constexpr int kSaveModeCount = 3;
+// file names and bytes. Custom is the content pack in use's
+// (docs/EDITOR_PLAN.md §9): the only set a pack's levels play in, so Normal
+// stays the original games.
+enum class SaveMode : uint8_t { Normal = 0, Randomizer = 1, Archipelago = 2, Custom = 3 };
+inline constexpr int kSaveModeCount = 4;
 
-// "NORMAL", "RANDOMIZER", "ARCHIPELAGO": the game-select label's text.
+// The modes whose files carry randomizer records.
+inline bool ModeHasRecords(SaveMode mode) { return mode == SaveMode::Randomizer || mode == SaveMode::Archipelago; }
+
+// "NORMAL", "RANDOMIZER", "ARCHIPELAGO", "CUSTOM": the game-select label's text.
 const char* SaveModeName(SaveMode mode);
 // The next mode round the cycle (step +1, R) or the previous one (-1, L).
-SaveMode StepSaveMode(SaveMode mode, int step);
+// Custom is in the cycle only with a pack in use (`withCustom`).
+SaveMode StepSaveMode(SaveMode mode, int step, bool withCustom);
 
 // SMAS's cartridge SRAM ($700000-$701FFF, 8KB -- see SRAM_Map_SMAS.asm in
 // the disassembly) is one flat battery-backed image holding all 4 of the
@@ -66,6 +72,10 @@ SaveMode StepSaveMode(SaveMode mode, int step);
 // player with several of this game's slots in a room never loads the wrong
 // slot's progress. With none, they stay directly in Save/, where they were
 // before slots existed.
+//
+// Custom mode keeps a save set per pack the same way, in Save/packs/<id>/
+// (CustomSetDirectory): fileNcustom.sav, fileNexcustom.sav,
+// globalcustom.sav. It has no records.
 class SaveData {
 public:
     explicit SaveData(std::filesystem::path saveDirectory);
@@ -113,6 +123,17 @@ public:
     // stay apart ("ap/Mario_Fan-1c2b3a4d").
     static std::filesystem::path ArchipelagoSlotDirectory(const std::string& slot);
 
+    // The pack whose save set Custom mode uses (its id, Packs::SaveSetName;
+    // "" for none). As the Archipelago slot: set it before LoadInto,
+    // afterwards SwitchCustomSet (in Custom mode, the old pack's files
+    // saved and the new one's loaded; the shell must then re-read its
+    // tables).
+    void SetCustomSet(std::string id) { customSet_ = std::move(id); }
+    const std::string& CustomSet() const { return customSet_; }
+    void SwitchCustomSet(Soup::Bus& bus, const std::string& id);
+    // "packs/<id tidied>-<hash>", as ArchipelagoSlotDirectory.
+    static std::filesystem::path CustomSetDirectory(const std::string& id);
+
     // The active mode's randomizer records. Always empty in Normal mode.
     Randomizer::Store& Records() { return records_; }
     const Randomizer::Store& Records() const { return records_; }
@@ -125,11 +146,12 @@ private:
     // `image`.
     void LoadModeFiles(uint8_t* image);
     // Where the active mode's files are: the save directory, or an
-    // Archipelago slot's folder under it.
+    // Archipelago slot's or a pack's folder under it.
     std::filesystem::path ModeDirectory() const;
 
     std::filesystem::path saveDirectory_;
     std::string apSlot_;
+    std::string customSet_;
     SaveMode mode_ = SaveMode::Normal;
     std::optional<std::array<uint8_t, 0x120>> blankStripe_;
     // Normal's mode-owned header bytes while another mode is active.

@@ -17,6 +17,7 @@
 #include "Packs/Runtime.h"
 #include "UI/GameOptions.h"
 #include "UI/Menu.h"
+#include "UI/PackReload.h"
 #include "UI/UIContext.h"
 #include "UI/Widgets.h"
 
@@ -26,10 +27,14 @@ constexpr const char* kPacksRoot = "Packs";
 
 std::vector<Packs::Listing> gListings;
 bool gScanned = false;
-// The pack in use, read again whenever UIContext::packSource changes: the
-// page needs its slots and names, which the installed runtime does not keep.
+// The pack in use, read again whenever UIContext::packSource changes or the
+// pack is installed again (live reload): the page needs its slots and names,
+// which the installed runtime does not keep.
 std::string gActiveSource;
+uint32_t gActiveGeneration = 0;
 std::optional<Packs::Pack> gActive;
+// Live reload's "Not now": the install it was said for.
+uint32_t gReloadPostponedAt = 0;
 
 void Rescan() {
     gListings = Packs::ScanLibrary(kPacksRoot);
@@ -37,8 +42,9 @@ void Rescan() {
 }
 
 void RefreshActive(const UI::UIContext& ctx) {
-    if (ctx.packSource == gActiveSource) return;
+    if (ctx.packSource == gActiveSource && ctx.packGeneration == gActiveGeneration) return;
     gActiveSource = ctx.packSource;
+    gActiveGeneration = ctx.packGeneration;
     gActive.reset();
     if (gActiveSource.empty()) return;
     // A folder in the library, or the path --pack gave.
@@ -93,6 +99,8 @@ void DrawPacks(UI::UIContext& ctx) {
     UI::Notice("A pack is a folder holding a pack.json and a content.bin. Put pack folders in the Packs folder "
                "beside Save, or drop one onto this window to add it and use it. Changing packs restarts the "
                "game at the title.");
+    UI::Notice("A pack's levels play in CUSTOM mode, with save files of their own for each pack. Using a pack "
+               "switches to it; L and R at game select switch back. NORMAL mode is always the original games.");
 
     UI::SectionHeader("Your packs");
     if (gListings.empty()) {
@@ -150,6 +158,38 @@ void DrawPacks(UI::UIContext& ctx) {
 }
 
 } // namespace
+
+namespace UI {
+
+void DrawPackReloadNotice(UIContext& ctx) {
+    if (!ctx.packReloadPending || !ctx.reloadPack) {
+        gReloadPostponedAt = 0;
+        return;
+    }
+    // "Not now" holds until the pack is next installed -- when the player
+    // leaves the game (the app reloads it then) or uses another -- however
+    // often the files are saved meanwhile.
+    if (gReloadPostponedAt != 0 && gReloadPostponedAt == ctx.packGeneration) return;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 12.0f), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    ImGui::Begin("##PackReload", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
+    ImGui::TextUnformatted("The pack you're playing changed on disk.");
+    ImGui::TextDisabled("Reloading starts again at the title. Your saves are kept.");
+    if (ImGui::Button("Reload")) {
+        ctx.reloadPack();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Not now")) {
+        gReloadPostponedAt = ctx.packGeneration;
+    }
+    ImGui::End();
+}
+
+} // namespace UI
 
 UI_REGISTER(RegisterPacksSection) {
     UI::RegisterSection("Packs", "Content packs", 0)

@@ -66,6 +66,12 @@ std::optional<std::string> ImportIntoLibrary(const std::filesystem::path& source
     return folder;
 }
 
+std::string SaveSetName(const Pack& pack, const std::filesystem::path& dir) {
+    if (!pack.id.empty()) return pack.id;
+    const std::filesystem::path name = dir.filename().empty() ? dir.parent_path().filename() : dir.filename();
+    return name.string();
+}
+
 void ClearExpansion(Soup::Bus& bus) {
     static const std::vector<uint8_t> blank(Layout::kBankSize, 0xFF);
     for (uint32_t bank = Layout::kFirstBank; bank <= Layout::kLastBank; ++bank) {
