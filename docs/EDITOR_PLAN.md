@@ -1448,3 +1448,84 @@ check can reuse.
 elsewhere in the ROM's room, plays with the same state as the faithful load
 (step 3's overlay A/B, 77 of 77), and a custom map whose panels open all
 four games plays start to finish (above).
+
+### E3: the steps (2026-10-01)
+
+E3's done-when: a pack of 12 linked maps, some 15 screens wide, plays and
+saves correctly, both in Replace mode and in Add mode reached from the
+vanilla warp zone. More than 9 map sprites stays left for later (the
+user's call, 2026-10-01).
+
+What the research found for wide maps:
+- **The cleared bitmap** (`$1D00`, `$40` bytes a player) is indexed by
+  `XHi << 4 | column` with no mask, player 2's half `$40` on (an `ADC #$40`
+  or `EOR #$40` on the offset). Past screen 3 the offset runs into player
+  2's half and past it. Its sites: the map load's cleared pass
+  (`CODE_29BE21`), a lock's reveal (`CODE_238652`'s record flags), the
+  beaten panel's flip (`CODE_29BC69`), the Hammer's boulder (`CODE_29DF76`'s
+  caller), the pause menu's world select (wipes it), the game over's keep
+  mask (`DATA_218000`), the new game's wipe, the save and the save buffer's
+  unpack -- and the port's own pack-map swaps. A wide map keeps its clears in
+  spare WRAM instead (`$7E5A00`, `$F0` bytes a player), each site choosing
+  that base and the player's own half there.
+- **The panel table's first-index-per-screen** is read by `XPosHi`, so it
+  grows with the map; **the camera cap** is a column count (`$23`) of up to
+  256, enough for 16 screens.
+- **Map pipes** exit through one global table of 24 pipes
+  (`DATA_21BC38`-`$21BC80`), keyed by the pipe level's controller sprite's
+  Y, the camera's screen in 3 bits (screens 0-7): the cartridge's maps'
+  own pipes. A pack map's pipe names its other end instead.
+
+The steps:
+1. **Wide maps (up to 15 screens).** The moved bitmap at every site above,
+   the panel table's per-screen index for every screen, the format and the
+   editor at 15. Gate: `--map-ab` unchanged (4-screen maps keep `$1D00`); a
+   15-screen map plays with a panel cleared and a lock opened on screen 14,
+   a game over keeping its kept clears, and a save resuming there.
+2. **Pack map pipes.** A panel kind "pipe to a square": the cartridge's pipe
+   level for the trip, its exit placing the player at the named square on
+   any screen (the controller's exit hooked).
+3. **Vanilla worlds as nodes, Add mode, and after world 8.** A pack's
+   campaign entry can be one of the cartridge's worlds (a node: no overlay,
+   its own clears kept like a map's); a pack is Replace (its campaign is the
+   game) or Add (the cartridge's worlds in order, with the pack's maps
+   reached from them); the ending after Bowser goes on to the next campaign
+   entry when there is one.
+4. **The warp-zone hub.** In Add mode the vanilla warp zone -- or the pack's
+   edited copy of it -- has pipes into the pack's maps: the default way in.
+5. **Per-map sprite state.** A map left and come back to keeps its map
+   sprites as they were (Hammer Bros beaten or moved, the airship where it
+   flew), saved with the map's progress.
+6. **The editor, and the done-when.** Nodes and wide maps in the editor,
+   the pipe picker, the pack's mode; a probe of 12 linked maps, some 15 wide,
+   in Replace and in Add mode from the vanilla warp zone, saved and resumed.
+
+### E3, step 1: wide maps, up to 15 screens (2026-10-01)
+
+- **The moved bitmap:** a map wider than 4 screens keeps its clears at
+  `Smb3MapOverlay::kWideClears` (`$7E5A00`, spare WRAM: `$F0` bytes a
+  player, player 2's `$100` on), indexed by the cartridge's own offset
+  (`XHi << 4 | column`). The level engine's sites -- a lock's reveal, the
+  beaten panel's flip, the Hammer's boulder, the pause menu's world-select
+  wipe -- address it through `LevelEngine::ClearsAt`/`ClearsOtherAt` and
+  pick the player's half with `wideHalf_` where the cartridge adds or flips
+  `$40`; with no wide map they run the cartridge's own instructions. The
+  game's own sites -- the cleared pass at a map load (its per-cell body now
+  `Game::ClearedPassCell`, called the cartridge's way or over every wide
+  screen), the game over's keep mask (a wide map's own, `keptWide`), the
+  pack's per-map clears in and out (`PackClearsOut`/`PackClearsIn`: `$80`
+  bytes, or `$200` for a wide map) -- follow it.
+- **The rest of the width:** the panel table's first-index-per-screen has an
+  entry for every screen (and the tables after it follow its length -- a
+  bug the probe found: they were still pointed 4 bytes on); the format and
+  the editor take 15 screens; adding or removing a screen sets the camera's
+  right limit (a column count) to match.
+- **Checks:** `Smb3Probe --map-wide`: world 1's screen fifteen times, its
+  panels on screens 0 and 14, a lock (on a lock tile) and the start on
+  screen 14. On screen 14: 1-1's copy cleared (its bit in the moved bitmap,
+  `$1D00` untouched, its panel turned), the fortress beaten with Boom Boom's
+  lock number set (the lock opened), a save resumed on a fresh machine with
+  all of it, and a game over keeping the fortress's clear and dropping
+  1-1's. `--map-ab` and `--panel-ab` are unchanged.
+- **Not yet:** the map pipes' 3-bit screen (step 2 gives a pack map its own
+  pipes).

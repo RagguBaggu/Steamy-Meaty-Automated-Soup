@@ -520,6 +520,7 @@ void MapEditor::DrawInspector() {
             Change();
             map->layout.resize(map->layout.size() + Packs::Map::kScreenBytes, map->bottomTile);
             ++map->screens;
+            map->cameraCap = static_cast<uint8_t>(map->screens << 4); // the camera's right limit: a column count
             Edited();
         }
         ImGui::EndDisabled();
@@ -528,6 +529,7 @@ void MapEditor::DrawInspector() {
         if (ImGui::SmallButton("Remove the last")) {
             Change();
             --map->screens;
+            map->cameraCap = static_cast<uint8_t>(map->screens << 4);
             map->layout.resize(static_cast<size_t>(map->screens) * Packs::Map::kScreenBytes);
             std::erase_if(map->panels, [&](const Packs::MapPanel& p) { return p.cell.screen >= map->screens; });
             for (Packs::MapSprite& sprite : map->sprites) {

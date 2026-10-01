@@ -639,6 +639,16 @@ private:
     void WorldClearsKeep();            // $1D00 into the world it belongs to
     std::optional<ForeignRequest> PackMapForeign() const;
     uint16_t PackMapPanelKey() const;
+    // A pack map's cleared bitmap as the pack keeps it ($1D00-$1D7F, or a
+    // wide map's two halves at Smb3MapOverlay::kWideClears), out of RAM and
+    // back in; and whether the map being played is a wide one.
+    bool WideClears() const;
+    std::vector<uint8_t> PackClearsOut() const;
+    void PackClearsIn(const std::vector<uint8_t>& clears);
+    static size_t PackClearsSize(const Smb3MapOverlay& map) { return map.Wide() ? 0x200 : 0x80; }
+    // CODE_29BE21's cleared pass for one cell's bit (the cartridge's offset
+    // in $00, its bit in $01): the cell's screen and the player's half.
+    void ClearedPassCell(uint8_t screen, bool secondHalf);
     void WorldClearsWrite();           // every world into the block
     const std::vector<EnhancedSaveMap::Cell>& ClearableCells(uint8_t world);
     std::array<std::array<uint8_t, 0x80>, 8> worldClears_{};

@@ -104,10 +104,11 @@ void Game::EnterPackMap() {
     const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
     const bool saved = !foreign_ && R8(block + Ex::kSmb3PackMapValid) == 0x01;
     if (packClears_.size() != static_cast<size_t>(count)) {
-        packClears_.assign(static_cast<size_t>(count), std::vector<uint8_t>(0x80, 0));
+        packClears_.clear();
+        for (const Smb3MapOverlay& m : *options_.maps) packClears_.emplace_back(PackClearsSize(m), 0);
         if (saved && options_.mapProgress) {
             for (size_t i = 0; i < packClears_.size() && i < options_.mapProgress->clears.size(); ++i) {
-                if (options_.mapProgress->clears[i].size() == 0x80) packClears_[i] = options_.mapProgress->clears[i];
+                if (options_.mapProgress->clears[i].size() == packClears_[i].size()) packClears_[i] = options_.mapProgress->clears[i];
             }
         }
     }
@@ -122,9 +123,7 @@ void Game::EnterPackMap() {
     next = std::clamp(next, 0, count - 1);
     pendingPackMap_ = -1;
     // The map left keeps its clears.
-    if (packMap_ >= 0) {
-        for (uint32_t x = 0; x < 0x80; ++x) packClears_[static_cast<size_t>(packMap_)][x] = R8(Ram::Overworld_LevelsClearedBits + x);
-    }
+    if (packMap_ >= 0) packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
     packMap_ = next;
     const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
     W8(Ram::Global_CurrentWorld, map.world);
@@ -138,8 +137,27 @@ std::optional<Smb3MapProgress> Game::PackMapProgress() const {
     progress.map = packMap_;
     progress.clears = packClears_;
     // The map being played: its clears as they are now.
-    for (uint32_t x = 0; x < 0x80; ++x) progress.clears[static_cast<size_t>(packMap_)][x] = R8(Ram::Overworld_LevelsClearedBits + x);
+    progress.clears[static_cast<size_t>(packMap_)] = PackClearsOut();
     return progress;
+}
+
+bool Game::WideClears() const {
+    return packMap_ >= 0 && (*options_.maps)[static_cast<size_t>(packMap_)].Wide();
+}
+
+std::vector<uint8_t> Game::PackClearsOut() const {
+    std::vector<uint8_t> out;
+    if (WideClears()) {
+        for (uint32_t x = 0; x < 0x200; ++x) out.push_back(R8(Smb3MapOverlay::kWideClears + x));
+    } else {
+        for (uint32_t x = 0; x < 0x80; ++x) out.push_back(R8(Ram::Overworld_LevelsClearedBits + x));
+    }
+    return out;
+}
+
+void Game::PackClearsIn(const std::vector<uint8_t>& clears) {
+    const uint32_t base = WideClears() ? Smb3MapOverlay::kWideClears : Ram::Overworld_LevelsClearedBits;
+    for (uint32_t x = 0; x < clears.size(); ++x) W8(base + x, clears[x]);
 }
 
 uint16_t Game::PackMapPanelKey() const {
@@ -257,7 +275,7 @@ void Game::NewGame_CODE_2080B9() {
     }
     if (packMap_ >= 0) {
         // Not in the cartridge: a pack map's own clears (EnterPackMap kept them).
-        for (uint32_t x = 0; x < 0x80; ++x) W8(Ram::Overworld_LevelsClearedBits + x, packClears_[static_cast<size_t>(packMap_)][x]);
+        PackClearsIn(packClears_[static_cast<size_t>(packMap_)]);
     }
     if (everyWorld) {
         const uint8_t world = R8(Ram::Global_CurrentWorld);
@@ -536,7 +554,7 @@ void Game::UnpackSaveBuffer_CODE_2081B5() {
     if (packMap_ >= 0) {
         // Not in the cartridge: a pack map's clears are the pack's own save's
         // (Options::mapProgress), not the cartridge file's one world.
-        for (uint32_t x = 0; x < 0x80; ++x) W8(Ram::Overworld_LevelsClearedBits + x, packClears_[static_cast<size_t>(packMap_)][x]);
+        PackClearsIn(packClears_[static_cast<size_t>(packMap_)]);
     }
     // CODE_20824E.
     W8(0x0103, static_cast<uint8_t>(R8(0x0103) + 1));
@@ -943,14 +961,42 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
     // player's panel, or into its own cleared form (a fortress into rubble).
     W8(Ram::Global_ScratchRAM00, 0x00);
     do {
+    if (WideClears()) {
+        // Not in the cartridge: a wide pack map's bitmap, every screen's
+        // columns ($00 the cell's column) in each player's half.
+        const int halves = R8(0xDC) == 0x80 ? 2 : 1;
+        for (int half = 0; half < halves; ++half) {
+            for (uint32_t offset = 0; offset < Smb3MapOverlay::kWideClearsBytes; ++offset) {
+                W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(offset));
+                for (uint8_t bit = 0x80; bit != 0; bit = static_cast<uint8_t>(bit >> 1)) {
+                    W8(Ram::Global_ScratchRAM01, bit);
+                    if (R8(Smb3MapOverlay::kWideClears + half * 0x100u + offset) & bit) {
+                        ClearedPassCell(static_cast<uint8_t>(offset >> 4), half != 0);
+                    }
+                }
+            }
+        }
+        return;
+    }
         W8(Ram::Global_ScratchRAM01, 0x80);
         do {
-            uint8_t y = R8(Ram::Global_ScratchRAM00);
+            const uint8_t y = R8(Ram::Global_ScratchRAM00);
             if (!(R8(Ram::Overworld_LevelsClearedBits + y) & R8(Ram::Global_ScratchRAM01))) {
                 continue; // JMP CODE_29BF71
             }
             // CODE_29BEC8.
-            uint8_t x = static_cast<uint8_t>((y & 0x30) >> 3);
+            uint8_t x = static_cast<uint8_t>(screen << 1);
+            ClearedPassCell(static_cast<uint8_t>((y & 0x30) >> 4), (y & 0x40) != 0);
+        } while ((W8(Ram::Global_ScratchRAM01, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM01) >> 1)),
+                  R8(Ram::Global_ScratchRAM01) != 0));
+        W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM00) + 1));
+    } while (R8(Ram::Global_ScratchRAM00) != R8(0xDC));
+}
+
+void Game::ClearedPassCell(uint8_t screen, bool secondHalf) {
+    {
+        {
+            uint8_t y = 0;
             W8(0x30, 0x7E);
             W8(0x2E, R8(kDATA_218200 + x));
             W8(0x2F, static_cast<uint8_t>(R8(kDATA_218200 + x + 1) + 1));
@@ -986,7 +1032,7 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
                     // CODE_29BF48.
                     uint8_t i = static_cast<uint8_t>(x << 1);
                     W8(0x03, i);
-                    if (R8(Ram::Global_ScratchRAM00) & 0x40) {
+                    if (secondHalf) { // ($00's $40: player 2's half)
                         W8(0x03, ++i);
                     }
                     a = R8(kDATA_21D7A5 + R8(0x03));
@@ -1022,10 +1068,8 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
                 }
                 break;
             }
-        } while ((W8(Ram::Global_ScratchRAM01, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM01) >> 1)),
-                  R8(Ram::Global_ScratchRAM01) != 0));
-        W8(Ram::Global_ScratchRAM00, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM00) + 1));
-    } while (R8(Ram::Global_ScratchRAM00) != R8(0xDC));
+        }
+    }
 }
 
 // --- the column loader ---------------------------------------------------------------
@@ -1494,13 +1538,22 @@ Game::Next Game::GameOverScreen_CODE_209186() {
         }
         // ...and this world's progress: CODE_2093BE ANDs the player's 64
         // cleared-level bytes with the world's DATA_218000 masks.
-        uint16_t yy = cur == 0 ? 0x3F : 0x7F;
-        uint16_t xx = static_cast<uint16_t>(((R8(Ram::Global_CurrentWorld) + 1) << 6) - 1);
-        for (int i = 0x3F; i >= 0; --i) {
-            W8(Ram::Overworld_LevelsClearedBits + yy, static_cast<uint8_t>(R8(Ram::Overworld_LevelsClearedBits + yy) &
-                                                                           R8(kDATA_218000_ClearMasks + xx)));
-            --xx;
-            --yy;
+        if (WideClears()) {
+            // Not in the cartridge: a wide pack map's, by its own keep mask.
+            const std::vector<uint8_t>& kept = (*options_.maps)[static_cast<size_t>(packMap_)].keptWide;
+            for (uint32_t i = 0; i < Smb3MapOverlay::kWideClearsBytes; ++i) {
+                const uint32_t at = Smb3MapOverlay::kWideClears + (cur == 0 ? 0u : 0x100u) + i;
+                W8(at, static_cast<uint8_t>(R8(at) & (i < kept.size() ? kept[i] : 0)));
+            }
+        } else {
+            uint16_t yy = cur == 0 ? 0x3F : 0x7F;
+            uint16_t xx = static_cast<uint16_t>(((R8(Ram::Global_CurrentWorld) + 1) << 6) - 1);
+            for (int i = 0x3F; i >= 0; --i) {
+                W8(Ram::Overworld_LevelsClearedBits + yy, static_cast<uint8_t>(R8(Ram::Overworld_LevelsClearedBits + yy) &
+                                                                               R8(kDATA_218000_ClearMasks + xx)));
+                --xx;
+                --yy;
+            }
         }
         W8(Ram::Global_ScratchRAM00, 0xFF);  // $00 ends at -1
         ClearMapBros_CODE_209594();

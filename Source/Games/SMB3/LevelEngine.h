@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Games/Common/LevelSource.h"
 #include "Games/Common/MapStyle.h"
 #include "Games/SMB3/RegisterMachine.h"
 
@@ -199,6 +200,17 @@ public:
         uint8_t screen = 0, xLo = 0x20;
     };
     std::optional<PackStart> packMapStart;
+    // And whether it is wider than 4 screens: its cleared bitmap is then at
+    // Smb3MapOverlay::kWideClears, a player's own half $100 on (wideHalf_),
+    // where the cartridge's is $1D00, player 2's $40 on (added to the offset).
+    bool wideClears = false;
+    uint8_t wideHalf_ = 0;
+    uint32_t ClearsAt(uint16_t offset) const {
+        return wideClears ? Smb3MapOverlay::kWideClears + wideHalf_ * 0x100u + offset : 0x001D00u + offset;
+    }
+    uint32_t ClearsOtherAt(uint16_t offset) const { // the cartridge's `+ $40`: both players' at once
+        return wideClears ? Smb3MapOverlay::kWideClears + 0x100u + offset : 0x001D40u + offset;
+    }
     uint8_t StartScreen() const { return packMapStart ? packMapStart->screen : 0x00; }
     uint8_t StartXLo() const { return packMapStart ? packMapStart->xLo : 0x20; }
     // With the rules: where the box marks Archipelago's offer (BoxOffer.h).

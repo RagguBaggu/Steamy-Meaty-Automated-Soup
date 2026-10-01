@@ -2882,29 +2882,38 @@ CODE_29BC7F:
     Lsr();
     OraM(0x00);
     Tay();
+    wideHalf_ = 0;
     Cpx(0x00);
     if (Z()) goto CODE_29BC9B;
+    if (wideClears) {
+        wideHalf_ = 1; // not in the cartridge: a wide pack map's player 2 has his own half, not +$40
+        goto CODE_29BC9B;
+    }
     Tya();
     Clc();
     Adc(0x40);
     Tay();
 CODE_29BC9B:
     Ldx(0x0C);
-    Lda(Ram::Overworld_LevelsClearedBits + y);
+    Lda(ClearsAt(y));
     OraM(kDATA_21E8AB + x);
-    Sta(Ram::Overworld_LevelsClearedBits + y);
+    Sta(ClearsAt(y));
     Lda(Ram::Global_CurrentlyProcessedMap16TileLo);
     Cmp(0x60);
     if (Z()) goto CODE_29BCB0;
     Cmp(0xE3);
     if (!Z()) goto CODE_29BCBD;
 CODE_29BCB0:
-    Tya();
-    Eor(0x40);
-    Tay();
-    Lda(Ram::Overworld_LevelsClearedBits + y);
+    if (wideClears) {
+        wideHalf_ ^= 1; // the other player's half
+    } else {
+        Tya();
+        Eor(0x40);
+        Tay();
+    }
+    Lda(ClearsAt(y));
     OraM(kDATA_21E8AB + x);
-    Sta(Ram::Overworld_LevelsClearedBits + y);
+    Sta(ClearsAt(y));
 CODE_29BCBD:
     return;
 }

@@ -605,15 +605,16 @@ CODE_238679:
     Lda(kOverworldEventTileClearFlags + y);
     Sta(0x0B);
     Ldy(0x0A);
-    Lda(Ram::Overworld_LevelsClearedBits + y);
+    wideHalf_ = 0; // (a wide pack map's bitmap: ClearsAt)
+    Lda(ClearsAt(y));
     AndM(0x0B);
     if (!Z()) { CODE_238780(); return; }
-    Lda(Ram::Overworld_LevelsClearedBits + y);
+    Lda(ClearsAt(y));
     OraM(0x0B);
-    Sta(Ram::Overworld_LevelsClearedBits + y);
-    Lda(Ram::Overworld_LevelsClearedBits + 0x40 + y);
+    Sta(ClearsAt(y));
+    Lda(ClearsOtherAt(y));
     OraM(0x0B);
-    Sta(Ram::Overworld_LevelsClearedBits + 0x40 + y);
+    Sta(ClearsOtherAt(y));
     Ldx(0x0746);
     Lda(kOverworldEventTileXPos + x);
     And(0x0F);

@@ -191,7 +191,7 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
             return std::nullopt;
         }
         std::vector<uint8_t> xhi, y, x, sprites, levels;
-        for (int screen = 0; screen < 4; ++screen) {
+        for (int screen = 0; screen < std::max<int>(4, map.screens); ++screen) { // (read by the player's screen)
             size_t first = 0;
             while (first < n && map.panels[first].cell.screen < screen) ++first;
             xhi.push_back(static_cast<uint8_t>(first));
@@ -210,6 +210,7 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
         room.Add(Bank21(cartridge, kPanelXHiPtrs, 0), slot == kWarpZone ? kPanelRoomEnd : warpTables);
         std::vector<uint8_t> bytes = xhi;
         for (const auto* part : {&y, &x, &sprites, &levels}) bytes.insert(bytes.end(), part->begin(), part->end());
+        // (the X table follows the Y table, as the randomizer's walker relies on)
         const uint32_t at = room.Take(bytes.size(), placement);
         if (at == 0) {
             error = "the panels do not fit";
@@ -217,10 +218,11 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
         }
         patch(at, std::move(bytes));
         pointTo(kPanelXHiPtrs, slot, at);
-        pointTo(kPanelYPtrs, slot, at + 4);
-        pointTo(kPanelXPtrs, slot, static_cast<uint32_t>(at + 4 + n));
-        pointTo(kPanelSpritePtrs, slot, static_cast<uint32_t>(at + 4 + 2 * n));
-        pointTo(kPanelLevelPtrs, slot, static_cast<uint32_t>(at + 4 + 5 * n));
+        const uint32_t first = at + static_cast<uint32_t>(xhi.size()); // (4, or a wide map's screens)
+        pointTo(kPanelYPtrs, slot, first);
+        pointTo(kPanelXPtrs, slot, static_cast<uint32_t>(first + n));
+        pointTo(kPanelSpritePtrs, slot, static_cast<uint32_t>(first + 2 * n));
+        pointTo(kPanelLevelPtrs, slot, static_cast<uint32_t>(first + 5 * n));
     }
 
     // The preset's look: its map palette and tile-animation timing for the slot.
@@ -251,6 +253,13 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
             if (cell.screen < 4 && cell.column < 16) kept[cell.screen * 16u + cell.column] |= rowBit(cell.row);
         }
         patch(kKeptClears + slot * 0x40u, std::move(kept));
+        if (out.Wide()) {
+            // A wide map's: its own, the slot's having room for 4 screens.
+            out.keptWide.assign(Games::Smb3MapOverlay::kWideClearsBytes, 0);
+            for (const MapCell& cell : map.keptClears) {
+                if (cell.screen < 15 && cell.column < 16) out.keptWide[cell.screen * 16u + cell.column] |= rowBit(cell.row);
+            }
+        }
     }
 
     // The map sprites: five fields of nine, together, never over world 8's

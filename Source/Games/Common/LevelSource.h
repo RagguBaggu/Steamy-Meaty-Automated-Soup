@@ -100,6 +100,14 @@ struct Smb3MapOverlay {
     bool hasStart = true;
     uint8_t startScreen = 0, startColumn = 2, startRow = 0;
     uint8_t screens = 1;
+    // A map wider than 4 screens keeps its clears in spare WRAM
+    // (Smb3MapOverlay::kWideClears), the cartridge's bitmap being 4 screens a
+    // player; its cells kept by a game over (DATA_218000's, for it): a byte a
+    // screen's column (screen << 4 | column), DATA_21D788's bit a row.
+    static constexpr uint32_t kWideClears = 0x7E5A00; // $F0 bytes a player, player 2's $100 on
+    static constexpr uint32_t kWideClearsBytes = 0xF0;
+    bool Wide() const { return screens > 4; }
+    std::vector<uint8_t> keptWide;
     // The panels that lead to another of the pack's maps (by its index):
     // keyed as a panel is, row << 8 | screen << 4 | column. Entering one
     // loads that map at its start instead of a level.

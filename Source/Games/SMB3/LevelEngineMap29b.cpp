@@ -698,17 +698,22 @@ void LevelEngine::ProcessUsedReservePowerup_Main() {
         Lsr();
         OraM(0x03);
         Tay();
+        wideHalf_ = 0;
         Ldx(Ram::Level_Player_CurrentCharacter);
         if (Z()) goto CODE_29DFA1;
+        if (wideClears) {
+            wideHalf_ = 1; // not in the cartridge: a wide pack map's player 2 has his own half
+            goto CODE_29DFA1;
+        }
         Tya();
         Clc();
         Adc(0x40);
         Tay();
     CODE_29DFA1:
         Ldx(0x04);
-        Lda(Ram::Overworld_LevelsClearedBits + y);
+        Lda(ClearsAt(y));
         OraM(kDATA_21EF4E + x);
-        Sta(Ram::Overworld_LevelsClearedBits + y);
+        Sta(ClearsAt(y));
     };
 
     // UseStandardReservePowerup_Main ($29DC88; line 87230): a power-up --
@@ -845,12 +850,16 @@ void LevelEngine::ProcessUsedReservePowerup_Main() {
         Sta(0xA6);
         Sta(0x00);
         codeDF76();
-        Tya();
-        Eor(0x40);
-        Tay();
-        Lda(Ram::Overworld_LevelsClearedBits + y);
+        if (wideClears) {
+            wideHalf_ ^= 1; // the other player's half
+        } else {
+            Tya();
+            Eor(0x40);
+            Tay();
+        }
+        Lda(ClearsAt(y));
         OraM(kDATA_21EF4E + x);
-        Sta(Ram::Overworld_LevelsClearedBits + y);
+        Sta(ClearsAt(y));
         Ldx(0xA7);
         Lda(0xA6);
         Sec();
@@ -1423,6 +1432,9 @@ void LevelEngine::CODE_29EBF7() {
         Stz(Ram::Overworld_LevelsClearedBits + x);
         Dex();
         if (!N()) goto CODE_29EDFC;
+        if (wideClears) { // not in the cartridge: a wide pack map's bitmap too
+            for (uint32_t i = 0; i < 0x200; ++i) bus_.Write8(Smb3MapOverlay::kWideClears + i, 0x00);
+        }
         saveGame();
     };
     // The pause menu's close: PLY / PLX / PLB / RTL.

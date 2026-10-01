@@ -163,7 +163,7 @@ uint8_t PresetDarkScreens(uint8_t preset);
 struct Map {
     static constexpr int kRows = 9;         // rows 2-10
     static constexpr int kScreenBytes = 0x90;
-    static constexpr int kMaxScreens = 4;   // E3 lifts it
+    static constexpr int kMaxScreens = 15;  // the layout buffers' (a map past 4 keeps its clears in spare WRAM)
     static constexpr int kSpriteSlots = 9;
     std::string name;   // unique in the pack
     std::string label;  // what the status bar shows for its world: a digit; empty: the slot's number

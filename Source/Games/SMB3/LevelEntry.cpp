@@ -159,6 +159,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
         engine.packMapFeatures = map.features;
         if (map.hasStart) engine.packMapStart = LevelEngine::PackStart{map.startScreen, static_cast<uint8_t>(map.startColumn << 4)};
+        engine.wideClears = map.Wide();
     }
     LevelEngine::PowerUpRules powerUpRules; // not in the cartridge: Archipelago's power-up items
     if (options_.powerUpCap >= 0) {

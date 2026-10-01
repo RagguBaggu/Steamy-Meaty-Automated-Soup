@@ -23,6 +23,7 @@
 //   Smb3Probe --map-styles
 //   Smb3Probe --map-games
 //   Smb3Probe --map-warp [SHOT.ppm]
+//   Smb3Probe --map-wide [SHOT.ppm]
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -3033,6 +3034,164 @@ int RunMapWarp(const std::string& shot) {
     return failures ? 1 : 0;
 }
 
+// --map-wide: a map 15 screens wide (docs/EDITOR_PLAN.md, E3 step 1),
+// whose clears live in spare WRAM (Smb3MapOverlay::kWideClears). World 1's
+// screen fifteen times, its panels on screens 0 and 14, a lock (number 1)
+// (on a lock tile) on screen 14, its kept clears (the fortress) there too, the start on
+// screen 14. On screen 14: 1-1's copy cleared (its bit in the wide bitmap,
+// $1D00 left alone, its tile turned), the fortress beaten with Boom Boom's
+// lock number set (the lock opened: its tile and its bit); a save resumed
+// on a fresh machine with both; and a game over keeping the fortress's
+// clear and dropping 1-1's.
+int RunMapWide(const std::string& shot) {
+    namespace Ram = Games::SMB3::Ram;
+    constexpr uint8_t kScreen = 14;
+    const Packs::MapCell level{kScreen, 4, 2}, fortress{kScreen, 6, 6}, lockCell{kScreen, 8, 8};
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-wide";
+    uint8_t opened = 0;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> w1 = Packs::Smb3VanillaMap(scratch.bus, 0, "Wide");
+        if (!w1) return 1;
+        Packs::Map map = *w1;
+        map.screens = 15;
+        map.layout.clear();
+        for (int i = 0; i < 15; ++i) map.layout.insert(map.layout.end(), w1->layout.begin(), w1->layout.end());
+        map.panels.clear();
+        for (uint8_t screen : {uint8_t{0}, kScreen}) {
+            for (Packs::MapPanel p : w1->panels) {
+                p.cell.screen = screen;
+                map.panels.push_back(p);
+            }
+        }
+        map.keptClears.clear();
+        for (Packs::MapCell c : w1->keptClears) {
+            c.screen = kScreen;
+            map.keptClears.push_back(c);
+        }
+        // The lock on a lock tile ($54), opening into the cartridge's own
+        // replacement for it (DATA_21D790 -> DATA_21D798), as the map's
+        // cleared pass redraws it on every load.
+        map.layout[static_cast<size_t>(lockCell.screen) * Packs::Map::kScreenBytes + (lockCell.row - 2u) * 16u + lockCell.column] = 0x54;
+        opened = scratch.bus.Read8(0x21D798 + 2);
+        map.locks = {{1, lockCell, opened, {0x1CFE, 0x1CC0, 0x1CFE, 0x1CC0}}};
+        map.start = {kScreen, 2, 10};
+        map.cameraCap = 0xF0;
+        for (auto& set : map.airshipSpots) {
+            for (Packs::MapCell& c : set) c.screen = kScreen;
+        }
+        pack.maps.push_back(std::move(map));
+    }
+    auto boot = [&](std::unique_ptr<Rig>& r, const std::vector<uint8_t>* sram, const std::optional<Games::Smb3MapProgress>& progress) {
+        r = std::make_unique<Rig>();
+        r->relocate = false;
+        std::shared_ptr<const Packs::Installed> installed;
+        std::string error;
+        r->beforeCart = [&](Rig& rig) {
+            installed = Packs::Installed::Install(pack, rig.bus, error);
+            if (installed) rig.maps = installed->Smb3Maps();
+        };
+        if (!r->Boot() || !installed) {
+            std::fprintf(stderr, "install: %s\n", error.c_str());
+            return false;
+        }
+        if (sram) std::copy(sram->begin(), sram->end(), r->bus.SRAMData());
+        r->mapProgress = progress;
+        r->bus.Write8(0x70000E, 0x00);
+        r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+        for (int f = 0; f < 2400 && r->bus.Read8(0x7E0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+        for (int f = 0; f < 1500 && r->bus.Read8(0x7E0000u | Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
+        return true;
+    };
+    std::unique_ptr<Rig> r;
+    if (!boot(r, nullptr, std::nullopt)) return 1;
+    auto w8 = [&](uint32_t a) { return r->bus.Read8(a < 0x10000 ? 0x7E0000u | a : a); };
+    auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    auto rowBit = [&](uint8_t row) { return r->bus.Read8(0x21D788 + row - 2u); };
+    auto wideBit = [&](const Packs::MapCell& c, int half = 0) {
+        return (w8(Games::Smb3MapOverlay::kWideClears + half * 0x100u + (c.screen << 4 | c.column)) & rowBit(c.row)) != 0;
+    };
+    auto tileAt = [&](const Packs::MapCell& c) {
+        const uint32_t base = r->bus.Read8(0x218200 + c.screen * 2u) | (r->bus.Read8(0x218201 + c.screen * 2u) << 8);
+        return w8(0x7E0000u | ((base + 0xF0 + c.row * 16u + c.column) & 0xFFFF));
+    };
+    auto cartridgeBitmapClear = [&]() {
+        for (uint32_t x = 0; x < 0x80; ++x) {
+            if (w8(Ram::Overworld_LevelsClearedBits + x) != 0) return false;
+        }
+        return true;
+    };
+    auto onMap = [&]() { return !r->cart->InDetour() && w8(Ram::Overworld_CurrentProcess) == 0x0D; };
+    // Into a panel on the start's screen, its level ended as staged.
+    auto play = [&](const Packs::MapCell& c, bool won, uint8_t lock) {
+        poke(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(c.column << 4));
+        poke(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(c.row << 4));
+        r->Frame(0, false);
+        // A until the map is left (the map engine may still be busy), then
+        // 250 frames into the level.
+        for (int f = 0; f < 600 && w8(Ram::Overworld_CurrentProcess) == 0x0D; ++f) r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+        for (int f = 0; f < 250; ++f) {
+            r->Frame(0, false);
+            if (std::getenv("SOUP_MAP_WIDE_TRACE") && f % 25 == 0) {
+                std::printf("  t=%d process %02X tileset %02X level %02X%02X%02X  X %02X%02X Y %02X\n", f, w8(Ram::Overworld_CurrentProcess),
+                            w8(0x070A), w8(0x1EBD), w8(0x1EBC), w8(0x1EBB), w8(Ram::Overworld_Mario_XPosHi),
+                            w8(Ram::Overworld_Mario_XPosLo), w8(Ram::Overworld_Mario_YPosLo));
+            }
+        }
+        if (lock) poke(0x0746, lock);
+        poke(0x0713, won ? 0x00 : 0x01);
+        poke(0x0014, 0x01);
+        bool back = false;
+        for (int f = 0; f < 3000 && !back; ++f) {
+            r->Frame((f % 60) < 2 && !won ? Soup::Input::kStart : 0, false); // (a game over's CONTINUE)
+            back = f > 60 && onMap();
+        }
+        for (int f = 0; f < 200; ++f) r->Frame(0, false); // (a lock's reveal runs on the map)
+        return back;
+    };
+    int failures = 0;
+    auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    check(onMap() && w8(Ram::Overworld_Mario_XPosHi) == kScreen, "the map is up with Mario on screen 14");
+    const uint8_t levelTile = tileAt(level), lockTile = tileAt(lockCell);
+    check(play(level, true, 0) && wideBit(level) && cartridgeBitmapClear() && tileAt(level) != levelTile,
+          "1-1's copy on screen 14 cleared: its bit in the wide bitmap, $1D00 untouched, its panel turned");
+    const bool fortressBack = play(fortress, true, 1);
+    char what[200];
+    std::snprintf(what, sizeof what,
+                  "the fortress on screen 14 beaten with lock 1 set: the lock there opened (back %d, fortress bit %d, lock bit %d, "
+                  "lock tile $%02X, was $%02X)",
+                  fortressBack, wideBit(fortress), wideBit(lockCell), tileAt(lockCell), lockTile);
+    check(fortressBack && wideBit(fortress) && wideBit(lockCell) && tileAt(lockCell) == opened && lockTile == 0x54, what);
+    // Saved, and resumed on a fresh machine.
+    std::optional<Games::Smb3MapProgress> saved;
+    r->mapProgressSaved = [&saved](const Games::Smb3MapProgress& p) { saved = p; };
+    r->Frame(0, false);
+    r->cart->Smb3().DebugCallRoutine(0x00922D);
+    const std::vector<uint8_t> sram(r->bus.SRAMData(), r->bus.SRAMData() + r->bus.SRAMSize());
+    check(saved && saved->clears.size() == 1 && saved->clears[0].size() == 0x200, "the save keeps the wide bitmap (0x200 bytes)");
+    if (!boot(r, &sram, saved)) return 1;
+    check(onMap() && wideBit(level) && wideBit(fortress) && wideBit(lockCell) && tileAt(lockCell) == opened &&
+              tileAt(level) != levelTile,
+          "a fresh machine resumes with them all: the bits, the turned panel, the opened lock");
+    // A game over: the fortress's clear kept (world 1's mask, moved to screen
+    // 14), 1-1's dropped.
+    poke(Ram::Level_Player_MariosLives, 0x00);
+    play({kScreen, 8, 2}, false, 0);
+    for (int f = 0; f < 600; ++f) r->Frame(0, false);
+    check(onMap() && wideBit(fortress) && !wideBit(level),
+          std::string("a game over keeps the fortress's clear (") + (wideBit(fortress) ? "kept" : "LOST") + ") and drops 1-1's (" +
+              (wideBit(level) ? "KEPT" : "dropped") + ")");
+    r->Frame(0, true);
+    if (!shot.empty()) r->WritePpm(shot);
+    std::printf("\nMAP-WIDE: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -3314,7 +3473,7 @@ int main(int argc, char** argv) {
     bool mapAbTamper = false;
     std::string mapStartShot;
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -3394,6 +3553,10 @@ int main(int argc, char** argv) {
         else if (a == "--map-links") mode = Mode::MapLinks;
         else if (a == "--map-styles") mode = Mode::MapStyles;
         else if (a == "--map-games") mode = Mode::MapGames;
+        else if (a == "--map-wide") {
+            mode = Mode::MapWide;
+            if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
+        }
         else if (a == "--map-warp") {
             mode = Mode::MapWarp;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -3460,6 +3623,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapStyles) return RunMapStyles();
     if (mode == Mode::MapGames) return RunMapGames();
     if (mode == Mode::MapWarp) return RunMapWarp(mapStartShot);
+    if (mode == Mode::MapWide) return RunMapWide(mapStartShot);
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
