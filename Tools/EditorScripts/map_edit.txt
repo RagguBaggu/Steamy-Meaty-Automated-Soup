@@ -1,0 +1,31 @@
+# SMASEditor --ui-script: the map editor's tools, driven as a person would.
+# Run from the repo root:
+#   SMASEditor --ui-tab maps --ui-copy-world 1 --ui-pack build/ew/ui-pack --ui-script Tools/EditorScripts/map_edit.txt
+# (world 2's map copied into a new pack). Squares are screen column row.
+wait 10
+# Paint: the brush onto a sand square, undone and redone.
+tool 0
+brush 50
+click 0 3 5
+expect-tile 0 3 5 50
+expect-dirty 1
+key ctrl+z
+expect-tile 0 3 5 43
+key ctrl+y
+expect-tile 0 3 5 50
+# Pick a tile up with the right button (the palm, $46) and paint it.
+rclick 0 4 5
+click 0 7 5
+expect-tile 0 7 5 46
+# A panel on an empty square, then removed.
+tool 1
+expect-panels 47
+click 0 3 5
+expect-panels 48
+key delete
+expect-panels 47
+# Save, and the folder holds what the editor has.
+save
+expect-dirty 0
+expect-saved
+shot build/ew/ui_script.bmp

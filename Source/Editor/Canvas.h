@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Games/Common/Foreign.h"
+#include "Packs/Pack.h"
 
 namespace Games::SMAS {
 class Cartridge;
@@ -74,5 +75,25 @@ struct MapCanvas {
 // the caller powers it on again.
 std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
                                         std::string& error);
+
+// What a map looks like (E2 step 5): a world's map loaded once, its BG1
+// characters and palettes kept, and tileset 0's Map16 table -- enough to draw
+// any map from its own data at once, as an edit happens, rather than through
+// the cartridge. The graphics are the same for every world but world 5's sky;
+// the map palette (CGRAM rows 4-7) is each world's.
+struct MapGraphics {
+    std::vector<uint8_t> vram, cgram;
+    uint32_t chrBase = 0;          // words
+    std::vector<uint8_t> map16;    // 512 metatiles x 8 bytes: top-left, bottom-left, top-right, bottom-right
+};
+std::optional<MapGraphics> CaptureMapGraphics(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
+                                              std::string& error);
+
+// `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
+// layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from
+// the second page as CODE_29BE21 marks them.
+LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look);
+// The 256 map tiles, 16 to a row (a 256 x 256 picture).
+LevelCanvas RenderMapTiles(const MapGraphics& look);
 
 } // namespace Editor

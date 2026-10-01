@@ -25,6 +25,11 @@
 // names the level and a double-click, or F5 on the selected one, plays it),
 // the start ringed and the map sprites labelled.
 //
+// E2, step 5: editing maps (Editor/MapEditor.h). The maps tab opens a pack
+// (a folder; Open, New, Save or Ctrl+S) and lists its maps under the
+// cartridge's worlds; a world can be copied into the pack to start from. A
+// pack map is edited on the canvas, with its inspector on the right.
+//
 // `--self-test` drives that same path with no input and a hidden window: in
 // each game it plays the first level, waits for the player to be in control
 // with a picture on screen, kills him and requires the death to be listed,
@@ -35,6 +40,20 @@
 // there the hurt timer is checked instead). And it builds every level's
 // canvas, and every world's map; `--canvas-dump DIR` writes each as a .bmp
 // to look at (`--maps-only`: the maps alone). Exit 1 on a failure.
+//
+// `--ui-shot FILE [--ui-tab TAB] [--ui-select N] [--ui-pack FOLDER]` runs the
+// editor itself with a hidden window -- TAB (a game's spec or "maps") and its
+// Nth entry picked (in the maps tab, 100 + i is the pack's map i), with the
+// pack in FOLDER open -- and writes the window as a .bmp after a few frames:
+// the UI, for a self-test to look at without taking the desktop.
+// `--ui-copy-world N` copies world N into the pack first, as the maps tab's
+// button does, and picks the copy. `--ui-script FILE` then drives it, a line
+// a frame (after `wait N`, N frames): `tool N` (0 tiles, 1 panels, 2
+// sprites, 3 start, 4 locks), `brush HEX`, `click S C R` / `rclick S C R`
+// (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
+// `save`, `shot FILE`, and the checks `expect-tile S C R HEX`,
+// `expect-panels N`, `expect-dirty 0|1` and `expect-saved` (the folder loads
+// back equal); it ends with the checks' tally and exit 1 on a failure.
 //
 // `--shot SPEC FILE` (Packs/PlaySpec.h's forms) plays that level the editor's
 // way with a hidden window, waits for normal play and a second more, and
@@ -49,9 +68,11 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -61,8 +82,11 @@
 #include "Core/Input.h"
 #include "Games/Common/PlayerCheats.h"
 #include "Editor/Canvas.h"
+#include "Editor/MapEditor.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Vanilla.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
 #include "Randomizer/Catalog.h"
@@ -85,6 +109,8 @@ constexpr std::array<EditorGame, 3> kGames = {{
 // warp zone.
 constexpr int kMapsTab = static_cast<int>(kGames.size());
 constexpr int kMapWorlds = 9;
+// In the maps tab, `selected` from here on is a pack map's index.
+constexpr int kPackMapBase = 100;
 constexpr const EditorGame& kSmb3 = kGames[2];
 
 // The map sprites' names (Misc_Defines_SMB3.asm's SpriteID_OWSprXX), as
@@ -217,6 +243,13 @@ int main(int argc, char** argv) {
     const char* canvasDumpDir = nullptr;
     const char* shotSpec = nullptr;
     const char* shotFile = nullptr;
+    const char* uiShotFile = nullptr;
+    std::string uiTab;
+    int uiSelect = 0;
+    const char* uiPack = nullptr;
+    int uiCopyWorld = -1;
+    const char* uiScript = nullptr;
+    std::string uiScriptShot; // the script's next picture
     bool selfTest = false;
     bool mapsOnly = false; // --self-test's map checks alone
     for (int i = 1; i < argc; ++i) {
@@ -224,6 +257,12 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--canvas-dump") == 0 && i + 1 < argc) canvasDumpDir = argv[++i];
         else if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
         else if (std::strcmp(argv[i], "--maps-only") == 0) mapsOnly = true;
+        else if (std::strcmp(argv[i], "--ui-shot") == 0 && i + 1 < argc) uiShotFile = argv[++i];
+        else if (std::strcmp(argv[i], "--ui-tab") == 0 && i + 1 < argc) uiTab = argv[++i];
+        else if (std::strcmp(argv[i], "--ui-select") == 0 && i + 1 < argc) uiSelect = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--ui-pack") == 0 && i + 1 < argc) uiPack = argv[++i];
+        else if (std::strcmp(argv[i], "--ui-copy-world") == 0 && i + 1 < argc) uiCopyWorld = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--ui-script") == 0 && i + 1 < argc) uiScript = argv[++i];
         else if (std::strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
             shotSpec = argv[++i];
             shotFile = argv[++i];
@@ -231,7 +270,7 @@ int main(int argc, char** argv) {
     }
 
     Platform::HostWindow host;
-    if (!host.Open("SMAS Level Editor v" SMASPORT_VERSION, 1440, 840, selfTest || shotSpec)) {
+    if (!host.Open("SMAS Level Editor v" SMASPORT_VERSION, 1440, 840, selfTest || shotSpec || uiShotFile || uiScript)) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1); // vsync paces the loop; the game keeps its own clock below
@@ -259,7 +298,7 @@ int main(int argc, char** argv) {
     }
 
     Platform::AudioOut audio;
-    if (!selfTest && !shotSpec) audio.Open();
+    if (!selfTest && !shotSpec && !uiShotFile && !uiScript) audio.Open();
     Platform::PictureTexture picture;
     picture.Create();
     std::array<uint32_t, Soup::PPU::kScreenWidth * Soup::PPU::kScreenHeight> framebuffer{};
@@ -286,6 +325,11 @@ int main(int argc, char** argv) {
     // and the panel picked on it (an index in Randomizer::Levels(3), or -1).
     std::optional<Editor::MapCanvas> map;
     int mapPanel = -1;
+    // The pack being edited (E2 step 5), and the folder it lives in.
+    std::optional<Packs::Pack> pack;
+    std::string packFolder = "Packs/my-maps";
+    std::string packStatus;
+    std::array<std::optional<Editor::MapGraphics>, kMapWorlds> looks; // each world's, once needed
 
     // The toggles into a start: who plays, his power-up, the star.
     auto ApplyToggles = [&](const EditorGame& game, Games::ForeignStart& start) {
@@ -349,6 +393,48 @@ int main(int argc, char** argv) {
         canvasNote = built ? std::string() : error;
         return built;
     };
+    // World `world`'s map graphics (Editor::MapGraphics), the same way.
+    auto CaptureLook = [&](int world) -> std::optional<Editor::MapGraphics> {
+        if (!cart) return std::nullopt;
+        std::string error;
+        std::optional<Editor::MapGraphics> look = Editor::CaptureMapGraphics(*cart, machine, static_cast<uint8_t>(world), error);
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        return look;
+    };
+    // The map editor, drawing with each world's graphics as it first needs them.
+    Editor::MapEditor mapEditor({[&](int world) -> const Editor::MapGraphics* {
+                                     if (world < 0 || world >= kMapWorlds || playing) return nullptr;
+                                     if (!looks[static_cast<size_t>(world)]) looks[static_cast<size_t>(world)] = CaptureLook(world);
+                                     return looks[static_cast<size_t>(world)] ? &*looks[static_cast<size_t>(world)] : nullptr;
+                                 },
+                                 &machine.bus});
+    auto SavePack = [&]() {
+        if (!pack) return;
+        std::string error;
+        if (Packs::Save(*pack, packFolder, error)) {
+            mapEditor.MarkSaved();
+            packStatus = "Saved to " + packFolder + ".";
+        } else {
+            packStatus = "Not saved: " + error;
+        }
+    };
+    if (uiPack) {
+        std::string error;
+        pack = Packs::Load(uiPack, error);
+        packFolder = uiPack;
+        if (!pack) std::printf("--ui-pack %s: %s\n", uiPack, error.c_str());
+    }
+    if (uiCopyWorld >= 0 && uiCopyWorld < kMapWorlds) {
+        if (!pack) {
+            pack = Packs::Pack{};
+            pack->id = pack->name = "ui-shot";
+        }
+        if (std::optional<Packs::Map> copy = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(uiCopyWorld), "Copied world")) {
+            pack->maps.push_back(std::move(*copy));
+            uiSelect = kPackMapBase + static_cast<int>(pack->maps.size()) - 1;
+        }
+    }
     auto ShowCanvas = [&](std::optional<Editor::LevelCanvas> built) {
         for (uint64_t texture : canvasScreens) Platform::DestroyTexture(texture);
         canvasScreens.clear();
@@ -665,6 +751,24 @@ int main(int argc, char** argv) {
                 }
             }
             check(built == kMapWorlds, "every world's map builds a canvas (" + std::to_string(built) + " of 9)" + notes);
+
+            // And the editor's own drawing of a map (Editor::RenderMap, from
+            // the map's data with the world's graphics) is the cartridge's
+            // picture, pixel for pixel, for every world's imported map.
+            int same = 0;
+            std::string differ;
+            for (int world = 0; world < kMapWorlds; ++world) {
+                const std::optional<Editor::MapCanvas> m = BuildMap(world);
+                const std::optional<Editor::MapGraphics> look = CaptureLook(world);
+                const std::optional<Packs::Map> map = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(world), "map");
+                if (m && look && map && Editor::RenderMap(*map, *look).rgba == m->picture.rgba) {
+                    ++same;
+                } else {
+                    differ += " w" + std::to_string(world + 1);
+                }
+            }
+            check(same == kMapWorlds, "the editor draws every world's map from its data as the cartridge does (" +
+                                          std::to_string(same) + " of 9)" + (differ.empty() ? "" : ", differ:" + differ));
         }
 
         std::printf("\nEDITOR SELF-TEST: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures,
@@ -680,6 +784,102 @@ int main(int argc, char** argv) {
     double accumulator = 0.0;
 
     bool running = true;
+    int uiShotFrames = 0; // --ui-shot: frames drawn so far
+    // --ui-script: its lines, where it is, and its checks' tally.
+    std::vector<std::string> scriptLines;
+    if (uiScript) {
+        std::ifstream in(uiScript);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty() && line[0] != '#') scriptLines.push_back(line);
+        }
+    }
+    size_t scriptAt = 0;
+    int scriptWait = 0, scriptFailures = 0, scriptChecks = 0;
+    auto scriptCheck = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        ++scriptChecks;
+        if (!ok) ++scriptFailures;
+    };
+    // The script's next line, before the frame's input is read.
+    auto ScriptStep = [&]() {
+        if (scriptWait > 0) {
+            --scriptWait;
+            return;
+        }
+        if (uiShotFrames == 3) selected = uiSelect; // (once the tab is up: switching to it picks its first entry)
+        if (uiShotFrames < 5 || scriptAt >= scriptLines.size()) return;
+        std::istringstream line(scriptLines[scriptAt++]);
+        std::string op;
+        line >> op;
+        auto cell = [&]() {
+            unsigned s = 0, c = 0, r = 0;
+            line >> s >> c >> r;
+            return Packs::MapCell{static_cast<uint8_t>(s), static_cast<uint8_t>(c), static_cast<uint8_t>(r)};
+        };
+        auto tileAt = [&](const Packs::Map& m, const Packs::MapCell& c) {
+            return m.layout[static_cast<size_t>(c.screen) * Packs::Map::kScreenBytes + static_cast<size_t>(c.row - 2) * 16 + c.column];
+        };
+        ImGuiIO& sio = ImGui::GetIO();
+        if (op == "wait") {
+            line >> scriptWait;
+        } else if (op == "tool") {
+            int t = 0;
+            line >> t;
+            mapEditor.SetTool(t);
+        } else if (op == "brush") {
+            std::string hex;
+            line >> hex;
+            mapEditor.SetBrush(static_cast<uint8_t>(std::strtoul(hex.c_str(), nullptr, 16)));
+        } else if (op == "click" || op == "rclick") {
+            ImVec2 at;
+            if (mapEditor.SquareOnScreen(cell(), at)) {
+                const int button = op == "click" ? 0 : 1;
+                sio.AddMousePosEvent(at.x, at.y);
+                sio.AddMouseButtonEvent(button, true);
+                sio.AddMouseButtonEvent(button, false); // (the queue trickles: down this frame, up the next)
+            }
+            scriptWait = 2;
+        } else if (op == "key") {
+            std::string k;
+            line >> k;
+            const ImGuiKey key = k == "ctrl+z" ? ImGuiKey_Z : k == "ctrl+y" ? ImGuiKey_Y : ImGuiKey_Delete;
+            const bool ctrl = k.rfind("ctrl+", 0) == 0;
+            if (ctrl) sio.AddKeyEvent(ImGuiMod_Ctrl, true);
+            sio.AddKeyEvent(key, true);
+            sio.AddKeyEvent(key, false);
+            if (ctrl) sio.AddKeyEvent(ImGuiMod_Ctrl, false);
+            scriptWait = 2;
+        } else if (op == "save") {
+            SavePack();
+        } else if (op == "shot") {
+            line >> uiScriptShot;
+        } else if (op == "expect-tile") {
+            const Packs::MapCell c = cell();
+            std::string hex;
+            line >> hex;
+            const unsigned want = static_cast<unsigned>(std::strtoul(hex.c_str(), nullptr, 16));
+            const Packs::Map* m = mapEditor.EditedMap();
+            char what[96];
+            std::snprintf(what, sizeof what, "tile at screen %u column %u row %u is $%02X (it is $%02X)", c.screen, c.column,
+                          c.row, want, m ? tileAt(*m, c) : 0u);
+            scriptCheck(m && tileAt(*m, c) == want, what);
+        } else if (op == "expect-panels") {
+            size_t n = 0;
+            line >> n;
+            const Packs::Map* m = mapEditor.EditedMap();
+            scriptCheck(m && m->panels.size() == n,
+                        "the map has " + std::to_string(n) + " panels (it has " + std::to_string(m ? m->panels.size() : 0) + ")");
+        } else if (op == "expect-dirty") {
+            int d = 0;
+            line >> d;
+            scriptCheck(mapEditor.Dirty() == (d != 0), std::string("the pack is ") + (d ? "changed" : "saved"));
+        } else if (op == "expect-saved") {
+            std::string error;
+            const std::optional<Packs::Pack> back = Packs::Load(packFolder, error);
+            scriptCheck(back && pack && *back == *pack, "the folder loads back as the pack is" + (error.empty() ? "" : " (" + error + ")"));
+        }
+    };
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -690,6 +890,7 @@ int main(int argc, char** argv) {
             }
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !io.WantTextInput) {
                 const SDL_Keycode key = event.key.key;
+                if (key == SDLK_S && (event.key.mod & SDL_KMOD_CTRL) && !playing) SavePack();
                 if (key == SDLK_F5 && !playing && gameTab == kMapsTab) {
                     if (mapPanel >= 0) Play(kSmb3, Randomizer::Levels(kSmb3.index)[static_cast<size_t>(mapPanel)]);
                 } else if (key == SDLK_F5 && !playing &&
@@ -729,7 +930,12 @@ int main(int argc, char** argv) {
             canvasKey = gameTab << 16 | selected;
             map.reset();
             mapPanel = -1;
-            if (gameTab == kMapsTab) {
+            mapEditor.Edit(nullptr, -1);
+            if (gameTab == kMapsTab && selected >= kPackMapBase) {
+                // A pack map: the map editor draws it.
+                ShowCanvas(std::nullopt);
+                if (pack) mapEditor.Edit(&*pack, selected - kPackMapBase);
+            } else if (gameTab == kMapsTab) {
                 std::optional<Editor::MapCanvas> built = BuildMap(selected);
                 if (built) {
                     ShowCanvas(std::move(built->picture));
@@ -743,6 +949,7 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (uiScript) ScriptStep();
         host.NewFrame();
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         constexpr float kListWidth = 360.0f;
@@ -761,13 +968,14 @@ int main(int argc, char** argv) {
         ImGui::BeginDisabled(playing);
         if (ImGui::BeginTabBar("games")) {
             for (int g = 0; g < static_cast<int>(kGames.size()); ++g) {
-                if (ImGui::BeginTabItem(kGames[g].spec)) {
+                const ImGuiTabItemFlags pick = uiShotFrames == 0 && uiTab == kGames[g].spec ? ImGuiTabItemFlags_SetSelected : 0;
+                if (ImGui::BeginTabItem(kGames[g].spec, nullptr, pick)) {
                     if (gameTab != g) selected = 0;
                     gameTab = g;
                     ImGui::EndTabItem();
                 }
             }
-            if (ImGui::BeginTabItem("maps")) {
+            if (ImGui::BeginTabItem("maps", nullptr, uiShotFrames == 0 && uiTab == "maps" ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (gameTab != kMapsTab) selected = 0;
                 gameTab = kMapsTab;
                 ImGui::EndTabItem();
@@ -775,12 +983,59 @@ int main(int argc, char** argv) {
             ImGui::EndTabBar();
         }
         ImGui::TextDisabled("%s", gameTab == kMapsTab ? "Super Mario Bros. 3: the world maps" : kGames[gameTab].name);
+        if (gameTab == kMapsTab) {
+            // The pack: a folder of pack.json and content.bin.
+            char folder[260];
+            std::snprintf(folder, sizeof folder, "%s", packFolder.c_str());
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::InputText("##folder", folder, sizeof folder)) packFolder = folder;
+            if (ImGui::Button("Open")) {
+                std::string error;
+                std::optional<Packs::Pack> opened = Packs::Load(packFolder, error);
+                if (opened) {
+                    mapEditor.Edit(nullptr, -1);
+                    pack = std::move(opened);
+                    mapEditor.MarkSaved();
+                    selected = pack->maps.empty() ? 0 : kPackMapBase;
+                    canvasKey = -1;
+                    packStatus = "Opened " + packFolder + ".";
+                } else {
+                    packStatus = "Not opened: " + error;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("New")) {
+                mapEditor.Edit(nullptr, -1);
+                pack = Packs::Pack{};
+                pack->id = std::filesystem::path(packFolder).filename().string();
+                pack->name = pack->id;
+                mapEditor.MarkSaved();
+                selected = 0;
+                canvasKey = -1;
+                packStatus = "A new pack; Save writes it to the folder.";
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!pack);
+            if (ImGui::Button(mapEditor.Dirty() ? "Save*" : "Save")) SavePack();
+            ImGui::EndDisabled();
+            if (!packStatus.empty()) ImGui::TextWrapped("%s", packStatus.c_str());
+        }
         const std::span<const Randomizer::LevelEntry> levels =
             gameTab == kMapsTab ? std::span<const Randomizer::LevelEntry>() : Randomizer::Levels(kGames[gameTab].index);
         ImGui::BeginChild("list", ImVec2(0, -400.0f), ImGuiChildFlags_Borders);
         for (int world = 0; gameTab == kMapsTab && world < kMapWorlds; ++world) {
             const std::string label = world == 8 ? std::string("World 9 (the warp zone)") : "World " + std::to_string(world + 1);
             if (ImGui::Selectable(label.c_str(), selected == world)) selected = world;
+        }
+        if (gameTab == kMapsTab && pack) {
+            ImGui::SeparatorText(("The pack's maps (" + pack->name + ")").c_str());
+            for (size_t i = 0; i < pack->maps.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                const int key = kPackMapBase + static_cast<int>(i);
+                if (ImGui::Selectable(pack->maps[i].name.c_str(), selected == key)) selected = key;
+                ImGui::PopID();
+            }
+            if (pack->maps.empty()) ImGui::TextDisabled("None yet: copy a world into the pack to start one.");
         }
         for (size_t i = 0; i < levels.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
@@ -794,6 +1049,60 @@ int main(int argc, char** argv) {
             ImGui::PopID();
         }
         ImGui::EndChild();
+        if (gameTab == kMapsTab && selected < kPackMapBase) {
+            // A world into the pack, as the start of a map of one's own.
+            if (ImGui::Button("Copy this world into the pack")) {
+                if (!pack) {
+                    pack = Packs::Pack{};
+                    pack->id = std::filesystem::path(packFolder).filename().string();
+                    pack->name = pack->id;
+                }
+                std::string name = "World " + std::to_string(selected + 1);
+                for (int n = 2; pack->FindMap(name); ++n) name = "World " + std::to_string(selected + 1) + " (" + std::to_string(n) + ")";
+                if (std::optional<Packs::Map> copy = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(selected), name)) {
+                    mapEditor.Edit(nullptr, -1);
+                    pack->maps.push_back(std::move(*copy));
+                    selected = kPackMapBase + static_cast<int>(pack->maps.size()) - 1;
+                    packStatus = "Copied; not saved yet.";
+                }
+            }
+        } else if (gameTab == kMapsTab && pack && selected - kPackMapBase < static_cast<int>(pack->maps.size())) {
+            const size_t i = static_cast<size_t>(selected - kPackMapBase);
+            // The campaign order: the throne room leads to the next map.
+            ImGui::BeginDisabled(i == 0);
+            if (ImGui::Button("Up")) {
+                mapEditor.Edit(nullptr, -1);
+                std::swap(pack->maps[i], pack->maps[i - 1]);
+                --selected;
+                canvasKey = -1;
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(i + 1 >= pack->maps.size());
+            if (ImGui::Button("Down")) {
+                mapEditor.Edit(nullptr, -1);
+                std::swap(pack->maps[i], pack->maps[i + 1]);
+                ++selected;
+                canvasKey = -1;
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Remove")) {
+                mapEditor.Edit(nullptr, -1);
+                const std::string name = pack->maps[i].name;
+                pack->maps.erase(pack->maps.begin() + static_cast<ptrdiff_t>(i));
+                // Links to it go back to the cartridge's 1-1.
+                for (Packs::Map& other : pack->maps) {
+                    for (Packs::MapPanel& p : other.panels) {
+                        if (p.content.kind == Packs::PanelContent::Kind::MapLink && p.content.level == name) p.content = {};
+                    }
+                }
+                selected = 0;
+                canvasKey = -1;
+                packStatus = "Removed; not saved yet.";
+            }
+            ImGui::TextDisabled("Up/Down: the campaign order (a throne room\nleads to the next map).");
+        }
         ImGui::EndDisabled();
 
         // The test toggles: who plays, his power-up and the star go into the
@@ -827,7 +1136,19 @@ int main(int argc, char** argv) {
         // The viewport: the game while playing, otherwise what will be the
         // level canvas (E1 step 3).
         const ImVec2 viewPos(vp->WorkPos.x + kListWidth, vp->WorkPos.y);
-        const ImVec2 viewSize(vp->WorkSize.x - kListWidth, vp->WorkSize.y);
+        const bool editingMap = !playing && gameTab == kMapsTab && mapEditor.Map() >= 0;
+        constexpr float kInspectorWidth = 420.0f;
+        const ImVec2 viewSize(vp->WorkSize.x - kListWidth - (editingMap ? kInspectorWidth : 0.0f), vp->WorkSize.y);
+        if (editingMap) {
+            mapEditor.HandleKeys();
+            ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - kInspectorWidth, vp->WorkPos.y));
+            ImGui::SetNextWindowSize(ImVec2(kInspectorWidth, vp->WorkSize.y));
+            ImGui::Begin("Inspector", nullptr,
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar);
+            mapEditor.DrawInspector();
+            ImGui::End();
+        }
         if (playing) {
             ImVec2 topLeft, bottomRight;
             Platform::PictureRect(viewPos, viewSize, 0, true, topLeft, bottomRight);
@@ -844,7 +1165,10 @@ int main(int argc, char** argv) {
             ImGui::SetNextItemWidth(90.0f);
             ImGui::Combo("Zoom", &zoom, kZooms, 5);
             ImGui::SameLine();
-            if (canvas && map) {
+            if (editingMap) {
+                ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Ctrl+S: save the pack");
+                mapEditor.DrawCanvas(zoom);
+            } else if (canvas && map) {
                 ImGui::TextDisabled("%d screen%s   click a panel to pick it, double-click to play it", canvas->screens,
                                     canvas->screens == 1 ? "" : "s");
             } else if (canvas) {
@@ -852,7 +1176,7 @@ int main(int argc, char** argv) {
             } else {
                 ImGui::TextDisabled("%s", canvasNote.c_str());
             }
-            if (canvas) {
+            if (canvas && !editingMap) {
                 const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ScrollbarSize - 4.0f;
                 const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / static_cast<float>(canvas->height)))
                                               : static_cast<float>(zoom);
@@ -919,7 +1243,59 @@ int main(int argc, char** argv) {
         }
 
         ImGui::Render();
-        host.Present();
+        if (uiScript) {
+            // --ui-script: a shot when asked, and the tally at the end.
+            ++uiShotFrames;
+            if (!uiScriptShot.empty()) {
+                int w = 0, h = 0;
+                const std::vector<uint32_t> pixels = host.Capture(w, h);
+                Editor::LevelCanvas shot;
+                const int screens = (w + Editor::LevelCanvas::kScreenWidth - 1) / Editor::LevelCanvas::kScreenWidth;
+                shot.screens = screens;
+                shot.height = h;
+                shot.rgba.assign(static_cast<size_t>(screens) * Editor::LevelCanvas::kScreenWidth * static_cast<size_t>(h), 0);
+                for (int y = 0; y < h; ++y) {
+                    std::copy_n(pixels.begin() + static_cast<ptrdiff_t>(y) * w, w,
+                                shot.rgba.begin() + static_cast<ptrdiff_t>(y) * screens * Editor::LevelCanvas::kScreenWidth);
+                }
+                if (w > 0) WriteBmp(uiScriptShot, shot);
+                uiScriptShot.clear();
+            }
+            if (scriptAt >= scriptLines.size() && scriptWait == 0 && uiShotFrames > 5) {
+                std::printf("\nUI SCRIPT: %s (%d of %d checks)\n", scriptFailures ? "FAIL" : "PASS", scriptChecks - scriptFailures,
+                            scriptChecks);
+                running = false;
+            }
+        } else if (uiShotFile) {
+            // --ui-shot: the tab's entry picked once the tab is up, a few
+            // frames for the canvas and the layout, then the picture.
+            if (uiShotFrames == 1) selected = uiSelect;
+            if (++uiShotFrames == 6) {
+                int w = 0, h = 0;
+                const std::vector<uint32_t> pixels = host.Capture(w, h);
+                Editor::LevelCanvas shot;
+                shot.screens = 1;
+                shot.height = h;
+                shot.rgba = pixels;
+                // (a canvas is 256 wide a screen; the window is not)
+                if (w > 0) {
+                    std::vector<uint32_t> fitted;
+                    const int screens = (w + Editor::LevelCanvas::kScreenWidth - 1) / Editor::LevelCanvas::kScreenWidth;
+                    fitted.assign(static_cast<size_t>(screens) * Editor::LevelCanvas::kScreenWidth * static_cast<size_t>(h), 0);
+                    for (int y = 0; y < h; ++y) {
+                        std::copy_n(pixels.begin() + static_cast<ptrdiff_t>(y) * w, w,
+                                    fitted.begin() + static_cast<ptrdiff_t>(y) * screens * Editor::LevelCanvas::kScreenWidth);
+                    }
+                    shot.screens = screens;
+                    shot.rgba = std::move(fitted);
+                    WriteBmp(uiShotFile, shot);
+                }
+                std::printf("--ui-shot %s: %dx%d%s\n", uiShotFile, w, h, w > 0 ? "" : " (no framebuffer)");
+                running = false;
+            }
+        } else {
+            host.Present();
+        }
         // Without a game frame due, rest a display frame's worth.
         if (framesRun == 0 && !playing) SDL_DelayNS(16'000'000);
     }
@@ -928,5 +1304,5 @@ int main(int argc, char** argv) {
     picture.Destroy();
     audio.Close();
     host.Close();
-    return 0;
+    return uiScript && scriptFailures > 0 ? 1 : 0;
 }

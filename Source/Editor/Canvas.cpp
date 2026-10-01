@@ -212,23 +212,93 @@ std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Mac
 
 } // namespace
 
-std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
-                                        std::string& error) {
-    // A new game at `world`: SMB3's title menu taken with Start, then the map
-    // is up once the map engine idles ($0729 = $0D) in that world ($0727).
+namespace {
+
+// A new game at `world`: SMB3's title menu taken with Start, then the map is
+// up once the map engine idles ($0729 = $0D) in that world ($0727).
+bool EnterWorldMap(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world) {
     constexpr uint32_t kTitleDone = 0x0103, kProcess = 0x0729, kWorld = 0x0727;
     const uint8_t* wram = machine.bus.Wram();
     machine.bus.Write8(0x70000E, 0x00); // the save file the launch reads (as RandomizerCheck's Smb3ToMap)
     cart.DebugLaunchFromGameSelect(8, world, 0x00);
-    bool onMap = false;
-    for (int f = 0; f < 3000 && !onMap; ++f) {
+    for (int f = 0; f < 3000; ++f) {
         const bool title = cart.ActiveGameX2() == 8 && wram[kTitleDone] == 0;
         machine.input.DebugSetState(0, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
         machine.input.DebugSetState(1, 0);
         cart.RunFrame();
-        onMap = cart.ActiveGameX2() == 8 && wram[kTitleDone] != 0 && wram[kProcess] == 0x0D && wram[kWorld] == world;
+        if (cart.ActiveGameX2() == 8 && wram[kTitleDone] != 0 && wram[kProcess] == 0x0D && wram[kWorld] == world) return true;
     }
-    if (!onMap) {
+    return false;
+}
+
+// One metatile's four tiles at (px, py), from `look`.
+void DrawMetatile(LevelCanvas& canvas, const MapGraphics& look, int px, int py, uint32_t metatile) {
+    const Bg1 bg{look.vram.data(), look.cgram.data(), look.chrBase, 0};
+    auto word = [&](uint32_t at) { return static_cast<uint16_t>(look.map16[at] | (look.map16[at + 1] << 8)); };
+    const uint32_t tiles = (metatile & 0x1FF) * 8u;
+    DrawTile(canvas, bg, px, py, word(tiles));
+    DrawTile(canvas, bg, px, py + 8, word(tiles + 2));
+    DrawTile(canvas, bg, px + 8, py, word(tiles + 4));
+    DrawTile(canvas, bg, px + 8, py + 8, word(tiles + 6));
+}
+
+} // namespace
+
+std::optional<MapGraphics> CaptureMapGraphics(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
+                                              std::string& error) {
+    if (!EnterWorldMap(cart, machine, world)) {
+        error = "the map did not load";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+    MapGraphics look;
+    look.vram.assign(bg->vram, bg->vram + 0x10000);
+    look.cgram.assign(bg->cgram, bg->cgram + 512);
+    look.chrBase = bg->chrBase;
+    Soup::Bus& bus = machine.bus;
+    const uint32_t table = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80)) << 16) | bus.Read8(kDATA_21CE5A) |
+                           (static_cast<uint32_t>(bus.Read8(kDATA_21CE5A + 1)) << 8);
+    for (uint32_t i = 0; i < 512u * 8u; ++i) look.map16.push_back(bus.Read8(table + i));
+    return look;
+}
+
+LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look) {
+    LevelCanvas canvas;
+    canvas.screens = map.screens;
+    canvas.height = MapCanvas::kRows * 16;
+    canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height),
+                       Rgba(static_cast<uint16_t>(look.cgram[0] | (look.cgram[1] << 8))));
+    const bool darkLand = (map.style.features & Packs::kFeatureDarkLandLook) != 0;
+    for (int screen = 0; screen < map.screens; ++screen) {
+        for (int row = 0; row < MapCanvas::kRows; ++row) {
+            for (int column = 0; column < 16; ++column) {
+                const size_t at = static_cast<size_t>(screen) * Packs::Map::kScreenBytes + static_cast<size_t>(row) * 16 +
+                                  static_cast<size_t>(column);
+                uint32_t metatile = at < map.layout.size() ? map.layout[at] : 0;
+                if (darkLand && screen == 0 && metatile < 3) metatile += 0x100;
+                DrawMetatile(canvas, look, screen * LevelCanvas::kScreenWidth + column * 16, row * 16, metatile);
+            }
+        }
+    }
+    return canvas;
+}
+
+LevelCanvas RenderMapTiles(const MapGraphics& look) {
+    LevelCanvas canvas;
+    canvas.screens = 1;
+    canvas.height = 256;
+    canvas.rgba.assign(256u * 256u, Rgba(static_cast<uint16_t>(look.cgram[0] | (look.cgram[1] << 8))));
+    for (uint32_t tile = 0; tile < 256; ++tile) {
+        DrawMetatile(canvas, look, static_cast<int>(tile % 16) * 16, static_cast<int>(tile / 16) * 16, tile);
+    }
+    return canvas;
+}
+
+std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
+                                        std::string& error) {
+    const uint8_t* wram = machine.bus.Wram();
+    if (!EnterWorldMap(cart, machine, world)) {
         error = "the map did not load";
         return std::nullopt;
     }

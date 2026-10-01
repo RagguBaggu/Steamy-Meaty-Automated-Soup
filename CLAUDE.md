@@ -946,7 +946,12 @@ here.
   Step 4: a map's style is a preset (its palette and tile animation, given
   to the slot by the overlay) plus `Games::Smb3MapFeature` toggles, which
   answer the map code's `world == N` tests (`Game::MapStyle`,
-  `LevelEngine::StyleZ`); `--map-styles` sees each act.
+  `LevelEngine::StyleZ`); `--map-styles` sees each act. Step 5 is the
+  editing itself (`Editor/MapEditor.h`: tiles, panels, sprites, start,
+  locks, style, undo, save), drawing a map from its data
+  (`Editor::RenderMap`, pixel-identical to the cartridge's). `SMASEditor
+  --ui-shot` / `--ui-script` picture and drive the editor from a hidden
+  window (`HostWindow::Capture`); `Tools/EditorScripts/map_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

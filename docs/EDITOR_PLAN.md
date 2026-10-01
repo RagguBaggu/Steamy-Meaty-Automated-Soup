@@ -1360,3 +1360,41 @@ check can reuse.
 - **Not yet seen to act** (read against the listing only): no edge scroll,
   no N-Spade, the canoe's reload and the warp zone's pieces. They get
   played in step 6.
+
+### E2, step 5: editing maps (2026-10-01)
+
+- **The pack in the editor:** the maps tab has a pack folder with Open,
+  New and Save (and Ctrl+S); its maps are listed under the cartridge's
+  nine worlds. "Copy this world into the pack" starts a map from a world
+  (`Packs::Smb3VanillaMap`); Up/Down set the campaign order (the throne
+  room leads to the next map); Remove sends links to it back to 1-1.
+- **Drawing as you edit** (`Editor::CaptureMapGraphics`, `RenderMap`,
+  `RenderMapTiles`): each world's map is loaded once for its graphics and
+  palettes, and a map is drawn from its own data through tileset 0's Map16
+  table, Dark Land's second page included. The map self-test now requires
+  this drawing to be the cartridge's picture pixel for pixel for every
+  world's imported map (9 of 9). A style draws with its preset's palette
+  and, with the sky look, world 5's graphics.
+- **`Editor::MapEditor`** (`Editor/MapEditor.h`): the tools are Tiles
+  (paint, right-click picks a tile up, a picker of the 256 map tiles),
+  Panels (click one to pick it, an empty square to add one, drag to move,
+  Delete; it opens a panel of SMB3's -- every panel of the nine maps, named
+  by the catalogue, or as a Toad house, spade game or warp pipe -- a level
+  of the pack's, another game's level, or another map), Sprites (nine slots:
+  ID, Hammer Bro prize, click to place), Start and Locks (number, cell, the
+  tile it opens into, its reveal drawn from that tile). The inspector also
+  has the map's name, status-bar digit, screens (add/remove), fill, both
+  music bytes and the style (preset, the world its levels count as, every
+  feature, dark screens). Undo and redo cover every change; meters show
+  panels against the room and map sprites against the nine slots; warnings
+  list a missing start, panels on tiles nobody can enter, repeated lock
+  numbers and locks on row 10. Moving or adding a panel keeps them in the
+  order the game looks them up in.
+- **Seeing it without the desktop:** `HostWindow::Capture` draws a frame
+  into an offscreen framebuffer and reads it back, so `SMASEditor
+  --ui-shot FILE` (with `--ui-tab`, `--ui-select`, `--ui-pack`,
+  `--ui-copy-world`) pictures the editor from a hidden window, and
+  `--ui-script FILE` drives it with real mouse and keyboard events, a line
+  a frame. `Tools/EditorScripts/map_edit.txt` paints, undoes and redoes,
+  picks a tile up, adds and deletes a panel, saves and checks the folder
+  loads back equal: 10 of 10.

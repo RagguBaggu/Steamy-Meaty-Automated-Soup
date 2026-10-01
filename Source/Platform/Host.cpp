@@ -77,6 +77,45 @@ void HostWindow::Present() {
     SDL_GL_SwapWindow(window_);
 }
 
+std::vector<uint32_t> HostWindow::Capture(int& width, int& height) {
+    // GL 3.0's framebuffer objects, through SDL (SDL_opengl.h has GL 1.1).
+    auto genFramebuffers = reinterpret_cast<PFNGLGENFRAMEBUFFERSPROC>(SDL_GL_GetProcAddress("glGenFramebuffers"));
+    auto bindFramebuffer = reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(SDL_GL_GetProcAddress("glBindFramebuffer"));
+    auto framebufferTexture2D = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DPROC>(SDL_GL_GetProcAddress("glFramebufferTexture2D"));
+    auto checkStatus = reinterpret_cast<PFNGLCHECKFRAMEBUFFERSTATUSPROC>(SDL_GL_GetProcAddress("glCheckFramebufferStatus"));
+    auto deleteFramebuffers = reinterpret_cast<PFNGLDELETEFRAMEBUFFERSPROC>(SDL_GL_GetProcAddress("glDeleteFramebuffers"));
+    width = height = 0;
+    if (!genFramebuffers || !bindFramebuffer || !framebufferTexture2D || !checkStatus || !deleteFramebuffers) return {};
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window_, &w, &h);
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    genFramebuffers(1, &framebuffer);
+    bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    std::vector<uint32_t> pixels;
+    if (checkStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glViewport(0, 0, w, h);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        std::vector<uint32_t> rows(static_cast<size_t>(w) * static_cast<size_t>(h));
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+        pixels.resize(rows.size());
+        for (int y = 0; y < h; ++y) { // GL's first row is the bottom
+            std::copy_n(rows.begin() + static_cast<ptrdiff_t>(h - 1 - y) * w, w, pixels.begin() + static_cast<ptrdiff_t>(y) * w);
+        }
+        width = w;
+        height = h;
+    }
+    bindFramebuffer(GL_FRAMEBUFFER, 0);
+    deleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    return pixels;
+}
+
 void PictureTexture::Create() {
     GLuint texture = 0;
     glGenTextures(1, &texture);

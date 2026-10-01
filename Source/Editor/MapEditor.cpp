@@ -1,0 +1,855 @@
+#include "Editor/MapEditor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <span>
+
+#include "Core/Bus.h"
+#include "Packs/MapOverlay.h"
+#include "Packs/Vanilla.h"
+#include "Platform/Host.h"
+#include "Randomizer/Catalog.h"
+#include "Randomizer/Checks.h"
+
+namespace Editor {
+
+namespace {
+
+constexpr int kUndoDepth = 200;
+// The panels' room: one map's panel tables share the block every world's
+// had (Packs/MapOverlay.h), less the warp zone's: 4 + 8 a panel.
+constexpr int kPanelRoom = (0x21E385 - 0x21D8C5 - 4) / 8;
+
+const char* const kWorldNames[] = {"World 1", "World 2", "World 3", "World 4", "World 5",
+                                   "World 6", "World 7", "World 8", "World 9 (warp zone)"};
+
+// Misc_Defines_SMB3.asm's OverworldMusic_*, by value (1-16).
+const char* const kMusicNames[] = {"(none)",      "Peach rescued", "World 1",     "World 2",   "World 3",
+                                   "World 4",     "World 5",       "Victory",     "World 6",   "World 7",
+                                   "World 8",     "Warp whistle",  "Toad house",  "Minigame",  "Music box",
+                                   "Underground", "Cloud bonus room"};
+
+// Map sprites (Misc_Defines_SMB3.asm's SpriteID_OWSprXX), $00-$10.
+const char* const kSpriteNames[] = {"(empty)",   "Help",          "Airship",       "Hammer Bro", "Boomerang Bro",
+                                    "Sledge Bro", "Fire Bro",     "Muncher",       "(unused $08)", "N-Spade",
+                                    "Toad house (white)", "Coin ship", "Airship fleet (unused)", "Boat", "Tank",
+                                    "Battleship", "Canoe"};
+
+// The items a Hammer Bro can carry (the inventory's numbers).
+const char* const kPrizeNames[] = {"(nothing)", "Mushroom", "Fire Flower", "Super Leaf", "Frog Suit",
+                                   "Tanooki Suit", "Hammer Suit", "Jugem's Cloud", "P-Wing", "Starman",
+                                   "Anchor", "Hammer", "Warp Whistle", "Music Box"};
+
+struct Feature {
+    uint32_t bit;
+    const char* name;
+};
+const Feature kFeatures[] = {
+    {Packs::kFeatureDrawbridges, "Drawbridges that flip after each level (world 3)"},
+    {Packs::kFeatureCanoe, "The canoe back at its dock on a reload (world 3)"},
+    {Packs::kFeatureSkyLook, "The sky's look: graphics, sky palette, cloud (world 5)"},
+    {Packs::kFeatureCloudMusic, "Cloud music past screen 1 (world 5)"},
+    {Packs::kFeatureNoEdgeScroll, "No scrolling at the screen's edge (worlds 5 and 8)"},
+    {Packs::kFeatureDarkLandLook, "Dark Land's look (world 8)"},
+    {Packs::kFeatureNoNSpade, "No N-Spade for points (world 8)"},
+    {Packs::kFeatureWarpZone, "Warp zone: pipes, no pause (loads into world 9)"},
+};
+
+std::string LevelName(uint8_t game, const Randomizer::LevelEntry& entry) {
+    std::string world = std::to_string(entry.world + 1);
+    if (game == 1 && entry.world >= 9) world = std::string(1, static_cast<char>('A' + entry.world - 9));
+    return world + "-" + std::to_string(entry.level + 1);
+}
+
+const char* GameShortName(Packs::Game game) {
+    switch (game) {
+        case Packs::Game::Smb1: return "SMB1";
+        case Packs::Game::Smbll: return "Lost Levels";
+        case Packs::Game::Smb2u: return "SMB2";
+        case Packs::Game::Smb3: return "SMB3";
+    }
+    return "?";
+}
+
+bool InputString(const char* label, std::string& value, size_t max = 63) {
+    char buffer[128];
+    std::snprintf(buffer, sizeof buffer, "%s", value.c_str());
+    if (!ImGui::InputText(label, buffer, std::min(sizeof buffer, max + 1))) return false;
+    value = buffer;
+    return true;
+}
+
+} // namespace
+
+MapEditor::~MapEditor() {
+    for (uint64_t t : screens_) Platform::DestroyTexture(t);
+    if (tiles_) Platform::DestroyTexture(tiles_);
+}
+
+void MapEditor::Edit(Packs::Pack* pack, int map) {
+    if (pack == pack_ && map == map_) return;
+    pack_ = pack;
+    map_ = map;
+    undo_.clear();
+    redo_.clear();
+    panel_ = lock_ = -1;
+    stale_ = true;
+}
+
+Packs::Map* MapEditor::Current() {
+    if (!pack_ || map_ < 0 || map_ >= static_cast<int>(pack_->maps.size())) return nullptr;
+    return &pack_->maps[static_cast<size_t>(map_)];
+}
+
+void MapEditor::Change() {
+    if (Packs::Map* map = Current()) {
+        undo_.push_back(*map);
+        if (static_cast<int>(undo_.size()) > kUndoDepth) undo_.erase(undo_.begin());
+        redo_.clear();
+    }
+}
+
+void MapEditor::Edited() {
+    dirty_ = true;
+    stale_ = true;
+}
+
+void MapEditor::Undo() {
+    Packs::Map* map = Current();
+    if (!map || undo_.empty()) return;
+    redo_.push_back(*map);
+    *map = undo_.back();
+    undo_.pop_back();
+    panel_ = lock_ = -1;
+    Edited();
+}
+
+void MapEditor::Redo() {
+    Packs::Map* map = Current();
+    if (!map || redo_.empty()) return;
+    undo_.push_back(*map);
+    *map = redo_.back();
+    redo_.pop_back();
+    panel_ = lock_ = -1;
+    Edited();
+}
+
+void MapEditor::HandleKeys() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput) return;
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) Undo();
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) Redo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete) && tool_ == Tool::Panels && panel_ >= 0) {
+        if (Packs::Map* map = Current(); map && panel_ < static_cast<int>(map->panels.size())) {
+            Change();
+            map->panels.erase(map->panels.begin() + panel_);
+            panel_ = -1;
+            Edited();
+        }
+    }
+}
+
+const MapGraphics* MapEditor::Look(const Packs::Map& map) {
+    const bool sky = (map.style.features & Packs::kFeatureSkyLook) != 0;
+    const int key = map.style.preset << 1 | (sky ? 1 : 0);
+    if (const auto found = composed_.find(key); found != composed_.end()) return &found->second;
+    const MapGraphics* graphics = host_.look ? host_.look(sky ? 4 : map.style.preset) : nullptr;
+    const MapGraphics* palette = host_.look ? host_.look(map.style.preset) : nullptr;
+    if (!graphics || !palette) return nullptr;
+    MapGraphics look = *graphics;
+    look.cgram = palette->cgram; // the preset's map palette (Packs/MapOverlay.h gives the slot the same)
+    return &composed_.emplace(key, std::move(look)).first->second;
+}
+
+void MapEditor::Rebuild() {
+    for (uint64_t t : screens_) Platform::DestroyTexture(t);
+    screens_.clear();
+    if (tiles_) Platform::DestroyTexture(tiles_);
+    tiles_ = 0;
+    stale_ = false;
+    const Packs::Map* map = Current();
+    const MapGraphics* look = map ? Look(*map) : nullptr;
+    if (!look) {
+        stale_ = map != nullptr; // try again once the graphics are there
+        return;
+    }
+    const LevelCanvas picture = RenderMap(*map, *look);
+    std::vector<uint32_t> screen(static_cast<size_t>(LevelCanvas::kScreenWidth) * static_cast<size_t>(picture.height));
+    for (int s = 0; s < picture.screens; ++s) {
+        for (int y = 0; y < picture.height; ++y) {
+            std::copy_n(picture.rgba.begin() + static_cast<ptrdiff_t>(y) * picture.Width() + s * LevelCanvas::kScreenWidth,
+                        LevelCanvas::kScreenWidth, screen.begin() + static_cast<ptrdiff_t>(y) * LevelCanvas::kScreenWidth);
+        }
+        screens_.push_back(Platform::MakeTexture(screen.data(), LevelCanvas::kScreenWidth, picture.height));
+    }
+    screensHeight_ = picture.height;
+    const LevelCanvas tiles = RenderMapTiles(*look);
+    tiles_ = Platform::MakeTexture(tiles.rgba.data(), 256, 256);
+}
+
+void MapEditor::SortPanels() {
+    Packs::Map* map = Current();
+    if (!map) return;
+    // The order CODE_29BF84 looks them up in: screen, row, column (a moved or
+    // new panel; the cartridge's own order is kept until then).
+    const Packs::MapCell picked = panel_ >= 0 ? map->panels[static_cast<size_t>(panel_)].cell : Packs::MapCell{};
+    std::stable_sort(map->panels.begin(), map->panels.end(),
+                     [](const Packs::MapPanel& a, const Packs::MapPanel& b) { return a.cell < b.cell; });
+    if (panel_ >= 0) panel_ = PanelAt(picked);
+}
+
+int MapEditor::PanelAt(const Packs::MapCell& cell) {
+    const Packs::Map* map = Current();
+    if (!map) return -1;
+    for (size_t i = 0; i < map->panels.size(); ++i) {
+        if (map->panels[i].cell == cell) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool MapEditor::Enterable(uint8_t tile) const {
+    // CODE_238E15's test: one of DATA_218CD9's eleven tiles, or at or past
+    // its 64-tile page's threshold (DATA_29BE00).
+    if (!host_.cartridge) return true;
+    for (uint32_t i = 0; i < 11; ++i) {
+        if (host_.cartridge->Read8(0x218CD9 + i) == tile) return true;
+    }
+    return tile >= host_.cartridge->Read8(0x29BE00 + (tile >> 6));
+}
+
+std::string MapEditor::PanelName(const Packs::PanelContent& content) const {
+    char text[96];
+    switch (content.kind) {
+        case Packs::PanelContent::Kind::Vanilla: {
+            const uint8_t world = static_cast<uint8_t>(content.vanilla >> 12);
+            for (const Randomizer::LevelEntry& entry : Randomizer::Levels(3)) {
+                if (entry.id == content.vanilla) return "SMB3 " + LevelName(3, entry);
+            }
+            if (world == 8 && host_.cartridge) {
+                uint8_t to = 0;
+                uint32_t ignored = 0;
+                std::string why;
+                if (Packs::VanillaPanels(*host_.cartridge)(content, to, ignored, ignored, why)) {
+                    std::snprintf(text, sizeof text, "the warp zone's pipe to world %u", to + 1u);
+                    return text;
+                }
+            }
+            for (uint16_t house : Randomizer::Smb3ToadHouses()) {
+                if (house == content.vanilla) {
+                    std::snprintf(text, sizeof text, "world %u's Toad house", world + 1u);
+                    return text;
+                }
+            }
+            // By what it loads: a Toad house (tileset $07), a spade game ($0F,
+            // its intro room), else a panel the catalogue does not list (a
+            // Hammer Bro's battle squares, a pipe).
+            uint8_t tileset = 0xFF;
+            if (host_.cartridge) {
+                uint32_t ignored = 0;
+                std::string why;
+                Packs::VanillaPanels(*host_.cartridge)(content, tileset, ignored, ignored, why);
+            }
+            const char* kind = tileset == 0x07 ? "Toad house" : tileset == 0x0F ? "spade game" : "panel";
+            std::snprintf(text, sizeof text, "world %u's %s at row %u, column %u", world + 1u, kind,
+                          (content.vanilla >> 8) & 0x0Fu, content.vanilla & 0xFFu);
+            if (tileset != 0x07 && tileset != 0x0F && tileset != 0xFF) {
+                std::snprintf(text + std::strlen(text), sizeof text - std::strlen(text), " (tileset $%02X)", tileset);
+            }
+            return text;
+        }
+        case Packs::PanelContent::Kind::PackLevel: return "the pack's level \"" + content.level + "\"";
+        case Packs::PanelContent::Kind::OtherGame: {
+            const uint8_t game = static_cast<uint8_t>(content.game);
+            for (const Randomizer::LevelEntry& entry : Randomizer::Levels(game)) {
+                if (entry.world == content.world && entry.level == content.levelIndex) {
+                    return std::string(GameShortName(content.game)) + " " + LevelName(game, entry);
+                }
+            }
+            return std::string(GameShortName(content.game)) + " (a level it does not have)";
+        }
+        case Packs::PanelContent::Kind::MapLink: return "the map \"" + content.level + "\"";
+        case Packs::PanelContent::Kind::RandomizerSlot: return "a randomizer slot";
+    }
+    return "?";
+}
+
+void MapEditor::DrawCanvas(int zoom) {
+    Packs::Map* map = Current();
+    if (!map) {
+        ImGui::TextDisabled("Pick a map.");
+        return;
+    }
+    if (stale_) Rebuild();
+    if (screens_.empty()) {
+        ImGui::TextDisabled("Loading the map's graphics...");
+        return;
+    }
+    const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ScrollbarSize - 4.0f;
+    const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / static_cast<float>(screensHeight_)))
+                                  : static_cast<float>(zoom);
+    ImGui::BeginChild("mapscroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    const ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsWindowHovered()) {
+        if (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f) {
+            ImGui::SetScrollX(ImGui::GetScrollX() - (io.MouseWheel + io.MouseWheelH) * 64.0f * scale);
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+    }
+    const ImVec2 size(LevelCanvas::kScreenWidth * scale, static_cast<float>(screensHeight_) * scale);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    lastOrigin_ = origin;
+    lastScale_ = scale;
+    for (size_t s = 0; s < screens_.size(); ++s) {
+        if (s > 0) ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Image(static_cast<ImTextureID>(screens_[s]), size);
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    // Map pixels (x from the left edge, y from row 0) to the screen.
+    auto at = [&](int x, int y) {
+        return ImVec2(origin.x + static_cast<float>(x) * scale, origin.y + static_cast<float>(y - MapCanvas::kTopY) * scale);
+    };
+    auto cellAt = [&](const Packs::MapCell& c) { return std::pair<int, int>(c.screen * 256 + c.column * 16, c.row * 16); };
+    for (size_t i = 0; i < map->panels.size(); ++i) {
+        const auto [x, y] = cellAt(map->panels[i].cell);
+        const bool picked = static_cast<int>(i) == panel_;
+        const bool link = map->panels[i].content.kind == Packs::PanelContent::Kind::MapLink;
+        const ImU32 colour = picked ? IM_COL32(255, 230, 0, 255) : link ? IM_COL32(120, 200, 255, 220) : IM_COL32(255, 255, 255, 140);
+        draw->AddRect(at(x, y), at(x + 16, y + 16), colour, 0.0f, 0, picked ? 3.0f : 1.0f);
+    }
+    for (const Packs::MapLock& lock : map->locks) {
+        const auto [x, y] = cellAt(lock.cell);
+        draw->AddRect(at(x + 2, y + 2), at(x + 14, y + 14), IM_COL32(80, 160, 255, 255), 0.0f, 0, 2.0f);
+        char label[8];
+        std::snprintf(label, sizeof label, "L%u", lock.number);
+        draw->AddText(at(x + 2, y + 2), IM_COL32(150, 200, 255, 255), label);
+    }
+    for (size_t slot = 0; slot < map->sprites.size(); ++slot) {
+        const Packs::MapSprite& sprite = map->sprites[slot];
+        if (sprite.id == 0) continue;
+        const ImU32 colour = static_cast<int>(slot) == spriteSlot_ && tool_ == Tool::Sprites ? IM_COL32(255, 230, 0, 255)
+                                                                                          : IM_COL32(255, 80, 80, 255);
+        draw->AddRect(at(sprite.x, sprite.y), at(sprite.x + 16, sprite.y + 16), colour, 0.0f, 0, 2.0f);
+        const char* name = sprite.id < std::size(kSpriteNames) ? kSpriteNames[sprite.id] : "?";
+        draw->AddText(at(sprite.x, sprite.y + 16), IM_COL32(255, 120, 120, 255), name);
+    }
+    if (map->hasStart) {
+        const auto [x, y] = cellAt(map->start);
+        draw->AddCircle(at(x + 8, y + 8), 9.0f * scale, IM_COL32(80, 255, 80, 255), 0, 2.0f);
+    }
+
+    // The square under the mouse, and what a click there does.
+    const int mx = static_cast<int>(std::floor((io.MousePos.x - origin.x) / scale));
+    const int my = static_cast<int>(std::floor((io.MousePos.y - origin.y) / scale));
+    const bool inside = ImGui::IsWindowHovered() && mx >= 0 && my >= 0 && mx < map->screens * 256 &&
+                        my < MapCanvas::kRows * 16;
+    if (inside) {
+        const Packs::MapCell cell{static_cast<uint8_t>(mx / 256), static_cast<uint8_t>((mx % 256) / 16),
+                                  static_cast<uint8_t>(my / 16 + MapCanvas::kTopRow)};
+        const auto [cx, cy] = cellAt(cell);
+        draw->AddRect(at(cx, cy), at(cx + 16, cy + 16), IM_COL32(255, 255, 255, 255));
+        const size_t layoutAt = static_cast<size_t>(cell.screen) * Packs::Map::kScreenBytes +
+                                static_cast<size_t>(cell.row - MapCanvas::kTopRow) * 16 + cell.column;
+        const int panelHere = PanelAt(cell);
+        ImGui::SetTooltip("screen %u, column %u, row %u: tile $%02X%s%s", cell.screen, cell.column, cell.row,
+                          map->layout[layoutAt], panelHere >= 0 ? "\npanel: " : "",
+                          panelHere >= 0 ? PanelName(map->panels[static_cast<size_t>(panelHere)].content).c_str() : "");
+        switch (tool_) {
+            case Tool::Tiles:
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) brush_ = map->layout[layoutAt];
+                if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                    if (!stroke_) {
+                        Change();
+                        stroke_ = true;
+                    }
+                    if (map->layout[layoutAt] != brush_) {
+                        map->layout[layoutAt] = brush_;
+                        Edited();
+                    }
+                }
+                break;
+            case Tool::Panels:
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    panel_ = panelHere;
+                    if (panel_ < 0) {
+                        // A new panel: the cartridge's 1-1 until its content is picked.
+                        Change();
+                        Packs::MapPanel panel;
+                        panel.cell = cell;
+                        panel.content.vanilla = 0x0204;
+                        map->panels.push_back(panel);
+                        panel_ = static_cast<int>(map->panels.size()) - 1;
+                        SortPanels();
+                        Edited();
+                    } else {
+                        draggingPanel_ = true;
+                    }
+                }
+                if (draggingPanel_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && panel_ >= 0 && panelHere < 0) {
+                    Change();
+                    map->panels[static_cast<size_t>(panel_)].cell = cell;
+                    SortPanels();
+                    Edited();
+                }
+                break;
+            case Tool::Sprites:
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    Change();
+                    Packs::MapSprite& sprite = map->sprites[static_cast<size_t>(spriteSlot_)];
+                    sprite.x = static_cast<uint16_t>(cx);
+                    sprite.y = static_cast<uint8_t>(cy);
+                    if (sprite.id == 0) sprite.id = 0x03; // a Hammer Bro until picked
+                    Edited();
+                }
+                break;
+            case Tool::Start:
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    Change();
+                    map->start = cell;
+                    map->hasStart = true;
+                    Edited();
+                }
+                break;
+            case Tool::Locks:
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && lock_ >= 0 && lock_ < static_cast<int>(map->locks.size())) {
+                    Change();
+                    map->locks[static_cast<size_t>(lock_)].cell = cell;
+                    Edited();
+                }
+                break;
+        }
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        stroke_ = false;
+        draggingPanel_ = false;
+    }
+    ImGui::EndChild();
+}
+
+bool MapEditor::SquareOnScreen(const Packs::MapCell& cell, ImVec2& centre) const {
+    if (lastScale_ <= 0.0f) return false;
+    centre = ImVec2(lastOrigin_.x + static_cast<float>(cell.screen * 256 + cell.column * 16 + 8) * lastScale_,
+                    lastOrigin_.y + static_cast<float>((cell.row - MapCanvas::kTopRow) * 16 + 8) * lastScale_);
+    return true;
+}
+
+void MapEditor::DrawInspector() {
+    Packs::Map* map = Current();
+    if (!map) return;
+    if (stale_) Rebuild();
+    ImGui::Text("Map: %s", map->name.c_str());
+    ImGui::SameLine();
+    ImGui::BeginDisabled(undo_.empty());
+    if (ImGui::SmallButton("Undo")) Undo();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(redo_.empty());
+    if (ImGui::SmallButton("Redo")) Redo();
+    ImGui::EndDisabled();
+
+    static const char* const kTools[] = {"Tiles", "Panels", "Sprites", "Start", "Locks"};
+    int tool = static_cast<int>(tool_);
+    for (int i = 0; i < 5; ++i) {
+        if (i > 0) ImGui::SameLine();
+        ImGui::RadioButton(kTools[i], &tool, i);
+    }
+    tool_ = static_cast<Tool>(tool);
+    ImGui::Separator();
+
+    switch (tool_) {
+        case Tool::Tiles: {
+            ImGui::Text("Brush: tile $%02X%s", brush_, Enterable(brush_) ? " (a panel can stand on it)" : "");
+            ImGui::TextDisabled("Left: paint. Right on the map: pick its tile up.");
+            if (tiles_) {
+                const ImVec2 corner = ImGui::GetCursorScreenPos();
+                const float s = 1.25f;
+                ImGui::Image(static_cast<ImTextureID>(tiles_), ImVec2(256 * s, 256 * s));
+                if (ImGui::IsItemHovered()) {
+                    const int tx = static_cast<int>((ImGui::GetIO().MousePos.x - corner.x) / (16 * s));
+                    const int ty = static_cast<int>((ImGui::GetIO().MousePos.y - corner.y) / (16 * s));
+                    const uint8_t tile = static_cast<uint8_t>(std::clamp(ty, 0, 15) * 16 + std::clamp(tx, 0, 15));
+                    ImGui::SetTooltip("tile $%02X", tile);
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) brush_ = tile;
+                }
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 a(corner.x + (brush_ % 16) * 16 * s, corner.y + (brush_ / 16) * 16 * s);
+                draw->AddRect(a, ImVec2(a.x + 16 * s, a.y + 16 * s), IM_COL32(255, 230, 0, 255), 0.0f, 0, 2.0f);
+            }
+            break;
+        }
+        case Tool::Panels: DrawPanelInspector(*map); break;
+        case Tool::Sprites: DrawSpriteInspector(*map); break;
+        case Tool::Start:
+            if (map->hasStart) {
+                ImGui::Text("Start: screen %u, column %u, row %u", map->start.screen, map->start.column, map->start.row);
+            } else {
+                ImGui::TextDisabled("No start (the warp zone's way).");
+            }
+            ImGui::TextDisabled("Click the map to put the start there.");
+            break;
+        case Tool::Locks: DrawLockInspector(*map); break;
+    }
+    ImGui::Separator();
+
+    if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen)) {
+        std::string name = map->name;
+        if (InputString("Name", name) && !name.empty() && (name == map->name || !pack_->FindMap(name))) {
+            Change();
+            const std::string old = map->name;
+            map->name = name;
+            // Links to it follow it.
+            for (Packs::Map& other : pack_->maps) {
+                for (Packs::MapPanel& p : other.panels) {
+                    if (p.content.kind == Packs::PanelContent::Kind::MapLink && p.content.level == old) p.content.level = name;
+                }
+            }
+            Edited();
+        }
+        std::string label = map->label;
+        if (InputString("World digit", label, 1)) {
+            Change();
+            map->label = label;
+            Edited();
+        }
+        ImGui::TextDisabled("Shown on the status bar; empty: its world's number.");
+        ImGui::Text("Screens: %u of %d", map->screens, Packs::Map::kMaxScreens);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(map->screens >= Packs::Map::kMaxScreens);
+        if (ImGui::SmallButton("Add one")) {
+            Change();
+            map->layout.resize(map->layout.size() + Packs::Map::kScreenBytes, map->bottomTile);
+            ++map->screens;
+            Edited();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(map->screens <= 1);
+        if (ImGui::SmallButton("Remove the last")) {
+            Change();
+            --map->screens;
+            map->layout.resize(static_cast<size_t>(map->screens) * Packs::Map::kScreenBytes);
+            std::erase_if(map->panels, [&](const Packs::MapPanel& p) { return p.cell.screen >= map->screens; });
+            for (Packs::MapSprite& sprite : map->sprites) {
+                if (sprite.x >= map->screens * 256) sprite = {};
+            }
+            panel_ = -1;
+            Edited();
+        }
+        ImGui::EndDisabled();
+        ImGui::Text("Fill below the map: tile $%02X", map->bottomTile);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Use the brush")) {
+            Change();
+            map->bottomTile = brush_;
+            Edited();
+        }
+        int music = map->music, back = map->returnMusic;
+        if (ImGui::Combo("Music", &music, kMusicNames, static_cast<int>(std::size(kMusicNames)))) {
+            Change();
+            map->music = static_cast<uint8_t>(music);
+            Edited();
+        }
+        if (ImGui::Combo("Music after a level", &back, kMusicNames, static_cast<int>(std::size(kMusicNames)))) {
+            Change();
+            map->returnMusic = static_cast<uint8_t>(back);
+            Edited();
+        }
+    }
+    if (ImGui::CollapsingHeader("Style", ImGuiTreeNodeFlags_DefaultOpen)) DrawStyleInspector(*map);
+    if (ImGui::CollapsingHeader("Meters and warnings", ImGuiTreeNodeFlags_DefaultOpen)) DrawWarnings(*map);
+}
+
+void MapEditor::DrawPanelInspector(Packs::Map& map) {
+    ImGui::TextDisabled("Click a panel to pick it, an empty square to add one; drag\nto move it; Delete removes it.");
+    ImGui::Text("Panels: %zu", map.panels.size());
+    if (panel_ < 0 || panel_ >= static_cast<int>(map.panels.size())) return;
+    Packs::MapPanel& panel = map.panels[static_cast<size_t>(panel_)];
+    ImGui::Text("Screen %u, column %u, row %u", panel.cell.screen, panel.cell.column, panel.cell.row);
+    ImGui::Text("Opens: %s", PanelName(panel.content).c_str());
+
+    static const char* const kKinds[] = {"A panel of SMB3's", "A level of the pack's", "Another game's level", "Another map"};
+    int kind = 0;
+    switch (panel.content.kind) {
+        case Packs::PanelContent::Kind::PackLevel: kind = 1; break;
+        case Packs::PanelContent::Kind::OtherGame: kind = 2; break;
+        case Packs::PanelContent::Kind::MapLink: kind = 3; break;
+        default: break;
+    }
+    if (ImGui::Combo("Opens", &kind, kKinds, 4)) {
+        Change();
+        Packs::PanelContent content;
+        switch (kind) {
+            case 0: content.vanilla = 0x0204; break;
+            case 1:
+                content.kind = Packs::PanelContent::Kind::PackLevel;
+                for (const Packs::Level& level : pack_->levels) {
+                    if (level.game == Packs::Game::Smb3) {
+                        content.level = level.name;
+                        break;
+                    }
+                }
+                break;
+            case 2:
+                content.kind = Packs::PanelContent::Kind::OtherGame;
+                content.game = Packs::Game::Smb1;
+                break;
+            case 3:
+                content.kind = Packs::PanelContent::Kind::MapLink;
+                for (const Packs::Map& other : pack_->maps) {
+                    if (other.name != map.name) {
+                        content.level = other.name;
+                        break;
+                    }
+                }
+                break;
+        }
+        panel.content = content;
+        Edited();
+    }
+    switch (panel.content.kind) {
+        case Packs::PanelContent::Kind::Vanilla: {
+            // Every panel of the cartridge's nine maps.
+            if (ImGui::BeginCombo("Panel", PanelName(panel.content).c_str())) {
+                for (uint8_t world = 0; world < 9 && host_.cartridge; ++world) {
+                    const std::optional<Packs::Map> vanilla = Packs::Smb3VanillaMap(*host_.cartridge, world, "");
+                    if (!vanilla) continue;
+                    for (const Packs::MapPanel& p : vanilla->panels) {
+                        const std::string name = PanelName(p.content);
+                        ImGui::PushID(p.content.vanilla);
+                        if (ImGui::Selectable(name.c_str(), p.content.vanilla == panel.content.vanilla)) {
+                            Change();
+                            panel.content = p.content;
+                            Edited();
+                        }
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            break;
+        }
+        case Packs::PanelContent::Kind::PackLevel: {
+            if (ImGui::BeginCombo("Level", panel.content.level.c_str())) {
+                for (const Packs::Level& level : pack_->levels) {
+                    if (level.game != Packs::Game::Smb3) continue;
+                    if (ImGui::Selectable(level.name.c_str(), level.name == panel.content.level)) {
+                        Change();
+                        panel.content.level = level.name;
+                        Edited();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            break;
+        }
+        case Packs::PanelContent::Kind::OtherGame: {
+            static const char* const kGames[] = {"Super Mario Bros.", "The Lost Levels", "Super Mario Bros. 2"};
+            int game = static_cast<int>(panel.content.game);
+            if (ImGui::Combo("Game", &game, kGames, 3)) {
+                Change();
+                panel.content.game = static_cast<Packs::Game>(game);
+                panel.content.world = panel.content.levelIndex = 0;
+                Edited();
+            }
+            const uint8_t g = static_cast<uint8_t>(panel.content.game);
+            if (ImGui::BeginCombo("Level", PanelName(panel.content).c_str())) {
+                for (const Randomizer::LevelEntry& entry : Randomizer::Levels(g)) {
+                    const std::string name = LevelName(g, entry);
+                    ImGui::PushID(entry.world * 16 + entry.level);
+                    if (ImGui::Selectable(name.c_str(), entry.world == panel.content.world && entry.level == panel.content.levelIndex)) {
+                        Change();
+                        panel.content.world = entry.world;
+                        panel.content.levelIndex = entry.level;
+                        Edited();
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("Played as a trip into that game (E2 step 6).");
+            break;
+        }
+        case Packs::PanelContent::Kind::MapLink: {
+            if (ImGui::BeginCombo("Map", panel.content.level.c_str())) {
+                for (const Packs::Map& other : pack_->maps) {
+                    if (ImGui::Selectable(other.name.c_str(), other.name == panel.content.level)) {
+                        Change();
+                        panel.content.level = other.name;
+                        Edited();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("Entering it goes to that map's start.");
+            break;
+        }
+        default: break;
+    }
+    if (ImGui::Button("Remove this panel")) {
+        Change();
+        map.panels.erase(map.panels.begin() + panel_);
+        panel_ = -1;
+        Edited();
+    }
+}
+
+void MapEditor::DrawStyleInspector(Packs::Map& map) {
+    int preset = map.style.preset, world = map.style.levelsWorld;
+    if (ImGui::Combo("Looks like", &preset, kWorldNames, 9)) {
+        Change();
+        map.style.preset = static_cast<uint8_t>(preset);
+        Edited();
+    }
+    if (ImGui::Button("Take that world's features")) {
+        Change();
+        map.style.features = Packs::PresetFeatures(map.style.preset);
+        map.style.darkScreens = Packs::PresetDarkScreens(map.style.preset);
+        Edited();
+    }
+    const bool warp = (map.style.features & Packs::kFeatureWarpZone) != 0;
+    ImGui::BeginDisabled(warp);
+    if (ImGui::Combo("Levels count as", &world, kWorldNames, 8)) {
+        Change();
+        map.style.levelsWorld = static_cast<uint8_t>(world);
+        Edited();
+    }
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("Its levels' Koopa Kid, airship and king.");
+    for (const Feature& feature : kFeatures) {
+        bool on = (map.style.features & feature.bit) != 0;
+        if (ImGui::Checkbox(feature.name, &on)) {
+            Change();
+            map.style.features = on ? (map.style.features | feature.bit) : (map.style.features & ~feature.bit);
+            Edited();
+        }
+    }
+    ImGui::Text("Dark screens:");
+    for (int s = 0; s < map.screens; ++s) {
+        ImGui::SameLine();
+        bool dark = ((map.style.darkScreens >> s) & 1) != 0;
+        char label[8];
+        std::snprintf(label, sizeof label, "%d##dark", s + 1);
+        if (ImGui::Checkbox(label, &dark)) {
+            Change();
+            map.style.darkScreens = static_cast<uint8_t>(dark ? (map.style.darkScreens | (1 << s)) : (map.style.darkScreens & ~(1 << s)));
+            Edited();
+        }
+    }
+}
+
+void MapEditor::DrawSpriteInspector(Packs::Map& map) {
+    ImGui::TextDisabled("Pick a slot, then click the map to put it there.");
+    for (int slot = 0; slot < Packs::Map::kSpriteSlots; ++slot) {
+        Packs::MapSprite& sprite = map.sprites[static_cast<size_t>(slot)];
+        ImGui::PushID(slot);
+        ImGui::RadioButton("##slot", &spriteSlot_, slot);
+        ImGui::SameLine();
+        int id = sprite.id;
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::Combo("##id", &id, kSpriteNames, static_cast<int>(std::size(kSpriteNames)))) {
+            Change();
+            sprite.id = static_cast<uint8_t>(id);
+            Edited();
+        }
+        if (sprite.id >= 0x03 && sprite.id <= 0x06) {
+            ImGui::SameLine();
+            int prize = sprite.prize;
+            ImGui::SetNextItemWidth(120.0f);
+            if (ImGui::Combo("##prize", &prize, kPrizeNames, static_cast<int>(std::size(kPrizeNames)))) {
+                Change();
+                sprite.prize = static_cast<uint8_t>(prize);
+                Edited();
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::TextDisabled("Slot 1 is the king's castle's Help, slot 2 the airship's\nonce it flies; the game puts earned sprites in from slot 3.");
+}
+
+void MapEditor::DrawLockInspector(Packs::Map& map) {
+    ImGui::TextDisabled("A lock opens when the fortress whose Boom Boom has its\nnumber is beaten. Pick one, then click the map.");
+    for (size_t i = 0; i < map.locks.size(); ++i) {
+        Packs::MapLock& lock = map.locks[i];
+        ImGui::PushID(static_cast<int>(i));
+        char label[96];
+        std::snprintf(label, sizeof label, "Lock %u: screen %u, column %u, row %u -> tile $%02X", lock.number, lock.cell.screen,
+                      lock.cell.column, lock.cell.row, lock.tile);
+        if (ImGui::Selectable(label, lock_ == static_cast<int>(i))) lock_ = static_cast<int>(i);
+        ImGui::PopID();
+    }
+    if (lock_ >= 0 && lock_ < static_cast<int>(map.locks.size())) {
+        Packs::MapLock& lock = map.locks[static_cast<size_t>(lock_)];
+        int number = lock.number;
+        if (ImGui::SliderInt("Number", &number, 1, 4)) {
+            Change();
+            lock.number = static_cast<uint8_t>(number);
+            Edited();
+        }
+        if (ImGui::Button("Opens into the brush tile")) {
+            Change();
+            lock.tile = brush_;
+            // Its reveal draws the tile's own picture (top-left, top-right,
+            // bottom-left, bottom-right).
+            if (const MapGraphics* look = Look(map)) {
+                auto word = [&](uint32_t at) { return static_cast<uint16_t>(look->map16[at] | (look->map16[at + 1] << 8)); };
+                const uint32_t t = brush_ * 8u;
+                lock.picture = {word(t), word(t + 4), word(t + 2), word(t + 6)};
+            }
+            Edited();
+        }
+        if (ImGui::Button("Remove this lock")) {
+            Change();
+            map.locks.erase(map.locks.begin() + lock_);
+            lock_ = -1;
+            Edited();
+        }
+    }
+    ImGui::BeginDisabled(map.locks.size() >= 4);
+    if (ImGui::Button("Add a lock")) {
+        Change();
+        Packs::MapLock lock;
+        for (uint8_t n = 1; n <= 4; ++n) {
+            if (std::none_of(map.locks.begin(), map.locks.end(), [n](const Packs::MapLock& l) { return l.number == n; })) {
+                lock.number = n;
+                break;
+            }
+        }
+        lock.cell = map.start;
+        lock.tile = brush_;
+        map.locks.push_back(lock);
+        lock_ = static_cast<int>(map.locks.size()) - 1;
+        Edited();
+    }
+    ImGui::EndDisabled();
+}
+
+void MapEditor::DrawWarnings(const Packs::Map& map) {
+    int sprites = 0;
+    for (const Packs::MapSprite& sprite : map.sprites) sprites += sprite.id != 0 ? 1 : 0;
+    ImGui::Text("Panels: %zu of %d", map.panels.size(), kPanelRoom);
+    ImGui::Text("Map sprites: %d of %d", sprites, Packs::Map::kSpriteSlots);
+    std::vector<std::string> warnings;
+    if (!map.hasStart && !(map.style.features & Packs::kFeatureWarpZone)) warnings.push_back("It has no start.");
+    if (static_cast<int>(map.panels.size()) > kPanelRoom) warnings.push_back("More panels than the game has room for.");
+    int unenterable = 0;
+    for (const Packs::MapPanel& panel : map.panels) {
+        const size_t at = static_cast<size_t>(panel.cell.screen) * Packs::Map::kScreenBytes +
+                          static_cast<size_t>(std::max(0, panel.cell.row - MapCanvas::kTopRow)) * 16 + panel.cell.column;
+        if (at < map.layout.size() && !Enterable(map.layout[at])) ++unenterable;
+    }
+    if (unenterable > 0) {
+        warnings.push_back(std::to_string(unenterable) + " panel(s) on tiles the player cannot enter (a Hammer Bro's"
+                           " battle squares are, on purpose).");
+    }
+    for (size_t i = 0; i < map.locks.size(); ++i) {
+        for (size_t j = i + 1; j < map.locks.size(); ++j) {
+            if (map.locks[i].number == map.locks[j].number) warnings.push_back("Two locks share a number.");
+        }
+        if (map.locks[i].cell.row > 9) warnings.push_back("A lock on row 10 cannot be opened.");
+    }
+    for (const std::string& warning : warnings) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", warning.c_str());
+    if (warnings.empty()) ImGui::TextDisabled("No problems found.");
+}
+
+} // namespace Editor

@@ -50,6 +50,12 @@ public:
     // After ImGui::Render: the whole window cleared to black (the letterbox
     // around the picture), ImGui's draw data, and the swap.
     void Present();
+    // After ImGui::Render, instead of Present: the same frame drawn into an
+    // offscreen framebuffer of the window's size and read back, RGBA (as
+    // Soup::PPU's framebuffer), top row first -- the picture of a hidden
+    // window, for a self-test to look at. Empty when the framebuffer cannot
+    // be made.
+    std::vector<uint32_t> Capture(int& width, int& height);
 
 private:
     SDL_Window* window_ = nullptr;
