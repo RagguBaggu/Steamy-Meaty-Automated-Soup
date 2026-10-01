@@ -179,6 +179,15 @@ std::optional<int> Game::PackMapLink() const {
     return std::nullopt;
 }
 
+std::optional<Smb3MapOverlay::PipeExit> Game::PackMapPipe() const {
+    if (packMap_ < 0 || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
+    const uint16_t key = PackMapPanelKey();
+    for (const auto& [panel, exit] : (*options_.maps)[static_cast<size_t>(packMap_)].pipes) {
+        if (panel == key) return exit;
+    }
+    return std::nullopt;
+}
+
 std::optional<ForeignRequest> Game::PackMapForeign() const {
     if (packMap_ < 0 || foreign_ || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
     const uint16_t key = PackMapPanelKey();
@@ -414,6 +423,7 @@ void Game::InitOverworld_CODE_29A700() {
 // --- CODE_2080E5 ($2080E5; line 124) ---------------------------------------------
 
 bool Game::MapLoad_CODE_2080E5() {
+    pipeExit_.reset(); // not in the cartridge: a pack pipe's trip is over (its controller placed the player)
     WriteNmiTimen(0x00);
     if (R8(Ram::Global_LoadOverworldMusicBank) != 0) {
         UploadMusicBankOverworld();
@@ -959,8 +969,6 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
 
     // Cleared levels: each set bit of $1D00-$1D7F turns its tile into the
     // player's panel, or into its own cleared form (a fortress into rubble).
-    W8(Ram::Global_ScratchRAM00, 0x00);
-    do {
     if (WideClears()) {
         // Not in the cartridge: a wide pack map's bitmap, every screen's
         // columns ($00 the cell's column) in each player's half.
@@ -978,14 +986,14 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
         }
         return;
     }
+    W8(Ram::Global_ScratchRAM00, 0x00);
+    do {
         W8(Ram::Global_ScratchRAM01, 0x80);
         do {
             const uint8_t y = R8(Ram::Global_ScratchRAM00);
             if (!(R8(Ram::Overworld_LevelsClearedBits + y) & R8(Ram::Global_ScratchRAM01))) {
                 continue; // JMP CODE_29BF71
             }
-            // CODE_29BEC8.
-            uint8_t x = static_cast<uint8_t>(screen << 1);
             ClearedPassCell(static_cast<uint8_t>((y & 0x30) >> 4), (y & 0x40) != 0);
         } while ((W8(Ram::Global_ScratchRAM01, static_cast<uint8_t>(R8(Ram::Global_ScratchRAM01) >> 1)),
                   R8(Ram::Global_ScratchRAM01) != 0));
@@ -997,6 +1005,8 @@ void Game::ClearedPassCell(uint8_t screen, bool secondHalf) {
     {
         {
             uint8_t y = 0;
+            // CODE_29BEC8.
+            uint8_t x = static_cast<uint8_t>(screen << 1);
             W8(0x30, 0x7E);
             W8(0x2E, R8(kDATA_218200 + x));
             W8(0x2F, static_cast<uint8_t>(R8(kDATA_218200 + x + 1) + 1));

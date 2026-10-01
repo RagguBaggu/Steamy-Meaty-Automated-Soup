@@ -192,6 +192,16 @@ CODE_28B489:
     Rol();
     Rol();
     Sta(0x0724 + x);
+    if (packPipeExit) {
+        // Not in the cartridge: a pack map's pipe -- its other end, whichever
+        // end of the pipe level the player leaves by (X: the player).
+        const Smb3MapOverlay::PipeExit& to = *packPipeExit;
+        W8(0x7E3977 + x, to.screen);
+        W8(0x7E3979 + x, static_cast<uint8_t>(to.column << 4));
+        W8(0x7E3975 + x, static_cast<uint8_t>(to.row << 4));
+        W8(0x0722 + x, static_cast<uint8_t>(to.camera));
+        W8(0x0724 + x, static_cast<uint8_t>(to.camera >> 8));
+    }
     Ldx(0x9B);
 }
 

@@ -205,6 +205,10 @@ public:
     // where the cartridge's is $1D00, player 2's $40 on (added to the offset).
     bool wideClears = false;
     uint8_t wideHalf_ = 0;
+    // And a pack map's pipe being travelled: the pipe level's controller
+    // (SMB3_NorSpr025_..._Status02_Main) leaves the player there instead of
+    // at its table's end -- any screen, where the table's camera has 3 bits.
+    std::optional<Smb3MapOverlay::PipeExit> packPipeExit;
     uint32_t ClearsAt(uint16_t offset) const {
         return wideClears ? Smb3MapOverlay::kWideClears + wideHalf_ * 0x100u + offset : 0x001D00u + offset;
     }

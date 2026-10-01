@@ -18,7 +18,7 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 2; // 2: SMB3 maps
+inline constexpr uint32_t kFormatVersion = 3; // 2: SMB3 maps; 3: map pipes
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -94,6 +94,7 @@ struct PanelContent {
         OtherGame,      // another game's level: the catalogue's (game, world, level), or the pack's `level`
         RandomizerSlot, // reserved for the randomizer's own maps (§9a): a slot the run fills
         MapLink,        // the pack's map named `level`, entered at its start (a warp pipe, a path off the edge)
+        Pipe,           // a pipe to the square `to` on the same map, through one of the cartridge's pipe levels
     };
     Kind kind = Kind::Vanilla;
     // Vanilla: the original panel, world << 12 | row << 8 | column (the
@@ -104,6 +105,7 @@ struct PanelContent {
     std::string level;
     Game game = Game::Smb1;
     uint8_t world = 0, levelIndex = 0;
+    MapCell to; // a Pipe's other end (one way: a pipe back is a panel there)
     bool operator==(const PanelContent&) const = default;
 };
 

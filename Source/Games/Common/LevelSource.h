@@ -119,6 +119,14 @@ struct Smb3MapOverlay {
     // the pack's (ForeignStart::packLevel) -- as a trip into that game (the
     // randomizer's detour, R4); the lives go in when it is entered.
     std::vector<std::pair<uint16_t, ForeignRequest>> foreign;
+    // And the map's own pipes: a panel that plays one of the cartridge's pipe
+    // levels and leaves the player at another square of the map (one way),
+    // with the camera where the map engine's edge rule would leave it.
+    struct PipeExit {
+        uint8_t screen = 0, column = 0, row = 0;
+        uint16_t camera = 0;
+    };
+    std::vector<std::pair<uint16_t, PipeExit>> pipes;
     // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
     int8_t shownDigit = -1;
     // Its style: the behaviours the cartridge gives a world by its number

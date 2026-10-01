@@ -618,6 +618,20 @@ private:
     // The panel under the player leads to another pack map: its index. Or
     // plays another game's level: the trip's request.
     std::optional<int> PackMapLink() const;
+    std::optional<ForeignRequest> PackMapForeign() const;
+    uint16_t PackMapPanelKey() const;
+    // Or is one of its pipes: where it leaves the player.
+    std::optional<Smb3MapOverlay::PipeExit> PackMapPipe() const;
+    // A pack map's cleared bitmap as the pack keeps it ($1D00-$1D7F, or a
+    // wide map's two halves at Smb3MapOverlay::kWideClears), out of RAM and
+    // back in; and whether the map being played is a wide one.
+    bool WideClears() const;
+    std::vector<uint8_t> PackClearsOut() const;
+    void PackClearsIn(const std::vector<uint8_t>& clears);
+    static size_t PackClearsSize(const Smb3MapOverlay& map) { return map.Wide() ? 0x200 : 0x80; }
+    // CODE_29BE21's cleared pass for one cell's bit (the cartridge's offset
+    // in $00, its bit in $01): the cell's screen and the player's half.
+    void ClearedPassCell(uint8_t screen, bool secondHalf);
     // The world digit the status bar and the "WORLD n" box show, 0-based.
     uint8_t ShownWorld() const;
     // A `world == N` test that gives a world its behaviour: the active pack
@@ -637,18 +651,6 @@ private:
     // kept as worlds are left, written back at every save.
     void WorldClearsLoad();            // from the block, once a game
     void WorldClearsKeep();            // $1D00 into the world it belongs to
-    std::optional<ForeignRequest> PackMapForeign() const;
-    uint16_t PackMapPanelKey() const;
-    // A pack map's cleared bitmap as the pack keeps it ($1D00-$1D7F, or a
-    // wide map's two halves at Smb3MapOverlay::kWideClears), out of RAM and
-    // back in; and whether the map being played is a wide one.
-    bool WideClears() const;
-    std::vector<uint8_t> PackClearsOut() const;
-    void PackClearsIn(const std::vector<uint8_t>& clears);
-    static size_t PackClearsSize(const Smb3MapOverlay& map) { return map.Wide() ? 0x200 : 0x80; }
-    // CODE_29BE21's cleared pass for one cell's bit (the cartridge's offset
-    // in $00, its bit in $01): the cell's screen and the player's half.
-    void ClearedPassCell(uint8_t screen, bool secondHalf);
     void WorldClearsWrite();           // every world into the block
     const std::vector<EnhancedSaveMap::Cell>& ClearableCells(uint8_t world);
     std::array<std::array<uint8_t, 0x80>, 8> worldClears_{};
@@ -790,6 +792,7 @@ private:
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     int packMap_ = -1;                          // the pack map being played (Options::maps), or -1
     int pendingPackMap_ = -1;                   // the map the next way into a world enters (a link, the throne room)
+    std::optional<Smb3MapOverlay::PipeExit> pipeExit_; // a pack map's pipe being travelled (PackMapPipe)
     std::vector<std::vector<uint8_t>> packClears_; // each pack map's $1D00-$1D7F while another is played
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports

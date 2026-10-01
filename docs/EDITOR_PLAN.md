@@ -1529,3 +1529,28 @@ The steps:
   1-1's. `--map-ab` and `--panel-ab` are unchanged.
 - **Not yet:** the map pipes' 3-bit screen (step 2 gives a pack map its own
   pipes).
+
+### E3, step 2: pack map pipes (2026-10-01)
+
+- **A pipe panel** (`PanelContent::Kind::Pipe`, pack format 3: the panel's
+  `to` square; format 2 packs still load) plays one of the cartridge's own
+  map-pipe levels -- the first map pipe (tile `$BC`) found on its maps --
+  and leaves the player at the square it names, on any screen. One way: a
+  pipe back is a pipe panel at the other end.
+- **How:** the pipe level's controller (`SMB3_NorSpr025_..._Status02_Main`)
+  writes the map exit every frame from the cartridge's 24-pipe table, whose
+  camera screen has 3 bits; with a pack pipe being travelled
+  (`Game::PackMapPipe`, `LevelEngine::packPipeExit`) it writes the pipe's
+  own square instead, the camera where the map engine's edge rule would
+  leave it (`Smb3MapOverlay::pipes`).
+- **The level's end marks the square the player comes out on**, as for the
+  cartridge's pipes, whose ends are pipe tiles (which the cleared pass
+  leaves as they are). The editor warns when a pipe's other end is not a
+  pipe tile; it draws each pipe's line to its other end, and "Pick its other
+  end on the map" sets it.
+- **Checks:** `Smb3Probe --map-pipes`: a 15-screen map, a pipe on screen 0
+  to row 6, column 8 of screen 12 (past the cartridge's screen 7); in, the
+  level's end staged once its controller runs, and Mario comes out on that
+  square with the camera showing him, both ends still pipes. (Walking the
+  cave's far pipe by script was given up: its ceiling pipe never took the
+  scripted jumps.) PackCheck's round trip carries a pipe panel.

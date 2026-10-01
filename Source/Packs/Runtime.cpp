@@ -87,10 +87,29 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
         std::string ignored;
         vanilla(first, standInTileset, standInLevel, standInSprites, ignored);
     }
+    // A pipe panel's trip: the first of the cartridge's own map pipes (map
+    // tile $BC) -- its level, whose exit the game points at the pipe's other
+    // end (Smb3MapOverlay::pipes).
+    std::optional<PanelContent> pipeLevel;
+    for (uint8_t world = 0; world < 8 && !pipeLevel; ++world) {
+        const std::optional<Map> cartridgeMap = Smb3VanillaMap(bus, world, "");
+        for (const MapPanel& panel : cartridgeMap ? cartridgeMap->panels : std::vector<MapPanel>{}) {
+            if (cartridgeMap->Tile(panel.cell) == 0xBC) {
+                pipeLevel = panel.content;
+                break;
+            }
+        }
+    }
     const PanelResolver resolve = [&](const PanelContent& content, uint8_t& tileset, uint32_t& level, uint32_t& sprites,
                                       std::string& why) {
         switch (content.kind) {
             case PanelContent::Kind::Vanilla: return vanilla(content, tileset, level, sprites, why);
+            case PanelContent::Kind::Pipe:
+                if (!pipeLevel) {
+                    why = "the cartridge's map pipes were not found";
+                    return false;
+                }
+                return vanilla(*pipeLevel, tileset, level, sprites, why);
             case PanelContent::Kind::PackLevel: {
                 const Level* named = pack.Find(content.level);
                 const auto placed = named ? smb3Levels_.find(static_cast<int>(named - pack.levels.data())) : smb3Levels_.end();
@@ -134,6 +153,17 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                         if (MapSlot(pack.maps[i]) == world) target = static_cast<int>(i);
                     }
                 }
+            }
+            if (panel.content.kind == PanelContent::Kind::Pipe) {
+                const MapCell& to = panel.content.to;
+                Games::Smb3MapOverlay::PipeExit exit{to.screen, to.column, to.row, static_cast<uint16_t>(to.screen * 256)};
+                const uint8_t xLo = static_cast<uint8_t>(to.column << 4);
+                if (!(map.style.features & kFeatureNoEdgeScroll)) {
+                    if (xLo < 0x21 && exit.camera > 0) exit.camera = static_cast<uint16_t>(exit.camera - 0x80);
+                    else if (xLo >= 0xD0 && exit.camera + 0x80 <= (map.screens - 1) * 256) exit.camera = static_cast<uint16_t>(exit.camera + 0x80);
+                }
+                overlay->pipes.push_back(
+                    {static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column), exit});
             }
             if (panel.content.kind == PanelContent::Kind::OtherGame) {
                 Games::ForeignRequest request;

@@ -113,6 +113,7 @@ void WriteMap(Writer& w, const Map& map) {
         w.U8(static_cast<uint8_t>(p.content.game));
         w.U8(p.content.world);
         w.U8(p.content.levelIndex);
+        WriteCell(w, p.content.to);
     }
     for (const MapSprite& sprite : map.sprites) {
         w.U8(sprite.id);
@@ -139,7 +140,7 @@ void WriteMap(Writer& w, const Map& map) {
     for (const MapCell& c : map.keptClears) WriteCell(w, c);
 }
 
-bool ReadMap(Reader& r, Map& map) {
+bool ReadMap(Reader& r, Map& map, uint32_t version) {
     map.name = r.String();
     map.label = r.String();
     map.style.preset = r.U8();
@@ -154,7 +155,7 @@ bool ReadMap(Reader& r, Map& map) {
         MapPanel p;
         p.cell = ReadCell(r);
         const uint8_t kind = r.U8();
-        if (kind > static_cast<uint8_t>(PanelContent::Kind::MapLink)) return false;
+        if (kind > static_cast<uint8_t>(PanelContent::Kind::Pipe)) return false;
         p.content.kind = static_cast<PanelContent::Kind>(kind);
         p.content.vanilla = r.U16();
         p.content.level = r.String();
@@ -163,6 +164,7 @@ bool ReadMap(Reader& r, Map& map) {
         p.content.game = static_cast<Game>(game);
         p.content.world = r.U8();
         p.content.levelIndex = r.U8();
+        if (version >= 3) p.content.to = ReadCell(r);
         map.panels.push_back(std::move(p));
     }
     for (MapSprite& sprite : map.sprites) {
@@ -330,7 +332,8 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
         error = std::string(kContentName) + " is missing or not a pack's";
         return std::nullopt;
     }
-    if (r.U32() > kFormatVersion) {
+    const uint32_t version = r.U32();
+    if (version > kFormatVersion) {
         error = "the pack needs a newer port";
         return std::nullopt;
     }
@@ -339,7 +342,7 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
     while (r.NextChunk(tag, body)) {
         if (tag == kTagMap) {
             Map map;
-            if (!ReadMap(body, map)) {
+            if (!ReadMap(body, map, version)) {
                 error = std::string(kContentName) + " is damaged (a map ends early)";
                 return std::nullopt;
             }
@@ -371,6 +374,10 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
             return std::nullopt;
         }
         for (const MapPanel& panel : map.panels) {
+            if (panel.content.kind == PanelContent::Kind::Pipe && panel.content.to.screen >= map.screens) {
+                error = "map \"" + map.name + "\" has a pipe leading off the map";
+                return std::nullopt;
+            }
             if (panel.content.kind == PanelContent::Kind::MapLink && pack.FindMap(panel.content.level) == nullptr) {
                 error = "map \"" + map.name + "\" has a panel leading to map \"" + panel.content.level +
                         "\", which the pack does not have";

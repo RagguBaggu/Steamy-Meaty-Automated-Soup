@@ -94,6 +94,7 @@ private:
     uint8_t brush_ = 0x4F;
     int panel_ = -1;           // the picked panel (an index in map.panels)
     bool draggingPanel_ = false;
+    bool pickingPipeEnd_ = false; // the next click on the map is the picked pipe's other end
     int spriteSlot_ = 2;
     int lock_ = -1;
     // The drawn map and the tile picker, and what they were drawn from.

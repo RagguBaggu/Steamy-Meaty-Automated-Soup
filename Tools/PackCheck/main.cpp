@@ -128,7 +128,10 @@ Packs::Pack SamplePack() {
     other.world = 3;
     other.levelIndex = 1;
     slot.kind = Packs::PanelContent::Kind::RandomizerSlot;
-    m.panels = {{{0, 2, 2}, vanilla}, {{0, 6, 4}, own}, {{1, 3, 8}, other}, {{1, 9, 10}, slot}};
+    Packs::PanelContent pipe;
+    pipe.kind = Packs::PanelContent::Kind::Pipe;
+    pipe.to = {1, 12, 6};
+    m.panels = {{{0, 2, 2}, vanilla}, {{0, 6, 4}, own}, {{0, 8, 8}, pipe}, {{1, 3, 8}, other}, {{1, 9, 10}, slot}};
     m.sprites[0] = {0x01, 0x1D0, 0x70, 0};
     m.sprites[4] = {0x03, 0x0A0, 0x80, 0x07};
     m.start = {1, 5, 6};

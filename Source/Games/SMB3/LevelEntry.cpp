@@ -160,6 +160,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         engine.packMapFeatures = map.features;
         if (map.hasStart) engine.packMapStart = LevelEngine::PackStart{map.startScreen, static_cast<uint8_t>(map.startColumn << 4)};
         engine.wideClears = map.Wide();
+        engine.packPipeExit = pipeExit_;
     }
     LevelEngine::PowerUpRules powerUpRules; // not in the cartridge: Archipelago's power-up items
     if (options_.powerUpCap >= 0) {
@@ -493,6 +494,7 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         pendingPackMap_ = *link;
         return Next::Map_2080B9;
     }
+    pipeExit_ = battle != 0 ? std::nullopt : PackMapPipe(); // not in the cartridge: a pack map's pipe
     if (RandoPanelLocked(battle != 0)) {
         // Not in the cartridge: Archipelago's access -- a panel (or a warp
         // pipe's world) the file may not play yet: a buzz, and the map again.

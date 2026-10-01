@@ -270,6 +270,10 @@ std::string MapEditor::PanelName(const Packs::PanelContent& content) const {
             return std::string(GameShortName(content.game)) + " (a level it does not have)";
         }
         case Packs::PanelContent::Kind::MapLink: return "the map \"" + content.level + "\"";
+        case Packs::PanelContent::Kind::Pipe:
+            std::snprintf(text, sizeof text, "a pipe to screen %u, column %u, row %u", content.to.screen, content.to.column,
+                          content.to.row);
+            return text;
         case Packs::PanelContent::Kind::RandomizerSlot: return "a randomizer slot";
     }
     return "?";
@@ -317,6 +321,13 @@ void MapEditor::DrawCanvas(int zoom) {
         const bool link = map->panels[i].content.kind == Packs::PanelContent::Kind::MapLink;
         const ImU32 colour = picked ? IM_COL32(255, 230, 0, 255) : link ? IM_COL32(120, 200, 255, 220) : IM_COL32(255, 255, 255, 140);
         draw->AddRect(at(x, y), at(x + 16, y + 16), colour, 0.0f, 0, picked ? 3.0f : 1.0f);
+    }
+    for (const Packs::MapPanel& panel : map->panels) {
+        if (panel.content.kind != Packs::PanelContent::Kind::Pipe) continue;
+        const auto [x0, y0] = cellAt(panel.cell);
+        const auto [x1, y1] = cellAt(panel.content.to);
+        draw->AddLine(at(x0 + 8, y0 + 8), at(x1 + 8, y1 + 8), IM_COL32(120, 255, 120, 200), 2.0f);
+        draw->AddCircleFilled(at(x1 + 8, y1 + 8), 3.0f * scale, IM_COL32(120, 255, 120, 220));
     }
     for (const Packs::MapLock& lock : map->locks) {
         const auto [x, y] = cellAt(lock.cell);
@@ -370,6 +381,14 @@ void MapEditor::DrawCanvas(int zoom) {
                 }
                 break;
             case Tool::Panels:
+                if (pickingPipeEnd_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && panel_ >= 0 &&
+                    panel_ < static_cast<int>(map->panels.size())) {
+                    Change();
+                    map->panels[static_cast<size_t>(panel_)].content.to = cell;
+                    pickingPipeEnd_ = false;
+                    Edited();
+                    break;
+                }
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     panel_ = panelHere;
                     if (panel_ < 0) {
@@ -570,15 +589,17 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
     ImGui::Text("Screen %u, column %u, row %u", panel.cell.screen, panel.cell.column, panel.cell.row);
     ImGui::Text("Opens: %s", PanelName(panel.content).c_str());
 
-    static const char* const kKinds[] = {"A panel of SMB3's", "A level of the pack's", "Another game's level", "Another map"};
+    static const char* const kKinds[] = {"A panel of SMB3's", "A level of the pack's", "Another game's level", "Another map",
+                                         "A pipe to a square"};
     int kind = 0;
     switch (panel.content.kind) {
         case Packs::PanelContent::Kind::PackLevel: kind = 1; break;
         case Packs::PanelContent::Kind::OtherGame: kind = 2; break;
         case Packs::PanelContent::Kind::MapLink: kind = 3; break;
+        case Packs::PanelContent::Kind::Pipe: kind = 4; break;
         default: break;
     }
-    if (ImGui::Combo("Opens", &kind, kKinds, 4)) {
+    if (ImGui::Combo("Opens", &kind, kKinds, 5)) {
         Change();
         Packs::PanelContent content;
         switch (kind) {
@@ -604,6 +625,11 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
                         break;
                     }
                 }
+                break;
+            case 4:
+                content.kind = Packs::PanelContent::Kind::Pipe;
+                content.to = panel.cell; // until its other end is picked
+                pickingPipeEnd_ = true;
                 break;
         }
         panel.content = content;
@@ -684,6 +710,13 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
                 ImGui::EndCombo();
             }
             ImGui::TextDisabled("Entering it goes to that map's start.");
+            break;
+        }
+        case Packs::PanelContent::Kind::Pipe: {
+            if (ImGui::Button(pickingPipeEnd_ ? "Click its other end on the map..." : "Pick its other end on the map")) {
+                pickingPipeEnd_ = !pickingPipeEnd_;
+            }
+            ImGui::TextDisabled("Through one of SMB3's pipe levels, one way: a pipe\nback is a pipe panel at the other end.");
             break;
         }
         default: break;
@@ -843,6 +876,15 @@ void MapEditor::DrawWarnings(const Packs::Map& map) {
     if (unenterable > 0) {
         warnings.push_back(std::to_string(unenterable) + " panel(s) on tiles the player cannot enter (a Hammer Bro's"
                            " battle squares are, on purpose).");
+    }
+    for (const Packs::MapPanel& panel : map.panels) {
+        if (panel.content.kind != Packs::PanelContent::Kind::Pipe) continue;
+        if (panel.content.to == panel.cell) {
+            warnings.push_back("A pipe still leads to itself: pick its other end.");
+        } else if (panel.content.to.screen < map.screens && panel.content.to.row >= 2 && panel.content.to.row <= 10 &&
+                   map.Tile(panel.content.to) != 0xBC) {
+            warnings.push_back("A pipe's other end is not a pipe tile ($BC): the map marks where the player comes out.");
+        }
     }
     for (size_t i = 0; i < map.locks.size(); ++i) {
         for (size_t j = i + 1; j < map.locks.size(); ++j) {

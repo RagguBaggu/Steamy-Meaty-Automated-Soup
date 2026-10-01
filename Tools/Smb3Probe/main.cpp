@@ -24,6 +24,7 @@
 //   Smb3Probe --map-games
 //   Smb3Probe --map-warp [SHOT.ppm]
 //   Smb3Probe --map-wide [SHOT.ppm]
+//   Smb3Probe --map-pipes [SHOT.ppm]
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -3192,6 +3193,94 @@ int RunMapWide(const std::string& shot) {
     return failures ? 1 : 0;
 }
 
+// --map-pipes: a pack map's own pipe (PanelContent::Kind::Pipe; E3 step 2).
+// World 1's screen fifteen times, a pipe on screen 0 (its square made the
+// map pipe tile $BC) leading to row 6, column 8 of screen 12 -- past the 3
+// bits the cartridge's pipe table gives the camera's screen. Mario goes in;
+// the pipe level's end is staged once its controller runs, and he must come
+// out on screen 12's square with the camera showing him.
+int RunMapPipes(const std::string& shot) {
+    namespace Ram = Games::SMB3::Ram;
+    const Packs::MapCell pipe{0, 4, 2}, to{12, 8, 6};
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-pipes";
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> w1 = Packs::Smb3VanillaMap(scratch.bus, 0, "Piped");
+        if (!w1) return 1;
+        Packs::Map map = *w1;
+        map.screens = 15;
+        map.layout.clear();
+        for (int i = 0; i < 15; ++i) map.layout.insert(map.layout.end(), w1->layout.begin(), w1->layout.end());
+        // Both ends map pipe tiles, as the cartridge's pairs are: the level's
+        // end marks the square the player comes out on, as for any pipe.
+        map.layout[(pipe.row - 2u) * 16u + pipe.column] = 0xBC;
+        map.layout[static_cast<size_t>(to.screen) * Packs::Map::kScreenBytes + (to.row - 2u) * 16u + to.column] = 0xBC;
+        map.cameraCap = 0xF0;
+        for (Packs::MapPanel& p : map.panels) {
+            if (p.cell == pipe) {
+                p.content = {};
+                p.content.kind = Packs::PanelContent::Kind::Pipe;
+                p.content.to = to;
+            }
+        }
+        pack.maps.push_back(std::move(map));
+    }
+    auto r = std::make_unique<Rig>();
+    r->relocate = false;
+    std::shared_ptr<const Packs::Installed> installed;
+    std::string error;
+    r->beforeCart = [&](Rig& rig) {
+        installed = Packs::Installed::Install(pack, rig.bus, error);
+        if (installed) rig.maps = installed->Smb3Maps();
+    };
+    if (!r->Boot() || !installed) {
+        std::fprintf(stderr, "install: %s\n", error.c_str());
+        return 1;
+    }
+    auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    r->bus.Write8(0x70000E, 0x00);
+    r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+    for (int f = 0; f < 1500 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
+    poke(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(pipe.column << 4));
+    poke(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(pipe.row << 4));
+    r->Frame(0, false);
+    for (int f = 0; f < 600 && w8(Ram::Overworld_CurrentProcess) == 0x0D; ++f) r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+    // In the pipe level, its controller (sprite $25) writes the map exit
+    // every frame; the level's end is then staged ($0014), as the other map
+    // probes end theirs, and the map comes back where the exit says.
+    for (int f = 0; f < 300; ++f) r->Frame(0, false);
+    poke(0x0014, 0x01);
+    bool back = false;
+    int f = 0;
+    for (; f < 3000 && !back; ++f) {
+        r->Frame(0, false);
+        back = f > 60 && w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    for (int g = 0; g < 120; ++g) r->Frame(0, false);
+    r->Frame(0, true);
+    if (!shot.empty()) r->WritePpm(shot);
+    const int camera = w8(0x0211) * 256 + w8(0x0210);
+    const int x = w8(Ram::Overworld_Mario_XPosHi) * 256 + w8(Ram::Overworld_Mario_XPosLo);
+    // A pipe is no level: both ends are still pipes once the map has loaded
+    // again (the cleared pass leaves a pipe tile as it is).
+    auto tileAt = [&](const Packs::MapCell& c) {
+        const uint32_t base = r->bus.Read8(0x218200 + c.screen * 2u) | (r->bus.Read8(0x218201 + c.screen * 2u) << 8);
+        return w8((base + 0xF0 + c.row * 16u + c.column) & 0xFFFF);
+    };
+    const bool none = tileAt(pipe) == 0xBC && tileAt(to) == 0xBC;
+    std::printf("map pipe: both ends still pipes: %s\n", none ? "yes" : "NO");
+    const bool ok = back && none && w8(Ram::Overworld_Mario_XPosHi) == to.screen && w8(Ram::Overworld_Mario_XPosLo) == (to.column << 4) &&
+                    w8(Ram::Overworld_Mario_YPosLo) == (to.row << 4) && x >= camera && x + 16 <= camera + 256;
+    std::printf("map pipe: back on the map %s after %d frames; Mario at X $%04X Y $%02X (want screen %u, column %u, row %u), "
+                "camera X $%04X: %s\n",
+                back ? "yes" : "NO", f, x, w8(Ram::Overworld_Mario_YPosLo), to.screen, to.column, to.row, camera, ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -3473,7 +3562,7 @@ int main(int argc, char** argv) {
     bool mapAbTamper = false;
     std::string mapStartShot;
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -3553,6 +3642,10 @@ int main(int argc, char** argv) {
         else if (a == "--map-links") mode = Mode::MapLinks;
         else if (a == "--map-styles") mode = Mode::MapStyles;
         else if (a == "--map-games") mode = Mode::MapGames;
+        else if (a == "--map-pipes") {
+            mode = Mode::MapPipes;
+            if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
+        }
         else if (a == "--map-wide") {
             mode = Mode::MapWide;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -3624,6 +3717,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapGames) return RunMapGames();
     if (mode == Mode::MapWarp) return RunMapWarp(mapStartShot);
     if (mode == Mode::MapWide) return RunMapWide(mapStartShot);
+    if (mode == Mode::MapPipes) return RunMapPipes(mapStartShot);
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
