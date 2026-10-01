@@ -1,5 +1,7 @@
 #include "Games/SMAS/Cartridge.h"
 
+#include <algorithm>
+
 #include "Core/Bus.h"
 #include "Core/IRQ.h"
 #include "Core/PPU.h"
@@ -74,6 +76,18 @@ void Cartridge::ConstructShell() {
     if (assets_.hasAudio) {
         boot_->SetAudioSampleData(assets_.audio);
     }
+}
+
+Cartridge::~Cartridge() {
+    EndTesting();
+}
+
+void Cartridge::EndTesting() {
+    if (test_ && testSram_.size() == bus_.SRAMSize() && bus_.SRAMData() != nullptr) {
+        std::copy(testSram_.begin(), testSram_.end(), bus_.SRAMData());
+    }
+    test_.reset();
+    testSram_.clear();
 }
 
 void Cartridge::PowerOn() {
@@ -275,6 +289,9 @@ void Cartridge::StartTestLevel(uint8_t gameX2, const ForeignStart& start) {
     // Whatever was running is dropped, fiber and all, as a power cycle would.
     if (const uint8_t running = ActiveGameX2(); running != 0) ResetModule(running);
     guestDirector_.Clear();
+    if (!test_ && bus_.SRAMData() != nullptr) {
+        testSram_.assign(bus_.SRAMData(), bus_.SRAMData() + bus_.SRAMSize()); // put back by EndTesting
+    }
     test_ = TestLevel{gameX2, start, frames_};
     StartForeignModule(gameX2, start);
 }
@@ -297,9 +314,8 @@ bool Cartridge::TestLevelEnded() {
     testResults_.push_back({result, frames_ - test_->startedAt});
     if (result == ForeignResult::Quit) {
         const uint8_t game = test_->gameX2;
-        test_.reset();
         ResetModule(game);
-        ReturnToShell();
+        ReturnToShell(); // (EndTesting)
         return true;
     }
     StartTestLevel(test_->gameX2, test_->start);
@@ -430,7 +446,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 void Cartridge::ReturnToShell(bool toGameSelect) {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     detour_.reset(); // a detour's host is abandoned with the rest
-    test_.reset();   // and a test level is over
+    EndTesting();    // and a test level is over
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ppu_.ClearObjTints();

@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Games/Common/Foreign.h"
+#include "Packs/Pack.h"
+
+namespace Soup {
+class Bus;
+}
+
+// The packs a player has (docs/EDITOR_PLAN.md §4): one folder, Packs/ beside
+// Save/, holding a folder per pack. The app lists it in the Packs tab, adds
+// to it when a pack's folder is dropped on the window, and installs the one
+// the player picked.
+namespace Packs {
+
+struct Listing {
+    std::string folder;          // its folder's name under the library
+    std::filesystem::path path;  // the folder
+    std::optional<Pack> pack;    // nullopt when it does not load
+    std::string error;           // why not
+};
+
+// Every folder in `root` with a pack.json, by folder name. A missing root is
+// an empty library.
+std::vector<Listing> ScanLibrary(const std::filesystem::path& root);
+
+// A pack's folder copied into the library (drag-and-drop). It must hold a
+// pack that loads; it goes in under its own folder name, replacing a pack of
+// that name. The folder name it got, or nullopt with `error` set.
+std::optional<std::string> ImportIntoLibrary(const std::filesystem::path& source, const std::filesystem::path& root,
+                                             std::string& error);
+
+// Every free bank back to $FF, as the ROM image had it before any pack: what
+// switching packs off (or to another) does before a new install.
+void ClearExpansion(Soup::Bus& bus);
+
+// How to start one of a pack's slots (Cartridge::StartTestLevel): its game
+// and the start the game takes. SMB1/SMBLL slots are level-ID indices, and a
+// start takes the level the game shows, which the intro pipe areas (area
+// $29: 1-2's) do not count -- so the bus's level-ID table is read.
+std::optional<Games::ForeignRequest> RequestForSlot(const Soup::Bus& bus, const Slot& slot);
+
+// A slot as people say it: "1-2", "A-1", or an SMB3 panel ("panel $0204").
+std::string SlotName(const Soup::Bus& bus, const Slot& slot);
+
+} // namespace Packs

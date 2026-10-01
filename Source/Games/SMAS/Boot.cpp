@@ -88,10 +88,22 @@ void Boot::Init() {
 
     InitializeMostRAMAndUploadSPCEngine();
 
-    // STZ SRAM_SMAS_Global_TitleScreen_CurrentGameDemo / RunningDemoFlag,
-    // and 3 "UnknownSRAM" words at $700150/152/154: not yet named/
-    // understood well enough to translate meaningfully. TODO once their
-    // purpose is known.
+    // CODE_00803B: the attract demo's counter and running flag in SRAM
+    // ($701FF0, $701FF2; STA.l), so the first demo after power-on is demo 0
+    // and nothing thinks a demo is running. Skipped, a session closed during
+    // a demo left $701FF2 set in Save/ and the next session's first level
+    // fade-out (SMB1's CODE_03C2B8) took the "demo over" exit to the shell.
+    bus_.Write8(0x701FF0, 0x00); // SRAM_SMAS_TitleScreen_CurrentGameDemo
+    bus_.Write8(0x701FF2, 0x00); // SRAM_SMAS_Global_RunningDemoFlag
+    // Then REP #$20 / LDA #$8000 / STA.w $0150 / STA.w $0152, and (the USA
+    // build's arm) STZ.w $0154. The labels say SRAM, but .w with DB = $00
+    // stores to low WRAM.
+    bus_.Write8(0x000150, 0x00);
+    bus_.Write8(0x000151, 0x80);
+    bus_.Write8(0x000152, 0x00);
+    bus_.Write8(0x000153, 0x80);
+    bus_.Write8(0x000154, 0x00);
+    bus_.Write8(0x000155, 0x00);
 
     bus_.Write8(0x4200, 0x81); // NMITIMEN: enable NMI + auto-joypad-read
     splashScreenDisplayTimer_ = 0x81; // same loaded value, reused for both stores in the original.
@@ -153,8 +165,11 @@ void Boot::InitializeMostRAMAndUploadSPCEngine() {
     apu_.SongProvider().StopAll();
 
     // SMAS_InitializeSelectedRAM_Main x4 (zeroing the WRAM mirror region
-    // and banks $7E/$7F): a no-op here -- Soup::Bus's WRAM array is
-    // already zero-initialized, so there's nothing to clear.
+    // and banks $7E/$7F): a no-op here -- Soup::Bus's WRAM array starts
+    // zeroed, and the app's restart zeroes it again before it builds a new
+    // cartridge (Source/Platform/main.cpp, ResetBoot). A caller that powers
+    // a cartridge on over a used bus has to do the same: this shell's own
+    // $7FFF00 is never cleared otherwise.
 
     InitializeCurrentGamemode(0); // JSL SMAS_InitializeCurrentGamemode_Main, X=0
     UpdateVariousRegisters();     // JSR SMAS_UpdateVariousRegisters_Main

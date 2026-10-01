@@ -24,6 +24,10 @@ imgui.ini
 /settings.ini
 /Captures/
 
+# The player's content packs (Source/Packs/): user content, and a pack built
+# from the cartridge's own levels (PackCheck --make-vanilla) holds its bytes
+/Packs/
+
 # SNES development reference material -- not ours to redistribute;
 # fork authors can find these on their own.
 /docs/book1.pdf

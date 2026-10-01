@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -38,6 +39,7 @@
 #include "Games/SMAS/Boot.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/Library.h"
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
@@ -438,8 +440,14 @@ int main(int argc, char** argv) {
     // to hand-reset dozens of transient fields -- a whole-cartridge power
     // cycle, with no stale state leaking between passes. SRAM (saveData,
     // above) is untouched, as a real power cycle wouldn't erase cart SRAM.
+    // WRAM is zeroed, as the app's first start finds it: the shell's
+    // power-on never clears $7FFF00, so a restart while a game (or an
+    // attract demo) ran used to leave the new cartridge dispatching that
+    // game's module, none of its set-up done -- a garbled screen.
     std::optional<Games::SMAS::Cartridge> cart;
     auto ResetBoot = [&](std::optional<uint8_t> jumpToMode) {
+        cart.reset(); // (its destructor puts back SRAM a test level changed)
+        std::fill(bus.Wram(), bus.Wram() + Soup::Bus::kWRAMSize, uint8_t{0});
         Platform::ClearVRAMAndCGRAM(bus);
         Games::SMAS::Cartridge::ShellAssets shellAssets;
         shellAssets.hasTitleScreen = haveTitleAssets;
@@ -492,17 +500,45 @@ int main(int argc, char** argv) {
     // --pack: laid out and mapped once the assets are on the bus (the
     // runtime reads the cartridge's level-ID tables) and before the
     // cartridge is built (a guest machine copies the ROM when it is made).
+    // The pack in use: --pack's folder, else the one the Packs tab picked
+    // (gPacks.Active, a folder under Packs/), else none.
+    constexpr const char* kPacksRoot = "Packs";
+    ui.packSource = packDirArg ? packDirArg : UI::CVarGetString("gPacks.Active", "");
     auto InstallPack = [&]() {
-        if (!packDirArg) return;
+        Packs::ClearExpansion(bus); // whatever pack was there before
+        ui.pack = nullptr;
+        if (ui.packSource.empty()) return;
+        const std::filesystem::path dir =
+            packDirArg ? std::filesystem::path(packDirArg) : std::filesystem::path(kPacksRoot) / ui.packSource;
         std::string packError;
-        const std::optional<Packs::Pack> pack = Packs::Load(packDirArg, packError);
+        const std::optional<Packs::Pack> pack = Packs::Load(dir, packError);
         if (pack) ui.pack = Packs::Installed::Install(*pack, bus, packError);
         if (ui.pack) {
             SDL_Log("Pack \"%s\" installed: %zu levels, %zu bytes", pack->name.c_str(), pack->levels.size(),
                     ui.pack->Placed().BytesUsed());
         } else {
-            SDL_Log("--pack %s: %s", packDirArg, packError.c_str());
+            SDL_Log("Pack %s: %s", dir.string().c_str(), packError.c_str());
+            ui.packNotice = "The pack in " + dir.string() + " could not be used: " + packError;
         }
+    };
+    ui.setActivePack = [&](const std::string& folder) {
+        packDirArg = nullptr; // the tab's choice replaces --pack's
+        ui.packSource = folder;
+        UI::CVarSetString("gPacks.Active", folder);
+        InstallPack();
+        RestartCartridge(std::nullopt); // a pack must be in place before anything copies the ROM
+    };
+    // A pack's folder dropped on the window: copied into Packs/ and used.
+    auto DropPack = [&](const char* path) {
+        std::string dropError;
+        const std::optional<std::string> folder = Packs::ImportIntoLibrary(path, kPacksRoot, dropError);
+        if (!folder) {
+            ui.packNotice = std::string("Not added: ") + dropError;
+            SDL_Log("Dropped %s: %s", path, dropError.c_str());
+            return;
+        }
+        ui.setActivePack(*folder);
+        ui.packNotice = ui.pack ? "Added and now in use: " + *folder : ui.packNotice;
     };
     // --play: straight into the level, as soon as the cartridge is built.
     // The pack's options have to be on the modules before the level loads,
@@ -720,6 +756,11 @@ int main(int argc, char** argv) {
                 event.window.windowID == SDL_GetWindowID(window)) {
                 quitPromptOpen = true;
             }
+            // A content pack's folder dropped on the window (the Packs tab
+            // says what happened).
+            if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr && assetsReady) {
+                DropPack(event.drop.data);
+            }
             // The port's own keys are read straight off the SDL events,
             // since ImGui's keyboard nav is off while the game runs.
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
@@ -925,7 +966,7 @@ int main(int argc, char** argv) {
         // a session. `nowTick` is the one this loop already sampled above.
         if (nowTick - saveCheckTick >= perfFrequency) {
             saveCheckTick = nowTick;
-            flushSaveIfDirty();
+            if (!(cart && cart->Testing())) flushSaveIfDirty(); // (testing: Save/ is left as it was)
             UI::CVarSaveIfDirty();
         }
 
@@ -953,7 +994,7 @@ int main(int argc, char** argv) {
 
     // A clean exit gets the last word, so the second since the previous
     // check is not lost.
-    if (flushSaveIfDirty()) {
+    if (!(cart && cart->Testing()) && flushSaveIfDirty()) {
         SDL_Log("SRAM written to Save/ on exit.");
     }
     UI::CVarSaveIfDirty();

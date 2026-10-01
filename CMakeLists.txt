@@ -72,6 +72,7 @@ add_library(smas_engine STATIC
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp
     Source/Packs/PlaySpec.cpp
+    Source/Packs/Library.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
     Source/Games/SMAS/Boot.cpp
@@ -301,6 +302,7 @@ add_executable(SMASPort
     Source/UI/Sections/Enhancements.cpp
     Source/UI/Sections/Randomizer.cpp
     Source/UI/Sections/Archipelago.cpp
+    Source/UI/Sections/Packs.cpp
     Source/UI/Archipelago.cpp
     Source/UI/ItemToasts.cpp
     Source/UI/ItemIcons.cpp

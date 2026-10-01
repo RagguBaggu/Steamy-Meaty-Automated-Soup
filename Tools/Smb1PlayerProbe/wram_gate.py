@@ -122,11 +122,13 @@ def runs():
         r[f'smb1.set.{name}'] = ['--set', name]
     r['smb1.entry'] = ['--entry']
     r['smb1.sprites'] = ['--sprites']
-    # The shell's attract loop: SMBLL's demo at ~2800, SMB2U's at ~6800
-    # (another session's work in progress), SMB1's at ~14100, SMBLL's
-    # again at ~18300. smbll.demo stops before SMB2U; smb1.demo runs the
-    # whole loop, so it is compared through FILTERED (below).
-    r['smbll.demo'] = ['--demo', '--frames', '6800']
+    # The shell's attract loop. Power-on zeroes the demo counter (CODE_00803B;
+    # until 2026-09-30 the port kept it from the saved SRAM, so the order
+    # depended on the last session): SMB1's demo at ~2800, SMBLL's at ~7100,
+    # SMB2U's at ~11100, SMB3's at ~15700. smbll.demo stops before SMB2U;
+    # smb1.demo runs the whole loop, so it is compared through FILTERED
+    # (below).
+    r['smbll.demo'] = ['--demo', '--frames', '8500']
     r['smb1.demo'] = ['--demo', '--frames', '20000']
     r['smb1.gfx.vram'] = ['--gfx', 'vram', '--at', '200']
     r['smb1.gfx.screen'] = ['--gfx', 'screen', '--at', '200', '--set', 'power']

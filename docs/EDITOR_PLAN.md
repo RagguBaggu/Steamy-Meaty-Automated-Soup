@@ -668,9 +668,73 @@ cartridge.
   logging) has only been built. A first run:
   `SMASPort --pack build/packs/vanilla-smb --play smb1:1-2`.
 
+### E0, step 4: the Packs folder and the Packs tab (2026-09-30)
+
+- **`Packs/`** (beside `Save/`, git-ignored: a pack built from vanilla
+  levels holds the cartridge's bytes). `Packs/Library` scans it, imports a
+  dropped pack folder (it must load; a folder that is not a pack is
+  refused), clears the free banks (`ClearExpansion`), and names and starts
+  a pack's slots: an SMB1/SMBLL slot's start takes the level the game shows,
+  which skips the intro areas (area `$29`, 1-2's pipe).
+- **The app:**
+  - The pack in use is remembered in the CVar `gPacks.Active`.
+  - Switching packs (`UIContext::setActivePack`) clears the banks,
+    installs the new pack and restarts the cartridge.
+  - A folder dropped on the window (`SDL_EVENT_DROP_FILE`) is imported and
+    used.
+  - Neither the per-second save nor the exit save writes SRAM to disk while
+    `Cartridge::Testing()`.
+- **The Packs tab** (`UI/Sections/Packs.cpp`) has three parts:
+  - **In use:** the current pack, with Stop, Look for new packs and Open
+    the Packs folder.
+  - **Your packs:** each pack's name, author, folder, level counts,
+    credits and a Use button.
+  - **Play a level:** every slot of the pack in use, with a Play button
+    that closes the menu and starts the level.
+- **Testing leaves SRAM as it found it.** `StartTestLevel` keeps SRAM as
+  testing began, and `EndTesting` (the quit, any return to the shell, the
+  cartridge's destructor) puts it back.
+- **Two existing bugs found by driving the app, both fixed:**
+  - **The app's restart left WRAM as it was.** `Boot::Init` relies on
+    zeroed WRAM and never clears `$7FFF00`, so a Reset (or a pack switch)
+    while a game or an attract demo ran left the new cartridge dispatching
+    that game's module with none of its set-up: a garbled screen.
+    `ResetBoot` now zeroes WRAM before building the cartridge. Shown both
+    ways in the app: with the fix off, Reset during the SMBLL demo was
+    garbled; with it on, Reset during the SMB1 demo returned to the title.
+  - **`Boot::Init` skipped `CODE_00803B`'s own stores** (a TODO): the
+    attract demo's counter and running flag in SRAM (`$701FF0`/`$701FF2`),
+    and `$8000` to `$0150`/`$0152`, `$0154` zeroed (`STA.w` with DB `$00`:
+    low WRAM, whatever the labels say). A session closed during a demo
+    left the running flag in `Save/`. The demo order also depended on the
+    last session; it now starts from SMB1's demo after power-on, as the
+    cartridge does.
+    - `wram_gate.py`: 152 of 154 runs differ only in WRAM page `$01`
+      (those stores, checked with the page masked), and the two demo runs
+      only by the demo order. `smbll.demo` grew to 8500 frames so it still
+      reaches SMBLL's demo (now second).
+    - The baseline was re-captured, with the old one kept as
+      `out_v3_pre_power_on_demo_clear`.
+- **Verified:**
+  - `PackCheck --library` (scan, import, refusal, `ClearExpansion`, slot
+    names 1-2 / 1-2's intro / A-1, starts).
+  - `--test-start`: in all nine cases SRAM changed during the test and was
+    back as it was after, the cartridge dropped mid-test. The ninth case
+    boots over SRAM with the demo flag set.
+  - In the app: the tab lists `Packs/vanilla-smb`; Use installs it and
+    restarts; Play starts 1-1 from the pack; Stop goes back to the original
+    games. `Save/`'s files are untouched apart from `global.sav`'s one
+    write of the power-on clear.
+- **Not tried in the app:** drag-and-drop (an OLE drop can't be scripted
+  here). `ImportIntoLibrary` is covered by `--library`, and the event only
+  calls it.
+- **Open:** in the run before the power-on fix, Play once ended in "quit"
+  after 3.4 s. The likeliest cause is that demo flag (a session I had
+  killed mid-demo had saved it), and it has not recurred since the fix. But
+  a headless boot over the flag did not reproduce it, so it is not proven.
+
 **Next in E0:**
-1. The `Packs/` folder, drag-and-drop and the Packs tab.
-2. The Custom save set.
-3. Live reload.
+1. The Custom save set.
+2. Live reload.
 
 SMB2U's hooks stay with E8.

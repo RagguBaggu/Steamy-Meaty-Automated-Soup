@@ -1,9 +1,10 @@
 // PackCheck: the content packs' check (docs/EDITOR_PLAN.md, E0).
 //
-//   PackCheck                        --io and --layout
+//   PackCheck                        --io, --layout and --library
 //   PackCheck --io                   the pack format: a pack saved and loaded
 //                                    back is equal; damaged files are refused
 //   PackCheck --layout               the free-bank layout's rules
+//   PackCheck --library              the Packs folder: scan, import, slots
 //   PackCheck --test-start [PACK]    the app's --play (Cartridge::
 //                                    StartTestLevel) in all four games; with
 //                                    PACK, SMB1's level from a pack
@@ -21,7 +22,9 @@
 // runs every whole-state probe run with and without it. Run from the repo
 // root (Assets/ resolves relative to it); exit 1 on a failure.
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -41,6 +44,7 @@
 #include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Packs/Layout.h"
+#include "Packs/Library.h"
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
@@ -236,6 +240,57 @@ int MakeVanilla(const std::string& dir, bool tamper) {
     return installed ? 0 : 1;
 }
 
+// --library: the Packs folder (Packs/Library.h). A temporary library is
+// scanned, a pack's folder imported into it (and a folder that is not a
+// pack refused), the free banks cleared after an install, and slots named
+// and turned into starts the way the Packs tab does -- with the cartridge's
+// level-ID table, so it needs the assets.
+void CheckLibrary() {
+    std::printf("\n-- the Packs folder --\n");
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "smas_packcheck_library";
+    const std::filesystem::path outside = std::filesystem::temp_directory_path() / "smas_packcheck_drop";
+    std::filesystem::remove_all(root);
+    std::filesystem::remove_all(outside);
+    Check(Packs::ScanLibrary(root).empty(), "a library that does not exist yet is empty");
+    std::string error;
+    Packs::Save(SamplePack(), outside / "My Pack", error);
+    std::filesystem::create_directories(outside / "Not a pack");
+    const std::optional<std::string> folder = Packs::ImportIntoLibrary(outside / "My Pack", root, error);
+    Check(folder && *folder == "My Pack", "a dropped pack folder is copied in under its own name");
+    error.clear();
+    const bool refused = !Packs::ImportIntoLibrary(outside / "Not a pack", root, error);
+    Check(refused && !error.empty(), "a folder that is not a pack is refused: " + error);
+    const std::vector<Packs::Listing> listed = Packs::ScanLibrary(root);
+    Check(listed.size() == 1 && listed[0].pack && *listed[0].pack == SamplePack(),
+          "the library lists it, and it loads as the pack that was dropped");
+    std::filesystem::remove_all(root);
+    std::filesystem::remove_all(outside);
+
+    Assets::AssetStore assets("Assets");
+    Soup::Bus bus;
+    if (!assets.LoadAll(error)) {
+        Check(false, "the assets load (" + error + ")");
+        return;
+    }
+    assets.MapOntoBus(bus);
+    const auto installed = Packs::Installed::Install(SamplePack(), bus, error);
+    const bool placed = installed && bus.Read8(0x408000) != 0xFF;
+    Packs::ClearExpansion(bus);
+    Check(placed && bus.Read8(0x408000) == 0xFF && bus.Read8(0x7DFFFF) == 0xFF,
+          "ClearExpansion leaves every free bank $FF again");
+    auto name = [&](Packs::Game game, uint16_t slot) { return Packs::SlotName(bus, {game, slot, ""}); };
+    Check(name(Packs::Game::Smb1, Packs::SmbSlot(0, 0)) == "1-1" && name(Packs::Game::Smb1, Packs::SmbSlot(0, 1)) ==
+                                                                        "1-2 (its intro)" &&
+              name(Packs::Game::Smb1, Packs::SmbSlot(0, 2)) == "1-2" &&
+              name(Packs::Game::Smb1, Packs::SmbSlot(0, 3)) == "1-3" &&
+              name(Packs::Game::Smbll, Packs::SmbSlot(9, 0)) == "A-1" && name(Packs::Game::Smb3, 0x0204) == "panel $0204",
+          "slots are named as the game shows them: " + name(Packs::Game::Smb1, Packs::SmbSlot(0, 2)) + ", " +
+              name(Packs::Game::Smb1, Packs::SmbSlot(0, 1)) + ", " + name(Packs::Game::Smbll, Packs::SmbSlot(9, 0)));
+    const auto request = Packs::RequestForSlot(bus, {Packs::Game::Smb1, Packs::SmbSlot(0, 3), ""});
+    Check(request && request->gameX2 == 2 && request->start.world == 0 && request->start.level == 2,
+          "and a slot's start takes the level the game shows (1-3 is index 3, level 2)");
+}
+
 // --test-start [PACK]: Cartridge::StartTestLevel, the app's --play. Each
 // case starts a level straight from power-on, with no title or game select,
 // in a fresh machine; waits until the player is in control (a DeathLink
@@ -254,7 +309,9 @@ struct TestRig {
     Assets::AssetStore assets{"Assets"};
     std::optional<Games::SMAS::Cartridge> cart;
 
-    bool Boot(const std::string& packDir, std::shared_ptr<const Packs::Installed>& pack) {
+    // `demoFlagLeftSet`: SRAM's running-demo flag ($701FF2) set before power-on, as a session closed
+    // during an attract demo leaves it (Boot::Init clears it, as CODE_00803B does).
+    bool Boot(const std::string& packDir, std::shared_ptr<const Packs::Installed>& pack, bool demoFlagLeftSet = false) {
         ppu.AttachToBus(bus);
         apu.AttachToBus(bus);
         irq.AttachToBus(bus);
@@ -262,6 +319,7 @@ struct TestRig {
         hdma.AttachToBus(bus);
         dma.AttachToBus(bus);
         bus.AllocateSRAM(0x2000);
+        if (demoFlagLeftSet) bus.Write8(0x701FF2, 0x01);
         std::string error;
         if (!assets.LoadAll(error)) {
             std::fprintf(stderr, "assets: %s (import the ROM first)\n", error.c_str());
@@ -329,9 +387,12 @@ void CheckTestStart(const std::string& packDir) {
         const bool refused = !Packs::ParsePlaySpec(spec, error);
         Check(refused && !error.empty(), std::string(what) + " is refused: " + error);
     }
+    // The last case boots over SRAM a session closed during an attract demo left behind.
     for (const char* spec : {"smb1:1-1", "smb1:1-2", "smbll:1-1", "smbll:A-1", "smb2:1-1", "smb2:4-3", "smb3:1-1",
-                             "smb3:#0204"}) {
-        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(spec, error);
+                             "smb3:#0204", "smb1:1-1 demo flag"}) {
+        const bool demoFlag = std::string(spec).find(" demo flag") != std::string::npos;
+        const std::string specText = demoFlag ? std::string(spec, std::strchr(spec, ' ')) : std::string(spec);
+        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(specText, error);
         if (!request) {
             Check(false, std::string(spec) + " parses (" + error + ")");
             continue;
@@ -339,7 +400,7 @@ void CheckTestStart(const std::string& packDir) {
         const bool withPack = !packDir.empty() && request->gameX2 == 2;
         auto rig = std::make_unique<TestRig>();
         std::shared_ptr<const Packs::Installed> pack;
-        if (!rig->Boot(withPack ? packDir : "", pack)) {
+        if (!rig->Boot(withPack ? packDir : "", pack, demoFlag)) {
             Check(false, std::string(spec) + ": the machine boots");
             continue;
         }
@@ -354,6 +415,7 @@ void CheckTestStart(const std::string& packDir) {
             cart.RunFrame();
         };
         frame(); // a frame of the shell, as the app's cartridge has had
+        const std::vector<uint8_t> sramBefore(rig->bus.SRAMData(), rig->bus.SRAMData() + rig->bus.SRAMSize());
         cart.StartTestLevel(request->gameX2, request->start);
         bool right = cart.ActiveGameX2() == request->gameX2 && cart.Testing();
         int deaths = 0, firstKill = -1;
@@ -376,21 +438,33 @@ void CheckTestStart(const std::string& packDir) {
                 }
             }
         }
+        // Testing leaves SRAM as it found it: the launch's save-buffer bytes
+        // and anything a game saves (simulated: a byte of file 1's chunk) are
+        // put back when the testing ends -- here, the cartridge going away,
+        // as the app's restart drops it.
+        rig->bus.Write8(0x700100, static_cast<uint8_t>(rig->bus.Read8(0x700100) ^ 0x5A));
+        const bool sramChanged =
+            !std::equal(sramBefore.begin(), sramBefore.end(), rig->bus.SRAMData());
+        const bool stillTesting = cart.Testing();
+        rig->cart.reset();
+        const bool sramBack = std::equal(sramBefore.begin(), sramBefore.end(), rig->bus.SRAMData());
+        Check(sramChanged && sramBack, std::string(spec) + ": SRAM changed during the test and is back as it was after");
         std::string what = std::string(spec) + ": straight into the level (in control after " +
                            std::to_string(firstKill) + " frames), died twice, started again each time";
         if (withPack) what += ", from the pack (" + std::to_string(pack ? pack->Uses() : 0) + " area loads)";
-        Check(right && deaths == 2 && cart.Testing() && (!withPack || (pack && pack->Uses() > 0)), what);
+        Check(right && deaths == 2 && stillTesting && (!withPack || (pack && pack->Uses() > 0)), what);
     }
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, layout = false, testStart = false;
+    bool io = false, layout = false, testStart = false, library = false;
     std::string testPack;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
+        else if (std::strcmp(argv[i], "--library") == 0) library = true;
         else if (std::strcmp(argv[i], "--test-start") == 0) {
             testStart = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') testPack = argv[++i];
@@ -406,9 +480,10 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !layout && !testStart) io = layout = true;
+    if (!io && !layout && !testStart && !library) io = layout = library = true;
     if (io) CheckIo();
     if (layout) CheckLayout();
+    if (library) CheckLibrary();
     if (testStart) CheckTestStart(testPack);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

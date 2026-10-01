@@ -94,6 +94,12 @@ struct UIContext {
     // §5; the app's --pack), whose levels ApplyGameOptions hands each game.
     // Null: none, the faithful path.
     std::shared_ptr<const Packs::Installed> pack;
+    // Which pack that is: its folder under Packs/ (the Packs tab's choice,
+    // kept in the CVar gPacks.Active), or the --pack path; empty: none.
+    std::string packSource;
+    // The Packs tab's last word to the player: a pack dropped on the window
+    // and added, or why it was not.
+    std::string packNotice;
     // An imported asset by manifest name, or nullptr (before the import).
     std::function<const std::vector<uint8_t>*(const char* name)> findAsset;
     // The last rendered picture: 256x224 pixels, byte order R G B A.
@@ -119,6 +125,10 @@ struct UIContext {
     std::function<void()> importRom;
     // Opens the native file dialog; the chosen path lands in romPath.
     std::function<void()> browseForRom;
+    // Uses the pack in Packs/<folder> from now on (empty: none) -- installed
+    // on the bus, then the cartridge restarted, as a pack must be in place
+    // before anything copies the ROM. Remembered across runs.
+    std::function<void(const std::string& folder)> setActivePack;
     char romPath[1024] = {};
 
     // The cartridge, or nullptr before the assets are imported.

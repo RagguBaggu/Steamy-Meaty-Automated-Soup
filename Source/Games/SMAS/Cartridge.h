@@ -59,6 +59,9 @@ public:
 
     Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq,
               const ShellAssets& assets);
+    // A cartridge dropped while a test level runs (the app's restart) puts
+    // back the SRAM the testing began with (StartTestLevel).
+    ~Cartridge();
 
     // Power-on: constructs the shell and runs Boot::Init() (the cart's real
     // reset vector). Call once before RunFrame().
@@ -136,9 +139,12 @@ public:
     // dropped. Each time the level ends -- cleared, the boss beaten, a death
     // (Games/Common/Foreign.h) -- the result is kept for TakeTestResults and
     // the level starts again; a quit (the pause menu's END, X/Y) ends the
-    // testing and goes back to the title. PrepareDetourLaunch writes the
-    // world and level into SRAM's save buffer, so a caller that keeps SRAM
-    // on disk should not persist it while testing.
+    // testing and goes back to the title. Testing never changes SRAM in the
+    // end: the launch writes its level into the save buffer and a game may
+    // save (SMB1's pause menu), so SRAM as it was when testing began is put
+    // back when it ends -- the quit, any return to the shell, the
+    // cartridge's destruction. A caller that keeps SRAM on disk should not
+    // persist it while Testing().
     void StartTestLevel(uint8_t gameX2, const ForeignStart& start);
     bool Testing() const { return test_.has_value(); }
     struct TestResult {
@@ -249,6 +255,9 @@ private:
     };
     std::optional<TestLevel> test_;
     std::vector<TestResult> testResults_;
+    std::vector<uint8_t> testSram_; // SRAM as testing began, put back by EndTesting
+    // Testing over: SRAM back as it began, the test forgotten.
+    void EndTesting();
     // After the test level's frame: its result, if it has one, kept, and the
     // level started again (or, on a quit, testing over). True: it ended.
     bool TestLevelEnded();

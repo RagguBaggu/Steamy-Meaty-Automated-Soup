@@ -1233,7 +1233,14 @@ here.
     index 4) is 4-1's entry, so the runtime canonicalises.
   - **Play from the command line:** `SMASPort --pack DIR --play smb1:1-2`
     (`Cartridge::StartTestLevel`). It restarts the level after each result
-    and never writes SRAM to `Save/`.
+    and puts SRAM back when testing ends; the app writes nothing to `Save/`
+    meanwhile.
+  - **In the app:** the `Packs/` folder (git-ignored) and the Escape menu's
+    Packs tab: use a pack (CVar `gPacks.Active`), Play any of its levels,
+    or drop a pack's folder on the window.
+  - **Restarts zero WRAM** (2026-09-30): the shell's power-on never clears
+    `$7FFF00`, so the app's `ResetBoot` must. A Reset during a game or an
+    attract demo used to garble the screen.
   - **Checks:** `Tools/PackCheck` (format, layout, `--test-start`,
     `--make-vanilla`); `relocation_ab.py [--pack]` and
     `Smb3Probe --panel-ab [--vanilla-pack]` prove a moved or packed level
