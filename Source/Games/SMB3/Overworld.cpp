@@ -109,9 +109,13 @@ void Game::EnterPackMap() {
     if (packClears_.size() != static_cast<size_t>(count)) {
         packClears_.clear();
         for (const Smb3MapOverlay& m : *options_.maps) packClears_.emplace_back(PackClearsSize(m), 0);
+        packSprites_.assign(static_cast<size_t>(count), {});
         if (saved && options_.mapProgress) {
             for (size_t i = 0; i < packClears_.size() && i < options_.mapProgress->clears.size(); ++i) {
                 if (options_.mapProgress->clears[i].size() == packClears_[i].size()) packClears_[i] = options_.mapProgress->clears[i];
+            }
+            for (size_t i = 0; i < packSprites_.size() && i < options_.mapProgress->sprites.size(); ++i) {
+                if (options_.mapProgress->sprites[i].size() == 0x38) packSprites_[i] = options_.mapProgress->sprites[i];
             }
         }
     }
@@ -138,6 +142,7 @@ void Game::EnterPackMap() {
     // one (Enhanced Save), which NewGame_CODE_2080B9 would keep but for this.
     if (packMap_ >= 0) {
         packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
+        packSprites_[static_cast<size_t>(packMap_)] = PackSpritesOut();
     } else if (next >= 0 && options_.enhancedSave && !foreign_ && clearsWorld_ >= 0) {
         WorldClearsLoad();
         WorldClearsKeep();
@@ -174,6 +179,8 @@ void Game::PackMapWhistle() {
     if (hub == packMap_) return;
     if (packMap_ >= 0) {
         packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
+        // (Its sprites as they were before the wind cleared every one.)
+        packSprites_[static_cast<size_t>(packMap_)] = whistleSprites_.size() == 0x38 ? whistleSprites_ : PackSpritesOut();
     } else if (hub >= 0 && options_.enhancedSave && !foreign_ && clearsWorld_ >= 0) {
         WorldClearsLoad();
         WorldClearsKeep();
@@ -184,6 +191,7 @@ void Game::PackMapWhistle() {
         bus_.SetRomPatches((*options_.maps)[static_cast<size_t>(hub)].rom);
         romPatched_ = true;
         PackClearsIn(packClears_[static_cast<size_t>(hub)]);
+        PackSpritesIn(); // (a hub's sprites as it was left; the wind cleared the rest)
     } else if (romPatched_) {
         bus_.ClearRomPatches();
         romPatched_ = false;
@@ -200,9 +208,25 @@ std::optional<Smb3MapProgress> Game::PackMapProgress() const {
     Smb3MapProgress progress;
     progress.map = packMap_;
     progress.clears = packClears_;
-    // The map being played: its clears as they are now.
-    if (packMap_ >= 0) progress.clears[static_cast<size_t>(packMap_)] = PackClearsOut();
+    progress.sprites = packSprites_;
+    // The map being played: its clears and sprites as they are now.
+    if (packMap_ >= 0) {
+        progress.clears[static_cast<size_t>(packMap_)] = PackClearsOut();
+        progress.sprites[static_cast<size_t>(packMap_)] = PackSpritesOut();
+    }
     return progress;
+}
+
+std::vector<uint8_t> Game::PackSpritesOut() const {
+    std::vector<uint8_t> out;
+    for (uint32_t x = 0; x < 0x38; ++x) out.push_back(R8(Ram::Overworld_OWSpr_InitialYPosLo + x));
+    return out;
+}
+
+void Game::PackSpritesIn() {
+    if (packMap_ < 0 || packSprites_[static_cast<size_t>(packMap_)].size() != 0x38) return;
+    const std::vector<uint8_t>& kept = packSprites_[static_cast<size_t>(packMap_)];
+    for (uint32_t x = 0; x < 0x38; ++x) W8(Ram::Overworld_OWSpr_InitialYPosLo + x, kept[x]);
 }
 
 bool Game::WideClears() const {
@@ -490,6 +514,7 @@ void Game::InitOverworld_CODE_29A700() {
     W8(0x7E3970, 0x00);
     W8(0x7E3971, 0x00);
     PlacePackMapStart(); // not in the cartridge: a pack map's own start
+    PackSpritesIn();     // and its sprites as it was left
 }
 
 // --- CODE_2080E5 ($2080E5; line 124) ---------------------------------------------
@@ -863,6 +888,9 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
         // The map engine, with the X and Y SMB3_OverworldTileAnimations left
         // (its SMB3_ExecutePtr_Long keeps Y in $05; M9's duel e2e found the
         // scratch byte) and A = 0 from the reserve-box check.
+        if (packMap_ >= 0 && R8(Ram::Overworld_CurrentWarpWhistleState) != 0 && R8(Ram::Global_CurrentWorld) != 0x08) {
+            whistleSprites_ = PackSpritesOut(); // not in the cartridge: before the wind clears them (PackMapWhistle)
+        }
         RunLevelEngine(0x2380AB, 0x00, tileAnimExitX_, tileAnimExitY_);
         const uint8_t process = R8(Ram::Overworld_CurrentProcess);
         if (process >= 0x02) {

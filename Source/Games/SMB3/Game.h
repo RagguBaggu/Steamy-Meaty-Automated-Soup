@@ -632,6 +632,10 @@ private:
     std::vector<uint8_t> PackClearsOut() const;
     void PackClearsIn(const std::vector<uint8_t>& clears);
     static size_t PackClearsSize(const Smb3MapOverlay& map) { return map.Wide() ? 0x200 : 0x80; }
+    // And its map sprites' lasting state ($1EED-$1F24, what the cartridge's
+    // save keeps of them), out of RAM and back in after CODE_29A700.
+    std::vector<uint8_t> PackSpritesOut() const;
+    void PackSpritesIn();
     // CODE_29BE21's cleared pass for one cell's bit (the cartridge's offset
     // in $00, its bit in $01): the cell's screen and the player's half.
     void ClearedPassCell(uint8_t screen, bool secondHalf);
@@ -810,6 +814,8 @@ private:
     std::optional<Smb3MapOverlay::Link> linkAfterLevel_; // a link through a pipe level, taken once it is cleared
     std::optional<Smb3MapOverlay::PipeExit> pipeExit_; // a pack map's pipe being travelled (PackMapPipe)
     std::vector<std::vector<uint8_t>> packClears_; // each pack map's $1D00-$1D7F while another is played
+    std::vector<std::vector<uint8_t>> packSprites_; // each pack map's $1EED-$1F24 as it was left (empty: never left)
+    std::vector<uint8_t> whistleSprites_;          // the map's sprites before the whistle's wind cleared them
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};

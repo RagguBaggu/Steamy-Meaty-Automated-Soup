@@ -149,10 +149,13 @@ struct Smb3MapOverlay {
 
 // What a game keeps of a pack's maps between sessions (the pack's own save,
 // never the cartridge's): the map being played and every map's cleared
-// panels ($1D00-$1D7F: both players' halves), by index.
+// panels ($1D00-$1D7F: both players' halves), by index; and every map's map
+// sprites as they were left ($1EED-$1F24: their places, screens and IDs;
+// empty for a map not yet left).
 struct Smb3MapProgress {
     int map = 0;
     std::vector<std::vector<uint8_t>> clears;
+    std::vector<std::vector<uint8_t>> sprites;
     bool operator==(const Smb3MapProgress&) const = default;
 };
 

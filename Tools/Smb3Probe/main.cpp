@@ -27,6 +27,7 @@
 //   Smb3Probe --map-pipes [SHOT.ppm]
 //   Smb3Probe --map-campaign [DIR]     (DIR: the pack written there too, for the editor)
 //   Smb3Probe --map-hub
+//   Smb3Probe --map-sprites
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -3523,6 +3524,75 @@ int RunMapCampaign(const std::string& saveDir) {
     return failures ? 1 : 0;
 }
 
+// A machine on a pack's maps, for the map probes (--map-hub, --map-sprites):
+// booted onto SMB3's map with the pack installed, and the moves they share.
+struct MapMachine {
+    std::unique_ptr<Rig> r;
+    std::shared_ptr<const Packs::Installed> installed;
+    uint8_t W(uint32_t a) const { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); }
+    void Poke(uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); }
+    int MapNow() const {
+        const std::optional<Games::Smb3MapProgress> p = r->cart->Smb3().PackMapProgress();
+        return p ? p->map : -99;
+    }
+    bool OnMap() const { return r->cart->ActiveGameX2() == 0x08 && W(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D; }
+    bool Idle() {
+        for (int f = 0; f < 3000 && !(OnMap() && W(Games::SMB3::Ram::Overworld_CurrentWarpWhistleState) == 0); ++f) r->Frame(0, false);
+        return OnMap();
+    }
+    void Stand(const Packs::MapCell& c) {
+        Poke(Games::SMB3::Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(c.column << 4));
+        Poke(Games::SMB3::Ram::Overworld_Mario_XPosHi, c.screen);
+        Poke(Games::SMB3::Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(c.row << 4));
+        r->Frame(0, false);
+    }
+    void Enter() {
+        for (int f = 0; f < 600 && OnMap(); ++f) r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+    }
+    bool At(const Packs::MapCell& c) const {
+        return W(Games::SMB3::Ram::Overworld_Mario_XPosHi) == c.screen && W(Games::SMB3::Ram::Overworld_Mario_XPosLo) == (c.column << 4) &&
+               W(Games::SMB3::Ram::Overworld_Mario_YPosLo) == (c.row << 4);
+    }
+    void Whistle() {
+        // SMB3_WarpWhistleState00's work, as the item leaves it: the wind
+        // from the left ($58 = 0) at DATA_21E58F's height, then state 1.
+        Poke(0x58, 0x00);
+        Poke(Games::SMB3::Ram::Level_NorSpr_YPosHi, r->bus.Read8(0x21E58F));
+        Poke(Games::SMB3::Ram::Overworld_CurrentWarpWhistleState, 0x01);
+        for (int f = 0; f < 3000 && !(W(Games::SMB3::Ram::Global_CurrentWorld) == 0x08 && Idle()); ++f) r->Frame(0, false);
+    }
+    static MapMachine Boot(const Packs::Pack& pack, int mapStart, bool addMode,
+                           std::optional<Games::Smb3MapProgress> progress = std::nullopt,
+                           const std::vector<uint8_t>* sram = nullptr) {
+        MapMachine m;
+        m.r = std::make_unique<Rig>();
+        m.r->relocate = false;
+        m.r->mapStart = mapStart;
+        m.r->mapsAdd = addMode;
+        m.r->mapProgress = progress;
+        std::shared_ptr<const Packs::Installed>* slot = &m.installed;
+        const Packs::Pack* packPtr = &pack;
+        m.r->beforeCart = [packPtr, slot](Rig& rig) {
+            std::string error;
+            *slot = Packs::Installed::Install(*packPtr, rig.bus, error);
+            if (*slot) rig.maps = (*slot)->Smb3Maps();
+            else std::fprintf(stderr, "install: %s\n", error.c_str());
+        };
+        if (!m.r->Boot() || !m.installed) std::exit(1);
+        if (sram) std::copy(sram->begin(), sram->end(), m.r->bus.SRAMData());
+        m.r->bus.Write8(0x70000E, 0x00);
+        m.r->cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+        for (int f = 0; f < 2400 && m.W(0x0103) == 0; ++f) m.r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+        m.Idle();
+        return m;
+    }
+    std::vector<uint8_t> Sprites() const {
+        std::vector<uint8_t> out;
+        for (uint32_t x = 0; x < 0x38; ++x) out.push_back(W(Games::SMB3::Ram::Overworld_OWSpr_InitialYPosLo + x));
+        return out;
+    }
+};
+
 // --map-hub: the warp-zone hub (E3 step 4). The whistle is staged as its
 // first state leaves it (state 1, the wind's side and height set), from a
 // game's first map; three packs on fresh machines:
@@ -3599,66 +3669,9 @@ int RunMapHub() {
         std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
         if (!ok) ++failures;
     };
-    struct Machine {
-        std::unique_ptr<Rig> r;
-        std::shared_ptr<const Packs::Installed> installed;
-        uint8_t W(uint32_t a) const { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); }
-        void Poke(uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); }
-        int MapNow() const {
-            const std::optional<Games::Smb3MapProgress> p = r->cart->Smb3().PackMapProgress();
-            return p ? p->map : -99;
-        }
-        bool OnMap() const { return r->cart->ActiveGameX2() == 0x08 && W(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D; }
-        bool Idle() {
-            for (int f = 0; f < 3000 && !(OnMap() && W(Games::SMB3::Ram::Overworld_CurrentWarpWhistleState) == 0); ++f) r->Frame(0, false);
-            return OnMap();
-        }
-        void Stand(const Packs::MapCell& c) {
-            Poke(Games::SMB3::Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(c.column << 4));
-            Poke(Games::SMB3::Ram::Overworld_Mario_XPosHi, c.screen);
-            Poke(Games::SMB3::Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(c.row << 4));
-            r->Frame(0, false);
-        }
-        void Enter() {
-            for (int f = 0; f < 600 && OnMap(); ++f) r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
-        }
-        bool At(const Packs::MapCell& c) const {
-            return W(Games::SMB3::Ram::Overworld_Mario_XPosHi) == c.screen && W(Games::SMB3::Ram::Overworld_Mario_XPosLo) == (c.column << 4) &&
-                   W(Games::SMB3::Ram::Overworld_Mario_YPosLo) == (c.row << 4);
-        }
-        void Whistle() {
-            // SMB3_WarpWhistleState00's work, as the item leaves it: the wind
-            // from the left ($58 = 0) at DATA_21E58F's height, then state 1.
-            Poke(0x58, 0x00);
-            Poke(Games::SMB3::Ram::Level_NorSpr_YPosHi, r->bus.Read8(0x21E58F));
-            Poke(Games::SMB3::Ram::Overworld_CurrentWarpWhistleState, 0x01);
-            for (int f = 0; f < 3000 && !(W(Games::SMB3::Ram::Global_CurrentWorld) == 0x08 && Idle()); ++f) r->Frame(0, false);
-        }
-    };
-    auto boot = [&](const Packs::Pack& pack, int mapStart, bool addMode) {
-        Machine m;
-        m.r = std::make_unique<Rig>();
-        m.r->relocate = false;
-        m.r->mapStart = mapStart;
-        m.r->mapsAdd = addMode;
-        std::shared_ptr<const Packs::Installed>* slot = &m.installed;
-        const Packs::Pack* packPtr = &pack;
-        m.r->beforeCart = [packPtr, slot](Rig& rig) {
-            std::string error;
-            *slot = Packs::Installed::Install(*packPtr, rig.bus, error);
-            if (*slot) rig.maps = (*slot)->Smb3Maps();
-            else std::fprintf(stderr, "install: %s\n", error.c_str());
-        };
-        if (!m.r->Boot() || !m.installed) std::exit(1);
-        m.r->bus.Write8(0x70000E, 0x00);
-        m.r->cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
-        for (int f = 0; f < 2400 && m.W(0x0103) == 0; ++f) m.r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
-        m.Idle();
-        return m;
-    };
     char text[256];
     { // A.
-        Machine m = boot(add, -1, true);
+        MapMachine m = MapMachine::Boot(add, -1, true);
         report(m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 0 && !m.r->bus.RomPatched(), "A: Add mode's new game is the cartridge's world 1");
         m.Whistle();
         std::snprintf(text, sizeof text, "A: the whistle brings the pack's hub (map %d, world byte %u, ROM view %s), on world 1's landing square (%s)",
@@ -3673,7 +3686,7 @@ int RunMapHub() {
         report(m.MapNow() == 1 && m.W(Ram::Global_CurrentWorld) == 2 && m.r->bus.RomPatched() && m.At(arriveBonus), text);
     }
     { // A, again: a cartridge pipe on the hub.
-        Machine m = boot(add, -1, true);
+        MapMachine m = MapMachine::Boot(add, -1, true);
         m.Whistle();
         m.Stand(world3Pipe);
         m.Enter();
@@ -3683,14 +3696,14 @@ int RunMapHub() {
         report(m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 2 && !m.r->bus.RomPatched(), text);
     }
     { // B.
-        Machine m = boot(bare, -1, true);
+        MapMachine m = MapMachine::Boot(bare, -1, true);
         m.Whistle();
         std::snprintf(text, sizeof text, "B: with no hub, the whistle brings the cartridge's warp zone (map %d, world byte %u, ROM view %s)",
                       m.MapNow() + 1, m.W(Ram::Global_CurrentWorld) + 1u, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's");
         report(m.OnMap() && m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 8 && !m.r->bus.RomPatched() && m.At(landing1), text);
     }
     { // C.
-        Machine m = boot(replace, 0, false);
+        MapMachine m = MapMachine::Boot(replace, 0, false);
         m.Whistle();
         std::snprintf(text, sizeof text, "C: Replace mode, no hub: the whistle from the pack's map brings the cartridge's warp zone (map %d, ROM view %s)",
                       m.MapNow() + 1, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's");
@@ -3703,6 +3716,122 @@ int RunMapHub() {
         report(m.MapNow() == 1 && m.W(Ram::Global_CurrentWorld) == 1 && m.r->bus.RomPatched(), text);
     }
     std::printf("\nMAP-HUB: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
+// --map-sprites: map sprites that remember (E3 step 5). Two maps, A (world
+// 1's copy) and B (world 2's), each with a level panel made a link to the
+// other. A's sprite bytes ($1EED-$1F24) are changed -- a sprite moved, one
+// removed, as a beaten or wandering Hammer Bro leaves them -- and A is left:
+//  - B, entered for the first time, has its own fresh sprites;
+//  - A, come back to, has them as they were left;
+//  - saved on B and resumed on a fresh machine, A still has them;
+//  - left by the whistle (whose wind clears every sprite ID first) for the
+//    cartridge's warp zone and its pipe into B, and come back to, the same.
+int RunMapSprites() {
+    namespace Ram = Games::SMB3::Ram;
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-sprites";
+    Packs::MapCell toB, toA, world2Pipe;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> a = Packs::Smb3VanillaMap(scratch.bus, 0, "A");
+        std::optional<Packs::Map> b = Packs::Smb3VanillaMap(scratch.bus, 1, "B");
+        std::optional<Packs::Map> warp = Packs::Smb3VanillaMap(scratch.bus, 8, "");
+        if (!a || !b || !warp) return 1;
+        auto firstLevel = [](uint8_t world) {
+            for (const Randomizer::LevelEntry& level : Randomizer::Levels(3)) {
+                if (level.world == world && level.kind == Randomizer::LevelKind::Normal) {
+                    return Packs::MapCell{static_cast<uint8_t>((level.id & 0xFF) >> 4), static_cast<uint8_t>(level.id & 0x0F),
+                                          static_cast<uint8_t>((level.id >> 8) & 0x0F)};
+                }
+            }
+            return Packs::MapCell{};
+        };
+        toB = firstLevel(0);
+        toA = firstLevel(1);
+        auto link = [](Packs::Map& m, const Packs::MapCell& cell, const char* to) {
+            for (Packs::MapPanel& panel : m.panels) {
+                if (panel.cell != cell) continue;
+                panel.content = {};
+                panel.content.kind = Packs::PanelContent::Kind::MapLink;
+                panel.content.level = to;
+            }
+        };
+        link(*a, toB, "B");
+        link(*b, toA, "A");
+        const Packs::PanelResolver resolve = Packs::VanillaPanels(scratch.bus);
+        for (const Packs::MapPanel& panel : warp->panels) {
+            uint8_t to = 0xFF;
+            uint32_t ignored = 0;
+            std::string why;
+            if (resolve(panel.content, to, ignored, ignored, why) && to == 1) world2Pipe = panel.cell;
+        }
+        pack.maps = {*a, *b};
+    }
+    int failures = 0;
+    auto report = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    auto take = [](MapMachine& m, const Packs::MapCell& cell) {
+        m.Stand(cell);
+        m.Enter();
+        m.Idle();
+    };
+    auto differ = [](const std::vector<uint8_t>& x, const std::vector<uint8_t>& y) {
+        int n = 0;
+        for (size_t i = 0; i < x.size() && i < y.size(); ++i) n += x[i] != y[i] ? 1 : 0;
+        return n;
+    };
+    // B's fresh sprites, from a machine started on it.
+    const std::vector<uint8_t> freshB = MapMachine::Boot(pack, 1, false).Sprites();
+    MapMachine m = MapMachine::Boot(pack, 0, false);
+    const std::vector<uint8_t> freshA = m.Sprites();
+    // The change: slot 3 moved to screen 1, column 7, row 4 (a sprite there
+    // or not, its bytes are kept the same), slot 2's ID gone.
+    std::vector<uint8_t> changed = freshA;
+    changed[0x00 + 3] = 0x40;
+    changed[0x0E + 3] = 0x70;
+    changed[0x1C + 3] = 0x01;
+    changed[0x2A + 2] = 0x00;
+    for (uint32_t x = 0; x < 0x38; ++x) m.Poke(Ram::Overworld_OWSpr_InitialYPosLo + x, changed[x]);
+    take(m, toB);
+    char text[200];
+    std::snprintf(text, sizeof text, "B entered first has its own fresh sprites (map %d, %d of 56 bytes differ from a start on B)",
+                  m.MapNow() + 1, differ(m.Sprites(), freshB));
+    report(m.MapNow() == 1 && m.Sprites() == freshB, text);
+    take(m, toA);
+    std::snprintf(text, sizeof text, "A come back to has its sprites as they were left (map %d, %d of 56 bytes differ)", m.MapNow() + 1,
+                  differ(m.Sprites(), changed));
+    report(m.MapNow() == 0 && m.Sprites() == changed && changed != freshA, text);
+    take(m, toB);
+    std::optional<Games::Smb3MapProgress> saved;
+    m.r->mapProgressSaved = [&saved](const Games::Smb3MapProgress& progress) { saved = progress; };
+    m.r->Frame(0, false);
+    m.r->cart->Smb3().DebugCallRoutine(0x00922D); // SMB3_SaveGame_Main
+    report(saved && saved->map == 1 && saved->sprites.size() == 2 && saved->sprites[0] == changed,
+           "the save on B carries A's sprites as they were left");
+    if (saved) {
+        const std::vector<uint8_t> sram(m.r->bus.SRAMData(), m.r->bus.SRAMData() + m.r->bus.SRAMSize());
+        MapMachine again = MapMachine::Boot(pack, 0, false, saved, &sram);
+        const bool onB = again.MapNow() == 1;
+        take(again, toA);
+        std::snprintf(text, sizeof text, "a fresh machine resumed on B (%s), then A: its sprites as they were left (%d of 56 bytes differ)",
+                      onB ? "yes" : "NO", differ(again.Sprites(), changed));
+        report(onB && again.MapNow() == 0 && again.Sprites() == changed, text);
+    }
+    // The whistle from A (no hub: the cartridge's warp zone), its pipe into B, and back.
+    take(m, toA);
+    m.Whistle();
+    const bool zone = m.W(Ram::Global_CurrentWorld) == 0x08 && m.MapNow() == -1;
+    take(m, world2Pipe);
+    take(m, toA);
+    std::snprintf(text, sizeof text, "left by the whistle (%s), A come back to through B has its sprites as they were (%d of 56 bytes differ)",
+                  zone ? "the cartridge's warp zone" : "NOT the warp zone", differ(m.Sprites(), changed));
+    report(zone && m.MapNow() == 0 && m.Sprites() == changed, text);
+    std::printf("\nMAP-SPRITES: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }
 
@@ -3987,7 +4116,7 @@ int main(int argc, char** argv) {
     bool mapAbTamper = false;
     std::string mapStartShot;
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -4068,6 +4197,7 @@ int main(int argc, char** argv) {
         else if (a == "--map-styles") mode = Mode::MapStyles;
         else if (a == "--map-games") mode = Mode::MapGames;
         else if (a == "--map-hub") mode = Mode::MapHub;
+        else if (a == "--map-sprites") mode = Mode::MapSprites;
         else if (a == "--map-campaign") {
             mode = Mode::MapCampaign;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -4150,6 +4280,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapPipes) return RunMapPipes(mapStartShot);
     if (mode == Mode::MapCampaign) return RunMapCampaign(mapStartShot);
     if (mode == Mode::MapHub) return RunMapHub();
+    if (mode == Mode::MapSprites) return RunMapSprites();
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();

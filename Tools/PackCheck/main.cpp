@@ -215,10 +215,13 @@ void CheckIo() {
     Check(refused, "a newer format is refused: " + error);
 
     // The maps' progress beside a save set (Packs/MapProgress.h): files 1 and
-    // 3 with progress, 2 and 4 without, back as they were.
+    // 3 with progress (file 1 in the cartridge's worlds between maps, with
+    // map sprites kept for two maps), 2 and 4 without, back as they were.
     Packs::MapProgressFiles progress;
-    progress[0] = Games::Smb3MapProgress{3, {Pattern(0x80, 20), Pattern(0x80, 21), Pattern(0x80, 22), Pattern(0x80, 23)}};
-    progress[2] = Games::Smb3MapProgress{0, {Pattern(0x80, 24)}};
+    progress[0] = Games::Smb3MapProgress{-1,
+                                         {Pattern(0x80, 20), Pattern(0x80, 21), Pattern(0x200, 22), Pattern(0x80, 23)},
+                                         {Pattern(0x38, 25), {}, Pattern(0x38, 26), {}}};
+    progress[2] = Games::Smb3MapProgress{0, {Pattern(0x80, 24)}, {}};
     const bool progressSaved = Packs::SaveMapProgress(dir, progress);
     Check(progressSaved && Packs::LoadMapProgress(dir) == progress, "the maps' progress per save file saves and loads back equal");
     std::filesystem::remove_all(dir);

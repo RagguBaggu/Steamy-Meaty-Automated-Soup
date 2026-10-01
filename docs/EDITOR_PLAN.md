@@ -1632,3 +1632,30 @@ The steps:
   mode's whistle from a pack map to the cartridge's warp zone and on into
   the pack's map in world 2's slot. A/B-proved: without the swap, and with
   Replace mode's rule in Add mode, their checks fail.
+
+### E3, step 5: map sprites that remember (2026-10-01)
+
+- **What is kept:** a map sprite's lasting state is what the cartridge's own
+  save keeps of it -- `$1EED-$1F24`, the fourteen slots' places, screens
+  and IDs (a beaten Hammer Bro's ID gone, a wandering one's place, the
+  airship where it flew). The cartridge keeps it for the world being played
+  only; every way into a world sets it again from the world's tables
+  (`CODE_29A700`).
+- **How:** a pack map left keeps its bytes (`Game::packSprites_`, beside its
+  clears), and coming back puts them back right after `CODE_29A700`
+  (`PackSpritesIn`, after `PlacePackMapStart`). The whistle's wind clears
+  every sprite ID before the map is left, so while it blows the map loop
+  keeps a copy from the frame before (`whistleSprites_`), and that is what
+  the map keeps. A hub gets its sprites back as it was left. Nodes keep
+  theirs too; the cartridge's own worlds in Add mode stay the cartridge's.
+- **Saved:** `Smb3MapProgress::sprites`, every map's, in the pack's
+  `smb3maps.bin` (version 2; version 1 files still load, with none). The
+  map being played is also in the cartridge's own save, as always.
+- **Checks:** `Smb3Probe --map-sprites` -- two maps linked both ways, A's
+  sprite bytes changed (one moved, one removed) and A left: B entered first
+  is fresh; A come back to is as it was left; saved on B and resumed on a
+  fresh machine, A still is; and left by the whistle for the cartridge's
+  warp zone and back through B, A still is. A/B-proved: without the
+  restore, the whistle's copy or the progress's load, their checks fail.
+  PackCheck's progress round trip carries sprites and a save made between
+  maps.
