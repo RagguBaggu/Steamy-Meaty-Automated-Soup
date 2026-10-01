@@ -1,12 +1,18 @@
 // PackCheck: the content packs' check (docs/EDITOR_PLAN.md, E0).
 //
-//   PackCheck                        --io, --layout, --library and --save-sets
+//   PackCheck                        --io, --layout, --library, --save-sets
+//                                    and --content-ids
 //   PackCheck --io                   the pack format: a pack saved and loaded
 //                                    back is equal; damaged files are refused
 //   PackCheck --layout               the free-bank layout's rules
 //   PackCheck --library              the Packs folder: scan, import, slots
 //   PackCheck --save-sets            Custom mode's save set per pack
 //                                    (Games::SMAS::SaveData)
+//   PackCheck --content-ids [SMB3PACK]
+//                                    a pack level in no slot, started by its
+//                                    content ID (ForeignStart::packLevel) in
+//                                    SMB1 and The Lost Levels; with SMB3PACK
+//                                    (a pack of SMB3 levels), in SMB3 too
 //   PackCheck --test-start [PACK]    the app's --play (Cartridge::
 //                                    StartTestLevel) in all four games; with
 //                                    PACK, SMB1's level from a pack
@@ -533,16 +539,141 @@ void CheckTestStart(const std::string& packDir) {
     }
 }
 
+// --content-ids [SMB3PACK]: a pack level started by its content ID
+// (ForeignStart::packLevel, Packs::RequestForLevel), the way the Packs tab's
+// Play and `--play level:<name>` start one. Each case boots a fresh machine,
+// starts the request with the pack's options on the game, and reads one
+// value on the frame the player is in control:
+//  - SMB1 / The Lost Levels: a pack holds 1-1 in its slot and, in no slot, a
+//    copy of it whose header timer is changed ($0715 is the header's timer
+//    setting). Started by content ID it must play the copy; the same start
+//    without packLevel (the control) must play the slot's 1-1.
+//  - SMB3 (SMB3PACK, its slots dropped): started by content ID the level
+//    pointer's bank ($1EBD, the "previous" copy the level keeps) must be in
+//    the free banks; the control, with no slot to play, must read the
+//    cartridge's.
+struct ContentIdRun {
+    bool inControl = false;
+    uint8_t value = 0;
+    int uses = 0;
+};
+
+ContentIdRun RunContentId(const Packs::Pack& source, int index, bool withPackLevel, uint32_t watch) {
+    ContentIdRun out;
+    auto rig = std::make_unique<TestRig>();
+    std::shared_ptr<const Packs::Installed> pack;
+    const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_cid").string();
+    std::string error;
+    std::filesystem::remove_all(dir);
+    if (!Packs::Save(source, dir, error) || !rig->Boot(dir, pack)) {
+        std::fprintf(stderr, "content ids: %s\n", error.c_str());
+        return out;
+    }
+    std::optional<Games::ForeignRequest> request = Packs::RequestForLevel(rig->bus, source, index);
+    if (!request) return out;
+    if (!withPackLevel) request->start.packLevel = -1;
+    Games::SMAS::Cartridge& cart = *rig->cart;
+    auto frame = [&]() {
+        Games::SMB1::Game::Options o1;
+        o1.levelEntry = pack->SmbEntry(Packs::Game::Smb1);
+        o1.levelSource = pack->SmbSource(Packs::Game::Smb1);
+        cart.Smb1().SetOptions(o1);
+        Games::SMBLL::Game::Options oll;
+        oll.levelEntry = pack->SmbEntry(Packs::Game::Smbll);
+        oll.levelSource = pack->SmbSource(Packs::Game::Smbll);
+        cart.Smbll().SetOptions(oll);
+        Games::SMB3::Game::Options o3;
+        o3.levelSource = pack->Smb3Source();
+        o3.levelIdentity = pack->Smb3Identity();
+        cart.Smb3().SetOptions(o3);
+        cart.RunFrame();
+    };
+    frame();
+    cart.StartTestLevel(request->gameX2, request->start);
+    for (int f = 0; f < 4000 && !out.inControl; ++f) {
+        frame();
+        if (cart.KillForDeathLink()) {
+            out.inControl = true;
+            out.value = rig->bus.Read8(0x7E0000 | watch);
+        }
+    }
+    out.uses = pack->Uses();
+    std::filesystem::remove_all(dir);
+    return out;
+}
+
+void CheckContentIds(const std::string& smb3PackDir) {
+    std::printf("\n-- pack levels by content ID --\n");
+    std::string error;
+    Assets::AssetStore assets("Assets");
+    Soup::Bus bus;
+    if (!assets.LoadAll(error)) {
+        Check(false, "the assets load (" + error + ")");
+        return;
+    }
+    assets.MapOntoBus(bus);
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        std::optional<Packs::Level> home = Packs::SmbVanillaLevel(bus, game, 0, 0, "1-1");
+        if (!home) {
+            Check(false, std::string(Packs::GameName(game)) + "'s 1-1 reads off the cartridge");
+            continue;
+        }
+        Packs::Level copy = *home;
+        copy.name = "1-1, another timer";
+        for (Packs::SmbArea& area : copy.smbAreas) area.objects[0] ^= 0xC0; // bits 6-7: the timer setting
+        Packs::Pack pack;
+        pack.id = "packcheck-content-ids";
+        pack.levels = {*home, copy};
+        pack.slots = {{game, Packs::SmbSlot(0, 0), "1-1"}};
+        const std::optional<Games::ForeignRequest> request = Packs::RequestForLevel(bus, pack, 1);
+        Check(request && request->start.packLevel == 1 && request->start.world == 0 && request->start.level == 0,
+              std::string(Packs::GameName(game)) + ": a level in no slot starts in 1-1, by its content ID");
+        const ContentIdRun byId = RunContentId(pack, 1, true, 0x0715);
+        const ContentIdRun control = RunContentId(pack, 1, false, 0x0715);
+        const uint8_t expected = static_cast<uint8_t>((copy.smbAreas[0].objects[0] >> 6) & 3);
+        char what[220];
+        std::snprintf(what, sizeof what,
+                      "%s: by content ID it plays the copy (timer setting %u, %d area loads from the pack); "
+                      "without, the slot's 1-1 (%u)",
+                      Packs::GameName(game), byId.value, byId.uses, control.value);
+        Check(byId.inControl && control.inControl && byId.value == expected && control.value != expected &&
+                  byId.uses > 0,
+              what);
+    }
+    if (smb3PackDir.empty()) return;
+    std::optional<Packs::Pack> smb3 = Packs::Load(smb3PackDir, error);
+    if (!smb3 || smb3->levels.empty() || smb3->levels[0].game != Packs::Game::Smb3) {
+        Check(false, "SMB3PACK is a pack of SMB3 levels (" + error + ")");
+        return;
+    }
+    smb3->slots.clear(); // no slot plays anything: only a content ID can
+    const ContentIdRun byId = RunContentId(*smb3, 0, true, 0x1EBD);
+    const ContentIdRun control = RunContentId(*smb3, 0, false, 0x1EBD);
+    char what[220];
+    std::snprintf(what, sizeof what,
+                  "SMB3: by content ID the level is the pack's (bank $%02X, %d loads); without, the cartridge's "
+                  "(bank $%02X)",
+                  byId.value, byId.uses, control.value);
+    Check(byId.inControl && control.inControl && byId.value >= Packs::Layout::kFirstBank &&
+              byId.value <= Packs::Layout::kLastBank && control.value < Packs::Layout::kFirstBank && byId.uses > 0 &&
+              control.uses == 0,
+          what);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, layout = false, testStart = false, library = false, saveSets = false;
-    std::string testPack;
+    bool io = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false;
+    std::string testPack, contentIdsSmb3;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
         else if (std::strcmp(argv[i], "--library") == 0) library = true;
         else if (std::strcmp(argv[i], "--save-sets") == 0) saveSets = true;
+        else if (std::strcmp(argv[i], "--content-ids") == 0) {
+            contentIds = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') contentIdsSmb3 = argv[++i];
+        }
         else if (std::strcmp(argv[i], "--test-start") == 0) {
             testStart = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') testPack = argv[++i];
@@ -558,11 +689,14 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !layout && !testStart && !library && !saveSets) io = layout = library = saveSets = true;
+    if (!io && !layout && !testStart && !library && !saveSets && !contentIds) {
+        io = layout = library = saveSets = contentIds = true;
+    }
     if (io) CheckIo();
     if (layout) CheckLayout();
     if (library) CheckLibrary();
     if (saveSets) CheckSaveSets();
+    if (contentIds) CheckContentIds(contentIdsSmb3);
     if (testStart) CheckTestStart(testPack);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

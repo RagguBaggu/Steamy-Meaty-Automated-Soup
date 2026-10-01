@@ -42,6 +42,11 @@ struct ForeignStart {
     // would have started with it (SMB3's Starman, used from the map's
     // inventory: Overworld_UsedReserveStarFlag).
     bool star = false;
+    // A content pack's level played in this start's slot, whatever the slot
+    // holds (docs/EDITOR_PLAN.md §2): its index in the installed pack's
+    // levels (Packs::Pack::levels), handed to the game's level sources for
+    // as long as the start lasts. -1: the slot's own level.
+    int16_t packLevel = -1;
 };
 
 // A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s

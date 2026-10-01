@@ -1245,6 +1245,16 @@ here.
   - **Live reload:** the app watches the installed pack's two files. A
     change restarts a level under test at once, asks first in a Custom-mode
     game, and otherwise reinstalls in place.
+  - **Content IDs:** a pack level's index in `Pack::levels`.
+    `ForeignStart::packLevel` plays it whatever the start's slot holds
+    (`Packs::RequestForLevel`; `--play level:<name>`). Every level is laid
+    out, slotted or not.
+  - **The randomizer never considers pack levels** (the user's rule): no
+    pools, seeds, level maps or Archipelago locations, and no pack hooks in
+    the Randomizer or Archipelago modes. The exception is maps, not levels:
+    the randomizer's own SMB3 Warp Zone overworld, built with the editor and
+    shipped with the port, whose panels hold the cartridge's levels from
+    every game (`docs/EDITOR_PLAN.md` §9a, after E3).
   - **Restarts zero WRAM** (2026-09-30): the shell's power-on never clears
     `$7FFF00`, so the app's `ResetBoot` must. A Reset during a game or an
     attract demo used to garble the screen.

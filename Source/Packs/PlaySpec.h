@@ -17,6 +17,10 @@
 //   smb3:#0204   ... or by map panel (world << 12 | row << 8 | column, hex)
 //
 // Also accepted for the game: 1-4, or smb2u.
+//
+// The app's --play also takes `level:<name>`, one of the pack in use's levels
+// by name (Packs::RequestForLevel). That needs the installed pack, so the app
+// resolves it, not ParsePlaySpec.
 namespace Packs {
 
 std::optional<Games::ForeignRequest> ParsePlaySpec(const std::string& spec, std::string& error);

@@ -6,6 +6,7 @@
 #include "Core/Bus.h"
 #include "Packs/Layout.h"
 #include "Packs/Vanilla.h"
+#include "Randomizer/Catalog.h"
 
 namespace Packs {
 
@@ -100,6 +101,24 @@ std::optional<Games::ForeignRequest> RequestForSlot(const Soup::Bus& bus, const 
             return std::nullopt; // no SMB2 packs yet (docs/EDITOR_PLAN.md, E8)
     }
     return std::nullopt;
+}
+
+std::optional<Games::ForeignRequest> RequestForLevel(const Soup::Bus& bus, const Pack& pack, int index) {
+    if (index < 0 || static_cast<size_t>(index) >= pack.levels.size()) return std::nullopt;
+    const Level& level = pack.levels[static_cast<size_t>(index)];
+    Slot home{level.game, 0, level.name};
+    const auto slot = std::find_if(pack.slots.begin(), pack.slots.end(),
+                                   [&](const Slot& s) { return s.game == level.game && s.level == level.name; });
+    if (slot != pack.slots.end()) {
+        home = *slot;
+    } else if (level.game == Game::Smb3) {
+        const auto levels = Randomizer::Levels(3);
+        if (levels.empty()) return std::nullopt;
+        home.slot = levels[0].id; // 1-1's panel
+    }
+    std::optional<Games::ForeignRequest> request = RequestForSlot(bus, home);
+    if (request) request->start.packLevel = static_cast<int16_t>(index);
+    return request;
 }
 
 std::string SlotName(const Soup::Bus& bus, const Slot& slot) {

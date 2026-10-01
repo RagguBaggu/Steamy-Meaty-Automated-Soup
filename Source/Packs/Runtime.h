@@ -14,9 +14,11 @@ namespace Soup {
 class Bus;
 }
 
-// A pack made playable (docs/EDITOR_PLAN.md §2): every level its slots play
-// laid out in the free banks and mapped onto the bus, and the options that
-// point each game at them (Games/Common/LevelSource.h). The sources hold the
+// A pack made playable (docs/EDITOR_PLAN.md §2): every level laid out once in
+// the free banks and mapped onto the bus, and the options that point each
+// game at them (Games/Common/LevelSource.h). A level plays in the slots that
+// name it, and anywhere a start names it by its index in Pack::levels
+// (ForeignStart::packLevel, the pack-level content ID). The sources hold the
 // Installed they came from, so they stay valid for as long as a game keeps
 // its options.
 namespace Packs {
@@ -47,6 +49,7 @@ public:
 private:
     Installed() = default;
     struct SmbLevel {
+        int g = 0; // 0 SMB1, 1 SMBLL
         uint8_t entry = 0;
         std::map<uint8_t, Games::SmbAreaStreams> areas; // by area byte
     };
@@ -55,18 +58,23 @@ private:
         uint32_t sprites = 0;
         uint8_t tileset = 0;
     };
-    bool PlaceSmb(Game game, uint16_t slot, const Level& level, std::string& error);
+    bool PlaceSmb(int index, const Level& level, std::string& error);
+    // The level a query plays: the start's pack level, else the slot's
+    // (`key`: the canonical slot, for OtherSlots). Null: the cartridge's.
+    const SmbLevel* FindSmb(int g, const Games::SmbAreaQuery& q, uint16_t& key) const;
     // A query's slot as the level-ID table sees it. The game reads entry
     // relative[world] + index, so (world 2, index 4) past a four-index world
     // is world 3's index 0 -- which the game passes through on its way into
     // a new world. Both name the same entry, so both are the same slot.
     uint16_t CanonicalSlot(int g, uint8_t world, uint8_t index) const;
     std::vector<uint8_t> levelIdStart_[2]; // per game: each world's first level-ID entry (empty: keys as given)
-    bool PlaceSmb3(uint16_t panel, const Level& level, std::string& error);
+    bool PlaceSmb3(int index, const Level& level, std::string& error);
 
     Layout layout_;
-    std::map<uint16_t, SmbLevel> smb_[2]; // [0] SMB1, [1] SMBLL; by slot (world << 4 | level-ID index)
-    std::map<uint16_t, Smb3Level> smb3_;  // by map panel
+    std::map<int, SmbLevel> smbLevels_;   // SMB1's and SMBLL's levels, by index in Pack::levels
+    std::map<int, Smb3Level> smb3Levels_; // SMB3's
+    std::map<uint16_t, int> smb_[2];      // [0] SMB1, [1] SMBLL: slot (world << 4 | level-ID index) -> level
+    std::map<uint16_t, int> smb3_;        // map panel -> level
     std::map<uint32_t, uint32_t> identity_; // SMB3: a placed area's address -> the address it answers as
     mutable int uses_ = 0;
     mutable std::map<uint16_t, int> fellThrough_;

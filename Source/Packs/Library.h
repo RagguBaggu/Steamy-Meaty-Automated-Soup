@@ -50,6 +50,13 @@ void ClearExpansion(Soup::Bus& bus);
 // $29: 1-2's) do not count -- so the bus's level-ID table is read.
 std::optional<Games::ForeignRequest> RequestForSlot(const Soup::Bus& bus, const Slot& slot);
 
+// How to start one of a pack's levels by itself, by its index in
+// Pack::levels (the pack-level content ID, ForeignStart::packLevel): in the
+// first slot that plays it, else in its game's 1-1 -- the game's counters
+// and world rules are that slot's, the level the pack's. Nullopt for an
+// index out of range or an SMB2 level (E8).
+std::optional<Games::ForeignRequest> RequestForLevel(const Soup::Bus& bus, const Pack& pack, int index);
+
 // A slot as people say it: "1-2", "A-1", or an SMB3 panel ("panel $0204").
 std::string SlotName(const Soup::Bus& bus, const Slot& slot);
 

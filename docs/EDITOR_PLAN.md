@@ -92,9 +92,9 @@ Two things to respect:
    (game, pack level, area) → 24-bit pointer.
 2. Each game gets one small hook at its pointer-writing point. It
    returns the original value unless the area is a pack area.
-3. The foreign-content encoding and `ForeignStart` gain a "pack level"
-   form, so an SMB3 panel, a game's own level order, or a randomizer
-   pool can name a pack level just as it names a vanilla one.
+3. `ForeignStart` gains a "pack level" form, so an SMB3 panel or a game's
+   own level order in a pack can name a pack level just as it names a
+   vanilla one.
 4. **Size caps that remain** (the editor shows them as meters):
 
    | Game | Cap |
@@ -105,6 +105,16 @@ Two things to respect:
 
    Lifting these means changing the decoders. That's a later
    enhancement-path step (§12), not needed for v1.
+5. **The randomizer never considers pack levels** (the user, 2026-09-30).
+   Its pools, seeds, level maps, detours and Archipelago's catalogue are
+   the cartridge's levels only, and a pack's hooks are never set in the
+   Randomizer or Archipelago modes. Pack content is named in the pack's own
+   data (its slots, and E2's map panels), never in
+   `Randomizer::ForeignContent`.
+   - **The exception is maps, not levels: the randomizer's own overworld**
+     (§9a). The port will ship custom SMB3 maps, built with this editor,
+     whose panels hold the cartridge's own levels from every game. That is
+     internal data of the Randomizer and Archipelago modes, not a pack.
 
 ## 3. The SMB3 overworld without its limits
 
@@ -440,6 +450,60 @@ a vanilla level is a vanilla level.
 - **One pack at a time in v1.** Pack IDs are namespaced, so stacking
   several Add packs is possible later.
 
+## 9a. The randomizer's own overworld (internal)
+
+The user's goal (2026-09-30): a custom SMB3 **Warp Zone overworld**, built
+with this editor, through which SMB3 reaches SMB1's, The Lost Levels' and
+SMB2's levels in the Randomizer and Archipelago modes. It needs some
+randomizer support, all of it internal. Players never author it and
+packs never touch it.
+
+**What it is:**
+
+- **One or more SMB3 maps that ship with the port.** They hold only map
+  data: the layout as SMB3's own tile numbers, panels, map sprites, locks
+  and links. None of the cartridge's bytes are in them, so they can live in
+  the repo (say `Source/Randomizer/Maps/`), saved in the editor's map
+  format.
+- **Its panels hold the cartridge's levels, never pack levels** (§2 item
+  5). A panel is a randomizer slot. The generator deals it a level, which
+  can be another game's (`Randomizer::ForeignContent`, played as a detour,
+  R4) or SMB3's own.
+- **Reached the way §3/§9's warp-zone hub is:** world 9's pipes, or as the
+  run's own map. It is used only in the Randomizer and Archipelago modes.
+
+**What it needs, beyond the editor's own map work (E2, E3):**
+
+1. **A panel kind "randomizer slot"** in the map format. E2 should keep
+   room for it, so that a panel's content is either a level reference (a
+   pack's maps) or a slot the run fills. Only the randomizer's maps use
+   the second kind; the editor offers it only in an internal mode.
+2. **Slots in the catalogue.** The hub's panels join `Randomizer::Levels`
+   (or a sibling list) as slots that can receive any game's levels, so the
+   generator, the level map and `ValidLevelMap` treat them like any other
+   slot. Seeds made before the hub existed must stay as they were, so this
+   is a generator/settings version step, as earlier pool changes were.
+3. **Progress in the run's save.** The hub's clears, locks and map-sprite
+   state go in the randomized file (the records/EX block), not a pack
+   store. They follow the same "keyed per map" shape as §3 item 6.
+4. **Logic for Archipelago.** `RandomizerCheck --smb3-map` (which builds
+   `Smb3Map.json` from the port's own map engine) must also extract the
+   hub's maps, so the APWorld gets their regions and entrances. The
+   access rules (`SlotAccess`, `WorldAccess`) apply to hub panels too.
+5. **No new checks are needed.** Locations are named by the level's
+   original place, so clearing SMB1's 4-2 on the hub is still "SMB1 4-2
+   clear". Optional extras (an item that opens a hub map) are randomizer
+   decisions, not the editor's.
+
+**What it does not need:** packs, Custom mode, the Packs tab or live
+reload. The editor authors and tests the maps; the port ships them as
+data.
+
+**When:** after E3, which brings links, the warp-zone hub and maps
+alongside the vanilla worlds. It is planned together with
+`docs/RANDOMIZER_PLAN.md`. Until then, the only thing to keep in mind is
+item 1 when E2 designs the map format.
+
 ## 10. Milestones
 
 Sizes are relative. **S** ≈ one focused unit, like an R6 sub-step.
@@ -459,7 +523,9 @@ work several times over, like a game's M3.
 | **E8** | SMB2U: its repointing (5 hooks + side tables), its level editor and its campaign hooks | M+M | Relocation A/B, then the round trip over all 115 sublevel cases. |
 | **E9** | ExGFX, phase 2 (BG guest banks, sprite ExGFX) | L | A pack past the VRAM budget; untagged PPU output bit-identical. |
 
-**Order: E0 → E1 → E2 → E3 → E4 → E5 → E6 → E7 → E8 → E9.**
+**Order: E0 → E1 → E2 → E3 → E4 → E5 → E6 → E7 → E8 → E9.** The
+randomizer's own overworld (§9a) can follow E3 at any point; it is
+randomizer work that uses the editor's map format.
 
 - **E0 and E1 first**, so every later milestone is tested the painless
   way from day one.
@@ -511,8 +577,6 @@ rather than console traces.
   `.spc`. A pack-wide override for shared songs (star, P-switch).
 - **Several Add packs at once.** Their IDs are namespaced, so they can
   stack.
-- **Pack levels in the randomizer:** once they have content IDs, they can
-  join the shuffle pools.
 
 ## 13. Decisions for the user
 
@@ -813,9 +877,64 @@ cartridge.
     another change, **Reload** restarted at the splash.
   - `Save/` and `settings.ini` were backed up before and restored after.
 
-**Next in E0:** pack-level content IDs (§2, design item 3): a "pack level"
-form of `ForeignStart` and the foreign-content encoding, so a map panel, a
-game's level order or a randomizer pool can name a pack level directly
-rather than only through a slot. That is what Add packs (§9) need.
+### E0, step 7: pack-level content IDs (2026-09-30)
+
+- **A pack level's content ID is its index in `Pack::levels`.** Slots name
+  levels by name in `pack.json`, and the editor will keep names stable, so
+  an index is only ever resolved against the pack that is installed.
+- **`ForeignStart::packLevel`:** a start can name a pack level. The game
+  plays that level whatever its slot holds, for as long as the start lasts:
+  - SMB1/SMBLL keep it (`foreignPackLevel_`) and pass it in both level-source
+    queries (`SmbAreaQuery::packLevel`);
+  - SMB3 passes its `foreignStart_`'s (`Smb3LevelQuery::packLevel`).
+- **The runtime places every level once**, whether a slot plays it or not,
+  and slots point at levels by index. A query with a `packLevel` gets that
+  level; one without gets its slot's, as before.
+- **`Packs::RequestForLevel(bus, pack, index)`:** the start for a level by
+  itself. It uses the first slot that plays it, else its game's 1-1, so the
+  game's counters and world rules are that slot's and the level is the
+  pack's.
+- **The app:**
+  - The Packs tab lists every level, with Play and where it is slotted ("in
+    1-2", or "in no slot").
+  - `--play level:<name>` starts a level by name (the editor's "Open in the
+    port" for a level not placed anywhere yet). An unknown name is logged
+    and nothing starts.
+  - Live reload finds a tested pack level again by name, so it follows the
+    level when the editor adds or moves others.
+- **Not the randomizer's.** Pack levels never enter the randomizer's
+  pools, seeds or level maps (design item 5 in §2).
+  - **Test levels are no file's.** Before this, a Play started while game
+    select was in Randomizer or Archipelago mode still got the running file's
+    options: its level map could reroute the test, and its checks,
+    Archipelago items and a DeathLink could be taken. Now `RunningFile` and
+    `HasRecords` (`UI/SaveModes.cpp`) see no file while
+    `Cartridge::Testing()`, and every randomizer option, check, item, colour
+    and DeathLink goes through them.
+  - The one explicit `ApplyGameOptions` at a test's start ran before
+    `StartTestLevel`, while `Testing()` was still false. It now runs just
+    after, in the Packs tab, `--play` and live reload. Checked by reading
+    every path and a clean build. It was not driven in the app: that needs a
+    seeded file whose level map moves the tested level. E2's map panels will
+  name pack levels in the pack's own map data and produce the start form
+  above; `Randomizer::ForeignContent` stays the cartridge's levels only.
+- **Verified:**
+  - `PackCheck --content-ids build/packs/vanilla-smb3` (now in PackCheck's
+    default set, SMB1 and SMBLL only without the argument). A pack holds 1-1
+    in its slot and, in no slot, a copy with another header timer. Started
+    by content ID, SMB1 and The Lost Levels play the copy (`$0715`, the
+    header's timer setting, is 2), and the control without `packLevel`
+    plays the slot's 1-1 (1). SMB3, with every slot dropped, enters the
+    pack's level (the kept level pointer `$1EBD` is in bank `$40`); the
+    control enters the cartridge's (`$24`).
+  - A/B: with the runtime ignoring `packLevel`, all three by-ID cases fail.
+  - In the app: `--play "level:smb1 0.3"` starts 1-3 from the vanilla pack;
+    an unknown name logs "the pack in use has no level of that name".
+  - The runtime now places levels differently, so the A/Bs were rerun:
+    `wram_gate.py` 154/154, the pack and relocation A/Bs 152/152, SMB3's
+    `--panel-ab --vanilla-pack` and `--pack` 77/77, `Smb3Probe --check`,
+    `PackCheck` (every mode) and `RandomizerCheck` PASS.
+
+**E0 is complete.** Next is E1, the editor shell and in-editor play.
 
 SMB2U's hooks stay with E8.

@@ -138,21 +138,32 @@ void DrawPacks(UI::UIContext& ctx) {
     Games::SMAS::Cartridge* cart = ctx.Cart();
     UI::SectionHeader("Play a level");
     UI::Notice("Play starts the level straight away, and starts it again each time it ends; the pause menu's "
-               "END stops. Nothing is saved while you test: your files are put back as they were.");
-    for (size_t i = 0; i < gActive->slots.size(); ++i) {
-        const Packs::Slot& slot = gActive->slots[i];
+               "END stops. Nothing is saved while you test: your files are put back as they were. A level in "
+               "no slot plays in its game's 1-1.");
+    for (size_t i = 0; i < gActive->levels.size(); ++i) {
+        const Packs::Level& level = gActive->levels[i];
         ImGui::PushID(static_cast<int>(i));
-        const std::optional<Games::ForeignRequest> request = Packs::RequestForSlot(*ctx.bus, slot);
+        // By its content ID: in the first slot that plays it, else 1-1.
+        const std::optional<Games::ForeignRequest> request =
+            Packs::RequestForLevel(*ctx.bus, *gActive, static_cast<int>(i));
         ImGui::BeginDisabled(!request || !cart);
         if (ImGui::Button("Play")) {
-            UI::ApplyGameOptions(ctx); // the pack's options on the modules before the level loads
             cart->StartTestLevel(request->gameX2, request->start);
+            // The test's options on its module before the level loads: the
+            // pack's, and no randomized file's (UI/SaveModes.h, testing).
+            UI::ApplyGameOptions(ctx);
             UI::Menu::Get().SetOpen(false);
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::Text("%s %s: %s", Packs::GameName(slot.game), Packs::SlotName(*ctx.bus, slot).c_str(),
-                    slot.level.c_str());
+        std::string where;
+        for (const Packs::Slot& slot : gActive->slots) {
+            if (slot.game != level.game || slot.level != level.name) continue;
+            where += (where.empty() ? "in " : ", ") + Packs::SlotName(*ctx.bus, slot);
+        }
+        ImGui::Text("%s: %s", Packs::GameName(level.game), level.name.c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", where.empty() ? "in no slot" : where.c_str());
         ImGui::PopID();
     }
 }

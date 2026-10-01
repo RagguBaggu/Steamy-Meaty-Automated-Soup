@@ -198,10 +198,18 @@ bool GenerateSeed(UIContext& ctx, const SeedRequest& request, std::string& error
     return true;
 }
 
+// A content pack's test level (Cartridge::Testing, docs/EDITOR_PLAN.md §2
+// item 5) is no file's: the randomizer never considers pack levels, so while
+// one plays no record applies, no check is taken and nothing reaches
+// Archipelago.
+static bool TestingPackLevel(UIContext& ctx) {
+    return ctx.Cart() != nullptr && ctx.Cart()->Testing();
+}
+
 // The running save file, in the modes with records and outside the attract
-// demos.
+// demos and test levels.
 static std::optional<int> RunningFile(UIContext& ctx) {
-    if (!ctx.saveData || !ctx.bus || !Games::SMAS::ModeHasRecords(ctx.saveData->Mode())) {
+    if (!ctx.saveData || !ctx.bus || !Games::SMAS::ModeHasRecords(ctx.saveData->Mode()) || TestingPackLevel(ctx)) {
         return std::nullopt;
     }
     if (ctx.bus->Read8(0x701FF2) != 0) { // SRAM_SMAS_Global_RunningDemoFlag
@@ -263,7 +271,7 @@ Randomizer::ItemClassLookup ItemClasses(UIContext& ctx) {
 
 // Randomizer mode's seeds, or Archipelago mode's run from slot_data.
 static bool HasRecords(UIContext& ctx) {
-    return ctx.saveData && ctx.bus && Games::SMAS::ModeHasRecords(ctx.saveData->Mode());
+    return ctx.saveData && ctx.bus && Games::SMAS::ModeHasRecords(ctx.saveData->Mode()) && !TestingPackLevel(ctx);
 }
 
 const Randomizer::Record* ActiveRecord(UIContext& ctx, int game) {

@@ -16,11 +16,14 @@ namespace Games {
 // it. `area` is the area byte ($0750: type in bits 5-6, index in 0-4),
 // `world`/`level` the counters at the time ($075F/$075C), `hardMode` the
 // game's hard-mode flag (SMB1's second quest $07FC, SMBLL's $07FB).
+// `packLevel`: a pack level the game was started in (ForeignStart::packLevel),
+// which the source plays whatever the slot; -1 for none.
 struct SmbAreaQuery {
     uint8_t area = 0;
     uint8_t world = 0;
     uint8_t level = 0;
     bool hardMode = false;
+    int16_t packLevel = -1;
 };
 
 // The two streams' 24-bit addresses: the object stream from its two header
@@ -47,11 +50,12 @@ using SmbLevelEntry = std::function<void(const SmbAreaQuery& slot, uint8_t& area
 // `mapSprite` the map sprite being entered ($1E: 0 for a plain panel; the
 // airship, the N-Spade, the Toad houses and the coin ship pick their own
 // levels, the others -- a Hammer Bro, world 7's Munchers -- play the panel
-// under them).
+// under them). `packLevel` as SmbAreaQuery's.
 struct Smb3LevelQuery {
     uint8_t world = 0;
     uint16_t panel = 0;
     uint8_t mapSprite = 0;
+    int16_t packLevel = -1;
 };
 
 // The level's object data ($2B-$2D) and sprite list ($31-$33), 24-bit, and

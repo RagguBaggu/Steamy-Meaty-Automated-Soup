@@ -28,6 +28,19 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
         for (int w = 0; w < SmbWorlds(game); ++w) starts.push_back(SmbLevelIdStart(bus, game, static_cast<uint8_t>(w)));
         if (starts[0] != 0) starts.clear();
     }
+    // Every level once, whether a slot plays it or not: a start may name it
+    // (ForeignStart::packLevel). SMB2's wait for E8.
+    for (size_t i = 0; i < pack.levels.size(); ++i) {
+        const Level& level = pack.levels[i];
+        bool ok = true;
+        switch (level.game) {
+            case Game::Smb1:
+            case Game::Smbll: ok = installed->PlaceSmb(static_cast<int>(i), level, error); break;
+            case Game::Smb3: ok = installed->PlaceSmb3(static_cast<int>(i), level, error); break;
+            case Game::Smb2u: break;
+        }
+        if (!ok) return nullptr;
+    }
     for (const Slot& slot : pack.slots) {
         const Level* level = pack.Find(slot.level);
         if (level == nullptr) {
@@ -39,25 +52,30 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
                     GameName(slot.game) + " slot";
             return nullptr;
         }
-        bool ok = false;
+        const int index = static_cast<int>(level - pack.levels.data());
         switch (slot.game) {
             case Game::Smb1:
-            case Game::Smbll: ok = installed->PlaceSmb(slot.game, slot.slot, *level, error); break;
-            case Game::Smb3: ok = installed->PlaceSmb3(slot.slot, *level, error); break;
-            case Game::Smb2u: error = "SMB2 levels are not supported yet (docs/EDITOR_PLAN.md, E8)"; break;
+            case Game::Smbll: {
+                const int g = slot.game == Game::Smb1 ? 0 : 1;
+                installed->smb_[g][installed->CanonicalSlot(g, static_cast<uint8_t>(slot.slot >> 4),
+                                                            static_cast<uint8_t>(slot.slot & 0x0F))] = index;
+                break;
+            }
+            case Game::Smb3: installed->smb3_[slot.slot] = index; break;
+            case Game::Smb2u: error = "SMB2 levels are not supported yet (docs/EDITOR_PLAN.md, E8)"; return nullptr;
         }
-        if (!ok) return nullptr;
     }
     installed->layout_.MapOnto(bus);
     return installed;
 }
 
-bool Installed::PlaceSmb(Game game, uint16_t slot, const Level& level, std::string& error) {
+bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
     if (level.smbAreas.empty()) {
         error = "level \"" + level.name + "\" has no areas";
         return false;
     }
     SmbLevel placed;
+    placed.g = level.game == Game::Smb1 ? 0 : 1;
     placed.entry = level.smbAreas[0].areaByte;
     for (const SmbArea& area : level.smbAreas) {
         Games::SmbAreaStreams streams{layout_.Place(area.objects), layout_.Place(area.sprites)};
@@ -67,9 +85,20 @@ bool Installed::PlaceSmb(Game game, uint16_t slot, const Level& level, std::stri
         }
         placed.areas[area.areaByte] = streams;
     }
-    const int g = game == Game::Smb1 ? 0 : 1;
-    smb_[g][CanonicalSlot(g, static_cast<uint8_t>(slot >> 4), static_cast<uint8_t>(slot & 0x0F))] = std::move(placed);
+    smbLevels_[index] = std::move(placed);
     return true;
+}
+
+const Installed::SmbLevel* Installed::FindSmb(int g, const Games::SmbAreaQuery& q, uint16_t& key) const {
+    key = CanonicalSlot(g, q.world, q.level);
+    int index = q.packLevel;
+    if (index < 0) {
+        const auto slot = smb_[g].find(key);
+        if (slot == smb_[g].end()) return nullptr;
+        index = slot->second;
+    }
+    const auto level = smbLevels_.find(index);
+    return level != smbLevels_.end() && level->second.g == g ? &level->second : nullptr;
 }
 
 uint16_t Installed::CanonicalSlot(int g, uint8_t world, uint8_t index) const {
@@ -82,7 +111,7 @@ uint16_t Installed::CanonicalSlot(int g, uint8_t world, uint8_t index) const {
     return static_cast<uint16_t>((world << 4) | index);
 }
 
-bool Installed::PlaceSmb3(uint16_t panel, const Level& level, std::string& error) {
+bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
     const size_t n = level.smb3Areas.size();
     if (n == 0) {
         error = "level \"" + level.name + "\" has no areas";
@@ -123,29 +152,29 @@ bool Installed::PlaceSmb3(uint16_t panel, const Level& level, std::string& error
         layout_.Write(spritesAt[i], area.sprites);
         if (area.identity != 0) identity_[at[i]] = area.identity;
     }
-    smb3_[panel] = {at[0], spritesAt[0], level.smb3Tileset};
+    smb3Levels_[index] = {at[0], spritesAt[0], level.smb3Tileset};
     return true;
 }
 
 Games::SmbLevelEntry Installed::SmbEntry(Game game) const {
     const int g = game == Game::Smb1 ? 0 : 1;
     return [self = shared_from_this(), g](const Games::SmbAreaQuery& slot, uint8_t& area) {
-        const auto it = self->smb_[g].find(self->CanonicalSlot(g, slot.world, slot.level));
-        if (it != self->smb_[g].end()) area = it->second.entry;
+        uint16_t key = 0;
+        if (const SmbLevel* level = self->FindSmb(g, slot, key)) area = level->entry;
     };
 }
 
 Games::SmbLevelSource Installed::SmbSource(Game game) const {
     const int g = game == Game::Smb1 ? 0 : 1;
     return [self = shared_from_this(), g](const Games::SmbAreaQuery& q, Games::SmbAreaStreams& streams) {
-        const uint16_t key = self->CanonicalSlot(g, q.world, q.level);
-        const auto level = self->smb_[g].find(key);
-        if (level == self->smb_[g].end()) {
+        uint16_t key = 0;
+        const SmbLevel* level = self->FindSmb(g, q, key);
+        if (level == nullptr) {
             ++self->otherSlots_[static_cast<uint16_t>((g << 12) | key)];
             return;
         }
-        const auto area = level->second.areas.find(q.area);
-        if (area == level->second.areas.end()) {
+        const auto area = level->areas.find(q.area);
+        if (area == level->areas.end()) {
             ++self->fellThrough_[static_cast<uint16_t>((g << 8) | q.area)]; // an area the level does not define: the cartridge's
             return;
         }
@@ -157,8 +186,14 @@ Games::SmbLevelSource Installed::SmbSource(Game game) const {
 Games::Smb3LevelSource Installed::Smb3Source() const {
     return [self = shared_from_this()](const Games::Smb3LevelQuery& q, Games::Smb3LevelPointers& p) {
         if (!Smb3PlaysPanel(q.mapSprite)) return;
-        const auto it = self->smb3_.find(q.panel);
-        if (it == self->smb3_.end()) return;
+        int index = q.packLevel;
+        if (index < 0) {
+            const auto slot = self->smb3_.find(q.panel);
+            if (slot == self->smb3_.end()) return;
+            index = slot->second;
+        }
+        const auto it = self->smb3Levels_.find(index);
+        if (it == self->smb3Levels_.end()) return;
         p.level = it->second.level;
         p.sprites = it->second.sprites;
         p.tileset = it->second.tileset;

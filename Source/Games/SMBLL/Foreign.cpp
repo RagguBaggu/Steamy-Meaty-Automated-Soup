@@ -43,6 +43,7 @@ void Game::StartForeignLevel(const ForeignStart& start) {
     foreign_ = true;
     slotGuest_ = start.player.guest; // another game's character as the level's guest player (R6.4)
     foreignResult_ = ForeignResult::None;
+    foreignPackLevel_ = start.packLevel;
     // The title's own first two states run first, behind a blank screen:
     // state 1 (LevelLoader) uploads the game's graphics and draws its
     // screens. Skipped, a detour from SMB3 or SMB2 showed their tiles on

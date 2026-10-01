@@ -1579,7 +1579,7 @@ uint8_t Game::ReadLevelIDByte() {
     uint8_t y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + currentWorld_) + currentLevel_);
     uint8_t area = bus_.Read8(kROM_LevelData_LevelIDsAndTileset + y);
     if (options_.levelEntry) { // not in the cartridge: a content pack's level in this slot (Games/Common/LevelSource.h)
-        options_.levelEntry({area, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0}, area);
+        options_.levelEntry({area, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, foreignPackLevel_}, area);
     }
     return area;
 }
@@ -1698,7 +1698,8 @@ void Game::ApplyLevelSource() {
         return;
     }
     SmbAreaStreams streams{levelDataPointer_, spriteListDataPointer_};
-    options_.levelSource({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0}, streams);
+    options_.levelSource({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, foreignPackLevel_},
+                         streams);
     levelDataPointer_ = streams.objects;
     spriteListDataPointer_ = streams.sprites;
 }

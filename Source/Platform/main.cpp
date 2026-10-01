@@ -250,8 +250,15 @@ int main(int argc, char** argv) {
             playArg = argv[i + 1];
         }
     }
+    // `--play level:<name>` names one of the pack's levels (the pack-level
+    // content ID), resolved once the pack is installed (StartPlayRequest);
+    // until then playRequest is a placeholder, which still makes this a
+    // test session.
+    const bool playByName = playArg && std::strncmp(playArg, "level:", 6) == 0;
     std::optional<Games::ForeignRequest> playRequest;
-    if (playArg) {
+    if (playByName) {
+        playRequest = Games::ForeignRequest{};
+    } else if (playArg) {
         std::string playError;
         playRequest = Packs::ParsePlaySpec(playArg, playError);
         if (!playRequest) {
@@ -619,13 +626,35 @@ int main(int argc, char** argv) {
         if (!playRequest) SyncCustomSaves(false); // (its id may have changed)
         RestartCartridge(std::nullopt);
     };
+    // A pack level's index in the new pack, found by the name it had in the
+    // old one (the editor may have added or moved levels); -1: gone.
+    auto PackLevelNamed = [&](const std::string& name) {
+        if (!installedPack) return -1;
+        for (size_t i = 0; i < installedPack->levels.size(); ++i) {
+            if (installedPack->levels[i].name == name) return static_cast<int>(i);
+        }
+        return -1;
+    };
     auto ReloadPack = [&]() {
         if (cart && cart->Testing()) {
-            const auto tested = cart->TestedLevel();
+            auto tested = cart->TestedLevel();
+            std::string testedName;
+            if (tested && tested->second.packLevel >= 0 && installedPack &&
+                static_cast<size_t>(tested->second.packLevel) < installedPack->levels.size()) {
+                testedName = installedPack->levels[static_cast<size_t>(tested->second.packLevel)].name;
+            }
             ui.reloadPack();
+            if (tested && !testedName.empty()) {
+                const int index = PackLevelNamed(testedName);
+                if (index < 0) {
+                    SDL_Log("The pack changed on disk, and no longer has the level \"%s\"", testedName.c_str());
+                    return;
+                }
+                tested->second.packLevel = static_cast<int16_t>(index);
+            }
             if (ui.pack && tested) {
-                UI::ApplyGameOptions(ui); // the new pack's options on the modules before the level loads
                 cart->StartTestLevel(tested->first, tested->second);
+                UI::ApplyGameOptions(ui); // the new pack's options on the test's module before the level loads
             }
             SDL_Log("The pack changed on disk: the test level started again with it");
             return;
@@ -661,12 +690,23 @@ int main(int argc, char** argv) {
     };
 
     // --play: straight into the level, as soon as the cartridge is built.
-    // The pack's options have to be on the modules before the level loads,
-    // so they are applied here once as well as every frame.
+    // The pack's options have to be on the test's module before the level
+    // loads, so they are applied here once (after the start, so they are a
+    // test's) as well as every frame.
     auto StartPlayRequest = [&]() {
         if (!playRequest || !cart) return;
-        UI::ApplyGameOptions(ui);
-        cart->StartTestLevel(playRequest->gameX2, playRequest->start);
+        Games::ForeignRequest request = *playRequest;
+        if (playByName) {
+            const std::optional<Games::ForeignRequest> named =
+                installedPack ? Packs::RequestForLevel(bus, *installedPack, PackLevelNamed(playArg + 6)) : std::nullopt;
+            if (!named) {
+                SDL_Log("--play %s: the pack in use has no level of that name", playArg);
+                return;
+            }
+            request = *named;
+        }
+        cart->StartTestLevel(request.gameX2, request.start);
+        UI::ApplyGameOptions(ui); // the test's options (the pack's, no randomized file's) before the level loads
         SDL_Log("Testing %s", playArg);
     };
 

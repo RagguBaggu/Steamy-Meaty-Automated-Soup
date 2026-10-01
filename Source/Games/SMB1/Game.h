@@ -1200,6 +1200,7 @@ private:
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     std::optional<ForeignStart> foreignPending_; // StartForeignLevel's start, until the title's own load is done
     bool foreignStar_ = false;                   // ForeignStart::star, until the level's play begins
+    int16_t foreignPackLevel_ = -1;              // ForeignStart::packLevel, for the level sources
     void ForeignStarAtStart();                   // Level_State03_Gameplay: that star (Foreign.cpp)
     void FinishForeignStart();
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
