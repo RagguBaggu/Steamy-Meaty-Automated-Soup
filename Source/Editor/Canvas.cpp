@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 
+#include "Core/Input.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Platform/Machine.h"
 
@@ -11,49 +12,97 @@ namespace Editor {
 
 namespace {
 
-constexpr int kRingSlots = 32;      // the $0500 metatile ring: two screens of columns
-constexpr int kTileRows = LevelCanvas::kHeight / 8;
-constexpr int kMaxScreens = 48;     // the longest area is well short of it
+constexpr int kRingSlots = 32;      // SMB1's $0500 metatile ring: two screens of columns
+constexpr int kSmbHeight = 240;     // 30 tile rows: the status bar's and the level's 13 metatile rows
+constexpr int kSmbTileRows = kSmbHeight / 8;
+constexpr int kMaxScreens = 48;     // the longest SMB1/SMBLL area is well short of it
 constexpr int kMarginColumns = 16;  // a screen past the stream's end, for its last objects
+
+constexpr int kSmb3Rows = 27;              // metatile rows of a horizontal level (CODE_209D7A's $1A + 1)
+constexpr uint32_t kDATA_218200 = 0x218200; // a horizontal level's layout per screen
+constexpr uint32_t kDATA_21CE5A = 0x21CE5A; // the Map16 tiles per tileset
+constexpr uint32_t kDATA_21CE80 = 0x21CE80; // and their banks
 
 uint32_t Rgba(uint16_t bgr555) {
     const uint32_t r = (bgr555 & 0x1F) << 3, g = ((bgr555 >> 5) & 0x1F) << 3, b = ((bgr555 >> 10) & 0x1F) << 3;
     return (r | (r >> 5)) | ((g | (g >> 5)) << 8) | ((b | (b >> 5)) << 16) | 0xFF000000u;
 }
 
-template <typename GameT>
-std::optional<LevelCanvas> Build(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                                 const Games::ForeignStart& start, std::string& error) {
-    cart.StartTestLevel(gameX2, start);
-    bool in = false;
-    for (int f = 0; f < 2000 && !in; ++f) {
-        machine.input.DebugSetState(0, 0);
-        machine.input.DebugSetState(1, 0);
-        cart.RunFrame();
-        in = cart.ActiveGameX2() == gameX2 && game.GameMode() == 0x01 && game.CurrentState() == 0x03;
-    }
-    if (!in) {
-        error = "the level did not load";
-        return std::nullopt;
-    }
+// BG1 as the level shows it: mode 1 (4bpp), its characters' base.
+struct Bg1 {
+    const uint8_t* vram;
+    const uint8_t* cgram;
+    uint32_t chrBase; // words
+    uint32_t mapBase; // words
+};
 
-    // BG1's tilemap (64x32: two screens, the ring's two halves) and characters.
+std::optional<Bg1> ReadBg1(Platform::Machine& machine, std::string& error) {
     const std::array<uint8_t, 14> regs = machine.ppu.DebugLayerRegisters();
     if ((regs[0] & 0x07) != 1) {
         error = "BG mode " + std::to_string(regs[0] & 0x07) + ", not the level's mode 1";
         return std::nullopt;
     }
-    const uint32_t mapBase = ((regs[1] >> 2) & 0x3Fu) * 0x400u; // words
-    const uint32_t chrBase = (regs[13] & 0x0Fu) * 0x1000u;      // words
-    const uint8_t* vram = machine.ppu.DebugVRAM();
+    return Bg1{machine.ppu.DebugVRAM(), machine.ppu.DebugCGRAM(), (regs[13] & 0x0Fu) * 0x1000u,
+               ((regs[1] >> 2) & 0x3Fu) * 0x400u};
+}
+
+uint32_t Color(const Bg1& bg, int index) {
+    return Rgba(static_cast<uint16_t>(bg.cgram[index * 2] | (bg.cgram[index * 2 + 1] << 8)));
+}
+
+// One BG1 tilemap word's 8x8 tile at (px, py); colour 0 is transparent.
+void DrawTile(LevelCanvas& canvas, const Bg1& bg, int px, int py, uint16_t word) {
+    const uint32_t tile = word & 0x03FFu;
+    const int palette = (word >> 10) & 7;
+    const bool hflip = (word & 0x4000) != 0, vflip = (word & 0x8000) != 0;
+    const uint32_t chr = ((bg.chrBase + tile * 16u) & 0x7FFFu) * 2u; // 4bpp: 16 words a character
+    const int width = canvas.Width();
+    for (int y = 0; y < 8; ++y) {
+        const int ty = vflip ? 7 - y : y;
+        const uint8_t p0 = bg.vram[(chr + ty * 2) & 0xFFFF], p1 = bg.vram[(chr + ty * 2 + 1) & 0xFFFF];
+        const uint8_t p2 = bg.vram[(chr + 16 + ty * 2) & 0xFFFF], p3 = bg.vram[(chr + 16 + ty * 2 + 1) & 0xFFFF];
+        for (int x = 0; x < 8; ++x) {
+            const int bit = hflip ? x : 7 - x;
+            const int pixel =
+                ((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) | (((p2 >> bit) & 1) << 2) | (((p3 >> bit) & 1) << 3);
+            if (pixel == 0) continue; // transparent: the backdrop shows
+            canvas.rgba[static_cast<size_t>(py + y) * static_cast<size_t>(width) + static_cast<size_t>(px + x)] =
+                Color(bg, palette * 16 + pixel);
+        }
+    }
+}
+
+// The test start, run until `ready` says the level is in place.
+template <typename Ready>
+bool EnterLevel(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
+                const Games::ForeignStart& start, Ready ready) {
+    cart.StartTestLevel(gameX2, start);
+    for (int f = 0; f < 2000; ++f) {
+        machine.input.DebugSetState(0, 0);
+        machine.input.DebugSetState(1, 0);
+        cart.RunFrame();
+        if (cart.ActiveGameX2() == gameX2 && ready()) return true;
+    }
+    return false;
+}
+
+template <typename GameT>
+std::optional<LevelCanvas> BuildSmb(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine,
+                                    uint8_t gameX2, const Games::ForeignStart& start, std::string& error) {
+    if (!EnterLevel(cart, machine, gameX2, start, [&] { return game.GameMode() == 0x01 && game.CurrentState() == 0x03; })) {
+        error = "the level did not load";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
     auto word = [&](uint32_t address) {
         address &= 0x7FFF;
-        return static_cast<uint16_t>(vram[address * 2] | (vram[address * 2 + 1] << 8));
+        return static_cast<uint16_t>(bg->vram[address * 2] | (bg->vram[address * 2 + 1] << 8));
     };
 
     // Build ahead, reading every column the ring holds that has not been read
     // yet: after a step's VBlank, BG1 holds what the step built.
-    std::map<int, std::array<uint16_t, 2 * kTileRows>> columns; // metatile column -> its two tile columns
+    std::map<int, std::array<uint16_t, 2 * kSmbTileRows>> columns; // metatile column -> its two tile columns
     int endColumn = -1;
     for (int step = 0; step < kMaxScreens * 16; ++step) {
         const int next = game.DebugPipelineColumn();
@@ -63,12 +112,12 @@ std::optional<LevelCanvas> Build(GameT& game, Games::SMAS::Cartridge& cart, Plat
             if (column < 0) break;
             if (columns.count(column)) continue;
             const int slot = (slotNext - back) & (kRingSlots - 1);
-            std::array<uint16_t, 2 * kTileRows>& tiles = columns[column];
+            std::array<uint16_t, 2 * kSmbTileRows>& tiles = columns[column];
             for (int half = 0; half < 2; ++half) {
                 const int tileColumn = slot * 2 + half; // 0-63
-                for (int row = 0; row < kTileRows; ++row) {
-                    tiles[static_cast<size_t>(half * kTileRows + row)] =
-                        word(mapBase + (tileColumn >= 32 ? 0x400u : 0u) + static_cast<uint32_t>(row) * 32u +
+                for (int row = 0; row < kSmbTileRows; ++row) {
+                    tiles[static_cast<size_t>(half * kSmbTileRows + row)] =
+                        word(bg->mapBase + (tileColumn >= 32 ? 0x400u : 0u) + static_cast<uint32_t>(row) * 32u +
                              static_cast<uint32_t>(tileColumn & 31));
                 }
             }
@@ -92,46 +141,137 @@ std::optional<LevelCanvas> Build(GameT& game, Games::SMAS::Cartridge& cart, Plat
 
     LevelCanvas canvas;
     canvas.screens = lastColumn / 16 + 1;
-    const int width = canvas.Width();
-    const uint8_t* cgram = machine.ppu.DebugCGRAM();
-    auto color = [&](int index) { return Rgba(static_cast<uint16_t>(cgram[index * 2] | (cgram[index * 2 + 1] << 8))); };
-    canvas.rgba.assign(static_cast<size_t>(width) * LevelCanvas::kHeight, color(0)); // the backdrop
+    canvas.height = kSmbHeight;
+    canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(*bg, 0));
     for (const auto& [column, tiles] : columns) {
         if (column > lastColumn) continue;
         for (int half = 0; half < 2; ++half) {
-            for (int row = 0; row < kTileRows; ++row) {
-                const uint16_t w = tiles[static_cast<size_t>(half * kTileRows + row)];
-                const uint32_t tile = w & 0x03FFu;
-                const int palette = (w >> 10) & 7;
-                const bool hflip = (w & 0x4000) != 0, vflip = (w & 0x8000) != 0;
-                const uint32_t chr = ((chrBase + tile * 16u) & 0x7FFFu) * 2u; // 4bpp: 16 words a character
-                for (int y = 0; y < 8; ++y) {
-                    const int ty = vflip ? 7 - y : y;
-                    const uint8_t p0 = vram[(chr + ty * 2) & 0xFFFF], p1 = vram[(chr + ty * 2 + 1) & 0xFFFF];
-                    const uint8_t p2 = vram[(chr + 16 + ty * 2) & 0xFFFF], p3 = vram[(chr + 16 + ty * 2 + 1) & 0xFFFF];
-                    for (int x = 0; x < 8; ++x) {
-                        const int bit = hflip ? x : 7 - x;
-                        const int pixel = ((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) | (((p2 >> bit) & 1) << 2) |
-                                          (((p3 >> bit) & 1) << 3);
-                        if (pixel == 0) continue; // transparent: the backdrop shows
-                        const int px = column * 16 + half * 8 + x, py = row * 8 + y;
-                        canvas.rgba[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] =
-                            color(palette * 16 + pixel);
-                    }
-                }
+            for (int row = 0; row < kSmbTileRows; ++row) {
+                DrawTile(canvas, *bg, column * 16 + half * 8, row * 8, tiles[static_cast<size_t>(half * kSmbTileRows + row)]);
             }
         }
     }
     return canvas;
 }
 
+// Every metatile of rows [firstRow, firstRow + rows) of an SMB3 layout's
+// first `canvas.screens` screens, through `tileset`'s Map16 table.
+void DrawSmb3Layout(LevelCanvas& canvas, const Bg1& bg, Soup::Bus& bus, uint8_t tileset, int firstRow, int rows) {
+    const uint8_t* wram = bus.Wram();
+    auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
+    const uint32_t map16 = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + tileset)) << 16) | rom16(kDATA_21CE5A + tileset * 2u);
+    for (int screen = 0; screen < canvas.screens; ++screen) {
+        const uint32_t base = rom16(kDATA_218200 + static_cast<uint32_t>(screen) * 2u); // in bank $7E
+        for (int row = 0; row < rows; ++row) {
+            for (int column = 0; column < 16; ++column) {
+                const uint32_t at =
+                    (base + static_cast<uint32_t>(firstRow + row) * 16u + static_cast<uint32_t>(column)) & 0xFFFF;
+                uint32_t metatile = wram[at];
+                if (wram[(at + 0x2000) & 0xFFFF] != 0) metatile += 0x100; // the page flag ($7E4000...)
+                const uint32_t tiles = map16 + metatile * 8u; // top-left, bottom-left, top-right, bottom-right
+                const int px = screen * LevelCanvas::kScreenWidth + column * 16, py = row * 16;
+                DrawTile(canvas, bg, px, py, rom16(tiles));
+                DrawTile(canvas, bg, px, py + 8, rom16(tiles + 2));
+                DrawTile(canvas, bg, px + 8, py, rom16(tiles + 4));
+                DrawTile(canvas, bg, px + 8, py + 8, rom16(tiles + 6));
+            }
+        }
+    }
+}
+
+std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine,
+                                     const Games::ForeignStart& start, std::string& error) {
+    // In place once the level engine has run a frame (its debug frame hook).
+    bool levelRan = false;
+    const bool in = EnterLevel(cart, machine, 8, start, [&] {
+        const bool ran = levelRan;
+        cart.Smb3().SetDebugFrameHook([&levelRan](bool after) {
+            if (after) levelRan = true;
+        });
+        return ran;
+    });
+    cart.Smb3().SetDebugFrameHook(nullptr);
+    if (!in) {
+        error = "the level did not load";
+        return std::nullopt;
+    }
+    const uint8_t* wram = machine.bus.Wram();
+    if (wram[0x0425] != 0) { // Level_IsVerticalLevelFlag
+        error = "a vertical level: its canvas comes later";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+    LevelCanvas canvas;
+    canvas.screens = std::min((wram[0x0022] & 0x0F) + 1, 16); // Level_ScreensInLvl: the last screen's number
+    canvas.height = kSmb3Rows * 16;
+    canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(*bg, 0));
+    DrawSmb3Layout(canvas, *bg, machine.bus, wram[0x070A] /* Global_TilesetFromHeader */, 0, kSmb3Rows);
+    return canvas;
+}
+
 } // namespace
 
-std::optional<LevelCanvas> BuildSmbCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                                          const Games::ForeignStart& start, std::string& error) {
-    if (gameX2 == 2) return Build(cart.Smb1(), cart, machine, gameX2, start, error);
-    if (gameX2 == 4) return Build(cart.Smbll(), cart, machine, gameX2, start, error);
-    error = "only SMB1 and The Lost Levels have a canvas so far";
+std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
+                                        std::string& error) {
+    // A new game at `world`: SMB3's title menu taken with Start, then the map
+    // is up once the map engine idles ($0729 = $0D) in that world ($0727).
+    constexpr uint32_t kTitleDone = 0x0103, kProcess = 0x0729, kWorld = 0x0727;
+    const uint8_t* wram = machine.bus.Wram();
+    machine.bus.Write8(0x70000E, 0x00); // the save file the launch reads (as RandomizerCheck's Smb3ToMap)
+    cart.DebugLaunchFromGameSelect(8, world, 0x00);
+    bool onMap = false;
+    for (int f = 0; f < 3000 && !onMap; ++f) {
+        const bool title = cart.ActiveGameX2() == 8 && wram[kTitleDone] == 0;
+        machine.input.DebugSetState(0, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
+        machine.input.DebugSetState(1, 0);
+        cart.RunFrame();
+        onMap = cart.ActiveGameX2() == 8 && wram[kTitleDone] != 0 && wram[kProcess] == 0x0D && wram[kWorld] == world;
+    }
+    if (!onMap) {
+        error = "the map did not load";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+
+    // The map's width: its layout's screens of $90 bytes before the $FF
+    // (SMB3_OverworldLayoutDataAndPointers_Ptrs, words into bank $2A).
+    constexpr uint32_t kOverworldLayoutPtrs = 0x2AE256;
+    Soup::Bus& bus = machine.bus;
+    const uint32_t layout = 0x2A0000u | bus.Read8(kOverworldLayoutPtrs + world * 2u) |
+                            (static_cast<uint32_t>(bus.Read8(kOverworldLayoutPtrs + world * 2u + 1)) << 8);
+    int screens = 0;
+    while (screens < 15 && bus.Read8(layout + static_cast<uint32_t>(screens) * 0x90u) != 0xFF) ++screens;
+
+    MapCanvas map;
+    map.world = world;
+    map.picture.screens = std::max(screens, 1);
+    map.picture.height = MapCanvas::kRows * 16;
+    map.picture.rgba.assign(static_cast<size_t>(map.picture.Width()) * static_cast<size_t>(map.picture.height), Color(*bg, 0));
+    // Map row r is layout row 15 + r: the layout starts $F0 into each screen
+    // (CODE_29BE21 writes from DATA_218200 + $110, map row 2).
+    DrawSmb3Layout(map.picture, *bg, bus, 0x00, 15 + MapCanvas::kTopRow, MapCanvas::kRows);
+
+    // The start (CODE_29A700: X $20, Y SMB3_StartingOverworldPlayerYPos)
+    // and the map sprites InitOverworld placed (ID 0: an empty slot).
+    map.startX = 0x20;
+    map.startY = bus.Read8(0x21C96D + world);
+    map.hasStart = map.startY != 0xFF;
+    for (int slot = 0; slot < 9; ++slot) {
+        const uint8_t id = wram[0x1F17 + slot]; // Overworld_OWSpr_SpriteID
+        if (id == 0) continue;
+        map.sprites.push_back({slot, id, wram[0x1F09 + slot] * 256 + wram[0x1EFB + slot], wram[0x1EED + slot]});
+    }
+    return map;
+}
+
+std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
+                                       const Games::ForeignStart& start, std::string& error) {
+    if (gameX2 == 2) return BuildSmb(cart.Smb1(), cart, machine, gameX2, start, error);
+    if (gameX2 == 4) return BuildSmb(cart.Smbll(), cart, machine, gameX2, start, error);
+    if (gameX2 == 8) return BuildSmb3(cart, machine, start, error);
+    error = "no canvas for this game yet";
     return std::nullopt;
 }
 

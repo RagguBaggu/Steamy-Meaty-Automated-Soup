@@ -37,6 +37,11 @@ struct ForeignStart {
     uint8_t level = 0;
     uint8_t lives = 4; // shown on the level's preview; a death ends the detour before it counts
     uint16_t id = 0;   // SMB3: the level's map panel (Randomizer::LevelEntry::id)
+    // SMB3: the map sprite entered there ($1E, Overworld_OWSprIDBeingEntered):
+    // 0 plays the panel itself; $02 boards the world's airship (CODE_29C0E9's
+    // table), which the airship's map position -- its king's castle, whose
+    // panel is the throne room -- does not.
+    uint8_t mapSprite = 0;
     ForeignPlayer player;
     // Star power from the level's first frame of play: the host's own level
     // would have started with it (SMB3's Starman, used from the map's

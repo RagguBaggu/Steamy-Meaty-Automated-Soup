@@ -83,6 +83,10 @@ std::optional<Games::ForeignRequest> ParsePlaySpec(const std::string& spec, std:
     request.start.level = entry.level;
     request.start.id = entry.id;
     request.start.lives = 5;
+    // An SMB3 airship (worlds 1-7; world 8's last level is Bowser's castle) is
+    // boarded through its map sprite: its map position is the king's castle,
+    // whose panel is the throne room.
+    if (*game == 3 && entry.kind == Randomizer::LevelKind::WorldBoss && entry.world < 7) request.start.mapSprite = 0x02;
     return request;
 }
 

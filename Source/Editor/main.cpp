@@ -16,8 +16,14 @@
 // never spends one, since a death starts the level again.
 //
 // E1, step 3: the level canvas (Editor/Canvas.h) -- the selected level drawn
-// whole, scrolled sideways and zoomed, read-only. SMB1 and The Lost Levels
-// so far; SMB3's follows.
+// whole, scrolled sideways and zoomed, read-only: SMB1, The Lost Levels and
+// SMB3's horizontal levels (its vertical ones come later).
+//
+// E2, step 1: the map canvas (Editor/Canvas.h's BuildMapCanvas) -- the
+// "maps" tab lists SMB3's nine world maps; the selected one is drawn whole,
+// read-only, with its level panels outlined (the catalogue's, so a hover
+// names the level and a double-click, or F5 on the selected one, plays it),
+// the start ringed and the map sprites labelled.
 //
 // `--self-test` drives that same path with no input and a hidden window: in
 // each game it plays the first level, waits for the player to be in control
@@ -26,9 +32,13 @@
 // the game (as Luigi with a power-up and a star) and that invincibility
 // works: walking right into 1-1's first enemy kills the player without it
 // and does not with it (The Lost Levels' 1-1 has no enemy in the way, so
-// there the hurt timer is checked instead). And it builds 1-1's canvas in
-// SMB1 and The Lost Levels; `--canvas-dump DIR` writes each as a .bmp to look
-// at. Exit 1 on a failure.
+// there the hurt timer is checked instead). And it builds every level's
+// canvas, and every world's map; `--canvas-dump DIR` writes each as a .bmp
+// to look at (`--maps-only`: the maps alone). Exit 1 on a failure.
+//
+// `--shot SPEC FILE` (Packs/PlaySpec.h's forms) plays that level the editor's
+// way with a hidden window, waits for normal play and a second more, and
+// writes the screen as a .bmp: what a test start really plays.
 
 #include <SDL3/SDL.h>
 
@@ -70,6 +80,34 @@ constexpr std::array<EditorGame, 3> kGames = {{
     {1, "The Lost Levels", "smbll"},
     {3, "Super Mario Bros. 3", "smb3"},
 }};
+
+// The "maps" tab, after the games' tabs: SMB3's world maps, 1-8 and the
+// warp zone.
+constexpr int kMapsTab = static_cast<int>(kGames.size());
+constexpr int kMapWorlds = 9;
+constexpr const EditorGame& kSmb3 = kGames[2];
+
+// The map sprites' names (Misc_Defines_SMB3.asm's SpriteID_OWSprXX), as
+// labels for the canvas. "Help" is the marker over the king's castle; the
+// airship takes a slot only once it flies off.
+const char* MapSpriteName(uint8_t id) {
+    switch (id) {
+        case 0x01: return "Help";
+        case 0x02: return "Airship";
+        case 0x03: return "Hammer Bro";
+        case 0x04: return "Boomerang Bro";
+        case 0x05: return "Sledge Bro";
+        case 0x06: return "Fire Bro";
+        case 0x07: return "Muncher";
+        case 0x09: return "N-Spade";
+        case 0x0A: return "Toad House";
+        case 0x0B: return "Coin Ship";
+        case 0x0D: return "Boat";
+        case 0x0E: return "Tank";
+        case 0x0F: return "Battleship";
+        default: return nullptr;
+    }
+}
 
 // "1-1", with The Lost Levels' worlds 10-13 as A-D.
 std::string LevelName(uint8_t game, const Randomizer::LevelEntry& entry) {
@@ -136,7 +174,7 @@ struct TestToggles {
 
 // A canvas as a 24-bit .bmp, bottom row first (the self-test's dump).
 void WriteBmp(const std::string& path, const Editor::LevelCanvas& canvas) {
-    const int w = canvas.Width(), h = Editor::LevelCanvas::kHeight;
+    const int w = canvas.Width(), h = canvas.height;
     const int rowBytes = (w * 3 + 3) & ~3;
     const uint32_t size = 54u + static_cast<uint32_t>(rowBytes * h);
     std::vector<uint8_t> out(size, 0);
@@ -177,15 +215,23 @@ int main(int argc, char** argv) {
     // missing, as the port's own `--rom` does.
     const char* romPathArg = nullptr;
     const char* canvasDumpDir = nullptr;
+    const char* shotSpec = nullptr;
+    const char* shotFile = nullptr;
     bool selfTest = false;
+    bool mapsOnly = false; // --self-test's map checks alone
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
         else if (std::strcmp(argv[i], "--canvas-dump") == 0 && i + 1 < argc) canvasDumpDir = argv[++i];
         else if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
+        else if (std::strcmp(argv[i], "--maps-only") == 0) mapsOnly = true;
+        else if (std::strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
+            shotSpec = argv[++i];
+            shotFile = argv[++i];
+        }
     }
 
     Platform::HostWindow host;
-    if (!host.Open("SMAS Level Editor v" SMASPORT_VERSION, 1440, 840, selfTest)) {
+    if (!host.Open("SMAS Level Editor v" SMASPORT_VERSION, 1440, 840, selfTest || shotSpec)) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1); // vsync paces the loop; the game keeps its own clock below
@@ -213,7 +259,7 @@ int main(int argc, char** argv) {
     }
 
     Platform::AudioOut audio;
-    if (!selfTest) audio.Open();
+    if (!selfTest && !shotSpec) audio.Open();
     Platform::PictureTexture picture;
     picture.Create();
     std::array<uint32_t, Soup::PPU::kScreenWidth * Soup::PPU::kScreenHeight> framebuffer{};
@@ -236,6 +282,10 @@ int main(int argc, char** argv) {
     int canvasKey = -1; // gameTab << 16 | selected, of what `canvas` shows
     std::string canvasNote;
     int zoom = 0;       // 0: fit the height
+    // The "maps" tab: what the selected map's canvas has besides its picture,
+    // and the panel picked on it (an index in Randomizer::Levels(3), or -1).
+    std::optional<Editor::MapCanvas> map;
+    int mapPanel = -1;
 
     // The toggles into a start: who plays, his power-up, the star.
     auto ApplyToggles = [&](const EditorGame& game, Games::ForeignStart& start) {
@@ -283,7 +333,17 @@ int main(int argc, char** argv) {
         std::string error;
         const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
         std::optional<Editor::LevelCanvas> built;
-        if (request) built = Editor::BuildSmbCanvas(*cart, machine, request->gameX2, request->start, error);
+        if (request) built = Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error);
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        canvasNote = built ? std::string() : error;
+        return built;
+    };
+    // World `world`'s map canvas, the same way.
+    auto BuildMap = [&](int world) -> std::optional<Editor::MapCanvas> {
+        if (!cart) return std::nullopt;
+        std::string error;
+        std::optional<Editor::MapCanvas> built = Editor::BuildMapCanvas(*cart, machine, static_cast<uint8_t>(world), error);
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
         canvasNote = built ? std::string() : error;
@@ -294,15 +354,15 @@ int main(int argc, char** argv) {
         canvasScreens.clear();
         canvas = std::move(built);
         if (!canvas) return;
-        std::vector<uint32_t> screen(static_cast<size_t>(Editor::LevelCanvas::kScreenWidth) * Editor::LevelCanvas::kHeight);
+        std::vector<uint32_t> screen(static_cast<size_t>(Editor::LevelCanvas::kScreenWidth) * static_cast<size_t>(canvas->height));
         for (int s = 0; s < canvas->screens; ++s) {
-            for (int y = 0; y < Editor::LevelCanvas::kHeight; ++y) {
+            for (int y = 0; y < canvas->height; ++y) {
                 std::copy_n(canvas->rgba.begin() + static_cast<ptrdiff_t>(y) * canvas->Width() + s * Editor::LevelCanvas::kScreenWidth,
                             Editor::LevelCanvas::kScreenWidth,
                             screen.begin() + static_cast<ptrdiff_t>(y) * Editor::LevelCanvas::kScreenWidth);
             }
             canvasScreens.push_back(
-                Platform::MakeTexture(screen.data(), Editor::LevelCanvas::kScreenWidth, Editor::LevelCanvas::kHeight));
+                Platform::MakeTexture(screen.data(), Editor::LevelCanvas::kScreenWidth, canvas->height));
         }
     };
 
@@ -334,6 +394,39 @@ int main(int argc, char** argv) {
         if (!cart->Testing()) StopPlaying();
     };
 
+    if (shotSpec && cart) {
+        std::string error;
+        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(shotSpec, error);
+        if (!request) {
+            std::printf("--shot %s: %s\n", shotSpec, error.c_str());
+            return 1;
+        }
+        cart->StartTestLevel(request->gameX2, request->start);
+        playing = true;
+        int f = 0;
+        for (; f < 4000 && playing; ++f) {
+            GameFrame(false);
+            if (Games::PlayerInNormalPlay(request->gameX2, machine.bus.Wram(), levelFrameRan)) break;
+        }
+        for (int g = 0; g < 60 && playing; ++g) GameFrame(false);
+        machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+        Editor::LevelCanvas shot;
+        shot.screens = 1;
+        shot.height = Soup::PPU::kScreenHeight;
+        shot.rgba.assign(framebuffer.begin(), framebuffer.end());
+        WriteBmp(shotFile, shot);
+        const uint8_t* wram = machine.bus.Wram();
+        std::printf("--shot %s: normal play after %d frames, world byte $%02X", shotSpec, f,
+                    wram[request->gameX2 == 8 ? 0x0727 : 0x075F]);
+        if (request->gameX2 == 8) { // SMB3: the tileset ($070A) and the level's kept pointer ($1EBB-$1EBD)
+            std::printf(", tileset $%02X, level $%02X%02X%02X", wram[0x070A], wram[0x1EBD], wram[0x1EBC], wram[0x1EBB]);
+        }
+        std::printf("\n");
+        picture.Destroy();
+        host.Close();
+        return 0;
+    }
+
     if (selfTest) {
         int failures = 0;
         auto check = [&](bool ok, const std::string& what) {
@@ -342,7 +435,7 @@ int main(int argc, char** argv) {
         };
         check(assetsReady, "the assets load" + (assetsReady ? std::string() : " (" + assetsError + ")"));
         for (const EditorGame& game : kGames) {
-            if (!cart) break;
+            if (!cart || mapsOnly) break;
             const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(game.index);
             if (levels.empty()) {
                 check(false, std::string(game.name) + ": the catalogue lists its levels");
@@ -389,7 +482,7 @@ int main(int argc, char** argv) {
             return false;
         };
         for (const EditorGame& game : kGames) {
-            if (!cart) break;
+            if (!cart || mapsOnly) break;
             toggles = TestToggles{1, game.index == 3 ? 3 : 2, game.index != 3, false};
             Play(game, Randomizer::Levels(game.index)[0]);
             const bool reached = inPlay(game);
@@ -421,9 +514,10 @@ int main(int argc, char** argv) {
         }
         // Every level starts where it says: the world and level the game is
         // in once the player is in normal play are the ones asked for
-        // (SMB1/SMBLL $075F and $075C, SMB3 $0727 the world).
+        // (SMB1/SMBLL $075F and $075C, SMB3 $0727 the world, and an airship's
+        // own tileset).
         for (const EditorGame& game : kGames) {
-            if (!cart) break;
+            if (!cart || mapsOnly) break;
             const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
             int right = 0;
             std::string wrong;
@@ -431,7 +525,10 @@ int main(int argc, char** argv) {
                 Play(game, entry);
                 const bool reached = inPlay(game);
                 const uint8_t* wram = machine.bus.Wram();
-                const bool ok = reached && (game.index == 3 ? wram[0x0727] == entry.world
+                // An SMB3 airship (worlds 1-7) is its airship: tileset $0A at $070A,
+                // not its map position's throne room.
+                const bool airship = game.index == 3 && entry.kind == Randomizer::LevelKind::WorldBoss && entry.world < 7;
+                const bool ok = reached && (game.index == 3 ? wram[0x0727] == entry.world && (!airship || wram[0x070A] == 0x0A)
                                                             : wram[0x075F] == entry.world && wram[0x075C] == entry.level);
                 if (ok) {
                     ++right;
@@ -455,7 +552,7 @@ int main(int argc, char** argv) {
         // play with it, not without -- the same branch of KeepInvulnerable as
         // SMB1's, whose walk proves what it does.
         for (const EditorGame& game : kGames) {
-            if (!cart) break;
+            if (!cart || mapsOnly) break;
             int deaths[2] = {};
             bool timerHeld[2] = {true, true};
             for (int invincible = 0; invincible < 2; ++invincible) {
@@ -489,10 +586,10 @@ int main(int argc, char** argv) {
         }
         toggles = TestToggles{};
 
-        // The canvas: 1-1 drawn whole in SMB1 and The Lost Levels -- between
-        // 8 and 30 screens, mostly not the backdrop's colour.
+        // The canvas: 1-1 drawn whole -- SMB1's and The Lost Levels' 8 to 30
+        // screens, SMB3's 4 to 16, mostly not the backdrop's colour.
         for (const EditorGame& game : kGames) {
-            if (!cart || game.index == 3) continue;
+            if (!cart || mapsOnly) continue;
             const std::optional<Editor::LevelCanvas> built = BuildCanvas(game, Randomizer::Levels(game.index)[0]);
             size_t drawn = 0;
             if (built) {
@@ -503,14 +600,15 @@ int main(int argc, char** argv) {
             char what[200];
             std::snprintf(what, sizeof what, "%s 1-1: its canvas (%d screens, %zu pixels drawn)%s%s", game.name,
                           built ? built->screens : 0, drawn, canvasNote.empty() ? "" : ": ", canvasNote.c_str());
-            check(built && built->screens >= 8 && built->screens <= 30 && drawn > built->rgba.size() / 10, what);
+            const int fewest = game.index == 3 ? 4 : 8, most = game.index == 3 ? 16 : 30;
+            check(built && built->screens >= fewest && built->screens <= most && drawn > built->rgba.size() / 10, what);
         }
-        // And every other level of theirs builds one (with --canvas-dump, each
-        // written out to look at).
+        // And every level builds one (with --canvas-dump, each written out to
+        // look at) -- SMB3's vertical levels apart, which say so.
         for (const EditorGame& game : kGames) {
-            if (!cart || game.index == 3) continue;
+            if (!cart || mapsOnly) continue;
             const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
-            int built = 0;
+            int built = 0, vertical = 0;
             std::string failed;
             for (const Randomizer::LevelEntry& entry : list) {
                 const std::optional<Editor::LevelCanvas> c = BuildCanvas(game, entry);
@@ -519,13 +617,54 @@ int main(int argc, char** argv) {
                     if (canvasDumpDir) {
                         WriteBmp(std::string(canvasDumpDir) + "/canvas_" + game.spec + "_" + LevelName(game.index, entry) + ".bmp", *c);
                     }
+                } else if (canvasNote.find("vertical") != std::string::npos) {
+                    ++vertical;
                 } else {
                     failed += " " + LevelName(game.index, entry) + " (" + canvasNote + ")";
                 }
             }
-            check(built == static_cast<int>(list.size()),
+            check(built + vertical == static_cast<int>(list.size()),
                   std::string(game.name) + ": every level builds a canvas (" + std::to_string(built) + " of " +
-                      std::to_string(list.size()) + ")" + failed);
+                      std::to_string(list.size()) + (vertical ? ", " + std::to_string(vertical) + " vertical for later" : "") +
+                      ")" + failed);
+        }
+
+        // Every world's map builds a canvas: as many screens as its layout has
+        // (world 1 one, world 8 four; the warp zone's), mostly drawn, and in
+        // worlds 1-8 its start on the map's rows and the king's castle's
+        // "Help" in map-sprite slot 0. The warp zone has neither.
+        if (cart) {
+            static constexpr int kScreens[kMapWorlds] = {1, 2, 3, 2, 2, 3, 2, 4, 1};
+            int built = 0;
+            std::string notes;
+            for (int world = 0; world < kMapWorlds; ++world) {
+                const std::optional<Editor::MapCanvas> m = BuildMap(world);
+                size_t drawn = 0;
+                bool help = false;
+                if (m) {
+                    const std::vector<uint32_t>& px = m->picture.rgba;
+                    drawn = static_cast<size_t>(std::count_if(px.begin(), px.end(), [&](uint32_t p) { return p != px[0]; }));
+                    for (const Editor::MapSprite& sprite : m->sprites) help = help || (sprite.slot == 0 && sprite.id == 0x01);
+                    if (canvasDumpDir) {
+                        WriteBmp(std::string(canvasDumpDir) + "/map_w" + std::to_string(world + 1) + ".bmp", m->picture);
+                    }
+                }
+                const bool startOnMap = m && m->hasStart && m->startY >= Editor::MapCanvas::kTopY &&
+                                        m->startY < Editor::MapCanvas::kTopY + Editor::MapCanvas::kRows * 16;
+                const bool ok = m && m->picture.screens == kScreens[world] && drawn > m->picture.rgba.size() / 4 &&
+                                (world == 8 ? !m->hasStart && !help : startOnMap && help);
+                if (ok) ++built;
+                char text[160];
+                std::snprintf(text, sizeof text, " w%d:%d screens,%zu drawn,start Y $%02X,%zu sprites%s%s%s", world + 1,
+                              m ? m->picture.screens : 0, drawn, m ? m->startY : 0, m ? m->sprites.size() : 0u,
+                              ok ? "" : " FAIL", canvasNote.empty() ? "" : ": ", canvasNote.c_str());
+                notes += text;
+                for (const Editor::MapSprite& sprite : m ? m->sprites : std::vector<Editor::MapSprite>()) {
+                    std::snprintf(text, sizeof text, " [%d:$%02X @%X,%X]", sprite.slot, sprite.id, sprite.x, sprite.y);
+                    notes += text;
+                }
+            }
+            check(built == kMapWorlds, "every world's map builds a canvas (" + std::to_string(built) + " of 9)" + notes);
         }
 
         std::printf("\nEDITOR SELF-TEST: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures,
@@ -551,9 +690,11 @@ int main(int argc, char** argv) {
             }
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !io.WantTextInput) {
                 const SDL_Keycode key = event.key.key;
-                const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(kGames[gameTab].index);
-                if (key == SDLK_F5 && !playing && selected < static_cast<int>(levels.size())) {
-                    Play(kGames[gameTab], levels[static_cast<size_t>(selected)]);
+                if (key == SDLK_F5 && !playing && gameTab == kMapsTab) {
+                    if (mapPanel >= 0) Play(kSmb3, Randomizer::Levels(kSmb3.index)[static_cast<size_t>(mapPanel)]);
+                } else if (key == SDLK_F5 && !playing &&
+                           selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())) {
+                    Play(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)]);
                 } else if (key == SDLK_ESCAPE && playing) {
                     StopPlaying();
                 } else if (key == SDLK_R && playing) {
@@ -586,11 +727,18 @@ int main(int argc, char** argv) {
         // The selected level's canvas, rebuilt when the selection changes.
         if (!playing && cart && (gameTab << 16 | selected) != canvasKey) {
             canvasKey = gameTab << 16 | selected;
-            const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(kGames[gameTab].index);
-            if (kGames[gameTab].index == 3) {
-                ShowCanvas(std::nullopt);
-                canvasNote = "SMB3's canvas comes next (E1 step 3, its second half).";
-            } else if (selected < static_cast<int>(list.size())) {
+            map.reset();
+            mapPanel = -1;
+            if (gameTab == kMapsTab) {
+                std::optional<Editor::MapCanvas> built = BuildMap(selected);
+                if (built) {
+                    ShowCanvas(std::move(built->picture));
+                    map = std::move(built);
+                } else {
+                    ShowCanvas(std::nullopt);
+                }
+            } else if (const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(kGames[gameTab].index);
+                       selected < static_cast<int>(list.size())) {
                 ShowCanvas(BuildCanvas(kGames[gameTab], list[static_cast<size_t>(selected)]));
             }
         }
@@ -619,11 +767,21 @@ int main(int argc, char** argv) {
                     ImGui::EndTabItem();
                 }
             }
+            if (ImGui::BeginTabItem("maps")) {
+                if (gameTab != kMapsTab) selected = 0;
+                gameTab = kMapsTab;
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
-        ImGui::TextDisabled("%s", kGames[gameTab].name);
-        const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(kGames[gameTab].index);
+        ImGui::TextDisabled("%s", gameTab == kMapsTab ? "Super Mario Bros. 3: the world maps" : kGames[gameTab].name);
+        const std::span<const Randomizer::LevelEntry> levels =
+            gameTab == kMapsTab ? std::span<const Randomizer::LevelEntry>() : Randomizer::Levels(kGames[gameTab].index);
         ImGui::BeginChild("list", ImVec2(0, -400.0f), ImGuiChildFlags_Borders);
+        for (int world = 0; gameTab == kMapsTab && world < kMapWorlds; ++world) {
+            const std::string label = world == 8 ? std::string("World 9 (the warp zone)") : "World " + std::to_string(world + 1);
+            if (ImGui::Selectable(label.c_str(), selected == world)) selected = world;
+        }
         for (size_t i = 0; i < levels.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::SmallButton("Play")) {
@@ -644,7 +802,8 @@ int main(int argc, char** argv) {
         {
             static const char* const kCharacters[] = {"Mario", "Luigi"};
             ImGui::Combo("Character", &toggles.character, kCharacters, 2);
-            const std::vector<const char*> powerUps = PowerUpNames(playing && playingGame ? *playingGame : kGames[gameTab]);
+            const std::vector<const char*> powerUps =
+                PowerUpNames(playing && playingGame ? *playingGame : gameTab == kMapsTab ? kSmb3 : kGames[gameTab]);
             toggles.powerUp = std::min(toggles.powerUp, static_cast<int>(powerUps.size()) - 1);
             ImGui::Combo("Power-up", &toggles.powerUp, powerUps.data(), static_cast<int>(powerUps.size()));
             ImGui::Checkbox("Star from the start", &toggles.star);
@@ -660,7 +819,9 @@ int main(int argc, char** argv) {
         if (!results.empty() && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
         ImGui::EndChild();
         if (!status.empty()) ImGui::TextWrapped("%s", status.c_str());
-        ImGui::TextDisabled(playing ? "Esc: back to editing   R: start again (with the toggles)" : "F5: play the selected level");
+        ImGui::TextDisabled(playing                ? "Esc: back to editing   R: start again (with the toggles)"
+                            : gameTab == kMapsTab ? "F5: play the panel picked on the map"
+                                                  : "F5: play the selected level");
         ImGui::End();
 
         // The viewport: the game while playing, otherwise what will be the
@@ -683,14 +844,17 @@ int main(int argc, char** argv) {
             ImGui::SetNextItemWidth(90.0f);
             ImGui::Combo("Zoom", &zoom, kZooms, 5);
             ImGui::SameLine();
-            if (canvas) {
+            if (canvas && map) {
+                ImGui::TextDisabled("%d screen%s   click a panel to pick it, double-click to play it", canvas->screens,
+                                    canvas->screens == 1 ? "" : "s");
+            } else if (canvas) {
                 ImGui::TextDisabled("%d screens   F5: play it", canvas->screens);
             } else {
                 ImGui::TextDisabled("%s", canvasNote.c_str());
             }
             if (canvas) {
                 const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ScrollbarSize - 4.0f;
-                const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / Editor::LevelCanvas::kHeight))
+                const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / static_cast<float>(canvas->height)))
                                               : static_cast<float>(zoom);
                 ImGui::BeginChild("scroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
                 if (ImGui::IsWindowHovered()) {
@@ -698,10 +862,56 @@ int main(int argc, char** argv) {
                     if (wheel != 0.0f) ImGui::SetScrollX(ImGui::GetScrollX() - wheel * 64.0f * scale);
                     if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
                 }
-                const ImVec2 size(Editor::LevelCanvas::kScreenWidth * scale, Editor::LevelCanvas::kHeight * scale);
+                const ImVec2 size(Editor::LevelCanvas::kScreenWidth * scale, static_cast<float>(canvas->height) * scale);
+                const ImVec2 origin = ImGui::GetCursorScreenPos();
                 for (size_t s = 0; s < canvasScreens.size(); ++s) {
                     if (s > 0) ImGui::SameLine(0.0f, 0.0f);
                     ImGui::Image(static_cast<ImTextureID>(canvasScreens[s]), size);
+                }
+                if (map) {
+                    // The map's marks, at map pixels (x, y): the catalogue's
+                    // panels in this world, the start and the map sprites.
+                    ImDrawList* draw = ImGui::GetWindowDrawList();
+                    auto at = [&](int x, int y) {
+                        return ImVec2(origin.x + static_cast<float>(x) * scale,
+                                      origin.y + static_cast<float>(y - Editor::MapCanvas::kTopY) * scale);
+                    };
+                    const ImVec2 mouse = io.MousePos;
+                    const int mouseX = static_cast<int>(std::floor((mouse.x - origin.x) / scale));
+                    const int mouseY = static_cast<int>(std::floor((mouse.y - origin.y) / scale)) + Editor::MapCanvas::kTopY;
+                    const bool inside = ImGui::IsWindowHovered() && mouseX >= 0 && mouseX < canvas->Width() &&
+                                        mouseY >= Editor::MapCanvas::kTopY &&
+                                        mouseY < Editor::MapCanvas::kTopY + canvas->height;
+                    const std::span<const Randomizer::LevelEntry> panels = Randomizer::Levels(kSmb3.index);
+                    int hovered = -1;
+                    for (size_t i = 0; i < panels.size(); ++i) {
+                        const Randomizer::LevelEntry& panel = panels[i];
+                        if ((panel.id >> 12) != map->world) continue;
+                        const int x = (panel.id & 0xFF) * 16, y = ((panel.id >> 8) & 0x0F) * 16;
+                        const bool picked = mapPanel == static_cast<int>(i);
+                        draw->AddRect(at(x, y), at(x + 16, y + 16), picked ? IM_COL32(255, 230, 0, 255) : IM_COL32(255, 255, 255, 160),
+                                      0.0f, 0, picked ? 3.0f : 1.0f);
+                        if (inside && mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) hovered = static_cast<int>(i);
+                    }
+                    if (map->hasStart) {
+                        draw->AddCircle(at(map->startX + 8, map->startY + 8), 9.0f * scale, IM_COL32(80, 255, 80, 255), 0, 2.0f);
+                    }
+                    for (const Editor::MapSprite& sprite : map->sprites) {
+                        draw->AddRect(at(sprite.x, sprite.y), at(sprite.x + 16, sprite.y + 16), IM_COL32(255, 80, 80, 255), 0.0f, 0, 2.0f);
+                        char label[24];
+                        const char* name = MapSpriteName(sprite.id);
+                        if (!name) std::snprintf(label, sizeof label, "$%02X", sprite.id);
+                        draw->AddText(at(sprite.x, sprite.y + 16), IM_COL32(255, 120, 120, 255), name ? name : label);
+                    }
+                    if (hovered >= 0) {
+                        const Randomizer::LevelEntry& panel = panels[static_cast<size_t>(hovered)];
+                        ImGui::SetTooltip("%s  %s", LevelName(kSmb3.index, panel).c_str(), KindName(panel));
+                        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) mapPanel = hovered;
+                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) Play(kSmb3, panel);
+                    } else if (inside && map->hasStart && (mouseX - map->startX) / 16 == 0 && mouseX >= map->startX &&
+                               mouseY >= map->startY && mouseY < map->startY + 16) {
+                        ImGui::SetTooltip("Start");
+                    }
                 }
                 ImGui::EndChild();
             }

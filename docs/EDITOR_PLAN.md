@@ -514,8 +514,8 @@ work several times over, like a game's M3.
 |---|---|---|---|
 | **E0** | Port runtime: the pack loader, the `$40+` layout, repointing for **SMB1, SMBLL and SMB3**, pack-level content IDs, the no-host test start, the Custom save set, `Packs/` + drag-and-drop + the Packs tab + `--pack --play`, live reload | M | No pack: every gate IDENTICAL. **Relocation A/B:** a vanilla level re-encoded into `$40+` plays with the same `--state-digest` as the original. |
 | **E1** | Editor shell + in-editor play: F5, test from here, R to retry, results on the canvas, test toggles | M | Any vanilla level of the three games plays inside the editor window and returns to it. |
-| **E2** | Map editor, v1: tile brush, panels → any content, map sprites (up to 14), events/locks, start position, **styles**, the **active-map overlay** | M | **Overlay A/B:** vanilla world 1, loaded as a pack map, gives the same state digest as the faithful load. A custom map whose panels open all four games plays start to finish. |
-| **E3** | Maps without limits, and alongside the originals: **links**, **15-screen** width with the port-side clear store (~8 hooks) and the pipe-scroll hook, per-map sprite state, pack world names, **vanilla worlds as map nodes**, the **warp-zone hub**, map patches, continuing after world 8, SMB3's **Add mode** | M | A pack of 12 linked maps, some 15 screens wide, plays and saves correctly, both in Replace mode and in Add mode reached from the vanilla warp zone. |
+| **E2** | Map editor, v1: tile brush, panels → any content, map sprites (9), events/locks, the start anywhere, **styles** (preset + toggles), the **active-map overlay**, **any number of maps** (per-map clears, campaign order, links, the map's own number) | M+ | **Overlay A/B:** vanilla world 1, loaded as a pack map, gives the same state digest as the faithful load. A custom map whose panels open all four games plays start to finish. |
+| **E3** | Maps without limits, and alongside the originals: **15-screen** width (the clear store's ~8 hooks) and the pipe-scroll hook, per-map sprite state, more than 9 map sprites, **vanilla worlds as map nodes**, the **warp-zone hub**, map patches, continuing after world 8, SMB3's **Add mode** | M | A pack of 12 linked maps, some 15 screens wide, plays and saves correctly, both in Replace mode and in Add mode reached from the vanilla warp zone. |
 | **E4** | Music: the voice-ownership research, the second sound core with the real engine's music muted, the catalogue of every game's tracks by name, `.spc` import with trim, volume and a hurry file, the Music dropdowns | M | A level plays an imported SMW Central `.spc` with custom samples while every sound effect still plays. Timing A/B: the same run with and without the replacement has the same state digest (the game can't tell). |
 | **E5** | SMB1 + SMBLL level editor (one shared format), and their **campaigns**: the world-advance hook, extra or inserted worlds, the preview's world names, Add mode | M | Round trip: every vanilla area decodes, re-encodes byte-identically and renders the same. A new level plays, and an Add pack's world 9 follows vanilla 8-4. |
 | **E6** | ExGFX, phase 1 | M | An SMW ExGFX ground set reskins SMB1 1-1 and SMB3's grass levels; nothing changes without the pack. |
@@ -1075,3 +1075,170 @@ results on the canvas need a level canvas, which is its own step:
 - **SMB3's canvas** is the second half of step 3. Its level is decoded whole
   into RAM by its loader, so it needs a different reader than the column
   pipeline.
+
+### E1, step 3, second half: SMB3's canvas (2026-09-30)
+
+- **`BuildCanvas` for SMB3:** once the level engine has run a frame, every
+  metatile is read from the layout at `$7E2000` (each screen's 16 x 27
+  from `DATA_218200`; a page flag `$2000` further on adds 256). Each one is
+  turned into its four tiles by the tileset's Map16 table
+  (`DATA_21CE5A`/`DATA_21CE80`; 8 bytes a metatile: top-left, bottom-left,
+  top-right, bottom-right), as `CODE_209D7A` builds a column. The level is
+  `Level_ScreensInLvl + 1` screens wide and 432 pixels tall, so a canvas's
+  height is now its own. Vertical levels are refused for now; none of the
+  catalogue's starting areas is one.
+- **Verified:** 1-1 is 11 screens and right end to end (looked at whole).
+  Every one of the 81 levels builds; a fortress, 3-1's water level and an
+  airship were looked at.
+- **A real bug the airship canvas found: an SMB3 airship's start played
+  the throne room.** All seven airships' canvases were one identical screen
+  of the king's room. The catalogue keys each airship by its world's king's
+  castle on the map, whose panel is the throne room; the airship itself is
+  boarded through its map sprite (`$02`, `CODE_29C0E9`'s per-world table).
+  - `ForeignStart::mapSprite` (0: the panel; `$02`: the world's airship),
+    written into `Overworld_OWSprIDBeingEntered` by SMB3's foreign start.
+  - `ParsePlaySpec` sets it for a world 1-7 airship, so `--play`, the
+    editor's Play and its canvas board the airship (`SMASEditor --shot
+    smb3:#080C` shows World 1's airship, tileset `$0A`).
+  - "Every level starts where it says" now also requires an airship's own
+    tileset. A/B: without the boarding, exactly the seven airships fail.
+  - **Randomizer detours are unchanged** (they pass 0): a slot dealt an SMB3
+    airship from another game still plays its world's throne room. That is
+    the randomizer's to decide; `ForeignStart::mapSprite` is there for it.
+- `SMASEditor --shot SPEC FILE` plays a level the editor's way with a
+  hidden window and writes the screen once the player is in normal play:
+  what a test start really plays.
+
+E1 paused here (2026-10-01) with steps 4 and 5 still to do: the user moved
+on to the map editor.
+
+### E2: what a map is made of (the research, 2026-10-01)
+
+Every table that defines a world's map is reached through a per-world
+pointer, and each kind's data is one contiguous block, so §3's overlay
+works as planned: one map can use every world's room. World index 0-7 is
+worlds 1-8, 8 the warp zone. All pointers are 16-bit, read with DB = `$21`,
+except the layout's (bank `$2A`, an immediate).
+
+| Data | Where | Shape | Room for one map |
+|---|---|---|---|
+| Layout | `$2AE256` pointers -> `$2AE268-$2AEDB0` | `$90` bytes a screen (9 rows x 16), an `$FF` after the last | 2889 bytes (20 screens) |
+| Panels | `$21D86B` X-hi, `$21D87D` Y + tileset, `$21D88F` X-lo, `$21D8A1` sprites, `$21D8B3` level -> `$21D8C5-$21E3A4` | per world: a screen's first panel index (4), then Y (n), X (n), sprite list (3n), level (3n); no terminator | 2784 bytes (~346 panels) |
+| Map sprites | `$21E3AD`... five pointer tables -> `$21E3FD-$21E564` | 9 slots: Y, screen, X, ID, Hammer Bro prize | 360 bytes |
+| Start | `$21C96D` | Y per world; X is always `$20` (code) | -- |
+| Music | `$21CA0B` (map load), `$218B03` (back on the map) | a byte per world | -- |
+| Camera cap | `$218D04` | a byte per world (worlds 5 and 8 skip it) | -- |
+| Bottom rows | `DATA_21D7AD` | the fill tile per world | -- |
+| Locks/events | `DATA_218C49` -> `$218C29` -> 17 records at `$218B2A...` | a world's four lock numbers -> records (cell, tile, stripe, clear flag) | 17 records |
+| Fleeing airship | `$21E575`/`$21E57D` -> `$21E65D`/`$21E68D` | 24 sets of 6 landing spots | 384 bytes |
+| Clear masks | `DATA_218000` | `$40` per world: clears that survive a reload | 512 bytes |
+| Palettes, tile animation | `DATA_29C7BF`, `DATA_21E8E9` | per world | -- |
+
+**Lookup rules a map must keep** (`CODE_29BF84`): panels sorted by screen,
+row and column; every cell that can be entered has an entry (a Hammer
+Bro's or Muncher's battle is found by position too); a miss runs on into
+other memory. The level and sprite pointers are 24-bit, so a panel can
+name any bank. The lock number a Boom Boom opens is not map data: it is
+his spawn row in the fortress's sprite list.
+
+**The game's own limits, and what E2 does with them** (the user,
+2026-10-01: maps beyond SMB3's nine, any number of level panels, styles
+chosen freely, the start anywhere):
+- **Maps: any number.** A map is not a world: it is loaded into a slot when
+  it is entered, so any number of maps can share one. They are reached by
+  links and by a campaign order (the throne room leads to the next map),
+  and the status bar shows the pack's number or name for them. Each map's
+  clears live in a port-side store, swapped into `$1D00` as it loads.
+- **Panels: any number** -- the room above is ~346 a map, more than a
+  4-screen map has cells.
+- **The start: anywhere.** X `$20` is a constant in `CODE_29A700` and the
+  game-over walk back; both are hooked to the map's start (screen, column,
+  row).
+- **Map sprites stay at 9 for now** (the load count; RAM has 14). Going
+  past that was left for later by the user. Either the port swaps sprites
+  in and out by screen, or the engine's arrays are moved.
+- **Width: 4 screens** (the `$1D00` clear bitmap); E3 lifts it.
+- The pause menu's world-select save copies world 8's sprite data by
+  absolute address, and the warp zone's panel table is the last 32 bytes
+  of the panel block, so an overlay keeps both unless its slot is the one
+  using them.
+
+**Styles: a preset plus toggles** (the user's choice, 2026-10-01). The
+cartridge hard-codes each world's behaviour on the world number: world 3
+the drawbridges and canoe; world 5 the sky graphics, palette, cloud music
+and no edge scroll; world 7 the throne room's mosaic; world 8 the darkness,
+its stripe and no N-Spade; world 9 the warp pipes (a panel's tileset
+nibble is the destination world), no pause. A map picks a preset (one of
+those worlds' looks) and then turns each feature on or off: darkness and
+on which screens, the sky graphics and palette, the canoe and drawbridges,
+warp pipes, edge scrolling, the map music. About 25 `world == N` checks
+become questions to the active map's style, only while a pack map is
+active. Separately, a map says which world its levels count as -- the
+slot it loads into -- because the world number also flavours its levels
+(Koopa Kid, Boom Boom, the airship, the king, a few loaders).
+
+**Reusable already:** `EnhancedSaveMap.h` reads the layout through the
+pointers (so it follows an overlay), the randomizer's panel walker and
+`BoomBoomLock` (`SMB3/Randomizer.cpp`), and `RandomizerCheck`'s map graph
+extraction (`--smb3-map`), which an editor's "can this map be finished"
+check can reuse.
+
+### E2: the steps
+
+1. **The map canvas** (done, below): every world's map drawn whole,
+   read-only, with its panels, start and map sprites marked; a panel plays
+   from the map.
+2. **The map format and the vanilla import.** `Packs::Map`: a name and the
+   number or name the status bar shows; the style (preset, toggles, and the
+   world its levels count as); screens (1-4); the layout; panels; up to 9
+   map sprites; the start (screen, column, row); locks; music; links. A
+   panel's content is a reference, never bytes: a vanilla SMB3 panel by its
+   original place (levels, Toad houses, spades, pipes, battles), a pack
+   level by name, another game's level, or -- reserved for §9a -- a
+   randomizer slot. A pack's maps are `MAP ` chunks, listed in `pack.json`
+   with the campaign order. `ImportVanillaMap` reads a world from the
+   cartridge's tables. Checked by a round trip: all nine worlds import,
+   save, load and compare equal.
+3. **The active-map overlay, and maps beyond nine.** The port lays the
+   entered map into its slot's tables (§3), using the whole room of each
+   block and repointing the slot, and puts the cartridge's bytes back when
+   the pack is left. Each map's clears are kept per map and swapped into
+   `$1D00`; the start is hooked; the campaign order and links move between
+   maps; the status bar shows the map's own number. Gate (§11's overlay
+   A/B): each vanilla world, imported and overlaid at a *different* place
+   in the blocks, plays with the same state digest as the faithful load --
+   the map, a walk, a panel entered. Then a pack of more than nine maps
+   plays through in order.
+4. **Style toggles.** The `world == N` checks answer from the active map's
+   style. Gate: each preset with nothing toggled is A/B-identical to its
+   world, and each toggle is seen to act (A/B-proved).
+5. **Editing.** A tile brush over the map's tile set, panels (place, move,
+   pick content; the hidden entries a Hammer Bro's walk needs are made for
+   you), map sprites, the start, the style, the music and links; undo and
+   redo; save into the pack. Meters for the rooms above.
+6. **Panels into every game, and maps in play.** A pack map's panel naming
+   a pack level or another game's level plays it (a detour, as R4's, but
+   named by the pack, never by `Randomizer::ForeignContent`). The editor
+   walks the map, enters panels and comes back. E2's done-when: a custom map
+   whose panels open all four games plays start to finish.
+
+### E2, step 1: the map canvas (2026-10-01)
+
+- **`Editor::BuildMapCanvas`** enters a world as a new game would
+  (`Cartridge::DebugLaunchFromGameSelect`, Start on SMB3's title menu) and
+  waits for the map engine to idle there (`$0729 = $0D`). The picture is
+  the map's nine rows (2-10) read from the layout at `$7E2000` through
+  tileset 0's Map16 table -- the level canvas's own drawing
+  (`DrawSmb3Layout`, now shared) -- and is as wide as the layout's screens.
+  The start comes from `$21C96D` (X `$20`), the map sprites from where
+  `CODE_29A700` put them.
+- **The editor's "maps" tab** lists worlds 1-8 and the warp zone. The
+  catalogue's panels are outlined; a hover names the level, a click picks
+  it, a double-click (or F5) plays it. The start is ringed and the map
+  sprites are labelled by the disassembly's names. "Help" is the marker over
+  the king's castle (slot 0); the airship takes slot 1 only once it flies.
+- **`SMASEditor --self-test --maps-only`** runs the map checks alone: every
+  map builds with its layout's screens (1, 2, 3, 2, 2, 3, 2, 4 and the warp
+  zone's 1), mostly drawn, worlds 1-8 with their start on the map and Help
+  in slot 0, the warp zone with neither. World 1, world 8 and the warp zone
+  were looked at and match the game.

@@ -73,7 +73,7 @@ void Game::ForeignEnterLevel() {
     W8(Ram::Overworld_Mario_XPosHi + player, static_cast<uint8_t>(column >> 4));
     W8(Ram::Overworld_Mario_XPosLo + player, static_cast<uint8_t>(column << 4));
     RunLevelEngine(0x238DD8, 0x00, 0x00, 0x00); // SMB3_GetOverworldTilePlayerIsOn_Main
-    W8(Ram::Overworld_OWSprIDBeingEntered, 0x00);
+    W8(Ram::Overworld_OWSprIDBeingEntered, foreignStart_.mapSprite); // 0: the panel; $02: its world's airship
     // Black already: CODE_208516's fade-out ends at once.
     W8(Ram::Global_ScreenDisplayRegisterMirror, 0x00);
     MainFlow(Next::Level_208516);

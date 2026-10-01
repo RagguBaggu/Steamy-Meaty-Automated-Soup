@@ -14,7 +14,8 @@
 //   smbll:A-1    The Lost Levels' worlds 9 and A-D as letters or 9-13
 //   smb2:4-3
 //   smb3:1-1     SMB3 by catalogue world and level ...
-//   smb3:#0204   ... or by map panel (world << 12 | row << 8 | column, hex)
+//   smb3:#0204   ... or by map panel (world << 12 | row << 8 | column, hex);
+//                an airship (worlds 1-7) is boarded through its map sprite
 //
 // Also accepted for the game: 1-4, or smb2u.
 //

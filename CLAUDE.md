@@ -926,9 +926,17 @@ here.
   star, invincibility -- `Games/Common/PlayerCheats.h`, shared with the
   Dev Tools' cheat). The level canvas (`Editor/Canvas.h`) reads SMB1/SMBLL
   levels out of BG1's VRAM tilemap as the game's own pipeline builds them;
-  `--canvas-dump DIR` writes them as .bmp. The self-test's "every level
+  `--canvas-dump DIR` writes them as .bmp; SMB3's are read from its decoded
+  layout through the tileset's Map16 table. The self-test's "every level
   starts where it says" found The Lost Levels' foreign start always playing
-  1-1 (fixed 2026-09-30 in `SMBLL/Foreign.cpp`).
+  1-1 (fixed 2026-09-30 in `SMBLL/Foreign.cpp`), and SMB3's airship starts
+  playing the throne room (`ForeignStart::mapSprite`, set by `ParsePlaySpec`;
+  randomizer detours still pass 0). `SMASEditor --shot SPEC FILE` writes
+  what a test start plays. **E2 (the map editor) started 2026-10-01**, with E1's
+  steps 4-5 left for later: the "maps" tab draws each SMB3 world map whole
+  (`Editor::BuildMapCanvas`) with its panels, start and map sprites marked;
+  `--self-test --maps-only` checks them. The plan's "E2: what a map is made
+  of" has every per-world table the map engine reads.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of
