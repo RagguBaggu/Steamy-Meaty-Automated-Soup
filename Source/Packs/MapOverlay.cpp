@@ -38,6 +38,8 @@ constexpr uint32_t kAirshipSetBase = 0x21E575;  // DATA_21E575: a world's first 
 constexpr uint32_t kAirshipYPtrs = 0x21E65D, kAirshipXPtrs = 0x21E68D; // SMB3_FleeingAirship{Y,X}PosPtrs
 constexpr uint32_t kAirshipRoom = 0x21E6BD, kAirshipRoomEnd = 0x21E7DD;
 constexpr uint8_t kWarpZone = 8;
+constexpr uint32_t kMapPalettePtrs = 0x29C7BF;  // DATA_29C7BF: a world's map palette rows 4-7
+constexpr uint32_t kTileAnimTimes = 0x21E8E9;   // DATA_21E8E9: a world's four tile-animation frame lengths
 
 // A block's room: free intervals [start, end) of one bank, and a place in it
 // from the front or the back.
@@ -156,6 +158,8 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
     out.startScreen = map.start.screen;
     out.startColumn = map.start.column;
     out.startRow = map.start.row;
+    out.features = map.style.features;
+    out.darkScreens = map.style.darkScreens;
     auto patch = [&](uint32_t address, std::vector<uint8_t> bytes) { out.rom.push_back({address, std::move(bytes)}); };
     auto pointTo = [&](uint32_t pointers, uint32_t index, uint32_t address) {
         patch(pointers + index * 2u, {static_cast<uint8_t>(address), static_cast<uint8_t>(address >> 8)});
@@ -216,6 +220,19 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
         pointTo(kPanelXPtrs, slot, static_cast<uint32_t>(at + 4 + n));
         pointTo(kPanelSpritePtrs, slot, static_cast<uint32_t>(at + 4 + 2 * n));
         pointTo(kPanelLevelPtrs, slot, static_cast<uint32_t>(at + 4 + 5 * n));
+    }
+
+    // The preset's look: its map palette and tile-animation timing for the slot.
+    if (map.style.preset > kWarpZone) {
+        error = "a map's preset is one of the nine worlds";
+        return std::nullopt;
+    }
+    patch(kMapPalettePtrs + slot * 2u, {cartridge.Read8(kMapPalettePtrs + map.style.preset * 2u),
+                                        cartridge.Read8(kMapPalettePtrs + map.style.preset * 2u + 1)});
+    {
+        std::vector<uint8_t> times;
+        for (uint32_t i = 0; i < 4; ++i) times.push_back(cartridge.Read8(kTileAnimTimes + map.style.preset * 4u + i));
+        patch(kTileAnimTimes + slot * 4u, std::move(times));
     }
 
     // The slot's own bytes.

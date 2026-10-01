@@ -22,7 +22,9 @@
 // against the cartridge's code frame by frame along scripted trajectories.
 
 #include <cstdint>
+#include <optional>
 
+#include "Games/Common/MapStyle.h"
 #include "Games/SMB3/RegisterMachine.h"
 
 namespace Soup {
@@ -180,6 +182,15 @@ public:
     // drawbridges): 1 none passable, 2 every one, whatever $07BC says. 0,
     // the default, is CODE_238ED1's own test.
     void SetDrawbridges(uint8_t mode) { drawbridges_ = mode; }
+    // Not in the cartridge: the active pack map's style (Games/Common/
+    // MapStyle.h, docs/EDITOR_PLAN.md §3). Set, it answers the map engine's
+    // `world == N` tests: StyleZ, after the CMP, sets Z to whether the map
+    // has the behaviour that world number stands for. Unset, the default,
+    // the CMP's own Z stands.
+    std::optional<uint32_t> packMapFeatures;
+    void StyleZ(uint32_t feature) {
+        if (packMapFeatures) zf = (*packMapFeatures & feature) != 0;
+    }
     // With the rules: where the box marks Archipelago's offer (BoxOffer.h).
     void SetBoxOffer(BoxOffer* offer) { boxOffer_ = offer; }
     // Not in the cartridge: the check catalogue's pickups. A touched coin

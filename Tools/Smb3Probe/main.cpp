@@ -20,6 +20,7 @@
 //   Smb3Probe --map-ab N [--tamper]
 //   Smb3Probe --map-start [SHOT.ppm]
 //   Smb3Probe --map-links
+//   Smb3Probe --map-styles
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
 //                rig and one whose levels come from somewhere else -- a copy
@@ -2547,6 +2548,103 @@ int RunMapLinks() {
     return failures ? 1 : 0;
 }
 
+// --map-styles: a pack map's style toggles (docs/EDITOR_PLAN.md, E2 step 4).
+// World 2's map with its start on screen 1, loaded as it is and then with one
+// thing changed at a time; each change must act where its world's behaviour
+// acts, and the map loaded twice as it is must not differ at all (the
+// control). That every preset with nothing changed plays as its world is
+// --map-ab's.
+int RunMapStyles() {
+    namespace Ram = Games::SMB3::Ram;
+    std::optional<Packs::Map> base;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        base = Packs::Smb3VanillaMap(scratch.bus, 1, "World 2");
+        if (!base) return 1;
+        for (const Packs::MapPanel& panel : base->panels) {
+            if (panel.cell.screen == 1) {
+                base->start = panel.cell;
+                break;
+            }
+        }
+    }
+    struct Seen {
+        std::vector<uint8_t> vram, cgram;
+        bool darkness = false, cloudMusic = false;
+    };
+    auto play = [&](const Packs::Map& map) -> std::optional<Seen> {
+        Packs::Pack pack;
+        pack.id = "smb3probe-map-styles";
+        pack.maps = {map};
+        auto r = std::make_unique<Rig>();
+        r->relocate = false;
+        std::shared_ptr<const Packs::Installed> installed;
+        std::string error;
+        r->beforeCart = [&](Rig& rig) {
+            installed = Packs::Installed::Install(pack, rig.bus, error);
+            if (installed) rig.maps = installed->Smb3Maps();
+        };
+        if (!r->Boot() || !installed) {
+            std::fprintf(stderr, "install: %s\n", error.c_str());
+            return std::nullopt;
+        }
+        auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        Seen seen;
+        r->bus.Write8(0x70000E, 0x00);
+        r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+        for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+        for (int f = 0; f < 1500 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
+        for (int f = 0; f < 60; ++f) r->Frame(0, false);
+        // The last song SMB3 sent the sound engine ($1206, CODE_22E6BF).
+        seen.cloudMusic = w8(0x1206) == static_cast<uint8_t>(Games::SMB3::Def::OverworldMusic_CloudBonusRoom);
+        seen.darkness = w8(Ram::Overworld_EnableDarknessFlag) != 0;
+        seen.vram.assign(r->ppu.DebugVRAM(), r->ppu.DebugVRAM() + 0x10000);
+        seen.cgram.assign(r->ppu.DebugCGRAM(), r->ppu.DebugCGRAM() + 512);
+        return seen;
+    };
+    // The map tiles' graphics (VRAM words $2000-$3FFF) and the map palette (CGRAM rows 4-7).
+    auto tiles = [](const Seen& s) { return std::vector<uint8_t>(s.vram.begin() + 0x4000, s.vram.begin() + 0x8000); };
+    auto mapPalette = [](const Seen& s) { return std::vector<uint8_t>(s.cgram.begin() + 0x80, s.cgram.begin() + 0x100); };
+    const std::optional<Seen> plain = play(*base), again = play(*base);
+    if (!plain || !again) return 1;
+    int failures = 0;
+    auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    check(plain->vram == again->vram && plain->cgram == again->cgram && plain->darkness == again->darkness &&
+              plain->cloudMusic == again->cloudMusic && !plain->darkness && !plain->cloudMusic,
+          "the control: world 2's map loaded twice is the same, with no darkness and no cloud music");
+    auto with = [&](uint32_t feature, uint8_t dark = 0) {
+        Packs::Map map = *base;
+        map.style.features |= feature;
+        map.style.darkScreens = dark;
+        return play(map);
+    };
+    if (const auto s = with(Packs::kFeatureSkyLook)) {
+        check(tiles(*s) != tiles(*plain) && mapPalette(*s) != mapPalette(*plain),
+              "the sky look: world 5's map graphics and, on screen 1, its sky palette");
+    }
+    if (const auto s = with(Packs::kFeatureCloudMusic)) check(s->cloudMusic, "the cloud music above screen 0");
+    if (const auto s = with(0, 0x02)) check(s->darkness, "darkness on screen 1");
+    if (const auto s = with(Packs::kFeatureDarkLandLook)) {
+        check(s->vram != plain->vram, "Dark Land's look: its stripe on screen 1");
+    }
+    if (const auto s = with(Packs::kFeatureDrawbridges)) {
+        check(tiles(*s) != tiles(*plain), "the drawbridges: their graphics");
+    }
+    {
+        Packs::Map map = *base;
+        map.style.preset = 4;
+        if (const auto s = play(map)) {
+            check(mapPalette(*s) != mapPalette(*plain), "a preset alone (world 5's): its map palette");
+        }
+    }
+    std::printf("\nMAP-STYLES: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -2827,7 +2925,7 @@ int main(int argc, char** argv) {
     PanelAbOptions panelAb; // --panel-ab and its options
     bool mapAbTamper = false;
     std::string mapStartShot;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -2905,6 +3003,7 @@ int main(int argc, char** argv) {
         else if (a == "--panel-ab" && more) { mode = Mode::PanelAb; frames = std::atoi(argv[++i]); }
         else if (a == "--map-ab" && more) { mode = Mode::MapAb; frames = std::atoi(argv[++i]); }
         else if (a == "--map-links") mode = Mode::MapLinks;
+        else if (a == "--map-styles") mode = Mode::MapStyles;
         else if (a == "--map-start") {
             mode = Mode::MapStart;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -2959,6 +3058,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapAb) return RunMapAb(frames, mapAbTamper);
     if (mode == Mode::MapStart) return RunMapStart(mapStartShot);
     if (mode == Mode::MapLinks) return RunMapLinks();
+    if (mode == Mode::MapStyles) return RunMapStyles();
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
     if (mode == Mode::Oracle) return RunOracleDump(oracleDir, romPath);

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Games/Common/MapStyle.h"
 
 // Not in the cartridge: where a level's data comes from (docs/EDITOR_PLAN.md
 // §2). Each game turns a level number into an address in one place and reads
@@ -106,6 +107,10 @@ struct Smb3MapOverlay {
     std::vector<uint16_t> packLevels;
     // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
     int8_t shownDigit = -1;
+    // Its style: the behaviours the cartridge gives a world by its number
+    // (Smb3MapFeature), and the screens in darkness (a bit each).
+    uint32_t features = 0;
+    uint8_t darkScreens = 0;
 };
 
 // What a game keeps of a pack's maps between sessions (the pack's own save,

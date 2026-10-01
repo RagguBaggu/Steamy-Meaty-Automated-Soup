@@ -84,7 +84,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
             W8(Reg::BG1HorizScrollOffset, R8(0x0210));
             W8(Reg::BG1HorizScrollOffset, R8(0x0211));
             rearm(0xC0);
-            if (R8(Ram::Global_CurrentWorld) == 0x07 && R8(0x7E3977) == 0) {
+            if (MapStyle(kFeatureDarkLandLook, R8(Ram::Global_CurrentWorld) == 0x07) && R8(0x7E3977) == 0) {
                 // World 8's darkness: Layer 3 moves to the sub screen.
                 WaitForHBlank();
                 W8(Reg::MainScreenLayers, static_cast<uint8_t>(R8(Ram::Global_MainScreenLayersMirror) & 0x0F));

@@ -619,6 +619,11 @@ private:
     std::optional<int> PackMapLink() const;
     // The world digit the status bar and the "WORLD n" box show, 0-based.
     uint8_t ShownWorld() const;
+    // A `world == N` test that gives a world its behaviour: the active pack
+    // map's style answers it (Smb3MapFeature), else the cartridge's test. And
+    // whether a map screen is in darkness, the same way.
+    bool MapStyle(uint32_t feature, bool cartridge) const;
+    bool MapDark(uint8_t screen, bool cartridge) const;
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
     // The two loads return whether they fall into CODE_20843B (true) or
     // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.

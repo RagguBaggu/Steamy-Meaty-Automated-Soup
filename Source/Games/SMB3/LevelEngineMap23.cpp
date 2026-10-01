@@ -98,6 +98,7 @@ void LevelEngine::CODE_2380AB() {
     Ldx(Ram::Global_CurrentWorld);
     Ldy(kWorldMapMusic + x);
     Cpx(0x04);
+    StyleZ(kFeatureCloudMusic);
     if (!Z()) goto CODE_2380C9;
     Ldx(Ram::Level_Player_CurrentCharacter);
     Lda(Ram::Overworld_Mario_XPosHi + x);
@@ -161,6 +162,7 @@ CODE_238127:
 CODE_238132:
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x08);
+    StyleZ(kFeatureWarpZone);
     if (Z()) { CODE_23818F(); return; }
     Lda(Ram::Level_PauseMenuStatus);
     Cmp(0x01);
@@ -391,6 +393,7 @@ void LevelEngine::CODE_23822B() {
 void LevelEngine::SMB3_DrawWorld5CloudSprite_Main() {
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x04);
+    StyleZ(kFeatureSkyLook);
     if (!Z()) return;
     Ldx(Ram::Level_Player_CurrentCharacter);
     Lda(Ram::Overworld_Mario_XPosHi + x);
@@ -771,6 +774,7 @@ CODE_238838:
     if (!Z()) goto CODE_238879;
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x02);
+    StyleZ(kFeatureDrawbridges);
     if (!Z()) goto CODE_238863;
     Lda(Ram::Overworld_DrawbridgeState);
     Eor(0x01);
@@ -1464,8 +1468,10 @@ CODE_238D15:
     if (!Z()) goto CODE_238D53;
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x07);
+    StyleZ(kFeatureNoEdgeScroll);
     if (Z()) goto CODE_238D53;
     Cmp(0x04);
+    StyleZ(kFeatureNoEdgeScroll);
     if (Z()) goto CODE_238D53;
     Lda(Xd(0x21));
     Cmp(0xD0);
@@ -1495,6 +1501,7 @@ CODE_238D53:
     if (Z()) goto CODE_238D9E;
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x08);
+    StyleZ(kFeatureWarpZone);
     if (Z()) goto CODE_238D9E;
     Lda(Ram::Level_Player_CurrentCharacter);  // the other player's M/L token
     Eor(0x01);
@@ -1531,6 +1538,7 @@ CODE_238D9E:
 CODE_238DA9:
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x08);
+    StyleZ(kFeatureWarpZone);
     if (!Z()) return;
     DrawWorldNumbersAbovePipes();
 }

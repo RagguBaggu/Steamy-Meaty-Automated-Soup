@@ -943,6 +943,10 @@ here.
   maps joined by links and a campaign order, each with its own clears and
   start, and its progress saved per file (`Packs/MapProgress.h`).
   `Smb3Probe --map-ab` is the overlay A/B; `--map-links` walks twelve maps.
+  Step 4: a map's style is a preset (its palette and tile animation, given
+  to the slot by the overlay) plus `Games::Smb3MapFeature` toggles, which
+  answer the map code's `world == N` tests (`Game::MapStyle`,
+  `LevelEngine::StyleZ`); `--map-styles` sees each act.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

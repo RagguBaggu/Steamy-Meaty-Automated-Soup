@@ -155,6 +155,16 @@ std::optional<int> Game::PackMapLink() const {
     return std::nullopt;
 }
 
+bool Game::MapStyle(uint32_t feature, bool cartridge) const {
+    if (packMap_ < 0) return cartridge;
+    return ((*options_.maps)[static_cast<size_t>(packMap_)].features & feature) != 0;
+}
+
+bool Game::MapDark(uint8_t screen, bool cartridge) const {
+    if (packMap_ < 0) return cartridge;
+    return screen < 8 && (((*options_.maps)[static_cast<size_t>(packMap_)].darkScreens >> screen) & 1) != 0;
+}
+
 uint8_t Game::ShownWorld() const {
     if (packMap_ >= 0) {
         const int8_t digit = (*options_.maps)[static_cast<size_t>(packMap_)].shownDigit;
@@ -466,7 +476,7 @@ void Game::UnpackSaveBuffer_CODE_2081B5() {
         }
         // "Some code that resets the position of the canoe sprite", which
         // the game assumes is in slot 4.
-        if (R8(Ram::Global_CurrentWorld) == 0x02) {
+        if (MapStyle(kFeatureCanoe, R8(Ram::Global_CurrentWorld) == 0x02)) {
             W8(Ram::Overworld_OWSpr_InitialYPosLo + 4, 0x80);
             W8(Ram::Overworld_OWSpr_InitialXPosLo + 4, 0x50);
             W8(Ram::Overworld_OWSpr_InitialXPosHi + 4, 0x01);
@@ -556,7 +566,8 @@ bool Game::MapLoad_CODE_208251() {
     W8(Ram::Overworld_PlayerPowerUpPose, R8(0x0747 + x));
     // World 8's dark part (map screen 2).
     uint8_t darkness = 0;
-    if (R8(Ram::Global_CurrentWorld) == 0x07 && R8(Ram::Overworld_Mario_XPosHi + x) == 0x02) {
+    const uint8_t screen = R8(Ram::Overworld_Mario_XPosHi + x);
+    if (MapDark(screen, R8(Ram::Global_CurrentWorld) == 0x07 && screen == 0x02)) {
         darkness = 1;
     }
     W8(Ram::Overworld_EnableDarknessFlag, darkness);
@@ -587,7 +598,7 @@ bool Game::MapLoad_CODE_208251() {
     for (int i = 0x0D; i >= 0; --i) {
         W8(Ram::Overworld_OWSpr_YPosLo + static_cast<uint32_t>(i), 0x00);
     }
-    if (R8(Ram::Global_CurrentWorld) == 0x08) {
+    if (MapStyle(kFeatureWarpZone, R8(Ram::Global_CurrentWorld) == 0x08)) {
         UploadStripeImageIndex_CODE_2095D5(0x2D);
     }
     y = R8(Ram::Level_Player_CurrentCharacter);
@@ -602,7 +613,8 @@ bool Game::MapLoad_CODE_208251() {
         UploadStripeImageIndex_CODE_2095D5(0x00);
         x = R8(Ram::Global_CurrentWorld);
         y = R8(kInitialWorldMapMusic + x);
-        if (x == 0x04 && R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) != 0) {
+        if (MapStyle(kFeatureCloudMusic, x == 0x04) &&
+            R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) != 0) {
             y = static_cast<uint8_t>(Def::OverworldMusic_CloudBonusRoom);
         } else if (R8(Ram::Overworld_ActiveMusicBoxFlag) != 0) {
             y = static_cast<uint8_t>(Def::OverworldMusic_MusicBox);
@@ -629,7 +641,7 @@ bool Game::MapLoad_CODE_208251() {
     W16(Dma::Parameters(3), 0x1801);
     W16(Dma::Parameters(4), 0x1801);
     W16(Dma::Parameters(5), 0x1801);
-    if (R8(Ram::Global_CurrentWorld) == 0x04) {
+    if (MapStyle(kFeatureSkyLook, R8(Ram::Global_CurrentWorld) == 0x04)) {
         W16(Dma::SourceLo(3), static_cast<uint16_t>(kAnimatedOverworldTiles5));
         W8(Dma::SourceBank(3), static_cast<uint8_t>(kAnimatedOverworldTiles5 >> 16));
         W16(Dma::SizeLo(3), 0x1000);
@@ -761,7 +773,7 @@ void Game::UploadStripeImageIndex_CODE_2095D5(uint8_t index) {
 
 void Game::World8Stripe_CODE_20957E() {
     // CODE_20957E ($2095B9): world 8's map screen 1 gets stripe image $31.
-    if (R8(Ram::Global_CurrentWorld) == 0x07 &&
+    if (MapStyle(kFeatureDarkLandLook, R8(Ram::Global_CurrentWorld) == 0x07) &&
         R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) == 0x01) {
         UploadStripeImageIndex_CODE_2095D5(0x31);
     }
@@ -867,7 +879,7 @@ void Game::LoadOverworldLayout_CODE_29BE21() {
                 done = true;
                 break;
             }
-            if (a < 0x03 && R8(Ram::Global_CurrentWorld) == 0x07) {
+            if (a < 0x03 && MapStyle(kFeatureDarkLandLook, R8(Ram::Global_CurrentWorld) == 0x07)) {
                 W8((R24(0xD8) + y) & 0xFFFFFF, 0x01);
             }
             W8((R24(0x2E) + y) & 0xFFFFFF, a);
@@ -1240,7 +1252,8 @@ void Game::OverworldTileAnimations() {
     // loop's next JSL.
     uint8_t x = R8(Ram::Global_CurrentWorld);
     tileAnimExitX_ = x;
-    if (x == 0x07 && R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) == 0x03) {
+    if (MapStyle(kFeatureDarkLandLook, x == 0x07) &&
+        R8(Ram::Overworld_Mario_XPosHi + R8(Ram::Level_Player_CurrentCharacter)) == 0x03) {
         tileAnimExitY_ = R8(Ram::Level_Player_CurrentCharacter);
         W8(Ram::Global_AnimatedFGTileAnimationFrameIndex, 0xFF);
     } else {
@@ -1270,7 +1283,7 @@ void Game::OverworldTileAnimations() {
     }
     // CODE_29BD7F.
     W8(Ram::Global_ScratchRAM00, 0x00);
-    if (R8(Ram::Global_CurrentWorld) == 0x04) {
+    if (MapStyle(kFeatureSkyLook, R8(Ram::Global_CurrentWorld) == 0x04)) {
         W8(Ram::Global_ScratchRAM00, 0x04);
     }
     x = static_cast<uint8_t>(R8(0x0244) + R8(Ram::Global_ScratchRAM00));
@@ -1325,7 +1338,7 @@ Game::Next Game::GameOverScreen_CODE_209186() {
         W16(Dma::Parameters(0), 0x1801);
         W16(Dma::Parameters(1), 0x1801);
         W16(Dma::Parameters(2), 0x1801);
-        if (R8(Ram::Global_CurrentWorld) == 0x04) {
+        if (MapStyle(kFeatureSkyLook, R8(Ram::Global_CurrentWorld) == 0x04)) {
             W16(Dma::SourceLo(0), static_cast<uint16_t>(kAnimatedOverworldTiles5));
             W8(Dma::SourceBank(0), static_cast<uint8_t>(kAnimatedOverworldTiles5 >> 16));
             W16(Dma::SizeLo(0), 0x1000);
@@ -1373,7 +1386,8 @@ Game::Next Game::GameOverScreen_CODE_209186() {
         x = R8(Ram::Level_Player_CurrentCharacter);
         W8(Ram::Overworld_Mario_MovementDirection + x, R8(0x7E3992 + x));
         uint8_t darkness = 0;
-        if (R8(Ram::Global_CurrentWorld) == 0x07 && R8(Ram::Overworld_Mario_XPosHi + x) == 0x02) {
+        const uint8_t screen = R8(Ram::Overworld_Mario_XPosHi + x);
+        if (MapDark(screen, R8(Ram::Global_CurrentWorld) == 0x07 && screen == 0x02)) {
             darkness = 1;
         }
         // CODE_2092A2.

@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "Games/Common/MapStyle.h"
+
 // A content pack (docs/EDITOR_PLAN.md §5): levels in each game's own format,
 // and where they are played. On disk it is a folder:
 //   pack.json    what a person reads -- the name, author, credits, format
@@ -135,23 +137,22 @@ struct MapLock {
     bool operator==(const MapLock&) const = default;
 };
 
-// A style's features: a preset brings its own, and each can be turned on or
-// off (E2 step 4 makes them act).
-enum MapFeature : uint32_t {
-    kFeatureDrawbridges = 1u << 0,  // world 3: the drawbridges flip after every level
-    kFeatureCanoe = 1u << 1,        // world 3: the canoe, back at its dock on a reload
-    kFeatureSkyLook = 1u << 2,      // world 5: the sky's graphics, palette, tile animation and cloud
-    kFeatureCloudMusic = 1u << 3,   // world 5: the cloud music above screen 0
-    kFeatureNoEdgeScroll = 1u << 4, // worlds 5 and 8: the camera does not follow to the map's edge
-    kFeatureDarkLandLook = 1u << 5, // world 8: its stripes, its screen-3 palette and still tiles there
-    kFeatureNoNSpade = 1u << 6,     // world 8: no N-Spade for points
-    kFeatureWarpZone = 1u << 7,     // world 9: panels are pipes to maps, their numbers, no pause
-};
+// A style's features (Games/Common/MapStyle.h): a preset brings its own, and
+// each can be turned on or off.
+using Games::Smb3MapFeature;
+using Games::kFeatureDrawbridges;
+using Games::kFeatureCanoe;
+using Games::kFeatureSkyLook;
+using Games::kFeatureCloudMusic;
+using Games::kFeatureNoEdgeScroll;
+using Games::kFeatureDarkLandLook;
+using Games::kFeatureNoNSpade;
+using Games::kFeatureWarpZone;
 
 struct MapStyle {
-    uint8_t preset = 0;       // the world (0-8) whose look it starts from: palette, animation, music
+    uint8_t preset = 0;       // the world (0-8) whose look it starts from: the map palette and tile animation
     uint8_t levelsWorld = 0;  // the world (0-7) its levels count as: the slot it loads into
-    uint32_t features = 0;    // MapFeature
+    uint32_t features = 0;    // Smb3MapFeature
     uint8_t darkScreens = 0;  // a bit per screen in darkness (world 8: screen 2)
     bool operator==(const MapStyle&) const = default;
 };

@@ -1327,3 +1327,36 @@ check can reuse.
   hand-built animation in four states); the throne room's next map and a
   pack level on a pack map are wired but not yet played through; another
   game's level on a panel stands in as world 1's 1-1 until then.
+
+### E2, step 4: style toggles (2026-10-01)
+
+- **The features** are `Games::Smb3MapFeature` (`Games/Common/MapStyle.h`,
+  shared by the pack format and the game): the drawbridges, the canoe's
+  reload, the sky's look (its map graphics, sky palette, tile-animation
+  frames and cloud sprite), the cloud music, no edge scroll, Dark Land's
+  look (its stripes, the still tiles on screen 3, tiles 0-2 on the second
+  page, the status bar row's sub-screen move), no N-Spade, and the warp
+  zone (which is its slot: a warp-zone map loads into world 9's). Darkness
+  is per screen (`MapStyle::darkScreens`).
+- **The preset** is the look a map starts from: the overlay gives its slot
+  the preset's map palette (`DATA_29C7BF`) and tile-animation timing
+  (`DATA_21E8E9`), so no code changes for it.
+- **The hooks:** each map-side `world == N` test asks the active map's
+  style -- `Game::MapStyle`/`MapDark` in the C++ sites (the map load and
+  the game over's, the tile animation, the map palette, the IRQ, the
+  VBlank's bridges, the canoe), and `LevelEngine::StyleZ` after the CMP in
+  the map engine's eight (the cloud music, no pause, the cloud, the
+  drawbridge flip, edge scrolling twice, the other player's token, the pipe
+  digits, the N-Spade). With no pack map, every test is the cartridge's own.
+  The level side (Koopa Kid, the airship, the king, a level's palettes)
+  stays with the world the levels count as.
+- **Checks:** `Smb3Probe --map-ab` is still 77 of 77 identical: every
+  preset with nothing toggled plays as its world. `Smb3Probe --map-styles`
+  loads world 2's map with its start on screen 1, then with one change at a
+  time: the sky look (map graphics and, on screen 1, the sky palette), the
+  cloud music (the song sent, `$1206`), darkness on screen 1, Dark Land's
+  stripe, the drawbridge graphics, and world 5's preset alone (its map
+  palette) each act; the map loaded twice as it is is the control.
+- **Not yet seen to act** (read against the listing only): no edge scroll,
+  no N-Spade, the canoe's reload and the warp zone's pieces. They get
+  played in step 6.

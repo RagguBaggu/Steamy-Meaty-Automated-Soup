@@ -668,7 +668,8 @@ void Game::UploadOamAndGraphics_CODE_20F651() {
             const uint8_t setting = R8(Ram::Level_GraphicsAndPaletteSettingFromHeader);
             if (setting == 0) {
                 // The map: world 3's drawbridges.
-                if (R8(Ram::Global_CurrentWorld) == 0x02 && R8(0x02D7) == 0 && options_.drawbridges != 0) {
+                const bool bridges = MapStyle(kFeatureDrawbridges, R8(Ram::Global_CurrentWorld) == 0x02);
+                if (bridges && R8(0x02D7) == 0 && options_.drawbridges != 0) {
                     // Not in the cartridge: every bridge held one way. The
                     // frame's first $80 bytes are the bridge up and down
                     // (map tile $B1, lowered in frame 1), its second the
@@ -683,7 +684,7 @@ void Game::UploadOamAndGraphics_CODE_20F651() {
                         W8(Dma::SourceLo(0), static_cast<uint8_t>(kDrawbridgeSourceLo + h * 0x80));
                         W8(Reg::DMAEnable, 0x01);
                     }
-                } else if (R8(Ram::Global_CurrentWorld) == 0x02 && R8(0x02D7) == 0) {
+                } else if (bridges && R8(0x02D7) == 0) {
                     const uint8_t frame = R8(Ram::Overworld_DrawbridgeState);
                     W16(Reg::VRAMAddressLo, 0x2320);
                     W16(Dma::SizeLo(0), 0x0100);

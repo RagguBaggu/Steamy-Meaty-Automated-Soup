@@ -200,7 +200,7 @@ void Game::OverworldPalettes_CODE_29CC14() {
     // `(!ROM_SMAS_U|!ROM_SMAS_J1)` arm: CMP #$00E0, not #$00E1.
     BlockMove(kPalettesBank | kDATA_3CA3A0, PaletteMirror::LowByte(0x10), 0x60);
     uint16_t index = R8(Ram::Global_CurrentWorld);
-    if (index == 0x04) {
+    if (MapStyle(kFeatureSkyLook, index == 0x04)) { // (a pack map's style; its preset's palette is the slot's)
         const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
         if (R8(0x7E3977 + player) != 0 || R8(0x0047 + player) >= 0xE0) {
             index = 0x0009;

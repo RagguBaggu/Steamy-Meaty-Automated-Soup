@@ -1316,6 +1316,7 @@ void LevelEngine::CODE_29B1A1() {
 void LevelEngine::CODE_29B1AF() {
     Lda(Ram::Global_CurrentWorld);
     Cmp(0x07);
+    StyleZ(kFeatureNoNSpade);
     if (Z()) { CODE_29B22B(); return; }
     Ldx(Ram::Level_Player_CurrentCharacter);
     Lda(Ram::Level_Player_CurrentScoreHi);
