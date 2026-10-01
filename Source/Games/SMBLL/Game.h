@@ -220,6 +220,10 @@ public:
         // area, it may point the object and sprite streams elsewhere. Unset:
         // the cartridge's own tables.
         SmbLevelSource levelSource;
+        // And the area a level slot starts in (ReadLevelIDByte), so a pack's
+        // level can take a slot with its own area and type. Unset: the
+        // cartridge's level-ID table.
+        SmbLevelEntry levelEntry;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).

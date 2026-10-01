@@ -104,6 +104,30 @@ The Toad scenes load no level, so they're compared but counted as not
 covering the hook. As of 2026-09-30: 152/152 identical, 216 area loads
 relocated. SMB3's counterpart is `Smb3Probe --panel-ab`.
 
+**Pack mode.** `--pack DIR` installs a content pack
+(`Source/Packs/`) and hands both games its level entry and source.
+`Tools/PackCheck --make-vanilla DIR` builds a pack of SMB1's and The Lost
+Levels' own levels, every slot. With `--tamper`, every area's first header
+byte is changed, which makes the control pack. Then:
+
+```
+PackCheck --make-vanilla build/packs/vanilla-smb
+PackCheck --make-vanilla build/packs/vanilla-smb-tampered --tamper
+py -3.13 Tools/Smb1PlayerProbe/relocation_ab.py --probe PROBE \
+    --pack build/packs/vanilla-smb --tampered build/packs/vanilla-smb-tampered
+```
+
+- The pack puts its streams wherever its layout does, so whole pointers
+  differ. The mask covers `$F3-$F5` and `$FA-$FF`.
+- The level sweeps' `--ram` pointer columns are dropped on both sides.
+- `PIPE` may differ only in `$FA-$FC`.
+
+As of 2026-09-30: 152/152 identical, with all 216 area loads coming from the
+pack. The probe's stderr lists any area a pack level asked for but doesn't
+define (`pack fell through`), and any slot the pack doesn't play
+(`pack other slot`); both were empty. Such a pack holds the cartridge's
+bytes, so keep it under `build/`.
+
 ## `--entry`: the level-entry trace
 
 `Smb1PlayerProbe --entry` is a second, input-free trace of the level-entry

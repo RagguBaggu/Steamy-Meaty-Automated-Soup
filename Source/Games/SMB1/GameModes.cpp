@@ -693,7 +693,11 @@ uint8_t Game::ReadLevelIDByte() {
         currentWorld_ = 0;
     }
     uint8_t y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + currentWorld_) + currentLevel_);
-    return bus_.Read8(kROM_LevelData_LevelIDsAndTileset + y);
+    uint8_t area = bus_.Read8(kROM_LevelData_LevelIDsAndTileset + y);
+    if (options_.levelEntry) { // not in the cartridge: a content pack's level in this slot (Games/Common/LevelSource.h)
+        options_.levelEntry({area, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0}, area);
+    }
+    return area;
 }
 
 void Game::LoadLevelID() {

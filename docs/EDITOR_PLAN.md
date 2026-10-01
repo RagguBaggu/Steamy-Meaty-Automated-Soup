@@ -584,13 +584,58 @@ options except the probes.
 - **No-pack gates:** `wram_gate.py` 154/154 IDENTICAL, `Smb3Probe --check`
   PASS.
 
+### E0, step 2: the pack library (2026-09-30)
+
+A pack can now be written, read, laid out and played. SMB1, The Lost
+Levels and SMB3 each play a pack of their own vanilla levels exactly as the
+cartridge.
+
+- **`Source/Packs/`** (in `smas_engine`):
+  - **`ChunkIO`:** the record format with 32-bit lengths.
+  - **`Pack`:** the model, plus the folder on disk: `pack.json` for people
+    (name, author, credits, format version, the slots) and `content.bin`
+    for the level bytes. Newer formats, truncated files and slots naming a
+    missing level are refused.
+  - **`Layout`:** places bytes in banks `$40-$7D`, never across a bank.
+    Identical blobs share one place. Reservations come first, so an SMB3
+    header can name an area placed later.
+  - **`Runtime`** (`Installed`): lays a pack out, maps it onto the bus and
+    hands out each game's options.
+  - **`Vanilla`:** reads a slot's level out of the cartridge, following its
+    loader. This is what the editor's "start from a vanilla level" will use.
+- **A second SMB1/SMBLL hook:** `Options::levelEntry` in `ReadLevelIDByte`,
+  which every entry to a level goes through. A pack level in a slot starts
+  in its own area, with that area's own type.
+- **Finding: a slot is a level-ID table entry.** The game reads entry
+  `start[world] + index`, and it passes through (world `w`, index 4) on its
+  way into world `w+1`. Those two name the same entry, so the runtime keys
+  slots by entry. Without that, six area loads in the sweep (4-1, 6-1 and
+  four of The Lost Levels' first levels) missed the pack.
+- **Finding: SMBLL's level-ID table is 58 bytes, not 70.** The 12 bytes
+  before `DATA_0EC4EC` belong to another table.
+- **Verified:**
+  - `PackCheck` checks the format (a round trip of more than 64 KB, four
+    kinds of damaged or invalid file refused) and the layout (placement
+    rules, sharing, capacity 62 x 32 KB, an SMB3 header patched to its
+    second area, identity, panels left alone). 60 repeated runs came back
+    clean after a dangling-reference bug in the check itself was fixed.
+  - **SMB1 and The Lost Levels:** `PackCheck --make-vanilla` builds all 94
+    slots (632 areas, 32 KB once shared). `relocation_ab.py --pack` gives
+    152/152 identical, with all 216 area loads from the pack. A tampered
+    pack changes play.
+  - **SMB3:** `Smb3Probe --panel-ab 60 --vanilla-pack` records the
+    cartridge's pick for all 77 enterable panels, builds a pack from them
+    and plays it side by side: 77/77 identical, from memory and again from
+    disk (`--pack`). The only differences are copies of the pointers, which
+    SMB3 writes as all three bytes into one tilemap column at VRAM
+    `$C22B-$C373`. `--tamper` changes all 77 levels.
+  - **Unchanged:** the relocation A/Bs (152/152, 77/77), `wram_gate.py`
+    154/154 IDENTICAL, `Smb3Probe --check` PASS.
+
 **Next in E0:**
-1. `Source/Packs/`: the pack model, reading and writing, and the layout
-   into banks `$40+`, with SMB3 levels never crossing a bank.
-2. The resolvers that turn a loaded pack into these options.
-3. The no-host test start, and `--pack --play`.
-4. The `Packs/` folder, drag-and-drop and the Packs tab.
-5. The Custom save set.
-6. Live reload.
+1. The no-host test start, and `SMASPort --pack DIR --play GAME:SLOT`.
+2. The `Packs/` folder, drag-and-drop and the Packs tab.
+3. The Custom save set.
+4. Live reload.
 
 SMB2U's hooks stay with E8.

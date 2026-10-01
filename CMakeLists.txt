@@ -66,6 +66,11 @@ add_library(smas_engine STATIC
     Source/Randomizer/ApIcon.cpp
     Source/Randomizer/ItemSprites.cpp
     Source/Randomizer/CatalogJson.cpp
+    Source/Packs/ChunkIO.cpp
+    Source/Packs/Pack.cpp
+    Source/Packs/Layout.cpp
+    Source/Packs/Runtime.cpp
+    Source/Packs/Vanilla.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
     Source/Games/SMAS/Boot.cpp
@@ -233,6 +238,8 @@ target_link_libraries(smas_engine PUBLIC
 # for compression from vcpkg. Its own library, compiled as C++17 (this
 # websocketpp predates C++20), with those headers private to it.
 find_package(nlohmann_json CONFIG REQUIRED)
+# Content packs' pack.json (Source/Packs/, docs/EDITOR_PLAN.md §5).
+target_link_libraries(smas_engine PRIVATE nlohmann_json::nlohmann_json)
 find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
 # The headers, defines and libraries, shared with Tools/ApClientCheck (whose
@@ -427,6 +434,18 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:CatalogExport>
+    )
+endif()
+
+# The content packs' check (docs/EDITOR_PLAN.md, E0): the pack format, the
+# layout, and packs built from the cartridge's own levels.
+add_executable(PackCheck Tools/PackCheck/main.cpp)
+target_link_libraries(PackCheck PRIVATE smas_engine)
+if(WIN32)
+    add_custom_command(TARGET PackCheck POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:PackCheck>
     )
 endif()
 

@@ -1,0 +1,248 @@
+// PackCheck: the content packs' check (docs/EDITOR_PLAN.md, E0).
+//
+//   PackCheck                        --io and --layout
+//   PackCheck --io                   the pack format: a pack saved and loaded
+//                                    back is equal; damaged files are refused
+//   PackCheck --layout               the free-bank layout's rules
+//   PackCheck --make-vanilla DIR     a pack of SMB1's and The Lost Levels'
+//                                    own levels, every slot, read off the
+//                                    cartridge (Packs/Vanilla.h), saved at DIR
+//   PackCheck --make-vanilla DIR --tamper
+//                                    the same with every area's first header
+//                                    byte changed (its timer and entrance):
+//                                    the A/B's positive control, which must
+//                                    play differently
+//
+// A pack of the cartridge's own levels is how a pack is proved to play
+// exactly as the cartridge: Tools/Smb1PlayerProbe/relocation_ab.py --pack DIR
+// runs every whole-state probe run with and without it. Run from the repo
+// root (Assets/ resolves relative to it); exit 1 on a failure.
+
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "Assets/AssetStore.h"
+#include "Core/Bus.h"
+#include "Packs/Layout.h"
+#include "Packs/Pack.h"
+#include "Packs/Runtime.h"
+#include "Packs/Vanilla.h"
+
+namespace {
+
+int failures = 0;
+
+void Check(bool ok, const std::string& what) {
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+    if (!ok) ++failures;
+}
+
+std::vector<uint8_t> Pattern(size_t n, uint8_t seed) {
+    std::vector<uint8_t> v(n);
+    uint32_t x = 0x9E3779B9u * (seed + 1u);
+    for (uint8_t& b : v) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        b = static_cast<uint8_t>(x);
+    }
+    return v;
+}
+
+Packs::Pack SamplePack() {
+    Packs::Pack p;
+    p.id = "packcheck-sample";
+    p.name = "Sample \"quoted\" pack";
+    p.author = "PackCheck";
+    p.credits = "ExGFX by nobody\nMusic by nobody";
+    Packs::Level a;
+    a.name = "Grassy Start";
+    a.game = Packs::Game::Smb1;
+    a.smbAreas.push_back({0x25, Pattern(41, 1), Pattern(9, 2)});
+    // Each area fits a bank (32 KB), as a real one must; together they pass
+    // the 64 KB a 16-bit length would hold.
+    a.smbAreas.push_back({0x42, Pattern(0x7F00, 3), Pattern(3, 4)});
+    a.smbAreas.push_back({0x43, Pattern(0x7F00, 10), Pattern(5, 11)});
+    Packs::Level b;
+    b.name = "Castle";
+    b.game = Packs::Game::Smb3;
+    b.smb3Tileset = 2;
+    b.smb3Areas.push_back({Pattern(0x7E00, 5), Pattern(7, 6), 1, 0x259789});
+    b.smb3Areas.push_back({Pattern(13, 7), Pattern(4, 8), 0, 0});
+    p.levels = {a, b};
+    p.slots = {{Packs::Game::Smb1, Packs::SmbSlot(0, 0), "Grassy Start"}, {Packs::Game::Smb3, 0x0204, "Castle"}};
+    return p;
+}
+
+void CheckIo() {
+    std::printf("\n-- the pack format --\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "smas_packcheck_io";
+    std::filesystem::remove_all(dir);
+    const Packs::Pack pack = SamplePack();
+    std::string error;
+    const bool saved = Packs::Save(pack, dir, error);
+    Check(saved, "a pack saves" + (error.empty() ? "" : " (" + error + ")"));
+    const std::optional<Packs::Pack> back = Packs::Load(dir, error);
+    Check(back.has_value(), "and loads back" + (error.empty() ? "" : " (" + error + ")"));
+    Check(back && *back == pack, "equal to what was saved, levels over 64 KB included");
+
+    // A truncated content.bin is refused, not half-read.
+    const auto content = dir / "content.bin";
+    const auto size = std::filesystem::file_size(content);
+    std::filesystem::resize_file(content, size - 100);
+    error.clear();
+    bool refused = !Packs::Load(dir, error) && !error.empty();
+    Check(refused, "a truncated content.bin is refused: " + error);
+    std::filesystem::resize_file(content, 3);
+    error.clear();
+    refused = !Packs::Load(dir, error) && !error.empty();
+    Check(refused, "so is one too short for its header: " + error);
+
+    // A slot naming a level the pack does not have.
+    Packs::Pack dangling = pack;
+    dangling.slots.push_back({Packs::Game::Smb1, 1, "Nowhere"});
+    Packs::Save(dangling, dir, error);
+    error.clear();
+    refused = !Packs::Load(dir, error);
+    Check(refused, "a slot naming a missing level is refused: " + error);
+
+    // A newer format.
+    {
+        std::ifstream in(dir / "pack.json");
+        std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        const size_t at = json.find("\"format\": 1");
+        json.replace(at, std::strlen("\"format\": 1"), "\"format\": 99");
+        std::ofstream(dir / "pack.json") << json;
+    }
+    error.clear();
+    refused = !Packs::Load(dir, error);
+    Check(refused, "a newer format is refused: " + error);
+    std::filesystem::remove_all(dir);
+}
+
+void CheckLayout() {
+    std::printf("\n-- the free-bank layout --\n");
+    Packs::Layout layout;
+    const uint32_t first = layout.Reserve(0x7000);
+    const uint32_t second = layout.Reserve(0x2000); // does not fit after the first: the next bank
+    const uint32_t third = layout.Reserve(0x1000);  // fits after the first
+    Check(first == 0x408000, "the first reservation is $40:8000");
+    Check(second == 0x418000, "one that would cross a bank starts the next: $41:8000");
+    Check(third == 0x40F000, "a small one fills the first bank's gap: $40:F000");
+    Check(layout.Reserve(0x8001) == 0 && layout.Reserve(0) == 0, "nothing over a bank, nothing empty");
+    const std::vector<uint8_t> blob = Pattern(100, 9);
+    const uint32_t a = layout.Place(blob), b = layout.Place(blob);
+    Check(a != 0 && a == b, "identical blobs share one place");
+    Packs::Layout full;
+    int banks = 0;
+    while (full.Reserve(0x8000) != 0) ++banks;
+    Check(banks == Packs::Layout::kLastBank - Packs::Layout::kFirstBank + 1,
+          "the free banks hold " + std::to_string(banks) + " x 32 KB, then a reservation fails");
+
+    // Onto a bus: what is read back is what was written, and a placed SMB3
+    // level's header names its second area where the layout put it.
+    Soup::Bus bus;
+    std::string error;
+    const Packs::Pack sample = SamplePack();
+    const auto installed = Packs::Installed::Install(sample, bus, error);
+    Check(installed != nullptr, "the sample pack installs" + (error.empty() ? "" : " (" + error + ")"));
+    if (installed) {
+        Games::Smb3LevelPointers p{0x259789, 0x281234, 1};
+        installed->Smb3Source()({0, 0x0204, 0x00}, p);
+        bool same = true;
+        const Packs::Smb3Area& area = sample.levels[1].smb3Areas[0];
+        for (size_t k = 6; k < area.level.size() && same; ++k) same = bus.Read8(p.level + k) == area.level[k];
+        Check(p.tileset == 2 && same, "panel $0204 is the pack's level, byte for byte past its header");
+        uint32_t alt = 0, altSprites = 0;
+        for (int k = 0; k < 3; ++k) {
+            alt |= static_cast<uint32_t>(bus.Read8(p.level + k)) << (8 * k);
+            altSprites |= static_cast<uint32_t>(bus.Read8(p.level + 3 + k)) << (8 * k);
+        }
+        Games::Smb3LevelPointers q{0, 0, 0};
+        Check(bus.Read8(alt + 6) == sample.levels[1].smb3Areas[1].level[6] &&
+                  bus.Read8(altSprites) == sample.levels[1].smb3Areas[1].sprites[0] && alt != p.level,
+              "its header names its second area where that was placed");
+        Check(installed->Smb3Identity()(p.level) == 0x259789, "and the area answers as the identity it was given");
+        Games::Smb3LevelPointers other{0x111111, 0x222222, 5};
+        installed->Smb3Source()({0, 0x0208, 0x00}, other);
+        Check(other.level == 0x111111 && other.tileset == 5, "a panel the pack does not name is left alone");
+        installed->Smb3Source()({0, 0x0204, 0x02}, q);
+        Check(q.level == 0, "nor is the airship's own pick on that panel");
+    }
+}
+
+int MakeVanilla(const std::string& dir, bool tamper) {
+    Assets::AssetStore assets("Assets");
+    std::string error;
+    if (!assets.LoadAll(error)) {
+        std::fprintf(stderr, "assets: %s (import the ROM first)\n", error.c_str());
+        return 1;
+    }
+    Soup::Bus bus;
+    assets.MapOntoBus(bus);
+    Packs::Pack pack;
+    pack.id = "vanilla-smb";
+    pack.name = "The cartridge's own levels";
+    pack.author = "PackCheck --make-vanilla";
+    size_t areas = 0;
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        const char* prefix = game == Packs::Game::Smb1 ? "smb1" : "smbll";
+        for (int w = 0; w < Packs::SmbWorlds(game); ++w) {
+            for (int l = 0; l < Packs::SmbLevelIndices(bus, game, static_cast<uint8_t>(w)); ++l) {
+                const std::string name = std::string(prefix) + " " + std::to_string(w) + "." + std::to_string(l);
+                std::optional<Packs::Level> level =
+                    Packs::SmbVanillaLevel(bus, game, static_cast<uint8_t>(w), static_cast<uint8_t>(l), name);
+                if (!level) {
+                    std::fprintf(stderr, "%s: a stream never ends\n", name.c_str());
+                    return 1;
+                }
+                areas += level->smbAreas.size();
+                if (tamper) {
+                    for (Packs::SmbArea& area : level->smbAreas) area.objects[0] ^= 0xC8;
+                }
+                pack.levels.push_back(std::move(*level));
+                pack.slots.push_back({game, Packs::SmbSlot(static_cast<uint8_t>(w), static_cast<uint8_t>(l)), name});
+            }
+        }
+    }
+    if (!Packs::Save(pack, dir, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    Soup::Bus scratch;
+    const auto installed = Packs::Installed::Install(pack, scratch, error);
+    std::printf("%zu levels, %zu areas; laid out in %zu bytes over %zu banks%s\n", pack.levels.size(), areas,
+                installed ? installed->Placed().BytesUsed() : 0, installed ? installed->Placed().BanksUsed() : 0,
+                installed ? "" : (" -- install failed: " + error).c_str());
+    return installed ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    bool io = false, layout = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--io") == 0) io = true;
+        else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
+        else if (std::strcmp(argv[i], "--make-vanilla") == 0 && i + 1 < argc) {
+            const std::string dir = argv[++i];
+            const bool tamper = i + 1 < argc && std::strcmp(argv[i + 1], "--tamper") == 0;
+            return MakeVanilla(dir, tamper);
+        }
+        else {
+            std::fprintf(stderr, "unknown argument %s (see the comment at the top of Tools/PackCheck/main.cpp)\n",
+                         argv[i]);
+            return 2;
+        }
+    }
+    if (!io && !layout) io = layout = true;
+    if (io) CheckIo();
+    if (layout) CheckLayout();
+    std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}

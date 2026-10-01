@@ -47,6 +47,8 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMBLL/Game.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/Pack.h"
+#include "Packs/Runtime.h"
 
 namespace {
 
@@ -788,6 +790,11 @@ int main(int argc, char** argv) {
     // --digest-mask F5,FC,FF leaves out of the digest (run both sides with
     // it). relocation_ab.py drives the comparison.
     bool relocateLevels = false;
+    // --pack DIR: a content pack (docs/EDITOR_PLAN.md §5) installed onto the
+    // bus and handed to SMB1 and SMBLL as their level entry and source. A
+    // pack of the cartridge's own levels (PackCheck --make-vanilla) must play
+    // exactly as the cartridge: relocation_ab.py --pack DIR.
+    std::string packDir;
     // --relocate-blank: the A/B's positive control -- the same, but the
     // copy is left $FF, so a game that really reads the moved streams plays
     // differently.
@@ -891,6 +898,8 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--state-digest") == 0) {
             stateDigest = true;
+        } else if (std::strcmp(argv[i], "--pack") == 0 && i + 1 < argc) {
+            packDir = argv[++i];
         } else if (std::strcmp(argv[i], "--relocate-levels") == 0) {
             relocateLevels = true;
         } else if (std::strcmp(argv[i], "--relocate-blank") == 0) {
@@ -1060,6 +1069,37 @@ int main(int argc, char** argv) {
         return 1;
     }
     assets.MapOntoBus(bus);
+    // --pack: laid out and mapped before the cartridge (and any guest machine,
+    // which copies the ROM when it is made) exists.
+    std::shared_ptr<const Packs::Installed> pack;
+    struct ReportPack {
+        const std::shared_ptr<const Packs::Installed>& pack;
+        ~ReportPack() {
+            if (!pack) return;
+            std::fprintf(stderr, "pack areas used: %d\n", pack->Uses());
+            for (const auto& [key, n] : pack->FellThrough()) {
+                std::fprintf(stderr, "pack fell through: %s area $%02X x%d\n", (key >> 8) ? "SMBLL" : "SMB1",
+                             key & 0xFF, n);
+            }
+            for (const auto& [key, n] : pack->OtherSlots()) {
+                std::fprintf(stderr, "pack other slot: %s world %d index %d x%d\n", (key >> 12) ? "SMBLL" : "SMB1",
+                             (key >> 4) & 0xFF, key & 0x0F, n);
+            }
+        }
+    } reportPack{pack};
+    if (!packDir.empty()) {
+        if (relocateLevels) {
+            std::fprintf(stderr, "--pack and --relocate-levels do not go together\n");
+            return 2;
+        }
+        std::string packError;
+        const std::optional<Packs::Pack> loaded = Packs::Load(packDir, packError);
+        if (loaded) pack = Packs::Installed::Install(*loaded, bus, packError);
+        if (!pack) {
+            std::fprintf(stderr, "--pack %s: %s\n", packDir.c_str(), packError.c_str());
+            return 1;
+        }
+    }
     // Without this Bus::AllocateSRAM never runs, every SRAM read returns
     // $FF and every SRAM write is dropped -- which makes the joypad-port
     // flags (and so SMB1's controller reads) nonsense.
@@ -1094,6 +1134,17 @@ int main(int argc, char** argv) {
     // Every frame, as the app's UI::ApplyGameOptions does: Cartridge makes a
     // fresh module per launch, which starts with the faithful defaults.
     auto applyOptions = [&]() {
+        if (pack) {
+            Games::SMB1::Game::Options smb1;
+            smb1.levelEntry = pack->SmbEntry(Packs::Game::Smb1);
+            smb1.levelSource = pack->SmbSource(Packs::Game::Smb1);
+            cart.Smb1().SetOptions(smb1);
+            Games::SMBLL::Game::Options smbll;
+            smbll.levelEntry = pack->SmbEntry(Packs::Game::Smbll);
+            smbll.levelSource = pack->SmbSource(Packs::Game::Smbll);
+            cart.Smbll().SetOptions(smbll);
+            return;
+        }
         if (!relocateLevels) {
             return;
         }

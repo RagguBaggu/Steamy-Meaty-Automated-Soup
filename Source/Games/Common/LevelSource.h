@@ -33,6 +33,14 @@ struct SmbAreaStreams {
 
 using SmbLevelSource = std::function<void(const SmbAreaQuery&, SmbAreaStreams&)>;
 
+// And the area a level slot starts in: CODE_04C01F / CODE_0EC374's pick from
+// the level-ID table, which every entry to a level goes through (the
+// preview, a warp zone, the next level, a restart). `area` comes in as the
+// cartridge's byte for (world, level) and may be replaced -- a pack's level
+// in that slot starts in its own area, whose type (bits 5-6: water, ground,
+// underground, castle) the game takes from this byte.
+using SmbLevelEntry = std::function<void(const SmbAreaQuery& slot, uint8_t& area)>;
+
 // SMB3: a level entered from the map, once CODE_29BF84 (and the randomizer)
 // have picked it. `panel` is the map position the player stands on, keyed
 // as Randomizer::LevelEntry::id is (world << 12 | row << 8 | column);
