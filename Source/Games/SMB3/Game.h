@@ -615,7 +615,8 @@ private:
     // start after CODE_29A700's.
     void EnterPackMap();
     void PlacePackMapStart();
-    // The panel under the player leads to another pack map: its index.
+    // The panel under the player leads to another pack map: its index. Or
+    // plays another game's level: the trip's request.
     std::optional<int> PackMapLink() const;
     // The world digit the status bar and the "WORLD n" box show, 0-based.
     uint8_t ShownWorld() const;
@@ -636,6 +637,8 @@ private:
     // kept as worlds are left, written back at every save.
     void WorldClearsLoad();            // from the block, once a game
     void WorldClearsKeep();            // $1D00 into the world it belongs to
+    std::optional<ForeignRequest> PackMapForeign() const;
+    uint16_t PackMapPanelKey() const;
     void WorldClearsWrite();           // every world into the block
     const std::vector<EnhancedSaveMap::Cell>& ClearableCells(uint8_t world);
     std::array<std::array<uint8_t, 0x80>, 8> worldClears_{};

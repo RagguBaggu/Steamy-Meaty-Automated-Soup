@@ -30,6 +30,12 @@
 // cartridge's worlds; a world can be copied into the pack to start from. A
 // pack map is edited on the canvas, with its inspector on the right.
 //
+// E2, step 6: maps in play. F5 (or "Play this map") on a pack map lays the
+// pack onto the editor's machine and plays a new game on that map: walk it,
+// enter its panels -- SMB3's levels, the pack's, and other games' as trips
+// into them -- and come back to it; Esc ends it, and a fresh power-on puts
+// the cartridge back.
+//
 // `--self-test` drives that same path with no input and a hidden window: in
 // each game it plays the first level, waits for the player to be in control
 // with a picture on screen, kills him and requires the death to be listed,
@@ -51,7 +57,7 @@
 // a frame (after `wait N`, N frames): `tool N` (0 tiles, 1 panels, 2
 // sprites, 3 start, 4 locks), `brush HEX`, `click S C R` / `rclick S C R`
 // (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
-// `save`, `shot FILE`, and the checks `expect-tile S C R HEX`,
+// `save`, `play` (the map, as F5), `shot FILE`, and the checks `expect-tile S C R HEX`,
 // `expect-panels N`, `expect-dirty 0|1` and `expect-saved` (the folder loads
 // back equal); it ends with the checks' tally and exit 1 on a failure.
 //
@@ -84,8 +90,13 @@
 #include "Editor/Canvas.h"
 #include "Editor/MapEditor.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMB1/Game.h"
+#include "Games/SMB3/Game.h"
+#include "Games/SMBLL/Game.h"
 #include "Packs/Pack.h"
+#include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Runtime.h"
 #include "Packs/Vanilla.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
@@ -330,6 +341,10 @@ int main(int argc, char** argv) {
     std::string packFolder = "Packs/my-maps";
     std::string packStatus;
     std::array<std::optional<Editor::MapGraphics>, kMapWorlds> looks; // each world's, once needed
+    // A pack map being played (step 6): the pack laid onto the machine, and
+    // the map's index.
+    std::shared_ptr<const Packs::Installed> playPack;
+    int playMap = -1;
 
     // The toggles into a start: who plays, his power-up, the star.
     auto ApplyToggles = [&](const EditorGame& game, Games::ForeignStart& start) {
@@ -365,6 +380,12 @@ int main(int argc, char** argv) {
     // it carries into the next.
     auto StopPlaying = [&]() {
         playing = false;
+        if (playPack) {
+            // The pack off the machine (the map's ROM view goes with SMB3's module).
+            Packs::ClearExpansion(machine.bus);
+            playPack.reset();
+            playMap = -1;
+        }
         if (cart) {
             Platform::PowerOnCartridge(machine, cart, gameAssets);
             cart->RunFrame();
@@ -463,6 +484,24 @@ int main(int argc, char** argv) {
             machine.input.DebugSetState(0, held);
             machine.input.DebugSetState(1, 0);
         }
+        // A pack map in play: the pack's options, for whichever game runs (a
+        // launch, or a trip into another game, builds a fresh module).
+        if (playPack) {
+            Games::SMB1::Game::Options smb1;
+            smb1.levelEntry = playPack->SmbEntry(Packs::Game::Smb1);
+            smb1.levelSource = playPack->SmbSource(Packs::Game::Smb1);
+            cart->Smb1().SetOptions(smb1);
+            Games::SMBLL::Game::Options smbll;
+            smbll.levelEntry = playPack->SmbEntry(Packs::Game::Smbll);
+            smbll.levelSource = playPack->SmbSource(Packs::Game::Smbll);
+            cart->Smbll().SetOptions(smbll);
+            Games::SMB3::Game::Options smb3;
+            smb3.levelSource = playPack->Smb3Source();
+            smb3.levelIdentity = playPack->Smb3Identity();
+            smb3.maps = playPack->Smb3Maps();
+            smb3.mapStart = playMap;
+            cart->Smb3().SetOptions(smb3);
+        }
         // Re-armed every frame: a launch builds a fresh module.
         levelFrameRan = false;
         cart->Smb3().SetDebugFrameHook([&levelFrameRan](bool after) {
@@ -477,7 +516,38 @@ int main(int argc, char** argv) {
         for (const auto& test : cart->TakeTestResults()) {
             results.push_back({playingName, test.result, static_cast<double>(test.frames) / Platform::kSnesFrameHz});
         }
-        if (!cart->Testing()) StopPlaying();
+        // A level under test ends with the testing; a map, back at the shell.
+        if (playMap >= 0 ? cart->ActiveGameX2() == 0 : !cart->Testing()) StopPlaying();
+    };
+
+    // Play pack map `index`: the pack laid onto the machine before a fresh
+    // power-on (a guest machine copies the ROM when it is made), then a new
+    // game through SMB3's title -- run at once, not watched -- onto the map.
+    auto PlayMap = [&](int index) {
+        if (!cart || !pack || index < 0 || index >= static_cast<int>(pack->maps.size())) return;
+        std::string error;
+        Packs::ClearExpansion(machine.bus);
+        playPack = Packs::Installed::Install(*pack, machine.bus, error);
+        if (!playPack) {
+            status = "Can't play it: " + error;
+            return;
+        }
+        playMap = index;
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        machine.bus.Write8(0x70000E, 0x00); // the save file the launch reads
+        cart->DebugLaunchFromGameSelect(8, 0, 0x00);
+        playing = true;
+        playingName = "map \"" + pack->maps[static_cast<size_t>(index)].name + "\"";
+        playingRequest.reset();
+        playingGame = &kSmb3;
+        const uint8_t* wram = machine.bus.Wram();
+        for (int f = 0; f < 3000 && playing; ++f) {
+            const bool title = wram[0x0103] == 0; // SMB3's title menu, until 1P is taken
+            GameFrame(false, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
+            if (!title && wram[0x0729] == 0x0D) break; // Overworld_CurrentProcess: the map engine idle
+        }
+        status.clear();
     };
 
     if (shotSpec && cart) {
@@ -769,6 +839,25 @@ int main(int argc, char** argv) {
             }
             check(same == kMapWorlds, "the editor draws every world's map from its data as the cartridge does (" +
                                           std::to_string(same) + " of 9)" + (differ.empty() ? "" : ", differ:" + differ));
+
+            // A pack map plays in the editor: world 2's map copied into a
+            // pack, played -- the map engine idle on it, in its slot, through
+            // the ROM view -- and Esc gives the machine back unpatched.
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            if (std::optional<Packs::Map> copy = Packs::Smb3VanillaMap(machine.bus, 1, "World 2's copy")) {
+                pack->maps.push_back(std::move(*copy));
+            }
+            PlayMap(0);
+            const uint8_t* wram = machine.bus.Wram();
+            const std::optional<Games::Smb3MapProgress> progress = cart->Smb3().PackMapProgress();
+            const bool onIt = playing && cart->ActiveGameX2() == 8 && wram[0x0729] == 0x0D && wram[0x0727] == 1 &&
+                              progress && progress->map == 0 && machine.bus.RomPatched();
+            StopPlaying();
+            const bool back = !playing && !playPack && !machine.bus.RomPatched() && cart->ActiveGameX2() == 0;
+            check(onIt && back, std::string("a pack map plays in the editor (") + (onIt ? "on it" : "NOT on it") +
+                                    ") and Esc gives the machine back (" + (back ? "unpatched" : "NOT") + ")");
+            pack.reset();
         }
 
         std::printf("\nEDITOR SELF-TEST: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures,
@@ -852,6 +941,8 @@ int main(int argc, char** argv) {
             scriptWait = 2;
         } else if (op == "save") {
             SavePack();
+        } else if (op == "play") {
+            PlayMap(mapEditor.Map());
         } else if (op == "shot") {
             line >> uiScriptShot;
         } else if (op == "expect-tile") {
@@ -891,14 +982,16 @@ int main(int argc, char** argv) {
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !io.WantTextInput) {
                 const SDL_Keycode key = event.key.key;
                 if (key == SDLK_S && (event.key.mod & SDL_KMOD_CTRL) && !playing) SavePack();
-                if (key == SDLK_F5 && !playing && gameTab == kMapsTab) {
+                if (key == SDLK_F5 && !playing && gameTab == kMapsTab && mapEditor.Map() >= 0) {
+                    PlayMap(mapEditor.Map());
+                } else if (key == SDLK_F5 && !playing && gameTab == kMapsTab) {
                     if (mapPanel >= 0) Play(kSmb3, Randomizer::Levels(kSmb3.index)[static_cast<size_t>(mapPanel)]);
                 } else if (key == SDLK_F5 && !playing &&
                            selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())) {
                     Play(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)]);
                 } else if (key == SDLK_ESCAPE && playing) {
                     StopPlaying();
-                } else if (key == SDLK_R && playing) {
+                } else if (key == SDLK_R && playing && playMap < 0) {
                     Retry();
                 }
             }
@@ -1128,7 +1221,9 @@ int main(int argc, char** argv) {
         if (!results.empty() && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
         ImGui::EndChild();
         if (!status.empty()) ImGui::TextWrapped("%s", status.c_str());
-        ImGui::TextDisabled(playing                ? "Esc: back to editing   R: start again (with the toggles)"
+        ImGui::TextDisabled(playing && playMap >= 0 ? "Esc: back to editing"
+                            : playing           ? "Esc: back to editing   R: start again (with the toggles)"
+                            : gameTab == kMapsTab && mapEditor.Map() >= 0 ? "F5: play this map"
                             : gameTab == kMapsTab ? "F5: play the panel picked on the map"
                                                   : "F5: play the selected level");
         ImGui::End();
@@ -1166,6 +1261,8 @@ int main(int argc, char** argv) {
             ImGui::Combo("Zoom", &zoom, kZooms, 5);
             ImGui::SameLine();
             if (editingMap) {
+                if (ImGui::SmallButton("Play this map (F5)")) PlayMap(mapEditor.Map());
+                ImGui::SameLine();
                 ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Ctrl+S: save the pack");
                 mapEditor.DrawCanvas(zoom);
             } else if (canvas && map) {

@@ -830,7 +830,7 @@ void MapEditor::DrawWarnings(const Packs::Map& map) {
     ImGui::Text("Panels: %zu of %d", map.panels.size(), kPanelRoom);
     ImGui::Text("Map sprites: %d of %d", sprites, Packs::Map::kSpriteSlots);
     std::vector<std::string> warnings;
-    if (!map.hasStart && !(map.style.features & Packs::kFeatureWarpZone)) warnings.push_back("It has no start.");
+    if (!map.hasStart) warnings.push_back("It has no start (a link or the campaign enters a map there).");
     if (static_cast<int>(map.panels.size()) > kPanelRoom) warnings.push_back("More panels than the game has room for.");
     int unenterable = 0;
     for (const Packs::MapPanel& panel : map.panels) {

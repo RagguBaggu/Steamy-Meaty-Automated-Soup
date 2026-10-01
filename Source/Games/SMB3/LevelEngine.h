@@ -191,6 +191,16 @@ public:
     void StyleZ(uint32_t feature) {
         if (packMapFeatures) zf = (*packMapFeatures & feature) != 0;
     }
+    // And its start (screen, X low byte): the game over's walk back
+    // (CODE_23860B, CODE_29AAFE, CODE_29ABE7, CODE_29AC4C, CODE_29AC61) goes
+    // there instead of the cartridge's screen 0, X $20. Unset: the
+    // cartridge's.
+    struct PackStart {
+        uint8_t screen = 0, xLo = 0x20;
+    };
+    std::optional<PackStart> packMapStart;
+    uint8_t StartScreen() const { return packMapStart ? packMapStart->screen : 0x00; }
+    uint8_t StartXLo() const { return packMapStart ? packMapStart->xLo : 0x20; }
     // With the rules: where the box marks Archipelago's offer (BoxOffer.h).
     void SetBoxOffer(BoxOffer* offer) { boxOffer_ = offer; }
     // Not in the cartridge: the check catalogue's pickups. A touched coin

@@ -1398,3 +1398,53 @@ check can reuse.
   a frame. `Tools/EditorScripts/map_edit.txt` paints, undoes and redoes,
   picks a tile up, adds and deletes a panel, saves and checks the folder
   loads back equal: 10 of 10.
+
+### E2, step 6: maps in play (2026-10-01) -- E2's done-when
+
+- **Panels into every game:** a pack map's panel naming another game's
+  level (the catalogue's, or the pack's own: `ForeignStart::packLevel`) is
+  a trip into that game -- R4's detour, asked for by SMB3's
+  `HostForeignLevel` from the map's own table (`Smb3MapOverlay::foreign`),
+  never from `Randomizer::ForeignContent`. The level's result comes back as
+  SMB3's own level's would: a clear marks the panel, a death costs a life.
+- **Playing maps in the editor:** F5 or "Play this map" on a pack map lays
+  the pack onto the editor's machine before a fresh power-on, runs a new
+  game through SMB3's title onto the map, and hands over the pads; every
+  frame gives the running game (a trip's guest too) the pack's options.
+  Esc clears the pack off the machine and powers on again, and the ROM view
+  goes with SMB3's module. The self-test plays world 2's copy this way and
+  requires the machine back unpatched; `--ui-script`'s `play` pictures it.
+- **E2's done-when -- `Smb3Probe --map-games`:** world 1's map in a pack,
+  1-1 left as SMB3's own, 1-2, 1-3 and 1-4 made panels into SMB1's, The
+  Lost Levels' and SMB2's 1-1, and 1-5 a level of the pack's own (1-5's data
+  laid out in bank `$40`). Each is entered, played in its own game, finished
+  (staged as RandomizerCheck's detour checks finish them), and leaves its
+  panel cleared on SMB3's map; then the airship's wand and the king's castle
+  lead through the throne room to the campaign's next map. All pass.
+- **The start, finished:** a game over walks back to the map's own start
+  (`LevelEngine::packMapStart` in the walk's five places: `CODE_23860B`'s
+  camera test, `CODE_29AAFE`'s and `CODE_29AC61`'s target, `CODE_29ABE7`'s
+  camera and screen, `CODE_29AC4C`'s screen). `Smb3Probe --map-gameover`:
+  world 2's map with its start on screen 1, the last life lost on a level
+  there, CONTINUE -- Mario walks back to the start (through the long walk:
+  the camera was not the start's); `--cartridge-start` is the control. Two
+  real bugs came out of probing the start: a start in a screen's edge zone
+  opened the map with a 128-frame edge scroll that ate the first presses
+  (the start's camera is now where the edge rule would leave it), and a map
+  in the warp zone's slot put the player at row `$FF` (the start table has
+  no entry for slot 8; the start's row is now written where `CODE_29A700`
+  writes it).
+- **Styles seen to act, added:** no edge scroll (`--map-styles`: the start
+  in the edge zone, the camera stays put and no scroll runs) and the warp
+  zone (`Smb3Probe --map-warp`: a link onto the pack's copy of the warp
+  zone, its seven pipe numbers drawn, and a cartridge pipe leading to the
+  pack's first map in that world's slot). The N-Spade and the canoe's reload
+  are still read against the listing only.
+- **Known gaps, for later:** a game over on a warp-zone map would read the
+  start table's missing slot-8 entry (the cartridge never has one); the
+  editor's in-map play lists no test results yet.
+
+**E2 is complete.** Its done-when holds: vanilla world 1, laid into its slot
+elsewhere in the ROM's room, plays with the same state as the faithful load
+(step 3's overlay A/B, 77 of 77), and a custom map whose panels open all
+four games plays start to finish (above).

@@ -154,7 +154,12 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         }, this);
     }
     engine.SetDrawbridges(options_.drawbridges); // not in the cartridge: Archipelago's drawbridge option
-    if (packMap_ >= 0) engine.packMapFeatures = (*options_.maps)[static_cast<size_t>(packMap_)].features; // a pack map's style
+    if (packMap_ >= 0) {
+        // A pack map's style and start.
+        const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
+        engine.packMapFeatures = map.features;
+        if (map.hasStart) engine.packMapStart = LevelEngine::PackStart{map.startScreen, static_cast<uint8_t>(map.startColumn << 4)};
+    }
     LevelEngine::PowerUpRules powerUpRules; // not in the cartridge: Archipelago's power-up items
     if (options_.powerUpCap >= 0) {
         powerUpRules.cap = options_.powerUpCap;

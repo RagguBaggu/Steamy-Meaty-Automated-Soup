@@ -21,6 +21,9 @@
 //   Smb3Probe --map-start [SHOT.ppm]
 //   Smb3Probe --map-links
 //   Smb3Probe --map-styles
+//   Smb3Probe --map-games
+//   Smb3Probe --map-warp [SHOT.ppm]
+//   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
 //                rig and one whose levels come from somewhere else -- a copy
@@ -2572,6 +2575,8 @@ int RunMapStyles() {
     struct Seen {
         std::vector<uint8_t> vram, cgram;
         bool darkness = false, cloudMusic = false;
+        bool scrolled = false; // the map's edge scroll ran (ScrollMapTimer) once the map was up
+        int camera = 0;
     };
     auto play = [&](const Packs::Map& map) -> std::optional<Seen> {
         Packs::Pack pack;
@@ -2595,7 +2600,11 @@ int RunMapStyles() {
         r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
         for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
         for (int f = 0; f < 1500 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
-        for (int f = 0; f < 60; ++f) r->Frame(0, false);
+        for (int f = 0; f < 60; ++f) {
+            r->Frame(0, false);
+            seen.scrolled = seen.scrolled || w8(Ram::Overworld_ScrollMapTimer) != 0;
+        }
+        seen.camera = w8(0x0211) * 256 + w8(0x0210);
         // The last song SMB3 sent the sound engine ($1206, CODE_22E6BF).
         seen.cloudMusic = w8(0x1206) == static_cast<uint8_t>(Games::SMB3::Def::OverworldMusic_CloudBonusRoom);
         seen.darkness = w8(Ram::Overworld_EnableDarknessFlag) != 0;
@@ -2634,6 +2643,15 @@ int RunMapStyles() {
     if (const auto s = with(Packs::kFeatureDrawbridges)) {
         check(tiles(*s) != tiles(*plain), "the drawbridges: their graphics");
     }
+    // The start (screen 1, column 0) is in the edge-scroll zone: the plain
+    // map's camera opens half a screen back, settled; with no edge scroll it
+    // opens on screen 1, and the engine (StyleZ at CODE_238D15) leaves it.
+    if (const auto s = with(Packs::kFeatureNoEdgeScroll)) {
+        char what[160];
+        std::snprintf(what, sizeof what, "no edge scroll: the camera stays on screen 1 ($%04X, plain $%04X), no scroll ran (%s)",
+                      s->camera, plain->camera, s->scrolled ? "one did" : "none");
+        check(s->camera == 0x0100 && !s->scrolled && plain->camera == 0x0080 && !plain->scrolled, what);
+    }
     {
         Packs::Map map = *base;
         map.style.preset = 4;
@@ -2642,6 +2660,376 @@ int RunMapStyles() {
         }
     }
     std::printf("\nMAP-STYLES: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
+// --map-games: E2's done-when (docs/EDITOR_PLAN.md, step 6) -- a pack map
+// whose panels open all four games, played start to finish. World 1's map,
+// copied into a pack, with 1-1 left as SMB3's own, 1-2, 1-3 and 1-4 made
+// panels into SMB1's, The Lost Levels' and SMB2's 1-1, and 1-5 a level of
+// the pack's own (1-5's data, laid out in the pack's banks). Mario enters each in
+// turn; each level is finished as RandomizerCheck's detour checks finish
+// them (SMB3's exit staged, SMB1's and The Lost Levels' flagpole walk's
+// end, SMB2's exit action 3), and each must have run in its own game, come
+// back to SMB3's map and left its panel cleared.
+int RunMapGames() {
+    namespace Ram = Games::SMB3::Ram;
+    struct Panel {
+        uint16_t id;          // the catalogue's: row << 8 | column, world 1
+        uint8_t gameX2;       // the game that must play it
+        const char* name;
+    };
+    const Panel panels[] = {
+        {0x0204, 0x08, "1-1: SMB3's own"},
+        {0x0208, 0x02, "1-2: SMB1's 1-1"},
+        {0x020A, 0x04, "1-3: The Lost Levels' 1-1"},
+        {0x040A, 0x06, "1-4: SMB2's 1-1"},
+        {0x0A04, 0x08, "1-5: a level of the pack's"},
+    };
+    constexpr uint16_t kPackLevelPanel = 0x0A04;
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-games";
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> map = Packs::Smb3VanillaMap(scratch.bus, 0, "Every game");
+        if (!map) return 1;
+        // 1-5 as the pack's own level: its data from the cartridge's pick to
+        // the bank's end (or 8 KB), its sprite list to its $FF, answering as
+        // its original address (Smb3Area::identity).
+        {
+            Packs::PanelContent original;
+            original.vanilla = kPackLevelPanel;
+            uint8_t tileset = 0;
+            uint32_t level = 0, sprites = 0;
+            std::string why;
+            if (!Packs::VanillaPanels(scratch.bus)(original, tileset, level, sprites, why)) return 1;
+            Packs::Level copy;
+            copy.name = "1-5, the pack's copy";
+            copy.game = Packs::Game::Smb3;
+            copy.smb3Tileset = tileset;
+            Packs::Smb3Area area;
+            const uint32_t end = std::min<uint32_t>((level | 0xFFFF) + 1, level + 0x2000);
+            for (uint32_t a = level; a < end; ++a) area.level.push_back(scratch.bus.Read8(a));
+            const size_t n = Packs::Smb3SpriteListLength(scratch.bus, sprites);
+            for (uint32_t a = sprites; a < sprites + n; ++a) area.sprites.push_back(scratch.bus.Read8(a));
+            area.identity = level;
+            copy.smb3Areas.push_back(std::move(area));
+            pack.levels.push_back(std::move(copy));
+        }
+        for (Packs::MapPanel& p : map->panels) {
+            if (p.content.vanilla == kPackLevelPanel) {
+                p.content.kind = Packs::PanelContent::Kind::PackLevel;
+                p.content.level = "1-5, the pack's copy";
+                continue;
+            }
+            for (const Panel& want : panels) {
+                if (p.content.vanilla != want.id || want.gameX2 == 0x08) continue;
+                p.content.kind = Packs::PanelContent::Kind::OtherGame;
+                p.content.game = static_cast<Packs::Game>(want.gameX2 / 2 - 1);
+                p.content.world = 0;
+                p.content.levelIndex = 0;
+            }
+        }
+        pack.maps.push_back(std::move(*map));
+        // The campaign's next map: world 5's, its levels counting as world 2.
+        std::optional<Packs::Map> next = Packs::Smb3VanillaMap(scratch.bus, 4, "The next one");
+        if (!next) return 1;
+        next->style.levelsWorld = 1;
+        pack.maps.push_back(std::move(*next));
+    }
+    auto r = std::make_unique<Rig>();
+    r->relocate = false;
+    std::shared_ptr<const Packs::Installed> installed;
+    std::string error;
+    r->beforeCart = [&](Rig& rig) {
+        installed = Packs::Installed::Install(pack, rig.bus, error);
+        if (installed) rig.maps = installed->Smb3Maps();
+    };
+    if (!r->Boot() || !installed) {
+        std::fprintf(stderr, "install: %s\n", error.c_str());
+        return 1;
+    }
+    auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    auto mapNow = [&]() {
+        const std::optional<Games::Smb3MapProgress> p = r->cart->Smb3().PackMapProgress();
+        return p ? p->map : -1;
+    };
+    r->bus.Write8(0x70000E, 0x00);
+    r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+    auto onMap = [&]() {
+        return !r->cart->InDetour() && r->cart->ActiveGameX2() == 0x08 && w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    };
+    for (int f = 0; f < 1500 && !onMap(); ++f) r->Frame(0, false);
+    int failures = 0;
+    for (const Panel& panel : panels) {
+        const uint8_t row = static_cast<uint8_t>((panel.id >> 8) & 0x0F), column = static_cast<uint8_t>(panel.id);
+        poke(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(column << 4));
+        poke(Ram::Overworld_Mario_XPosHi, static_cast<uint8_t>(column >> 4));
+        poke(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(row << 4));
+        r->Frame(0, false);
+        // In: the map left, and then either SMB3's level or another game's.
+        bool left = false;
+        for (int f = 0; f < 600 && !left; ++f) {
+            r->Frame(f < 4 ? Soup::Input::kA : 0, false);
+            left = r->cart->InDetour() || w8(Ram::Overworld_CurrentProcess) != 0x0D;
+        }
+        // SMB3's own level is in play some 250 frames on (staged then, before
+        // its first Goomba reaches a player standing still); another game's
+        // once its level has had 300 frames past the trip's start.
+        uint8_t played = 0;
+        for (int f = 0; f < 600; ++f) {
+            r->Frame(0, false);
+            played = r->cart->ActiveGameX2();
+            if (r->cart->InDetour() && played != 0x08) break;
+            if (!r->cart->InDetour() && f >= 250) break;
+        }
+        if (r->cart->InDetour()) {
+            for (int f = 0; f < 300; ++f) r->Frame(0, false);
+        }
+        // A pack level loads from the pack's banks ($40 on).
+        const uint8_t bank = w8(0x1EBD); // the level pointer as entered, kept ($1EBB-$1EBD)
+        const bool fromPack = panel.id != kPackLevelPanel || bank >= 0x40;
+        if (panel.id == kPackLevelPanel) std::printf("  1-5's level data from bank $%02X\n", bank);
+        // The level's end, staged.
+        switch (played) {
+            case 0x02:
+            case 0x04:
+                poke(0x000F, 0x05);
+                poke(0x0746, 0x05);
+                break;
+            case 0x06: poke(0x04ED, 0x03); break;
+            default:
+                poke(0x0713, 0x00);
+                poke(0x0014, 0x01);
+                break;
+        }
+        bool back = false;
+        for (int f = 0; f < 3000 && !back; ++f) {
+            r->Frame(0, false);
+            back = onMap();
+        }
+        // Its panel cleared: bit DATA_21D788[row - 2] of $1D00 + screen << 4 | column.
+        const uint8_t bit = r->bus.Read8(0x21D788 + row - 2);
+        const bool cleared = (w8(0x1D00 + column) & bit) != 0;
+        const bool ok = played == panel.gameX2 && back && cleared && fromPack;
+        std::printf("%s  %s: played in game $%02X (want $%02X), back on the map %s, its panel %s\n", ok ? "PASS" : "FAIL",
+                    panel.name, played, panel.gameX2, back ? "yes" : "NO", cleared ? "cleared" : "NOT cleared");
+        if (!ok) ++failures;
+        for (int f = 0; f < 60; ++f) r->Frame(0, false);
+    }
+    // The world's end: the airship beaten (its wand, $073D) and the king's
+    // castle entered -- the throne room, and then the campaign's next map.
+    poke(0x073D, 0x01);
+    poke(Ram::Overworld_Mario_XPosLo, 0xC0);
+    poke(Ram::Overworld_Mario_XPosHi, 0x00);
+    poke(Ram::Overworld_Mario_YPosLo, 0x80);
+    r->Frame(0, false);
+    int f = 0;
+    for (; f < 6000 && mapNow() != 1; ++f) r->Frame((f % 30) < 2 ? Soup::Input::kA : 0, false);
+    for (int g = 0; g < 1500 && !onMap(); ++g) r->Frame(0, false);
+    const bool on = mapNow() == 1 && onMap() && w8(Ram::Global_CurrentWorld) == 1;
+    std::printf("%s  the throne room leads on to the campaign's next map (map %d, world byte %u, after %d frames)\n",
+                on ? "PASS" : "FAIL", mapNow() + 1, w8(Ram::Global_CurrentWorld) + 1u, f);
+    if (!on) ++failures;
+    std::printf("\nMAP-GAMES: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
+// --map-gameover: a game over walks the player back to a pack map's own
+// start (LevelEngine::packMapStart). World 2's map with its start on its
+// first panel on screen 1 (or, with --cartridge-start, left at the
+// cartridge's: the control, which must end at screen 0, X $20): the last
+// life lost in a level on the start's screen, CONTINUE on the game over's menu, and the
+// walk; then Mario must stand on the start with the camera showing him.
+int RunMapGameOver(const std::string& shot, bool cartridgeStart) {
+    namespace Ram = Games::SMB3::Ram;
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-gameover";
+    Packs::MapCell start{0, 2, 0};
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> map = Packs::Smb3VanillaMap(scratch.bus, 1, "World 2");
+        if (!map) return 1;
+        start = map->start;
+        if (!cartridgeStart) {
+            for (const Packs::MapPanel& panel : map->panels) {
+                if (panel.cell.screen == 1) {
+                    start = panel.cell;
+                    break;
+                }
+            }
+            map->start = start;
+        }
+        pack.maps.push_back(std::move(*map));
+    }
+    auto r = std::make_unique<Rig>();
+    r->relocate = false;
+    std::shared_ptr<const Packs::Installed> installed;
+    std::string error;
+    r->beforeCart = [&](Rig& rig) {
+        installed = Packs::Installed::Install(pack, rig.bus, error);
+        if (installed) rig.maps = installed->Smb3Maps();
+    };
+    if (!r->Boot() || !installed) return 1;
+    auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    r->bus.Write8(0x70000E, 0x00);
+    r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+    for (int f = 0; f < 1500 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
+    // The last life, lost in a level on the start's own screen, away from the
+    // start: with the map's start, row 6, column 2 of screen 1; with the
+    // cartridge's, row 4, column 12 of screen 0. (Moved within a screen
+    // only: the map keeps copies of the player's screen.)
+    poke(Ram::Level_Player_MariosLives, 0x00);
+    if (!std::getenv("SOUP_MAP_GAMEOVER_NOPOKE")) {
+        poke(Ram::Overworld_Mario_XPosLo, cartridgeStart ? 0xC0 : 0x20);
+        poke(Ram::Overworld_Mario_XPosHi, start.screen);
+        poke(Ram::Overworld_Mario_YPosLo, cartridgeStart ? 0x40 : 0x60);
+    }
+    r->Frame(0, false);
+    for (int f = 0; f < 300; ++f) {
+        const char* move = std::getenv("SOUP_MAP_GAMEOVER_MOVE");
+        const uint16_t enter = !move ? Soup::Input::kA : move[0] == 'L' ? Soup::Input::kLeft : move[0] == 'U' ? Soup::Input::kUp
+                             : move[0] == 'D' ? Soup::Input::kDown : Soup::Input::kRight;
+        r->Frame(f < (std::getenv("SOUP_MAP_GAMEOVER_MOVE") ? 60 : 4) ? enter : 0, false);
+        if (std::getenv("SOUP_MAP_GAMEOVER_TRACE") && f % 10 == 0 && f < 120) {
+            std::printf("  entering t=%d process %02X X %02X%02X Y %02X copies %02X %02X %02X\n", f, w8(Ram::Overworld_CurrentProcess),
+                        w8(Ram::Overworld_Mario_XPosHi), w8(Ram::Overworld_Mario_XPosLo), w8(Ram::Overworld_Mario_YPosLo),
+                        w8(0x7E3977), w8(0x45), w8(0x47));
+            if (std::getenv("SOUP_MAP_GAMEOVER_MOVE")) {
+                std::printf("    scroll timer %02X  0417 %02X  25 %02X  23 %02X 24 %02X  0728 %02X  0210 %02X%02X  12 %02X\n",
+                            w8(Ram::Overworld_ScrollMapTimer), w8(0x0417), w8(0x25), w8(0x23), w8(0x24), w8(0x0728),
+                            w8(0x0211), w8(0x0210), w8(0x12));
+            }
+        }
+    }
+    poke(0x0713, 0x01);
+    poke(0x0014, 0x01);
+    // The game over, CONTINUE (its first choice, taken with Start), and the walk.
+    int f = 0;
+    bool walked = false;
+    for (; f < 6000 && !walked; ++f) {
+        r->Frame((f % 60) < 2 ? Soup::Input::kStart : 0, false); // (the menu takes Start)
+        if (std::getenv("SOUP_MAP_GAMEOVER_TRACE") && f % 100 == 0) {
+            std::printf("  t=%d process %02X state %02X lives %02X X %02X%02X Y %02X camera %02X%02X\n", f,
+                        w8(Ram::Overworld_CurrentProcess), w8(0x0728), w8(Ram::Level_Player_MariosLives),
+                        w8(Ram::Overworld_Mario_XPosHi), w8(Ram::Overworld_Mario_XPosLo), w8(Ram::Overworld_Mario_YPosLo),
+                        w8(0x0211), w8(0x0210));
+        }
+        walked = f > 600 && w8(Ram::Overworld_CurrentProcess) == 0x0D && w8(0x0728) == 0 &&
+                 w8(Ram::Overworld_Mario_XPosLo) == (start.column << 4) && w8(Ram::Overworld_Mario_XPosHi) == start.screen;
+    }
+    for (int g = 0; g < 60; ++g) r->Frame(0, false);
+    r->Frame(0, true);
+    const int camera = w8(0x0211) * 256 + w8(0x0210);
+    const int x = w8(Ram::Overworld_Mario_XPosHi) * 256 + w8(Ram::Overworld_Mario_XPosLo);
+    const bool ok = walked && w8(Ram::Overworld_Mario_YPosLo) == (start.row << 4) && x >= camera && x + 16 <= camera + 256;
+    std::printf("map game over (%s start: screen %u, column %u, row %u): Mario at X $%04X Y $%02X after %d frames, camera X $%04X: %s\n",
+                cartridgeStart ? "the cartridge's" : "the map's own", start.screen, start.column, start.row, x,
+                w8(Ram::Overworld_Mario_YPosLo), f, camera, ok ? "PASS" : "FAIL");
+    if (!shot.empty()) r->WritePpm(shot);
+    return ok ? 0 : 1;
+}
+
+// --map-warp: a pack's warp zone (the warp-zone feature: world 9's slot).
+// World 1's map, whose 1-1 panel leads to the pack's copy of the warp zone
+// (given a start on its first pipe's square: the cartridge's is entered by
+// the whistle, a link enters a map at its start); there the pipes' numbers
+// are drawn (OAM $26-$2C, DrawWorldNumbersAbovePipes), and the cartridge's
+// pipe to world 2 leads to the pack's first map in world 2's slot (its copy
+// of world 2's map).
+int RunMapWarp(const std::string& shot) {
+    namespace Ram = Games::SMB3::Ram;
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-warp";
+    Packs::MapCell toWorld2;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> first = Packs::Smb3VanillaMap(scratch.bus, 0, "World 1");
+        std::optional<Packs::Map> warp = Packs::Smb3VanillaMap(scratch.bus, 8, "Warp");
+        std::optional<Packs::Map> second = Packs::Smb3VanillaMap(scratch.bus, 1, "World 2");
+        if (!first || !warp || !second) return 1;
+        for (Packs::MapPanel& p : first->panels) {
+            if (p.content.vanilla == 0x0204) {
+                p.content.kind = Packs::PanelContent::Kind::MapLink;
+                p.content.level = "Warp";
+            }
+        }
+        const Packs::PanelResolver vanilla = Packs::VanillaPanels(scratch.bus);
+        for (const Packs::MapPanel& p : warp->panels) {
+            uint8_t world = 0;
+            uint32_t ignored = 0;
+            std::string why;
+            if (vanilla(p.content, world, ignored, ignored, why) && world == 1) toWorld2 = p.cell;
+        }
+        warp->hasStart = true;
+        warp->start = warp->panels[0].cell;
+        pack.maps = {std::move(*first), std::move(*warp), std::move(*second)};
+    }
+    auto r = std::make_unique<Rig>();
+    r->relocate = false;
+    std::shared_ptr<const Packs::Installed> installed;
+    std::string error;
+    r->beforeCart = [&](Rig& rig) {
+        installed = Packs::Installed::Install(pack, rig.bus, error);
+        if (installed) rig.maps = installed->Smb3Maps();
+    };
+    if (!r->Boot() || !installed) {
+        std::fprintf(stderr, "install: %s\n", error.c_str());
+        return 1;
+    }
+    auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+    auto mapNow = [&]() {
+        const std::optional<Games::Smb3MapProgress> p = r->cart->Smb3().PackMapProgress();
+        return p ? p->map : -1;
+    };
+    auto idle = [&]() {
+        for (int f = 0; f < 1500; ++f) {
+            if (w8(Ram::Overworld_CurrentProcess) == 0x0D) return true;
+            r->Frame(0, false);
+        }
+        return false;
+    };
+    auto take = [&](const Packs::MapCell& c) {
+        const int before = mapNow();
+        poke(Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(c.column << 4));
+        poke(Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(c.row << 4));
+        r->Frame(0, false);
+        for (int f = 0; f < 600 && mapNow() == before; ++f) r->Frame(f < 4 ? Soup::Input::kA : 0, false);
+        return idle();
+    };
+    r->bus.Write8(0x70000E, 0x00);
+    r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+    idle();
+    int failures = 0;
+    auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    take({0, 4, 2});
+    for (int f = 0; f < 30; ++f) r->Frame(0, false);
+    // The pipes' numbers: OAM entries $26-$2C, on screen (Y below $E0).
+    int numbers = 0;
+    for (uint32_t e = 0x26; e <= 0x2C; ++e) numbers += r->ppu.DebugOAM()[e * 4 + 1] < 0xE0 ? 1 : 0;
+    r->Frame(0, true);
+    if (!shot.empty()) r->WritePpm(shot);
+    check(mapNow() == 1 && w8(Ram::Global_CurrentWorld) == 8 && numbers == 7,
+          "World 1's link leads to the pack's warp zone (map " + std::to_string(mapNow() + 1) + ", world byte " +
+              std::to_string(w8(Ram::Global_CurrentWorld) + 1) + "), its seven pipe numbers drawn (" + std::to_string(numbers) + ")");
+    std::printf("  on the warp zone: Mario at X $%02X%02X Y $%02X\n", w8(Ram::Overworld_Mario_XPosHi), w8(Ram::Overworld_Mario_XPosLo),
+                w8(Ram::Overworld_Mario_YPosLo));
+    take(toWorld2);
+    check(mapNow() == 2 && w8(Ram::Global_CurrentWorld) == 1,
+          "and its pipe to world 2 leads to the pack's map in world 2's slot (map " + std::to_string(mapNow() + 1) + ")");
+    std::printf("\nMAP-WARP: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }
 
@@ -2925,7 +3313,8 @@ int main(int argc, char** argv) {
     PanelAbOptions panelAb; // --panel-ab and its options
     bool mapAbTamper = false;
     std::string mapStartShot;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    bool mapCartridgeStart = false;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -3004,6 +3393,16 @@ int main(int argc, char** argv) {
         else if (a == "--map-ab" && more) { mode = Mode::MapAb; frames = std::atoi(argv[++i]); }
         else if (a == "--map-links") mode = Mode::MapLinks;
         else if (a == "--map-styles") mode = Mode::MapStyles;
+        else if (a == "--map-games") mode = Mode::MapGames;
+        else if (a == "--map-warp") {
+            mode = Mode::MapWarp;
+            if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
+        }
+        else if (a == "--cartridge-start") mapCartridgeStart = true;
+        else if (a == "--map-gameover") {
+            mode = Mode::MapGameOver;
+            if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
+        }
         else if (a == "--map-start") {
             mode = Mode::MapStart;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -3059,6 +3458,9 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapStart) return RunMapStart(mapStartShot);
     if (mode == Mode::MapLinks) return RunMapLinks();
     if (mode == Mode::MapStyles) return RunMapStyles();
+    if (mode == Mode::MapGames) return RunMapGames();
+    if (mode == Mode::MapWarp) return RunMapWarp(mapStartShot);
+    if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
     if (mode == Mode::Oracle) return RunOracleDump(oracleDir, romPath);

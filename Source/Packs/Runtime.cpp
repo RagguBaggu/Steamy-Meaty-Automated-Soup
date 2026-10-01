@@ -135,6 +135,25 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                     }
                 }
             }
+            if (panel.content.kind == PanelContent::Kind::OtherGame) {
+                Games::ForeignRequest request;
+                request.gameX2 = static_cast<uint8_t>((static_cast<uint8_t>(panel.content.game) + 1) * 2);
+                request.slot = 0xFFFF; // not a randomizer slot
+                if (!panel.content.level.empty()) {
+                    const Level* level = pack.Find(panel.content.level);
+                    if (!level || level->game != panel.content.game || level->game == Game::Smb2u) {
+                        error = "map \"" + map.name + "\": a panel's level \"" + panel.content.level +
+                                "\" is not one of the pack's levels for that game";
+                        return false;
+                    }
+                    request.start.packLevel = static_cast<int16_t>(level - pack.levels.data());
+                } else {
+                    request.start.world = panel.content.world;
+                    request.start.level = panel.content.levelIndex;
+                }
+                overlay->foreign.push_back(
+                    {static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column), request});
+            }
             if (panel.content.kind == PanelContent::Kind::PackLevel) {
                 overlay->packLevels.push_back(
                     static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column));

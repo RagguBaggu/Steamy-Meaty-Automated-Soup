@@ -142,15 +142,33 @@ std::optional<Smb3MapProgress> Game::PackMapProgress() const {
     return progress;
 }
 
+uint16_t Game::PackMapPanelKey() const {
+    // The panel under the player, keyed as Smb3MapOverlay's: row << 8 |
+    // screen << 4 | column.
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    return static_cast<uint16_t>(((R8(Ram::Overworld_Mario_YPosLo + player) >> 4) << 8) |
+                                 (R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
+                                 (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+}
+
 std::optional<int> Game::PackMapLink() const {
     // A plain panel (no map sprite entered) on a pack map.
     if (packMap_ < 0 || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
-    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
-    const uint16_t key = static_cast<uint16_t>(((R8(Ram::Overworld_Mario_YPosLo + player) >> 4) << 8) |
-                                               (R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
-                                               (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+    const uint16_t key = PackMapPanelKey();
     for (const auto& [panel, target] : (*options_.maps)[static_cast<size_t>(packMap_)].links) {
         if (panel == key) return target;
+    }
+    return std::nullopt;
+}
+
+std::optional<ForeignRequest> Game::PackMapForeign() const {
+    if (packMap_ < 0 || foreign_ || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
+    const uint16_t key = PackMapPanelKey();
+    for (const auto& [panel, request] : (*options_.maps)[static_cast<size_t>(packMap_)].foreign) {
+        if (panel != key) continue;
+        ForeignRequest r = request;
+        r.start.lives = R8(Ram::Level_Player_MariosLives + R8(Ram::Level_Player_CurrentCharacter));
+        return r;
     }
     return std::nullopt;
 }
@@ -180,11 +198,21 @@ void Game::PlacePackMapStart() {
     const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
     if (!map.hasStart) return;
     const uint8_t xLo = static_cast<uint8_t>(map.startColumn << 4), xHi = map.startScreen;
+    // The camera where the map engine's edge scroll (CODE_238D15) would leave
+    // it, so the map does not open with a scroll: half a screen back for a
+    // start in its screen's first $21 pixels, half a screen on for one at $D0
+    // or more, as far as the map goes (and not on a map with no edge scroll).
+    int camera = xHi * 256;
+    if (!(map.features & kFeatureNoEdgeScroll)) {
+        if (xLo < 0x21 && camera > 0) camera -= 0x80;
+        else if (xLo >= 0xD0 && camera + 0x80 <= (map.screens - 1) * 256) camera += 0x80;
+    }
     // The players CODE_29A700 placed: player 2 only in a two-player game.
     for (uint32_t x = 0; x < R8(Ram::Global_TwoPlayerGameFlag); ++x) {
         W8(0x7E3977 + x, xHi);
         W8(0x7E3979 + x, xLo);
-        W8(0x0724 + x, xHi);
+        W8(0x0722 + x, static_cast<uint8_t>(camera));
+        W8(0x0724 + x, static_cast<uint8_t>(camera >> 8));
     }
     W8(0x0045, xHi);
     W8(0x0046, xHi);
@@ -194,6 +222,14 @@ void Game::PlacePackMapStart() {
     W8(0x0048, xLo);
     W8(0x7E3981, xLo);
     W8(0x7E3982, xLo);
+    // And its row, where CODE_29A700 writes the start table's: that table
+    // has no entry for the warp zone's slot (the overlay patches the others').
+    const uint8_t y = static_cast<uint8_t>(map.startRow << 4);
+    for (uint32_t x = 0; x < R8(Ram::Global_TwoPlayerGameFlag); ++x) W8(0x7E3975 + x, y);
+    W8(Ram::Level_Player_XPosHi, y); // ($43/$44: the map's copies of the players' rows)
+    W8(Ram::Level_NorSpr_XPosHi, y);
+    W8(0x7E397D, y);
+    W8(0x7E397E, y);
 }
 
 // --- CODE_2080B9 ($2080B9; line 106) ---------------------------------------------

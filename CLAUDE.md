@@ -951,7 +951,11 @@ here.
   locks, style, undo, save), drawing a map from its data
   (`Editor::RenderMap`, pixel-identical to the cartridge's). `SMASEditor
   --ui-shot` / `--ui-script` picture and drive the editor from a hidden
-  window (`HostWindow::Capture`); `Tools/EditorScripts/map_edit.txt`.
+  window (`HostWindow::Capture`); `Tools/EditorScripts/map_edit.txt`. Step 6
+  (**E2 complete**, 2026-10-01): a pack map's panel can open another game's
+  level (a detour from `Smb3MapOverlay::foreign`), F5 plays a pack map in the
+  editor, a game over walks back to the map's own start, and `Smb3Probe
+  --map-games` plays a map whose panels open all four games start to finish.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

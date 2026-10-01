@@ -359,6 +359,12 @@ CODE_238615:
     Lda(0x0728);
     Cmp(0x04);
     if (!Z()) goto CODE_23862C;
+    if (packMapStart) {
+        // Not in the cartridge: a pack map's start -- the camera walks back
+        // unless it already shows the start's screen.
+        if (R8(0x12) != StartScreen() || R8(0x0210) != 0) goto CODE_238629;
+        goto CODE_23862C;
+    }
     Lda(0x12);
     if (!Z()) goto CODE_238629;
     Lda(0x0210);
@@ -383,14 +389,14 @@ void LevelEngine::CODE_29AAFE() {
     Sta(0x5C);
     Lda(Ram::Overworld_Mario_XPosLo + x);
     Sec();
-    Sbc(0x20);
+    Sbc(StartXLo()); // (a pack map's start, or $20)
     Sta(0x60);
     LdaImm(0x00);
     Sta(0x66);
     Sta(0x61);
     Sta(0x5D);
     Lda(Ram::Overworld_Mario_XPosLo + x);
-    Cmp(0x20);
+    Cmp(StartXLo());
     if (C()) goto CODE_29AB31;
     LdaImm(0x01);
     Sta(0x66);
@@ -534,6 +540,13 @@ void LevelEngine::CODE_29ABE7() {
     Sta(0x0722 + x);
     Sta(0x0724 + x);
     Sta(0x7E3977 + x);
+    if (packMapStart) {
+        // Not in the cartridge: the camera and the player's screen are the
+        // pack map's start's.
+        LdaImm(StartScreen());
+        Sta(0x0724 + x);
+        Sta(0x7E3977 + x);
+    }
     IncM(0x0728);
     CODE_29AC0E();
 }
@@ -553,6 +566,10 @@ void LevelEngine::CODE_29AC4C() {
     Ldx(Ram::Level_Player_CurrentCharacter);
     LdaImm(0xF0);
     Sta(Ram::Overworld_Mario_XPosLo + x);
+    if (packMapStart) {
+        LdaImm(StartScreen()); // not in the cartridge: on the pack map's start's screen
+        Sta(Ram::Overworld_Mario_XPosHi + x);
+    }
     Ldy(Ram::Global_CurrentWorld);
     Lda(kStartingOverworldPlayerYPos + y);
     Sta(Ram::Overworld_Mario_YPosLo + x);
@@ -568,7 +585,7 @@ void LevelEngine::CODE_29AC61() {
     Sec();
     Sbc(0x02);
     Sta(Ram::Overworld_Mario_XPosLo + x);
-    Cmp(0x20);
+    Cmp(StartXLo());
     if (!Z()) goto CODE_29AC72;
     CODE_29ABB9();
     return;

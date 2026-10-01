@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Games/Common/Foreign.h"
 #include "Games/Common/MapStyle.h"
 
 // Not in the cartridge: where a level's data comes from (docs/EDITOR_PLAN.md
@@ -98,6 +99,7 @@ struct Smb3MapOverlay {
     std::vector<Soup::RomPatch> rom;
     bool hasStart = true;
     uint8_t startScreen = 0, startColumn = 2, startRow = 0;
+    uint8_t screens = 1;
     // The panels that lead to another of the pack's maps (by its index):
     // keyed as a panel is, row << 8 | screen << 4 | column. Entering one
     // loads that map at its start instead of a level.
@@ -105,6 +107,10 @@ struct Smb3MapOverlay {
     // The panels (keyed the same way) that open one of the pack's own levels,
     // whose sprite list may sit in another bank than the cartridge's.
     std::vector<uint16_t> packLevels;
+    // And the panels that play another game's level -- the catalogue's, or
+    // the pack's (ForeignStart::packLevel) -- as a trip into that game (the
+    // randomizer's detour, R4); the lives go in when it is entered.
+    std::vector<std::pair<uint16_t, ForeignRequest>> foreign;
     // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
     int8_t shownDigit = -1;
     // Its style: the behaviours the cartridge gives a world by its number

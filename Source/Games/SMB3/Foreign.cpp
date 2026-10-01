@@ -107,14 +107,18 @@ void Game::EndForeignLevel(ForeignResult result) {
 }
 
 std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
-    const int slot = RandoSlotBeingEntered(battle);
-    if (slot < 0) {
+    // A pack map's panel naming another game's level (Smb3MapOverlay::
+    // foreign), or a randomizer slot dealt one.
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    std::optional<ForeignRequest> request = battle ? std::nullopt : PackMapForeign();
+    const int slot = request ? -1 : RandoSlotBeingEntered(battle);
+    if (!request && slot < 0) {
         return std::nullopt;
     }
-    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
-    std::optional<ForeignRequest> request =
-        ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player),
-                          static_cast<uint16_t>(slot));
+    if (!request) {
+        request = ForeignRequestFor(options_.levelMap[static_cast<size_t>(slot)], R8(Ram::Level_Player_MariosLives + player),
+                                    static_cast<uint16_t>(slot));
+    }
     if (!request) {
         return std::nullopt;
     }
@@ -161,7 +165,7 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
     // (CODE_29E29D) waited forever on a black screen.
     W8(0x7E3955, 0x00);
     W8(0x0713, result == ForeignResult::Died ? 0x01 : 0x00);
-    if (result == ForeignResult::ClearedBoss && Randomizer::Levels(3)[static_cast<size_t>(slot)].Boss()) {
+    if (result == ForeignResult::ClearedBoss && slot >= 0 && Randomizer::Levels(3)[static_cast<size_t>(slot)].Boss()) {
         W8(0x073D + player, 0x01); // the airship's wand: the throne room next
     }
     // CODE_208F57's end of a level (its VBlank wait left out: the NMI is

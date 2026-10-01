@@ -158,6 +158,7 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
     out.startScreen = map.start.screen;
     out.startColumn = map.start.column;
     out.startRow = map.start.row;
+    out.screens = map.screens;
     out.features = map.style.features;
     out.darkScreens = map.style.darkScreens;
     auto patch = [&](uint32_t address, std::vector<uint8_t> bytes) { out.rom.push_back({address, std::move(bytes)}); };
