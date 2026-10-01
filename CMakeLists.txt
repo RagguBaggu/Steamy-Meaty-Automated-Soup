@@ -479,6 +479,11 @@ endif()
 
 # The content packs' check (docs/EDITOR_PLAN.md, E0): the pack format, the
 # layout, and packs built from the cartridge's own levels.
+# E4's music checks (docs/EDITOR_PLAN.md §8): the engine's music muted by
+# its own sound-effect voice bookkeeping.
+add_executable(MusicCheck Tools/MusicCheck/main.cpp)
+target_link_libraries(MusicCheck PRIVATE smas_engine)
+
 add_executable(PackCheck Tools/PackCheck/main.cpp)
 target_link_libraries(PackCheck PRIVATE smas_engine)
 if(WIN32)

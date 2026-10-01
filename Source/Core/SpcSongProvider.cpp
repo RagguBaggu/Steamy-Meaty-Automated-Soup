@@ -1,5 +1,6 @@
 #include "Core/SpcSongProvider.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace Soup::Audio {
@@ -83,7 +84,30 @@ void SpcSongProvider::RenderAudio(int16_t* out, size_t frameCount, int /*sampleR
     // Ignores sampleRateHz -- Snes_Spc always renders at its native 32kHz
     // (real APU output rate); the platform layer's audio stream converts
     // to the device's actual rate (see main.cpp).
-    spc_.play(static_cast<int>(frameCount) * 2, out);
+    if (muted_ == Muted::Nothing) {
+        spc_.play(static_cast<int>(frameCount) * 2, out);
+        return;
+    }
+    // The music muted: before each slice, every voice but the ones the
+    // engine's sound effects own (SetMuted) -- or only those.
+    for (size_t done = 0; done < frameCount;) {
+        const size_t slice = std::min<size_t>(kMuteSliceSamples, frameCount - done);
+        const int effects = spc_.smp_ram()[kSfxVoicesAddress];
+        spc_.mute_voices(muted_ == Muted::Music ? ~effects & 0xFF : effects);
+        spc_.play(static_cast<int>(slice) * 2, out + done * 2);
+        done += slice;
+    }
+}
+
+void SpcSongProvider::SetMuted(Muted muted) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    muted_ = muted;
+    if (muted == Muted::Nothing) spc_.mute_voices(0);
+}
+
+uint8_t SpcSongProvider::PeekRam(uint16_t address) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return spc_.smp_ram()[address];
 }
 
 void SpcSongProvider::UploadApuData(const uint8_t* stream, size_t size) {

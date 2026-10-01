@@ -93,6 +93,27 @@ public:
         return static_cast<double>(lastUploadSamples_) / (2.0 * Snes_Spc::sample_rate);
     }
 
+    // The engine's music silenced, its sound effects not (docs/EDITOR_PLAN.md
+    // §8, E4): while on, every voice the engine's sound effects do not own
+    // right now is muted, a slice at a time (kMuteSliceSamples), so a
+    // replacement track can play beside it on another core. The engine
+    // itself runs exactly as before -- it still "plays" its song, and every
+    // echo the game waits on is its own. The voices sound effects own are
+    // the engine's own bookkeeping, kSfxVoicesAddress (Engine.asm: each
+    // sound-effect stream sets its voice's bit there, 4-7, as it starts and
+    // clears it as it ends; CODE_0607, the music's note-on, keys no voice
+    // whose bit is set).
+    static constexpr uint16_t kSfxVoicesAddress = 0x001A;
+    static constexpr int kMuteSliceSamples = 32; // 1 ms at 32 kHz
+    // (Or the other way round, the sound effects muted and the music not --
+    // for checks: the two together are the whole mix.)
+    enum class Muted : uint8_t { Nothing, Music, SoundEffects };
+    void SetMuted(Muted muted);
+    void SetMusicMuted(bool muted) { SetMuted(muted ? Muted::Music : Muted::Nothing); }
+    Muted MutedPart() const { return muted_; }
+    // A byte of the sound chip's RAM, for checks.
+    uint8_t PeekRam(uint16_t address);
+
 private:
     void ResetToBootImage();
 
@@ -113,6 +134,7 @@ private:
     int nextSfxPortIndex_ = 0;
 
     int lastUploadSamples_ = 0; // see LastUploadSeconds
+    Muted muted_ = Muted::Nothing; // see SetMuted
 };
 
 } // namespace Soup::Audio

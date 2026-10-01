@@ -1691,3 +1691,59 @@ fifteen screens wide, plays and saves correctly in Replace mode and in Add
 mode reached from the warp zone. More than nine map sprites is still left
 for later (the user's call); after Bowser the next map still comes without
 Peach's room.
+
+### E4: the voice-ownership research (2026-10-01)
+
+**The answer is the clean case.** All four games use one sound engine
+(`SMAS/SPC700/Engine.asm`; only the music banks differ), and it keeps the
+voices its sound effects own at **`$1A`**, one bit a voice:
+- each sound-effect stream sets its voice's bit (4-7) as it starts and
+  clears it as it ends (`SET4`-`SET7`/`CLR4`-`CLR7 $1A`); only the engine's
+  two whole resets zero the byte;
+- the music's note-on, `CODE_0607`, keys no voice whose bit is set (`MOV
+  A,$1A / AND A,$47 / BNE`), and the music's other per-voice writes check it
+  the same way. (SMW's engine has the same thing at `$1D`.)
+
+So "the real engine's music muted" is: every voice **not** in `$1A` muted,
+re-read every millisecond. Sound effects are never lost, and nothing about
+the engine changes -- it still plays the original song, silently, and every
+echo the game waits on is its own.
+
+- **In the port:** `SpcSongProvider::SetMuted(Muted::Music)` (and
+  `Muted::SoundEffects`, the other half, for checks): `RenderAudio` renders
+  in 1 ms slices, setting `Snes_Spc::mute_voices` from `$1A` before each.
+  Off by default: the faithful path renders as before.
+- **Checks -- `Tools/MusicCheck`** (new; run from the repo root): the engine
+  image, the main samples and SMB1's music bank uploaded as the games do,
+  SMB1's overworld music on port 2, and an effect on each sound port in turn
+  (the coin on `$2143`, the jump on `$2141`, a kicked shell on `$2140`). Each
+  effect takes one voice in `$1A` while it plays and none before (the coin
+  voice 6, the jump 7, the shell 4); with the music muted the mix is silent
+  until the effect, which still plays; and the music-muted and
+  effects-muted renders add up to the unmuted mix (difference RMS 0.6 against
+  ~800). A/B: with a fixed guess (effects on voices 4-7) in place of `$1A`,
+  the music leaks (RMS 560) -- it uses voices 4-7 too when no effect holds
+  them.
+- **Not a reference:** the effect rendered with no song at all. The song sets
+  the chip's echo and main volume, which the effect is heard through too.
+
+### E4: the steps
+
+1. **The research and the mute** (above).
+2. **The second core.** A second `Snes_Spc` beside the engine's, playing an
+   imported `.spc` (`load_spc`), mixed in with a volume; started when the game
+   sends the replaced song to the music port and stopped when it sends another
+   (star, death, course clear), the engine's music muted meanwhile; silent
+   while the game is paused (each game's pause, surveyed from its port
+   writes). Checks: a replaced track plays while the engine's effects do, and
+   the game's state digest is the same with and without the replacement.
+3. **Built-in tracks from every game.** The second core holding another
+   game's engine image and music bank, sent the song's ID; the catalogue of
+   every game's tracks by name (from the music banks' labels).
+4. **The pack's music.** Per level area and per map: the original, a
+   catalogue track or an imported file (with start trim, volume and a hurry
+   file for SMB1/SMBLL's low-time tempo), in the pack format.
+5. **The editor's Music dropdowns**, with a preview.
+6. **The done-when:** a level plays an imported SMW Central `.spc` with
+   custom samples while every sound effect still plays, and the run's state
+   digest is the same with and without it.
