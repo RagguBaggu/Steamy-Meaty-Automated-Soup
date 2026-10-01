@@ -3,9 +3,10 @@
 // the game with StartForeignLevel.
 //
 // The start is the title's own: its first state's RAM set-up, then what its
-// menu does on Start (TitleScreen_StartGame reads the world, level and
-// lives from the save buffer, which Boot::PrepareDetourLaunch filled with
-// the content's), so the next frame is the level's preview.
+// menu does on Start (the menu's Start branch takes the world and level from
+// SRAM and the save buffer, which Boot::PrepareDetourLaunch filled with the
+// content's, then TitleScreen_StartGame), so the next frame is the level's
+// preview.
 //
 // The level ends at the first of:
 //  - the flagpole walk's end (PlayerState05_LevelEndWalk) or a warp pipe:
@@ -34,6 +35,7 @@
 
 #include <utility>
 
+#include "Core/Bus.h"
 #include "Games/Common/ForeignContent.h"
 #include "Randomizer/Characters.h"
 
@@ -89,6 +91,23 @@ void Game::FinishForeignStart() {
     // before the title's Start uploads the pose.
     currentCharacter_ = start.player.character == 1 ? 0x01 : 0x00;
     unknownRAM0EC2_ = currentCharacter_;
+    // The rest of the title menu's Start branch (TitleScreen_State03_Menu),
+    // which SMBLL's TitleScreen_StartGame -- unlike SMB1's, whose
+    // SetCurrentWorld does it -- leaves to its caller: the world and level the
+    // shell left in SRAM (Boot::PrepareDetourLaunch; InitializeGameState made
+    // the level its sublevel index), the save buffer's player bytes, and hard
+    // mode from world 9 on (A-D are 1-4's areas in hard mode). Without it
+    // every start, a detour's included, was 1-1 (found 2026-09-30 by
+    // SMASEditor --self-test, "every level starts where it says").
+    hardModeActiveFlag_ = 0;
+    currentWorld_ = bus_.Read8(kSRAM_InitialSelectedWorld);
+    currentLevel_ = bus_.Read8(kSRAM_InitialSelectedLevel);
+    currentLevelNumberDisplay_ = unknownRAM0E24_; // $0E24 -> $075C
+    LoadSaveBufferIntoPlayerRAM();                // CODE_0FD051
+    if (currentWorld_ >= 0x09) {
+        ++hardModeActiveFlag_;
+    }
+    startGameCarry_ = false;
     timers0788_[0x2A] = 0x01; // TitleScreen_StartGame's own wait, over
     TitleScreen_StartGame();
     playerCurrentLifeCount_ = start.lives;
