@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Core/Bus.h"
@@ -96,6 +97,9 @@ using Smb3LevelIdentity = std::function<uint32_t(uint32_t address)>;
 // always screen 0, column 2.
 struct Smb3MapOverlay {
     uint8_t world = 0;
+    // A node: the cartridge's own world `world`, nothing laid over it (no
+    // patches, its own style); in Add mode, entering it is leaving the pack.
+    bool node = false;
     std::vector<Soup::RomPatch> rom;
     bool hasStart = true;
     uint8_t startScreen = 0, startColumn = 2, startRow = 0;
@@ -108,10 +112,23 @@ struct Smb3MapOverlay {
     static constexpr uint32_t kWideClearsBytes = 0xF0;
     bool Wide() const { return screens > 4; }
     std::vector<uint8_t> keptWide;
+    // A square of a map to put the player on, with the camera where the map
+    // engine's edge rule would leave it.
+    struct PipeExit {
+        uint8_t screen = 0, column = 0, row = 0;
+        uint16_t camera = 0;
+    };
     // The panels that lead to another of the pack's maps (by its index):
     // keyed as a panel is, row << 8 | screen << 4 | column. Entering one
-    // loads that map at its start instead of a level.
-    std::vector<std::pair<uint16_t, int>> links;
+    // loads that map at its start, or at `arrival`, instead of a level --
+    // at once, or after one of the cartridge's pipe levels (`viaPipe`).
+    struct Link {
+        uint16_t panel = 0;
+        int target = 0;
+        std::optional<PipeExit> arrival;
+        bool viaPipe = false;
+    };
+    std::vector<Link> links;
     // The panels (keyed the same way) that open one of the pack's own levels,
     // whose sprite list may sit in another bank than the cartridge's.
     std::vector<uint16_t> packLevels;
@@ -120,12 +137,7 @@ struct Smb3MapOverlay {
     // randomizer's detour, R4); the lives go in when it is entered.
     std::vector<std::pair<uint16_t, ForeignRequest>> foreign;
     // And the map's own pipes: a panel that plays one of the cartridge's pipe
-    // levels and leaves the player at another square of the map (one way),
-    // with the camera where the map engine's edge rule would leave it.
-    struct PipeExit {
-        uint8_t screen = 0, column = 0, row = 0;
-        uint16_t camera = 0;
-    };
+    // levels and leaves the player at another square of the map (one way).
     std::vector<std::pair<uint16_t, PipeExit>> pipes;
     // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
     int8_t shownDigit = -1;

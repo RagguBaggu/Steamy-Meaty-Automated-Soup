@@ -227,6 +227,8 @@ void ApplyGameOptions(UIContext& ctx) {
         // them; each save of them goes to the pack's own file -- not while
         // testing, which writes no saves.
         smb3.maps = ctx.pack->Smb3Maps();
+        smb3.mapsAdd = ctx.pack->Smb3MapMode() == Packs::MapMode::Add;
+        smb3.mapStart = smb3.mapsAdd ? -1 : 0; // Add: the cartridge's world 1
         if (smb3.maps && ctx.bus) {
             const uint8_t file = static_cast<uint8_t>(ctx.bus->Read8(0x70000E) & 0x03); // SRAM_SMAS_Global_CurrentSaveFile
             smb3.mapProgress = ctx.packMapProgress[file];

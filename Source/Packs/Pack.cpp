@@ -114,6 +114,7 @@ void WriteMap(Writer& w, const Map& map) {
         w.U8(p.content.world);
         w.U8(p.content.levelIndex);
         WriteCell(w, p.content.to);
+        w.U8(static_cast<uint8_t>((p.content.arrive ? 1 : 0) | (p.content.viaPipe ? 2 : 0)));
     }
     for (const MapSprite& sprite : map.sprites) {
         w.U8(sprite.id);
@@ -138,6 +139,7 @@ void WriteMap(Writer& w, const Map& map) {
     w.U8(map.cameraCap);
     w.U32(static_cast<uint32_t>(map.keptClears.size()));
     for (const MapCell& c : map.keptClears) WriteCell(w, c);
+    w.U8(static_cast<uint8_t>(map.cartridgeWorld));
 }
 
 bool ReadMap(Reader& r, Map& map, uint32_t version) {
@@ -165,6 +167,11 @@ bool ReadMap(Reader& r, Map& map, uint32_t version) {
         p.content.world = r.U8();
         p.content.levelIndex = r.U8();
         if (version >= 3) p.content.to = ReadCell(r);
+        if (version >= 4) {
+            const uint8_t flags = r.U8();
+            p.content.arrive = (flags & 1) != 0;
+            p.content.viaPipe = (flags & 2) != 0;
+        }
         map.panels.push_back(std::move(p));
     }
     for (MapSprite& sprite : map.sprites) {
@@ -192,6 +199,8 @@ bool ReadMap(Reader& r, Map& map, uint32_t version) {
     map.cameraCap = r.U8();
     const uint32_t kept = r.U32();
     for (uint32_t i = 0; i < kept && r.Ok(); ++i) map.keptClears.push_back(ReadCell(r));
+    if (version >= 4) map.cartridgeWorld = static_cast<int8_t>(r.U8());
+    if (map.cartridgeWorld < -1 || map.cartridgeWorld > 7) return false;
     // The shape the rest of the port relies on.
     return r.Ok() && map.screens >= 1 && map.screens <= Map::kMaxScreens &&
            map.layout.size() == static_cast<size_t>(map.screens) * Map::kScreenBytes;
@@ -250,6 +259,7 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
     j["name"] = pack.name;
     j["author"] = pack.author;
     j["credits"] = pack.credits;
+    if (!pack.maps.empty()) j["mapMode"] = pack.mapMode == MapMode::Add ? "add" : "replace";
     j["levels"] = nlohmann::ordered_json::array();
     for (const Level& level : pack.levels) {
         j["levels"].push_back({{"name", level.name}, {"game", kGameKeys[static_cast<uint8_t>(level.game)]}});
@@ -314,6 +324,7 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
     pack.name = j.value("name", "");
     pack.author = j.value("author", "");
     pack.credits = j.value("credits", "");
+    pack.mapMode = j.value("mapMode", "replace") == "add" ? MapMode::Add : MapMode::Replace;
     if (j.contains("slots") && j["slots"].is_array()) {
         for (const auto& s : j["slots"]) {
             const std::optional<Game> game = GameFromKey(s.value("game", ""));
@@ -378,10 +389,17 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
                 error = "map \"" + map.name + "\" has a pipe leading off the map";
                 return std::nullopt;
             }
-            if (panel.content.kind == PanelContent::Kind::MapLink && pack.FindMap(panel.content.level) == nullptr) {
-                error = "map \"" + map.name + "\" has a panel leading to map \"" + panel.content.level +
-                        "\", which the pack does not have";
-                return std::nullopt;
+            if (panel.content.kind == PanelContent::Kind::MapLink) {
+                const Map* to = pack.FindMap(panel.content.level);
+                if (to == nullptr) {
+                    error = "map \"" + map.name + "\" has a panel leading to map \"" + panel.content.level +
+                            "\", which the pack does not have";
+                    return std::nullopt;
+                }
+                if (panel.content.arrive && panel.content.to.screen >= to->screens) {
+                    error = "map \"" + map.name + "\" has a link arriving off map \"" + to->name + "\"";
+                    return std::nullopt;
+                }
             }
             const bool named = panel.content.kind == PanelContent::Kind::PackLevel ||
                                (panel.content.kind == PanelContent::Kind::OtherGame && !panel.content.level.empty());

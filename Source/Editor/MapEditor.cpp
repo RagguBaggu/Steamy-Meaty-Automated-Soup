@@ -90,12 +90,51 @@ MapEditor::~MapEditor() {
 
 void MapEditor::Edit(Packs::Pack* pack, int map) {
     if (pack == pack_ && map == map_) return;
+    if (pack && pack != lastPack_) {
+        undo_.clear();
+        redo_.clear();
+        lastPack_ = pack;
+    }
     pack_ = pack;
     map_ = map;
-    undo_.clear();
-    redo_.clear();
     panel_ = lock_ = -1;
     stale_ = true;
+    if (!pack) return;
+    if (pickingArrival_ && map != pickingArrival_->target) pickingArrival_.reset(); // another map picked by hand
+    if (map == returnMap_) {
+        panel_ = returnPanel_;
+        tool_ = Tool::Panels;
+    }
+    returnMap_ = -1;
+}
+
+void MapEditor::Forget() {
+    Edit(nullptr, -1);
+    undo_.clear();
+    redo_.clear();
+    lastPack_ = nullptr;
+    pickingArrival_.reset();
+    returnMap_ = -1;
+}
+
+bool MapEditor::PickArrival() {
+    const Packs::Map* map = Current();
+    if (!map || panel_ < 0 || panel_ >= static_cast<int>(map->panels.size())) return false;
+    const Packs::PanelContent& content = map->panels[static_cast<size_t>(panel_)].content;
+    const Packs::Map* target = content.kind == Packs::PanelContent::Kind::MapLink ? pack_->FindMap(content.level) : nullptr;
+    if (!target) return false;
+    pickingArrival_ = ArrivalPick{map_, panel_, static_cast<int>(target - pack_->maps.data())};
+    if (host_.show) host_.show(pickingArrival_->target);
+    return true;
+}
+
+void MapEditor::EndArrivalPick() {
+    // Back to the link's own map, the link picked again.
+    if (!pickingArrival_) return;
+    returnMap_ = pickingArrival_->map;
+    returnPanel_ = pickingArrival_->panel;
+    pickingArrival_.reset();
+    if (host_.show) host_.show(returnMap_);
 }
 
 Packs::Map* MapEditor::Current() {
@@ -105,9 +144,10 @@ Packs::Map* MapEditor::Current() {
 
 void MapEditor::Change() {
     if (Packs::Map* map = Current()) {
-        undo_.push_back(*map);
-        if (static_cast<int>(undo_.size()) > kUndoDepth) undo_.erase(undo_.begin());
-        redo_.clear();
+        std::vector<Packs::Map>& undo = undo_[map_];
+        undo.push_back(*map);
+        if (static_cast<int>(undo.size()) > kUndoDepth) undo.erase(undo.begin());
+        redo_[map_].clear();
     }
 }
 
@@ -118,27 +158,46 @@ void MapEditor::Edited() {
 
 void MapEditor::Undo() {
     Packs::Map* map = Current();
-    if (!map || undo_.empty()) return;
-    redo_.push_back(*map);
-    *map = undo_.back();
-    undo_.pop_back();
+    std::vector<Packs::Map>& undo = undo_[map_];
+    if (!map || undo.empty()) return;
+    redo_[map_].push_back(*map);
+    *map = undo.back();
+    undo.pop_back();
     panel_ = lock_ = -1;
     Edited();
 }
 
 void MapEditor::Redo() {
     Packs::Map* map = Current();
-    if (!map || redo_.empty()) return;
-    undo_.push_back(*map);
-    *map = redo_.back();
-    redo_.pop_back();
+    std::vector<Packs::Map>& redo = redo_[map_];
+    if (!map || redo.empty()) return;
+    undo_[map_].push_back(*map);
+    *map = redo.back();
+    redo.pop_back();
     panel_ = lock_ = -1;
+    Edited();
+}
+
+void MapEditor::Rename(Packs::Map& map, const std::string& name) {
+    Change();
+    const std::string old = map.name;
+    map.name = name;
+    // Links to it follow it.
+    for (Packs::Map& other : pack_->maps) {
+        for (Packs::MapPanel& p : other.panels) {
+            if (p.content.kind == Packs::PanelContent::Kind::MapLink && p.content.level == old) p.content.level = name;
+        }
+    }
     Edited();
 }
 
 void MapEditor::HandleKeys() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        pickingPipeEnd_ = false;
+        EndArrivalPick();
+    }
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) Undo();
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) Redo();
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) && tool_ == Tool::Panels && panel_ >= 0) {
@@ -269,7 +328,9 @@ std::string MapEditor::PanelName(const Packs::PanelContent& content) const {
             }
             return std::string(GameShortName(content.game)) + " (a level it does not have)";
         }
-        case Packs::PanelContent::Kind::MapLink: return "the map \"" + content.level + "\"";
+        case Packs::PanelContent::Kind::MapLink:
+            return "the map \"" + content.level + "\"" + (content.arrive ? " at a square" : "") +
+                   (content.viaPipe ? ", through a pipe level" : "");
         case Packs::PanelContent::Kind::Pipe:
             std::snprintf(text, sizeof text, "a pipe to screen %u, column %u, row %u", content.to.screen, content.to.column,
                           content.to.row);
@@ -300,6 +361,11 @@ void MapEditor::DrawCanvas(int zoom) {
             ImGui::SetScrollX(ImGui::GetScrollX() - (io.MouseWheel + io.MouseWheelH) * 64.0f * scale);
         }
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+    }
+    if (pickingArrival_ && pickingArrival_->target == map_) {
+        ImGui::TextColored(ImVec4(0.5f, 0.85f, 1.0f, 1.0f), "Click the square the link arrives on (Esc: cancel).");
+    } else if (map->Node()) {
+        ImGui::TextDisabled("The cartridge's own World %d, as it is: a node, not edited.", map->cartridgeWorld + 1);
     }
     const ImVec2 size(LevelCanvas::kScreenWidth * scale, static_cast<float>(screensHeight_) * scale);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -366,7 +432,25 @@ void MapEditor::DrawCanvas(int zoom) {
         ImGui::SetTooltip("screen %u, column %u, row %u: tile $%02X%s%s", cell.screen, cell.column, cell.row,
                           map->layout[layoutAt], panelHere >= 0 ? "\npanel: " : "",
                           panelHere >= 0 ? PanelName(map->panels[static_cast<size_t>(panelHere)].content).c_str() : "");
-        switch (tool_) {
+        if (pickingArrival_ && pickingArrival_->target == map_) {
+            // A link's arrival: set on the link's own map (its undo), and back there.
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                const ArrivalPick pick = *pickingArrival_;
+                if (pick.map < static_cast<int>(pack_->maps.size()) &&
+                    pick.panel < static_cast<int>(pack_->maps[static_cast<size_t>(pick.map)].panels.size())) {
+                    Packs::Map& source = pack_->maps[static_cast<size_t>(pick.map)];
+                    undo_[pick.map].push_back(source);
+                    redo_[pick.map].clear();
+                    Packs::PanelContent& link = source.panels[static_cast<size_t>(pick.panel)].content;
+                    link.to = cell;
+                    link.arrive = true;
+                    dirty_ = true;
+                }
+                EndArrivalPick();
+            }
+        } else if (map->Node()) {
+            // The cartridge's own world: shown, not edited.
+        } else switch (tool_) {
             case Tool::Tiles:
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) brush_ = map->layout[layoutAt];
                 if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -459,13 +543,23 @@ void MapEditor::DrawInspector() {
     if (stale_) Rebuild();
     ImGui::Text("Map: %s", map->name.c_str());
     ImGui::SameLine();
-    ImGui::BeginDisabled(undo_.empty());
+    ImGui::BeginDisabled(undo_[map_].empty());
     if (ImGui::SmallButton("Undo")) Undo();
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(redo_.empty());
+    ImGui::BeginDisabled(redo_[map_].empty());
     if (ImGui::SmallButton("Redo")) Redo();
     ImGui::EndDisabled();
+    if (map->Node()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("A node: the cartridge's own World %d, as it is -- nothing of it is laid out. It takes its "
+                           "place in the campaign like any map, and links lead to it (at its start, or at any of its "
+                           "squares). In Add mode, entering it is going back to the cartridge's own game.",
+                           map->cartridgeWorld + 1);
+        std::string name = map->name;
+        if (InputString("Name", name) && !name.empty() && (name == map->name || !pack_->FindMap(name))) Rename(*map, name);
+        return;
+    }
 
     static const char* const kTools[] = {"Tiles", "Panels", "Sprites", "Start", "Locks"};
     int tool = static_cast<int>(tool_);
@@ -513,18 +607,7 @@ void MapEditor::DrawInspector() {
 
     if (ImGui::CollapsingHeader("Map", ImGuiTreeNodeFlags_DefaultOpen)) {
         std::string name = map->name;
-        if (InputString("Name", name) && !name.empty() && (name == map->name || !pack_->FindMap(name))) {
-            Change();
-            const std::string old = map->name;
-            map->name = name;
-            // Links to it follow it.
-            for (Packs::Map& other : pack_->maps) {
-                for (Packs::MapPanel& p : other.panels) {
-                    if (p.content.kind == Packs::PanelContent::Kind::MapLink && p.content.level == old) p.content.level = name;
-                }
-            }
-            Edited();
-        }
+        if (InputString("Name", name) && !name.empty() && (name == map->name || !pack_->FindMap(name))) Rename(*map, name);
         std::string label = map->label;
         if (InputString("World digit", label, 1)) {
             Change();
@@ -704,12 +787,33 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
                     if (ImGui::Selectable(other.name.c_str(), other.name == panel.content.level)) {
                         Change();
                         panel.content.level = other.name;
+                        panel.content.arrive = false; // (its square was another map's)
                         Edited();
                     }
                 }
                 ImGui::EndCombo();
             }
-            ImGui::TextDisabled("Entering it goes to that map's start.");
+            bool arrive = panel.content.arrive;
+            if (ImGui::Checkbox("Arrive at a square of it", &arrive)) {
+                Change();
+                panel.content.arrive = arrive;
+                Edited();
+            }
+            if (arrive) {
+                ImGui::Text("At screen %u, column %u, row %u", panel.content.to.screen, panel.content.to.column, panel.content.to.row);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Pick it on that map")) PickArrival();
+            } else {
+                ImGui::TextDisabled("Entering it goes to that map's start.");
+            }
+            bool viaPipe = panel.content.viaPipe;
+            if (ImGui::Checkbox("Through a pipe level first", &viaPipe)) {
+                Change();
+                panel.content.viaPipe = viaPipe;
+                Edited();
+            }
+            ImGui::TextDisabled(viaPipe ? "One of SMB3's pipe levels plays on the way; the link is\ntaken once it is cleared."
+                                        : "At once, as the warp zone's pipes.");
             break;
         }
         case Packs::PanelContent::Kind::Pipe: {
@@ -884,6 +988,13 @@ void MapEditor::DrawWarnings(const Packs::Map& map) {
         } else if (panel.content.to.screen < map.screens && panel.content.to.row >= 2 && panel.content.to.row <= 10 &&
                    map.Tile(panel.content.to) != 0xBC) {
             warnings.push_back("A pipe's other end is not a pipe tile ($BC): the map marks where the player comes out.");
+        }
+    }
+    for (const Packs::MapPanel& panel : map.panels) {
+        if (panel.content.kind != Packs::PanelContent::Kind::MapLink || !panel.content.arrive) continue;
+        const Packs::Map* target = pack_->FindMap(panel.content.level);
+        if (target && panel.content.to.screen >= target->screens) {
+            warnings.push_back("A link arrives off map \"" + target->name + "\": pick its square again.");
         }
     }
     for (size_t i = 0; i < map.locks.size(); ++i) {

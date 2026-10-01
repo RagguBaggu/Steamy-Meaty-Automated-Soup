@@ -18,7 +18,7 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 3; // 2: SMB3 maps; 3: map pipes
+inline constexpr uint32_t kFormatVersion = 4; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -93,7 +93,7 @@ struct PanelContent {
         PackLevel,      // the pack's SMB3 level named `level`
         OtherGame,      // another game's level: the catalogue's (game, world, level), or the pack's `level`
         RandomizerSlot, // reserved for the randomizer's own maps (§9a): a slot the run fills
-        MapLink,        // the pack's map named `level`, entered at its start (a warp pipe, a path off the edge)
+        MapLink,        // the pack's map named `level`, entered at its start or `to` (a warp pipe, a path off the edge)
         Pipe,           // a pipe to the square `to` on the same map, through one of the cartridge's pipe levels
     };
     Kind kind = Kind::Vanilla;
@@ -105,7 +105,9 @@ struct PanelContent {
     std::string level;
     Game game = Game::Smb1;
     uint8_t world = 0, levelIndex = 0;
-    MapCell to; // a Pipe's other end (one way: a pipe back is a panel there)
+    MapCell to; // a Pipe's other end (one way: a pipe back is a panel there); a MapLink's arrival
+    bool arrive = false;  // MapLink: the player arrives at `to` on that map, not at its start
+    bool viaPipe = false; // MapLink: through one of the cartridge's pipe levels first, as a map pipe
     bool operator==(const PanelContent&) const = default;
 };
 
@@ -164,6 +166,11 @@ uint8_t PresetDarkScreens(uint8_t preset);
 
 struct Map {
     static constexpr int kRows = 9;         // rows 2-10
+    // A node: the cartridge's own world (0-7) as it is, a campaign entry and
+    // a link's target like any map. Its layout and panels are a copy of the
+    // cartridge's for the editor to show; nothing of them is laid out.
+    int8_t cartridgeWorld = -1;
+    bool Node() const { return cartridgeWorld >= 0; }
     static constexpr int kScreenBytes = 0x90;
     static constexpr int kMaxScreens = 15;  // the layout buffers' (a map past 4 keeps its clears in spare WRAM)
     static constexpr int kSpriteSlots = 9;
@@ -192,6 +199,12 @@ struct Map {
     bool operator==(const Map&) const = default;
 };
 
+// How a pack's SMB3 maps meet the cartridge's worlds.
+enum class MapMode : uint8_t {
+    Replace, // the maps are the game: a new game starts on the first
+    Add,     // the cartridge's game, with the pack's maps reached from it (the warp zone)
+};
+
 struct Pack {
     std::string id; // stable across edits: saves are kept under it
     std::string name;
@@ -200,6 +213,7 @@ struct Pack {
     std::vector<Level> levels;
     std::vector<Slot> slots;
     std::vector<Map> maps; // SMB3's, in campaign order
+    MapMode mapMode = MapMode::Replace;
     const Level* Find(const std::string& name) const;
     const Map* FindMap(const std::string& name) const;
     bool operator==(const Pack&) const = default;

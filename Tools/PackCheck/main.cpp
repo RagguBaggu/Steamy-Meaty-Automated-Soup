@@ -141,7 +141,22 @@ Packs::Pack SamplePack() {
     m.returnMusic = 0x07;
     m.cameraCap = 0x10;
     m.keptClears = {{0, 4, 5}, {1, 13, 9}};
-    p.maps = {m};
+    // A node (the cartridge's world 3), and a link to it arriving on a
+    // square through a pipe level; the maps added to the cartridge's worlds.
+    Packs::Map node;
+    node.name = "World 3, as it is";
+    node.cartridgeWorld = 2;
+    node.style.levelsWorld = 2;
+    node.layout = Pattern(Packs::Map::kScreenBytes, 13);
+    Packs::PanelContent link;
+    link.kind = Packs::PanelContent::Kind::MapLink;
+    link.level = node.name;
+    link.arrive = true;
+    link.to = {0, 9, 4};
+    link.viaPipe = true;
+    m.panels.push_back({{1, 14, 2}, link});
+    p.maps = {m, node};
+    p.mapMode = Packs::MapMode::Add;
     return p;
 }
 

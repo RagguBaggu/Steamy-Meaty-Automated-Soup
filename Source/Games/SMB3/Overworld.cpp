@@ -100,9 +100,12 @@ void Game::EnterPackMap() {
     const int count = static_cast<int>(options_.maps->size());
     // A saved game's maps: this file's, if its Enhanced Save block says it
     // saved on a pack map (an erased or new file's block says not).
+    // ($01: on a pack map; $02: in the cartridge's worlds in between -- Add
+    // mode, or past the campaign's end.)
     namespace Ex = Games::SMAS::EnhancedSave;
     const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
-    const bool saved = !foreign_ && R8(block + Ex::kSmb3PackMapValid) == 0x01;
+    const uint8_t valid = foreign_ ? 0x00 : R8(block + Ex::kSmb3PackMapValid);
+    const bool saved = valid == 0x01 || valid == 0x02;
     if (packClears_.size() != static_cast<size_t>(count)) {
         packClears_.clear();
         for (const Smb3MapOverlay& m : *options_.maps) packClears_.emplace_back(PackClearsSize(m), 0);
@@ -113,31 +116,63 @@ void Game::EnterPackMap() {
         }
     }
     // Which map: a link's or the throne room's, else the one being played,
-    // else a saved game's, else the campaign's start.
+    // else -- the game's first way in -- a saved game's, else the campaign's
+    // start. -1: the cartridge's world in $0727.
     int next = packMap_;
-    if (pendingPackMap_ >= 0) {
+    if (pendingPackMap_ != kNoPackMap) {
         next = pendingPackMap_;
-    } else if (next < 0) {
-        next = saved ? R16(block + Ex::kSmb3PackMap) : options_.mapStart;
+    } else if (!packEntered_) {
+        next = valid == 0x01 ? R16(block + Ex::kSmb3PackMap) : valid == 0x02 ? kLeavePack : options_.mapStart;
     }
-    next = std::clamp(next, 0, count - 1);
-    pendingPackMap_ = -1;
-    // The map left keeps its clears.
-    if (packMap_ >= 0) packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
+    packEntered_ = true;
+    pendingPackMap_ = kNoPackMap;
+    next = std::min(next, count - 1);
+    uint8_t world = R8(Ram::Global_CurrentWorld);
+    if (next >= 0 && options_.mapsAdd && (*options_.maps)[static_cast<size_t>(next)].node) {
+        // Add mode: the cartridge's own world is the cartridge's game.
+        world = (*options_.maps)[static_cast<size_t>(next)].world;
+        next = -1;
+    }
+    next = std::max(next, -1);
+    // The map left keeps its clears; so does the cartridge's world left for
+    // one (Enhanced Save), which NewGame_CODE_2080B9 would keep but for this.
+    if (packMap_ >= 0) {
+        packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
+    } else if (next >= 0 && options_.enhancedSave && !foreign_ && clearsWorld_ >= 0) {
+        WorldClearsLoad();
+        WorldClearsKeep();
+        clearsWorld_ = -1;
+    }
     packMap_ = next;
+    const Smb3MapOverlay* map = packMap_ >= 0 ? &(*options_.maps)[static_cast<size_t>(packMap_)] : nullptr;
+    W8(Ram::Global_CurrentWorld, map ? map->world : world);
+    if (map && !map->node) {
+        bus_.SetRomPatches(map->rom);
+        romPatched_ = true;
+    } else if (romPatched_) {
+        bus_.ClearRomPatches(); // the cartridge's own world
+        romPatched_ = false;
+    }
+}
+
+const Smb3MapOverlay* Game::PackMapLaid() const {
+    if (packMap_ < 0) return nullptr;
     const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
-    W8(Ram::Global_CurrentWorld, map.world);
-    bus_.SetRomPatches(map.rom);
-    romPatched_ = true;
+    return map.node ? nullptr : &map;
+}
+
+int Game::NextPackMap() const {
+    return packMap_ + 1 < static_cast<int>(options_.maps->size()) ? packMap_ + 1 : kLeavePack;
 }
 
 std::optional<Smb3MapProgress> Game::PackMapProgress() const {
-    if (packMap_ < 0) return std::nullopt;
+    // On a pack map, or in the cartridge's worlds in between (map -1).
+    if (!packEntered_ || packClears_.empty()) return std::nullopt;
     Smb3MapProgress progress;
     progress.map = packMap_;
     progress.clears = packClears_;
     // The map being played: its clears as they are now.
-    progress.clears[static_cast<size_t>(packMap_)] = PackClearsOut();
+    if (packMap_ >= 0) progress.clears[static_cast<size_t>(packMap_)] = PackClearsOut();
     return progress;
 }
 
@@ -169,12 +204,12 @@ uint16_t Game::PackMapPanelKey() const {
                                  (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
 }
 
-std::optional<int> Game::PackMapLink() const {
+std::optional<Smb3MapOverlay::Link> Game::PackMapLink() const {
     // A plain panel (no map sprite entered) on a pack map.
     if (packMap_ < 0 || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
     const uint16_t key = PackMapPanelKey();
-    for (const auto& [panel, target] : (*options_.maps)[static_cast<size_t>(packMap_)].links) {
-        if (panel == key) return target;
+    for (const Smb3MapOverlay::Link& link : (*options_.maps)[static_cast<size_t>(packMap_)].links) {
+        if (link.panel == key) return link;
     }
     return std::nullopt;
 }
@@ -201,13 +236,13 @@ std::optional<ForeignRequest> Game::PackMapForeign() const {
 }
 
 bool Game::MapStyle(uint32_t feature, bool cartridge) const {
-    if (packMap_ < 0) return cartridge;
-    return ((*options_.maps)[static_cast<size_t>(packMap_)].features & feature) != 0;
+    const Smb3MapOverlay* map = PackMapLaid();
+    return map ? (map->features & feature) != 0 : cartridge;
 }
 
 bool Game::MapDark(uint8_t screen, bool cartridge) const {
-    if (packMap_ < 0) return cartridge;
-    return screen < 8 && (((*options_.maps)[static_cast<size_t>(packMap_)].darkScreens >> screen) & 1) != 0;
+    const Smb3MapOverlay* map = PackMapLaid();
+    return map ? screen < 8 && ((map->darkScreens >> screen) & 1) != 0 : cartridge;
 }
 
 uint8_t Game::ShownWorld() const {
@@ -219,21 +254,29 @@ uint8_t Game::ShownWorld() const {
 }
 
 void Game::PlacePackMapStart() {
-    // Where CODE_29A700 puts both players at X $20: the map's own start,
-    // with the camera on its screen.
-    if (packMap_ < 0 || !options_.maps) return;
-    const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
-    if (!map.hasStart) return;
-    const uint8_t xLo = static_cast<uint8_t>(map.startColumn << 4), xHi = map.startScreen;
-    // The camera where the map engine's edge scroll (CODE_238D15) would leave
-    // it, so the map does not open with a scroll: half a screen back for a
-    // start in its screen's first $21 pixels, half a screen on for one at $D0
-    // or more, as far as the map goes (and not on a map with no edge scroll).
-    int camera = xHi * 256;
-    if (!(map.features & kFeatureNoEdgeScroll)) {
-        if (xLo < 0x21 && camera > 0) camera -= 0x80;
-        else if (xLo >= 0xD0 && camera + 0x80 <= (map.screens - 1) * 256) camera += 0x80;
+    // Where CODE_29A700 puts both players at X $20: the square a link
+    // arrives at (on any map, the cartridge's worlds too), else the map's own
+    // start, with the camera on its screen.
+    Smb3MapOverlay::PipeExit at;
+    if (const std::optional<Smb3MapOverlay::PipeExit> arrival = std::exchange(arrival_, std::nullopt)) {
+        at = *arrival;
+    } else {
+        const Smb3MapOverlay* map = options_.maps ? PackMapLaid() : nullptr;
+        if (!map || !map->hasStart) return;
+        at = {map->startScreen, map->startColumn, map->startRow, static_cast<uint16_t>(map->startScreen * 256)};
+        // The camera where the map engine's edge scroll (CODE_238D15) would
+        // leave it, so the map does not open with a scroll: half a screen back
+        // for a start in its screen's first $21 pixels, half a screen on for
+        // one at $D0 or more, as far as the map goes (and not on a map with no
+        // edge scroll).
+        const uint8_t xLo = static_cast<uint8_t>(map->startColumn << 4);
+        if (!(map->features & kFeatureNoEdgeScroll)) {
+            if (xLo < 0x21 && at.camera > 0) at.camera = static_cast<uint16_t>(at.camera - 0x80);
+            else if (xLo >= 0xD0 && at.camera + 0x80 <= (map->screens - 1) * 256) at.camera = static_cast<uint16_t>(at.camera + 0x80);
+        }
     }
+    const uint8_t xLo = static_cast<uint8_t>(at.column << 4), xHi = at.screen;
+    const int camera = at.camera;
     // The players CODE_29A700 placed: player 2 only in a two-player game.
     for (uint32_t x = 0; x < R8(Ram::Global_TwoPlayerGameFlag); ++x) {
         W8(0x7E3977 + x, xHi);
@@ -251,7 +294,7 @@ void Game::PlacePackMapStart() {
     W8(0x7E3982, xLo);
     // And its row, where CODE_29A700 writes the start table's: that table
     // has no entry for the warp zone's slot (the overlay patches the others').
-    const uint8_t y = static_cast<uint8_t>(map.startRow << 4);
+    const uint8_t y = static_cast<uint8_t>(at.row << 4);
     for (uint32_t x = 0; x < R8(Ram::Global_TwoPlayerGameFlag); ++x) W8(0x7E3975 + x, y);
     W8(Ram::Level_Player_XPosHi, y); // ($43/$44: the map's copies of the players' rows)
     W8(Ram::Level_NorSpr_XPosHi, y);
@@ -424,6 +467,7 @@ void Game::InitOverworld_CODE_29A700() {
 
 bool Game::MapLoad_CODE_2080E5() {
     pipeExit_.reset(); // not in the cartridge: a pack pipe's trip is over (its controller placed the player)
+    linkAfterLevel_.reset(); // or a link's through a pipe level, lost to a game over
     WriteNmiTimen(0x00);
     if (R8(Ram::Global_LoadOverworldMusicBank) != 0) {
         UploadMusicBankOverworld();

@@ -154,9 +154,9 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         }, this);
     }
     engine.SetDrawbridges(options_.drawbridges); // not in the cartridge: Archipelago's drawbridge option
-    if (packMap_ >= 0) {
+    if (const Smb3MapOverlay* laid = PackMapLaid()) {
         // A pack map's style and start.
-        const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
+        const Smb3MapOverlay& map = *laid;
         engine.packMapFeatures = map.features;
         if (map.hasStart) engine.packMapStart = LevelEngine::PackStart{map.startScreen, static_cast<uint8_t>(map.startColumn << 4)};
         engine.wideClears = map.Wide();
@@ -487,12 +487,18 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
     // CODE_2086FB.
-    if (const std::optional<int> link = battle != 0 ? std::nullopt : PackMapLink()) {
+    if (const std::optional<Smb3MapOverlay::Link> link = battle != 0 ? std::nullopt : PackMapLink()) {
         // Not in the cartridge: a pack map's panel leading to another map --
-        // entered at its start, as the warp zone's pipes enter a world.
-        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
-        pendingPackMap_ = *link;
-        return Next::Map_2080B9;
+        // entered at its start or the link's square, as the warp zone's pipes
+        // enter a world; or, through a pipe level, once that is cleared
+        // (ReturnToMap_CODE_2090BF).
+        if (!link->viaPipe) {
+            W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+            pendingPackMap_ = link->target;
+            arrival_ = link->arrival;
+            return Next::Map_2080B9;
+        }
+        linkAfterLevel_ = *link;
     }
     pipeExit_ = battle != 0 ? std::nullopt : PackMapPipe(); // not in the cartridge: a pack map's pipe
     if (RandoPanelLocked(battle != 0)) {
@@ -527,6 +533,18 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         // World 9 (the warp zone): the chosen world, then a new map.
         W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
         W8(Ram::Global_CurrentWorld, R8(0x042A));
+        // Not in the cartridge: with a pack's map being played (the whistle
+        // brings the cartridge's warp zone), the pack's first map in that
+        // world's slot, else the cartridge's own world.
+        if (packMap_ >= 0) {
+            pendingPackMap_ = kLeavePack;
+            for (size_t i = 0; i < options_.maps->size(); ++i) {
+                if ((*options_.maps)[i].world == R8(Ram::Global_CurrentWorld)) {
+                    pendingPackMap_ = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
         return Next::Map_2080B9;
     }
     // CODE_208710.
@@ -1094,6 +1112,17 @@ Game::Next Game::LevelDone_CODE_208F7C() {
     ClearPages_CODE_2097F2(0x06);
     W8(Ram::Level_ShakeLayer1YOffset, 0x00);
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    if (R8(0x0713) == 0 && R8(Ram::Level_TriggerEndingFlag) != 0 && packMap_ >= 0 && NextPackMap() >= 0) {
+        // Not in the cartridge: a pack's campaign goes on after Bowser, to its
+        // next map, as the throne room's CODE_208FC2 goes on to the next world.
+        W8(Ram::Level_TriggerEndingFlag, 0x00);
+        const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+        uint8_t y = static_cast<uint8_t>(player == 0 ? 0x1F : 0x1F + 0x23);
+        for (uint8_t i = 0; i < 3; ++i, ++y) W8(IndividualPlayerData::ReserveSlots(0) + y, R8(Ram::Level_Player_CurrentScoreHi + i));
+        W8(0xFF, 0x28);
+        pendingPackMap_ = NextPackMap();
+        return Next::Map_2080B9;
+    }
     if (R8(0x0713) == 0 && R8(Ram::Level_TriggerEndingFlag) != 0) {
         W8(0xFF, 0xA8);
         W8(Ram::Global_CurrentVBlankRoutinePath, 0x20);
@@ -1244,7 +1273,9 @@ Game::Next Game::ThroneRoom_CODE_208FC2() {
         }
         W8(Ram::Global_CurrentWorld, next);
     }
-    if (packMap_ >= 0) pendingPackMap_ = packMap_ + 1; // not in the cartridge: a pack's next map (EnterPackMap)
+    // Not in the cartridge: a pack's next map (EnterPackMap), or past the
+    // campaign's end the cartridge's next world.
+    if (packMap_ >= 0) pendingPackMap_ = NextPackMap();
     return Next::Map_2080B9;
 }
 
@@ -1376,6 +1407,13 @@ Game::Next Game::ReturnToMap_CODE_2090BF() {
     // CODE_209164.
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     W8(Ram::Overworld_CurrentProcess, process);
+    if (const std::optional<Smb3MapOverlay::Link> link = std::exchange(linkAfterLevel_, std::nullopt); link && process == 0x06) {
+        // Not in the cartridge: a pack map's link through a pipe level, cleared
+        // -- on to its map (LevelFromMap_CODE_208691).
+        pendingPackMap_ = link->target;
+        arrival_ = link->arrival;
+        return Next::Map_2080B9;
+    }
     return Next::Map_2080E5;
 }
 

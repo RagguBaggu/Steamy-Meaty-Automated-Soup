@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
                                      if (!looks[static_cast<size_t>(world)]) looks[static_cast<size_t>(world)] = CaptureLook(world);
                                      return looks[static_cast<size_t>(world)] ? &*looks[static_cast<size_t>(world)] : nullptr;
                                  },
-                                 &machine.bus});
+                                 &machine.bus, [&](int m) { selected = kPackMapBase + m; }});
     auto SavePack = [&]() {
         if (!pack) return;
         std::string error;
@@ -500,6 +500,7 @@ int main(int argc, char** argv) {
             smb3.levelIdentity = playPack->Smb3Identity();
             smb3.maps = playPack->Smb3Maps();
             smb3.mapStart = playMap;
+            smb3.mapsAdd = playPack->Smb3MapMode() == Packs::MapMode::Add;
             cart->Smb3().SetOptions(smb3);
         }
         // Re-armed every frame: a launch builds a fresh module.
@@ -939,6 +940,22 @@ int main(int argc, char** argv) {
             sio.AddKeyEvent(key, false);
             if (ctrl) sio.AddKeyEvent(ImGuiMod_Ctrl, false);
             scriptWait = 2;
+        } else if (op == "arrival") {
+            scriptCheck(mapEditor.PickArrival(), "the picked panel is a link, its arrival being picked");
+            scriptWait = 4;
+        } else if (op == "expect-arrival") {
+            // expect-arrival MAP SCREEN COLUMN ROW: a link of the pack's map MAP arrives there.
+            size_t on = 0;
+            line >> on;
+            const Packs::MapCell c = cell();
+            bool found = false;
+            for (const Packs::MapPanel& p : pack && on < pack->maps.size() ? pack->maps[on].panels : std::vector<Packs::MapPanel>{}) {
+                found = found || (p.content.kind == Packs::PanelContent::Kind::MapLink && p.content.arrive && p.content.to == c);
+            }
+            char what[96];
+            std::snprintf(what, sizeof what, "a link on map %zu arrives at screen %u column %u row %u", on + 1, c.screen, c.column, c.row);
+            scriptCheck(found, what);
+            scriptCheck(mapEditor.Map() == static_cast<int>(on), "and the editor is back on map " + std::to_string(on + 1));
         } else if (op == "save") {
             SavePack();
         } else if (op == "play") {
@@ -1086,7 +1103,7 @@ int main(int argc, char** argv) {
                 std::string error;
                 std::optional<Packs::Pack> opened = Packs::Load(packFolder, error);
                 if (opened) {
-                    mapEditor.Edit(nullptr, -1);
+                    mapEditor.Forget();
                     pack = std::move(opened);
                     mapEditor.MarkSaved();
                     selected = pack->maps.empty() ? 0 : kPackMapBase;
@@ -1098,7 +1115,7 @@ int main(int argc, char** argv) {
             }
             ImGui::SameLine();
             if (ImGui::Button("New")) {
-                mapEditor.Edit(nullptr, -1);
+                mapEditor.Forget();
                 pack = Packs::Pack{};
                 pack->id = std::filesystem::path(packFolder).filename().string();
                 pack->name = pack->id;
@@ -1111,6 +1128,19 @@ int main(int argc, char** argv) {
             ImGui::BeginDisabled(!pack);
             if (ImGui::Button(mapEditor.Dirty() ? "Save*" : "Save")) SavePack();
             ImGui::EndDisabled();
+            if (pack) {
+                // The pack's maps against the cartridge's worlds (Packs::MapMode).
+                int mode = pack->mapMode == Packs::MapMode::Add ? 1 : 0;
+                bool changed = ImGui::RadioButton("Replace the worlds", &mode, 0);
+                ImGui::SameLine();
+                changed = ImGui::RadioButton("Add to them", &mode, 1) || changed;
+                if (changed) {
+                    pack->mapMode = mode == 1 ? Packs::MapMode::Add : Packs::MapMode::Replace;
+                    mapEditor.MarkDirty();
+                }
+                ImGui::TextDisabled(mode == 1 ? "Add: a new game is the cartridge's own; the maps are\nreached from it (the warp zone)."
+                                              : "Replace: a new game starts on the first map.");
+            }
             if (!packStatus.empty()) ImGui::TextWrapped("%s", packStatus.c_str());
         }
         const std::span<const Randomizer::LevelEntry> levels =
@@ -1125,7 +1155,8 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < pack->maps.size(); ++i) {
                 ImGui::PushID(static_cast<int>(i));
                 const int key = kPackMapBase + static_cast<int>(i);
-                if (ImGui::Selectable(pack->maps[i].name.c_str(), selected == key)) selected = key;
+                const std::string label = pack->maps[i].Node() ? pack->maps[i].name + "  (node)" : pack->maps[i].name;
+                if (ImGui::Selectable(label.c_str(), selected == key)) selected = key;
                 ImGui::PopID();
             }
             if (pack->maps.empty()) ImGui::TextDisabled("None yet: copy a world into the pack to start one.");
@@ -1153,18 +1184,37 @@ int main(int argc, char** argv) {
                 std::string name = "World " + std::to_string(selected + 1);
                 for (int n = 2; pack->FindMap(name); ++n) name = "World " + std::to_string(selected + 1) + " (" + std::to_string(n) + ")";
                 if (std::optional<Packs::Map> copy = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(selected), name)) {
-                    mapEditor.Edit(nullptr, -1);
+                    mapEditor.Forget();
                     pack->maps.push_back(std::move(*copy));
                     selected = kPackMapBase + static_cast<int>(pack->maps.size()) - 1;
                     packStatus = "Copied; not saved yet.";
                 }
             }
+            // Or the world itself, as it is: a node of the campaign.
+            ImGui::BeginDisabled(selected >= 8);
+            if (ImGui::Button("Add it as a node")) {
+                if (!pack) {
+                    pack = Packs::Pack{};
+                    pack->id = std::filesystem::path(packFolder).filename().string();
+                    pack->name = pack->id;
+                }
+                std::string name = "World " + std::to_string(selected + 1) + " (the cartridge's)";
+                for (int n = 2; pack->FindMap(name); ++n) name = "World " + std::to_string(selected + 1) + " (the cartridge's, " + std::to_string(n) + ")";
+                if (std::optional<Packs::Map> node = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(selected), name)) {
+                    node->cartridgeWorld = static_cast<int8_t>(selected);
+                    mapEditor.Forget();
+                    pack->maps.push_back(std::move(*node));
+                    selected = kPackMapBase + static_cast<int>(pack->maps.size()) - 1;
+                    packStatus = "Added as a node; not saved yet.";
+                }
+            }
+            ImGui::EndDisabled();
         } else if (gameTab == kMapsTab && pack && selected - kPackMapBase < static_cast<int>(pack->maps.size())) {
             const size_t i = static_cast<size_t>(selected - kPackMapBase);
             // The campaign order: the throne room leads to the next map.
             ImGui::BeginDisabled(i == 0);
             if (ImGui::Button("Up")) {
-                mapEditor.Edit(nullptr, -1);
+                mapEditor.Forget();
                 std::swap(pack->maps[i], pack->maps[i - 1]);
                 --selected;
                 canvasKey = -1;
@@ -1173,7 +1223,7 @@ int main(int argc, char** argv) {
             ImGui::SameLine();
             ImGui::BeginDisabled(i + 1 >= pack->maps.size());
             if (ImGui::Button("Down")) {
-                mapEditor.Edit(nullptr, -1);
+                mapEditor.Forget();
                 std::swap(pack->maps[i], pack->maps[i + 1]);
                 ++selected;
                 canvasKey = -1;
@@ -1181,7 +1231,7 @@ int main(int argc, char** argv) {
             ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button("Remove")) {
-                mapEditor.Edit(nullptr, -1);
+                mapEditor.Forget();
                 const std::string name = pack->maps[i].name;
                 pack->maps.erase(pack->maps.begin() + static_cast<ptrdiff_t>(i));
                 // Links to it go back to the cartridge's 1-1.
@@ -1194,7 +1244,7 @@ int main(int argc, char** argv) {
                 canvasKey = -1;
                 packStatus = "Removed; not saved yet.";
             }
-            ImGui::TextDisabled("Up/Down: the campaign order (a throne room\nleads to the next map).");
+            ImGui::TextDisabled("Up/Down: the campaign order (a throne room, or\nBowser, leads to the next map).");
         }
         ImGui::EndDisabled();
 

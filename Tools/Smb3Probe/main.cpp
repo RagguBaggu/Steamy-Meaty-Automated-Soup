@@ -25,6 +25,7 @@
 //   Smb3Probe --map-warp [SHOT.ppm]
 //   Smb3Probe --map-wide [SHOT.ppm]
 //   Smb3Probe --map-pipes [SHOT.ppm]
+//   Smb3Probe --map-campaign [DIR]     (DIR: the pack written there too, for the editor)
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -261,6 +262,7 @@ struct Rig {
     // starts on (RunMapAb); unset: the cartridge's worlds.
     Games::Smb3Maps maps;
     int mapStart = 0;
+    bool mapsAdd = false;
     std::optional<Games::Smb3MapProgress> mapProgress;
     std::function<void(const Games::Smb3MapProgress&)> mapProgressSaved;
     // Run by Boot once the assets are on the bus, before the cartridge.
@@ -357,6 +359,7 @@ struct Rig {
             options.levelIdentity = levelIdentity;
             options.maps = maps;
             options.mapStart = mapStart;
+            options.mapsAdd = mapsAdd;
             options.mapProgress = mapProgress;
             options.mapProgressSaved = mapProgressSaved;
             cart->Smb3().SetOptions(options);
@@ -3281,6 +3284,244 @@ int RunMapPipes(const std::string& shot) {
     return ok ? 0 : 1;
 }
 
+// --map-campaign: a campaign with a node in it (E3 step 3). Three maps --
+// "Start" (world 1's copy), "World 3" (a node: the cartridge's own world 3)
+// and "Last" (world 1's copy again, its levels counting as world 4) -- run
+// as five scenarios on fresh machines:
+//  A. Start's 1-1 is a link to World 3 arriving on 3-1's square: World 3 is
+//     the cartridge's (the ROM view unpatched) with Mario on that square;
+//     then 3-1's end staged as Bowser's leads on to the next map, Last.
+//  B. Start's 1-2 is a link to Last through a pipe level, arriving on its
+//     1-3 square: the pipe level plays; a death there leaves the link
+//     untaken, a clear takes it.
+//  C. On Last, the throne room: past the campaign's end, the cartridge's
+//     world 5 (the pack left); a save there, and a fresh machine resuming in
+//     the cartridge's world 5 with Last's clears still kept.
+//  D. Add mode: a new game is the cartridge's world 1; and from Start (as
+//     the editor starts on a map) the link to World 3 leaves the pack for
+//     the cartridge's own world 3, on 3-1's square.
+int RunMapCampaign(const std::string& saveDir) {
+    namespace Ram = Games::SMB3::Ram;
+    Packs::Pack pack;
+    pack.id = "smb3probe-map-campaign";
+    Packs::MapCell arrive3, arriveLast;
+    uint32_t pipeLevel = 0;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        auto firstNormal = [](uint8_t world, int nth) {
+            for (const Randomizer::LevelEntry& level : Randomizer::Levels(3)) {
+                if (level.world == world && level.kind == Randomizer::LevelKind::Normal && nth-- == 0) return level.id;
+            }
+            return uint16_t{0};
+        };
+        auto cellOf = [](uint16_t id) {
+            return Packs::MapCell{static_cast<uint8_t>((id & 0xFF) >> 4), static_cast<uint8_t>(id & 0x0F), static_cast<uint8_t>((id >> 8) & 0x0F)};
+        };
+        arrive3 = cellOf(firstNormal(2, 0));
+        arriveLast = cellOf(firstNormal(0, 2));
+        std::optional<Packs::Map> start = Packs::Smb3VanillaMap(scratch.bus, 0, "Start");
+        std::optional<Packs::Map> world3 = Packs::Smb3VanillaMap(scratch.bus, 2, "World 3");
+        std::optional<Packs::Map> last = Packs::Smb3VanillaMap(scratch.bus, 0, "Last");
+        if (!start || !world3 || !last) return 1;
+        for (Packs::MapPanel& p : start->panels) {
+            if (p.content.vanilla == 0x0204) {
+                p.content = {};
+                p.content.kind = Packs::PanelContent::Kind::MapLink;
+                p.content.level = "World 3";
+                p.content.arrive = true;
+                p.content.to = arrive3;
+            } else if (p.content.vanilla == 0x0208) {
+                p.content = {};
+                p.content.kind = Packs::PanelContent::Kind::MapLink;
+                p.content.level = "Last";
+                p.content.arrive = true;
+                p.content.to = arriveLast;
+                p.content.viaPipe = true;
+            }
+        }
+        world3->cartridgeWorld = 2;
+        last->style.levelsWorld = 3;
+        pack.maps.push_back(std::move(*start));
+        pack.maps.push_back(std::move(*world3));
+        pack.maps.push_back(std::move(*last));
+        // The pipe level the runtime picks: the first map pipe's.
+        for (uint8_t world = 0; world < 8 && pipeLevel == 0; ++world) {
+            const std::optional<Packs::Map> m = Packs::Smb3VanillaMap(scratch.bus, world, "");
+            for (const Packs::MapPanel& panel : m ? m->panels : std::vector<Packs::MapPanel>{}) {
+                if (m->Tile(panel.cell) != 0xBC) continue;
+                uint8_t tileset = 0;
+                uint32_t sprites = 0;
+                std::string why;
+                Packs::VanillaPanels(scratch.bus)(panel.content, tileset, pipeLevel, sprites, why);
+                break;
+            }
+        }
+    }
+    if (!saveDir.empty()) {
+        std::string error;
+        if (!Packs::Save(pack, saveDir, error)) std::fprintf(stderr, "save: %s\n", error.c_str());
+    }
+    int failures = 0;
+    auto report = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    struct Machine {
+        std::unique_ptr<Rig> r;
+        std::shared_ptr<const Packs::Installed> installed;
+        uint8_t W(uint32_t a) const { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); }
+        void Poke(uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); }
+        int MapNow() const {
+            const std::optional<Games::Smb3MapProgress> p = r->cart->Smb3().PackMapProgress();
+            return p ? p->map : -99;
+        }
+        bool OnMap() const { return r->cart->ActiveGameX2() == 0x08 && W(Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D; }
+        bool Idle() {
+            for (int f = 0; f < 3000 && !OnMap(); ++f) r->Frame(0, false);
+            return OnMap();
+        }
+        void Stand(const Packs::MapCell& c) {
+            Poke(Games::SMB3::Ram::Overworld_Mario_XPosLo, static_cast<uint8_t>(c.column << 4));
+            Poke(Games::SMB3::Ram::Overworld_Mario_XPosHi, c.screen);
+            Poke(Games::SMB3::Ram::Overworld_Mario_YPosLo, static_cast<uint8_t>(c.row << 4));
+            r->Frame(0, false);
+        }
+        void Enter() {
+            // A until the map is left.
+            for (int f = 0; f < 600 && OnMap(); ++f) r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+        }
+        bool At(const Packs::MapCell& c) const {
+            const int camera = W(0x0211) * 256 + W(0x0210);
+            const int x = W(Games::SMB3::Ram::Overworld_Mario_XPosHi) * 256 + W(Games::SMB3::Ram::Overworld_Mario_XPosLo);
+            return W(Games::SMB3::Ram::Overworld_Mario_XPosHi) == c.screen && W(Games::SMB3::Ram::Overworld_Mario_XPosLo) == (c.column << 4) &&
+                   W(Games::SMB3::Ram::Overworld_Mario_YPosLo) == (c.row << 4) && x >= camera && x + 16 <= camera + 256;
+        }
+        // The level being played ends, staged ($0713: a death).
+        void EndLevel(bool died, bool bowser = false) {
+            for (int f = 0; f < 300; ++f) r->Frame(0, false);
+            if (bowser) Poke(Games::SMB3::Ram::Level_TriggerEndingFlag, 0x01);
+            Poke(0x0713, died ? 0x01 : 0x00);
+            Poke(0x0014, 0x01);
+        }
+    };
+    const Packs::Pack* packPtr = &pack;
+    auto boot = [&](int mapStart, bool add, const std::vector<uint8_t>* sram = nullptr,
+                    std::optional<Games::Smb3MapProgress> progress = std::nullopt) {
+        Machine m;
+        m.r = std::make_unique<Rig>();
+        m.r->relocate = false;
+        m.r->mapStart = mapStart;
+        m.r->mapsAdd = add;
+        m.r->mapProgress = progress;
+        std::shared_ptr<const Packs::Installed>* slot = &m.installed;
+        m.r->beforeCart = [packPtr, slot](Rig& rig) {
+            std::string error;
+            *slot = Packs::Installed::Install(*packPtr, rig.bus, error);
+            if (*slot) rig.maps = (*slot)->Smb3Maps();
+            else std::fprintf(stderr, "install: %s\n", error.c_str());
+        };
+        if (!m.r->Boot() || !m.installed) std::exit(1);
+        if (sram) std::copy(sram->begin(), sram->end(), m.r->bus.SRAMData());
+        m.r->bus.Write8(0x70000E, 0x00);
+        m.r->cart->DebugLaunchFromGameSelect(0x08, sram ? 0x04 : 0x00, 0x00);
+        for (int f = 0; f < 2400 && m.W(0x0103) == 0; ++f) m.r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+        m.Idle();
+        return m;
+    };
+    char text[256];
+
+    { // A.
+        Machine m = boot(0, false);
+        report(m.MapNow() == 0 && m.r->bus.RomPatched(), "A: a new game starts on Start, laid over the ROM");
+        m.Stand({0, 4, 2});
+        m.Enter();
+        m.Idle();
+        std::snprintf(text, sizeof text, "A: Start's 1-1 leads to the node World 3 (map %d, world byte %u, ROM view %s) on 3-1's square (%s)",
+                      m.MapNow() + 1, m.W(Ram::Global_CurrentWorld) + 1u, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's",
+                      m.At(arrive3) ? "there" : "NOT there");
+        report(m.MapNow() == 1 && m.W(Ram::Global_CurrentWorld) == 2 && !m.r->bus.RomPatched() && m.At(arrive3), text);
+        m.Enter();
+        m.EndLevel(false, true);
+        m.Idle();
+        std::snprintf(text, sizeof text, "A: Bowser beaten on World 3 leads on to Last (map %d, world byte %u, ROM view %s)",
+                      m.MapNow() + 1, m.W(Ram::Global_CurrentWorld) + 1u, m.r->bus.RomPatched() ? "patched" : "NOT patched");
+        report(m.MapNow() == 2 && m.W(Ram::Global_CurrentWorld) == 3 && m.r->bus.RomPatched(), text);
+    }
+    { // B.
+        Machine m = boot(0, false);
+        const uint8_t lives = m.W(Ram::Level_Player_MariosLives);
+        m.Stand({0, 8, 2});
+        m.Enter();
+        for (int f = 0; f < 300; ++f) m.r->Frame(0, false);
+        const uint32_t level = m.W(0x1EBB) | (m.W(0x1EBC) << 8) | (m.W(0x1EBD) << 16);
+        std::snprintf(text, sizeof text, "B: Start's 1-2 plays the pipe level first (level $%06X, want $%06X)", level, pipeLevel);
+        report(!m.OnMap() && level == pipeLevel, text);
+        m.EndLevel(true);
+        m.Idle();
+        std::snprintf(text, sizeof text, "B: a death there leaves the link untaken (map %d, lives %u -> %u)", m.MapNow() + 1, lives,
+                      m.W(Ram::Level_Player_MariosLives));
+        report(m.MapNow() == 0 && m.W(Ram::Level_Player_MariosLives) == lives - 1, text);
+        for (int f = 0; f < 120; ++f) m.r->Frame(0, false);
+        m.Stand({0, 8, 2});
+        m.Enter();
+        m.EndLevel(false);
+        m.Idle();
+        std::snprintf(text, sizeof text, "B: a clear takes it, to Last (map %d, world byte %u) on its 1-3 square (%s)", m.MapNow() + 1,
+                      m.W(Ram::Global_CurrentWorld) + 1u, m.At(arriveLast) ? "there" : "NOT there");
+        report(m.MapNow() == 2 && m.W(Ram::Global_CurrentWorld) == 3 && m.At(arriveLast), text);
+    }
+    { // C.
+        Machine m = boot(2, false);
+        constexpr uint32_t kClearByte = 0x1D0A; // row 2, column 10: bit $80
+        m.Poke(kClearByte, static_cast<uint8_t>(m.W(kClearByte) | 0x80));
+        m.Poke(0x073D, 0x01);
+        m.Stand({0, 12, 8});
+        int f = 0;
+        for (; f < 6000 && !(m.MapNow() == -1 && m.OnMap()); ++f) m.r->Frame((f % 30) < 2 ? Soup::Input::kA : 0, false);
+        std::snprintf(text, sizeof text, "C: the throne room past the campaign's end is the cartridge's world 5 (map %d, world byte %u, ROM view %s)",
+                      m.MapNow() + 1, m.W(Ram::Global_CurrentWorld) + 1u, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's");
+        report(m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 4 && !m.r->bus.RomPatched(), text);
+        std::optional<Games::Smb3MapProgress> saved;
+        m.r->mapProgressSaved = [&saved](const Games::Smb3MapProgress& progress) { saved = progress; };
+        m.r->Frame(0, false);
+        m.r->cart->Smb3().DebugCallRoutine(0x00922D); // SMB3_SaveGame_Main
+        namespace Ex = Games::SMAS::EnhancedSave;
+        const uint8_t valid = m.r->bus.Read8(Ex::Block(0) + Ex::kSmb3PackMapValid);
+        const bool kept = saved && saved->clears.size() == 3 && (saved->clears[2][0x0A] & 0x80);
+        std::snprintf(text, sizeof text, "C: the save there reports the cartridge's worlds (map %d, valid $%02X) with Last's clears (%s)",
+                      saved ? saved->map + 1 : -98, valid, kept ? "kept" : "NOT kept");
+        report(saved && saved->map == -1 && valid == 0x02 && kept, text);
+        if (saved) {
+            const std::vector<uint8_t> sram(m.r->bus.SRAMData(), m.r->bus.SRAMData() + m.r->bus.SRAMSize());
+            Machine again = boot(0, false, &sram, saved);
+            const std::optional<Games::Smb3MapProgress> now = again.r->cart->Smb3().PackMapProgress();
+            std::snprintf(text, sizeof text, "C: a fresh machine resumes in the cartridge's world %u (map %d, ROM view %s), Last's clears %s",
+                          again.W(Ram::Global_CurrentWorld) + 1u, again.MapNow() + 1, again.r->bus.RomPatched() ? "PATCHED" : "the cartridge's",
+                          now && now->clears.size() == 3 && (now->clears[2][0x0A] & 0x80) ? "kept" : "NOT kept");
+            report(again.OnMap() && again.MapNow() == -1 && again.W(Ram::Global_CurrentWorld) == 4 && !again.r->bus.RomPatched() && now &&
+                       now->clears.size() == 3 && (now->clears[2][0x0A] & 0x80),
+                   text);
+        }
+    }
+    { // D.
+        Machine m = boot(-1, true);
+        std::snprintf(text, sizeof text, "D: Add mode's new game is the cartridge's world %u (map %d, ROM view %s)",
+                      m.W(Ram::Global_CurrentWorld) + 1u, m.MapNow() + 1, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's");
+        report(m.OnMap() && m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 0 && !m.r->bus.RomPatched(), text);
+        Machine e = boot(0, true);
+        e.Stand({0, 4, 2});
+        e.Enter();
+        e.Idle();
+        std::snprintf(text, sizeof text, "D: in Add mode the link to World 3 leaves the pack (map %d, world byte %u, ROM view %s) on 3-1's square (%s)",
+                      e.MapNow() + 1, e.W(Ram::Global_CurrentWorld) + 1u, e.r->bus.RomPatched() ? "PATCHED" : "the cartridge's",
+                      e.At(arrive3) ? "there" : "NOT there");
+        report(e.MapNow() == -1 && e.W(Ram::Global_CurrentWorld) == 2 && !e.r->bus.RomPatched() && e.At(arrive3), text);
+    }
+    std::printf("\nMAP-CAMPAIGN: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -3562,7 +3803,7 @@ int main(int argc, char** argv) {
     bool mapAbTamper = false;
     std::string mapStartShot;
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -3642,6 +3883,10 @@ int main(int argc, char** argv) {
         else if (a == "--map-links") mode = Mode::MapLinks;
         else if (a == "--map-styles") mode = Mode::MapStyles;
         else if (a == "--map-games") mode = Mode::MapGames;
+        else if (a == "--map-campaign") {
+            mode = Mode::MapCampaign;
+            if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
+        }
         else if (a == "--map-pipes") {
             mode = Mode::MapPipes;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -3718,6 +3963,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapWarp) return RunMapWarp(mapStartShot);
     if (mode == Mode::MapWide) return RunMapWide(mapStartShot);
     if (mode == Mode::MapPipes) return RunMapPipes(mapStartShot);
+    if (mode == Mode::MapCampaign) return RunMapCampaign(mapStartShot);
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();

@@ -176,7 +176,7 @@ void Game::SaveGame_CODE_00922D() {
         // clears to the pack's own file (Options::mapProgressSaved).
         namespace Ex = Games::SMAS::EnhancedSave;
         const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
-        W8(block + Ex::kSmb3PackMapValid, 0x01);
+        W8(block + Ex::kSmb3PackMapValid, progress->map >= 0 ? 0x01 : 0x02);
         W16(block + Ex::kSmb3PackMap, static_cast<uint16_t>(progress->map));
         if (options_.mapProgressSaved) options_.mapProgressSaved(*progress);
     }
@@ -195,6 +195,8 @@ void Game::SaveGame_CODE_00922D() {
             WorldClearsLoad();
             WorldClearsKeep();
             WorldClearsWrite();
+        } else if (!foreign_ && worldClearsLoaded_) {
+            WorldClearsWrite(); // (the ones a pack map was left for, EnterPackMap kept)
         }
     }
     W8(0x7FFF03, 0x00);

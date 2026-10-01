@@ -1554,3 +1554,53 @@ The steps:
   square with the camera showing him, both ends still pipes. (Walking the
   cave's far pipe by script was given up: its ceiling pipe never took the
   scripted jumps.) PackCheck's round trip carries a pipe panel.
+
+### E3, step 3: nodes, Add mode, links that arrive anywhere (2026-10-01)
+
+- **Nodes:** a campaign entry can be one of the cartridge's worlds as it is
+  (`Map::cartridgeWorld`, 0-7; pack format 4). Nothing of it is laid out (the
+  ROM view is the cartridge's, its style the cartridge's: `Game::PackMapLaid`
+  is null for it), but it is a map like any other: it has its place in the
+  campaign, links lead to it, and it keeps its own clears. The node carries a
+  copy of the world for the editor to show; the editor does not edit it
+  ("Add it as a node" beside "Copy this world into the pack").
+- **Replace and Add** (`Pack::mapMode`, in `pack.json`): Replace is E2's -- a
+  new game starts on the first map. In Add mode a new game is the cartridge's
+  own (`Options::mapStart = -1`, `mapsAdd`), the pack's maps are reached from
+  it (step 4's warp-zone hub), and entering a node is going back to the
+  cartridge's own game for that world. Leaving the cartridge's worlds for a
+  pack map keeps the world's clears (Enhanced Save) as entering the next world
+  would. A save in the cartridge's worlds with the pack's maps behind it is
+  marked `$02` in the Enhanced Save block (`$01`: on a pack map), and still
+  writes every map's clears to the pack's own file.
+- **Past the campaign's end, and after Bowser:** the throne room after the
+  last map leads to the cartridge's next world (it used to load the last map
+  again); Bowser beaten on a map with another after it leads on to that map,
+  as the throne room does, instead of the ending (`Game::NextPackMap`). The
+  cartridge's warp zone, reached from a pack map by the whistle, leads to the
+  pack's first map in the chosen world's slot, else the cartridge's world
+  (read against the flow, not yet probed: it used to load the pack map just
+  left again).
+- **Links that arrive anywhere** (the user's request): a link can name the
+  square it arrives on, on any map, a node too (`PanelContent::arrive` and
+  `to`; `Smb3MapOverlay::Link::arrival`, the camera settled by the edge rule,
+  placed by `PlacePackMapStart`). The editor's "Pick it on that map" shows the
+  target map, takes a click there and comes back to the link (each map now
+  has its own undo history; the pick is undone on the link's map).
+- **Through a pipe level, optional** (the user's request): off, a link is
+  instant, like the warp zone's pipes; on (`PanelContent::viaPipe`), the
+  cartridge's pipe level plays first and the link is taken once it is
+  cleared (`ReturnToMap_CODE_2090BF`); a death there leaves it untaken.
+- **Checks:** `Smb3Probe --map-campaign [DIR]`, five scenarios on fresh
+  machines, each check A/B-proved by breaking its mechanism once: a link into
+  a node arriving on 3-1's square with the ROM view unpatched, Bowser beaten
+  there leading on, the pipe-level link (the pipe level's data, a death, a
+  clear), the throne room past the end with a save there resumed on a fresh
+  machine, and Add mode's new game and node. `SMASEditor --ui-script` drives
+  the arrival pick (new verbs `arrival` and `expect-arrival`); PackCheck's
+  round trip carries a node, an arriving pipe-level link and Add mode.
+- **Unchanged:** `--map-ab` 77/77, `--panel-ab 60 --vanilla-pack` 77/77,
+  every other map probe, the editor self-test, RandomizerCheck `--only
+  detour`.
+- **Not yet:** after Bowser the next map comes without Peach's room; the
+  warp-zone hub into the pack's maps in Add mode is step 4.

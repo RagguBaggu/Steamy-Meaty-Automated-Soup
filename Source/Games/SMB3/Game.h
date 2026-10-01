@@ -330,14 +330,17 @@ public:
         // (Games/Common/LevelSource.h). Unset: its own address.
         Smb3LevelIdentity levelIdentity;
         // A content pack's maps (docs/EDITOR_PLAN.md §3, E2), in campaign
-        // order, and the one a new game starts on. Each way into a world
-        // lays the active map into its slot's tables (EnterPackMap). Unset:
-        // the cartridge's worlds.
+        // order, and the one a new game starts on (-1: the cartridge's world
+        // 1). Each way into a world lays the active map into its slot's
+        // tables (EnterPackMap). Unset: the cartridge's worlds. Add mode
+        // (Packs::MapMode): a node is the cartridge's own world, as the
+        // cartridge plays it.
         Smb3Maps maps;
         int mapStart = 0;
+        bool mapsAdd = false;
         // Where this file's save left the pack's maps (the pack's own file:
         // the map and every map's clears), used when the file's Enhanced Save
-        // block says it saved on a pack map; else a new game, on mapStart.
+        // block says it saved with them; else a new game, on mapStart.
         // And where each save of a pack map's progress goes.
         std::optional<Smb3MapProgress> mapProgress;
         std::function<void(const Smb3MapProgress&)> mapProgressSaved;
@@ -615,9 +618,9 @@ private:
     // start after CODE_29A700's.
     void EnterPackMap();
     void PlacePackMapStart();
-    // The panel under the player leads to another pack map: its index. Or
+    // The panel under the player leads to another pack map: the link. Or
     // plays another game's level: the trip's request.
-    std::optional<int> PackMapLink() const;
+    std::optional<Smb3MapOverlay::Link> PackMapLink() const;
     std::optional<ForeignRequest> PackMapForeign() const;
     uint16_t PackMapPanelKey() const;
     // Or is one of its pipes: where it leaves the player.
@@ -639,6 +642,11 @@ private:
     // whether a map screen is in darkness, the same way.
     bool MapStyle(uint32_t feature, bool cartridge) const;
     bool MapDark(uint8_t screen, bool cartridge) const;
+    // The pack map laid over the ROM, if one is (a node is the cartridge's).
+    const Smb3MapOverlay* PackMapLaid() const;
+    // The campaign's next map after the one being played (the throne room,
+    // Bowser), or kLeavePack past its end.
+    int NextPackMap() const;
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
     // The two loads return whether they fall into CODE_20843B (true) or
     // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.
@@ -791,7 +799,12 @@ private:
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
     int packMap_ = -1;                          // the pack map being played (Options::maps), or -1
-    int pendingPackMap_ = -1;                   // the map the next way into a world enters (a link, the throne room)
+    static constexpr int kNoPackMap = -1, kLeavePack = -2;
+    int pendingPackMap_ = kNoPackMap;           // the map the next way into a world enters (a link, the throne room),
+                                                // or kLeavePack: the cartridge's world $0727 names
+    bool packEntered_ = false;                  // EnterPackMap has picked the game's first map
+    std::optional<Smb3MapOverlay::PipeExit> arrival_;  // where a link puts the player on its map (PlacePackMapStart)
+    std::optional<Smb3MapOverlay::Link> linkAfterLevel_; // a link through a pipe level, taken once it is cleared
     std::optional<Smb3MapOverlay::PipeExit> pipeExit_; // a pack map's pipe being travelled (PackMapPipe)
     std::vector<std::vector<uint8_t>> packClears_; // each pack map's $1D00-$1D7F while another is played
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)

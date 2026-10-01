@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,8 @@ class Bus;
 // The inspector beside it has the map's settings (name, label, style, music,
 // screens), the picked panel's content, the sprite slots and the locks, and
 // meters and warnings for what the game cannot take. Undo and redo cover
-// every change. The pack itself (opening, saving) is the caller's.
+// every change, each map its own. A node (the cartridge's own world, E3) is
+// shown but not edited. The pack itself (opening, saving) is the caller's.
 namespace Editor {
 
 class MapEditor {
@@ -38,6 +40,9 @@ public:
         // The cartridge (its ROM: the cartridge's panels for the content
         // picker, and which tiles a panel can stand on).
         const Soup::Bus* cartridge = nullptr;
+        // Shows another of the pack's maps (the caller's list picks it, and
+        // Edit follows): a link's arrival is picked on its target map.
+        std::function<void(int map)> show;
     };
     explicit MapEditor(Host host) : host_(std::move(host)) {}
     ~MapEditor();
@@ -45,10 +50,14 @@ public:
     // The pack being edited and the map in it (-1: none). The pack must
     // outlive the editor's use of it.
     void Edit(Packs::Pack* pack, int map);
+    // Edit(nullptr, -1), and the undo history gone: the pack's maps were
+    // moved or removed, or another pack is opened.
+    void Forget();
     int Map() const { return map_; }
     // True once anything was changed since the last MarkSaved.
     bool Dirty() const { return dirty_; }
     void MarkSaved() { dirty_ = false; }
+    void MarkDirty() { dirty_ = true; } // a change of the caller's (the pack's map mode)
 
     // The canvas (fills the current window's content region) and the
     // inspector (into the current window).
@@ -64,6 +73,9 @@ public:
     void SetTool(int tool) { tool_ = static_cast<Tool>(tool); }
     void SetBrush(uint8_t tile) { brush_ = tile; }
     bool SquareOnScreen(const Packs::MapCell& cell, ImVec2& centre) const;
+    // The picked panel's link: pick the square it arrives on, on its target
+    // map (the inspector's "Pick it on that map"). False: no link picked.
+    bool PickArrival();
 
 private:
     enum class Tool { Tiles, Panels, Sprites, Start, Locks };
@@ -77,6 +89,7 @@ private:
     int PanelAt(const Packs::MapCell& cell);
     bool Enterable(uint8_t tile) const;
     std::string PanelName(const Packs::PanelContent& content) const;
+    void Rename(Packs::Map& map, const std::string& name);
     void DrawPanelInspector(Packs::Map& map);
     void DrawStyleInspector(Packs::Map& map);
     void DrawSpriteInspector(Packs::Map& map);
@@ -88,13 +101,22 @@ private:
     Packs::Pack* pack_ = nullptr;
     int map_ = -1;
     bool dirty_ = false;
-    std::vector<Packs::Map> undo_, redo_;
+    std::map<int, std::vector<Packs::Map>> undo_, redo_; // by map
+    Packs::Pack* lastPack_ = nullptr; // the pack the undo history is of
     bool stroke_ = false;      // a drag that is one undo step
     Tool tool_ = Tool::Tiles;
     uint8_t brush_ = 0x4F;
     int panel_ = -1;           // the picked panel (an index in map.panels)
     bool draggingPanel_ = false;
     bool pickingPipeEnd_ = false; // the next click on the map is the picked pipe's other end
+    // A link's arrival being picked on its target map: the link's map and
+    // panel, and the target; then the panel to pick again on coming back.
+    struct ArrivalPick {
+        int map = -1, panel = -1, target = -1;
+    };
+    std::optional<ArrivalPick> pickingArrival_;
+    int returnMap_ = -1, returnPanel_ = -1;
+    void EndArrivalPick();
     int spriteSlot_ = 2;
     int lock_ = -1;
     // The drawn map and the tile picker, and what they were drawn from.

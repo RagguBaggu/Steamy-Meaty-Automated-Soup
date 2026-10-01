@@ -103,6 +103,7 @@ void Put24(std::vector<uint8_t>& out, uint32_t v) {
 } // namespace
 
 uint8_t MapSlot(const Map& map) {
+    if (map.Node()) return static_cast<uint8_t>(map.cartridgeWorld);
     return (map.style.features & kFeatureWarpZone) ? kWarpZone : map.style.levelsWorld;
 }
 

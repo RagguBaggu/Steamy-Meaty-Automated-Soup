@@ -38,6 +38,8 @@ public:
     // SMB3's maps, in campaign order, each ready to be laid into its slot
     // (Packs/MapOverlay.h); null when the pack has none.
     Games::Smb3Maps Smb3Maps() const { return smb3Maps_; }
+    // Whether they replace the cartridge's worlds or are added to them.
+    MapMode Smb3MapMode() const { return mapMode_; }
 
     const Layout& Placed() const { return layout_; }
     // How many times a source has handed out a pack's area: coverage for
@@ -80,6 +82,7 @@ private:
     std::map<uint16_t, int> smb_[2];      // [0] SMB1, [1] SMBLL: slot (world << 4 | level-ID index) -> level
     std::map<uint16_t, int> smb3_;        // map panel -> level
     Games::Smb3Maps smb3Maps_;
+    MapMode mapMode_ = MapMode::Replace;
     std::map<uint32_t, uint32_t> identity_; // SMB3: a placed area's address -> the address it answers as
     mutable int uses_ = 0;
     mutable std::map<uint16_t, int> fellThrough_;

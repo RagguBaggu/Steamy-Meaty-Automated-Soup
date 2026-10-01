@@ -1,5 +1,6 @@
 #include "Packs/Runtime.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "Core/Bus.h"
@@ -9,6 +10,20 @@
 namespace Packs {
 
 namespace {
+
+// A square of `map` as the game puts the player there: the camera where the
+// map engine's edge scroll (CODE_238D15) would leave it -- half a screen back
+// in a screen's first $21 pixels, half on at $D0 or more, as far as the map
+// goes, and not on a map with no edge scroll.
+Games::Smb3MapOverlay::PipeExit Arrival(const Map& map, const MapCell& to) {
+    Games::Smb3MapOverlay::PipeExit exit{to.screen, to.column, to.row, static_cast<uint16_t>(to.screen * 256)};
+    const uint8_t xLo = static_cast<uint8_t>(to.column << 4);
+    if (!(map.style.features & kFeatureNoEdgeScroll)) {
+        if (xLo < 0x21 && exit.camera > 0) exit.camera = static_cast<uint16_t>(exit.camera - 0x80);
+        else if (xLo >= 0xD0 && exit.camera + 0x80 <= (map.screens - 1) * 256) exit.camera = static_cast<uint16_t>(exit.camera + 0x80);
+    }
+    return exit;
+}
 
 // SMB3's map sprites that pick their own level (CODE_29C06F: the airship,
 // the N-Spade, the blue Toad house, the coin ship, the unused fleet); every
@@ -104,7 +119,15 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                                       std::string& why) {
         switch (content.kind) {
             case PanelContent::Kind::Vanilla: return vanilla(content, tileset, level, sprites, why);
+            case PanelContent::Kind::MapLink:
             case PanelContent::Kind::Pipe:
+                if (content.kind == PanelContent::Kind::MapLink && !content.viaPipe) {
+                    // Taken for a link before the level is loaded.
+                    tileset = standInTileset;
+                    level = standInLevel;
+                    sprites = standInSprites;
+                    return true;
+                }
                 if (!pipeLevel) {
                     why = "the cartridge's map pipes were not found";
                     return false;
@@ -131,6 +154,18 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
     };
     auto maps = std::make_shared<std::vector<Games::Smb3MapOverlay>>();
     for (const Map& map : pack.maps) {
+        if (map.Node()) {
+            // The cartridge's own world: nothing to lay out.
+            Games::Smb3MapOverlay node;
+            node.node = true;
+            node.world = static_cast<uint8_t>(map.cartridgeWorld);
+            node.hasStart = false;
+            node.screens = std::max<uint8_t>(map.screens, 1);
+            node.features = PresetFeatures(node.world);
+            node.darkScreens = PresetDarkScreens(node.world);
+            maps->push_back(std::move(node));
+            continue;
+        }
         std::optional<Games::Smb3MapOverlay> overlay = BuildMapOverlay(map, bus, resolve, MapPlacement::Front, error);
         if (!overlay) {
             error = "map \"" + map.name + "\": " + error;
@@ -140,10 +175,14 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
         // cartridge's (its world in the tileset nibble) leading to the pack's
         // first map in that world.
         for (const MapPanel& panel : map.panels) {
+            const uint16_t key = static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column);
             int target = -1;
+            Games::Smb3MapOverlay::Link link;
             if (panel.content.kind == PanelContent::Kind::MapLink) {
                 const Map* to = pack.FindMap(panel.content.level);
                 target = to ? static_cast<int>(to - pack.maps.data()) : -1;
+                if (to && panel.content.arrive) link.arrival = Arrival(*to, panel.content.to);
+                link.viaPipe = panel.content.viaPipe;
             } else if (panel.content.kind == PanelContent::Kind::Vanilla && (panel.content.vanilla >> 12) == 8) {
                 uint8_t world = 0;
                 uint32_t ignored = 0;
@@ -154,17 +193,7 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                     }
                 }
             }
-            if (panel.content.kind == PanelContent::Kind::Pipe) {
-                const MapCell& to = panel.content.to;
-                Games::Smb3MapOverlay::PipeExit exit{to.screen, to.column, to.row, static_cast<uint16_t>(to.screen * 256)};
-                const uint8_t xLo = static_cast<uint8_t>(to.column << 4);
-                if (!(map.style.features & kFeatureNoEdgeScroll)) {
-                    if (xLo < 0x21 && exit.camera > 0) exit.camera = static_cast<uint16_t>(exit.camera - 0x80);
-                    else if (xLo >= 0xD0 && exit.camera + 0x80 <= (map.screens - 1) * 256) exit.camera = static_cast<uint16_t>(exit.camera + 0x80);
-                }
-                overlay->pipes.push_back(
-                    {static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column), exit});
-            }
+            if (panel.content.kind == PanelContent::Kind::Pipe) overlay->pipes.push_back({key, Arrival(map, panel.content.to)});
             if (panel.content.kind == PanelContent::Kind::OtherGame) {
                 Games::ForeignRequest request;
                 request.gameX2 = static_cast<uint8_t>((static_cast<uint8_t>(panel.content.game) + 1) * 2);
@@ -189,8 +218,9 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                     static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column));
             }
             if (target >= 0) {
-                overlay->links.push_back({static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column),
-                                          target});
+                link.panel = key;
+                link.target = target;
+                overlay->links.push_back(link);
             }
         }
         if (map.label.size() == 1 && map.label[0] >= '0' && map.label[0] <= '9') {
@@ -199,6 +229,7 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
         maps->push_back(std::move(*overlay));
     }
     smb3Maps_ = std::move(maps);
+    mapMode_ = pack.mapMode;
     return true;
 }
 
