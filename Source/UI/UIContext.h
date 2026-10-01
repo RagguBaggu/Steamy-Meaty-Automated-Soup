@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +23,10 @@ namespace Games::SMAS {
 class Cartridge;
 class SaveData;
 } // namespace Games::SMAS
+
+namespace Packs {
+class Installed;
+}
 
 namespace UI {
 
@@ -85,6 +90,10 @@ struct UIContext {
     // Save/ and the active save mode (Normal, Randomizer, Archipelago) with
     // its randomizer records; see UI/SaveModes.h.
     Games::SMAS::SaveData* saveData = nullptr;
+    // The content pack installed on the bus (Source/Packs/, docs/EDITOR_PLAN.md
+    // §5; the app's --pack), whose levels ApplyGameOptions hands each game.
+    // Null: none, the faithful path.
+    std::shared_ptr<const Packs::Installed> pack;
     // An imported asset by manifest name, or nullptr (before the import).
     std::function<const std::vector<uint8_t>*(const char* name)> findAsset;
     // The last rendered picture: 256x224 pixels, byte order R G B A.

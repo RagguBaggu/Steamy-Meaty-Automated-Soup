@@ -4,6 +4,9 @@
 //   PackCheck --io                   the pack format: a pack saved and loaded
 //                                    back is equal; damaged files are refused
 //   PackCheck --layout               the free-bank layout's rules
+//   PackCheck --test-start [PACK]    the app's --play (Cartridge::
+//                                    StartTestLevel) in all four games; with
+//                                    PACK, SMB1's level from a pack
 //   PackCheck --make-vanilla DIR     a pack of SMB1's and The Lost Levels'
 //                                    own levels, every slot, read off the
 //                                    cartridge (Packs/Vanilla.h), saved at DIR
@@ -22,13 +25,24 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "Assets/AssetStore.h"
+#include "Core/APU.h"
 #include "Core/Bus.h"
+#include "Core/DMA.h"
+#include "Core/HDMA.h"
+#include "Core/IRQ.h"
+#include "Core/Input.h"
+#include "Core/PPU.h"
+#include "Core/SpcSongProvider.h"
+#include "Games/SMAS/Cartridge.h"
 #include "Packs/Layout.h"
 #include "Packs/Pack.h"
+#include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
 #include "Packs/Vanilla.h"
 
@@ -222,13 +236,165 @@ int MakeVanilla(const std::string& dir, bool tamper) {
     return installed ? 0 : 1;
 }
 
+// --test-start [PACK]: Cartridge::StartTestLevel, the app's --play. Each
+// case starts a level straight from power-on, with no title or game select,
+// in a fresh machine; waits until the player is in control (a DeathLink
+// kill is only carried out then, in every game); kills him; requires the
+// death to come back as the test's result and the level to start again; and
+// does it twice. With PACK (a pack of SMB1's own levels), SMB1's case also
+// requires the level to have come from the pack.
+struct TestRig {
+    Soup::Bus bus;
+    Soup::PPU ppu;
+    Soup::APU apu;
+    Soup::Input input;
+    Soup::IRQ irq;
+    Soup::HDMA hdma;
+    Soup::DMA dma{hdma};
+    Assets::AssetStore assets{"Assets"};
+    std::optional<Games::SMAS::Cartridge> cart;
+
+    bool Boot(const std::string& packDir, std::shared_ptr<const Packs::Installed>& pack) {
+        ppu.AttachToBus(bus);
+        apu.AttachToBus(bus);
+        irq.AttachToBus(bus);
+        input.AttachToBus(bus);
+        hdma.AttachToBus(bus);
+        dma.AttachToBus(bus);
+        bus.AllocateSRAM(0x2000);
+        std::string error;
+        if (!assets.LoadAll(error)) {
+            std::fprintf(stderr, "assets: %s (import the ROM first)\n", error.c_str());
+            return false;
+        }
+        assets.MapOntoBus(bus);
+        if (!packDir.empty()) {
+            const std::optional<Packs::Pack> loaded = Packs::Load(packDir, error);
+            if (loaded) pack = Packs::Installed::Install(*loaded, bus, error);
+            if (!pack) {
+                std::fprintf(stderr, "pack: %s\n", error.c_str());
+                return false;
+            }
+        }
+        auto provider = std::make_unique<Soup::Audio::SpcSongProvider>();
+        const std::vector<uint8_t>* engine = assets.Find("SMAS_SPCEngine");
+        if (!engine || !provider->LoadEngine(engine->data(), engine->size(), 0x0500)) return false;
+        apu.SetSongProvider(std::move(provider));
+        Games::SMAS::Cartridge::ShellAssets sa;
+        sa.audio.randomChatterSamples = *assets.Find("SMAS_RandomChatterSamples");
+        sa.audio.mainSamples = *assets.Find("SMAS_MainSamples");
+        sa.audio.smb1MusicBank = *assets.Find("SMB1_MusicBank");
+        sa.audio.smb2uMusicBank = *assets.Find("SMB2U_MusicBank");
+        sa.audio.smb3LevelMusicBank = *assets.Find("SMB3_MusicBank_Level");
+        sa.audio.smb3OverworldMusicBank = *assets.Find("SMB3_MusicBank_Overworld");
+        sa.hasAudio = true;
+        Games::SMAS::Boot::TitleScreenAssets& t = sa.titleScreen;
+        const std::pair<const char*, std::pair<uint8_t*, size_t>> files[] = {
+            {"SMAS_TitleScreenGFX_Section1", {t.titleScreenGfxSection1.data(), t.titleScreenGfxSection1.size()}},
+            {"SMAS_TitleScreenGFX_Section2", {t.titleScreenGfxSection2.data(), t.titleScreenGfxSection2.size()}},
+            {"SMAS_SplashScreenGFX", {t.splashScreenGfx.data(), t.splashScreenGfx.size()}},
+            {"SMAS_TriangleTransitionalEffectGFX",
+             {t.triangleTransitionalEffectGfx.data(), t.triangleTransitionalEffectGfx.size()}},
+            {"SMAS_TriangleTransitionalEffectTilemap",
+             {t.triangleTransitionalEffectTilemap.data(), t.triangleTransitionalEffectTilemap.size()}},
+            {"SMAS_TitleScreenTilemap", {t.titleScreenTilemap.data(), t.titleScreenTilemap.size()}},
+            {"SMAS_BoxArtGFX_Section1", {t.boxArtGfxSection1.data(), t.boxArtGfxSection1.size()}},
+            {"SMAS_BoxArtGFX_Section2", {t.boxArtGfxSection2.data(), t.boxArtGfxSection2.size()}},
+            {"SMAS_GameSelectScreenTilemap", {t.gameSelectScreenTilemap.data(), t.gameSelectScreenTilemap.size()}},
+            {"SMAS_GameSelectScreenPalette", {t.gameSelectScreenPalette.data(), t.gameSelectScreenPalette.size()}},
+            {"SMAS_TitleScreenPalette_Dark", {t.titleScreenPaletteDark.data(), t.titleScreenPaletteDark.size()}},
+            {"SMAS_TitleScreenPalette_Light", {t.titleScreenPaletteLight.data(), t.titleScreenPaletteLight.size()}},
+            {"SMAS_TitleScreenTextGFX", {t.titleScreenTextGfx.data(), t.titleScreenTextGfx.size()}},
+            {"SMAS_FileSelectGFX", {t.fileSelectGfx.data(), t.fileSelectGfx.size()}},
+        };
+        for (const auto& [name, dest] : files) {
+            if (!assets.CopyExact(name, dest.first, dest.second)) return false;
+        }
+        sa.hasTitleScreen = true;
+        sa.hasPremadeSaveFileData =
+            assets.CopyExact("SMAS_PremadeSaveFileData", sa.premadeSaveFileData.data(), sa.premadeSaveFileData.size());
+        cart.emplace(bus, ppu, apu, input, irq, sa);
+        cart->PowerOn();
+        return sa.hasPremadeSaveFileData;
+    }
+};
+
+void CheckTestStart(const std::string& packDir) {
+    std::printf("\n-- the test start (Cartridge::StartTestLevel) --\n");
+    std::string error;
+    for (const auto& [spec, what] : {std::pair{"smb1", "a spec without a level"}, {"smb9:1-1", "an unknown game"},
+                                     {"smb1:9-1", "a level the game does not have"},
+                                     {"smb3:#FFFF", "a panel the catalogue does not have"}}) {
+        error.clear();
+        const bool refused = !Packs::ParsePlaySpec(spec, error);
+        Check(refused && !error.empty(), std::string(what) + " is refused: " + error);
+    }
+    for (const char* spec : {"smb1:1-1", "smb1:1-2", "smbll:1-1", "smbll:A-1", "smb2:1-1", "smb2:4-3", "smb3:1-1",
+                             "smb3:#0204"}) {
+        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(spec, error);
+        if (!request) {
+            Check(false, std::string(spec) + " parses (" + error + ")");
+            continue;
+        }
+        const bool withPack = !packDir.empty() && request->gameX2 == 2;
+        auto rig = std::make_unique<TestRig>();
+        std::shared_ptr<const Packs::Installed> pack;
+        if (!rig->Boot(withPack ? packDir : "", pack)) {
+            Check(false, std::string(spec) + ": the machine boots");
+            continue;
+        }
+        Games::SMAS::Cartridge& cart = *rig->cart;
+        auto frame = [&]() {
+            if (pack) {
+                Games::SMB1::Game::Options o;
+                o.levelEntry = pack->SmbEntry(Packs::Game::Smb1);
+                o.levelSource = pack->SmbSource(Packs::Game::Smb1);
+                cart.Smb1().SetOptions(o);
+            }
+            cart.RunFrame();
+        };
+        frame(); // a frame of the shell, as the app's cartridge has had
+        cart.StartTestLevel(request->gameX2, request->start);
+        bool right = cart.ActiveGameX2() == request->gameX2 && cart.Testing();
+        int deaths = 0, firstKill = -1;
+        for (int round = 0; round < 2 && right; ++round) {
+            bool killed = false;
+            int f = 0;
+            for (; f < 4000 && !killed; ++f) {
+                frame();
+                right = right && cart.ActiveGameX2() == request->gameX2;
+                killed = cart.KillForDeathLink();
+            }
+            if (round == 0) firstKill = f;
+            for (int g = 0; g < 2000 && killed; ++g) {
+                frame();
+                bool died = false;
+                for (const auto& r : cart.TakeTestResults()) died = died || r.result == Games::ForeignResult::Died;
+                if (died) {
+                    ++deaths;
+                    break;
+                }
+            }
+        }
+        std::string what = std::string(spec) + ": straight into the level (in control after " +
+                           std::to_string(firstKill) + " frames), died twice, started again each time";
+        if (withPack) what += ", from the pack (" + std::to_string(pack ? pack->Uses() : 0) + " area loads)";
+        Check(right && deaths == 2 && cart.Testing() && (!withPack || (pack && pack->Uses() > 0)), what);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, layout = false;
+    bool io = false, layout = false, testStart = false;
+    std::string testPack;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
+        else if (std::strcmp(argv[i], "--test-start") == 0) {
+            testStart = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') testPack = argv[++i];
+        }
         else if (std::strcmp(argv[i], "--make-vanilla") == 0 && i + 1 < argc) {
             const std::string dir = argv[++i];
             const bool tamper = i + 1 < argc && std::strcmp(argv[i + 1], "--tamper") == 0;
@@ -240,9 +406,10 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !layout) io = layout = true;
+    if (!io && !layout && !testStart) io = layout = true;
     if (io) CheckIo();
     if (layout) CheckLayout();
+    if (testStart) CheckTestStart(testPack);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

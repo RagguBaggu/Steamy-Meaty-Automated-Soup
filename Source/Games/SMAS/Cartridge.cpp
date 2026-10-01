@@ -101,7 +101,7 @@ void Cartridge::RunFrame() {
             smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(0, smb1_->TakeProfileReports());
             CollectProfileReports(smb1_->TakeGuestPlayerReports());
-            if (GuestEndedDetour()) break;
+            if (GuestEndedDetour() || TestLevelEnded()) break;
             if (smb1_->TakeExitToShellRequest()) {
                 CollectProfileReports(0, smb1_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb1_->TakeGuestPlayerReports());
@@ -115,7 +115,7 @@ void Cartridge::RunFrame() {
             smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(1, smbll_->TakeProfileReports());
             CollectProfileReports(smbll_->TakeGuestPlayerReports());
-            if (GuestEndedDetour()) break;
+            if (GuestEndedDetour() || TestLevelEnded()) break;
             if (smbll_->TakeExitToShellRequest()) {
                 CollectProfileReports(1, smbll_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smbll_->TakeGuestPlayerReports());
@@ -129,7 +129,7 @@ void Cartridge::RunFrame() {
             smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(2, smb2u_->TakeProfileReports());
             CollectProfileReports(smb2u_->TakeGuestPlayerReports());
-            if (GuestEndedDetour()) break;
+            if (GuestEndedDetour() || TestLevelEnded()) break;
             if (smb2u_->TakeExitToShellRequest()) {
                 CollectProfileReports(2, smb2u_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb2u_->TakeGuestPlayerReports());
@@ -143,7 +143,7 @@ void Cartridge::RunFrame() {
             smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
             CollectProfileReports(3, smb3_->TakeProfileReports());
             CollectProfileReports(smb3_->TakeGuestPlayerReports());
-            if (GuestEndedDetour()) break;
+            if (GuestEndedDetour() || TestLevelEnded()) break;
             if (smb3_->TakeExitToShellRequest()) {
                 CollectProfileReports(3, smb3_->TakeProfileReports()); // (leaving hands his over)
                 CollectProfileReports(smb3_->TakeGuestPlayerReports());
@@ -247,21 +247,63 @@ void Cartridge::BeginDetour(uint8_t guestGameX2, const ForeignStart& start, bool
     // The host's level has no guest enemies left in play: it is between
     // levels. The guest's start with none.
     guestDirector_.Clear();
-    boot_->PrepareDetourLaunch(static_cast<uint8_t>(guestGameX2 / 2 - 1), start.world, start.level);
-    LaunchGame(guestGameX2);
     detourResult_ = ForeignResult::None;
-    if (guestGameX2 == kGameX2SMB1) smb1_->StartForeignLevel(start);
-    if (guestGameX2 == kGameX2SMBLL) smbll_->StartForeignLevel(start);
-    if (guestGameX2 == kGameX2SMB2U) {
+    StartForeignModule(guestGameX2, start);
+}
+
+void Cartridge::StartForeignModule(uint8_t gameX2, const ForeignStart& start) {
+    boot_->PrepareDetourLaunch(static_cast<uint8_t>(gameX2 / 2 - 1), start.world, start.level);
+    LaunchGame(gameX2);
+    if (gameX2 == kGameX2SMB1) smb1_->StartForeignLevel(start);
+    if (gameX2 == kGameX2SMBLL) smbll_->StartForeignLevel(start);
+    if (gameX2 == kGameX2SMB2U) {
         // A fiber game: its entry is chosen by Init, so the module starts
         // again, nothing having run yet.
         ResetModule(kGameX2SMB2U);
         smb2u_->StartForeignLevel(start);
     }
-    if (guestGameX2 == kGameX2SMB3) {
+    if (gameX2 == kGameX2SMB3) {
         ResetModule(kGameX2SMB3);
         smb3_->StartForeignLevel(start);
     }
+}
+
+void Cartridge::StartTestLevel(uint8_t gameX2, const ForeignStart& start) {
+    if (detour_ || gameX2 < kGameX2SMB1 || gameX2 > kGameX2SMB3) {
+        return;
+    }
+    // Whatever was running is dropped, fiber and all, as a power cycle would.
+    if (const uint8_t running = ActiveGameX2(); running != 0) ResetModule(running);
+    guestDirector_.Clear();
+    test_ = TestLevel{gameX2, start, frames_};
+    StartForeignModule(gameX2, start);
+}
+
+bool Cartridge::TestLevelEnded() {
+    if (!test_ || detour_ || ActiveGameX2() != test_->gameX2) {
+        return false;
+    }
+    ForeignResult result = ForeignResult::None;
+    switch (test_->gameX2) {
+        case kGameX2SMB1: result = smb1_->TakeForeignResult(); break;
+        case kGameX2SMBLL: result = smbll_->TakeForeignResult(); break;
+        case kGameX2SMB2U: result = smb2u_->TakeForeignResult(); break;
+        case kGameX2SMB3: result = smb3_->TakeForeignResult(); break;
+        default: break;
+    }
+    if (result == ForeignResult::None) {
+        return false;
+    }
+    testResults_.push_back({result, frames_ - test_->startedAt});
+    if (result == ForeignResult::Quit) {
+        const uint8_t game = test_->gameX2;
+        test_.reset();
+        ResetModule(game);
+        ReturnToShell();
+        return true;
+    }
+    StartTestLevel(test_->gameX2, test_->start);
+    return true;
 }
 
 bool Cartridge::GuestEndedDetour() {
@@ -388,6 +430,7 @@ void Cartridge::DebugLaunchGame(uint8_t gameX2, uint8_t world, uint8_t level) {
 void Cartridge::ReturnToShell(bool toGameSelect) {
     // SMAS_ResetToSMASTitleScreen_Main -- see the class comment.
     detour_.reset(); // a detour's host is abandoned with the rest
+    test_.reset();   // and a test level is over
     irq_.SetHandlerMayWaitForHBlank(false);
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ppu_.ClearObjTints();

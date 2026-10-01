@@ -128,6 +128,25 @@ public:
         return r;
     }
 
+    // --- A level started straight from the shell, for testing ------------
+    // Not in the cartridge (docs/EDITOR_PLAN.md §4: the editor's Play, the
+    // app's --play). `gameX2`'s level `start` begins at once, as a detour's
+    // guest does (Boot::PrepareDetourLaunch, then the game's
+    // StartForeignLevel), but with no host: whatever was running is
+    // dropped. Each time the level ends -- cleared, the boss beaten, a death
+    // (Games/Common/Foreign.h) -- the result is kept for TakeTestResults and
+    // the level starts again; a quit (the pause menu's END, X/Y) ends the
+    // testing and goes back to the title. PrepareDetourLaunch writes the
+    // world and level into SRAM's save buffer, so a caller that keeps SRAM
+    // on disk should not persist it while testing.
+    void StartTestLevel(uint8_t gameX2, const ForeignStart& start);
+    bool Testing() const { return test_.has_value(); }
+    struct TestResult {
+        ForeignResult result = ForeignResult::None;
+        uint64_t frames = 0; // from the start to the result
+    };
+    std::vector<TestResult> TakeTestResults() { return std::exchange(testResults_, {}); }
+
     // Who plays a host's detour (R4 unit 6, plan §6): the app's answer for
     // the host game's slot and the guest game (0 SMB1 ... 3 SMB3), from the
     // running file's record and profiles. Unset: the guest's Mario, small.
@@ -220,6 +239,19 @@ private:
     void ServeHostRequest(std::optional<ForeignRequest> request);
     std::optional<Detour> detour_;
     ForeignResult detourResult_ = ForeignResult::None;
+    // A detour's guest, or a test level: `gameX2` launched fresh and started
+    // in `start` (its StartForeignLevel).
+    void StartForeignModule(uint8_t gameX2, const ForeignStart& start);
+    struct TestLevel {
+        uint8_t gameX2 = 0;
+        ForeignStart start;
+        uint64_t startedAt = 0;
+    };
+    std::optional<TestLevel> test_;
+    std::vector<TestResult> testResults_;
+    // After the test level's frame: its result, if it has one, kept, and the
+    // level started again (or, on a quit, testing over). True: it ended.
+    bool TestLevelEnded();
     ForeignPlayerSource foreignPlayerSource_;
     std::optional<DetourPlayer> detourPlayer_;
     std::vector<DetourPlayer> profileReports_;

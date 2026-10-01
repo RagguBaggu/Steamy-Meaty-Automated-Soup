@@ -1218,6 +1218,26 @@ here.
   until the "Water Land Drawbridge Controller" (`Options::drawbridges`). It
   found a level-shuffle bug: a fortress in another fortress's slot opened
   the wrong lock (`RandoState::slotLock`). See `docs/AP1_PLAN.md`.
+- `Source/Packs/` — content packs for the level/overworld editor (plan:
+  `docs/EDITOR_PLAN.md`, E0 in progress since 2026-09-30). A pack is a
+  folder (`pack.json` + `content.bin`) of levels in each game's own format.
+  `Installed` lays them out in the ROM image's free banks (`$40-$7D`, never
+  across a bank) and hands each game its options. The hooks are
+  `Games/Common/LevelSource.h`:
+  - SMB1/SMBLL: `levelEntry` / `levelSource`;
+  - SMB3: `levelSource` / `levelIdentity`. SMB3 recognises some levels by
+    address, so the identity matters.
+
+  SMB2U's hooks come later (E8). All unset in the faithful path.
+  - **Slots:** an SMB1/SMBLL slot is a level-ID table entry. (world 2,
+    index 4) is 4-1's entry, so the runtime canonicalises.
+  - **Play from the command line:** `SMASPort --pack DIR --play smb1:1-2`
+    (`Cartridge::StartTestLevel`). It restarts the level after each result
+    and never writes SRAM to `Save/`.
+  - **Checks:** `Tools/PackCheck` (format, layout, `--test-start`,
+    `--make-vanilla`); `relocation_ab.py [--pack]` and
+    `Smb3Probe --panel-ab [--vanilla-pack]` prove a moved or packed level
+    plays byte-identically.
 - `Source/Assets/` — the asset pipeline (2026-09-17). `AssetManifest`
   is the single table of every blob the port needs (name, SNES address,
   size, kind), transcribed from the disassembly; `RomImporter` pulls

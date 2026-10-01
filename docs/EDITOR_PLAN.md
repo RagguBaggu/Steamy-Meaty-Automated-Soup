@@ -632,10 +632,45 @@ cartridge.
   - **Unchanged:** the relocation A/Bs (152/152, 77/77), `wram_gate.py`
     154/154 IDENTICAL, `Smb3Probe --check` PASS.
 
+### E0, step 3: starting straight in a level (2026-09-30)
+
+- **`Cartridge::StartTestLevel(gameX2, ForeignStart)`.** This is the
+  detour's launch (`Boot::PrepareDetourLaunch`, the game's
+  `StartForeignLevel`), now shared through `StartForeignModule`, with no
+  host. Whatever was running is dropped.
+  - Each end of the level (cleared, boss, died) is kept for
+    `TakeTestResults` with its frame count, and the level starts again.
+  - A quit (the pause menu's END, X/Y) ends testing and goes to the title.
+  - `ReturnToShell` also ends testing.
+- **`Packs/PlaySpec`:** `smb1:1-2`, `smbll:A-1`, `smb2:4-3`, `smb3:1-1` or
+  `smb3:#0204`, resolved against the randomizer's catalogue.
+- **The app:**
+  - `SMASPort --pack DIR` installs the pack once the assets are mapped,
+    before the cartridge exists.
+  - `UI::ApplyGameOptions` hands each game the pack's options every frame
+    (`UIContext::pack`).
+  - `--play SPEC` starts the level as soon as the cartridge is built and
+    logs each result ("Test level smb1:1-2: died after 12.3 s").
+  - A `--play` session never writes SRAM to `Save/`, because the test start
+    writes its level into SRAM's save buffer.
+- **Verified:** `PackCheck --test-start build/packs/vanilla-smb` covers 8
+  cases across all four games: SMB1 1-1 and 1-2 (from the pack), SMBLL 1-1
+  and A-1, SMB2 1-1 and 4-3, SMB3 1-1 by catalogue and by panel.
+  - Each starts from power-on with no title, reaches the player in control
+    in 150-250 frames, takes a DeathLink kill (carried out only when the
+    player is in control), reports the death and starts again, twice.
+  - Malformed specs are refused with a reason.
+  - `RandomizerCheck --only detour` PASS (the shared launch),
+    `wram_gate.py` 154/154, `Smb3Probe --check` PASS, the pack A/B
+    152/152.
+- **Not yet tried in the app's window:** the headless check covers the
+  cartridge, but the app's own glue (arguments, install, per-frame options,
+  logging) has only been built. A first run:
+  `SMASPort --pack build/packs/vanilla-smb --play smb1:1-2`.
+
 **Next in E0:**
-1. The no-host test start, and `SMASPort --pack DIR --play GAME:SLOT`.
-2. The `Packs/` folder, drag-and-drop and the Packs tab.
-3. The Custom save set.
-4. Live reload.
+1. The `Packs/` folder, drag-and-drop and the Packs tab.
+2. The Custom save set.
+3. Live reload.
 
 SMB2U's hooks stay with E8.

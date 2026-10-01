@@ -3,6 +3,7 @@
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/Runtime.h"
 #include "Randomizer/Settings.h"
 #include "UI/CVar.h"
 #include "UI/SaveModes.h"
@@ -84,6 +85,10 @@ void ApplyGameOptions(UIContext& ctx) {
     smb1.powerUpCap = items(0).powerUpCap;
     smb1.starTime = items(0).starTime;
     smb1.slotAccess = slots(0);
+    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+        smb1.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smb1);
+        smb1.levelSource = ctx.pack->SmbSource(Packs::Game::Smb1);
+    }
     cart->Smb1().SetOptions(smb1);
 
     Games::SMBLL::Game::Options smbll;
@@ -120,6 +125,10 @@ void ApplyGameOptions(UIContext& ctx) {
     smbll.powerUpCap = items(1).powerUpCap;
     smbll.starTime = items(1).starTime;
     smbll.slotAccess = slots(1);
+    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+        smbll.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smbll);
+        smbll.levelSource = ctx.pack->SmbSource(Packs::Game::Smbll);
+    }
     cart->Smbll().SetOptions(smbll);
 
     Games::SMB2U::Game::Options smb2;
@@ -200,6 +209,10 @@ void ApplyGameOptions(UIContext& ctx) {
         }
         smb3.slotAccess = slots(3);
         if (unlocks && access) smb3.worldAccess = Randomizer::WorldAccess(*unlocks, 3, *access);
+    }
+    if (ctx.pack) { // a content pack's levels (Source/Packs/)
+        smb3.levelSource = ctx.pack->Smb3Source();
+        smb3.levelIdentity = ctx.pack->Smb3Identity();
     }
     cart->Smb3().SetOptions(smb3);
 }

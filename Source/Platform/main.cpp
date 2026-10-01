@@ -38,10 +38,14 @@
 #include "Games/SMAS/Boot.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/Pack.h"
+#include "Packs/PlaySpec.h"
+#include "Packs/Runtime.h"
 #include "Platform/SyntheticPattern.h"
 #include "UI/Archipelago.h"
 #include "UI/CVar.h"
 #include "UI/FrameCapture.h"
+#include "UI/GameOptions.h"
 #include "UI/GameTools.h"
 #include "UI/InputBindings.h"
 #include "UI/ItemToasts.h"
@@ -226,9 +230,29 @@ int main(int argc, char** argv) {
     // any are missing (the same thing the in-app panel does; for
     // unattended/first-run scripting).
     const char* romPathArg = nullptr;
+    // `--pack <dir>`: a content pack (Source/Packs/, docs/EDITOR_PLAN.md §5)
+    // installed onto the bus, its levels played in the slots it names.
+    // `--play <game:world-level>`: start straight in that level, over and
+    // over (Cartridge::StartTestLevel; Packs/PlaySpec.h has the forms) --
+    // the editor's "Open in the port". A test session never writes SRAM to
+    // Save/: the test start puts its level in the save buffer.
+    const char* packDirArg = nullptr;
+    const char* playArg = nullptr;
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0) {
             romPathArg = argv[i + 1];
+        } else if (std::strcmp(argv[i], "--pack") == 0) {
+            packDirArg = argv[i + 1];
+        } else if (std::strcmp(argv[i], "--play") == 0) {
+            playArg = argv[i + 1];
+        }
+    }
+    std::optional<Games::ForeignRequest> playRequest;
+    if (playArg) {
+        std::string playError;
+        playRequest = Packs::ParsePlaySpec(playArg, playError);
+        if (!playRequest) {
+            SDL_Log("--play %s: %s", playArg, playError.c_str());
         }
     }
 
@@ -396,6 +420,9 @@ int main(int argc, char** argv) {
     // catches a clean exit.
     std::vector<uint8_t> sramMirror(bus.SRAMData(), bus.SRAMData() + bus.SRAMSize());
     auto flushSaveIfDirty = [&]() {
+        if (playRequest) {
+            return false; // a test session (--play): Save/ is left as it was
+        }
         if (std::equal(sramMirror.begin(), sramMirror.end(), bus.SRAMData()) && !saveData.RecordsDirty()) {
             return false;
         }
@@ -462,6 +489,31 @@ int main(int argc, char** argv) {
     ui.restartAtGameSelect = [&] { RestartCartridge(uint8_t{1}); };
     ui.showSyntheticPattern = ShowSyntheticPattern;
 
+    // --pack: laid out and mapped once the assets are on the bus (the
+    // runtime reads the cartridge's level-ID tables) and before the
+    // cartridge is built (a guest machine copies the ROM when it is made).
+    auto InstallPack = [&]() {
+        if (!packDirArg) return;
+        std::string packError;
+        const std::optional<Packs::Pack> pack = Packs::Load(packDirArg, packError);
+        if (pack) ui.pack = Packs::Installed::Install(*pack, bus, packError);
+        if (ui.pack) {
+            SDL_Log("Pack \"%s\" installed: %zu levels, %zu bytes", pack->name.c_str(), pack->levels.size(),
+                    ui.pack->Placed().BytesUsed());
+        } else {
+            SDL_Log("--pack %s: %s", packDirArg, packError.c_str());
+        }
+    };
+    // --play: straight into the level, as soon as the cartridge is built.
+    // The pack's options have to be on the modules before the level loads,
+    // so they are applied here once as well as every frame.
+    auto StartPlayRequest = [&]() {
+        if (!playRequest || !cart) return;
+        UI::ApplyGameOptions(ui);
+        cart->StartTestLevel(playRequest->gameX2, playRequest->start);
+        SDL_Log("Testing %s", playArg);
+    };
+
     bool quitPromptOpen = false;
     ui.requestQuit = [&] { quitPromptOpen = true; };
 
@@ -480,13 +532,17 @@ int main(int argc, char** argv) {
             assetsReady = LoadAssetsIntoGame();
             if (assetsReady) {
                 saveData.SetBlankFileStripe(Games::SMAS::Boot::BlankFileStripe(premadeSaveFileData));
+                InstallPack();
                 RestartCartridge(std::nullopt);
+                StartPlayRequest();
             }
         }
     };
 
     if (assetsReady) {
+        InstallPack();
         RestartCartridge(std::nullopt);
+        StartPlayRequest();
     }
 
     SDL_AudioSpec audioSpec{};
@@ -637,6 +693,11 @@ int main(int argc, char** argv) {
         if (cart && !ui.syntheticPatternActive) {
             UI::BeforeGameFrame(ui);
             cart->RunFrame();
+            for (const auto& test : cart->TakeTestResults()) { // --play: each end of the test level
+                static const char* const kResults[] = {"none", "cleared", "cleared (boss)", "died", "quit"};
+                SDL_Log("Test level %s: %s after %.1f s", playArg ? playArg : "?",
+                        kResults[static_cast<int>(test.result)], static_cast<double>(test.frames) / kSnesFrameHz);
+            }
             UI::AfterGameFrame(ui);
             UI::ServiceShellRequests(ui);
         }
