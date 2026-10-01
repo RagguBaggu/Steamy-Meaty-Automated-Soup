@@ -241,6 +241,9 @@ Game::Next Game::LeaveMap_CODE_2084A1() {
     WriteNmiTimen(0x00);
     W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
     if (R8(Ram::Overworld_CurrentWarpWhistleState) != 0 || R8(Ram::Overworld_CurrentProcess) == 0x04) {
+        if (R8(Ram::Overworld_CurrentWarpWhistleState) != 0 && R8(Ram::Global_CurrentWorld) == 0x08) {
+            PackMapWhistle(); // not in the cartridge: a pack's warp-zone hub
+        }
         return Next::Map_208251; // CODE_2084CC
     }
     // CODE_2084CF: the next player's turn.
@@ -533,12 +536,13 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         // World 9 (the warp zone): the chosen world, then a new map.
         W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
         W8(Ram::Global_CurrentWorld, R8(0x042A));
-        // Not in the cartridge: with a pack's map being played (the whistle
-        // brings the cartridge's warp zone), the pack's first map in that
-        // world's slot, else the cartridge's own world.
-        if (packMap_ >= 0) {
+        // Not in the cartridge: with a pack's maps (on its hub, or on the
+        // cartridge's warp zone), in Replace mode the pack's first map in that
+        // world's slot, else -- and always in Add mode -- the cartridge's own
+        // world. (A hub's own pipes to the pack's maps are links.)
+        if (options_.maps && !options_.maps->empty()) {
             pendingPackMap_ = kLeavePack;
-            for (size_t i = 0; i < options_.maps->size(); ++i) {
+            for (size_t i = 0; !options_.mapsAdd && i < options_.maps->size(); ++i) {
                 if ((*options_.maps)[i].world == R8(Ram::Global_CurrentWorld)) {
                     pendingPackMap_ = static_cast<int>(i);
                     break;

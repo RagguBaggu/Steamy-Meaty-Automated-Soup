@@ -1604,3 +1604,31 @@ The steps:
   detour`.
 - **Not yet:** after Bowser the next map comes without Peach's room; the
   warp-zone hub into the pack's maps in Add mode is step 4.
+
+### E3, step 4: the warp-zone hub (2026-10-01)
+
+- **The hub is the pack's own copy of World 9** (the user's choice over a
+  generated one): the editor's "Copy into the pack as its warp-zone hub",
+  given pipes (links) to the pack's maps with the panel tools. The whistle
+  brings it in either mode (`Game::PackMapWhistle`, at `CODE_2084A1`, since
+  `CODE_208251` reloads the map as world 9 without passing `EnterPackMap`):
+  the map left keeps its clears, or the cartridge's world its own, and the
+  hub's come back. A pack with no hub gets the cartridge's warp zone, and in
+  Add mode the editor warns that the whistle cannot reach the pack's maps.
+- **The landing squares:** the whistle drops the player where the
+  cartridge's `World9PlayerStarting` tables say, by the world it was blown
+  in (screen 0: column 4 row 5, column 4 row 7, column 8 row 9); the
+  overlay does not move them. The editor marks them on any warp-zone map
+  and warns when a hub's tile there is not the warp zone's.
+- **The cartridge's pipes:** on the hub or on the cartridge's warp zone, in
+  Add mode a cartridge pipe leads to the cartridge's world; in Replace mode
+  to the pack's first map in that world's slot, else the cartridge's world.
+  (Step 3 applied that rule only while a pack map was being played.)
+- **Checks:** `Smb3Probe --map-hub`, the whistle staged as its first state
+  leaves it: Add mode's new game, the whistle into the hub on world 1's
+  landing square, its link into a pack map, a cartridge pipe on it to the
+  cartridge's world 3 (with a pack map in world 3's slot that Replace mode's
+  rule would have picked), Add mode with no hub (the control), and Replace
+  mode's whistle from a pack map to the cartridge's warp zone and on into
+  the pack's map in world 2's slot. A/B-proved: without the swap, and with
+  Replace mode's rule in Add mode, their checks fail.

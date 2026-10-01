@@ -161,6 +161,35 @@ const Smb3MapOverlay* Game::PackMapLaid() const {
     return map.node ? nullptr : &map;
 }
 
+void Game::PackMapWhistle() {
+    // Not in the cartridge: CODE_208251 reloads the map as world 9 without
+    // passing CODE_2080B9 (EnterPackMap), so the swap is made here. The map
+    // left keeps its clears -- or the cartridge's world its own, as
+    // EnterPackMap keeps them -- and the hub gets its own back.
+    if (!options_.maps || options_.maps->empty()) return;
+    int hub = -1;
+    for (size_t i = 0; i < options_.maps->size() && hub < 0; ++i) {
+        if ((*options_.maps)[i].world == 0x08 && !(*options_.maps)[i].node) hub = static_cast<int>(i);
+    }
+    if (hub == packMap_) return;
+    if (packMap_ >= 0) {
+        packClears_[static_cast<size_t>(packMap_)] = PackClearsOut();
+    } else if (hub >= 0 && options_.enhancedSave && !foreign_ && clearsWorld_ >= 0) {
+        WorldClearsLoad();
+        WorldClearsKeep();
+        clearsWorld_ = -1;
+    }
+    packMap_ = hub;
+    if (hub >= 0) {
+        bus_.SetRomPatches((*options_.maps)[static_cast<size_t>(hub)].rom);
+        romPatched_ = true;
+        PackClearsIn(packClears_[static_cast<size_t>(hub)]);
+    } else if (romPatched_) {
+        bus_.ClearRomPatches();
+        romPatched_ = false;
+    }
+}
+
 int Game::NextPackMap() const {
     return packMap_ + 1 < static_cast<int>(options_.maps->size()) ? packMap_ + 1 : kLeavePack;
 }

@@ -647,6 +647,9 @@ private:
     // The campaign's next map after the one being played (the throne room,
     // Bowser), or kLeavePack past its end.
     int NextPackMap() const;
+    // The whistle's wind has set world 9: the pack's hub (its first map in
+    // the warp zone's slot) for the reload, else the cartridge's warp zone.
+    void PackMapWhistle();
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
     // The two loads return whether they fall into CODE_20843B (true) or
     // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.

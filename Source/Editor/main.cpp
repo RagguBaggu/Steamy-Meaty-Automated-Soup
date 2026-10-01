@@ -97,6 +97,7 @@
 #include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
+#include "Packs/MapOverlay.h"
 #include "Packs/Vanilla.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
@@ -1140,6 +1141,12 @@ int main(int argc, char** argv) {
                 }
                 ImGui::TextDisabled(mode == 1 ? "Add: a new game is the cartridge's own; the maps are\nreached from it (the warp zone)."
                                               : "Replace: a new game starts on the first map.");
+                bool hub = false;
+                for (const Packs::Map& m : pack->maps) hub = hub || (!m.Node() && Packs::MapSlot(m) == 8);
+                if (mode == 1 && !pack->maps.empty() && !hub) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                                       "No warp-zone hub: the whistle cannot reach the\npack's maps. Copy World 9 into the pack and give\nit pipes (links) to them.");
+                }
             }
             if (!packStatus.empty()) ImGui::TextWrapped("%s", packStatus.c_str());
         }
@@ -1174,8 +1181,9 @@ int main(int argc, char** argv) {
         }
         ImGui::EndChild();
         if (gameTab == kMapsTab && selected < kPackMapBase) {
-            // A world into the pack, as the start of a map of one's own.
-            if (ImGui::Button("Copy this world into the pack")) {
+            // A world into the pack, as the start of a map of one's own (World
+            // 9's: the pack's warp-zone hub, which the whistle brings).
+            if (ImGui::Button(selected == 8 ? "Copy into the pack as its warp-zone hub" : "Copy this world into the pack")) {
                 if (!pack) {
                     pack = Packs::Pack{};
                     pack->id = std::filesystem::path(packFolder).filename().string();

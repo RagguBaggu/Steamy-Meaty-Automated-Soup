@@ -268,6 +268,22 @@ int MapEditor::PanelAt(const Packs::MapCell& cell) {
     return -1;
 }
 
+std::vector<Packs::MapCell> MapEditor::WhistleSquares() const {
+    std::vector<Packs::MapCell> squares;
+    if (!host_.cartridge) return squares;
+    for (uint32_t world = 0; world < 8; ++world) {
+        const Packs::MapCell cell{0, static_cast<uint8_t>(host_.cartridge->Read8(0x21E5A7 + world) >> 4),
+                                  static_cast<uint8_t>(host_.cartridge->Read8(0x21E595 + world) >> 4)};
+        if (std::find(squares.begin(), squares.end(), cell) == squares.end()) squares.push_back(cell);
+    }
+    return squares;
+}
+
+const Packs::Map* MapEditor::CartridgeWarpZone() {
+    if (!warpZone_ && host_.cartridge) warpZone_ = Packs::Smb3VanillaMap(*host_.cartridge, 8, "");
+    return warpZone_ ? &*warpZone_ : nullptr;
+}
+
 bool MapEditor::Enterable(uint8_t tile) const {
     // CODE_238E15's test: one of DATA_218CD9's eleven tiles, or at or past
     // its 64-tile page's threshold (DATA_29BE00).
@@ -414,6 +430,14 @@ void MapEditor::DrawCanvas(int zoom) {
     if (map->hasStart) {
         const auto [x, y] = cellAt(map->start);
         draw->AddCircle(at(x + 8, y + 8), 9.0f * scale, IM_COL32(80, 255, 80, 255), 0, 2.0f);
+    }
+    if (map->style.features & Packs::kFeatureWarpZone) {
+        // The whistle's landing squares.
+        for (const Packs::MapCell& square : WhistleSquares()) {
+            const auto [x, y] = cellAt(square);
+            draw->AddCircle(at(x + 8, y + 8), 9.0f * scale, IM_COL32(200, 120, 255, 255), 0, 2.0f);
+            draw->AddText(at(x + 5, y + 4), IM_COL32(220, 160, 255, 255), "W");
+        }
     }
 
     // The square under the mouse, and what a click there does.
@@ -597,7 +621,9 @@ void MapEditor::DrawInspector() {
             if (map->hasStart) {
                 ImGui::Text("Start: screen %u, column %u, row %u", map->start.screen, map->start.column, map->start.row);
             } else {
-                ImGui::TextDisabled("No start (the warp zone's way).");
+                ImGui::TextDisabled(map->style.features & Packs::kFeatureWarpZone
+                                        ? "No start (the warp zone's way): the whistle drops the player\non the squares marked W."
+                                        : "No start (the warp zone's way).");
             }
             ImGui::TextDisabled("Click the map to put the start there.");
             break;
@@ -995,6 +1021,17 @@ void MapEditor::DrawWarnings(const Packs::Map& map) {
         const Packs::Map* target = pack_->FindMap(panel.content.level);
         if (target && panel.content.to.screen >= target->screens) {
             warnings.push_back("A link arrives off map \"" + target->name + "\": pick its square again.");
+        }
+    }
+    if (map.style.features & Packs::kFeatureWarpZone) {
+        const Packs::Map* cartridge = CartridgeWarpZone();
+        for (const Packs::MapCell& square : WhistleSquares()) {
+            if (cartridge && map.Tile(square) != cartridge->Tile(square)) {
+                char text[160];
+                std::snprintf(text, sizeof text, "The whistle drops the player on screen 0, column %u, row %u: its tile is "
+                              "not the warp zone's ($%02X there).", square.column, square.row, cartridge->Tile(square));
+                warnings.push_back(text);
+            }
         }
     }
     for (size_t i = 0; i < map.locks.size(); ++i) {

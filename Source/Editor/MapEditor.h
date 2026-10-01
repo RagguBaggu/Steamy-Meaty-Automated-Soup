@@ -95,6 +95,12 @@ private:
     void DrawSpriteInspector(Packs::Map& map);
     void DrawLockInspector(Packs::Map& map);
     void DrawWarnings(const Packs::Map& map);
+    // Where the whistle drops the player on a warp-zone map (the cartridge's
+    // World9PlayerStarting tables, by the world it was blown in: screen 0),
+    // and the cartridge's own warp zone, to compare a hub's squares with.
+    std::vector<Packs::MapCell> WhistleSquares() const;
+    const Packs::Map* CartridgeWarpZone();
+    std::optional<Packs::Map> warpZone_;
     const MapGraphics* Look(const Packs::Map& map);
 
     Host host_;

@@ -183,7 +183,9 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
                 target = to ? static_cast<int>(to - pack.maps.data()) : -1;
                 if (to && panel.content.arrive) link.arrival = Arrival(*to, panel.content.to);
                 link.viaPipe = panel.content.viaPipe;
-            } else if (panel.content.kind == PanelContent::Kind::Vanilla && (panel.content.vanilla >> 12) == 8) {
+            } else if (panel.content.kind == PanelContent::Kind::Vanilla && (panel.content.vanilla >> 12) == 8 &&
+                       pack.mapMode == MapMode::Replace) {
+                // (In Add mode a cartridge pipe leads to the cartridge's world.)
                 uint8_t world = 0;
                 uint32_t ignored = 0;
                 std::string why;
