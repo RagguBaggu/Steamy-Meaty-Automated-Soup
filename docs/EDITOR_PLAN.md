@@ -1747,3 +1747,42 @@ echo the game waits on is its own.
 6. **The done-when:** a level plays an imported SMW Central `.spc` with
    custom samples while every sound effect still plays, and the run's state
    digest is the same with and without it.
+
+### E4, step 2: the second core (2026-10-01)
+
+- **Replaced songs** (`SpcSongProvider::SetReplacements`: the running game's
+  song ID -> an `.spc` file, a start trim and a volume). The provider sees
+  the music port as the engine does (a new command is a change of its value,
+  not 0; `CODE_07E7`: `$01-$18` a song, `$F0` stop): a replaced song's command
+  starts a second `Snes_Spc` on its `.spc` (`load_spc`, `clear_echo`, the trim
+  skipped) and mutes the engine's music by `$1A`; any other song, `$F0`, or
+  the engine's song ending (`$06` clearing after it was seen) stops it. Each
+  1 ms slice mixes it in.
+- **Its volume follows the engine's commands, not the song's own volume
+  changes**: ducked by `$F1` (the master volume `$59` set to `$70`, the old
+  one kept at `$03F1`) as `$59 / $03F1` until `$F2` puts it back, and fading
+  (the other `$80`+ commands, `$03CA` counting) as `$59` against its value
+  when the fade began. (Following `$59` against its value at the song's start
+  copied the original song's own volume moves: a gain of 0.94 mid-song.)
+- **The engine is untouched**: it still plays the original song, silently,
+  so every echo the game reads is its own. A machine snapshot keeps which
+  song is replaced; a restore starts the replacement again (a detour's host
+  comes back to its music from the top of the replacement).
+- **`SpcSongProvider::ExportSpc`** writes the running engine as an `.spc`
+  (RAM, CPU and DSP registers, the port values it reads). The DSP registers
+  need one read-only accessor in the vendored core,
+  `Snes_Spc::dsp_register` (ThirdParty/snes_spc/README.md, "Local changes").
+  An `.spc` that boots the engine with a command waiting cannot work: the
+  engine clears its input ports as it starts.
+- **Checks -- `MusicCheck`, its second part:** an `.spc` ripped from the
+  engine playing SMB1's song `$01` plays by itself; SMB1's overworld music
+  (`$02`) replaced by it is replaced from its command until another song's;
+  meanwhile the mix is exactly the engine's sound effects (the coin) plus the
+  `.spc` alone from the same moment (difference 0.00); after it stops, the
+  engine's own music again, as an unreplaced run's; the game reads the same
+  port values every frame, replaced or not; and `$F1` ducks it (0.62), `$F2`
+  puts it back, `$F0` stops it. A/B: without muting the original, without
+  stopping on another song, or without following the duck, their checks
+  fail.
+- **Not yet:** the replacements are set only by the checks -- the pack's music
+  (step 4) will set them per level, by the running game's song IDs.

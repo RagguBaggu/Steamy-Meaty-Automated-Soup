@@ -118,6 +118,10 @@ public:
 	regs_t& smp_regs() { return m.cpu_regs; }
 	
 	uint8_t* smp_ram() { return m.ram.ram; }
+
+	// (SMAS PC Port: a DSP register as it stands, for writing an .spc of the
+	// running engine -- SpcSongProvider::ExportSpc. See README.md.)
+	int dsp_register( int addr ) const { return dsp.read( addr ); }
 	
 	void run_until( time_t t ) { run_until_( t ); }
 public:

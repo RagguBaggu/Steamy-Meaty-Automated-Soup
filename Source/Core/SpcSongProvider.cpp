@@ -58,13 +58,64 @@ void SpcSongProvider::StopAll() {
     if (!bootImage_.empty()) {
         ResetToBootImage();
     }
+    StopReplacement();
+    lastMusicPort_ = 0;
+    std::memset(lastPorts_, 0, sizeof lastPorts_);
 }
 
 void SpcSongProvider::WritePort(int port, uint8_t value) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (engineLoaded_) {
         spc_.write_port(0, port, value);
+        if (port >= 0 && port < 4) lastPorts_[port] = value;
+        if (port == 2 && value != lastMusicPort_) {
+            lastMusicPort_ = value;
+            if (value != 0) MusicCommand(value);
+        }
     }
+}
+
+void SpcSongProvider::SetReplacements(std::map<uint8_t, SongReplacement> bySong) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    replacements_ = std::move(bySong);
+    if (replacing_ && !replacements_.count(replacing_)) StopReplacement();
+}
+
+void SpcSongProvider::MusicCommand(uint8_t command) {
+    // CODE_07E7's commands: $01-$18 a song, $F0 stop; the rest change the
+    // master volume, which the replacement follows.
+    if (command >= 0x01 && command <= 0x18) {
+        if (replacements_.count(command)) {
+            StartReplacement(command);
+        } else {
+            StopReplacement();
+        }
+    } else if (command == 0xF0) {
+        StopReplacement();
+    }
+}
+
+void SpcSongProvider::StartReplacement(uint8_t song) {
+    const SongReplacement& r = replacements_.at(song);
+    StopReplacement();
+    if (!r.spc) return;
+    auto core = std::make_unique<Snes_Spc>();
+    core->init();
+    if (core->load_spc(r.spc->data(), static_cast<long>(r.spc->size())) != nullptr) return; // not an .spc
+    core->clear_echo();
+    if (r.trimSamples > 0) core->skip(r.trimSamples * 2);
+    second_ = std::move(core);
+    replacing_ = song;
+    songSeen_ = false;
+    fadeFrom_ = 0;
+    replacementGain_ = r.volume;
+}
+
+void SpcSongProvider::StopReplacement() {
+    second_.reset();
+    replacing_ = 0;
+    replacementGain_ = 0.0f;
+    if (muted_ == Muted::Nothing) spc_.mute_voices(0); // (RenderAudio's slices set it otherwise)
 }
 
 uint8_t SpcSongProvider::ReadPort(int port) {
@@ -84,17 +135,48 @@ void SpcSongProvider::RenderAudio(int16_t* out, size_t frameCount, int /*sampleR
     // Ignores sampleRateHz -- Snes_Spc always renders at its native 32kHz
     // (real APU output rate); the platform layer's audio stream converts
     // to the device's actual rate (see main.cpp).
-    if (muted_ == Muted::Nothing) {
+    if (muted_ == Muted::Nothing && !replacing_) {
         spc_.play(static_cast<int>(frameCount) * 2, out);
         return;
     }
     // The music muted: before each slice, every voice but the ones the
-    // engine's sound effects own (SetMuted) -- or only those.
+    // engine's sound effects own (SetMuted, or a replacement playing) -- or
+    // only those. A replacement's slice is mixed in after.
     for (size_t done = 0; done < frameCount;) {
         const size_t slice = std::min<size_t>(kMuteSliceSamples, frameCount - done);
-        const int effects = spc_.smp_ram()[kSfxVoicesAddress];
-        spc_.mute_voices(muted_ == Muted::Music ? ~effects & 0xFF : effects);
-        spc_.play(static_cast<int>(slice) * 2, out + done * 2);
+        const uint8_t* ram = spc_.smp_ram();
+        const int effects = ram[kSfxVoicesAddress];
+        const bool musicMuted = replacing_ || muted_ == Muted::Music;
+        spc_.mute_voices(musicMuted ? ~effects & 0xFF : muted_ == Muted::SoundEffects ? effects : 0);
+        int16_t* to = out + done * 2;
+        spc_.play(static_cast<int>(slice) * 2, to);
+        if (replacing_) {
+            // The engine's song: started, or ended.
+            if (ram[kSongPlayingAddress] != 0) {
+                songSeen_ = true;
+            } else if (songSeen_) {
+                StopReplacement();
+            }
+        }
+        if (replacing_) {
+            // Its volume: the engine's duck and fade, as SetReplacements says.
+            float gain = replacements_.at(replacing_).volume;
+            const float master = ram[kMasterVolumeAddress];
+            if (ram[kDuckedFromAddress] != 0) gain *= master / ram[kDuckedFromAddress];
+            if (ram[kFadeTimerAddress] != 0) {
+                if (fadeFrom_ == 0) fadeFrom_ = std::max<uint8_t>(ram[kMasterVolumeAddress], 1);
+                gain *= master / fadeFrom_;
+            } else {
+                fadeFrom_ = 0;
+            }
+            replacementGain_ = gain;
+            mix_.resize(slice * 2);
+            second_->play(static_cast<int>(slice) * 2, mix_.data());
+            for (size_t i = 0; i < slice * 2; ++i) {
+                const float sum = static_cast<float>(to[i]) + static_cast<float>(mix_[i]) * replacementGain_;
+                to[i] = static_cast<int16_t>(std::clamp(sum, -32768.0f, 32767.0f));
+            }
+        }
         done += slice;
     }
 }
@@ -108,6 +190,30 @@ void SpcSongProvider::SetMuted(Muted muted) {
 uint8_t SpcSongProvider::PeekRam(uint16_t address) {
     std::lock_guard<std::mutex> lock(mutex_);
     return spc_.smp_ram()[address];
+}
+
+std::vector<uint8_t> SpcSongProvider::ExportSpc() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<uint8_t> file(0x10200, 0);
+    static const char kSignature[] = "SNES-SPC700 Sound File Data v0.30";
+    std::memcpy(file.data(), kSignature, 33);
+    file[0x21] = 26;
+    file[0x22] = 26;
+    file[0x23] = 27; // no ID666 tag
+    file[0x24] = 30;
+    const Snes_Spc::regs_t& regs = spc_.smp_regs();
+    file[0x25] = static_cast<uint8_t>(regs.pc);
+    file[0x26] = static_cast<uint8_t>(regs.pc >> 8);
+    file[0x27] = regs.a;
+    file[0x28] = regs.x;
+    file[0x29] = regs.y;
+    file[0x2A] = regs.psw;
+    file[0x2B] = regs.sp;
+    std::memcpy(file.data() + 0x100, spc_.smp_ram(), 0x10000);
+    for (int p = 0; p < 4; ++p) file[0x100 + 0xF4 + p] = lastPorts_[p]; // what the engine reads there
+    for (int r = 0; r < 0x80; ++r) file[0x10100 + r] = static_cast<uint8_t>(spc_.dsp_register(r));
+    std::memcpy(file.data() + 0x101C0, spc_.smp_ram() + 0xFFC0, 0x40);
+    return file;
 }
 
 void SpcSongProvider::UploadApuData(const uint8_t* stream, size_t size) {
@@ -219,6 +325,8 @@ struct SpcState {
     std::vector<unsigned char> spc;
     bool engineLoaded;
     int nextSfxPortIndex;
+    uint8_t lastMusicPort;
+    uint8_t replacing; // (its core is not kept: a restore starts it again)
 };
 } // namespace
 
@@ -229,6 +337,8 @@ std::shared_ptr<void> SpcSongProvider::SaveState() {
     state->spc.assign(bytes, bytes + sizeof(Snes_Spc));
     state->engineLoaded = engineLoaded_;
     state->nextSfxPortIndex = nextSfxPortIndex_;
+    state->lastMusicPort = lastMusicPort_;
+    state->replacing = replacing_;
     return state;
 }
 
@@ -240,6 +350,12 @@ void SpcSongProvider::LoadState(const std::shared_ptr<void>& p) {
     std::memcpy(reinterpret_cast<unsigned char*>(&spc_), state.spc.data(), sizeof(Snes_Spc));
     engineLoaded_ = state.engineLoaded;
     nextSfxPortIndex_ = state.nextSfxPortIndex;
+    lastMusicPort_ = state.lastMusicPort;
+    StopReplacement();
+    if (state.replacing && replacements_.count(state.replacing)) {
+        StartReplacement(state.replacing);
+        songSeen_ = true; // (the engine is well into the song)
+    }
 }
 
 } // namespace Soup::Audio

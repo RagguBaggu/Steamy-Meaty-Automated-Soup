@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -113,6 +115,39 @@ public:
     Muted MutedPart() const { return muted_; }
     // A byte of the sound chip's RAM, for checks.
     uint8_t PeekRam(uint16_t address);
+    // The engine as it stands, as an .spc file (v0.30, no ID666 tag): its
+    // RAM, CPU and DSP registers, and the port values it reads (the last
+    // written to each). Loaded into another core, it plays on from here by
+    // itself, as a ripped .spc does.
+    std::vector<uint8_t> ExportSpc();
+
+    // Replaced songs (docs/EDITOR_PLAN.md §8, E4 step 2). While one of the
+    // engine's songs that has a replacement plays, the engine's music is
+    // muted (as SetMuted(Muted::Music)) and a second core plays the
+    // replacement -- an .spc file, a recording of a running sound driver
+    // that plays by itself -- mixed in. It starts when the music port
+    // carries that song's command, as the engine sees a command (a change
+    // of the port's value, not 0), and stops on any other song, on $F0 (the
+    // engine's "stop"), or when the engine's song ends ($06 clear). Its
+    // volume follows the engine's volume commands, not the song's own volume
+    // changes: ducked by $F1 (the master volume $59 set to $70, what it was
+    // kept at $03F1) as $59 against $03F1, until $F2 puts it back; and
+    // fading (the other $80+ commands: $03CA counting) as $59 against what it
+    // was when the fade began. Commands $01-$18 are songs
+    // (Engine.asm CODE_07E7); the map is keyed by the running game's song
+    // IDs, so whoever knows the game and level sets it.
+    struct SongReplacement {
+        std::shared_ptr<const std::vector<uint8_t>> spc; // a whole .spc file
+        int trimSamples = 0;  // 32 kHz sample frames skipped at its start
+        float volume = 1.0f;
+    };
+    void SetReplacements(std::map<uint8_t, SongReplacement> bySong);
+    uint8_t ReplacingSong() const { return replacing_; } // the song being replaced, or 0
+    float ReplacementGain() const { return replacementGain_; }
+    static constexpr uint16_t kSongPlayingAddress = 0x0006;  // $06: nonzero while a song plays
+    static constexpr uint16_t kMasterVolumeAddress = 0x0059; // $59
+    static constexpr uint16_t kDuckedFromAddress = 0x03F1;   // $59 before $F1's duck, 0 when not ducked
+    static constexpr uint16_t kFadeTimerAddress = 0x03CA;    // nonzero while the engine fades the music out
 
 private:
     void ResetToBootImage();
@@ -135,6 +170,20 @@ private:
 
     int lastUploadSamples_ = 0; // see LastUploadSeconds
     Muted muted_ = Muted::Nothing; // see SetMuted
+
+    // The second core (SetReplacements).
+    void MusicCommand(uint8_t command);
+    void StartReplacement(uint8_t song);
+    void StopReplacement();
+    std::map<uint8_t, SongReplacement> replacements_;
+    std::unique_ptr<Snes_Spc> second_;
+    uint8_t lastMusicPort_ = 0;   // the music port's value, as the engine compares a new one
+    uint8_t lastPorts_[4] = {};   // every port's last written value (ExportSpc)
+    uint8_t replacing_ = 0;
+    bool songSeen_ = false;       // the engine has started the replaced song ($06 set)
+    uint8_t fadeFrom_ = 0;        // $59 as the engine's fade began, 0 when not fading
+    float replacementGain_ = 0.0f;
+    std::vector<int16_t> mix_;
 };
 
 } // namespace Soup::Audio

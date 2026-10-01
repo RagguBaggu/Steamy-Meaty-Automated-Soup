@@ -31,6 +31,13 @@ high-level `gme.h`/`Music_Emu` wrapper bundled in the same source tree).
 - `blargg_common.h`, `blargg_config.h`, `blargg_endian.h`,
   `blargg_source.h` -- shared support headers these files depend on.
 
+## Local changes
+
+- `Snes_Spc::dsp_register(addr)`: a read-only accessor for a DSP register
+  (`Spc_Dsp::read` on the private `dsp` member), so the port can write an
+  `.spc` of the running engine (`SpcSongProvider::ExportSpc`); this copy
+  leaves out blargg's `save_spc`/`copy_state`. Re-add it after an update.
+
 ## Updating
 
 Re-copy the same file list from a newer game-music-emu release's `gme/`

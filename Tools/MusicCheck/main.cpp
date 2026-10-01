@@ -21,9 +21,11 @@
 //
 //   MusicCheck [--verbose]
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -91,6 +93,77 @@ double RmsSplit(const std::vector<int16_t>& a, const std::vector<int16_t>& b, co
     return std::sqrt(sum / static_cast<double>(to - from));
 }
 
+// An .spc standing in for an imported file, ripped the way they are: the
+// engine with SMB1's bank playing `song`, a frame in, exported
+// (SpcSongProvider::ExportSpc) -- it plays on by itself.
+std::vector<uint8_t> MakeSpc(const Assets::AssetStore& store, uint8_t song) {
+    Soup::Audio::SpcSongProvider spc;
+    const std::vector<uint8_t>& engine = *store.Find("SMAS_SPCEngine");
+    spc.LoadEngine(engine.data(), engine.size(), 0x0500);
+    const std::vector<uint8_t>& samples = *store.Find("SMAS_MainSamples");
+    spc.UploadApuData(samples.data(), samples.size());
+    const std::vector<uint8_t>& bank = *store.Find("SMB1_MusicBank");
+    spc.UploadApuData(bank.data(), bank.size());
+    spc.WritePort(2, song);
+    std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
+    spc.RenderAudio(frame.data(), kSamplesPerFrame, 32000);
+    return spc.ExportSpc();
+}
+
+// The test .spc played alone from its start, `frames` frames of it.
+std::vector<int16_t> PlaySpcAlone(const std::vector<uint8_t>& file, int frames) {
+    auto core = std::make_unique<Snes_Spc>();
+    core->init();
+    core->load_spc(file.data(), static_cast<long>(file.size()));
+    core->clear_echo();
+    std::vector<int16_t> out(static_cast<size_t>(frames) * kSamplesPerFrame * 2);
+    for (int f = 0; f < frames; ++f) {
+        // (In the provider's slices, as the replacement is played.)
+        for (int s = 0; s < kSamplesPerFrame; s += Soup::Audio::SpcSongProvider::kMuteSliceSamples) {
+            const int n = std::min(Soup::Audio::SpcSongProvider::kMuteSliceSamples, kSamplesPerFrame - s);
+            core->play(n * 2, out.data() + (static_cast<size_t>(f) * kSamplesPerFrame + s) * 2);
+        }
+    }
+    return out;
+}
+
+// A run of the engine with SMB1's bank: commands on the music port by frame,
+// the coin at kEffectFrame, and the replacements (if any) set first.
+struct ReplacedRun {
+    std::vector<int16_t> audio;
+    std::vector<uint8_t> replacing;     // ReplacingSong(), by frame
+    std::vector<float> gain;            // ReplacementGain(), by frame
+    std::vector<uint32_t> ports;        // the four ports as the game reads them, by frame
+};
+
+ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
+                        const std::map<uint8_t, Soup::Audio::SpcSongProvider::SongReplacement>& replacements,
+                        const std::map<int, uint8_t>& musicCommands, int frames) {
+    ReplacedRun run;
+    auto spc = std::make_unique<Soup::Audio::SpcSongProvider>();
+    const std::vector<uint8_t>& engine = *store.Find("SMAS_SPCEngine");
+    spc->LoadEngine(engine.data(), engine.size(), 0x0500);
+    const std::vector<uint8_t>& samples = *store.Find("SMAS_MainSamples");
+    spc->UploadApuData(samples.data(), samples.size());
+    const std::vector<uint8_t>& bank = *store.Find("SMB1_MusicBank");
+    spc->UploadApuData(bank.data(), bank.size());
+    spc->SetMuted(muted);
+    spc->SetReplacements(replacements);
+    std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
+    for (int f = 0; f < frames; ++f) {
+        if (const auto c = musicCommands.find(f); c != musicCommands.end()) spc->WritePort(2, c->second);
+        if (f == kEffectFrame) spc->WritePort(3, 0x01); // the coin
+        spc->RenderAudio(frame.data(), kSamplesPerFrame, 32000);
+        run.audio.insert(run.audio.end(), frame.begin(), frame.end());
+        run.replacing.push_back(spc->ReplacingSong());
+        run.gain.push_back(spc->ReplacementGain());
+        uint32_t ports = 0;
+        for (int p = 0; p < 4; ++p) ports |= static_cast<uint32_t>(spc->ReadPort(p)) << (8 * p);
+        run.ports.push_back(ports);
+    }
+    return run;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -144,6 +217,59 @@ int main(int argc, char** argv) {
         const double split = RmsSplit(a.audio, m.audio, c.audio, 0, kFrames), whole = Rms(c.audio, 0, kFrames);
         std::snprintf(text, sizeof text, "music muted + effects muted = the whole mix (RMS of the difference %.2f, of the mix %.1f)", split, whole);
         check(split < 0.01 * whole, text);
+    }
+    // E4 step 2: a replaced song. SMB1's overworld music ($02) replaced by an
+    // .spc ripped from the engine playing another song ($01).
+    {
+        std::printf("\n-- a replaced song (SMB1's overworld music by an .spc of its song $01) --\n");
+        constexpr int kStopFrame = 200, kRunFrames = 260;
+        auto file = std::make_shared<const std::vector<uint8_t>>(MakeSpc(store, 0x01));
+        const std::vector<int16_t> alone = PlaySpcAlone(*file, kRunFrames);
+        const double aloneRms = Rms(alone, 20, kRunFrames);
+        char text[256];
+        std::snprintf(text, sizeof text, "the .spc ripped from the engine plays by itself (RMS %.1f)", aloneRms);
+        check(aloneRms > 100.0, text);
+        Soup::Audio::SpcSongProvider::SongReplacement replacement;
+        replacement.spc = file;
+        const std::map<uint8_t, Soup::Audio::SpcSongProvider::SongReplacement> replaced{{kSmb1OverworldMusic, replacement}};
+        const std::map<int, uint8_t> commands{{kMusicFrame, kSmb1OverworldMusic}, {kStopFrame, 0x03}};
+        const ReplacedRun o = RunReplaced(store, Muted::Nothing, replaced, commands, kRunFrames);
+        const ReplacedRun effects = RunReplaced(store, Muted::Music, {}, commands, kRunFrames);
+        const ReplacedRun plain = RunReplaced(store, Muted::Nothing, {}, commands, kRunFrames);
+        bool during = true, after = true;
+        for (int f = kMusicFrame; f < kStopFrame; ++f) during = during && o.replacing[static_cast<size_t>(f)] == kSmb1OverworldMusic;
+        for (int f = kStopFrame; f < kRunFrames; ++f) after = after && o.replacing[static_cast<size_t>(f)] == 0;
+        check(during && after && o.replacing[kMusicFrame - 1] == 0,
+              "the replacement plays from the song's command until another song's ($03)");
+        // While it plays: the engine's sound effects alone plus the .spc alone, from the same moment.
+        std::vector<int16_t> expected(o.audio.size(), 0);
+        for (size_t i = 0; i < expected.size(); ++i) expected[i] = effects.audio[i];
+        const size_t start = static_cast<size_t>(kMusicFrame) * kSamplesPerFrame * 2;
+        double maxGain = 0.0, minGain = 10.0;
+        for (int f = kMusicFrame; f < kStopFrame; ++f) {
+            maxGain = std::max<double>(maxGain, o.gain[static_cast<size_t>(f)]);
+            minGain = std::min<double>(minGain, o.gain[static_cast<size_t>(f)]);
+        }
+        std::vector<int16_t> spcPart(o.audio.size(), 0);
+        for (size_t i = start; i < spcPart.size() && i - start < alone.size(); ++i) spcPart[i] = alone[i - start];
+        const double split = RmsSplit(effects.audio, spcPart, o.audio, kMusicFrame, kStopFrame), whole = Rms(o.audio, kMusicFrame, kStopFrame);
+        std::snprintf(text, sizeof text,
+                      "while it plays, the mix is the engine's sound effects plus the .spc (RMS of the difference %.2f, of the mix %.1f; "
+                      "gain %.3f-%.3f)",
+                      split, whole, minGain, maxGain);
+        check(split < 0.01 * whole && minGain == 1.0 && maxGain == 1.0, text);
+        const double tail = RmsSplit(o.audio, std::vector<int16_t>(o.audio.size(), 0), plain.audio, kStopFrame + 40, kRunFrames);
+        std::snprintf(text, sizeof text, "after it stops, the engine's own music again (RMS of the difference from an unreplaced run %.2f, of it %.1f)",
+                      tail, Rms(plain.audio, kStopFrame + 40, kRunFrames));
+        check(tail < 0.01 * Rms(plain.audio, kStopFrame + 40, kRunFrames), text);
+        check(o.ports == plain.ports, "the game reads the same port values every frame, replaced or not (the game cannot tell)");
+
+        // The engine's own volume commands carry over, and $F0 stops it.
+        const std::map<int, uint8_t> duck{{kMusicFrame, kSmb1OverworldMusic}, {60, 0xF1}, {100, 0xF2}, {140, 0xF0}};
+        const ReplacedRun d = RunReplaced(store, Muted::Nothing, replaced, duck, 160);
+        std::snprintf(text, sizeof text, "$F1 ducks it with the engine's music (gain %.3f), $F2 puts it back (%.3f), $F0 stops it (song %u)",
+                      d.gain[80], d.gain[120], d.replacing[150]);
+        check(d.gain[80] > 0.2f && d.gain[80] < 0.9f && d.gain[120] == 1.0f && d.replacing[150] == 0, text);
     }
     std::printf("\nMUSICCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
