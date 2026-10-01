@@ -28,6 +28,7 @@
 //   Smb3Probe --map-campaign [DIR]     (DIR: the pack written there too, for the editor)
 //   Smb3Probe --map-hub
 //   Smb3Probe --map-sprites
+//   Smb3Probe --map-e3
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -3563,7 +3564,7 @@ struct MapMachine {
     }
     static MapMachine Boot(const Packs::Pack& pack, int mapStart, bool addMode,
                            std::optional<Games::Smb3MapProgress> progress = std::nullopt,
-                           const std::vector<uint8_t>* sram = nullptr) {
+                           const std::vector<uint8_t>* sram = nullptr, uint8_t world = 0) {
         MapMachine m;
         m.r = std::make_unique<Rig>();
         m.r->relocate = false;
@@ -3581,7 +3582,7 @@ struct MapMachine {
         if (!m.r->Boot() || !m.installed) std::exit(1);
         if (sram) std::copy(sram->begin(), sram->end(), m.r->bus.SRAMData());
         m.r->bus.Write8(0x70000E, 0x00);
-        m.r->cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+        m.r->cart->DebugLaunchFromGameSelect(0x08, world, 0x00); // (a resumed file: the world game select shows)
         for (int f = 0; f < 2400 && m.W(0x0103) == 0; ++f) m.r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
         m.Idle();
         return m;
@@ -3832,6 +3833,290 @@ int RunMapSprites() {
                   zone ? "the cartridge's warp zone" : "NOT the warp zone", differ(m.Sprites(), changed));
     report(zone && m.MapNow() == 0 && m.Sprites() == changed, text);
     std::printf("\nMAP-SPRITES: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
+// --map-e3: E3's done-when (docs/EDITOR_PLAN.md). Twelve maps: Map 1-11
+// copies of worlds 1-7 in turn, Maps 3, 6 and 9 fifteen screens wide (screen
+// 0's panels on screens 0 and 14, their links and arrivals on screen 14), each
+// with a link forward and one back, every link arriving on a square of its
+// map; and Map 12, a node (the cartridge's world 4), Map 11's forward link.
+// On each map the walk marks a panel cleared and moves a map sprite; then:
+//  Replace mode: forward from Map 1 to Map 11, back to Map 1 -- every map as
+//    it was left, its layout its own, the player on the link's square --
+//    saved on Map 9 (wide) and resumed there on a fresh machine; then on to
+//    the node, saved there and resumed with every map's progress.
+//  Add mode, the same maps and a hub (World 9's copy, its pipe to world 4 a
+//    link to Map 1): the cartridge's world 1, the whistle into the hub, the
+//    walk to the node -- which is the cartridge's world 4 -- saved there and
+//    resumed with every map's progress, and the whistle back to Map 1 as it
+//    was left.
+int RunMapE3() {
+    namespace Ram = Games::SMB3::Ram;
+    constexpr int kOwn = 11;
+    auto wide = [](int i) { return i == 2 || i == 5 || i == 8; };
+    Packs::Pack replace;
+    replace.id = "smb3probe-map-e3";
+    struct Spots {
+        Packs::MapCell forward, back, arrive, mark;
+    };
+    std::vector<Spots> spots(kOwn + 1);
+    Packs::Map hub;
+    Packs::MapCell hubPipe;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        auto cellOf = [](uint16_t id, uint8_t screen) {
+            return Packs::MapCell{static_cast<uint8_t>(screen + ((id & 0xFF) >> 4)), static_cast<uint8_t>(id & 0x0F),
+                                  static_cast<uint8_t>((id >> 8) & 0x0F)};
+        };
+        for (int i = 0; i <= kOwn; ++i) {
+            const uint8_t world = static_cast<uint8_t>(i == kOwn ? 3 : i % 7);
+            std::optional<Packs::Map> map = Packs::Smb3VanillaMap(scratch.bus, world, "Map " + std::to_string(i + 1));
+            if (!map) return 1;
+            std::vector<uint16_t> ids;
+            for (const Randomizer::LevelEntry& level : Randomizer::Levels(3)) {
+                bool covered = false;
+                for (const Packs::MapSprite& sprite : map->sprites) {
+                    covered = covered || (sprite.id != 0 && (sprite.x >> 4) == (level.id & 0xFF) && (sprite.y >> 4) == ((level.id >> 8) & 0x0F));
+                }
+                if (level.world == world && level.kind == Randomizer::LevelKind::Normal && !covered) ids.push_back(level.id);
+            }
+            if (ids.size() < 4 || (wide(i) && ((ids[0] | ids[1] | ids[2]) & 0xF0) != 0)) {
+                std::fprintf(stderr, "world %u: too few level panels (screen 0's, for a wide map)\n", world + 1u);
+                return 1;
+            }
+            const uint8_t far = wide(i) ? 14 : 0;
+            spots[static_cast<size_t>(i)] = {cellOf(ids[0], far), cellOf(ids[1], far), cellOf(ids[2], far), cellOf(ids[3], 0)};
+            if (i == kOwn) {
+                map->cartridgeWorld = static_cast<int8_t>(world);
+                replace.maps.push_back(std::move(*map));
+                continue;
+            }
+            map->label = std::to_string((i + 1) % 10);
+            if (wide(i)) {
+                const std::vector<uint8_t> screen(map->layout.begin(), map->layout.begin() + Packs::Map::kScreenBytes);
+                std::erase_if(map->panels, [](const Packs::MapPanel& p) { return p.cell.screen != 0; });
+                for (Packs::MapSprite& sprite : map->sprites) {
+                    if (sprite.x >= 0x100) sprite = {};
+                }
+                map->screens = 15;
+                map->layout.clear();
+                for (int k = 0; k < 15; ++k) map->layout.insert(map->layout.end(), screen.begin(), screen.end());
+                map->cameraCap = 0xF0;
+                const std::vector<Packs::MapPanel> first = map->panels;
+                for (Packs::MapPanel panel : first) {
+                    if (panel.cell.screen != 0) continue;
+                    panel.cell.screen = 14;
+                    map->panels.push_back(panel);
+                }
+            }
+            for (Packs::MapPanel& panel : map->panels) {
+                const bool forward = panel.cell == spots[static_cast<size_t>(i)].forward;
+                const bool back = panel.cell == spots[static_cast<size_t>(i)].back && i > 0;
+                if (!forward && !back) continue;
+                panel.content = {};
+                panel.content.kind = Packs::PanelContent::Kind::MapLink;
+                panel.content.level = "Map " + std::to_string(forward ? i + 2 : i);
+                panel.content.arrive = true;
+            }
+            replace.maps.push_back(std::move(*map));
+        }
+        // The arrivals, now every map's spots are known.
+        for (int i = 0; i < kOwn; ++i) {
+            for (Packs::MapPanel& panel : replace.maps[static_cast<size_t>(i)].panels) {
+                if (panel.content.kind != Packs::PanelContent::Kind::MapLink) continue;
+                const int to = panel.content.level == "Map " + std::to_string(i + 2) ? i + 1 : i - 1;
+                panel.content.to = spots[static_cast<size_t>(to)].arrive;
+            }
+        }
+        std::optional<Packs::Map> warp = Packs::Smb3VanillaMap(scratch.bus, 8, "Hub");
+        if (!warp) return 1;
+        hub = *warp;
+        const Packs::PanelResolver resolve = Packs::VanillaPanels(scratch.bus);
+        for (Packs::MapPanel& panel : hub.panels) {
+            uint8_t to = 0xFF;
+            uint32_t ignored = 0;
+            std::string why;
+            if (!resolve(panel.content, to, ignored, ignored, why) || to != 3 || hubPipe.row != 0) continue; // (the first: the pipe, not a landing dot)
+            hubPipe = panel.cell;
+            panel.content = {};
+            panel.content.kind = Packs::PanelContent::Kind::MapLink;
+            panel.content.level = "Map 1";
+            panel.content.arrive = true;
+            panel.content.to = spots[0].arrive;
+        }
+    }
+    Packs::Pack add = replace;
+    add.id = "smb3probe-map-e3-add";
+    add.mapMode = Packs::MapMode::Add;
+    add.maps.push_back(hub);
+    {
+        std::string error;
+        for (const Packs::Pack* p : {&replace, &add}) {
+            const std::filesystem::path dir = std::filesystem::temp_directory_path() / p->id;
+            if (!Packs::Save(*p, dir, error) || !Packs::Load(dir, error)) {
+                std::fprintf(stderr, "the pack does not save and load: %s\n", error.c_str());
+                return 1;
+            }
+            std::filesystem::remove_all(dir);
+        }
+    }
+
+    int failures = 0;
+    auto report = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    // What each map should keep: its clears and sprites as the walk left them.
+    std::vector<std::vector<uint8_t>> keptClears(kOwn), keptSprites(kOwn);
+    auto progress = [](MapMachine& m) { return m.r->cart->Smb3().PackMapProgress(); };
+    auto onMap = [&](MapMachine& m, int i, const Packs::MapCell& at, const char* how) {
+        const Packs::Map& map = replace.maps[static_cast<size_t>(i)];
+        bool layout = true;
+        for (uint32_t c = 0; c < 16; ++c) layout = layout && m.W(0x2110 + c) == map.layout[c];
+        const int camera = m.W(0x0211) * 256 + m.W(0x0210);
+        const int x = m.W(Ram::Overworld_Mario_XPosHi) * 256 + m.W(Ram::Overworld_Mario_XPosLo);
+        const bool seen = x >= camera && x + 16 <= camera + 256;
+        const int now = m.MapNow();
+        const bool node = i == kOwn;
+        const bool ok = now == i && layout && m.At(at) && seen && m.r->bus.RomPatched() == !node;
+        if (!ok) {
+            std::printf("FAIL  %s: Map %d -- playing map %d, layout %s, player %s, camera X $%04X\n", how, i + 1, now + 1,
+                        layout ? "its own" : "NOT its own", m.At(at) ? "on the square" : "NOT on the square", camera);
+            ++failures;
+        }
+        return ok;
+    };
+    auto mark = [&](MapMachine& m, int i) {
+        // A panel cleared (its bit, in the moved bitmap for a wide map) and
+        // map sprite slot 4 moved.
+        const Packs::MapCell& c = spots[static_cast<size_t>(i)].mark;
+        const uint32_t base = wide(i) ? Games::Smb3MapOverlay::kWideClears : static_cast<uint32_t>(Ram::Overworld_LevelsClearedBits);
+        const uint32_t at = base + static_cast<uint32_t>((c.screen << 4) | c.column);
+        m.r->bus.Write8(0x7E0000u | (at & 0xFFFF), static_cast<uint8_t>(m.r->bus.Read8(0x7E0000u | (at & 0xFFFF)) |
+                                                                       m.r->bus.Read8(0x21D788 + c.row - 2)));
+        m.Poke(Ram::Overworld_OWSpr_InitialXPosLo + 4, static_cast<uint8_t>(0x30 + i));
+        const std::optional<Games::Smb3MapProgress> p = progress(m);
+        keptClears[static_cast<size_t>(i)] = p->clears[static_cast<size_t>(i)];
+        keptSprites[static_cast<size_t>(i)] = p->sprites[static_cast<size_t>(i)];
+    };
+    auto take = [](MapMachine& m, const Packs::MapCell& cell) {
+        m.Stand(cell);
+        m.Enter();
+        m.Idle();
+    };
+    auto everyMapKept = [&](MapMachine& m, const char* when) {
+        const std::optional<Games::Smb3MapProgress> p = progress(m);
+        int wrong = 0;
+        for (int i = 0; i < kOwn; ++i) {
+            const bool ok = p && p->clears.size() > static_cast<size_t>(i) && p->clears[static_cast<size_t>(i)] == keptClears[static_cast<size_t>(i)] &&
+                            p->sprites[static_cast<size_t>(i)] == keptSprites[static_cast<size_t>(i)];
+            wrong += ok ? 0 : 1;
+        }
+        char text[160];
+        std::snprintf(text, sizeof text, "%s: every map's clears and sprites as the walk left them (%d of %d wrong)", when, wrong, kOwn);
+        report(wrong == 0, text);
+    };
+    auto saveAndResume = [&](MapMachine& m, const Packs::Pack& pack, bool addMode, int startWorld) {
+        std::optional<Games::Smb3MapProgress> saved;
+        m.r->mapProgressSaved = [&saved](const Games::Smb3MapProgress& p) { saved = p; };
+        m.r->Frame(0, false);
+        m.r->cart->Smb3().DebugCallRoutine(0x00922D); // SMB3_SaveGame_Main
+        m.r->mapProgressSaved = nullptr;
+        const std::vector<uint8_t> sram(m.r->bus.SRAMData(), m.r->bus.SRAMData() + m.r->bus.SRAMSize());
+        return MapMachine::Boot(pack, addMode ? -1 : 0, addMode, saved, &sram, static_cast<uint8_t>(startWorld));
+    };
+    char text[200];
+
+    // Replace mode.
+    {
+        MapMachine m = MapMachine::Boot(replace, 0, false);
+        report(m.MapNow() == 0 && m.r->bus.RomPatched(), "Replace: a new game starts on Map 1");
+        mark(m, 0);
+        int walked = 0;
+        for (int i = 0; i + 1 < kOwn; ++i) {
+            take(m, spots[static_cast<size_t>(i)].forward);
+            if (!onMap(m, i + 1, spots[static_cast<size_t>(i + 1)].arrive, "forward")) break;
+            mark(m, i + 1);
+            ++walked;
+        }
+        std::snprintf(text, sizeof text, "Replace: forward from Map 1 to Map 11, each link on its square (%d of 10 steps)", walked);
+        report(walked == 10, text);
+        walked = 0;
+        for (int i = kOwn - 1; i > 0; --i) {
+            take(m, spots[static_cast<size_t>(i)].back);
+            if (!onMap(m, i - 1, spots[static_cast<size_t>(i - 1)].arrive, "back")) break;
+            const std::optional<Games::Smb3MapProgress> p = progress(m);
+            if (p->clears[static_cast<size_t>(i - 1)] != keptClears[static_cast<size_t>(i - 1)] ||
+                p->sprites[static_cast<size_t>(i - 1)] != keptSprites[static_cast<size_t>(i - 1)]) {
+                std::printf("FAIL  back on Map %d: not as it was left\n", i);
+                ++failures;
+                break;
+            }
+            ++walked;
+            if (i - 1 == 8) {
+                // Saved on Map 9 (wide), resumed on a fresh machine.
+                MapMachine again = saveAndResume(m, replace, false, 0);
+                // (A resumed game starts on the map's start, as the cartridge's
+                // worlds start on theirs.)
+                const bool on = again.MapNow() == 8 && again.At(replace.maps[8].start) && again.r->bus.RomPatched();
+                std::snprintf(text, sizeof text, "Replace: saved on Map 9 (15 screens), a fresh machine resumes there (map %d, player %s)",
+                              again.MapNow() + 1, again.At(replace.maps[8].start) ? "on its start" : "NOT on its start");
+                report(on, text);
+                everyMapKept(again, "Replace: resumed on Map 9");
+            }
+        }
+        std::snprintf(text, sizeof text, "Replace: back from Map 11 to Map 1, every map as it was left (%d of 10 steps)", walked);
+        report(walked == 10, text);
+        for (int i = 0; i + 1 < kOwn; ++i) take(m, spots[static_cast<size_t>(i)].forward);
+        take(m, spots[kOwn - 1].forward);
+        report(onMap(m, kOwn, spots[kOwn].arrive, "to the node"), "Replace: Map 11's link leads to the node, the cartridge's world 4, on its square");
+        MapMachine again = saveAndResume(m, replace, false, 3);
+        std::snprintf(text, sizeof text, "Replace: saved on the node, a fresh machine resumes there (map %d, world byte %u, ROM view %s)",
+                      again.MapNow() + 1, again.W(Ram::Global_CurrentWorld) + 1u, again.r->bus.RomPatched() ? "PATCHED" : "the cartridge's");
+        report(again.MapNow() == kOwn && again.W(Ram::Global_CurrentWorld) == 3 && !again.r->bus.RomPatched(), text);
+        everyMapKept(again, "Replace: resumed on the node");
+    }
+
+    // Add mode.
+    {
+        for (auto& v : keptClears) v.clear();
+        for (auto& v : keptSprites) v.clear();
+        MapMachine m = MapMachine::Boot(add, -1, true);
+        report(m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 0 && !m.r->bus.RomPatched(), "Add: a new game is the cartridge's world 1");
+        m.Whistle();
+        report(m.MapNow() == kOwn + 1 && m.r->bus.RomPatched(), "Add: the whistle brings the hub");
+        take(m, hubPipe);
+        report(onMap(m, 0, spots[0].arrive, "from the hub"), "Add: the hub's pipe leads to Map 1, on its square");
+        mark(m, 0);
+        int walked = 0;
+        for (int i = 0; i + 1 < kOwn; ++i) {
+            take(m, spots[static_cast<size_t>(i)].forward);
+            if (!onMap(m, i + 1, spots[static_cast<size_t>(i + 1)].arrive, "forward")) break;
+            mark(m, i + 1);
+            ++walked;
+        }
+        std::snprintf(text, sizeof text, "Add: forward from Map 1 to Map 11 (%d of 10 steps)", walked);
+        report(walked == 10, text);
+        take(m, spots[kOwn - 1].forward);
+        std::snprintf(text, sizeof text, "Add: the node is the cartridge's world 4 (map %d, world byte %u, ROM view %s), on its square (%s)",
+                      m.MapNow() + 1, m.W(Ram::Global_CurrentWorld) + 1u, m.r->bus.RomPatched() ? "PATCHED" : "the cartridge's",
+                      m.At(spots[kOwn].arrive) ? "there" : "NOT there");
+        report(m.MapNow() == -1 && m.W(Ram::Global_CurrentWorld) == 3 && !m.r->bus.RomPatched() && m.At(spots[kOwn].arrive), text);
+        MapMachine again = saveAndResume(m, add, true, 3);
+        namespace Ex = Games::SMAS::EnhancedSave;
+        std::snprintf(text, sizeof text, "Add: saved there ($%02X), a fresh machine resumes in the cartridge's world 4 (map %d, world byte %u)",
+                      again.r->bus.Read8(Ex::Block(0) + Ex::kSmb3PackMapValid), again.MapNow() + 1, again.W(Ram::Global_CurrentWorld) + 1u);
+        report(again.MapNow() == -1 && again.r->bus.Read8(Ex::Block(0) + Ex::kSmb3PackMapValid) == 0x02 && !again.r->bus.RomPatched(), text);
+        everyMapKept(again, "Add: resumed in the cartridge's world");
+        again.Whistle();
+        take(again, hubPipe);
+        const std::optional<Games::Smb3MapProgress> p = progress(again);
+        const bool kept = p && p->clears[0] == keptClears[0] && p->sprites[0] == keptSprites[0];
+        report(onMap(again, 0, spots[0].arrive, "whistled back") && kept, "Add: whistled back through the hub, Map 1 is as it was left");
+    }
+    std::printf("\nMAP-E3: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }
 
@@ -4116,7 +4401,7 @@ int main(int argc, char** argv) {
     bool mapAbTamper = false;
     std::string mapStartShot;
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, MapE3, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -4198,6 +4483,7 @@ int main(int argc, char** argv) {
         else if (a == "--map-games") mode = Mode::MapGames;
         else if (a == "--map-hub") mode = Mode::MapHub;
         else if (a == "--map-sprites") mode = Mode::MapSprites;
+        else if (a == "--map-e3") mode = Mode::MapE3;
         else if (a == "--map-campaign") {
             mode = Mode::MapCampaign;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -4281,6 +4567,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapCampaign) return RunMapCampaign(mapStartShot);
     if (mode == Mode::MapHub) return RunMapHub();
     if (mode == Mode::MapSprites) return RunMapSprites();
+    if (mode == Mode::MapE3) return RunMapE3();
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();

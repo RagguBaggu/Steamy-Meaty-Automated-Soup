@@ -956,6 +956,17 @@ here.
   level (a detour from `Smb3MapOverlay::foreign`), F5 plays a pack map in the
   editor, a game over walks back to the map's own start, and `Smb3Probe
   --map-games` plays a map whose panels open all four games start to finish.
+  **E3 (maps without limits) is complete, 2026-10-01**: maps up to 15 screens
+  wide (clears in spare WRAM at `Smb3MapOverlay::kWideClears`), map pipes to
+  any square, nodes (`Map::cartridgeWorld`: the cartridge's own world as a
+  campaign entry), Replace or Add mode (`Pack::mapMode`; in Add a new game is
+  the cartridge's own), links arriving on any square and optionally through a
+  pipe level, the throne room past the end and Bowser leading on, the
+  warp-zone hub (the pack's copy of World 9, which the whistle brings:
+  `Game::PackMapWhistle`), and map sprites kept per map (`packSprites_`,
+  saved in `smb3maps.bin` v2). Its done-when is `Smb3Probe --map-e3`; each
+  step has its own probe (`--map-wide`, `--map-pipes`, `--map-campaign`,
+  `--map-hub`, `--map-sprites`).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

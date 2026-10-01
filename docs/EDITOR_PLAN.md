@@ -1659,3 +1659,35 @@ The steps:
   restore, the whistle's copy or the progress's load, their checks fail.
   PackCheck's progress round trip carries sprites and a save made between
   maps.
+
+### E3, step 6: the done-when (2026-10-01) -- E3 complete
+
+- **The editor's part of E3** came with each step: wide maps (step 1: up to
+  15 screens, "Add one"/"Remove the last"), the pipe picker (step 2), nodes,
+  the pack's Replace/Add mode, a link's arrival picked on its target map and
+  its pipe-level toggle (step 3), the hub copy, its landing squares and the
+  Add-mode warning (step 4).
+- **E3's done-when -- `Smb3Probe --map-e3`:** twelve maps -- eleven copies of
+  worlds 1-7 linked forward and back, three of them fifteen screens wide
+  (their links and arrivals on screen 14), every link arriving on a square of
+  its map, and a node at the end (the cartridge's world 4). Each map has a
+  panel marked cleared and a map sprite moved on the way.
+  - Replace mode: forward from Map 1 to Map 11 and back, every map as it was
+    left (its layout its own, the player on the link's square); saved on a
+    wide map and resumed there on a fresh machine (on the map's start, as a
+    resumed world starts on its own); on to the node, saved and resumed, every
+    map's clears and sprites as the walk left them.
+  - Add mode, the same maps and a hub: the cartridge's world 1, the whistle
+    into the hub, its pipe to Map 1, the walk to the node (the cartridge's
+    world 4), saved there and resumed with every map's progress, and
+    whistled back to Map 1 as it was left.
+  - A/B: with a map's clears not put back, the walk back and the resumes
+    fail.
+- **Unchanged:** `--map-ab` 77/77, `--panel-ab 60 --vanilla-pack` 77/77,
+  every other map probe, the editor self-test, PackCheck.
+
+**E3 is complete.** Its done-when holds: a pack of twelve linked maps, some
+fifteen screens wide, plays and saves correctly in Replace mode and in Add
+mode reached from the warp zone. More than nine map sprites is still left
+for later (the user's call); after Bowser the next map still comes without
+Peach's room.
