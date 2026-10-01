@@ -2,6 +2,10 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <vector>
+
+#include "Core/Bus.h"
 
 // Not in the cartridge: where a level's data comes from (docs/EDITOR_PLAN.md
 // §2). Each game turns a level number into an address in one place and reads
@@ -79,5 +83,41 @@ using Smb3LevelSource = std::function<void(const Smb3LevelQuery&, Smb3LevelPoint
 // as a vanilla level whose behaviour it borrows (the editor's "water like
 // 3-1"). Unset: every address is itself.
 using Smb3LevelIdentity = std::function<uint32_t(uint32_t address)>;
+
+// SMB3: a content pack's map (docs/EDITOR_PLAN.md §3, E2), ready to be laid
+// into a world slot's tables. The map engine reads a world's map through its
+// per-world tables; `rom` is what those tables read for the slot while the
+// map is active (Soup::Bus::SetRomPatches), so the engine plays it as it
+// plays its own. A pack has any number of maps, so a map is not a world:
+// `world` is only the slot it loads into ($0727), which also decides what
+// its levels count as. The start is the map's own, where the cartridge's is
+// always screen 0, column 2.
+struct Smb3MapOverlay {
+    uint8_t world = 0;
+    std::vector<Soup::RomPatch> rom;
+    bool hasStart = true;
+    uint8_t startScreen = 0, startColumn = 2, startRow = 0;
+    // The panels that lead to another of the pack's maps (by its index):
+    // keyed as a panel is, row << 8 | screen << 4 | column. Entering one
+    // loads that map at its start instead of a level.
+    std::vector<std::pair<uint16_t, int>> links;
+    // The panels (keyed the same way) that open one of the pack's own levels,
+    // whose sprite list may sit in another bank than the cartridge's.
+    std::vector<uint16_t> packLevels;
+    // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
+    int8_t shownDigit = -1;
+};
+
+// What a game keeps of a pack's maps between sessions (the pack's own save,
+// never the cartridge's): the map being played and every map's cleared
+// panels ($1D00-$1D7F: both players' halves), by index.
+struct Smb3MapProgress {
+    int map = 0;
+    std::vector<std::vector<uint8_t>> clears;
+    bool operator==(const Smb3MapProgress&) const = default;
+};
+
+// A pack's maps, in campaign order. Unset: the cartridge's worlds.
+using Smb3Maps = std::shared_ptr<const std::vector<Smb3MapOverlay>>;
 
 } // namespace Games

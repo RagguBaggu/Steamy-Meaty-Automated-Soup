@@ -1,9 +1,14 @@
 // PackCheck: the content packs' check (docs/EDITOR_PLAN.md, E0).
 //
-//   PackCheck                        --io, --layout, --library, --save-sets
-//                                    and --content-ids
+//   PackCheck                        --io, --maps, --layout, --library,
+//                                    --save-sets and --content-ids
 //   PackCheck --io                   the pack format: a pack saved and loaded
 //                                    back is equal; damaged files are refused
+//   PackCheck --maps                 SMB3's maps: all nine worlds read off the
+//                                    cartridge (Smb3VanillaMap) and back
+//                                    through a pack unchanged, and each laid
+//                                    into its slot's tables elsewhere
+//                                    (Packs/MapOverlay.h) reading the same
 //   PackCheck --layout               the free-bank layout's rules
 //   PackCheck --library              the Packs folder: scan, import, slots
 //   PackCheck --save-sets            Custom mode's save set per pack
@@ -38,6 +43,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -54,10 +60,13 @@
 #include "Games/SMAS/SaveData.h"
 #include "Packs/Layout.h"
 #include "Packs/Library.h"
+#include "Packs/MapOverlay.h"
+#include "Packs/MapProgress.h"
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
 #include "Packs/Vanilla.h"
+#include "Randomizer/Catalog.h"
 
 namespace {
 
@@ -102,6 +111,34 @@ Packs::Pack SamplePack() {
     b.smb3Areas.push_back({Pattern(13, 7), Pattern(4, 8), 0, 0});
     p.levels = {a, b};
     p.slots = {{Packs::Game::Smb1, Packs::SmbSlot(0, 0), "Grassy Start"}, {Packs::Game::Smb3, 0x0204, "Castle"}};
+    // A map with one of each kind of panel and everything else set.
+    Packs::Map m;
+    m.name = "Mushroom Heights";
+    m.label = "12";
+    m.style = {4, 2, Packs::kFeatureSkyLook | Packs::kFeatureCanoe, 0x05};
+    m.screens = 2;
+    m.layout = Pattern(2 * Packs::Map::kScreenBytes, 12);
+    m.bottomTile = 0x4F;
+    Packs::PanelContent vanilla, own, other, slot;
+    vanilla.vanilla = 0x0204;
+    own.kind = Packs::PanelContent::Kind::PackLevel;
+    own.level = "Castle";
+    other.kind = Packs::PanelContent::Kind::OtherGame;
+    other.game = Packs::Game::Smb2u;
+    other.world = 3;
+    other.levelIndex = 1;
+    slot.kind = Packs::PanelContent::Kind::RandomizerSlot;
+    m.panels = {{{0, 2, 2}, vanilla}, {{0, 6, 4}, own}, {{1, 3, 8}, other}, {{1, 9, 10}, slot}};
+    m.sprites[0] = {0x01, 0x1D0, 0x70, 0};
+    m.sprites[4] = {0x03, 0x0A0, 0x80, 0x07};
+    m.start = {1, 5, 6};
+    m.locks = {{1, {0, 4, 5}, 0x46, {0x1CFE, 0x1CC0, 0x1CFE, 0x1CC0}}, {3, {1, 13, 9}, 0xB3, {0x14D4, 0x14D6, 0x14D5, 0x14D7}}};
+    m.airshipSpots[1][4] = {1, 2, 3};
+    m.music = 0x06;
+    m.returnMusic = 0x07;
+    m.cameraCap = 0x10;
+    m.keptClears = {{0, 4, 5}, {1, 13, 9}};
+    p.maps = {m};
     return p;
 }
 
@@ -115,7 +152,7 @@ void CheckIo() {
     Check(saved, "a pack saves" + (error.empty() ? "" : " (" + error + ")"));
     const std::optional<Packs::Pack> back = Packs::Load(dir, error);
     Check(back.has_value(), "and loads back" + (error.empty() ? "" : " (" + error + ")"));
-    Check(back && *back == pack, "equal to what was saved, levels over 64 KB included");
+    Check(back && *back == pack, "equal to what was saved, levels over 64 KB and a map included");
 
     // A truncated content.bin is refused, not half-read.
     const auto content = dir / "content.bin";
@@ -136,19 +173,36 @@ void CheckIo() {
     error.clear();
     refused = !Packs::Load(dir, error);
     Check(refused, "a slot naming a missing level is refused: " + error);
+    // So is a map's panel.
+    Packs::Pack danglingMap = pack;
+    danglingMap.maps[0].panels[1].content.level = "Nowhere";
+    Packs::Save(danglingMap, dir, error);
+    error.clear();
+    refused = !Packs::Load(dir, error);
+    Check(refused, "a map's panel naming a missing level is refused: " + error);
+    Packs::Save(pack, dir, error);
 
     // A newer format.
     {
         std::ifstream in(dir / "pack.json");
         std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         in.close();
-        const size_t at = json.find("\"format\": 1");
-        json.replace(at, std::strlen("\"format\": 1"), "\"format\": 99");
+        const std::string current = "\"format\": " + std::to_string(Packs::kFormatVersion);
+        const size_t at = json.find(current);
+        if (at != std::string::npos) json.replace(at, current.size(), "\"format\": 99");
         std::ofstream(dir / "pack.json") << json;
     }
     error.clear();
     refused = !Packs::Load(dir, error);
     Check(refused, "a newer format is refused: " + error);
+
+    // The maps' progress beside a save set (Packs/MapProgress.h): files 1 and
+    // 3 with progress, 2 and 4 without, back as they were.
+    Packs::MapProgressFiles progress;
+    progress[0] = Games::Smb3MapProgress{3, {Pattern(0x80, 20), Pattern(0x80, 21), Pattern(0x80, 22), Pattern(0x80, 23)}};
+    progress[2] = Games::Smb3MapProgress{0, {Pattern(0x80, 24)}};
+    const bool progressSaved = Packs::SaveMapProgress(dir, progress);
+    Check(progressSaved && Packs::LoadMapProgress(dir) == progress, "the maps' progress per save file saves and loads back equal");
     std::filesystem::remove_all(dir);
 }
 
@@ -175,7 +229,10 @@ void CheckLayout() {
     // level's header names its second area where the layout put it.
     Soup::Bus bus;
     std::string error;
-    const Packs::Pack sample = SamplePack();
+    // (Without its map: a map is laid over the cartridge's own tables, which
+    // this bare bus does not have -- --maps installs maps.)
+    Packs::Pack sample = SamplePack();
+    sample.maps.clear();
     const auto installed = Packs::Installed::Install(sample, bus, error);
     Check(installed != nullptr, "the sample pack installs" + (error.empty() ? "" : " (" + error + ")"));
     if (installed) {
@@ -201,6 +258,216 @@ void CheckLayout() {
         installed->Smb3Source()({0, 0x0204, 0x02}, q);
         Check(q.level == 0, "nor is the airship's own pick on that panel");
     }
+}
+
+void CheckMapOverlays(const Soup::Bus& cartridge, const std::vector<Packs::Map>& maps);
+
+// --maps: SMB3's nine maps read off the cartridge (Packs::Smb3VanillaMap).
+// Each world has its layout's screens and its tables' panel count; every
+// catalogue level has its panel on its world's map; the positions the format
+// keeps as cells (the start, the locks, the airship's landings) were whole
+// cells in the cartridge, so nothing is lost; and the nine go through a pack
+// and come back equal.
+void CheckMaps() {
+    std::printf("\n-- SMB3's maps --\n");
+    Assets::AssetStore assets("Assets");
+    std::string error;
+    if (!assets.LoadAll(error)) {
+        Check(false, "assets: " + error + " (import the ROM first)");
+        return;
+    }
+    Soup::Bus bus;
+    assets.MapOntoBus(bus);
+    auto rom16 = [&](uint32_t a) { return static_cast<uint16_t>(bus.Read8(a) | (bus.Read8(a + 1) << 8)); };
+    static constexpr int kScreens[9] = {1, 2, 3, 2, 2, 3, 2, 4, 1};
+    static constexpr size_t kPanels[9] = {21, 47, 52, 34, 42, 57, 46, 41, 10};
+    Packs::Pack pack;
+    pack.id = "packcheck-maps";
+    pack.name = "SMB3's own maps";
+    std::string shapes;
+    bool shaped = true, whole = true;
+    for (uint8_t world = 0; world < 9; ++world) {
+        std::optional<Packs::Map> map = Packs::Smb3VanillaMap(bus, world, "World " + std::to_string(world + 1));
+        if (!map) {
+            Check(false, "world " + std::to_string(world + 1) + "'s map reads");
+            return;
+        }
+        char text[64];
+        std::snprintf(text, sizeof text, " w%u:%u screens/%zu panels/%zu locks", world + 1u, map->screens,
+                      map->panels.size(), map->locks.size());
+        shapes += text;
+        shaped = shaped && map->screens == kScreens[world] && map->panels.size() == kPanels[world] &&
+                 map->style.preset == world;
+        if (world < 8) {
+            // The bytes the cells came from.
+            whole = whole && bus.Read8(0x21C96D + world) == map->start.row << 4;
+            const uint8_t first = bus.Read8(0x218C49 + world);
+            for (const Packs::MapLock& lock : map->locks) {
+                const uint8_t record = bus.Read8(0x218C29 + first + lock.number - 1u);
+                whole = whole && bus.Read8(0x218BF6 + record) == lock.cell.row << 4;
+            }
+            for (uint32_t k = 0; k < 3; ++k) {
+                const uint32_t set = bus.Read8(0x21E575 + world) + k;
+                for (uint32_t i = 0; i < 6; ++i) {
+                    whole = whole && bus.Read8((0x210000u | rom16(0x21E65D + set * 2)) + i) == map->airshipSpots[k][i].row << 4;
+                }
+            }
+        }
+        pack.maps.push_back(std::move(*map));
+    }
+    Check(shaped, "all nine worlds read, with their layouts' screens and their tables' panels:" + shapes);
+    Check(whole, "the start, the locks and the airship's landings were whole cells (nothing lost to the format)");
+    // World 1's locks: none; world 2's: one, the fortress's.
+    Check(pack.maps[0].locks.empty() && pack.maps[1].locks.size() == 1 && !pack.maps[8].hasStart,
+          "world 1 has no locks, world 2 one, and the warp zone no start");
+
+    int found = 0;
+    std::string missing;
+    const std::span<const Randomizer::LevelEntry> catalogue = Randomizer::Levels(3);
+    for (const Randomizer::LevelEntry& entry : catalogue) {
+        bool here = false;
+        for (const Packs::MapPanel& panel : pack.maps[entry.world].panels) {
+            here = here || (panel.content.vanilla == entry.id &&
+                            (panel.cell.screen << 4 | panel.cell.column) == (entry.id & 0xFF) &&
+                            panel.cell.row == ((entry.id >> 8) & 0x0F));
+        }
+        if (here) {
+            ++found;
+        } else {
+            char text[16];
+            std::snprintf(text, sizeof text, " #%04X", entry.id);
+            missing += text;
+        }
+    }
+    Check(found == static_cast<int>(catalogue.size()), "every catalogue level is a panel on its world's map (" +
+                                                           std::to_string(found) + " of " +
+                                                           std::to_string(catalogue.size()) + ")" + missing);
+
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "smas_packcheck_maps";
+    std::filesystem::remove_all(dir);
+    const bool saved = Packs::Save(pack, dir, error);
+    const std::optional<Packs::Pack> back = saved ? Packs::Load(dir, error) : std::nullopt;
+    Check(back && *back == pack, "the nine maps save and load back equal" + (error.empty() ? "" : " (" + error + ")"));
+    std::filesystem::remove_all(dir);
+    CheckMapOverlays(bus, pack.maps);
+}
+
+// Everything the map engine reads for world slot `slot`, through its
+// pointers: what an overlay must reproduce.
+std::vector<uint8_t> SlotView(const Soup::Bus& bus, uint8_t slot) {
+    auto rom16 = [&](uint32_t a) { return static_cast<uint16_t>(bus.Read8(a) | (bus.Read8(a + 1) << 8)); };
+    auto bank21 = [&](uint32_t pointers, uint32_t index) { return 0x210000u | rom16(pointers + index * 2u); };
+    std::vector<uint8_t> v;
+    auto run = [&](uint32_t at, size_t n) {
+        for (size_t i = 0; i < n; ++i) v.push_back(bus.Read8(at + static_cast<uint32_t>(i)));
+    };
+    const uint32_t layout = 0x2A0000u | rom16(0x2AE256 + slot * 2u);
+    for (uint32_t i = 0; i < 0x400; ++i) {
+        v.push_back(bus.Read8(layout + i));
+        if (i % 0x90 == 0 && bus.Read8(layout + i) == 0xFF) break;
+    }
+    const uint32_t yTable = bank21(0x21D87D, slot);
+    const size_t n = bank21(0x21D88F, slot) - yTable;
+    v.push_back(static_cast<uint8_t>(n));
+    run(bank21(0x21D86B, slot), 4);
+    run(yTable, n);
+    run(bank21(0x21D88F, slot), n);
+    if (slot < 8) { // the warp zone's panels load no level: its pointer tables are never read
+        run(bank21(0x21D8A1, slot), 3 * n);
+        run(bank21(0x21D8B3, slot), 3 * n);
+    }
+    v.push_back(bus.Read8(0x21CA0B + slot));
+    v.push_back(bus.Read8(0x218B03 + slot));
+    v.push_back(bus.Read8(0x21D7AD + slot));
+    if (slot == 8) return v;
+    v.push_back(bus.Read8(0x218D04 + slot));
+    v.push_back(bus.Read8(0x21C96D + slot));
+    run(0x218000 + slot * 0x40u, 0x40);
+    for (uint32_t field = 0; field < 5; ++field) run(bank21(0x21E3AD + field * 0x10, slot), 9);
+    const uint8_t first = bus.Read8(0x218C49 + slot);
+    for (uint32_t k = 0; k < 4; ++k) {
+        const uint8_t record = bus.Read8(0x218C29 + first + k);
+        v.push_back(record == 0 ? 0 : 1);
+        if (record == 0) continue;
+        for (uint32_t table : {0x218B2Au, 0x218B3Bu, 0x218BF6u, 0x218C07u, 0x218C18u}) v.push_back(bus.Read8(table + record));
+        run(0x218B4C + record * 2u, 2);
+        run(0x218B6E + record * 8u, 8);
+    }
+    const uint32_t base = bus.Read8(0x21E575 + slot);
+    for (uint32_t k = 0; k < 3; ++k) {
+        run(bank21(0x21E65D, base + k), 6);
+        run(bank21(0x21E68D, base + k), 6);
+    }
+    return v;
+}
+
+// And each map laid into its own slot's tables at the front and the back of
+// the room -- never where the cartridge keeps that world, except world 1's
+// at the front and the warp zone's at the back -- reads the same through the slot's pointers, and
+// leaves alone what the map engine reads by address (the warp zone's tables,
+// world 8's map sprites, lock record 0). The control: world 2's map laid into
+// world 1's slot does not read as world 1.
+void CheckMapOverlays(const Soup::Bus& cartridge, const std::vector<Packs::Map>& maps) {
+    auto rom16 = [&](uint32_t a) { return static_cast<uint16_t>(cartridge.Read8(a) | (cartridge.Read8(a + 1) << 8)); };
+    const Packs::PanelResolver vanilla = Packs::VanillaPanels(cartridge);
+    std::vector<std::vector<uint8_t>> faithful;
+    for (uint8_t slot = 0; slot < 9; ++slot) faithful.push_back(SlotView(cartridge, slot));
+    // What other code reads by address.
+    std::vector<std::pair<uint32_t, uint32_t>> kept = {{0x210000u | rom16(0x21D86B + 16), 0x21E3A5}};
+    for (uint32_t field = 0; field < 5; ++field) {
+        const uint32_t at = 0x210000u | rom16(0x21E3AD + field * 0x10 + 14);
+        kept.push_back({at, at + 9});
+    }
+    for (uint32_t table : {0x218B2Au, 0x218B3Bu, 0x218BF6u, 0x218C07u, 0x218C18u}) kept.push_back({table, table + 1});
+    kept.push_back({0x218B4C, 0x218B4E});
+    kept.push_back({0x218B6E, 0x218B76});
+    std::string bad;
+    int good = 0;
+    auto patchedBus = [&](const Games::Smb3MapOverlay& overlay) {
+        auto bus = std::make_unique<Soup::Bus>();
+        bus->CopyRomFrom(cartridge);
+        bus->SetRomPatches(overlay.rom);
+        return bus;
+    };
+    for (uint8_t world = 0; world < 9; ++world) {
+        for (Packs::MapPlacement placement : {Packs::MapPlacement::Front, Packs::MapPlacement::Back}) {
+            std::string error;
+            const std::optional<Games::Smb3MapOverlay> overlay =
+                Packs::BuildMapOverlay(maps[world], cartridge, vanilla, placement, error);
+            const char* where = placement == Packs::MapPlacement::Front ? "front" : "back";
+            if (!overlay) {
+                bad += " w" + std::to_string(world + 1) + "/" + where + ": " + error;
+                continue;
+            }
+            const auto bus = patchedBus(*overlay);
+            bool same = overlay->world == world && SlotView(*bus, world) == faithful[world];
+            // Moved: the layout's pointer (world 1's at the front excepted).
+            const bool moved = rom16(0x2AE256 + world * 2u) != (bus->Read8(0x2AE256 + world * 2u) | (bus->Read8(0x2AE257 + world * 2u) << 8));
+            bool untouched = true;
+            for (const auto& [a, b] : kept) {
+                if (world == 8 && a >= 0x21D86B && b == 0x21E3A5) continue; // the warp zone's own, in its own slot
+                for (uint32_t x = a; x < b; ++x) untouched = untouched && bus->Read8(x) == cartridge.Read8(x);
+            }
+            // World 1's own place is the front of every block, the warp zone's the back.
+            const bool ownPlace = (world == 0 && placement == Packs::MapPlacement::Front) ||
+                                  (world == 8 && placement == Packs::MapPlacement::Back);
+            if (same && untouched && (moved || ownPlace)) {
+                ++good;
+            } else {
+                bad += " w" + std::to_string(world + 1) + "/" + where + (same ? "" : " reads differently") +
+                       (untouched ? "" : " touched what is read by address") + (moved || ownPlace ? "" : " did not move");
+            }
+        }
+    }
+    Check(good == 18, "each world's map laid into its slot at the front and the back reads as the cartridge's (" +
+                          std::to_string(good) + " of 18)" + bad);
+    Packs::Map impostor = maps[1];
+    impostor.style.levelsWorld = 0;
+    std::string error;
+    const std::optional<Games::Smb3MapOverlay> overlay =
+        Packs::BuildMapOverlay(impostor, cartridge, vanilla, Packs::MapPlacement::Back, error);
+    Check(overlay && SlotView(*patchedBus(*overlay), 0) != faithful[0],
+          "the control: world 2's map in world 1's slot does not read as world 1");
 }
 
 int MakeVanilla(const std::string& dir, bool tamper) {
@@ -663,10 +930,11 @@ void CheckContentIds(const std::string& smb3PackDir) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false;
+    bool io = false, maps = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false;
     std::string testPack, contentIdsSmb3;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
+        else if (std::strcmp(argv[i], "--maps") == 0) maps = true;
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
         else if (std::strcmp(argv[i], "--library") == 0) library = true;
         else if (std::strcmp(argv[i], "--save-sets") == 0) saveSets = true;
@@ -689,10 +957,11 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !layout && !testStart && !library && !saveSets && !contentIds) {
-        io = layout = library = saveSets = contentIds = true;
+    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds) {
+        io = maps = layout = library = saveSets = contentIds = true;
     }
     if (io) CheckIo();
+    if (maps) CheckMaps();
     if (layout) CheckLayout();
     if (library) CheckLibrary();
     if (saveSets) CheckSaveSets();

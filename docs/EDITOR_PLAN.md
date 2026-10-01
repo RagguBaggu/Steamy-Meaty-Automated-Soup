@@ -1242,3 +1242,88 @@ check can reuse.
   zone's 1), mostly drawn, worlds 1-8 with their start on the map and Help
   in slot 0, the warp zone with neither. World 1, world 8 and the warp zone
   were looked at and match the game.
+
+### E2, step 2: the map format and the vanilla import (2026-10-01)
+
+- **`Packs::Map`** (`Packs/Pack.h`): its name and status-bar label; its
+  style (a preset world, the world its levels count as, the `MapFeature`
+  toggles and the dark screens -- step 4 makes them act); 1-4 screens of
+  layout; the bottom fill; panels; the nine map-sprite slots (ID, X, Y,
+  Hammer Bro prize); the start as a cell; locks (number, cell, tile); the
+  airship's three landing sets; both music bytes; the camera cap; and the
+  cells whose clears a reload keeps. Positions are cells, so the derived
+  tables (a lock's stripe and cleared flag, the panels' X bytes) are the
+  port's to make. A panel's content is `PanelContent`: the cartridge's
+  panel at a place, a pack level, another game's level, or a randomizer
+  slot.
+- **Pack format 2**: `MAP ` chunks in `content.bin`, in campaign order,
+  and their names, labels and widths in `pack.json`. Format 1 packs still
+  load. A map's panel naming a level the pack lacks is refused.
+- **`Packs::Smb3VanillaMap`** reads a world's map from the cartridge's
+  tables (`Packs/Vanilla.h`). Lock entry 0 means none: world 1 has no
+  locks, worlds 2-8 sixteen between them.
+- **`PackCheck --maps`**: all nine worlds read with their layouts' screens
+  (1, 2, 3, 2, 2, 3, 2, 4, 1) and their tables' panels (21, 47, 52, 34, 42,
+  57, 46, 41, 10); the start, the locks and the airship's landings were
+  whole cells in the cartridge, so the format loses nothing; all 81
+  catalogue levels are panels on their worlds' maps; the nine go through a
+  pack and come back equal. `--io` now round-trips a map with every kind of
+  panel. The whole PackCheck passes.
+
+### E2, step 3: the active-map overlay, and maps beyond nine (2026-10-01)
+
+- **A ROM view** (`Soup::Bus::SetRomPatches`): reads see the image with the
+  patches over it; the image itself never changes, so clearing them is the
+  whole of putting the cartridge back. Unset, reads see the image as
+  mapped. The SMB3 module that set them clears them when it goes.
+- **`Packs::BuildMapOverlay`** (`Packs/MapOverlay.h`) lays a map into its
+  slot's tables using each block's whole room, from the front or packed
+  against the back: the layout, the panels (a screen's first index derived
+  from their order), the map sprites, the slot's own bytes (start Y, both
+  music bytes, camera cap, fill, kept clears), its four lock records (from
+  record 1 or 16; a record's screen address and cleared flag follow from
+  its cell, its picture is the lock's own) and the airship's three landing
+  sets. The warp zone's tables, world 8's map sprites and lock record 0 are
+  never in the room. A lock's reveal picture is now part of `MapLock`: the
+  cartridge's are drawn by hand and do not always match the tile (record 8
+  reveals a bridge as a path).
+- **The game's side** (`Games::Smb3MapOverlay`, `Game::Options::maps`):
+  every way into a world (`Map_2080B9`) lays the active map in
+  (`EnterPackMap`); a map's start goes where `CODE_29A700` puts the
+  cartridge's (for the players in the game only -- the A/B caught player 2
+  placed in a one-player game). A panel naming another map
+  (`PanelContent::Kind::MapLink`; a cartridge warp pipe leads to the pack's
+  first map in its world) loads that map at its start; the throne room
+  leads to the next map in campaign order. Each map keeps its own clears
+  (swapped through `$1D00`), the status bar and the "WORLD n" box show its
+  digit, and the pack's slots no longer touch a pack map's panels (only a
+  pack level's sprite bank is written, as the slot path does).
+- **Saved per file:** SMB3's save marks the file's Enhanced Save block
+  (`kSmb3PackMapValid`, the map's index; whatever the Enhanced Save
+  setting) and hands every map's clears to the app
+  (`Options::mapProgressSaved`), which keeps them beside the pack's Custom
+  save set (`Packs/MapProgress.h`, `smb3maps.bin`). They are used only while
+  the block says so, and the shell clears the block with the file.
+- **Checks:**
+  - `PackCheck --maps`: each of the nine maps laid into its slot at the
+    front and the back of the room reads, through the slot's pointers,
+    exactly as the cartridge's tables (18 of 18), without touching what is
+    read by address; the control (world 2's map in world 1's slot) does not.
+  - `Smb3Probe --map-ab N`: a faithful machine and one playing every world
+    as its imported map laid at the back, every catalogue level entered
+    through its map and played 60 frames: 77 of 77 entered levels identical
+    in WRAM, VRAM, CGRAM and OAM bar the scratch bytes holding the tables'
+    addresses. `--tamper` (one layout tile changed in every map): all 81
+    differ.
+  - `Smb3Probe --map-start`: world 2's map with its start on screen 1 --
+    Mario there, the camera showing him.
+  - `Smb3Probe --map-links`: twelve maps (copies of worlds 1-8 in turn)
+    joined by link panels, walked forward through all twelve and back; each
+    has its own world byte, layout and clears (A/B: without the clears'
+    restore, map 2's cleared panel is lost); a save resumes on its map on a
+    fresh machine, and is ignored once the file's block is cleared.
+- **Left for step 6** (maps in play), where they can be watched: the game
+  over's walk back to the start still assumes screen 0, column 2 (a
+  hand-built animation in four states); the throne room's next map and a
+  pack level on a pack map are wired but not yet played through; another
+  game's level on a panel stands in as world 1's 1-1 until then.

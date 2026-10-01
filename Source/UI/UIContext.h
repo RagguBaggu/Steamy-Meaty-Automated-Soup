@@ -1,13 +1,16 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "Games/Common/LevelSource.h"
 #include "UI/GameID.h"
 
 struct SDL_Window;
@@ -94,6 +97,10 @@ struct UIContext {
     // §5; the app's --pack), whose levels ApplyGameOptions hands each game.
     // Null: none, the faithful path.
     std::shared_ptr<const Packs::Installed> pack;
+    // Where each save file left the pack's SMB3 maps (Packs/MapProgress.h),
+    // and the folder that file lives in (the pack's Custom save set).
+    std::array<std::optional<Games::Smb3MapProgress>, 4> packMapProgress;
+    std::filesystem::path packSaveDir;
     // Which pack that is: its folder under Packs/ (the Packs tab's choice,
     // kept in the CVar gPacks.Active), or the --pack path; empty: none.
     std::string packSource;

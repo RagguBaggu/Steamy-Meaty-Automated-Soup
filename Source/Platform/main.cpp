@@ -38,6 +38,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Packs/Library.h"
+#include "Packs/MapProgress.h"
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
@@ -406,6 +407,8 @@ int main(int argc, char** argv) {
         installedSaveSet.clear();
         installedDir.clear();
         installedPack.reset();
+        ui.packMapProgress = {};
+        ui.packSaveDir.clear();
         if (ui.packSource.empty()) return;
         const std::filesystem::path dir = PackDir(ui.packSource);
         installedDir = dir;
@@ -416,6 +419,9 @@ int main(int argc, char** argv) {
         if (ui.pack) {
             installedPack = pack;
             installedSaveSet = Packs::SaveSetName(*pack, dir);
+            // Where its save files left its SMB3 maps (Packs/MapProgress.h).
+            ui.packSaveDir = Games::SMAS::SaveData::CustomSetDirectory(installedSaveSet);
+            ui.packMapProgress = Packs::LoadMapProgress(ui.packSaveDir);
             SDL_Log("Pack \"%s\" installed: %zu levels, %zu bytes", pack->name.c_str(), pack->levels.size(),
                     ui.pack->Placed().BytesUsed());
         } else {

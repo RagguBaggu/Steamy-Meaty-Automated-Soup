@@ -51,4 +51,17 @@ constexpr uint16_t SmbSlot(uint8_t world, uint8_t levelIndex) {
 // A sprite list's length: one byte, three-byte entries, the $FF.
 size_t Smb3SpriteListLength(const Soup::Bus& bus, uint32_t address);
 
+// World `world`'s map (0-7 worlds 1-8, 8 the warp zone) as a pack map, read
+// from the cartridge's per-world tables the way the map engine reads them
+// (docs/EDITOR_PLAN.md, "E2: what a map is made of"): the layout to its $FF,
+// the panel tables in their lookup order (their count is the gap between the
+// Y and X tables), the nine map sprites, the start, the locks the world's
+// four event indices name (0: none), the airship's three landing sets, the
+// music, camera cap, bottom fill and the cleared cells a reload keeps. Its
+// style is its own world's preset. The warp zone has no map sprites, start,
+// locks, airship or kept clears; its bytes past the eight-world tables are
+// the ones the game reads. Every panel's content is the cartridge's own panel
+// there, so the map opens what the world opens.
+std::optional<Map> Smb3VanillaMap(const Soup::Bus& bus, uint8_t world, const std::string& name);
+
 } // namespace Packs

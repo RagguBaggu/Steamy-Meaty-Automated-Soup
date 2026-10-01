@@ -1,5 +1,6 @@
 #include "Games/SMB3/Game.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "Core/APU.h"
@@ -87,6 +88,104 @@ constexpr uint8_t kScoreOffset = IndividualPlayerData::Score(0) - IndividualPlay
 
 } // namespace
 
+// --- a content pack's maps (not in the cartridge) ---------------------------------
+//
+// docs/EDITOR_PLAN.md §3: a pack's map is laid into a world slot's tables as
+// the game enters a world, so the map engine reads it as it reads its own.
+// The slot is the world its levels count as; the ROM image itself never
+// changes (Soup::Bus::SetRomPatches), and the patches go with this module.
+
+void Game::EnterPackMap() {
+    if (!options_.maps || options_.maps->empty()) return;
+    const int count = static_cast<int>(options_.maps->size());
+    // A saved game's maps: this file's, if its Enhanced Save block says it
+    // saved on a pack map (an erased or new file's block says not).
+    namespace Ex = Games::SMAS::EnhancedSave;
+    const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+    const bool saved = !foreign_ && R8(block + Ex::kSmb3PackMapValid) == 0x01;
+    if (packClears_.size() != static_cast<size_t>(count)) {
+        packClears_.assign(static_cast<size_t>(count), std::vector<uint8_t>(0x80, 0));
+        if (saved && options_.mapProgress) {
+            for (size_t i = 0; i < packClears_.size() && i < options_.mapProgress->clears.size(); ++i) {
+                if (options_.mapProgress->clears[i].size() == 0x80) packClears_[i] = options_.mapProgress->clears[i];
+            }
+        }
+    }
+    // Which map: a link's or the throne room's, else the one being played,
+    // else a saved game's, else the campaign's start.
+    int next = packMap_;
+    if (pendingPackMap_ >= 0) {
+        next = pendingPackMap_;
+    } else if (next < 0) {
+        next = saved ? R16(block + Ex::kSmb3PackMap) : options_.mapStart;
+    }
+    next = std::clamp(next, 0, count - 1);
+    pendingPackMap_ = -1;
+    // The map left keeps its clears.
+    if (packMap_ >= 0) {
+        for (uint32_t x = 0; x < 0x80; ++x) packClears_[static_cast<size_t>(packMap_)][x] = R8(Ram::Overworld_LevelsClearedBits + x);
+    }
+    packMap_ = next;
+    const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
+    W8(Ram::Global_CurrentWorld, map.world);
+    bus_.SetRomPatches(map.rom);
+    romPatched_ = true;
+}
+
+std::optional<Smb3MapProgress> Game::PackMapProgress() const {
+    if (packMap_ < 0) return std::nullopt;
+    Smb3MapProgress progress;
+    progress.map = packMap_;
+    progress.clears = packClears_;
+    // The map being played: its clears as they are now.
+    for (uint32_t x = 0; x < 0x80; ++x) progress.clears[static_cast<size_t>(packMap_)][x] = R8(Ram::Overworld_LevelsClearedBits + x);
+    return progress;
+}
+
+std::optional<int> Game::PackMapLink() const {
+    // A plain panel (no map sprite entered) on a pack map.
+    if (packMap_ < 0 || R8(Ram::Overworld_OWSprIDBeingEntered) != 0) return std::nullopt;
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    const uint16_t key = static_cast<uint16_t>(((R8(Ram::Overworld_Mario_YPosLo + player) >> 4) << 8) |
+                                               (R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
+                                               (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+    for (const auto& [panel, target] : (*options_.maps)[static_cast<size_t>(packMap_)].links) {
+        if (panel == key) return target;
+    }
+    return std::nullopt;
+}
+
+uint8_t Game::ShownWorld() const {
+    if (packMap_ >= 0) {
+        const int8_t digit = (*options_.maps)[static_cast<size_t>(packMap_)].shownDigit;
+        if (digit >= 0) return static_cast<uint8_t>(digit - 1); // (shown as the number + 1)
+    }
+    return RandoShownWorld();
+}
+
+void Game::PlacePackMapStart() {
+    // Where CODE_29A700 puts both players at X $20: the map's own start,
+    // with the camera on its screen.
+    if (packMap_ < 0 || !options_.maps) return;
+    const Smb3MapOverlay& map = (*options_.maps)[static_cast<size_t>(packMap_)];
+    if (!map.hasStart) return;
+    const uint8_t xLo = static_cast<uint8_t>(map.startColumn << 4), xHi = map.startScreen;
+    // The players CODE_29A700 placed: player 2 only in a two-player game.
+    for (uint32_t x = 0; x < R8(Ram::Global_TwoPlayerGameFlag); ++x) {
+        W8(0x7E3977 + x, xHi);
+        W8(0x7E3979 + x, xLo);
+        W8(0x0724 + x, xHi);
+    }
+    W8(0x0045, xHi);
+    W8(0x0046, xHi);
+    W8(0x7E397F, xHi);
+    W8(0x7E3980, xHi);
+    W8(0x0047, xLo);
+    W8(0x0048, xLo);
+    W8(0x7E3981, xLo);
+    W8(0x7E3982, xLo);
+}
+
 // --- CODE_2080B9 ($2080B9; line 106) ---------------------------------------------
 
 void Game::NewGame_CODE_2080B9() {
@@ -94,7 +193,7 @@ void Game::NewGame_CODE_2080B9() {
     // comes here -- the game's start, the throne room's next world, the warp
     // zone -- and the wipe below forgets the world being left. It is kept
     // first, and the world being entered gets its own clears back after.
-    const bool everyWorld = options_.enhancedSave && !foreign_;
+    const bool everyWorld = options_.enhancedSave && !foreign_ && packMap_ < 0;
     if (everyWorld) {
         WorldClearsLoad();
         WorldClearsKeep();
@@ -109,6 +208,10 @@ void Game::NewGame_CODE_2080B9() {
     W8(0x7E3955, static_cast<uint8_t>(R8(0x7E3955) + 1));
     for (int x = 0x7F; x >= 0; --x) {
         W8(Ram::Overworld_LevelsClearedBits + static_cast<uint32_t>(x), 0x00);
+    }
+    if (packMap_ >= 0) {
+        // Not in the cartridge: a pack map's own clears (EnterPackMap kept them).
+        for (uint32_t x = 0; x < 0x80; ++x) W8(Ram::Overworld_LevelsClearedBits + x, packClears_[static_cast<size_t>(packMap_)][x]);
     }
     if (everyWorld) {
         const uint8_t world = R8(Ram::Global_CurrentWorld);
@@ -241,6 +344,7 @@ void Game::InitOverworld_CODE_29A700() {
     W8(0x7E3994, 0x00);
     W8(0x7E3970, 0x00);
     W8(0x7E3971, 0x00);
+    PlacePackMapStart(); // not in the cartridge: a pack map's own start
 }
 
 // --- CODE_2080E5 ($2080E5; line 124) ---------------------------------------------
@@ -382,6 +486,11 @@ void Game::UnpackSaveBuffer_CODE_2081B5() {
                 W8(0x0747 + who, powerUp <= 0x06 ? powerUp : 0x00);
             }
         }
+    }
+    if (packMap_ >= 0) {
+        // Not in the cartridge: a pack map's clears are the pack's own save's
+        // (Options::mapProgress), not the cartridge file's one world.
+        for (uint32_t x = 0; x < 0x80; ++x) W8(Ram::Overworld_LevelsClearedBits + x, packClears_[static_cast<size_t>(packMap_)][x]);
     }
     // CODE_20824E.
     W8(0x0103, static_cast<uint8_t>(R8(0x0103) + 1));
@@ -1104,7 +1213,7 @@ void Game::WorldIntroBox_CODE_238036() {
     W8(StripeImageUploadTable::HighByte(0), 0x52);
     W8(StripeImageUploadTable::LowByte(1), 0x00);
     W8(StripeImageUploadTable::HighByte(1), 0x01);
-    W8(StripeImageUploadTable::LowByte(2), static_cast<uint8_t>((R8(Ram::Global_CurrentWorld) + 1) | 0xF0));
+    W8(StripeImageUploadTable::LowByte(2), static_cast<uint8_t>((ShownWorld() + 1) | 0xF0)); // (a pack map's own digit)
     W8(StripeImageUploadTable::LowByte(3), 0x51);
     W8(StripeImageUploadTable::HighByte(3), 0xB4);
     W8(StripeImageUploadTable::LowByte(4), 0x00);

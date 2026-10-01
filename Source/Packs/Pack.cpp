@@ -12,6 +12,7 @@ namespace Packs {
 namespace {
 
 constexpr uint32_t kTagLevel = Tag('L', 'E', 'V', 'L');
+constexpr uint32_t kTagMap = Tag('M', 'A', 'P', ' ');
 constexpr const char* kJsonName = "pack.json";
 constexpr const char* kContentName = "content.bin";
 
@@ -79,7 +80,136 @@ bool ReadLevel(Reader& r, Level& level) {
     return r.Ok();
 }
 
+void WriteCell(Writer& w, const MapCell& c) {
+    w.U8(c.screen);
+    w.U8(c.column);
+    w.U8(c.row);
+}
+
+MapCell ReadCell(Reader& r) {
+    MapCell c;
+    c.screen = r.U8();
+    c.column = r.U8();
+    c.row = r.U8();
+    return c;
+}
+
+void WriteMap(Writer& w, const Map& map) {
+    w.String(map.name);
+    w.String(map.label);
+    w.U8(map.style.preset);
+    w.U8(map.style.levelsWorld);
+    w.U32(map.style.features);
+    w.U8(map.style.darkScreens);
+    w.U8(map.screens);
+    w.Bytes(map.layout);
+    w.U8(map.bottomTile);
+    w.U32(static_cast<uint32_t>(map.panels.size()));
+    for (const MapPanel& p : map.panels) {
+        WriteCell(w, p.cell);
+        w.U8(static_cast<uint8_t>(p.content.kind));
+        w.U16(p.content.vanilla);
+        w.String(p.content.level);
+        w.U8(static_cast<uint8_t>(p.content.game));
+        w.U8(p.content.world);
+        w.U8(p.content.levelIndex);
+    }
+    for (const MapSprite& sprite : map.sprites) {
+        w.U8(sprite.id);
+        w.U16(sprite.x);
+        w.U8(sprite.y);
+        w.U8(sprite.prize);
+    }
+    w.U8(map.hasStart ? 1 : 0);
+    WriteCell(w, map.start);
+    w.U32(static_cast<uint32_t>(map.locks.size()));
+    for (const MapLock& lock : map.locks) {
+        w.U8(lock.number);
+        WriteCell(w, lock.cell);
+        w.U8(lock.tile);
+        for (uint16_t word : lock.picture) w.U16(word);
+    }
+    for (const auto& set : map.airshipSpots) {
+        for (const MapCell& c : set) WriteCell(w, c);
+    }
+    w.U8(map.music);
+    w.U8(map.returnMusic);
+    w.U8(map.cameraCap);
+    w.U32(static_cast<uint32_t>(map.keptClears.size()));
+    for (const MapCell& c : map.keptClears) WriteCell(w, c);
+}
+
+bool ReadMap(Reader& r, Map& map) {
+    map.name = r.String();
+    map.label = r.String();
+    map.style.preset = r.U8();
+    map.style.levelsWorld = r.U8();
+    map.style.features = r.U32();
+    map.style.darkScreens = r.U8();
+    map.screens = r.U8();
+    map.layout = r.Bytes();
+    map.bottomTile = r.U8();
+    const uint32_t panels = r.U32();
+    for (uint32_t i = 0; i < panels && r.Ok(); ++i) {
+        MapPanel p;
+        p.cell = ReadCell(r);
+        const uint8_t kind = r.U8();
+        if (kind > static_cast<uint8_t>(PanelContent::Kind::MapLink)) return false;
+        p.content.kind = static_cast<PanelContent::Kind>(kind);
+        p.content.vanilla = r.U16();
+        p.content.level = r.String();
+        const uint8_t game = r.U8();
+        if (game > 3) return false;
+        p.content.game = static_cast<Game>(game);
+        p.content.world = r.U8();
+        p.content.levelIndex = r.U8();
+        map.panels.push_back(std::move(p));
+    }
+    for (MapSprite& sprite : map.sprites) {
+        sprite.id = r.U8();
+        sprite.x = r.U16();
+        sprite.y = r.U8();
+        sprite.prize = r.U8();
+    }
+    map.hasStart = r.U8() != 0;
+    map.start = ReadCell(r);
+    const uint32_t locks = r.U32();
+    for (uint32_t i = 0; i < locks && r.Ok(); ++i) {
+        MapLock lock;
+        lock.number = r.U8();
+        lock.cell = ReadCell(r);
+        lock.tile = r.U8();
+        for (uint16_t& word : lock.picture) word = r.U16();
+        map.locks.push_back(lock);
+    }
+    for (auto& set : map.airshipSpots) {
+        for (MapCell& c : set) c = ReadCell(r);
+    }
+    map.music = r.U8();
+    map.returnMusic = r.U8();
+    map.cameraCap = r.U8();
+    const uint32_t kept = r.U32();
+    for (uint32_t i = 0; i < kept && r.Ok(); ++i) map.keptClears.push_back(ReadCell(r));
+    // The shape the rest of the port relies on.
+    return r.Ok() && map.screens >= 1 && map.screens <= Map::kMaxScreens &&
+           map.layout.size() == static_cast<size_t>(map.screens) * Map::kScreenBytes;
+}
+
 } // namespace
+
+uint32_t PresetFeatures(uint8_t preset) {
+    switch (preset) {
+        case 2: return kFeatureDrawbridges | kFeatureCanoe;
+        case 4: return kFeatureSkyLook | kFeatureCloudMusic | kFeatureNoEdgeScroll;
+        case 7: return kFeatureDarkLandLook | kFeatureNoEdgeScroll | kFeatureNoNSpade;
+        case 8: return kFeatureWarpZone;
+        default: return 0;
+    }
+}
+
+uint8_t PresetDarkScreens(uint8_t preset) {
+    return preset == 7 ? 0x04 : 0x00; // world 8's screen 2
+}
 
 const char* GameName(Game game) {
     switch (game) {
@@ -89,6 +219,13 @@ const char* GameName(Game game) {
         case Game::Smb3: return "Super Mario Bros. 3";
     }
     return "?";
+}
+
+const Map* Pack::FindMap(const std::string& mapName) const {
+    for (const Map& map : maps) {
+        if (map.name == mapName) return &map;
+    }
+    return nullptr;
 }
 
 const Level* Pack::Find(const std::string& levelName) const {
@@ -120,6 +257,11 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
         j["slots"].push_back(
             {{"game", kGameKeys[static_cast<uint8_t>(s.game)]}, {"slot", s.slot}, {"level", s.level}});
     }
+    // The maps in campaign order (their content is in content.bin).
+    j["maps"] = nlohmann::ordered_json::array();
+    for (const Map& map : pack.maps) {
+        j["maps"].push_back({{"name", map.name}, {"label", map.label}, {"screens", map.screens}});
+    }
     {
         std::ofstream out(dir / kJsonName, std::ios::binary);
         out << j.dump(2) << '\n';
@@ -135,6 +277,11 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
         Writer body;
         WriteLevel(body, level);
         w.Chunk(kTagLevel, body);
+    }
+    for (const Map& map : pack.maps) {
+        Writer body;
+        WriteMap(body, map);
+        w.Chunk(kTagMap, body);
     }
     std::ofstream out(dir / kContentName, std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.Data().data()), static_cast<std::streamsize>(w.Data().size()));
@@ -190,6 +337,15 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
     uint32_t tag = 0;
     Reader body(nullptr, 0);
     while (r.NextChunk(tag, body)) {
+        if (tag == kTagMap) {
+            Map map;
+            if (!ReadMap(body, map)) {
+                error = std::string(kContentName) + " is damaged (a map ends early)";
+                return std::nullopt;
+            }
+            pack.maps.push_back(std::move(map));
+            continue;
+        }
         if (tag != kTagLevel) continue; // a newer chunk kind: kept out, not an error
         Level level;
         if (!ReadLevel(body, level)) {
@@ -206,6 +362,27 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
         if (pack.Find(s.level) == nullptr) {
             error = "a slot names level \"" + s.level + "\", which the pack does not have";
             return std::nullopt;
+        }
+    }
+    for (size_t i = 0; i < pack.maps.size(); ++i) {
+        const Map& map = pack.maps[i];
+        if (pack.FindMap(map.name) != &map) {
+            error = "two maps are named \"" + map.name + "\"";
+            return std::nullopt;
+        }
+        for (const MapPanel& panel : map.panels) {
+            if (panel.content.kind == PanelContent::Kind::MapLink && pack.FindMap(panel.content.level) == nullptr) {
+                error = "map \"" + map.name + "\" has a panel leading to map \"" + panel.content.level +
+                        "\", which the pack does not have";
+                return std::nullopt;
+            }
+            const bool named = panel.content.kind == PanelContent::Kind::PackLevel ||
+                               (panel.content.kind == PanelContent::Kind::OtherGame && !panel.content.level.empty());
+            if (named && pack.Find(panel.content.level) == nullptr) {
+                error = "map \"" + map.name + "\" has a panel for level \"" + panel.content.level +
+                        "\", which the pack does not have";
+                return std::nullopt;
+            }
         }
     }
     return pack;

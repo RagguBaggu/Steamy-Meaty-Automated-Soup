@@ -46,5 +46,12 @@ inline constexpr uint32_t kSmb3WorldClears = kSmb3Section + 4;
 inline constexpr uint32_t kSmb3WorldClearsPlayerSize = 0x30;
 inline constexpr uint32_t kSmb3SectionSize = 0xC0;
 static_assert(kSmb3WorldClears + 2 * kSmb3WorldClearsPlayerSize <= kSmb3Section + kSmb3SectionSize);
+// A content pack's SMB3 maps (docs/EDITOR_PLAN.md §3), whatever the Enhanced
+// Save option: $01 once SMB3 saved on a pack map, then the map's index (a
+// word). The maps' clears are the pack's own file's (Packs/MapProgress.h);
+// this marks that they belong to this file, and goes when the file does.
+inline constexpr uint32_t kSmb3PackMapValid = kSmb3WorldClears + 2 * kSmb3WorldClearsPlayerSize;
+inline constexpr uint32_t kSmb3PackMap = kSmb3PackMapValid + 1;
+static_assert(kSmb3PackMap + 2 <= kSmb3Section + kSmb3SectionSize);
 
 } // namespace Games::SMAS::EnhancedSave

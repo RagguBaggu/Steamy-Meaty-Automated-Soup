@@ -38,6 +38,7 @@ Game::~Game() {
     if (hvSourceInstalled_) {
         ppu_.SetHVCounterSource(nullptr);
     }
+    if (romPatched_) bus_.ClearRomPatches(); // the cartridge's maps again
 }
 
 // --- WRAM and registers ------------------------------------------------------
@@ -169,6 +170,16 @@ void Game::SaveGame_CODE_00922D() {
     for (uint32_t i = 0; i < 0x104; ++i) sum = static_cast<uint16_t>(sum + R8(file + i));
     W16(Ram::Global_ScratchRAM00, sum);
     W16(file + 0x104, static_cast<uint16_t>(0x0000 - sum));
+    if (const std::optional<Smb3MapProgress> progress = PackMapProgress()) {
+        // Not in the cartridge: a pack map's progress -- its index in the
+        // file's port-only block (any Enhanced Save setting), every map's
+        // clears to the pack's own file (Options::mapProgressSaved).
+        namespace Ex = Games::SMAS::EnhancedSave;
+        const uint32_t block = Ex::Block(R8(Smas::SRAM_SMAS_Global_CurrentSaveFile));
+        W8(block + Ex::kSmb3PackMapValid, 0x01);
+        W16(block + Ex::kSmb3PackMap, static_cast<uint16_t>(progress->map));
+        if (options_.mapProgressSaved) options_.mapProgressSaved(*progress);
+    }
     if (options_.enhancedSave) {
         // Not in the cartridge (Options::enhancedSave): both players'
         // power-ups, in the file's port-only block rather than the vanilla
@@ -179,8 +190,8 @@ void Game::SaveGame_CODE_00922D() {
         W8(block + Ex::kSmb3PowerUp + 0, R8(0x0747));
         W8(block + Ex::kSmb3PowerUp + 1, R8(0x0748));
         // And every world's clears (Overworld.cpp): this world's as the map
-        // stands now, the others' as they were left.
-        if (!foreign_) {
+        // stands now, the others' as they were left. (A pack map's are its own.)
+        if (!foreign_ && packMap_ < 0) {
             WorldClearsLoad();
             WorldClearsKeep();
             WorldClearsWrite();
@@ -369,6 +380,7 @@ void Game::MainFlow(Next at) {
     for (;;) {
         switch (at) {
             case Next::Map_2080B9:
+                EnterPackMap(); // not in the cartridge: a pack's map (Options::maps)
                 NewGame_CODE_2080B9();
                 at = Next::Map_2080E5;
                 break;

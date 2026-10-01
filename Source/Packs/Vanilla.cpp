@@ -148,4 +148,99 @@ size_t Smb3SpriteListLength(const Soup::Bus& bus, uint32_t address) {
     return 0;
 }
 
+std::optional<Map> Smb3VanillaMap(const Soup::Bus& bus, uint8_t world, const std::string& name) {
+    if (world > 8) return std::nullopt;
+    auto rom16 = [&](uint32_t a) { return static_cast<uint16_t>(bus.Read8(a) | (bus.Read8(a + 1) << 8)); };
+    auto bank21 = [&](uint32_t pointers, uint32_t index) { return 0x210000u | rom16(pointers + index * 2u); };
+    auto cellAt = [](uint8_t screen, uint8_t column, uint8_t y) {
+        return MapCell{screen, column, static_cast<uint8_t>(y >> 4)};
+    };
+    const bool warpZone = world == 8;
+
+    Map map;
+    map.name = name;
+    map.style.preset = world;
+    map.style.levelsWorld = warpZone ? 0 : world;
+    map.style.features = PresetFeatures(world);
+    map.style.darkScreens = PresetDarkScreens(world);
+
+    // The layout (SMB3_OverworldLayoutDataAndPointers_Ptrs, bank $2A).
+    const uint32_t layout = 0x2A0000u | rom16(0x2AE256 + world * 2u);
+    int screens = 0;
+    while (screens < Map::kMaxScreens && bus.Read8(layout + static_cast<uint32_t>(screens) * Map::kScreenBytes) != 0xFF) {
+        ++screens;
+    }
+    if (screens == 0 || bus.Read8(layout + static_cast<uint32_t>(screens) * Map::kScreenBytes) != 0xFF) return std::nullopt;
+    map.screens = static_cast<uint8_t>(screens);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(screens) * Map::kScreenBytes; ++i) map.layout.push_back(bus.Read8(layout + i));
+    map.bottomTile = bus.Read8(0x21D7AD + world);
+
+    // The panels (CODE_29BF84's tables), in table order.
+    const uint32_t yTable = bank21(0x21D87D, world), xTable = bank21(0x21D88F, world);
+    const uint32_t count = xTable - yTable;
+    if (count == 0 || count > 0x100) return std::nullopt;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t y = bus.Read8(yTable + i), x = bus.Read8(xTable + i);
+        MapPanel panel;
+        panel.cell = {static_cast<uint8_t>(x >> 4), static_cast<uint8_t>(x & 0x0F), static_cast<uint8_t>(y >> 4)};
+        panel.content.kind = PanelContent::Kind::Vanilla;
+        panel.content.vanilla = static_cast<uint16_t>((world << 12) | ((y >> 4) << 8) | x);
+        map.panels.push_back(panel);
+    }
+
+    map.music = bus.Read8(0x21CA0B + world);
+    map.returnMusic = bus.Read8(0x218B03 + world);
+    map.cameraCap = bus.Read8(0x218D04 + world);
+    if (warpZone) {
+        map.hasStart = false;
+        return map;
+    }
+
+    // The map sprites (SMB3_OverworldSprite*DataPtrs: Y, X high, X low, ID,
+    // Hammer Bro prize).
+    for (uint32_t slot = 0; slot < Map::kSpriteSlots; ++slot) {
+        MapSprite& sprite = map.sprites[slot];
+        sprite.y = bus.Read8(bank21(0x21E3AD, world) + slot);
+        sprite.x = static_cast<uint16_t>((bus.Read8(bank21(0x21E3BD, world) + slot) << 8) | bus.Read8(bank21(0x21E3CD, world) + slot));
+        sprite.id = bus.Read8(bank21(0x21E3DD, world) + slot);
+        sprite.prize = bus.Read8(bank21(0x21E3ED, world) + slot);
+    }
+    // The start: X $20 (screen 0, column 2) in code, Y per world.
+    map.start = cellAt(0, 2, bus.Read8(0x21C96D + world));
+
+    // The locks: the world's four event indices (DATA_218C49, OverworldEventIndexes);
+    // index 0 is none. A record's X is column << 4 | screen.
+    const uint8_t first = bus.Read8(0x218C49 + world);
+    for (uint8_t number = 1; number <= 4; ++number) {
+        const uint8_t record = bus.Read8(0x218C29 + first + number - 1u);
+        if (record == 0) continue;
+        const uint8_t x = bus.Read8(0x218C07 + record);
+        MapLock lock{number, cellAt(static_cast<uint8_t>(x & 0x0F), static_cast<uint8_t>(x >> 4), bus.Read8(0x218BF6 + record)),
+                     bus.Read8(0x218C18 + record), {}};
+        for (uint32_t i = 0; i < 4; ++i) lock.picture[i] = rom16(0x218B6E + record * 8u + i * 2u);
+        map.locks.push_back(lock);
+    }
+    // The fleeing airship's three landing sets (DATA_21E575; their X bytes are
+    // column << 4 | screen).
+    for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t set = bus.Read8(0x21E575 + world) + k;
+        const uint32_t ys = bank21(0x21E65D, set), xs = bank21(0x21E68D, set);
+        for (uint32_t i = 0; i < 6; ++i) {
+            const uint8_t x = bus.Read8(xs + i);
+            map.airshipSpots[k][i] = cellAt(static_cast<uint8_t>(x & 0x0F), static_cast<uint8_t>(x >> 4), bus.Read8(ys + i));
+        }
+    }
+    // The clears a reload keeps (DATA_218000: $40 bytes a world, a byte a
+    // screen's column, DATA_21D788's bit for each of rows 2-9).
+    for (uint32_t b = 0; b < 0x40; ++b) {
+        const uint8_t mask = bus.Read8(0x218000 + world * 0x40u + b);
+        for (uint32_t r = 0; r < 8; ++r) {
+            if (mask & bus.Read8(0x21D788 + r)) {
+                map.keptClears.push_back({static_cast<uint8_t>((b >> 4) & 3), static_cast<uint8_t>(b & 0x0F), static_cast<uint8_t>(r + 2)});
+            }
+        }
+    }
+    return map;
+}
+
 } // namespace Packs

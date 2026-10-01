@@ -98,7 +98,7 @@ uint8_t Bus::Read8(uint32_t address) const {
         case Region::WRAM:
             return wram_[index % kWRAMSize];
         case Region::ROM:
-            return rom_.empty() ? 0xFF : rom_[index]; // Decode never yields an index >= kROMSize
+            return romView_->empty() ? 0xFF : (*romView_)[index]; // Decode never yields an index >= kROMSize
         case Region::SRAM:
             return sram_.empty() ? 0xFF : sram_[index % sram_.size()];
         case Region::Register: {
@@ -166,6 +166,23 @@ void Bus::MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size) {
     }
     size_t copyable = std::min(size, kROMSize - index);
     std::copy(data, data + copyable, rom_.begin() + static_cast<std::ptrdiff_t>(index));
+    if (RomPatched()) ClearRomPatches(); // a stale view would hide the new bytes: whoever patched patches again
+}
+
+void Bus::SetRomPatches(const std::vector<RomPatch>& patches) {
+    if (rom_.empty()) rom_.assign(kROMSize, 0xFF);
+    romPatched_ = rom_;
+    for (const RomPatch& patch : patches) {
+        for (size_t i = 0; i < patch.bytes.size(); ++i) {
+            const size_t index = ROMIndex(patch.address + static_cast<uint32_t>(i));
+            if (index < kROMSize) romPatched_[index] = patch.bytes[i];
+        }
+    }
+    romView_ = &romPatched_;
+}
+
+void Bus::ClearRomPatches() {
+    romView_ = &rom_;
 }
 
 void Bus::AllocateSRAM(size_t sizeBytes) {

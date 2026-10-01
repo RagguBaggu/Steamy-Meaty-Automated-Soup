@@ -35,6 +35,9 @@ public:
     // SMB3.
     Games::Smb3LevelSource Smb3Source() const;
     Games::Smb3LevelIdentity Smb3Identity() const;
+    // SMB3's maps, in campaign order, each ready to be laid into its slot
+    // (Packs/MapOverlay.h); null when the pack has none.
+    Games::Smb3Maps Smb3Maps() const { return smb3Maps_; }
 
     const Layout& Placed() const { return layout_; }
     // How many times a source has handed out a pack's area: coverage for
@@ -69,12 +72,14 @@ private:
     uint16_t CanonicalSlot(int g, uint8_t world, uint8_t index) const;
     std::vector<uint8_t> levelIdStart_[2]; // per game: each world's first level-ID entry (empty: keys as given)
     bool PlaceSmb3(int index, const Level& level, std::string& error);
+    bool PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::string& error);
 
     Layout layout_;
     std::map<int, SmbLevel> smbLevels_;   // SMB1's and SMBLL's levels, by index in Pack::levels
     std::map<int, Smb3Level> smb3Levels_; // SMB3's
     std::map<uint16_t, int> smb_[2];      // [0] SMB1, [1] SMBLL: slot (world << 4 | level-ID index) -> level
     std::map<uint16_t, int> smb3_;        // map panel -> level
+    Games::Smb3Maps smb3Maps_;
     std::map<uint32_t, uint32_t> identity_; // SMB3: a placed area's address -> the address it answers as
     mutable int uses_ = 0;
     mutable std::map<uint16_t, int> fellThrough_;

@@ -9,6 +9,12 @@
 
 namespace Soup {
 
+// A run of bytes laid over the ROM image at a LoROM address (Bus::SetRomPatches).
+struct RomPatch {
+    uint32_t address = 0;
+    std::vector<uint8_t> bytes;
+};
+
 // Emulates the SNES CPU's 24-bit address bus for a LoROM cartridge: WRAM,
 // ROM, cartridge SRAM, and a hook point hardware modules (PPU, APU comm,
 // DMA/HDMA, input) register themselves against instead of the bus knowing
@@ -68,6 +74,16 @@ public:
     // cartridge (a guest game's engine, Games/Guest). A copy: 4 MB.
     void CopyRomFrom(const Bus& other) { rom_ = other.rom_; }
 
+    // A patched view of the ROM, for an enhancement that changes data the
+    // cartridge's code reads (a content pack's active map, docs/EDITOR_PLAN.md
+    // §3): reads see the image with `patches` laid over it, while the image
+    // itself -- what MapROMRegion fills and CopyRomFrom copies -- never
+    // changes, so clearing the patches is the whole of putting the cartridge
+    // back. Unset, the default, and reads see the image as mapped.
+    void SetRomPatches(const std::vector<RomPatch>& patches);
+    void ClearRomPatches();
+    bool RomPatched() const { return romView_ != &rom_; }
+
     void AllocateSRAM(size_t sizeBytes);
 
     // Raw access to the SRAM image, for whole-image persistence (a game
@@ -121,6 +137,8 @@ private:
 
     std::array<uint8_t, kWRAMSize> wram_{};
     std::vector<uint8_t> rom_;
+    std::vector<uint8_t> romPatched_;           // rom_ with the patches over it
+    const std::vector<uint8_t>* romView_ = &rom_; // what reads see
     std::vector<uint8_t> sram_;
     std::vector<RegisterRange> registers_;
 

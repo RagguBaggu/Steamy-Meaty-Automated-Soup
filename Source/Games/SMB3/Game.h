@@ -329,6 +329,18 @@ public:
         // And which level the address-keyed checks take a moved level for
         // (Games/Common/LevelSource.h). Unset: its own address.
         Smb3LevelIdentity levelIdentity;
+        // A content pack's maps (docs/EDITOR_PLAN.md §3, E2), in campaign
+        // order, and the one a new game starts on. Each way into a world
+        // lays the active map into its slot's tables (EnterPackMap). Unset:
+        // the cartridge's worlds.
+        Smb3Maps maps;
+        int mapStart = 0;
+        // Where this file's save left the pack's maps (the pack's own file:
+        // the map and every map's clears), used when the file's Enhanced Save
+        // block says it saved on a pack map; else a new game, on mapStart.
+        // And where each save of a pack map's progress goes.
+        std::optional<Smb3MapProgress> mapProgress;
+        std::function<void(const Smb3MapProgress&)> mapProgressSaved;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A guest player's power-ups for his profile since the last call
@@ -336,6 +348,10 @@ public:
     std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The pack's maps as they stand (Options::maps): the map being played and
+    // every map's clears, for the pack's own save. Unset when no pack map has
+    // been entered.
+    std::optional<Smb3MapProgress> PackMapProgress() const;
     // Not in the cartridge: an Archipelago item that acts once
     // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a 1-up, an inventory item or a suit into the box -- done at a
     // clean point (on the map, the box closed). False: not now, ask again next frame. (A
@@ -594,6 +610,15 @@ private:
     BoxOffer boxOffer_;            // not in the cartridge: Archipelago's box offer (BoxOffer.h)
     uint8_t boxOfferAnswer_ = 0;   // 0 none, 1 use it, 2 keep it: the map loop acts on it
     bool padMutedUntilRelease_ = false; // the answer's buttons are not the game's
+    // Not in the cartridge: the active pack map into its slot's tables
+    // (Options::maps; Packs/MapOverlay.h), on every way into a world, and its
+    // start after CODE_29A700's.
+    void EnterPackMap();
+    void PlacePackMapStart();
+    // The panel under the player leads to another pack map: its index.
+    std::optional<int> PackMapLink() const;
+    // The world digit the status bar and the "WORLD n" box show, 0-based.
+    uint8_t ShownWorld() const;
     void NewGame_CODE_2080B9();                 // $2080B9: a new game's map, up to CODE_2080E5
     // The two loads return whether they fall into CODE_20843B (true) or
     // branch past it to CODE_208452; MapLoop_CODE_20843B starts there.
@@ -745,6 +770,10 @@ private:
     std::vector<uint32_t> checks_;                   // TakeChecks
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     bool foreign_ = false;                      // a guest in another game's run (StartForeignLevel)
+    int packMap_ = -1;                          // the pack map being played (Options::maps), or -1
+    int pendingPackMap_ = -1;                   // the map the next way into a world enters (a link, the throne room)
+    std::vector<std::vector<uint8_t>> packClears_; // each pack map's $1D00-$1D7F while another is played
+    bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;

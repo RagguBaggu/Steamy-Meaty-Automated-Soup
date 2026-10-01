@@ -4,6 +4,7 @@
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/MapProgress.h"
 #include "Packs/Runtime.h"
 #include "Randomizer/Settings.h"
 #include "UI/CVar.h"
@@ -222,6 +223,20 @@ void ApplyGameOptions(UIContext& ctx) {
     if (packPlays) { // a content pack's levels (Source/Packs/)
         smb3.levelSource = ctx.pack->Smb3Source();
         smb3.levelIdentity = ctx.pack->Smb3Identity();
+        // And its maps (docs/EDITOR_PLAN.md §3), with where this file left
+        // them; each save of them goes to the pack's own file -- not while
+        // testing, which writes no saves.
+        smb3.maps = ctx.pack->Smb3Maps();
+        if (smb3.maps && ctx.bus) {
+            const uint8_t file = static_cast<uint8_t>(ctx.bus->Read8(0x70000E) & 0x03); // SRAM_SMAS_Global_CurrentSaveFile
+            smb3.mapProgress = ctx.packMapProgress[file];
+            if (!cart->Testing()) {
+                smb3.mapProgressSaved = [&ctx, file](const Games::Smb3MapProgress& progress) {
+                    ctx.packMapProgress[file] = progress;
+                    Packs::SaveMapProgress(ctx.packSaveDir, ctx.packMapProgress);
+                };
+            }
+        }
     }
     cart->Smb3().SetOptions(smb3);
 }

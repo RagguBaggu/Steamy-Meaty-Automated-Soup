@@ -936,7 +936,13 @@ here.
   steps 4-5 left for later: the "maps" tab draws each SMB3 world map whole
   (`Editor::BuildMapCanvas`) with its panels, start and map sprites marked;
   `--self-test --maps-only` checks them. The plan's "E2: what a map is made
-  of" has every per-world table the map engine reads.
+  of" has every per-world table the map engine reads. Step 2 is the map
+  format (`Packs::Map`, pack format 2) and `Packs::Smb3VanillaMap`; step 3
+  lays a map into a world slot's tables through a ROM view
+  (`Soup::Bus::SetRomPatches`, `Packs/MapOverlay.h`), with any number of
+  maps joined by links and a campaign order, each with its own clears and
+  start, and its progress saved per file (`Packs/MapProgress.h`).
+  `Smb3Probe --map-ab` is the overlay A/B; `--map-links` walks twelve maps.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

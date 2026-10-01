@@ -1,5 +1,6 @@
 #include "Games/SMB3/Game.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -394,6 +395,21 @@ void Game::ApplyLevelSource() {
     // list shares the bank the map entry set -- but a pack's list may sit in
     // another, and returning from the level's second area reloads it from
     // there, so it is written too.
+    if (packMap_ >= 0 && !foreign_) {
+        // A pack map's own tables named the level (Packs/MapOverlay.h), so
+        // the pack's slots -- which name the cartridge's panels -- do not
+        // apply. A pack level's sprite list's bank goes in, for the same
+        // reason as above; the cartridge's levels are left as they are.
+        const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+        const uint16_t key = static_cast<uint16_t>(((R8(Ram::Overworld_Mario_YPosLo + player) >> 4) << 8) |
+                                                   (R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
+                                                   (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+        const std::vector<uint16_t>& own = (*options_.maps)[static_cast<size_t>(packMap_)].packLevels;
+        if (R8(Ram::Overworld_OWSprIDBeingEntered) == 0 && std::find(own.begin(), own.end(), key) != own.end()) {
+            W8(Ram::Level_PreviousSpriteDataBank, R8(Ram::Level_SpriteDataPtrBank));
+        }
+        return;
+    }
     if (!options_.levelSource) {
         return;
     }
@@ -463,6 +479,13 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         RunLevelSetup(0x29BF84, battle != 0 ? kMapTileSkyTower : 0x00, 0x05, 0x00);
     }
     // CODE_2086FB.
+    if (const std::optional<int> link = battle != 0 ? std::nullopt : PackMapLink()) {
+        // Not in the cartridge: a pack map's panel leading to another map --
+        // entered at its start, as the warp zone's pipes enter a world.
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+        pendingPackMap_ = *link;
+        return Next::Map_2080B9;
+    }
     if (RandoPanelLocked(battle != 0)) {
         // Not in the cartridge: Archipelago's access -- a panel (or a warp
         // pipe's world) the file may not play yet: a buzz, and the map again.
@@ -1212,6 +1235,7 @@ Game::Next Game::ThroneRoom_CODE_208FC2() {
         }
         W8(Ram::Global_CurrentWorld, next);
     }
+    if (packMap_ >= 0) pendingPackMap_ = packMap_ + 1; // not in the cartridge: a pack's next map (EnterPackMap)
     return Next::Map_2080B9;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -15,7 +16,7 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 1;
+inline constexpr uint32_t kFormatVersion = 2; // 2: SMB3 maps
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -68,6 +69,126 @@ struct Slot {
     bool operator==(const Slot&) const = default;
 };
 
+// SMB3 maps (docs/EDITOR_PLAN.md §3, E2) ----------------------------------
+//
+// A map is not a world: a pack has any number of them, each loaded into a
+// world slot when it is entered (the slot is the world its levels count as).
+// Everything is stored as what it means -- cells, tiles, references -- and
+// the port derives the cartridge's tables from it when it lays the map out.
+
+// A square of the map: its screen (0-3), column (0-15) and row (map Y / 16;
+// panels sit on rows 2-10).
+struct MapCell {
+    uint8_t screen = 0, column = 0, row = 0;
+    bool operator==(const MapCell&) const = default;
+    auto operator<=>(const MapCell&) const = default;
+};
+
+// What a panel opens. A reference, never the level's bytes.
+struct PanelContent {
+    enum class Kind : uint8_t {
+        Vanilla,        // the cartridge's panel at `vanilla`: a level, a Toad house, a spade, a pipe, a battle...
+        PackLevel,      // the pack's SMB3 level named `level`
+        OtherGame,      // another game's level: the catalogue's (game, world, level), or the pack's `level`
+        RandomizerSlot, // reserved for the randomizer's own maps (§9a): a slot the run fills
+        MapLink,        // the pack's map named `level`, entered at its start (a warp pipe, a path off the edge)
+    };
+    Kind kind = Kind::Vanilla;
+    // Vanilla: the original panel, world << 12 | row << 8 | column (the
+    // column counted across screens), as Randomizer::LevelEntry::id -- world
+    // 8 is the warp zone, whose panels name the world a pipe leads to (in a
+    // pack: its first map that loads into that world).
+    uint16_t vanilla = 0;
+    std::string level;
+    Game game = Game::Smb1;
+    uint8_t world = 0, levelIndex = 0;
+    bool operator==(const PanelContent&) const = default;
+};
+
+struct MapPanel {
+    MapCell cell;
+    PanelContent content;
+    bool operator==(const MapPanel&) const = default;
+};
+
+// A map sprite in one of the nine slots (slot 0 is the king's castle's Help,
+// slot 1 the airship once it flies; ID 0 is an empty slot).
+struct MapSprite {
+    uint8_t id = 0;     // Misc_Defines_SMB3.asm's SpriteID_OWSprXX
+    uint16_t x = 0;     // map pixels from the left edge
+    uint8_t y = 0;      // map pixels from row 0
+    uint8_t prize = 0;  // a Hammer Bro's item
+    bool operator==(const MapSprite&) const = default;
+};
+
+// A lock, bridge or path a fortress's Boom Boom opens: his lock number (his
+// spawn row in the fortress's sprite list, 1-4), the cell and the tile it
+// becomes. Its screen address and cleared flag follow from the cell. The
+// picture the reveal draws (top-left, top-right, bottom-left, bottom-right
+// tilemap words) is its own: the cartridge's are drawn by hand and do not
+// always match the tile's (a bridge is revealed as a path).
+struct MapLock {
+    uint8_t number = 1;
+    MapCell cell;
+    uint8_t tile = 0;
+    std::array<uint16_t, 4> picture{};
+    bool operator==(const MapLock&) const = default;
+};
+
+// A style's features: a preset brings its own, and each can be turned on or
+// off (E2 step 4 makes them act).
+enum MapFeature : uint32_t {
+    kFeatureDrawbridges = 1u << 0,  // world 3: the drawbridges flip after every level
+    kFeatureCanoe = 1u << 1,        // world 3: the canoe, back at its dock on a reload
+    kFeatureSkyLook = 1u << 2,      // world 5: the sky's graphics, palette, tile animation and cloud
+    kFeatureCloudMusic = 1u << 3,   // world 5: the cloud music above screen 0
+    kFeatureNoEdgeScroll = 1u << 4, // worlds 5 and 8: the camera does not follow to the map's edge
+    kFeatureDarkLandLook = 1u << 5, // world 8: its stripes, its screen-3 palette and still tiles there
+    kFeatureNoNSpade = 1u << 6,     // world 8: no N-Spade for points
+    kFeatureWarpZone = 1u << 7,     // world 9: panels are pipes to maps, their numbers, no pause
+};
+
+struct MapStyle {
+    uint8_t preset = 0;       // the world (0-8) whose look it starts from: palette, animation, music
+    uint8_t levelsWorld = 0;  // the world (0-7) its levels count as: the slot it loads into
+    uint32_t features = 0;    // MapFeature
+    uint8_t darkScreens = 0;  // a bit per screen in darkness (world 8: screen 2)
+    bool operator==(const MapStyle&) const = default;
+};
+// The features and dark screens world `preset` has in the cartridge.
+uint32_t PresetFeatures(uint8_t preset);
+uint8_t PresetDarkScreens(uint8_t preset);
+
+struct Map {
+    static constexpr int kRows = 9;         // rows 2-10
+    static constexpr int kScreenBytes = 0x90;
+    static constexpr int kMaxScreens = 4;   // E3 lifts it
+    static constexpr int kSpriteSlots = 9;
+    std::string name;   // unique in the pack
+    std::string label;  // what the status bar shows for its world: a digit; empty: the slot's number
+    MapStyle style;
+    uint8_t screens = 1;
+    std::vector<uint8_t> layout;  // screens x 9 rows x 16 Map16 tiles, a screen at a time
+    uint8_t bottomTile = 0;       // the fill under the map
+    std::vector<MapPanel> panels; // in the order the game looks them up: screen, row, column
+    std::array<MapSprite, kSpriteSlots> sprites{};
+    bool hasStart = true;         // the warp zone has none
+    MapCell start;
+    std::vector<MapLock> locks;
+    // Where the airship can land when it flees: three sets of six (the game
+    // picks a set at random).
+    std::array<std::array<MapCell, 6>, 3> airshipSpots{};
+    uint8_t music = 0, returnMusic = 0; // on entering the map, and on coming back to it
+    uint8_t cameraCap = 0;              // MaxOverworldScreenXPos
+    // Cells whose cleared state survives a reload or a game over (fortress
+    // rubble, opened locks; DATA_218000).
+    std::vector<MapCell> keptClears;
+    uint8_t Tile(const MapCell& cell) const {
+        return layout[static_cast<size_t>(cell.screen) * kScreenBytes + static_cast<size_t>(cell.row - 2) * 16 + cell.column];
+    }
+    bool operator==(const Map&) const = default;
+};
+
 struct Pack {
     std::string id; // stable across edits: saves are kept under it
     std::string name;
@@ -75,7 +196,9 @@ struct Pack {
     std::string credits;
     std::vector<Level> levels;
     std::vector<Slot> slots;
+    std::vector<Map> maps; // SMB3's, in campaign order
     const Level* Find(const std::string& name) const;
+    const Map* FindMap(const std::string& name) const;
     bool operator==(const Pack&) const = default;
 };
 

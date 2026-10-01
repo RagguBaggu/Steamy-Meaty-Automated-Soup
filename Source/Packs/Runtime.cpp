@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Packs/MapOverlay.h"
 #include "Packs/Vanilla.h"
 
 namespace Packs {
@@ -65,8 +66,91 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
             case Game::Smb2u: error = "SMB2 levels are not supported yet (docs/EDITOR_PLAN.md, E8)"; return nullptr;
         }
     }
+    if (!pack.maps.empty() && !installed->PlaceSmb3Maps(pack, bus, error)) return nullptr;
     installed->layout_.MapOnto(bus);
     return installed;
+}
+
+bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::string& error) {
+    // A map's panels as the overlay writes them: the cartridge's own, the
+    // pack's SMB3 levels where they were placed, and -- until a panel can
+    // play another game's level (E2 step 6) or the randomizer fills one --
+    // world 1's first level standing in, so nothing reads stray bytes. A
+    // panel leading to another map stands in the same way: the game takes it
+    // for a link before the level is loaded.
+    const PanelResolver vanilla = VanillaPanels(bus);
+    uint8_t standInTileset = 0;
+    uint32_t standInLevel = 0, standInSprites = 0;
+    {
+        PanelContent first;
+        first.vanilla = 0x0204; // 1-1
+        std::string ignored;
+        vanilla(first, standInTileset, standInLevel, standInSprites, ignored);
+    }
+    const PanelResolver resolve = [&](const PanelContent& content, uint8_t& tileset, uint32_t& level, uint32_t& sprites,
+                                      std::string& why) {
+        switch (content.kind) {
+            case PanelContent::Kind::Vanilla: return vanilla(content, tileset, level, sprites, why);
+            case PanelContent::Kind::PackLevel: {
+                const Level* named = pack.Find(content.level);
+                const auto placed = named ? smb3Levels_.find(static_cast<int>(named - pack.levels.data())) : smb3Levels_.end();
+                if (placed == smb3Levels_.end()) {
+                    why = "a panel opens \"" + content.level + "\", which is not one of the pack's SMB3 levels";
+                    return false;
+                }
+                tileset = placed->second.tileset;
+                level = placed->second.level;
+                sprites = placed->second.sprites;
+                return true;
+            }
+            default:
+                tileset = standInTileset;
+                level = standInLevel;
+                sprites = standInSprites;
+                return true;
+        }
+    };
+    auto maps = std::make_shared<std::vector<Games::Smb3MapOverlay>>();
+    for (const Map& map : pack.maps) {
+        std::optional<Games::Smb3MapOverlay> overlay = BuildMapOverlay(map, bus, resolve, MapPlacement::Front, error);
+        if (!overlay) {
+            error = "map \"" + map.name + "\": " + error;
+            return false;
+        }
+        // Its links: a panel naming another map, and a warp pipe of the
+        // cartridge's (its world in the tileset nibble) leading to the pack's
+        // first map in that world.
+        for (const MapPanel& panel : map.panels) {
+            int target = -1;
+            if (panel.content.kind == PanelContent::Kind::MapLink) {
+                const Map* to = pack.FindMap(panel.content.level);
+                target = to ? static_cast<int>(to - pack.maps.data()) : -1;
+            } else if (panel.content.kind == PanelContent::Kind::Vanilla && (panel.content.vanilla >> 12) == 8) {
+                uint8_t world = 0;
+                uint32_t ignored = 0;
+                std::string why;
+                if (vanilla(panel.content, world, ignored, ignored, why)) {
+                    for (size_t i = 0; i < pack.maps.size() && target < 0; ++i) {
+                        if (MapSlot(pack.maps[i]) == world) target = static_cast<int>(i);
+                    }
+                }
+            }
+            if (panel.content.kind == PanelContent::Kind::PackLevel) {
+                overlay->packLevels.push_back(
+                    static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column));
+            }
+            if (target >= 0) {
+                overlay->links.push_back({static_cast<uint16_t>((panel.cell.row << 8) | (panel.cell.screen << 4) | panel.cell.column),
+                                          target});
+            }
+        }
+        if (map.label.size() == 1 && map.label[0] >= '0' && map.label[0] <= '9') {
+            overlay->shownDigit = static_cast<int8_t>(map.label[0] - '0');
+        }
+        maps->push_back(std::move(*overlay));
+    }
+    smb3Maps_ = std::move(maps);
+    return true;
 }
 
 bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
