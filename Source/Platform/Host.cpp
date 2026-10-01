@@ -113,6 +113,11 @@ uint64_t MakeTexture(const uint32_t* rgba, int w, int h) {
     return texture;
 }
 
+void DestroyTexture(uint64_t texture) {
+    GLuint name = static_cast<GLuint>(texture);
+    if (name != 0) glDeleteTextures(1, &name);
+}
+
 void PictureRect(const ImVec2& origin, const ImVec2& size, int aspect, bool integerScale, ImVec2& topLeft,
                  ImVec2& bottomRight) {
     const float pixelAspect = aspect == 1 ? 8.0f / 7.0f : 1.0f;

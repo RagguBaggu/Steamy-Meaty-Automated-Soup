@@ -72,6 +72,7 @@ private:
 
 // A small RGBA texture for the UI (sprites in notices), nearest-neighbour.
 uint64_t MakeTexture(const uint32_t* rgba, int w, int h);
+void DestroyTexture(uint64_t texture);
 
 // Where the 256x224 picture goes in a viewport of `size` at `origin`.
 // `aspect` 0 shows square pixels (the frame as the PPU made it, 8:7), 1 4:3

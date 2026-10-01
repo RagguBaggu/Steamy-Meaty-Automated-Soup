@@ -9,10 +9,26 @@
 // beaten, a death) is listed with its time. The editor writes nothing: no
 // saves, no settings, no ImGui layout file.
 //
+// E1, step 2: the test toggles -- who plays (Mario or Luigi), his power-up,
+// a star from the first frame (all three are ForeignStart's, which every
+// game's level start already honours) and invincibility (the Dev Tools'
+// cheat, Games/Common/PlayerCheats.h). There is no "infinite lives": a test
+// never spends one, since a death starts the level again.
+//
+// E1, step 3: the level canvas (Editor/Canvas.h) -- the selected level drawn
+// whole, scrolled sideways and zoomed, read-only. SMB1 and The Lost Levels
+// so far; SMB3's follows.
+//
 // `--self-test` drives that same path with no input and a hidden window: in
 // each game it plays the first level, waits for the player to be in control
 // with a picture on screen, kills him and requires the death to be listed,
-// retries, and comes back to editing. Exit 1 on a failure.
+// retries, and comes back to editing. It also checks that the toggles reach
+// the game (as Luigi with a power-up and a star) and that invincibility
+// works: walking right into 1-1's first enemy kills the player without it
+// and does not with it (The Lost Levels' 1-1 has no enemy in the way, so
+// there the hurt timer is checked instead). And it builds 1-1's canvas in
+// SMB1 and The Lost Levels; `--canvas-dump DIR` writes each as a .bmp to look
+// at. Exit 1 on a failure.
 
 #include <SDL3/SDL.h>
 
@@ -23,6 +39,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +48,9 @@
 #include "Assets/AssetManifest.h"
 #include "Assets/AssetStore.h"
 #include "Assets/RomImporter.h"
+#include "Core/Input.h"
+#include "Games/Common/PlayerCheats.h"
+#include "Editor/Canvas.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Packs/PlaySpec.h"
 #include "Platform/Host.h"
@@ -94,6 +114,56 @@ const char* ResultName(Games::ForeignResult result) {
     }
 }
 
+// The power-ups a start can give, by the game's own number
+// (ForeignPlayer::powerUp: SMB1/SMBLL $0756, SMB3 $0747).
+std::vector<const char*> PowerUpNames(const EditorGame& game) {
+    if (game.index == 3) return {"Small", "Super", "Fire", "Raccoon", "Frog", "Tanooki", "Hammer"};
+    return {"Small", "Super", "Fire"};
+}
+
+// RAM_SMAS_Global_CurrentGameX2 for an editor game.
+uint8_t GameX2(const EditorGame& game) {
+    return static_cast<uint8_t>((game.index + 1) * 2);
+}
+
+// The test toggles (E1 step 2).
+struct TestToggles {
+    int character = 0; // 0 Mario, 1 Luigi
+    int powerUp = 0;   // PowerUpNames' index, clamped to the game's
+    bool star = false;
+    bool invincible = false;
+};
+
+// A canvas as a 24-bit .bmp, bottom row first (the self-test's dump).
+void WriteBmp(const std::string& path, const Editor::LevelCanvas& canvas) {
+    const int w = canvas.Width(), h = Editor::LevelCanvas::kHeight;
+    const int rowBytes = (w * 3 + 3) & ~3;
+    const uint32_t size = 54u + static_cast<uint32_t>(rowBytes * h);
+    std::vector<uint8_t> out(size, 0);
+    auto put32 = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) out[at + i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    out[0] = 'B';
+    out[1] = 'M';
+    put32(2, size);
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, static_cast<uint32_t>(w));
+    put32(22, static_cast<uint32_t>(h));
+    out[26] = 1;
+    out[28] = 24;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const uint32_t px = canvas.rgba[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+            const size_t at = 54u + static_cast<size_t>(h - 1 - y) * static_cast<size_t>(rowBytes) + static_cast<size_t>(x) * 3u;
+            out[at] = static_cast<uint8_t>(px >> 16);
+            out[at + 1] = static_cast<uint8_t>(px >> 8);
+            out[at + 2] = static_cast<uint8_t>(px);
+        }
+    }
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+}
+
 struct TestLine {
     std::string level;
     Games::ForeignResult result;
@@ -106,10 +176,12 @@ int main(int argc, char** argv) {
     // `--rom <path>`: import the assets from that ROM first when any are
     // missing, as the port's own `--rom` does.
     const char* romPathArg = nullptr;
+    const char* canvasDumpDir = nullptr;
     bool selfTest = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
-        if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
+        else if (std::strcmp(argv[i], "--canvas-dump") == 0 && i + 1 < argc) canvasDumpDir = argv[++i];
+        else if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
     }
 
     Platform::HostWindow host;
@@ -151,25 +223,49 @@ int main(int argc, char** argv) {
     bool playing = false;           // the viewport shows the game and the pads drive it
     std::string playingName;        // "SMB1 1-2"
     std::optional<Games::ForeignRequest> playingRequest;
+    const EditorGame* playingGame = nullptr;
     std::vector<TestLine> results;  // newest last
     std::string status;
+    TestToggles toggles;
+    bool levelFrameRan = false;     // this frame, from SMB3's debug frame hook (PlayerInNormalPlay)
+
+    // The canvas of the selected level (Editor/Canvas.h): a texture a screen,
+    // built when the selection changes while not playing.
+    std::optional<Editor::LevelCanvas> canvas;
+    std::vector<uint64_t> canvasScreens;
+    int canvasKey = -1; // gameTab << 16 | selected, of what `canvas` shows
+    std::string canvasNote;
+    int zoom = 0;       // 0: fit the height
+
+    // The toggles into a start: who plays, his power-up, the star.
+    auto ApplyToggles = [&](const EditorGame& game, Games::ForeignStart& start) {
+        start.player.character = static_cast<uint8_t>(toggles.character);
+        start.player.powerUp = static_cast<uint8_t>(
+            std::clamp(toggles.powerUp, 0, static_cast<int>(PowerUpNames(game).size()) - 1));
+        start.star = toggles.star;
+    };
 
     auto Play = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) {
         if (!cart) return;
         std::string error;
-        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
+        std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
         if (!request) {
             status = "Can't play it: " + error;
             return;
         }
+        ApplyToggles(game, request->start);
         cart->StartTestLevel(request->gameX2, request->start);
         playingRequest = request;
+        playingGame = &game;
         playingName = std::string(game.spec) + " " + LevelName(game.index, entry);
         playing = true;
         status.clear();
     };
+    // Again, with the toggles as they are now.
     auto Retry = [&]() {
-        if (cart && playingRequest) cart->StartTestLevel(playingRequest->gameX2, playingRequest->start);
+        if (!cart || !playingRequest || !playingGame) return;
+        ApplyToggles(*playingGame, playingRequest->start);
+        cart->StartTestLevel(playingRequest->gameX2, playingRequest->start);
     };
     // Back to editing: the test dropped with a fresh power-on, so nothing of
     // it carries into the next.
@@ -181,18 +277,56 @@ int main(int argc, char** argv) {
         }
     };
 
+    // The canvas of `game`'s level `entry`, on the machine (a power-on after).
+    auto BuildCanvas = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) -> std::optional<Editor::LevelCanvas> {
+        if (!cart) return std::nullopt;
+        std::string error;
+        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
+        std::optional<Editor::LevelCanvas> built;
+        if (request) built = Editor::BuildSmbCanvas(*cart, machine, request->gameX2, request->start, error);
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        canvasNote = built ? std::string() : error;
+        return built;
+    };
+    auto ShowCanvas = [&](std::optional<Editor::LevelCanvas> built) {
+        for (uint64_t texture : canvasScreens) Platform::DestroyTexture(texture);
+        canvasScreens.clear();
+        canvas = std::move(built);
+        if (!canvas) return;
+        std::vector<uint32_t> screen(static_cast<size_t>(Editor::LevelCanvas::kScreenWidth) * Editor::LevelCanvas::kHeight);
+        for (int s = 0; s < canvas->screens; ++s) {
+            for (int y = 0; y < Editor::LevelCanvas::kHeight; ++y) {
+                std::copy_n(canvas->rgba.begin() + static_cast<ptrdiff_t>(y) * canvas->Width() + s * Editor::LevelCanvas::kScreenWidth,
+                            Editor::LevelCanvas::kScreenWidth,
+                            screen.begin() + static_cast<ptrdiff_t>(y) * Editor::LevelCanvas::kScreenWidth);
+            }
+            canvasScreens.push_back(
+                Platform::MakeTexture(screen.data(), Editor::LevelCanvas::kScreenWidth, Editor::LevelCanvas::kHeight));
+        }
+    };
+
     // One game frame while playing: the pads (`pads`: the keyboard and
-    // gamepads; else released), the cartridge, its audio, and each end of the
-    // test into the list. The pause menu's END (or X/Y) ends the testing:
-    // back to editing.
-    auto GameFrame = [&](bool pads) {
+    // gamepads; else `held` on pad 1), the cartridge, invincibility, its
+    // audio, and each end of the test into the list. The pause menu's END
+    // (or X/Y) ends the testing: back to editing.
+    auto GameFrame = [&](bool pads, uint16_t held = 0) {
         if (pads) {
             machine.input.Poll();
         } else {
-            machine.input.DebugSetState(0, 0);
+            machine.input.DebugSetState(0, held);
             machine.input.DebugSetState(1, 0);
         }
+        // Re-armed every frame: a launch builds a fresh module.
+        levelFrameRan = false;
+        cart->Smb3().SetDebugFrameHook([&levelFrameRan](bool after) {
+            if (after) levelFrameRan = true;
+        });
         cart->RunFrame();
+        const uint8_t running = cart->ActiveGameX2();
+        if (toggles.invincible && Games::PlayerInNormalPlay(running, machine.bus.Wram(), levelFrameRan)) {
+            Games::KeepInvulnerable(running, machine.bus.Wram());
+        }
         audio.PumpFrame(machine.apu);
         for (const auto& test : cart->TakeTestResults()) {
             results.push_back({playingName, test.result, static_cast<double>(test.frames) / Platform::kSnesFrameHz});
@@ -245,6 +379,155 @@ int main(int argc, char** argv) {
                           game.name, LevelName(game.index, levels[0]).c_str(), inControlAt, lit);
             check(started && inControlAt >= 0 && lit > 1000 && died && retried && back, what);
         }
+        // The toggles reach the game: as Luigi, with a power-up and a star,
+        // read once he is in normal play.
+        auto inPlay = [&](const EditorGame& game) {
+            for (int f = 0; f < 4000 && playing; ++f) {
+                GameFrame(false);
+                if (Games::PlayerInNormalPlay(GameX2(game), machine.bus.Wram(), levelFrameRan)) return true;
+            }
+            return false;
+        };
+        for (const EditorGame& game : kGames) {
+            if (!cart) break;
+            toggles = TestToggles{1, game.index == 3 ? 3 : 2, game.index != 3, false};
+            Play(game, Randomizer::Levels(game.index)[0]);
+            const bool reached = inPlay(game);
+            const uint8_t* wram = machine.bus.Wram();
+            // The star is given on the level's first frame of play
+            // (ForeignStarAtStart), which can come just after the first one
+            // PlayerInNormalPlay sees: the most the timer held over a second.
+            uint8_t starTimer = wram[0x07AF];
+            for (int f = 0; f < 60 && playing && game.index != 3; ++f) {
+                GameFrame(false);
+                starTimer = std::max(starTimer, wram[0x07AF]);
+            }
+            bool ok = false;
+            char what[200];
+            if (game.index == 3) {
+                // $0726 the current character, $BB Level_Player_CurrentPowerUp (3: Raccoon).
+                ok = reached && wram[0x0726] == 1 && wram[0x00BB] == 3;
+                std::snprintf(what, sizeof what, "%s: the toggles reach the game (character %u, power-up %u: Luigi, Raccoon)",
+                              game.name, wram[0x0726], wram[0x00BB]);
+            } else {
+                // $0753 the current character, $0756 the power-up (2: Fire), $07AF the star timer.
+                ok = reached && wram[0x0753] == 1 && wram[0x0756] == 2 && starTimer != 0;
+                std::snprintf(what, sizeof what,
+                              "%s: the toggles reach the game (character %u, power-up %u, star timer %u: Luigi, Fire, a star)",
+                              game.name, wram[0x0753], wram[0x0756], starTimer);
+            }
+            check(ok, what);
+            StopPlaying();
+        }
+        // Every level starts where it says: the world and level the game is
+        // in once the player is in normal play are the ones asked for
+        // (SMB1/SMBLL $075F and $075C, SMB3 $0727 the world).
+        for (const EditorGame& game : kGames) {
+            if (!cart) break;
+            const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
+            int right = 0;
+            std::string wrong;
+            for (const Randomizer::LevelEntry& entry : list) {
+                Play(game, entry);
+                const bool reached = inPlay(game);
+                const uint8_t* wram = machine.bus.Wram();
+                const bool ok = reached && (game.index == 3 ? wram[0x0727] == entry.world
+                                                            : wram[0x075F] == entry.world && wram[0x075C] == entry.level);
+                if (ok) {
+                    ++right;
+                } else if (wrong.size() < 160) {
+                    char text[48];
+                    std::snprintf(text, sizeof text, " %s->%u-%u", LevelName(game.index, entry).c_str(),
+                                  (game.index == 3 ? wram[0x0727] : wram[0x075F]) + 1u, game.index == 3 ? 0u : wram[0x075C] + 1u);
+                    wrong += reached ? text : " " + LevelName(game.index, entry) + "->(not in play)";
+                }
+                StopPlaying();
+            }
+            check(right == static_cast<int>(list.size()), std::string(game.name) + ": every level starts where it says (" +
+                                                              std::to_string(right) + " of " + std::to_string(list.size()) +
+                                                              ")" + wrong);
+        }
+
+        // Invincibility, both ways: small Mario walks right into 1-1's first
+        // enemy. Without it the death is listed; with it, none is. The Lost
+        // Levels' 1-1 has no enemy in the way (he stops at the first pipe), so
+        // there the check is the timer: kTimerHurt held through all of normal
+        // play with it, not without -- the same branch of KeepInvulnerable as
+        // SMB1's, whose walk proves what it does.
+        for (const EditorGame& game : kGames) {
+            if (!cart) break;
+            int deaths[2] = {};
+            bool timerHeld[2] = {true, true};
+            for (int invincible = 0; invincible < 2; ++invincible) {
+                toggles = TestToggles{0, 0, false, invincible != 0};
+                Play(game, Randomizer::Levels(game.index)[0]);
+                inPlay(game);
+                const size_t before = results.size();
+                for (int f = 0; f < 900 && playing; ++f) {
+                    GameFrame(false, Soup::Input::kRight);
+                    if (Games::PlayerInNormalPlay(GameX2(game), machine.bus.Wram(), levelFrameRan)) {
+                        const uint8_t timer = machine.bus.Wram()[0x07AE]; // SMB1/SMBLL kTimerHurt
+                        timerHeld[invincible] = timerHeld[invincible] && (game.index == 3 || timer != 0);
+                    }
+                }
+                for (size_t i = before; i < results.size(); ++i) {
+                    if (results[i].result == Games::ForeignResult::Died) ++deaths[invincible];
+                }
+                StopPlaying();
+            }
+            char what[200];
+            if (game.index == 1) {
+                std::snprintf(what, sizeof what, "%s: invincibility holds the hurt timer through normal play (%s without, %s with)",
+                              game.name, timerHeld[0] ? "held" : "not held", timerHeld[1] ? "held" : "not held");
+                check(!timerHeld[0] && timerHeld[1], what);
+                continue;
+            }
+            std::snprintf(what, sizeof what,
+                          "%s: walking right into 1-1's first enemy, %d death(s) without invincibility, %d with it",
+                          game.name, deaths[0], deaths[1]);
+            check(deaths[0] > 0 && deaths[1] == 0, what);
+        }
+        toggles = TestToggles{};
+
+        // The canvas: 1-1 drawn whole in SMB1 and The Lost Levels -- between
+        // 8 and 30 screens, mostly not the backdrop's colour.
+        for (const EditorGame& game : kGames) {
+            if (!cart || game.index == 3) continue;
+            const std::optional<Editor::LevelCanvas> built = BuildCanvas(game, Randomizer::Levels(game.index)[0]);
+            size_t drawn = 0;
+            if (built) {
+                drawn = static_cast<size_t>(std::count_if(built->rgba.begin(), built->rgba.end(),
+                                                          [&](uint32_t px) { return px != built->rgba[0]; }));
+                if (canvasDumpDir) WriteBmp(std::string(canvasDumpDir) + "/canvas_" + game.spec + "_1-1.bmp", *built);
+            }
+            char what[200];
+            std::snprintf(what, sizeof what, "%s 1-1: its canvas (%d screens, %zu pixels drawn)%s%s", game.name,
+                          built ? built->screens : 0, drawn, canvasNote.empty() ? "" : ": ", canvasNote.c_str());
+            check(built && built->screens >= 8 && built->screens <= 30 && drawn > built->rgba.size() / 10, what);
+        }
+        // And every other level of theirs builds one (with --canvas-dump, each
+        // written out to look at).
+        for (const EditorGame& game : kGames) {
+            if (!cart || game.index == 3) continue;
+            const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
+            int built = 0;
+            std::string failed;
+            for (const Randomizer::LevelEntry& entry : list) {
+                const std::optional<Editor::LevelCanvas> c = BuildCanvas(game, entry);
+                if (c && c->screens >= 1) {
+                    ++built;
+                    if (canvasDumpDir) {
+                        WriteBmp(std::string(canvasDumpDir) + "/canvas_" + game.spec + "_" + LevelName(game.index, entry) + ".bmp", *c);
+                    }
+                } else {
+                    failed += " " + LevelName(game.index, entry) + " (" + canvasNote + ")";
+                }
+            }
+            check(built == static_cast<int>(list.size()),
+                  std::string(game.name) + ": every level builds a canvas (" + std::to_string(built) + " of " +
+                      std::to_string(list.size()) + ")" + failed);
+        }
+
         std::printf("\nEDITOR SELF-TEST: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures,
                     failures == 1 ? "" : "s");
         picture.Destroy();
@@ -300,6 +583,18 @@ int main(int argc, char** argv) {
             picture.Upload(framebuffer.data());
         }
 
+        // The selected level's canvas, rebuilt when the selection changes.
+        if (!playing && cart && (gameTab << 16 | selected) != canvasKey) {
+            canvasKey = gameTab << 16 | selected;
+            const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(kGames[gameTab].index);
+            if (kGames[gameTab].index == 3) {
+                ShowCanvas(std::nullopt);
+                canvasNote = "SMB3's canvas comes next (E1 step 3, its second half).";
+            } else if (selected < static_cast<int>(list.size())) {
+                ShowCanvas(BuildCanvas(kGames[gameTab], list[static_cast<size_t>(selected)]));
+            }
+        }
+
         host.NewFrame();
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         constexpr float kListWidth = 360.0f;
@@ -328,7 +623,7 @@ int main(int argc, char** argv) {
         }
         ImGui::TextDisabled("%s", kGames[gameTab].name);
         const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(kGames[gameTab].index);
-        ImGui::BeginChild("list", ImVec2(0, -260.0f), ImGuiChildFlags_Borders);
+        ImGui::BeginChild("list", ImVec2(0, -400.0f), ImGuiChildFlags_Borders);
         for (size_t i = 0; i < levels.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::SmallButton("Play")) {
@@ -343,6 +638,20 @@ int main(int argc, char** argv) {
         ImGui::EndChild();
         ImGui::EndDisabled();
 
+        // The test toggles: who plays, his power-up and the star go into the
+        // next start (R takes them too); invincibility acts at once.
+        ImGui::SeparatorText("Test toggles");
+        {
+            static const char* const kCharacters[] = {"Mario", "Luigi"};
+            ImGui::Combo("Character", &toggles.character, kCharacters, 2);
+            const std::vector<const char*> powerUps = PowerUpNames(playing && playingGame ? *playingGame : kGames[gameTab]);
+            toggles.powerUp = std::min(toggles.powerUp, static_cast<int>(powerUps.size()) - 1);
+            ImGui::Combo("Power-up", &toggles.powerUp, powerUps.data(), static_cast<int>(powerUps.size()));
+            ImGui::Checkbox("Star from the start", &toggles.star);
+            ImGui::Checkbox("Invincible", &toggles.invincible);
+            ImGui::TextDisabled("Pits still kill. Lives never run out: a\ndeath starts the level again.");
+        }
+
         ImGui::SeparatorText("Tests");
         ImGui::BeginChild("results", ImVec2(0, -60.0f), ImGuiChildFlags_Borders);
         for (const TestLine& line : results) {
@@ -351,7 +660,7 @@ int main(int argc, char** argv) {
         if (!results.empty() && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
         ImGui::EndChild();
         if (!status.empty()) ImGui::TextWrapped("%s", status.c_str());
-        ImGui::TextDisabled(playing ? "Esc: back to editing   R: start again" : "F5: play the selected level");
+        ImGui::TextDisabled(playing ? "Esc: back to editing   R: start again (with the toggles)" : "F5: play the selected level");
         ImGui::End();
 
         // The viewport: the game while playing, otherwise what will be the
@@ -363,11 +672,40 @@ int main(int argc, char** argv) {
             Platform::PictureRect(viewPos, viewSize, 0, true, topLeft, bottomRight);
             ImGui::GetBackgroundDrawList()->AddImage(picture.Id(), topLeft, bottomRight);
         } else {
-            const char* text = "Pick a level and press F5 to play it here.\nThe level canvas comes in E1's step 3.";
-            const ImVec2 size = ImGui::CalcTextSize(text);
-            ImGui::GetBackgroundDrawList()->AddText(
-                ImVec2(viewPos.x + (viewSize.x - size.x) * 0.5f, viewPos.y + (viewSize.y - size.y) * 0.5f),
-                IM_COL32(170, 170, 170, 255), text);
+            // The canvas: screens side by side, scrolled sideways (the wheel,
+            // the bar or a drag with the middle button), zoomed by whole steps.
+            ImGui::SetNextWindowPos(viewPos);
+            ImGui::SetNextWindowSize(viewSize);
+            ImGui::Begin("Canvas", nullptr,
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBringToFrontOnFocus);
+            static const char* const kZooms[] = {"Fit", "1x", "2x", "3x", "4x"};
+            ImGui::SetNextItemWidth(90.0f);
+            ImGui::Combo("Zoom", &zoom, kZooms, 5);
+            ImGui::SameLine();
+            if (canvas) {
+                ImGui::TextDisabled("%d screens   F5: play it", canvas->screens);
+            } else {
+                ImGui::TextDisabled("%s", canvasNote.c_str());
+            }
+            if (canvas) {
+                const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ScrollbarSize - 4.0f;
+                const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / Editor::LevelCanvas::kHeight))
+                                              : static_cast<float>(zoom);
+                ImGui::BeginChild("scroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+                if (ImGui::IsWindowHovered()) {
+                    const float wheel = io.MouseWheel + io.MouseWheelH;
+                    if (wheel != 0.0f) ImGui::SetScrollX(ImGui::GetScrollX() - wheel * 64.0f * scale);
+                    if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+                }
+                const ImVec2 size(Editor::LevelCanvas::kScreenWidth * scale, Editor::LevelCanvas::kHeight * scale);
+                for (size_t s = 0; s < canvasScreens.size(); ++s) {
+                    if (s > 0) ImGui::SameLine(0.0f, 0.0f);
+                    ImGui::Image(static_cast<ImTextureID>(canvasScreens[s]), size);
+                }
+                ImGui::EndChild();
+            }
+            ImGui::End();
         }
 
         ImGui::Render();
@@ -376,6 +714,7 @@ int main(int argc, char** argv) {
         if (framesRun == 0 && !playing) SDL_DelayNS(16'000'000);
     }
 
+    ShowCanvas(std::nullopt);
     picture.Destroy();
     audio.Close();
     host.Close();

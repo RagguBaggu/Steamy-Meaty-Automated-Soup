@@ -998,3 +998,80 @@ results on the canvas need a level canvas, which is its own step:
 - **Not driven by hand:** the editor's keys and mouse. The desktop was in
   use, so no input was sent to it; the self-test calls the same functions
   the keys do.
+
+### E1, step 2: the test toggles (2026-09-30)
+
+- **Character** (Mario or Luigi), **power-up** (each game's own list:
+  SMB1/SMBLL Small/Super/Fire, SMB3 up to Hammer) and **star from the
+  start**. These are `ForeignStart`'s `player` and `star`, which every
+  game's level start already honours. They go into the next start, and R
+  takes them as they are now.
+- **Invincible**, acting at once. It is the Dev Tools' cheat, now shared:
+  `Games/Common/PlayerCheats.h` (`PlayerInNormalPlay`, `KeepInvulnerable`:
+  each game's post-hit timer kept running, so pits still kill).
+  `UI/GameTools.cpp` calls the same two functions, so the addresses live in
+  one place.
+- **No "infinite lives" toggle:** a test never spends a life, since a death
+  starts the level again. The editor says so under the toggles.
+- **Verified** (`SMASEditor --self-test`, all PASS):
+  - the toggles reach the game: as Luigi with Fire and a star in SMB1 and
+    The Lost Levels (`$0753` 1, `$0756` 2, the star timer `$07AF` at 35),
+    and as Luigi with the Raccoon in SMB3 (`$0726` 1, `$BB` 3);
+  - invincibility both ways, small Mario holding Right in 1-1: SMB1 1 death
+    without and 0 with; SMB3 2 without and 0 with. The Lost Levels' 1-1 has
+    no enemy in his way (he stops at the first pipe, X `$0262`), so there the
+    check is the hurt timer held through normal play with the toggle and not
+    without. It is the same branch of `KeepInvulnerable` as SMB1's.
+  - The star is given on the level's first frame of play, a frame or two
+    after the first frame `PlayerInNormalPlay` sees, so the check takes the
+    timer's highest value over a second.
+
+### E1, step 3, first half: the canvas for SMB1 and The Lost Levels (2026-09-30)
+
+- **`Editor/Canvas.h`, `BuildSmbCanvas`:** the selected level drawn whole,
+  as its own game decodes it.
+  - The level is entered by the test start. The game's own column pipeline
+    then builds ahead a metatile at a time (`DebugScrollOneMetatile`, the
+    steps the camera triggers; RandomizerCheck's pickup scanner walks the
+    same way).
+  - After each step's VBlank, the new columns are read out of BG1's tilemap
+    in VRAM. That is the game's own Map16 conversion, so the canvas needs no
+    per-game tile tables.
+  - They are drawn with VRAM's 4bpp characters and CGRAM's palettes over
+    the backdrop colour (black: SMAS paints the sky with a gradient, not
+    colour 0).
+  - The canvas stops a screen past the column where the object stream
+    reaches `$FD` (`ReadLevelData` at `$FA-$FC` + `$072C`, the parser's own
+    test). Past an area's last object the ground keeps being filled, so
+    blank columns could not mark the end.
+  - It shows the area the level starts in. Layers 2 and 3 (hills, clouds,
+    the water surface) and the sprites are not drawn yet.
+- **In the editor:** selecting a level (outside play) builds its canvas,
+  shown a texture per screen, scrolled with the wheel, the bar or a middle
+  drag, and zoomed to fit or 1x-4x. A build takes well under a second.
+- **Verified** (`SMASEditor --self-test`):
+  - 1-1 of both games: 15 and 14 screens, looked at whole (`--canvas-dump`
+    writes .bmp files): every pipe, block, pit, staircase, the flagpole and
+    the castles, ending just past the castle.
+  - Every level of both builds (32 and 52). 1-2, 2-2, 1-4 and others were
+    looked at. The only identical canvases are areas the games reuse: SMB1's
+    1-3/5-3, 2-2/7-2, 2-3/7-3, 1-4/6-4, 2-4/5-4 (only their enemies
+    differ), and The Lost Levels' 7-3/C-3.
+- **A real bug the canvas found: every Lost Levels test start, and every
+  detour into The Lost Levels, played 1-1.** All 52 canvases came out
+  identical. SMBLL takes the world and level in its title menu's Start
+  branch, not in `TitleScreen_StartGame` (SMB1 does it in the latter's
+  `SetCurrentWorld`), and the foreign start called only the latter.
+  `SMBLL/Foreign.cpp`'s `FinishForeignStart` now does the rest of the Start
+  branch: the world and level from SRAM, the save buffer
+  (`LoadSaveBufferIntoPlayerRAM`, which SMB1's foreign start already
+  reaches), and hard mode from world 9 on.
+  - A new self-test check, **every level starts where it says**: each level
+    of all three games started, and `$075F`/`$075C` (SMB3: `$0727`) compared
+    with what was asked. Before the fix SMBLL was 1 of 52; after, all three
+    pass (32, 52, 81).
+  - This affects the randomizer's R4 detours: an SMB1 or SMB3 slot dealt a
+    Lost Levels level played its 1-1 until now.
+- **SMB3's canvas** is the second half of step 3. Its level is decoded whole
+  into RAM by its loader, so it needs a different reader than the column
+  pipeline.

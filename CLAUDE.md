@@ -922,7 +922,13 @@ here.
   SDL/GL/ImGui window, the picture texture, audio out) and
   `Platform/Machine.h` (libSoup's pieces, `LoadGameAssets`,
   `PowerOnCartridge`). `SMASEditor --self-test` plays 1-1 of each game in
-  the editor's own play path.
+  the editor's own play path, with the test toggles (character, power-up,
+  star, invincibility -- `Games/Common/PlayerCheats.h`, shared with the
+  Dev Tools' cheat). The level canvas (`Editor/Canvas.h`) reads SMB1/SMBLL
+  levels out of BG1's VRAM tilemap as the game's own pipeline builds them;
+  `--canvas-dump DIR` writes them as .bmp. The self-test's "every level
+  starts where it says" found The Lost Levels' foreign start always playing
+  1-1 (fixed 2026-09-30 in `SMBLL/Foreign.cpp`).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

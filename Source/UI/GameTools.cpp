@@ -6,6 +6,7 @@
 
 #include "Core/Bus.h"
 #include "Core/Input.h"
+#include "Games/Common/PlayerCheats.h"
 #include "Games/SMAS/Cartridge.h"
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
@@ -36,12 +37,10 @@ class Smb1FamilyTools final : public GameTools {
 public:
     explicit Smb1FamilyTools(GameID id) : id_(id) {}
     GameID Id() const override { return id_; }
+    uint8_t GameX2() const { return id_ == GameID::LostLevels ? 4 : 2; }
 
     bool PlayerActive(UIContext& ctx) const override {
-        // $0770 GameMode 1 (in a level), $0772 state 3 (gameplay running),
-        // $0776 the pause menu down, $000F player state 8 (normal play).
-        return PeekWram(ctx, 0x0770) == 0x01 && PeekWram(ctx, 0x0772) == 0x03 && PeekWram(ctx, 0x0776) == 0 &&
-               PeekWram(ctx, 0x000F) == 0x08;
+        return Games::PlayerInNormalPlay(GameX2(), ctx.bus->Wram(), false); // (Games/Common/PlayerCheats.h)
     }
     bool EditsAllowed(UIContext& ctx) const override {
         return PeekWram(ctx, 0x0770) == 0x01 && PeekWram(ctx, 0x0772) == 0x03;
@@ -76,12 +75,7 @@ public:
         PokeWram(ctx, 0x00A0, 0x00); // Player_YSpeed
         return to;
     }
-    void KeepInvulnerable(UIContext& ctx) const override {
-        // $07AE: kTimerHurt, the post-hit timer HurtPlayerFromSprite checks.
-        if (PeekWram(ctx, 0x07AE) < 0x02) {
-            PokeWram(ctx, 0x07AE, 0x02);
-        }
-    }
+    void KeepInvulnerable(UIContext& ctx) const override { Games::KeepInvulnerable(GameX2(), ctx.bus->Wram()); }
     void NoClipBegin(UIContext& ctx) const override {
         // $0716: the flag the SMAS debug mode's free movement sets, which
         // makes HandlePlayerLevelCollision return straight away.
@@ -136,9 +130,8 @@ class Smb2Tools final : public GameTools {
 public:
     GameID Id() const override { return GameID::SMB2; }
     bool PlayerActive(UIContext& ctx) const override {
-        // The level frame ran (Game::SetDebugFrameHook) and the player has
-        // HP left -- CODE_129A52 kills at none.
-        return g_levelFrameRan && PeekWram(ctx, 0x04C3) != 0;
+        // The level frame ran (Game::SetDebugFrameHook) and the player has HP left.
+        return Games::PlayerInNormalPlay(6, ctx.bus->Wram(), g_levelFrameRan);
     }
     Pos ReadPos(UIContext& ctx) const override {
         return {Read16(ctx, 0x0014, 0x0028), Read16(ctx, 0x001E, 0x0032)};
@@ -153,12 +146,7 @@ public:
         PokeWram(ctx, 0x0407, 0x00); // Player_SubXPos
         PokeWram(ctx, 0x0411, 0x00); // Player_SubYPos
     }
-    void KeepInvulnerable(UIContext& ctx) const override {
-        // $85 Player_HurtTimer: CODE_129A52 does nothing while it runs.
-        if (PeekWram(ctx, 0x0085) < 0x02) {
-            PokeWram(ctx, 0x0085, 0x02);
-        }
-    }
+    void KeepInvulnerable(UIContext& ctx) const override { Games::KeepInvulnerable(6, ctx.bus->Wram()); }
 
     int Lives(UIContext& ctx) const override { return PeekWram(ctx, 0x04EE); }
     void SetLives(UIContext& ctx, int lives) const override {
@@ -203,9 +191,8 @@ class Smb3Tools final : public GameTools {
 public:
     GameID Id() const override { return GameID::SMB3; }
     bool PlayerActive(UIContext& ctx) const override {
-        // The level loop's engine ran (Game::SetDebugFrameHook) and $BF
-        // Level_Player_DeathState is clear.
-        return g_levelFrameRan && PeekWram(ctx, 0x00BF) == 0;
+        // The level loop's engine ran (Game::SetDebugFrameHook) and the player is alive.
+        return Games::PlayerInNormalPlay(8, ctx.bus->Wram(), g_levelFrameRan);
     }
     Pos ReadPos(UIContext& ctx) const override {
         return {Read16(ctx, 0x0043, 0x005E), Read16(ctx, 0x0055, 0x0070)};
@@ -218,12 +205,7 @@ public:
         PokeWram(ctx, 0x008B, 0x00); // Level_Player_XSpeed
         PokeWram(ctx, 0x009D, 0x00); // Level_Player_YSpeed
     }
-    void KeepInvulnerable(UIContext& ctx) const override {
-        // $0552 Level_Player_HurtTimer.
-        if (PeekWram(ctx, 0x0552) < 0x02) {
-            PokeWram(ctx, 0x0552, 0x02);
-        }
-    }
+    void KeepInvulnerable(UIContext& ctx) const override { Games::KeepInvulnerable(8, ctx.bus->Wram()); }
 
     // $BB Level_Player_CurrentPowerUp: the values SMB3's own debug mode
     // cycles through (CODE_23C35B: INC, wrapping at 7).
