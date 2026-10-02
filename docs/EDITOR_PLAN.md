@@ -1925,3 +1925,30 @@ setting their replacements as an area's or a map's music is picked.
   map's again on the way back (both songs are `$02`, in different banks), and
   with the same pack and no music all of WRAM is the same at the end of the
   same 1099 frames. A/B: without the level's hook, 1-1 keeps the map's file.
+
+### E4, step 4c: SMB2's areas (2026-10-01)
+
+SMB2 was first left to E8, with the rest of SMB2's pack support; but giving
+the cartridge's own SMB2 areas new music needs none of E8's repointing, only
+a hook, so it is here and the Music dropdowns cover all four games.
+
+- **The hook:** SMB2 picks a sublevel's song in `SMB2U_SetLevelMusic` (a
+  table by level and sublevel, into `$0546`, sent unless it is playing
+  already). `Game::PackAreaMusic` asks `Options::areaMusic`
+  (`Games::Smb2AreaMusic`, by `$0533 << 8 | $0534`, the level and sublevel)
+  after both of its callers: `Game::SetLevelMusic` and the loader's
+  streaming loop, which calls the routine directly -- the first try hooked
+  only the former and replaced nothing. `Installed::Smb2Music` answers from
+  `Pack::areaMusic` (SMB2's own levels, and their areas' own choices, are
+  E8's). Subspace and the boss rooms are other songs, played as ever; the
+  star's end sends the area's song again, which is still replaced.
+- **The provider, a fix for every game:** an area with the same song but
+  other music (the game sends no new command for it) now switches to the new
+  music at once (`SetReplacements`), where it used to play on with the old.
+- **Checks -- `PackCheck --music FILE.spc`:** from the test start
+  (`smb2:1-1`) with the real engine and each frame's audio rendered, a pack
+  giving 1-1 an SMW Central `.spc` replaces its song (`$01`) for 1019 of 1201
+  frames, and the same start with the same pack and no music has all of WRAM
+  the same after the same frames. `MusicCheck`: the same song into an area
+  with other music switches to it at once. SMB1's digest A/B and SMB3's
+  `--map-music` still pass.

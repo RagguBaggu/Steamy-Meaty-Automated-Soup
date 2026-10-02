@@ -165,6 +165,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smb2.healthUpgrades = items(2).healthUpgrades;
     smb2.starTime = items(2).starTime;
     smb2.slotAccess = slots(2);
+    if (packPlays) smb2.areaMusic = ctx.pack->Smb2Music(); // a content pack's music (E4)
     cart->Smb2u().SetOptions(smb2);
 
     Games::SMB3::Game::Options smb3;

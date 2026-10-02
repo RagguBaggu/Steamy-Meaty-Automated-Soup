@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "Core/APU.h"
 #include "Core/Bus.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Games/SMB2U/RegisterMachine.h"
@@ -2877,6 +2878,7 @@ void Game::StreamLevelPasses(bool vertical) {
             streamer.Layer3();
         }
         streamer.SetLevelMusic();
+        PackAreaMusic(); // not in the cartridge: a pack's music for the area
     } while (R8(0x0013) == 0);
 }
 
@@ -2905,6 +2907,18 @@ void Game::DebugStreamLevel(const std::vector<std::pair<uint32_t, uint8_t>>& bef
 
 void Game::SetLevelMusic() {
     LayerStreamer(bus_).SetLevelMusic();
+    PackAreaMusic();
+}
+
+void Game::PackAreaMusic() {
+    // Not in the cartridge: a pack's music for the sublevel's own song
+    // ($0546, as SMB2U_SetLevelMusic picks it), set before the VBlank's port
+    // write sends it. (Setting the same again changes nothing.)
+    if (!options_.areaMusic) return;
+    const uint16_t area = static_cast<uint16_t>((R8(Ram::Level_CurrentLevel) << 8) | R8(Ram::Level_CurrentSublevelOfLevel));
+    std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement> replacements;
+    if (const auto r = options_.areaMusic(area)) replacements[R8(0x0546)] = *r;
+    apu_.SongProvider().SetReplacements(std::move(replacements));
 }
 
 void Game::SetLevelMusic_CODE_14E341() {

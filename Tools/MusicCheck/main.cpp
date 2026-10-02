@@ -594,6 +594,22 @@ int main(int argc, char** argv) {
         missing.file = "not in the pack.spc";
         Packs::MusicChoice unknown = track;
         unknown.song = 0x7F;
+        {
+            // The same song going on into an area with other music (no new
+            // command from the game): the provider switches to it at once.
+            Soup::Audio::SpcSongProvider spc;
+            Packs::LoadSoundEngine(spc, store, "SMB1_MusicBank");
+            spc.SetReplacements({{kSmb1OverworldMusic, *f}});
+            spc.WritePort(2, kSmb1OverworldMusic);
+            std::vector<int16_t> fr(static_cast<size_t>(kSamplesPerFrame) * 2);
+            for (int i = 0; i < 30; ++i) spc.RenderAudio(fr.data(), kSamplesPerFrame, 32000);
+            const auto before = spc.ReplacementSpc();
+            spc.SetReplacements({{kSmb1OverworldMusic, *t}});
+            const auto after = spc.ReplacementSpc();
+            spc.SetReplacements({{kSmb1OverworldMusic, *t}});
+            check(before == f->spc && after == t->spc && spc.ReplacingSong() == kSmb1OverworldMusic && spc.ReplacementSpc() == t->spc,
+                  "the same song into an area with other music: the provider plays the new music at once");
+        }
         check(!Packs::ResolveMusic(pack, Packs::MusicChoice{}, &store, cache) && !Packs::ResolveMusic(pack, missing, &store, cache) &&
                   !Packs::ResolveMusic(pack, unknown, &store, cache) && !Packs::ResolveMusic(pack, track, nullptr, cache = {}),
               "nothing for the original, a missing file, an unknown track, or a track with no assets to make it from");

@@ -46,6 +46,8 @@ public:
     // And the music a pack gives an SMB3 area: a pack area's own
     // (Smb3Area::music), else Pack::areaMusic for the address it answers as.
     Games::Smb3AreaMusic Smb3Music() const;
+    // And an SMB2 area's (Pack::areaMusic; SMB2's own levels are E8's).
+    Games::Smb2AreaMusic Smb2Music() const;
     // SMB3's maps, in campaign order, each ready to be laid into its slot
     // (Packs/MapOverlay.h); null when the pack has none.
     Games::Smb3Maps Smb3Maps() const { return smb3Maps_; }

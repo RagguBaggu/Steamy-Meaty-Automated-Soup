@@ -14,6 +14,7 @@
 #include "Games/Guest/Player.h"
 #include "Games/SMB2U/RegisterMachine.h"
 #include "Games/Common/Foreign.h"
+#include "Games/Common/LevelSource.h"
 #include "Core/PPU.h"
 #include "Randomizer/CheckTints.h"
 
@@ -193,6 +194,9 @@ public:
         // and every character's profile power-up to begin one with.
         std::vector<int8_t> slotGuests;
         std::array<uint8_t, 10> guestPowerUps{};
+        // A content pack's music for an area in place of its own song
+        // (docs/EDITOR_PLAN.md §8, E4; SetLevelMusic). Unset: the cartridge's.
+        Smb2AreaMusic areaMusic;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // A Randomizer::CharacterIndex as Player_CharacterGFXSet numbers him (its
@@ -495,6 +499,7 @@ private:
     void GenerateSubspaceLevelData();            // SMB2U_GenerateSubspaceLevelData_Main ($12F394) (LevelLoad.cpp)
     void SetLevelMusic();                        // SMB2U_SetLevelMusic_Main ($14E32E) (LayerStreamers.cpp)
     void SetLevelMusic_CODE_14E341();            // its second half, $0546 already set
+    void PackAreaMusic();                        // not in the cartridge: a pack's music for the area (E4)
     void SubspaceStreamersEnter();               // CODE_14F0F7 / CODE_13F143 / CODE_158141
     void SubspaceStreamersLeave();               // CODE_14F139 / CODE_13F184 / CODE_158182
     void SubspaceStreamStep(bool allLayers);     // CODE_14F19A (+ CODE_13F1BF / CODE_1581BD)

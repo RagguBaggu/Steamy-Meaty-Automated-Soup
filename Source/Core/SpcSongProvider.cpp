@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace Soup::Audio {
 
@@ -78,8 +79,18 @@ void SpcSongProvider::WritePort(int port, uint8_t value) {
 
 void SpcSongProvider::SetReplacements(std::map<uint8_t, SongReplacement> bySong) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const std::optional<SongReplacement> was =
+        replacing_ ? std::optional<SongReplacement>(replacements_.at(replacing_)) : std::nullopt;
     replacements_ = std::move(bySong);
-    if (replacing_ && !replacements_.count(replacing_)) StopReplacement();
+    if (!replacing_) return;
+    if (!replacements_.count(replacing_)) {
+        StopReplacement();
+    } else if (replacements_.at(replacing_) != *was) {
+        // The same song goes on (the game sends no new command for it) but
+        // with other music: that, from its start.
+        StartReplacement(replacing_);
+        songSeen_ = true;
+    }
 }
 
 void SpcSongProvider::MusicCommand(uint8_t command) {

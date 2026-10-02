@@ -19,6 +19,7 @@
 //                                    SMB1 and The Lost Levels; with SMB3PACK
 //                                    (a pack of SMB3 levels), in SMB3 too
 //   PackCheck --test-start [PACK]    the app's --play (Cartridge::
+//   PackCheck --music FILE.spc        a pack's music in SMB2 (E4 step 4c), A/B
 //                                    StartTestLevel) in all four games; with
 //                                    PACK, SMB1's level from a pack
 //   PackCheck --make-vanilla DIR     a pack of SMB1's and The Lost Levels'
@@ -843,6 +844,87 @@ void CheckTestStart(const std::string& packDir) {
     }
 }
 
+// --music FILE.spc: a pack's music in SMB2 (docs/EDITOR_PLAN.md §8, E4
+// step 4c), from the test start (smb2:1-1): a pack giving SMB2's 1-1 (level
+// 0, sublevel 0) FILE, with the real engine and each frame's audio rendered
+// (the engine, and so the replacement, only runs as audio is rendered). The
+// area's own song ($0546) must be replaced while the player is in the
+// level; the same start with the same pack and no music must end in the
+// same state (all of WRAM after the same frames) -- the game cannot tell.
+void CheckMusic(const std::string& spcPath) {
+    std::printf("\n-- a pack's music in SMB2 --\n");
+    std::FILE* in = std::fopen(spcPath.c_str(), "rb");
+    if (!in) {
+        Check(false, spcPath + " opens");
+        return;
+    }
+    Packs::MusicFile file;
+    file.name = "imported.spc";
+    file.spc.resize(0x10200);
+    file.spc.resize(std::fread(file.spc.data(), 1, file.spc.size(), in));
+    std::fclose(in);
+    struct Run {
+        int replaced = 0, frames = 0;
+        uint8_t song = 0, areaSong = 0;
+        std::vector<uint8_t> wram;
+    };
+    auto play = [&](bool withMusic) {
+        Run run;
+        Packs::Pack source;
+        source.id = source.name = "packcheck-music";
+        if (withMusic) {
+            source.musicFiles = {file};
+            Packs::MusicChoice choice;
+            choice.kind = Packs::MusicChoice::Kind::File;
+            choice.file = file.name;
+            source.areaMusic = {{Packs::Game::Smb2u, 0x0000, choice}};
+        }
+        const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_music").string();
+        std::filesystem::remove_all(dir);
+        std::string error;
+        auto rig = std::make_unique<TestRig>();
+        std::shared_ptr<const Packs::Installed> pack;
+        if (!Packs::Save(source, dir, error) || !rig->Boot(dir, pack)) return run;
+        auto* spc = dynamic_cast<Soup::Audio::SpcSongProvider*>(&rig->apu.SongProvider());
+        Games::SMAS::Cartridge& cart = *rig->cart;
+        std::vector<int16_t> audio;
+        double carry = 0.0;
+        auto frame = [&]() {
+            Games::SMB2U::Game::Options o;
+            o.areaMusic = pack->Smb2Music();
+            cart.Smb2u().SetOptions(o);
+            cart.RunFrame();
+            carry += 32000.0 / 60.0988;
+            const int n = static_cast<int>(carry);
+            carry -= n;
+            audio.resize(static_cast<size_t>(n) * 2);
+            spc->RenderAudio(audio.data(), static_cast<size_t>(n), 32000);
+            ++run.frames;
+            if (spc->ReplacingSong()) {
+                ++run.replaced;
+                run.song = spc->ReplacingSong();
+            }
+        };
+        frame();
+        const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec("smb2:1-1", error);
+        cart.StartTestLevel(request->gameX2, request->start);
+        for (int f = 0; f < 1200; ++f) frame();
+        run.areaSong = rig->bus.Read8(0x7E0546);
+        run.wram.assign(rig->bus.Wram(), rig->bus.Wram() + 0x20000);
+        return run;
+    };
+    const Run a = play(true), b = play(false);
+    char text[256];
+    std::snprintf(text, sizeof text, "SMB2's 1-1: its song ($%02X) is replaced (song $%02X for %d of %d frames)", a.areaSong, a.song, a.replaced,
+                  a.frames);
+    Check(a.areaSong != 0 && a.song == a.areaSong && a.replaced > 300, text);
+    int differ = 0;
+    for (size_t i = 0; i < a.wram.size() && i < b.wram.size(); ++i) differ += a.wram[i] != b.wram[i] ? 1 : 0;
+    std::snprintf(text, sizeof text, "the game cannot tell: without the music nothing is replaced (%d frames) and all of WRAM is the same "
+                  "after the same %d frames (%d bytes differ)", b.replaced, b.frames, differ);
+    Check(b.replaced == 0 && a.frames == b.frames && !a.wram.empty() && differ == 0, text);
+}
+
 // --content-ids [SMB3PACK]: a pack level started by its content ID
 // (ForeignStart::packLevel, Packs::RequestForLevel), the way the Packs tab's
 // Play and `--play level:<name>` start one. Each case boots a fresh machine,
@@ -968,7 +1050,7 @@ void CheckContentIds(const std::string& smb3PackDir) {
 
 int main(int argc, char** argv) {
     bool io = false, maps = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false;
-    std::string testPack, contentIdsSmb3;
+    std::string testPack, contentIdsSmb3, musicFile;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
         else if (std::strcmp(argv[i], "--maps") == 0) maps = true;
@@ -979,6 +1061,7 @@ int main(int argc, char** argv) {
             contentIds = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') contentIdsSmb3 = argv[++i];
         }
+        else if (std::strcmp(argv[i], "--music") == 0 && i + 1 < argc) musicFile = argv[++i];
         else if (std::strcmp(argv[i], "--test-start") == 0) {
             testStart = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') testPack = argv[++i];
@@ -994,7 +1077,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds) {
+    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds && musicFile.empty()) {
         io = maps = layout = library = saveSets = contentIds = true;
     }
     if (io) CheckIo();
@@ -1004,6 +1087,7 @@ int main(int argc, char** argv) {
     if (saveSets) CheckSaveSets();
     if (contentIds) CheckContentIds(contentIdsSmb3);
     if (testStart) CheckTestStart(testPack);
+    if (!musicFile.empty()) CheckMusic(musicFile);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

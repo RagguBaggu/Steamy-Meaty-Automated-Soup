@@ -389,6 +389,15 @@ Games::Smb3AreaMusic Installed::Smb3Music() const {
     };
 }
 
+Games::Smb2AreaMusic Installed::Smb2Music() const {
+    return [self = shared_from_this()](uint16_t area) -> std::optional<Soup::Audio::ISongProvider::SongReplacement> {
+        for (const Pack::AreaMusic& a : self->music_.areaMusic) {
+            if (a.game == Game::Smb2u && a.area == area) return self->Music(a.music);
+        }
+        return std::nullopt;
+    };
+}
+
 Games::Smb3LevelSource Installed::Smb3Source() const {
     return [self = shared_from_this()](const Games::Smb3LevelQuery& q, Games::Smb3LevelPointers& p) {
         if (!Smb3PlaysPanel(q.mapSprite)) return;

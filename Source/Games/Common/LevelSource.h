@@ -99,6 +99,9 @@ using Smb3LevelIdentity = std::function<uint32_t(uint32_t address)>;
 // the game holds it ($1EBB-$1EBD). Nothing: its own song.
 using Smb3AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint32_t levelAddress)>;
 
+// And an SMB2 area's, by its level and sublevel ($0533 << 8 | $0534).
+using Smb2AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint16_t area)>;
+
 // SMB3: a content pack's map (docs/EDITOR_PLAN.md §3, E2), ready to be laid
 // into a world slot's tables. The map engine reads a world's map through its
 // per-world tables; `rom` is what those tables read for the slot while the
