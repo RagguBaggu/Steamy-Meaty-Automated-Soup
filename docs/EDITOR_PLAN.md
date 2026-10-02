@@ -2023,3 +2023,45 @@ a hook, so it is here and the Music dropdowns cover all four games.
     the map inspector.
   - The state-digest A/B, `--map-ab`, PackCheck and `RandomizerCheck --only
     detour` still pass.
+
+### E4, step 6: the done-when (2026-10-01) -- E4 complete
+
+- **Every sound effect over an SMW Central file -- `MusicCheck --spc
+  FILE...`:** run on three of them:
+  - two versions of one song (`shopwave`, `vapourwave`);
+  - and Tectonic Complex.
+
+  All are AddmusicK `.spc`s with their own samples, kept out of the repo.
+  - **The setup:** each file replaces SMB1's overworld song. Every ID from
+    `$01` to `$7E` is then sent on each sound port (`$2140`, `$2141`,
+    `$2143`).
+  - **What counts as an effect:** an ID that takes a voice (`$1A`). That
+    makes 282 per file: port 0's table runs to `$47` and port 3's to `$4E`,
+    and past a table the engine plays whatever it reads. 204 of them are
+    audible with SMB1's samples; the rest are silent even with no
+    replacement.
+  - **The check:** for every one, the mix less the file alone is exactly
+    the engine's effect with its music muted, voice for voice. The worst
+    difference is 0.00% of an effect, and no sample clipped.
+  - **A/B:** with a replacement no longer muting the engine's music, 0 of
+    282 match.
+- **The game cannot tell -- `Smb1PlayerProbe --music-report
+  --state-digest`:** a pack giving 1-1's area each file, against the same
+  pack with none:
+  - over the scripted 1-1 run, the song `$02` is replaced for 304 frames,
+    with a sound effect over it on 58 of them;
+  - the trace and the state digest are identical (895 lines) for all three
+    files.
+- **The rest, from the steps:**
+  - the voice mask splits the mix exactly (step 1);
+  - the provider's ports are the same with and without a replacement (2);
+  - every game's 76 tracks rip and play (3);
+  - the hurry, the engine's own and AddmusicK's (4a);
+  - SMB3's map and levels and SMB2's areas, with WRAM identical (4b, 4c);
+  - the dropdowns and the preview (5).
+
+**E4 is complete.** Its done-when holds: a level plays an imported SMW
+Central `.spc` with custom samples while every sound effect still plays,
+and the same run with and without it has the same state digest. SMB2's
+dropdowns come with E8's SMB2 tab; the format and runtime already carry
+its areas' music.

@@ -967,6 +967,17 @@ here.
   saved in `smb3maps.bin` v2). Its done-when is `Smb3Probe --map-e3`; each
   step has its own probe (`--map-wide`, `--map-pipes`, `--map-campaign`,
   `--map-hub`, `--map-sprites`).
+  **E4 (music) is complete, 2026-10-01**: any area or map can play a
+  catalogue track (every game's 76, `Packs/Music.h`) or an imported `.spc`
+  (`Pack::musicFiles`, with trim, volume and SMB1/SMBLL's hurry file). A
+  second `Snes_Spc` plays it while the real engine plays the original song
+  with its music voices muted by `$1A`, so every sound effect still plays
+  and the game reads the same ports (`SpcSongProvider::SetReplacements`,
+  set by each game's `Options::areaMusic` hook; `Cartridge` clears them on
+  every game switch). The editor's Music dropdowns are `Editor/MusicPicker.h`.
+  Checks: `MusicCheck` (`--spc FILE...` for SMW Central files),
+  `Smb1PlayerProbe --music-report --state-digest`, `Smb3Probe --map-music`,
+  `PackCheck --music`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

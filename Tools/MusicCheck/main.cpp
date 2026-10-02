@@ -22,8 +22,9 @@
 // Run from the repo root (Assets/).
 //
 //   MusicCheck [--verbose]
-//   MusicCheck --spc FILE...   (also: each imported .spc's hurry -- SMW Central
-//                               files the repo cannot carry)
+//   MusicCheck --spc FILE...   (also: each imported .spc's hurry, and E4's
+//                               done-when -- every sound effect over it --
+//                               on SMW Central files the repo cannot carry)
 
 #include <algorithm>
 #include <cmath>
@@ -190,6 +191,33 @@ ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
     return run;
 }
 
+// E4's done-when, one sound effect: the engine with SMB1's bank, its
+// overworld song sent at kMusicFrame (the song sets the echo and main volume
+// the effect is heard through) and the effect `id` on `port` at
+// kDoneEffectFrame, `muted` and `replacements` as given.
+constexpr int kDoneEffectFrame = 30, kDoneFrames = 180;
+struct EffectRun {
+    std::vector<int16_t> audio;
+    uint8_t owned = 0; // every $1A voice bit the effect took
+};
+EffectRun RunEffect(const Assets::AssetStore& store, Muted muted,
+                    const std::map<uint8_t, Soup::Audio::SpcSongProvider::SongReplacement>& replacements, int port, uint8_t id) {
+    EffectRun run;
+    auto spc = std::make_unique<Soup::Audio::SpcSongProvider>();
+    Packs::LoadSoundEngine(*spc, store, "SMB1_MusicBank");
+    spc->SetMuted(muted);
+    spc->SetReplacements(replacements);
+    std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
+    for (int f = 0; f < kDoneFrames; ++f) {
+        if (f == kMusicFrame) spc->WritePort(2, kSmb1OverworldMusic);
+        if (f == kDoneEffectFrame) spc->WritePort(port, id);
+        spc->RenderAudio(frame.data(), kSamplesPerFrame, 32000);
+        run.audio.insert(run.audio.end(), frame.begin(), frame.end());
+        if (f >= kDoneEffectFrame) run.owned |= spc->PeekRam(Soup::Audio::SpcSongProvider::kSfxVoicesAddress);
+    }
+    return run;
+}
+
 // The RMS of (o - e - x shifted to start at sample `at`), over [from, to) frames.
 double RmsWithAt(const std::vector<int16_t>& o, const std::vector<int16_t>& e, const std::vector<int16_t>& x, size_t at, int fromFrame,
                  int toFrame) {
@@ -245,7 +273,10 @@ int main(int argc, char** argv) {
         return saved ? 0 : 1;
     }
     if (argc > 2 && std::strcmp(argv[1], "--spc") == 0) {
-        // Each imported file replacing SMB1's overworld music, and the hurry.
+        // Each imported file replacing SMB1's overworld music, its hurry,
+        // and every sound effect over it. (MUSICCHECK_VERBOSE: the effects
+        // silent by themselves listed.)
+        const bool verboseSpc = std::getenv("MUSICCHECK_VERBOSE") != nullptr;
         for (int i = 2; i < argc; ++i) {
             std::printf("\n-- %s --\n", argv[i]);
             std::FILE* in = std::fopen(argv[i], "rb");
@@ -304,6 +335,64 @@ int main(int argc, char** argv) {
                           "it plays as itself, hurried, its own warning (frames %d-%d) muted (difference %.2f, part %.1f; from it unmuted %.1f)", warnFrom,
                           warnTo, toMuted, whole, toUnmuted);
             check(warnFrom > kHurryFrame && whole > 100.0 && toMuted < 0.01 * whole && toUnmuted > 0.2 * whole, text);
+
+            // E4's done-when: every sound effect still plays over it. Each ID
+            // on each sound port that takes a voice ($1A) is an effect (past
+            // a port's table too: the engine plays whatever it reads there).
+            // With the file replacing the overworld music, the mix less the
+            // file alone must be exactly the engine's effect with its music
+            // muted (the samples where the mix clips set aside) -- heard as
+            // the engine plays it, silent ones silent.
+            const std::map<uint8_t, Soup::Audio::SpcSongProvider::SongReplacement> replaced{{kSmb1OverworldMusic, replacement}};
+            std::vector<int16_t> alone(static_cast<size_t>(kDoneFrames) * kSamplesPerFrame * 2, 0);
+            {
+                const std::vector<int16_t> a = PlaySpcAlone(*file, kDoneFrames - kMusicFrame);
+                std::copy(a.begin(), a.end(), alone.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(kMusicFrame) * kSamplesPerFrame * 2));
+            }
+            const size_t from = static_cast<size_t>(kDoneEffectFrame) * kSamplesPerFrame * 2;
+            int effectsFound = 0, exact = 0, heard = 0, clippedSamples = 0;
+            double worst = 0.0;
+            std::string failed;
+            for (const int port : {0, 1, 3}) {
+                for (int id = 0x01; id < 0x7F; ++id) {
+                    const EffectRun e = RunEffect(store, Muted::Music, {}, port, static_cast<uint8_t>(id));
+                    if (e.owned == 0) continue;
+                    ++effectsFound;
+                    const EffectRun o = RunEffect(store, Muted::Nothing, replaced, port, static_cast<uint8_t>(id));
+                    double diff = 0.0, energy = 0.0;
+                    long n = 0;
+                    for (size_t k = from; k < o.audio.size(); ++k) {
+                        const int sum = alone[k] + e.audio[k];
+                        if (sum >= 32767 || sum <= -32768) {
+                            ++clippedSamples;
+                            continue;
+                        }
+                        const double d = static_cast<double>(o.audio[k]) - alone[k] - e.audio[k];
+                        diff += d * d;
+                        energy += static_cast<double>(e.audio[k]) * e.audio[k];
+                        ++n;
+                    }
+                    const double diffRms = n ? std::sqrt(diff / n) : 0.0, effectRms = n ? std::sqrt(energy / n) : 0.0;
+                    if (effectRms >= 1.0) {
+                        ++heard;
+                        worst = std::max(worst, diffRms / effectRms);
+                    } else if (verboseSpc) {
+                        std::printf("  silent by itself: $%X:%02X (owns $%02X)\n", port, id, e.owned);
+                    }
+                    if (o.owned == e.owned && diffRms < std::max(0.01 * effectRms, 0.5)) {
+                        ++exact;
+                    } else {
+                        char one[48];
+                        std::snprintf(one, sizeof one, " $%X:%02X", port, id);
+                        failed += one;
+                    }
+                }
+            }
+            std::snprintf(text, sizeof text,
+                          "every sound effect plays over it as the engine plays it: %d of %d (%d heard, the rest silent by themselves too; "
+                          "worst difference %.2f%% of an effect; %d clipped samples set aside)%s%s",
+                          exact, effectsFound, heard, 100.0 * worst, clippedSamples, failed.empty() ? "" : "; differ:", failed.c_str());
+            check(heard > 100 && exact == effectsFound, text);
         }
         std::printf("\nMUSICCHECK --spc: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
         return failures ? 1 : 0;
