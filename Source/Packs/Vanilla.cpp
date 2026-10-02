@@ -82,6 +82,16 @@ uint8_t SmbLevelIdStart(const Soup::Bus& bus, Game game, uint8_t world) {
     return bus.Read8(TablesFor(game).levelIdRelative + world);
 }
 
+std::optional<uint8_t> SmbLevelIndexOfShown(const Soup::Bus& bus, Game game, uint8_t world, uint8_t shown) {
+    constexpr uint8_t kIntroArea = 0x29; // the pipe intro before x-2 (as Library.cpp's DisplayLevel counts)
+    int level = 0;
+    for (int i = 0; i < SmbLevelIndices(bus, game, world); ++i) {
+        if (SmbEntryArea(bus, game, world, static_cast<uint8_t>(i)) == kIntroArea) continue;
+        if (level++ == shown) return static_cast<uint8_t>(i);
+    }
+    return std::nullopt;
+}
+
 uint8_t SmbEntryArea(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex) {
     const Tables t = TablesFor(game);
     const uint8_t y = static_cast<uint8_t>(bus.Read8(t.levelIdRelative + world) + levelIndex);
@@ -139,6 +149,35 @@ std::optional<Level> SmbVanillaLevel(const Soup::Bus& bus, Game game, uint8_t wo
         level.smbAreas.push_back(std::move(*area));
     }
     return level;
+}
+
+std::vector<uint8_t> SmbAreasReached(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex) {
+    std::vector<uint8_t> reached;
+    std::vector<uint8_t> todo{SmbEntryArea(bus, game, world, levelIndex)};
+    std::set<uint8_t> seen;
+    while (!todo.empty()) {
+        const uint8_t areaByte = static_cast<uint8_t>(todo.front() & 0x7F);
+        todo.erase(todo.begin());
+        if (!seen.insert(areaByte).second) continue;
+        const std::optional<SmbArea> area = SmbVanillaArea(bus, game, areaByte, world);
+        if (!area) continue;
+        reached.push_back(areaByte);
+        for (size_t k = 0; k + 2 < area->sprites.size();) {
+            const uint8_t first = area->sprites[k];
+            if (first == 0xFF) break;
+            if ((first & 0x0F) != 0x0E) {
+                k += 2;
+                continue;
+            }
+            const uint8_t named = static_cast<uint8_t>(area->sprites[k + 2] >> 5);
+            const bool applies = game == Game::Smbll && world == 8 ? true
+                                 : game == Game::Smbll && world >= 9 ? named + 9 == world
+                                                                     : named == world;
+            if (applies) todo.push_back(area->sprites[k + 1]);
+            k += 3;
+        }
+    }
+    return reached;
 }
 
 size_t Smb3SpriteListLength(const Soup::Bus& bus, uint32_t address) {

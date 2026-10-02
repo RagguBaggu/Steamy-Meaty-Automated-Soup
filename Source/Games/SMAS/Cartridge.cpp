@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "Core/APU.h"
 #include "Core/Bus.h"
 #include "Core/IRQ.h"
 #include "Core/PPU.h"
@@ -24,6 +25,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
+    apu_.SongProvider().SetReplacements({}); // nor another game's pack music (E4): a game's own hook sets its
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
@@ -184,6 +186,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
     ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
+    apu_.SongProvider().SetReplacements({}); // nor another game's pack music (E4): a game's own hook sets its
     guestDirector_.Clear();
     CarryChecks();
     switch (gameX2) {

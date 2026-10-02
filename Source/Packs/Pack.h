@@ -242,7 +242,7 @@ struct Pack {
     MapMode mapMode = MapMode::Replace;
     std::vector<MusicFile> musicFiles;
     // The cartridge's own areas' music: the game, and the area as it names
-    // it -- SMB1/SMBLL its area byte ($0750), SMB3 its level data's address,
+    // it -- SMB1/SMBLL its area byte ($0750; bits 0-6 match), SMB3 its level data's address,
     // SMB2 its level and sublevel (level << 8 | sublevel).
     // (A pack level's areas carry their own.)
     struct AreaMusic {

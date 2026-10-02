@@ -1952,3 +1952,74 @@ a hook, so it is here and the Music dropdowns cover all four games.
   the same after the same frames. `MusicCheck`: the same song into an area
   with other music switches to it at once. SMB1's digest A/B and SMB3's
   `--map-music` still pass.
+
+### E4, step 5: the editor's Music dropdowns (2026-10-01)
+
+- **The picker (`Editor/MusicPicker.h`):** one `MusicChoice` --
+  - the original;
+  - a track of the games (the catalogue's 76, by group and name);
+  - or a file of the pack's.
+
+  A file is imported from a path, checked for the `.spc` header, and named
+  uniquely in the pack. The picker also sets the start trim and volume, and
+  a hurry file for SMB1/SMBLL areas, with a note that a file whose driver
+  hurries itself (SMAS's, SMW's) needs none.
+- **The preview:** `MusicPreview`, an `ISongProvider` playing the choice as
+  `Packs::ResolveMusic` makes it, trimmed and at its volume. It is pumped
+  to the audio device at the game's rate (`AudioOut::PumpFrame(provider)`)
+  while nothing is being played, and stops when a test starts.
+- **Where it is:**
+  - The map inspector has one for the map's music (`Map::musicChoice`).
+  - The level tabs have a "Music (the pack's)" pane under the list, one
+    picker per area of the selected cartridge level, bound to
+    `Pack::areaMusic` (an entry only while its choice is not the original):
+    - SMB1/SMBLL: the areas it reaches;
+    - SMB3: its level data and the second area its header names.
+  - The pack row (folder, Open, New, Save) is on every tab now, not only
+    the maps tab.
+  - A level played from the list with a pack open takes the pack's music:
+    a music-only install, the pack's files and choices with none of its
+    levels laid out.
+  - SMB2's areas are in the format and the runtime (4c); their dropdowns
+    come with E8's SMB2 tab.
+- **The areas a level reaches (`Packs::SmbAreasReached`):** a `$xE` sprite
+  entry is followed only when it applies in the slot's world, as
+  `CODE_03C5D3` applies it (SMBLL's `CODE_0DC46A`: world 9 takes all of
+  them, A-D match with hard mode's +9). The unfiltered walk
+  (`SmbVanillaLevel`, which keeps every area) finds 20 for 1-1.
+  - A shared room can still lead into another level of the same world:
+    1-1's bonus room `$C2` also exits into 1-2's `$40`. The pane names such
+    an area as that level's start.
+- **Two bugs this step found:**
+  - **Bit 7 of `$0750`.** An area change (`$xE`) stores its byte whole,
+    and bit 7 is the sprite list's page flag: coming back out of 1-1's
+    bonus room leaves `$0750` at `$A5`. `LoadLevelHeader` reads only bits
+    0-6, so that is still `$25`, but `Pack::areaMusic` matched the whole
+    byte, and 1-1's pack music stopped after the bonus room. Cartridge
+    areas now match on bits 0-6, and the walk gives each area as its bits
+    0-6.
+  - **Replacements outlived their game.** A game sets replacements only
+    through its own hook, which runs only with `Options::areaMusic` set,
+    so a game without one played on with the last game's. The app is one
+    case: a Custom-mode pack level, then Normal mode. The editor is
+    another: a pack play, then a plain one. `Cartridge` now clears them at
+    construction and on every game switch, with the guest tags. A detour's
+    trip game therefore starts with none, and the SMB3 map that sent it
+    sets its own again as it reloads.
+- **Checks:**
+  - `SMASEditor --self-test` adds:
+    - 1-1's areas (`$25 $42 $40`) and the unfiltered walk's 20;
+    - The Lost Levels' 9-1 taking every exit;
+    - the preview playing a track (RMS 285) and silent at volume 0;
+    - the import taking an `.spc` and refusing the editor's own `.exe`;
+    - 1-1 played with a pack open replacing its song for 385 of 600
+      frames, and 0 with none. That last check also caught the stale
+      replacements: it read 385 both ways.
+  - `MusicCheck`: an area's music on `$25` plays on `$A5` but not on `$26`.
+  - `Smb3Probe --map-music` adds 1-2 as a panel into SMB1's 1-1. The trip
+    plays none of the map's music, and the map has it back after.
+  - Each was A/B-proven: with its fix taken out, its check fails.
+  - `--ui-shot` pictures show the pane on each level tab and the picker in
+    the map inspector.
+  - The state-digest A/B, `--map-ab`, PackCheck and `RandomizerCheck --only
+    detour` still pass.

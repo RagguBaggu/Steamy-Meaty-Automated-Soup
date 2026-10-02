@@ -40,6 +40,7 @@
 #include "Core/SpcSongProvider.h"
 #include "Packs/Music.h"
 #include "Packs/Pack.h"
+#include "Packs/Runtime.h"
 
 namespace {
 
@@ -609,6 +610,22 @@ int main(int argc, char** argv) {
             spc.SetReplacements({{kSmb1OverworldMusic, *t}});
             check(before == f->spc && after == t->spc && spc.ReplacingSong() == kSmb1OverworldMusic && spc.ReplacementSpc() == t->spc,
                   "the same song into an area with other music: the provider plays the new music at once");
+        }
+        {
+            // A cartridge area's music matches on bits 0-6: coming back out
+            // of 1-1's bonus room, the $xE entry leaves $0750 at $A5 (its
+            // page flag on $25), which still loads 1-1's area.
+            Packs::Pack withArea = pack;
+            withArea.areaMusic.push_back({Packs::Game::Smb1, 0x25, file});
+            Soup::Bus bus;
+            std::string error;
+            const auto installed = Packs::Installed::Install(withArea, bus, error, &store);
+            const Games::SmbAreaMusic music = installed ? installed->SmbMusic(Packs::Game::Smb1) : nullptr;
+            const bool plain = music && music({0x25});
+            const bool flagged = music && music({0xA5});
+            const bool other = music && music({0x26});
+            check(plain && flagged && !other, std::string("an area's music, $25: on $25 ") + (plain ? "yes" : "NO") + ", on $A5 (bit 7 the page flag) " +
+                                                  (flagged ? "yes" : "NO") + ", on $26 " + (other ? "YES" : "no"));
         }
         check(!Packs::ResolveMusic(pack, Packs::MusicChoice{}, &store, cache) && !Packs::ResolveMusic(pack, missing, &store, cache) &&
                   !Packs::ResolveMusic(pack, unknown, &store, cache) && !Packs::ResolveMusic(pack, track, nullptr, cache = {}),

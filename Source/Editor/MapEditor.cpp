@@ -685,6 +685,18 @@ void MapEditor::DrawInspector() {
             map->returnMusic = static_cast<uint8_t>(back);
             Edited();
         }
+        // E4: what plays in place of the map's song (and its after-a-level
+        // song: the same music).
+        ImGui::SeparatorText("The map's music, replaced");
+        ImGui::PushID("musicChoice");
+        Packs::MusicChoice choice = map->musicChoice;
+        host_.music.pack = pack_;
+        if (DrawMusicPicker(choice, host_.music, false)) {
+            Change();
+            map->musicChoice = choice;
+            Edited();
+        }
+        ImGui::PopID();
     }
     if (ImGui::CollapsingHeader("Style", ImGuiTreeNodeFlags_DefaultOpen)) DrawStyleInspector(*map);
     if (ImGui::CollapsingHeader("Meters and warnings", ImGuiTreeNodeFlags_DefaultOpen)) DrawWarnings(*map);

@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include "Editor/Canvas.h"
+#include "Editor/MusicPicker.h"
 #include "Packs/Pack.h"
 
 namespace Soup {
@@ -43,6 +44,8 @@ public:
         // Shows another of the pack's maps (the caller's list picks it, and
         // Edit follows): a link's arrival is picked on its target map.
         std::function<void(int map)> show;
+        // The music pickers' resolve and preview (its pack is the editor's).
+        MusicPickerHost music;
     };
     explicit MapEditor(Host host) : host_(std::move(host)) {}
     ~MapEditor();

@@ -369,9 +369,11 @@ Games::SmbAreaMusic Installed::SmbMusic(Game game) const {
         if (const SmbLevel* level = self->FindSmb(g, q, key)) {
             if (const auto own = level->music.find(q.area); own != level->music.end()) return self->Music(own->second);
         }
-        // Else the cartridge's area, as the pack gives it.
+        // Else the cartridge's area, as the pack gives it: by bits 0-6, what
+        // LoadLevelHeader reads ($0750's bit 7 is a sprite list page flag
+        // an area change can carry in).
         for (const Pack::AreaMusic& a : self->music_.areaMusic) {
-            if (a.game == game && a.area == q.area) return self->Music(a.music);
+            if (a.game == game && (a.area & 0x7F) == (q.area & 0x7F)) return self->Music(a.music);
         }
         return std::nullopt;
     };

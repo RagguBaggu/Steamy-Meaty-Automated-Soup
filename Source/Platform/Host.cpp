@@ -197,11 +197,15 @@ void AudioOut::Close() {
 }
 
 void AudioOut::PumpFrame(Soup::APU& apu) {
+    PumpFrame(apu.SongProvider());
+}
+
+void AudioOut::PumpFrame(Soup::Audio::ISongProvider& provider) {
     sampleCarry_ += kAudioSamplesPerFrame;
     const int sampleCount = static_cast<int>(sampleCarry_);
     sampleCarry_ -= sampleCount;
     frameBuffer_.resize(static_cast<size_t>(sampleCount) * 2);
-    apu.SongProvider().RenderAudio(frameBuffer_.data(), static_cast<size_t>(sampleCount), kAudioSampleRateHz);
+    provider.RenderAudio(frameBuffer_.data(), static_cast<size_t>(sampleCount), kAudioSampleRateHz);
     if (!stream_) {
         return;
     }

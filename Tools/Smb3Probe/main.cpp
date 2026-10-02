@@ -4128,7 +4128,10 @@ int RunMapE3() {
 // cartridge's, by its level data's address) given LEVEL; with the real
 // engine and its audio rendered: MAP plays on the map, LEVEL in 1-1, and MAP
 // again on the way back (the level's end staged). (Both songs are $02, the
-// map's in the map bank and 1-1's in the level bank.) Then the same
+// map's in the map bank and 1-1's in the level bank.) Then 1-2, a panel
+// into SMB1's 1-1: the trip's game plays none of the map's music (a game
+// switch clears it), and the map has it back after (the map's load sets it
+// again). Then the same
 // run with the same pack and no music: the game must end in the same state
 // (all of WRAM), frame for frame the same length -- it cannot tell.
 int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
@@ -4162,6 +4165,13 @@ int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
         uint32_t sprites = 0;
         std::string why;
         Packs::VanillaPanels(scratch.bus)(oneOne, tileset, level11, sprites, why);
+        for (Packs::MapPanel& p : w1->panels) {
+            if (p.content.vanilla != 0x0208) continue;
+            p.content.kind = Packs::PanelContent::Kind::OtherGame;
+            p.content.game = Packs::Game::Smb1;
+            p.content.world = 0;
+            p.content.levelIndex = 0;
+        }
         without.id = "smb3probe-map-music";
         without.maps = {*w1};
         withMusic = without;
@@ -4178,8 +4188,8 @@ int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
         return !spc ? 0 : *spc == mapFile.spc ? 1 : *spc == levelFile.spc ? 2 : 3;
     };
     struct Result {
-        uint8_t onMap = 0, inLevel = 0, back = 0;
-        int onMapFile = 0, inLevelFile = 0, backFile = 0;
+        uint8_t onMap = 0, inLevel = 0, back = 0, tripGame = 0, inTrip = 0, afterTrip = 0;
+        int onMapFile = 0, inLevelFile = 0, backFile = 0, afterTripFile = 0;
         int frames = 0;
         std::vector<uint8_t> wram;
     };
@@ -4232,6 +4242,24 @@ int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
         for (int f = 0; f < 120; ++f) frame();
         result.back = r->spy->ReplacingSong();
         result.backFile = which(r->spy->ReplacementSpc());
+        // 1-2: the trip into SMB1, its level had a while, its end staged.
+        poke(Ram::Overworld_Mario_XPosLo, 0x80);
+        poke(Ram::Overworld_Mario_XPosHi, 0x00);
+        poke(Ram::Overworld_Mario_YPosLo, 0x20);
+        frame();
+        for (int f = 0; f < 600 && !r->cart->InDetour(); ++f) {
+            r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+            ++result.frames;
+        }
+        for (int f = 0; f < 400; ++f) frame();
+        result.tripGame = r->cart->InDetour() ? r->cart->ActiveGameX2() : 0;
+        result.inTrip = r->spy->ReplacingSong();
+        poke(0x000F, 0x05);
+        poke(0x0746, 0x05);
+        for (int f = 0; f < 3000 && (r->cart->InDetour() || !onMap()); ++f) frame();
+        for (int f = 0; f < 120; ++f) frame();
+        result.afterTrip = r->spy->ReplacingSong();
+        result.afterTripFile = which(r->spy->ReplacementSpc());
         result.wram.assign(r->bus.Wram(), r->bus.Wram() + 0x20000);
         return result;
     };
@@ -4249,8 +4277,13 @@ int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
     report(a.inLevel != 0 && a.inLevelFile == 2, text);
     std::snprintf(text, sizeof text, "back on the map, by %s again (replacing $%02X)", kWhich[a.backFile], a.back);
     report(a.back == mapSong && a.backFile == 1, text);
-    std::snprintf(text, sizeof text, "without the music nothing is replaced ($%02X/$%02X/$%02X)", b.onMap, b.inLevel, b.back);
-    report(b.onMap == 0 && b.inLevel == 0 && b.back == 0, text);
+    std::snprintf(text, sizeof text, "1-2's trip into SMB1 (game $%02X) plays none of it (replacing $%02X)", a.tripGame, a.inTrip);
+    report(a.tripGame == 0x02 && a.inTrip == 0, text);
+    std::snprintf(text, sizeof text, "and the map has it back after, by %s (replacing $%02X)", kWhich[a.afterTripFile], a.afterTrip);
+    report(a.afterTrip == mapSong && a.afterTripFile == 1, text);
+    std::snprintf(text, sizeof text, "without the music nothing is replaced ($%02X/$%02X/$%02X/$%02X/$%02X)", b.onMap, b.inLevel, b.back,
+                  b.inTrip, b.afterTrip);
+    report(b.onMap == 0 && b.inLevel == 0 && b.back == 0 && b.inTrip == 0 && b.afterTrip == 0 && b.tripGame == 0x02, text);
     int differ = 0;
     for (size_t i = 0; i < a.wram.size() && i < b.wram.size(); ++i) differ += a.wram[i] != b.wram[i] ? 1 : 0;
     std::snprintf(text, sizeof text, "the game cannot tell: the same length (%d and %d frames) and all of WRAM the same at the end (%d bytes differ)",

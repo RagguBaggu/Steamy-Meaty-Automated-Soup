@@ -31,6 +31,11 @@ uint8_t SmbLevelIdStart(const Soup::Bus& bus, Game game, uint8_t world);
 // CODE_0EC374).
 uint8_t SmbEntryArea(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex);
 
+// The level-ID index of level `shown` (0-based, as the game shows its levels:
+// the pipe intros before x-2 are indices of their own, not levels) in
+// `world`. Nothing past the world's last.
+std::optional<uint8_t> SmbLevelIndexOfShown(const Soup::Bus& bus, Game game, uint8_t world, uint8_t shown);
+
 // Area `areaByte` as LoadLevelHeader would load it in `world` (SMBLL's worlds
 // A-D remap their ground areas: LoadWorldAToDOverworldLevelHack), its object
 // stream read to the $FD and its sprite list to the $FF.
@@ -40,6 +45,16 @@ std::optional<SmbArea> SmbVanillaArea(const Soup::Bus& bus, Game game, uint8_t a
 // areas' $xE sprite entries name, transitively.
 std::optional<Level> SmbVanillaLevel(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex,
                                      const std::string& name);
+
+// The area bytes slot (world, level-ID index) really reaches, its entry
+// area first: only the $xE entries that apply in `world` are followed, as
+// CODE_03C5D3 (SMBLL: CODE_0DC46A, world 9 taking them all and A-D matching
+// with hard mode's +9) applies them -- a shared bonus room's exits to other
+// worlds' levels are left out. Each is given as its area (bits 0-6): an
+// entry's bit 7 is the sprite list's page flag, which $0750 carries along
+// but LoadLevelHeader ignores. A shared room can still reach another level
+// of the same world (1-1's bonus room, $C2, also exits into 1-2's $40).
+std::vector<uint8_t> SmbAreasReached(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex);
 
 // Pack::Slot's number for (world, level-ID index).
 constexpr uint16_t SmbSlot(uint8_t world, uint8_t levelIndex) {

@@ -105,6 +105,7 @@ public:
     bool IsOpen() const { return stream_ != nullptr; }
     // One game frame's audio.
     void PumpFrame(Soup::APU& apu);
+    void PumpFrame(Soup::Audio::ISongProvider& provider); // the editor's music preview
     void SetGain(float gain);
     double QueuedFrames() const { return queuedFramesEma_; } // smoothed
     float PlaybackRatio() const { return playbackRatio_; }

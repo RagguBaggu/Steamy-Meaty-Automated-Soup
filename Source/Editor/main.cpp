@@ -89,6 +89,7 @@
 #include "Games/Common/PlayerCheats.h"
 #include "Editor/Canvas.h"
 #include "Editor/MapEditor.h"
+#include "Editor/MusicPicker.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMB1/Game.h"
 #include "Games/SMB3/Game.h"
@@ -98,6 +99,7 @@
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
 #include "Packs/MapOverlay.h"
+#include "Packs/Music.h"
 #include "Packs/Vanilla.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
@@ -345,6 +347,9 @@ int main(int argc, char** argv) {
     // A pack map being played (step 6): the pack laid onto the machine, and
     // the map's index.
     std::shared_ptr<const Packs::Installed> playPack;
+    // A cartridge level in play: the pack's music for its areas (E4) -- the
+    // pack's music files and choices alone, so no level of it is laid out.
+    std::shared_ptr<const Packs::Installed> musicPack;
     int playMap = -1;
 
     // The toggles into a start: who plays, his power-up, the star.
@@ -364,6 +369,15 @@ int main(int argc, char** argv) {
             return;
         }
         ApplyToggles(game, request->start);
+        musicPack.reset();
+        if (pack && !pack->areaMusic.empty()) {
+            Packs::Pack music;
+            music.id = pack->id;
+            music.musicFiles = pack->musicFiles;
+            music.areaMusic = pack->areaMusic;
+            Packs::ClearExpansion(machine.bus);
+            musicPack = Packs::Installed::Install(music, machine.bus, error, &assets);
+        }
         cart->StartTestLevel(request->gameX2, request->start);
         playingRequest = request;
         playingGame = &game;
@@ -381,6 +395,10 @@ int main(int argc, char** argv) {
     // it carries into the next.
     auto StopPlaying = [&]() {
         playing = false;
+        if (musicPack) {
+            Packs::ClearExpansion(machine.bus);
+            musicPack.reset();
+        }
         if (playPack) {
             // The pack off the machine (the map's ROM view goes with SMB3's module).
             Packs::ClearExpansion(machine.bus);
@@ -424,13 +442,111 @@ int main(int argc, char** argv) {
         cart->RunFrame();
         return look;
     };
+    // The music pickers (E4 step 5): a choice resolved as the game would play
+    // it, and the preview that plays it while nothing else is.
+    Editor::MusicPreview preview;
+    Packs::MusicCache musicCache;
+    Editor::MusicPickerHost musicHost{nullptr,
+                                      [&](const Packs::MusicChoice& choice)
+                                          -> std::optional<Soup::Audio::ISongProvider::SongReplacement> {
+                                          if (!pack) return std::nullopt;
+                                          return Packs::ResolveMusic(*pack, choice, &assets, musicCache);
+                                      },
+                                      &preview};
     // The map editor, drawing with each world's graphics as it first needs them.
     Editor::MapEditor mapEditor({[&](int world) -> const Editor::MapGraphics* {
                                      if (world < 0 || world >= kMapWorlds || playing) return nullptr;
                                      if (!looks[static_cast<size_t>(world)]) looks[static_cast<size_t>(world)] = CaptureLook(world);
                                      return looks[static_cast<size_t>(world)] ? &*looks[static_cast<size_t>(world)] : nullptr;
                                  },
-                                 &machine.bus, [&](int m) { selected = kPackMapBase + m; }});
+                                 &machine.bus, [&](int m) { selected = kPackMapBase + m; }, musicHost});
+    // The selected cartridge level's areas, as Pack::areaMusic names them
+    // (SMB1/SMBLL: the area byte; SMB3: its level data's address), with a
+    // label each -- worked out once per selection.
+    struct MusicArea {
+        std::string label;
+        uint32_t area;
+    };
+    std::vector<MusicArea> musicAreas;
+    int musicAreasKey = -1;
+    bool musicOpen = false; // its pane was drawn (last frame): the list makes room
+    constexpr float kMusicPaneHeight = 250.0f;
+    auto LevelMusicAreas = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) {
+        std::vector<MusicArea> areas;
+        if (game.index == kSmb3.index) {
+            Packs::PanelContent content;
+            content.vanilla = entry.id;
+            uint8_t tileset = 0;
+            uint32_t level = 0, sprites = 0;
+            std::string error;
+            if (!Packs::VanillaPanels(machine.bus)(content, tileset, level, sprites, error) || level == 0) return areas;
+            char label[64];
+            std::snprintf(label, sizeof label, "The level ($%06X)", level);
+            areas.push_back({label, level});
+            // The second area the header names (a pipe's, a bonus room).
+            const uint32_t second = machine.bus.Read8(level) | machine.bus.Read8(level + 1) << 8 | machine.bus.Read8(level + 2) << 16;
+            if (second != 0 && second != level && (second & 0xFFFF) >= 0x8000) {
+                std::snprintf(label, sizeof label, "Its second area ($%06X)", second);
+                areas.push_back({label, second});
+            }
+            return areas;
+        }
+        const Packs::Game g = game.index == 0 ? Packs::Game::Smb1 : Packs::Game::Smbll;
+        const std::optional<uint8_t> index = Packs::SmbLevelIndexOfShown(machine.bus, g, entry.world, entry.level);
+        if (!index) return areas;
+        static const char* const kTypes[] = {"water", "ground", "underground", "castle"};
+        const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
+        for (const uint8_t byte : Packs::SmbAreasReached(machine.bus, g, entry.world, *index)) {
+            char label[96];
+            std::snprintf(label, sizeof label, "%s area $%02X (%s)", areas.empty() ? "Its start:" : "Its", byte, kTypes[(byte >> 5) & 3]);
+            std::string text = label;
+            // A shared room can lead into another level of the world: say so,
+            // since its music is that level's too.
+            for (const Randomizer::LevelEntry& other : list) {
+                if (other.world != entry.world || other.level == entry.level) continue;
+                const std::optional<uint8_t> at = Packs::SmbLevelIndexOfShown(machine.bus, g, other.world, other.level);
+                if (at && (Packs::SmbEntryArea(machine.bus, g, other.world, *at) & 0x7F) == byte) {
+                    text += ", " + LevelName(game.index, other) + "'s start";
+                }
+            }
+            areas.push_back({text, byte});
+        }
+        return areas;
+    };
+    // The pickers for the selected level's areas, bound to Pack::areaMusic
+    // (an entry only while its choice is not the original).
+    auto DrawLevelMusic = [&](const EditorGame& game, const Randomizer::LevelEntry& entry, int key) {
+        if (key != musicAreasKey) {
+            musicAreasKey = key;
+            musicAreas = LevelMusicAreas(game, entry);
+        }
+        if (!pack) {
+            ImGui::TextDisabled("Music goes in a pack: Open one, or New, above.");
+            return;
+        }
+        if (musicAreas.empty()) ImGui::TextDisabled("No areas of its own to set.");
+        const Packs::Game g = static_cast<Packs::Game>(game.index);
+        ImGui::TextDisabled("Every level that uses an area takes its music.");
+        for (const MusicArea& area : musicAreas) {
+            ImGui::PushID(static_cast<int>(area.area));
+            ImGui::SeparatorText(area.label.c_str());
+            auto it = std::find_if(pack->areaMusic.begin(), pack->areaMusic.end(),
+                                   [&](const Packs::Pack::AreaMusic& a) { return a.game == g && a.area == area.area; });
+            Packs::MusicChoice choice = it != pack->areaMusic.end() ? it->music : Packs::MusicChoice{};
+            musicHost.pack = &*pack;
+            if (Editor::DrawMusicPicker(choice, musicHost, game.index != kSmb3.index)) {
+                if (choice.kind == Packs::MusicChoice::Kind::Original) {
+                    if (it != pack->areaMusic.end()) pack->areaMusic.erase(it);
+                } else if (it != pack->areaMusic.end()) {
+                    it->music = choice;
+                } else {
+                    pack->areaMusic.push_back({g, area.area, choice});
+                }
+                mapEditor.MarkDirty();
+            }
+            ImGui::PopID();
+        }
+    };
     auto SavePack = [&]() {
         if (!pack) return;
         std::string error;
@@ -505,6 +621,17 @@ int main(int argc, char** argv) {
             smb3.maps = playPack->Smb3Maps();
             smb3.mapStart = playMap;
             smb3.mapsAdd = playPack->Smb3MapMode() == Packs::MapMode::Add;
+            cart->Smb3().SetOptions(smb3);
+        } else if (musicPack) {
+            // A cartridge level in play: the pack's music, nothing else.
+            Games::SMB1::Game::Options smb1;
+            smb1.areaMusic = musicPack->SmbMusic(Packs::Game::Smb1);
+            cart->Smb1().SetOptions(smb1);
+            Games::SMBLL::Game::Options smbll;
+            smbll.areaMusic = musicPack->SmbMusic(Packs::Game::Smbll);
+            cart->Smbll().SetOptions(smbll);
+            Games::SMB3::Game::Options smb3;
+            smb3.areaMusic = musicPack->Smb3Music();
             cart->Smb3().SetOptions(smb3);
         }
         // Re-armed every frame: a launch builds a fresh module.
@@ -865,6 +992,112 @@ int main(int argc, char** argv) {
             pack.reset();
         }
 
+        // The music pickers (E4 step 5): the areas a level's panel offers,
+        // the import's check, and the preview.
+        if (assetsReady && !mapsOnly) {
+            // 1-1 reaches its bonus room ($C2, given as $42) and, through it,
+            // 1-2's $40 -- the room's world-1 exits -- and nothing else: the
+            // unfiltered walk also follows the room's exits to other worlds'
+            // levels, and $A5 (the page flag on 1-1's $25) is not an area.
+            const std::vector<uint8_t> reached = Packs::SmbAreasReached(machine.bus, Packs::Game::Smb1, 0, 0);
+            const std::optional<Packs::Level> all = Packs::SmbVanillaLevel(machine.bus, Packs::Game::Smb1, 0, 0, "1-1");
+            std::string listed;
+            for (const uint8_t a : reached) {
+                char hex[8];
+                std::snprintf(hex, sizeof hex, " $%02X", a);
+                listed += hex;
+            }
+            check(reached == std::vector<uint8_t>{0x25, 0x42, 0x40} && all && all->smbAreas.size() > reached.size(),
+                  "1-1's music panel offers the areas it reaches (" + listed + "; the walk of every exit has " +
+                      std::to_string(all ? all->smbAreas.size() : 0) + ")");
+            // The Lost Levels' world 9 takes every exit, as CODE_0DC46A does.
+            const std::vector<uint8_t> nine = Packs::SmbAreasReached(machine.bus, Packs::Game::Smbll, 8, 0);
+            const std::optional<Packs::Level> nineAll = Packs::SmbVanillaLevel(machine.bus, Packs::Game::Smbll, 8, 0, "9-1");
+            check(nineAll && nine.size() == nineAll->smbAreas.size(), "The Lost Levels' 9-1 offers every area its exits name (" +
+                                                                         std::to_string(nine.size()) + ")");
+
+            // A track as the picker resolves it, into the preview: it plays,
+            // at its volume, and a volume of 0 is silence.
+            const Packs::Track* track = nullptr;
+            for (const Packs::Track& t : Packs::Tracks()) {
+                if (t.group == "SMB1" && !track) track = &t;
+            }
+            Packs::Pack musicPack;
+            Packs::MusicCache cache;
+            Packs::MusicChoice choice;
+            choice.kind = Packs::MusicChoice::Kind::Track;
+            if (track) {
+                choice.bank = std::string(track->bank);
+                choice.song = track->song;
+            }
+            auto previewRms = [&](const Packs::MusicChoice& c) {
+                const auto music = Packs::ResolveMusic(musicPack, c, &assets, cache);
+                if (!music) return -1.0;
+                Editor::MusicPreview p;
+                p.Start(*music);
+                std::vector<int16_t> out(32000 * 2);
+                p.RenderAudio(out.data(), 32000, 32000);
+                double sum = 0;
+                for (const int16_t s : out) sum += static_cast<double>(s) * s;
+                return std::sqrt(sum / static_cast<double>(out.size()));
+            };
+            const double loud = previewRms(choice);
+            choice.volume = 0;
+            const double silent = previewRms(choice);
+            char line[160];
+            std::snprintf(line, sizeof line, "the preview plays %s (RMS %.0f; at volume 0, %.0f)",
+                          track ? track->Label().c_str() : "(no SMB1 track)", loud, silent);
+            check(loud > 100.0 && silent == 0.0, line);
+
+            // The import takes an .spc and nothing else.
+            const std::string spcPath = (std::filesystem::temp_directory_path() / "smas_editor_selftest.spc").string();
+            std::vector<uint8_t> bytes;
+            std::string why;
+            bool wrote = false;
+            if (track) {
+                if (const auto spc = Packs::TrackSpc(assets, *track)) {
+                    if (std::FILE* out = std::fopen(spcPath.c_str(), "wb")) {
+                        wrote = std::fwrite(spc->data(), 1, spc->size(), out) == spc->size();
+                        std::fclose(out);
+                    }
+                }
+            }
+            const bool takes = wrote && Editor::ReadSpcFile(spcPath, bytes, why);
+            const bool refuses = !Editor::ReadSpcFile(argv[0], bytes, why);
+            std::filesystem::remove(spcPath);
+            check(takes && refuses, std::string("the import takes an .spc (") + (takes ? "yes" : "NO") + ") and refuses the editor's own .exe (" +
+                                        (refuses ? "yes" : "NO") + ")");
+
+            // 1-1 played from the list with a pack open plays the pack's
+            // music for $25; with none, the cartridge's.
+            if (cart && track && !Randomizer::Levels(kGames[0].index).empty()) {
+                auto replacedFrames = [&](bool withPack) {
+                    if (withPack) {
+                        pack = Packs::Pack{};
+                        pack->id = pack->name = "self-test";
+                        Packs::MusicChoice c;
+                        c.kind = Packs::MusicChoice::Kind::Track;
+                        c.bank = std::string(track->bank);
+                        c.song = track->song;
+                        pack->areaMusic.push_back({Packs::Game::Smb1, 0x25, c});
+                    }
+                    Play(kGames[0], Randomizer::Levels(kGames[0].index)[0]);
+                    const auto* spc = dynamic_cast<const Soup::Audio::SpcSongProvider*>(&machine.apu.SongProvider());
+                    int replaced = 0;
+                    for (int f = 0; f < 600 && playing; ++f) {
+                        GameFrame(false);
+                        if (spc && spc->ReplacingSong() != 0) ++replaced;
+                    }
+                    StopPlaying();
+                    pack.reset();
+                    return replaced;
+                };
+                const int with = replacedFrames(true), without = replacedFrames(false);
+                check(with > 200 && without == 0, "1-1 played with the pack open takes its music (" + std::to_string(with) +
+                                                      " of 600 frames replaced; with no pack, " + std::to_string(without) + ")");
+            }
+        }
+
         std::printf("\nEDITOR SELF-TEST: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures,
                     failures == 1 ? "" : "s");
         picture.Destroy();
@@ -1024,6 +1257,7 @@ int main(int argc, char** argv) {
         lastTick = now;
         int framesRun = 0;
         if (playing && cart) {
+            preview.Stop();
             accumulator += std::min(delta, 0.25);
             while (accumulator >= gameFramePeriodSec && framesRun < 4 && playing) {
                 GameFrame(!io.WantTextInput);
@@ -1031,6 +1265,14 @@ int main(int argc, char** argv) {
                 ++framesRun;
             }
             if (framesRun == 4) accumulator = 0.0;
+        } else if (preview.Playing()) {
+            // The music preview, at the same rate.
+            accumulator += std::min(delta, 0.25);
+            for (int n = 0; accumulator >= gameFramePeriodSec && n < 4; ++n) {
+                audio.PumpFrame(preview);
+                accumulator -= gameFramePeriodSec;
+            }
+            if (accumulator >= gameFramePeriodSec) accumulator = 0.0;
         } else {
             accumulator = 0.0;
         }
@@ -1097,8 +1339,9 @@ int main(int argc, char** argv) {
             ImGui::EndTabBar();
         }
         ImGui::TextDisabled("%s", gameTab == kMapsTab ? "Super Mario Bros. 3: the world maps" : kGames[gameTab].name);
-        if (gameTab == kMapsTab) {
-            // The pack: a folder of pack.json and content.bin.
+        {
+            // The pack: a folder of pack.json and content.bin (its maps in
+            // the maps tab, its music in every tab).
             char folder[260];
             std::snprintf(folder, sizeof folder, "%s", packFolder.c_str());
             ImGui::SetNextItemWidth(-1.0f);
@@ -1110,7 +1353,7 @@ int main(int argc, char** argv) {
                     mapEditor.Forget();
                     pack = std::move(opened);
                     mapEditor.MarkSaved();
-                    selected = pack->maps.empty() ? 0 : kPackMapBase;
+                    if (gameTab == kMapsTab) selected = pack->maps.empty() ? 0 : kPackMapBase;
                     canvasKey = -1;
                     packStatus = "Opened " + packFolder + ".";
                 } else {
@@ -1124,7 +1367,7 @@ int main(int argc, char** argv) {
                 pack->id = std::filesystem::path(packFolder).filename().string();
                 pack->name = pack->id;
                 mapEditor.MarkSaved();
-                selected = 0;
+                if (gameTab == kMapsTab) selected = 0;
                 canvasKey = -1;
                 packStatus = "A new pack; Save writes it to the folder.";
             }
@@ -1132,7 +1375,7 @@ int main(int argc, char** argv) {
             ImGui::BeginDisabled(!pack);
             if (ImGui::Button(mapEditor.Dirty() ? "Save*" : "Save")) SavePack();
             ImGui::EndDisabled();
-            if (pack) {
+            if (pack && gameTab == kMapsTab) {
                 // The pack's maps against the cartridge's worlds (Packs::MapMode).
                 int mode = pack->mapMode == Packs::MapMode::Add ? 1 : 0;
                 bool changed = ImGui::RadioButton("Replace the worlds", &mode, 0);
@@ -1155,7 +1398,7 @@ int main(int argc, char** argv) {
         }
         const std::span<const Randomizer::LevelEntry> levels =
             gameTab == kMapsTab ? std::span<const Randomizer::LevelEntry>() : Randomizer::Levels(kGames[gameTab].index);
-        ImGui::BeginChild("list", ImVec2(0, -400.0f), ImGuiChildFlags_Borders);
+        ImGui::BeginChild("list", ImVec2(0, musicOpen ? -400.0f - kMusicPaneHeight : -400.0f), ImGuiChildFlags_Borders);
         for (int world = 0; gameTab == kMapsTab && world < kMapWorlds; ++world) {
             const std::string label = world == 8 ? std::string("World 9 (the warp zone)") : "World " + std::to_string(world + 1);
             if (ImGui::Selectable(label.c_str(), selected == world)) selected = world;
@@ -1256,6 +1499,14 @@ int main(int argc, char** argv) {
                 packStatus = "Removed; not saved yet.";
             }
             ImGui::TextDisabled("Up/Down: the campaign order (a throne room, or\nBowser, leads to the next map).");
+        }
+        // The selected level's music, in a pane of its own under the list.
+        musicOpen = gameTab != kMapsTab && selected < static_cast<int>(levels.size()) &&
+                    ImGui::CollapsingHeader("Music (the pack's)", pack ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+        if (musicOpen) {
+            ImGui::BeginChild("music", ImVec2(0, kMusicPaneHeight), ImGuiChildFlags_Borders);
+            DrawLevelMusic(kGames[gameTab], levels[static_cast<size_t>(selected)], gameTab << 16 | selected);
+            ImGui::EndChild();
         }
         ImGui::EndDisabled();
 
