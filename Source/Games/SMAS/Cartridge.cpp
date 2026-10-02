@@ -23,6 +23,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     ppu_.ClearObjGuestTags();
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
+    ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
@@ -182,6 +183,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     ppu_.ClearObjGuestTags();
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
+    ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
     guestDirector_.Clear();
     CarryChecks();
     switch (gameX2) {
@@ -451,6 +453,7 @@ void Cartridge::ReturnToShell(bool toGameSelect) {
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ppu_.ClearObjTints();
     ppu_.ClearBgTints();
+    ppu_.ClearOverlayObjs();
     guestDirector_.Clear();
     ConstructSubgames();
     ConstructShell();
@@ -469,6 +472,10 @@ void Cartridge::CarryChecks() {
     if (smbll_) carry(smbll_->TakeChecks());
     if (smb2u_) carry(smb2u_->TakeChecks());
     if (smb3_) carry(smb3_->TakeChecks());
+    if (smb3_) {
+        const auto changes = smb3_->TakeInventoryChanges();
+        carriedInventory_.insert(carriedInventory_.end(), changes.begin(), changes.end());
+    }
     auto deaths = [this](int lives, int kills) {
         carriedDeaths_ += lives;
         for (int k = 0; k < kills; ++k) deathLinkKillEnds_.push_back(frames_ + kDeathLinkWindow);
@@ -482,6 +489,11 @@ void Cartridge::CarryChecks() {
 std::vector<uint32_t> Cartridge::TakeChecks() {
     CarryChecks();
     return std::exchange(carriedChecks_, {});
+}
+
+std::vector<std::pair<uint16_t, int>> Cartridge::TakeInventoryChanges() {
+    CarryChecks();
+    return std::exchange(carriedInventory_, {});
 }
 
 int Cartridge::TakeDeaths() {

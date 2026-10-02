@@ -1,0 +1,113 @@
+# AP2: the cross-game features in Archipelago's logic
+
+AP1 (`docs/AP1_PLAN.md`) made Archipelago mode play everything a
+Randomizer-mode seed can within one game, and its gate passed on
+2026-10-01: a real local multiworld, played by the user. AP2 brings in what
+crosses games, which AP1 deliberately refused (AP1 §9):
+
+1. **Levels from other games (R4)** -- a slot playing another game's level.
+2. **Guest enemies (R5) and guest players (R6)** -- what is reachable may
+   depend on who plays a level (SMB2's characters and bricks, for example).
+3. **Characters as items** -- receiving "SMB2 Peach" unlocks her (randomizer
+   plan §7).
+
+Each part is its own unit, in that order. Part 1 is below; parts 2 and 3
+need design with the user first.
+
+## 1. Levels from other games
+
+**What already worked** (R4, `docs/RANDOMIZER_PLAN.md` §4.4): a level-map
+entry naming another game's level (`Catalog.h`'s `ForeignContent`: `$8000 |
+game << 12 | index`) makes the host start a detour into it, played by that
+game's own character; its result moves the host on as its own level's end of
+that kind would. Checks made inside a detour reach the file through
+`Cartridge::TakeChecks` (AP1.2b), and the item caps reach the detour's module
+because `UI::ApplyGameOptions` runs every frame.
+
+**The option.** The APWorld's `level_shuffle` gains `other_games`: the run's
+games share one pool. Every level the run plays is dealt to one slot, once,
+by kind (`normal`, `world_boss`, and SMB3's `mid_boss`, which no other game
+has, so fortresses only trade among themselves -- their Boom Boom locks
+always work). Themes are not matched (the APWorld does not offer it).
+This is the port's own `GenerateRun` pool rule.
+
+**slot_data.** Every game's `level_shuffle` is `"other_games"` and its
+`level_map` holds `ForeignContent` values for other games' levels. The port
+checks the maps as one pool (`Randomizer::ValidSharedLevelMaps`: each level
+once, by kind, a slot outside the run's worlds left alone, every game of the
+pool with a map) and deals the Mario randomizer's characters again over them
+(`DealRunCharacters`), so a slot playing another game's level gets one of
+that game's characters.
+
+**The logic.** A level's locations sit in the region of the slot it plays
+in, whichever game's (`SMASWorld.host_of`): that game's world region, or its
+SMB3 map cell, behind that slot's own unlock. SMB3's map events for a slot
+playing another game's level need only the slot's unlock (no other game has
+needs). SMB3's own location needs travel with its levels (flight, a tail, two
+Starmen), since the item caps reach a detour.
+
+**The P-Wing.** SMB3's P-Wing is used from the map's inventory, and a detour
+starts straight in its level, so an SMB3 level played from another game's
+slot can never have it. Its P-Wing spots (5-6's coins, 5-Tower's blocks when
+they are locations) are then left out as locations. (The alternative would be
+a port enhancement: start the detour with the P-Wing's effect when the file
+holds it.)
+
+**1-3's secret house** is a location only where SMB3 plays 1-3. It is
+reached by sprite `$07`'s warp, an in-level area change (exit `$05`,
+`CODE_29E228`, into the tileset-7 room), which a detour should follow like any
+pipe -- but that was never checked. **Open:** staging the warp (the sprite's
+own writes, poked) killed Mario at once in the house -- natively in SMB3 as
+well as in a detour -- by a time-up: `CODE_209B19` zeroes a tileset-7 room's
+timer, an exit skips the header's time setting (which would set
+`Level_FreezeTimeLimitFlag` for a house entered from the map), and the house's
+Toad (sprite `$34`, whose init sets the flag) never spawned. Either the
+staging misses something the real path has, or the port's exit-`$05` path has
+a bug. Pinning Mario onto the sprite to let it fire for real did not trigger
+it. The way to settle it is the cartridge's own code on the 65816 oracle
+(`Tools/Smb3Probe`), as its own task; until then the logic keeps the house
+where the native path has always taken it.
+
+**Checks.** `RandomizerCheck --only apothergames` (a shared pool's maps from
+slot_data, characters of each content's game, five refused maps), the
+APWorld's `TestLevelsFromOtherGames` (one pool by kind, the slot_data
+encoding, a level located in its host slot behind its unlock, the P-Wing spots
+and the secret house -- both over seeds until the level has played at home and
+away, since the test base's seed is random) with Archipelago's generic checks,
+and the fixture player "Fifth" (all four games, `other_games`, the Mario
+randomizer) through the real generator into records. A/B: without the
+character re-deal, without the cross-game placement, without the P-Wing rule
+and without the secret-house rule, their checks fail.
+
+## Filler (2026-10-01)
+
+The user's SMB3-only test seed was nearly all 1-Ups: the pool's real items
+are about a hundred, and every other location got one. The user's call:
+SMB3's box items, any kind whatever the tiers held (using one stays capped,
+the box offer), some 1-ups, and single coins and coin bundles.
+
+- New catalogue items (filler, count 0): `<game> Coin` and `<game> 10 Coins`
+  (`ItemKind::Coins`, the argument the amount) for every game, and SMB3's
+  Super Mushroom, Fire Flower, Super Leaf, Starman, Jugem's Cloud, Anchor and
+  Music Box (`InventoryItem`, `kSmb3BoxFiller`; not the suits, which are their
+  own unlocks, nor the three reusable items).
+- Each game counts coins its own way: SMB1 and The Lost Levels as a coin is
+  picked up (`GivePlayerCoin`: the score, a life at 100), SMB2 into the
+  level's Bonus Chance count (kept to 99), SMB3 into `$0422`, which
+  `CODE_29E6E0` pays out on the map as in a level. A box item goes into both
+  players' boxes once, like a suit.
+- The APWorld's filler: a game of the run, then weighted 1-up 2, coin 3, ten
+  coins 2, and SMB3's box items 3 between them. The notice for a coin item is
+  SMB1's spinning coin (The Lost Levels' colours for its own; SMB2 and SMB3
+  borrow SMB1's for now).
+- Checks: `--only apcaps` (coins counted in SMB1, SMB2 and SMB3; a filler Fire
+  Flower one in each box with no tier for it), `--only itemsprites`, the
+  APWorld's `TestFillerMix` (an SMB3-only seed with coins: under a third
+  1-Ups, every filler kind dealt).
+
+**Found on the way** (the user's SMB3-only test, 2026-10-01): a reusable box
+item (the P-Wing, the Hammer, the Warp Whistle) arrived twice -- the restock
+put one in, and the one-time delivery every box item goes through put
+another. `Game::ApplyArchipelagoItem` now leaves the reusable ones to the
+restock alone, and `--only pwing` counts copies (it counted "has one"): 12
+copies with the fix off, 6 with it on.

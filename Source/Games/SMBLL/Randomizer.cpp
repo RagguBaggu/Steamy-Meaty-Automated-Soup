@@ -224,6 +224,11 @@ bool Game::ApplyArchipelagoItem(uint32_t item) {
             GiveExtraLife();
             soundCh3_ = kSound0063_1up;
             return true;
+        case Randomizer::ItemKind::Coins:
+            // As a coin is picked up: the score, the count, and a life at 100.
+            soundCh3_ = kSound0063_Coin;
+            for (uint16_t n = Randomizer::ItemArg(item); n > 0; --n) GivePlayerCoin();
+            return true;
         default:
             return true;
     }

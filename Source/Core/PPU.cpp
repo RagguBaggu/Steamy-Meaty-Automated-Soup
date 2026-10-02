@@ -280,13 +280,20 @@ void PPU::SetGuestObjs(const std::vector<GuestObj>& objs) {
     guestObjs_.assign(objs.begin(), objs.begin() + std::min<size_t>(objs.size(), kMaxGuestObjs));
 }
 
+void PPU::SetOverlayObjs(const std::vector<GuestObj>& objs) {
+    overlayObjs_.assign(objs.begin(), objs.begin() + std::min<size_t>(objs.size(), kMaxGuestObjs));
+}
+
 int PPU::DecodeGuestObjs(SpriteInfo* sprites) const {
     static constexpr int kPairs[8][2][2] = {
         {{8, 8}, {16, 16}}, {{8, 8}, {32, 32}}, {{8, 8}, {64, 64}}, {{16, 16}, {32, 32}},
         {{16, 16}, {64, 64}}, {{32, 32}, {64, 64}}, {{16, 32}, {32, 64}}, {{16, 32}, {32, 32}},
     };
     int count = 0;
-    for (const GuestObj& o : guestObjs_) {
+    // The overlay first (in front), then the guests, within kMaxGuestObjs.
+    for (const std::vector<GuestObj>* set : {&overlayObjs_, &guestObjs_})
+    for (const GuestObj& o : *set) {
+        if (count == kMaxGuestObjs) break;
         if (o.bank == 0 || o.bank > kGuestBankCount || guestBanks_[o.bank].vram.empty()) {
             continue;
         }

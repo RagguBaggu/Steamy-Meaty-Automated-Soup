@@ -412,6 +412,7 @@ bool Game::DeathLinkCanKill() {
 }
 
 void Game::RestockBoxItems() {
+    if (options_.countedBox) return; // (the counted box shows them itself: Inventory.cpp)
     if (options_.restock == 0 || R8(Ram::Global_ReserveBoxState) != 0 || R8(Ram::Global_OpenReserveBoxFlag) != 0) {
         return; // (the box open, or an item being used: after it)
     }
@@ -465,7 +466,21 @@ bool Game::ApplyArchipelagoItem(uint32_t item) {
         case Randomizer::ItemKind::Suit:
             return addToBox(static_cast<uint8_t>(0x04 + Randomizer::ItemArg(item))); // frog 4, tanooki 5, hammer 6
         case Randomizer::ItemKind::InventoryItem:
+            // A reusable one (the P-Wing, the Hammer, the Warp Whistle) is the
+            // restock's alone (RestockBoxItems, Options::restock): put in here
+            // too, the box held two.
+            for (uint16_t reusable : Randomizer::kSmb3Reusable) {
+                if (Randomizer::ItemArg(item) == reusable) return true;
+            }
             return addToBox(static_cast<uint8_t>(Randomizer::ItemArg(item)));
+        case Randomizer::ItemKind::Coins: {
+            // Into $0422, which CODE_29E6E0 pays out (a life at 100) on the map
+            // as in a level.
+            const unsigned coins = R8(Ram::Global_CoinsToGive) + Randomizer::ItemArg(item);
+            W8(Ram::Global_CoinsToGive, static_cast<uint8_t>(coins > 0xFF ? 0xFF : coins));
+            W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Coin));
+            return true;
+        }
         case Randomizer::ItemKind::OneUp: {
             const uint8_t lives = R8(Ram::Level_Player_MariosLives + player);
             W8(Ram::Level_Player_MariosLives + player, static_cast<uint8_t>(lives < 0x63 ? lives + 1 : 0x63));

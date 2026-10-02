@@ -18,6 +18,7 @@
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Seeds.h"
+#include "Randomizer/Inventory.h"
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
 #include "UI/Menu.h"
@@ -234,6 +235,17 @@ bool EnhancedSaveForced(UIContext& ctx) {
     return ctx.saveData != nullptr && ctx.saveData->Mode() == SaveMode::Archipelago;
 }
 
+std::optional<int> InventoryFile(UIContext& ctx) {
+    if (!ctx.saveData || !ctx.bus || TestingPackLevel(ctx) || ctx.bus->Read8(0x701FF2) != 0) { // (a demo)
+        return std::nullopt;
+    }
+    return ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+}
+
+bool CountedBoxOn(UIContext& ctx) {
+    return EnhancedSaveForced(ctx) || CVarGetBool(kCVarSmb3CountedBox, false);
+}
+
 bool RandomizedRun(UIContext& ctx, int game) {
     return ChecksActive(ctx, game); // the same files: Archipelago's, or a Randomizer record's
 }
@@ -412,6 +424,10 @@ void ServiceShellRequests(UIContext& ctx) {
         }
         return player;
     });
+    // The counted item box's changes (an item used, one a chest put in).
+    for (const auto& [kind, delta] : cart->TakeInventoryChanges()) {
+        if (const std::optional<int> file = InventoryFile(ctx)) ctx.saveData->Records().AddInventory(*file, kind, delta);
+    }
     for (const auto& back : cart->TakeProfileReports()) {
         if (const std::optional<int> file = RunningFile(ctx)) {
             ctx.saveData->Records().SetPowerUp(*file, Randomizer::CharacterAt(back.game, back.player.character),
@@ -423,7 +439,13 @@ void ServiceShellRequests(UIContext& ctx) {
         // A multi-game seed's games were generated together: erasing one
         // erases them all, files and seeds. A single-game seed goes alone.
         const int file = *erased >> 2, game = *erased & 3;
-        EraseSeeds(ctx, file, Randomizer::ErasedWith(ctx.saveData->Records(), file, game), game);
+        const uint8_t games = Randomizer::ErasedWith(ctx.saveData->Records(), file, game);
+        // The counted item box's kinds of those games go with them, in any
+        // mode (docs/ITEM_BOX_PLAN.md): a new game there starts with none.
+        for (uint16_t kind : Randomizer::InventoryKinds()) {
+            if (games & (1u << Randomizer::InventoryKindGame(kind))) ctx.saveData->Records().SetInventoryCount(file, kind, 0);
+        }
+        EraseSeeds(ctx, file, games, game);
         RefreshShell(ctx);
     }
 

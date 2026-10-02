@@ -7,9 +7,10 @@ Shape (docs/AP1_PLAN.md §5 in the port's repository):
 A world's region is entered with its unlock when access is by worlds (or
 both). A level's locations sit in the region of the *slot* its content plays
 in -- the level shuffle, which this world makes and sends as each game's
-level_map, is what moves them -- behind the slot's own unlock when access is
-by levels (or both). The port gates exactly the same slots
-(Randomizer::SlotAccess), and checks the level map with ValidLevelMap.
+level_map, is what moves them, into another game's slot with "levels from
+other games" (AP2) -- behind the slot's own unlock when access is by levels
+(or both). The port gates exactly the same slots (Randomizer::SlotAccess),
+and checks the level maps with ValidLevelMap / ValidSharedLevelMaps.
 
 The logic is conservative, so a seed is never unbeatable:
   - SMB3's map opens its paths as levels are cleared, and the catalogue's
@@ -57,6 +58,11 @@ SMB3_NEED_ITEMS = {
 SMB3_NEED_OF = {ident: need for need, ids in SMB3_NEEDS.items() for ident in ids}
 
 GAME_NAME = "Super Mario All-Stars"
+
+
+def foreign_content(game_index: int, level_index: int) -> int:
+    """A level-map entry naming another game's level: the port's Catalog.h ForeignContent."""
+    return 0x8000 | (game_index << 12) | level_index
 
 # The option names of the games, and back.
 OPTION_TO_KEY = {"SMB1": "SMB1", "Lost Levels": "SMBLL", "SMB2": "SMB2U", "SMB3": "SMB3"}
@@ -135,7 +141,8 @@ class SMASWorld(World):
 
     # --- set up in generate_early -------------------------------------------------
     run: list[str]                  # the games in the run (catalogue keys), in the port's order
-    level_maps: dict[str, list[int]]
+    level_maps: dict[str, list[int]]   # slot -> content, the port's encoding (foreign_content for another game's)
+    host_of: dict[int, tuple[str, int]]  # a level's clear ID -> the game and slot its content plays in
     item_by_id: dict[int, str]
 
     def generate_early(self) -> None:
@@ -143,7 +150,22 @@ class SMASWorld(World):
         if not self.run:
             raise OptionError(f"{self.player_name}: Super Mario All-Stars needs at least one game in the run.")
         self.item_by_id = {v: k for k, v in self.item_name_to_id.items()}
-        self.level_maps = {key: self._shuffle_levels(GAMES[key]) for key in self.run}
+        if self.options.level_shuffle.value == 3:
+            self.level_maps = self._shuffle_across_games()
+        else:
+            self.level_maps = {key: self._shuffle_levels(GAMES[key]) for key in self.run}
+        self.host_of = {}
+        for key in self.run:
+            for slot, entry in enumerate(self.level_maps[key]):
+                content_key, index = self.content(key, entry)
+                self.host_of[GAMES[content_key].levels[index].clear] = (key, slot)
+
+    def content(self, key: str, entry: int) -> tuple[str, int]:
+        """A level-map entry of `key`'s: the game and level index it plays."""
+        if entry & 0x8000:
+            index = (entry >> 12) & 0x07
+            return next(k for k in GAME_KEYS if GAMES[k].index == index), entry & 0x0FFF
+        return key, entry
 
     # --- the level shuffle (the port's ValidLevelMap rules) -------------------------
 
@@ -160,6 +182,25 @@ class SMASWorld(World):
 
     def played(self, game: Game, level: Level) -> bool:
         return self._group(game, level) >= 0
+
+    def _shuffle_across_games(self) -> dict[str, list[int]]:
+        """Levels from other games (the port's GenerateRun pool): every level of the run's games that it plays
+        is dealt to one of their slots, once, by kind -- so a boss level only to a boss slot, and SMB3's
+        fortresses only among themselves (no other game has the kind)."""
+        maps = {key: [lv.index for lv in GAMES[key].levels] for key in self.run}
+        pools: dict[str, list[tuple[str, int]]] = {}
+        for key in self.run:
+            game = GAMES[key]
+            for lv in game.levels:
+                if self.played(game, lv):
+                    pools.setdefault(lv.kind, []).append((key, lv.index))
+        for kind in sorted(pools):
+            slots = pools[kind]
+            contents = list(slots)
+            self.random.shuffle(contents)
+            for (key, slot), (content_key, index) in zip(slots, contents):
+                maps[key][slot] = index if content_key == key else foreign_content(GAMES[content_key].index, index)
+        return maps
 
     def _shuffle_levels(self, game: Game) -> list[int]:
         identity = [lv.index for lv in game.levels]
@@ -182,12 +223,6 @@ class SMASWorld(World):
         return out
 
     # --- where a location is -----------------------------------------------------------
-
-    def _slot_of_content(self, key: str) -> dict[int, int]:
-        """A level's clear ID -> the slot index its content plays in."""
-        game = GAMES[key]
-        levels = game.levels
-        return {levels[content].clear: slot for slot, content in enumerate(self.level_maps[key])}
 
     def _location_kinds(self, key: str) -> set[str]:
         if self.options.everything:
@@ -227,8 +262,24 @@ class SMASWorld(World):
         return SMASItem(name, CLASSIFICATIONS[item.classification], item.id, self.player)
 
     def get_filler_item_name(self) -> str:
+        """A game of the run, then one of its filler items (the catalogue's count-0 items), weighted: a 1-up 2,
+        a coin 3, ten coins 2, and SMB3's box items 3 between them (the user, 2026-10-01)."""
         key = self.random.choice(self.run)
-        return f"{GAME_NAMES[key]} 1-Up"
+        names, weights = [], []
+        filler = [item for item in GAMES[key].items if item.count == 0]
+        boxes = sum(1 for item in filler if item.kind == "inventory_item")
+        for item in filler:
+            if item.kind == "one_up":
+                weight = 2.0
+            elif item.kind == "coins":
+                weight = 3.0 if item.arg == 1 else 2.0
+            elif item.kind == "inventory_item":
+                weight = 3.0 / boxes
+            else:
+                continue
+            names.append(item.name)
+            weights.append(weight)
+        return self.random.choices(names, weights)[0]
 
     def _start_items(self) -> list[str]:
         """World 1 of every game in the run (docs/AP1_PLAN.md §10.4)."""
@@ -280,6 +331,8 @@ class SMASWorld(World):
         access = self.options.access.value
         menu = Region("Menu", self.player, self.multiworld)
         self.multiworld.regions.append(menu)
+        self.cells: dict[int, Region] = {}
+        self.world_regions: dict[str, dict[int, Region]] = {}
         for key in self.run:
             game = GAMES[key]
             label = GAME_NAMES[key]
@@ -293,10 +346,11 @@ class SMASWorld(World):
                 rule = self._has_all([self._world_item(key, w)]) if access in (0, 2) else None
                 hub.connect(region, f"{label} to World {w + 1}", rule)
                 worlds[w] = region
-            self.cells: dict[int, Region] = {}
-            if key == "SMB3":
-                self._create_smb3_map(worlds)
-            self._create_game_locations(key, worlds)
+            self.world_regions[key] = worlds
+        if "SMB3" in self.run:
+            self._create_smb3_map(self.world_regions["SMB3"])
+        for key in self.run:
+            self._create_game_locations(key)
 
     def _slot_rule(self, key: str, slot: int) -> list[str]:
         """What the slot's own unlocks need (levels or both): its unlock."""
@@ -366,11 +420,13 @@ class SMASWorld(World):
             if not self.played(game, lv) or lv.world not in worlds:
                 continue
             region = self.cells.get(lv.panel, worlds[lv.world])
-            clear_loc = next(loc for loc in game.locations if loc.id == levels[content].clear)
             counts = Counter(self._slot_rule("SMB3", slot))
-            for need in self._smb3_needs(clear_loc, levels[content].clear):
-                for item, count in SMB3_NEED_ITEMS[need].items():
-                    counts[item] = max(counts[item], count)
+            content_key, index = self.content("SMB3", content)
+            if content_key == "SMB3":   # (another game's level needs nothing of SMB3's)
+                clear_loc = next(loc for loc in game.locations if loc.id == levels[index].clear)
+                for need in self._smb3_needs(clear_loc, levels[index].clear):
+                    for item, count in SMB3_NEED_ITEMS[need].items():
+                        counts[item] = max(counts[item], count)
             event = SMASLocation(player, f"SMB3 {lv.name} Cleared (map)", None, region)
             if counts:
                 event.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
@@ -387,28 +443,33 @@ class SMASWorld(World):
             event.place_locked_item(SMASItem(cleared_at[loc.place], ItemClassification.progression, None, player))
             self.cells[loc.place].locations.append(event)
 
-    def _create_game_locations(self, key: str, worlds: dict[int, Region]) -> None:
+    def _create_game_locations(self, key: str) -> None:
         game = GAMES[key]
+        worlds = self.world_regions[key]
         kinds = self._location_kinds(key)
-        slot_of = self._slot_of_content(key)
+        host_of = self.host_of
         panel_level = {lv.panel: lv for lv in game.levels if lv.panel}
 
         def on_map(loc: CatalogLocation) -> bool:
             """An SMB3 panel that is not a level slot (a Toad house, Bowser's castle): its own map cell."""
             return key == "SMB3" and loc.kind in ("toad_house_chest", "level_clear") and loc.place in self.cells
 
-        def place(loc: CatalogLocation) -> tuple[int, list[str], int] | None:
-            """The world region a location goes in, what its slot needs, and its level's clear (0: none); None
-            when the run never plays it."""
+        def place(loc: CatalogLocation) -> tuple[Region, list[str], int, str] | None:
+            """The region a location goes in, what its slot needs, its level's clear (0: none) and the game
+            whose slot it plays in; None when the run never plays it."""
             clear = loc.id if loc.kind == "level_clear" else loc.in_level
             if loc.kind in ("white_toad_house", "toad_house_chest") and loc.place in panel_level:
                 clear = panel_level[loc.place].clear   # a white house, 1-3's secret house: its level's
-            if clear and clear in slot_of:
-                slot = slot_of[clear]
-                lv = game.levels[slot]
-                if not self.played(game, lv) or lv.world not in worlds:
+            if clear and clear in host_of:
+                host, slot = host_of[clear]
+                lv = GAMES[host].levels[slot]
+                host_worlds = self.world_regions[host]
+                if not self.played(GAMES[host], lv) or lv.world not in host_worlds:
                     return None
-                return lv.world, self._slot_rule(key, slot), clear
+                region = host_worlds[lv.world]
+                if host == "SMB3":
+                    region = self.cells.get(lv.panel, region)   # the slot's panel on the map
+                return region, self._slot_rule(host, slot), clear, host
             # Not a level slot: an SMB3 panel that stays put, a Toad house, a Hammer Bro, a world room.
             if loc.kind == "map_sprite":
                 world = loc.place >> 8
@@ -422,23 +483,25 @@ class SMASWorld(World):
                 world = -1
             if world not in worlds:
                 return None
-            return world, [] if on_map(loc) else self._world_rule(key, world), clear or 0
+            # A Hammer Bro, a world room: the world's region. A panel of SMB3's that is no slot: its cell.
+            region = self.cells[loc.place] if on_map(loc) else worlds[world]
+            return region, [] if on_map(loc) else self._world_rule(key, world), clear or 0, key
 
         excluded = self._smb3_excluded() if key == "SMB3" else set()
 
-        def region_of(loc: CatalogLocation, world: int, clear: int) -> Region:
-            """SMB3: the cell of the slot the location's level plays in, or of its own panel; otherwise (a
-            Hammer Bro, a world room, every other game) the world's region."""
-            if key == "SMB3" and clear and clear in slot_of:
-                return self.cells.get(game.levels[slot_of[clear]].panel, worlds[world])
-            if on_map(loc):
-                return self.cells[loc.place]
-            return worlds[world]
-
-        def needs_of(loc: CatalogLocation, world: int, unlocks: list[str], clear: int) -> Counter:
+        def needs_of(loc: CatalogLocation, unlocks: list[str], clear: int, host: str) -> Counter | None:
+            """What a location needs, as items; None when it cannot be reached where it plays: SMB3's P-Wing
+            is used from the map, so an SMB3 level played in another game's slot (a detour, started straight
+            in the level) can never have it; and 1-3's secret house (a toad_house_chest keyed on its level's
+            panel) is reached by an area change not yet checked inside a detour (docs/AP2_PLAN.md)."""
             counts = Counter(unlocks)
+            if key == "SMB3" and host != "SMB3" and loc.kind == "toad_house_chest":
+                return None
             if key == "SMB3":
-                for need in self._smb3_needs(loc, clear):
+                needs = self._smb3_needs(loc, clear)
+                if "pwing" in needs and host != "SMB3":
+                    return None
+                for need in needs:
                     for item, count in SMB3_NEED_ITEMS[need].items():
                         counts[item] = max(counts[item], count)
             return counts
@@ -450,10 +513,11 @@ class SMASWorld(World):
             where = place(loc)
             if where is None:
                 continue
-            world, unlocks, clear = where
-            region = region_of(loc, world, clear)
+            region, unlocks, clear, host = where
+            counts = needs_of(loc, unlocks, clear, host)
+            if counts is None:
+                continue
             location = SMASLocation(self.player, location_name(game, loc), loc.id, region)
-            counts = needs_of(loc, world, unlocks, clear)
             if counts:
                 location.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
             if loc.id in excluded:
@@ -463,10 +527,9 @@ class SMASWorld(World):
         # The goal: this game's final boss, wherever its content plays (SMB3's
         # Bowser's castle is not a slot: it stays on world 8's map).
         final = next(loc for loc in game.locations if loc.id == self._final_clear(key))
-        world, unlocks, clear = place(final)
-        region = region_of(final, world, clear)
+        region, unlocks, clear, host = place(final)
         event = SMASLocation(self.player, f"{GAME_NAMES[key]} Final Boss", None, region)
-        counts = needs_of(final, world, unlocks, clear)
+        counts = needs_of(final, unlocks, clear, host)
         if counts:
             event.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
         event.place_locked_item(SMASItem(f"{GAME_NAMES[key]} Beaten", ItemClassification.progression, None,
@@ -533,7 +596,7 @@ class SMASWorld(World):
     # --- slot_data (the port's Randomizer/ArchipelagoRun.h, format 1) -------------------
 
     def fill_slot_data(self) -> Mapping[str, Any]:
-        shuffle = ("off", "within_world", "any_world")[self.options.level_shuffle.value]
+        shuffle = ("off", "within_world", "any_world", "other_games")[self.options.level_shuffle.value]
         games: dict[str, Any] = {}
         for key in self.run:
             game = GAMES[key]

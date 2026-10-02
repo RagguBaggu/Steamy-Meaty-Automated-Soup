@@ -79,6 +79,23 @@ void DrawSmb2QualityOfLife(UI::UIContext& ctx) {
 }
 
 void DrawSmb3QualityOfLife(UI::UIContext& ctx) {
+    UI::SectionHeader("Item Box");
+    {
+        const char* tooltip =
+            "The map's item box keeps one slot for each kind of item you have, with a count, instead of 28 "
+            "single items: use one and the slot stays while any are left. The counts are kept with the "
+            "file. Turning it on counts what the box already holds.";
+        if (UI::EnhancedSaveForced(ctx)) {
+            bool on = true;
+            ImGui::BeginDisabled();
+            ImGui::Checkbox("Counted Item Box", &on);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::TextDisabled("(always on in Archipelago mode)");
+        } else {
+            UI::CVarCheckbox("Counted Item Box", UI::kCVarSmb3CountedBox, false, tooltip);
+        }
+    }
     UI::SectionHeader("Saving");
     EnhancedSaveCheckbox(ctx, UI::kCVarSmb3EnhancedSave,
                      "Reloading a file keeps the levels you cleared on its furthest world (they show as your M "

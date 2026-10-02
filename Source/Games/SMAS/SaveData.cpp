@@ -218,14 +218,15 @@ void SaveData::LoadModeFiles(uint8_t* image) {
         ScatterRanges(image, &range, 1, bytes);
 
         // The EX file: its first 256 bytes are the SRAM block; anything
-        // after them is the mode's randomizer records (never in Normal).
+        // after them is the store's chunks -- the mode's randomizer records,
+        // and in any mode the counted item box's inventory.
         range = ExRange(i);
         std::vector<uint8_t> whole;
         ReadWholeFile(ExSavePath(ModeDirectory(), i, mode_), whole);
         bytes.assign(range.length, 0);
         std::copy_n(whole.begin(), std::min(whole.size(), range.length), bytes.begin());
         ScatterRanges(image, &range, 1, bytes);
-        if (ModeHasRecords(mode_) && whole.size() > range.length) {
+        if (whole.size() > range.length) {
             records_.LoadFileTail(i, std::vector<uint8_t>(whole.begin() + static_cast<ptrdiff_t>(range.length), whole.end()));
         }
     }
@@ -275,10 +276,12 @@ void SaveData::SaveFrom(const Soup::Bus& bus) {
         // The EX file only once Enhanced Save has put something in the
         // block (or it exists already, so an erase still reaches it):
         // nobody who never turns the option on gets extra files. Outside
-        // Normal the mode's records follow the block.
+        // Normal the mode's records follow the block; in any mode the
+        // inventory does (an empty store writes nothing, so a Normal file
+        // that never used the counted box is as it always was).
         range = ExRange(i);
         ExtractRanges(image, &range, 1, bytes);
-        const std::vector<uint8_t> tail = ModeHasRecords(mode_) ? records_.SaveFileTail(i) : std::vector<uint8_t>{};
+        const std::vector<uint8_t> tail = records_.SaveFileTail(i);
         const std::filesystem::path exPath = ExSavePath(ModeDirectory(), i, mode_);
         if (anyNonZero(bytes) || !tail.empty() || FileExists(exPath)) {
             bytes.insert(bytes.end(), tail.begin(), tail.end());

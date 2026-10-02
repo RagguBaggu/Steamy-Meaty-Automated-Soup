@@ -66,6 +66,11 @@ Record Generate(uint8_t game, uint8_t settingsVersion, const std::vector<uint8_t
 // ForeignContent(game, index) (Catalog.h). Generate(game, 3, ...) is this
 // run's record for `game`.
 std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_t seed);
+// The Mario randomizer's characters for a run's records, dealt again over
+// their level maps as they stand (each slot a character of its content's
+// game) -- what GenerateRun ends with, for a run whose maps were replaced
+// (Archipelago's). The same maps deal the same characters.
+void DealRunCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSettings, uint64_t seed);
 
 class Rng;
 // The level table for `game` (Catalog.h's numbering), drawn from `rng`;

@@ -63,8 +63,20 @@ std::vector<Item> Build(uint8_t game) {
     if (game == 2) {
         out.push_back({MakeItem(2, ItemKind::ExtraHeart), "SMB2 Extra Heart", kExtraHearts, ItemClassification::Useful});
     }
-    // Filler: as many as the pool needs (count 0).
+    // Filler: as many as the pool needs (count 0). A 1-up, a coin or ten (each
+    // game counting them its own way), and SMB3's box items.
     out.push_back({MakeItem(game, ItemKind::OneUp), p + " 1-Up", 0, ItemClassification::Filler});
+    for (uint16_t n : kCoinItems) {
+        out.push_back({MakeItem(game, ItemKind::Coins, n), p + (n == 1 ? std::string(" Coin") : " " + std::to_string(n) + " Coins"),
+                       0, ItemClassification::Filler});
+    }
+    if (game == 3) {
+        static const char* const kBoxNames[] = {"", "Super Mushroom", "Fire Flower", "Super Leaf", "", "", "", "Jugem's Cloud",
+                                                "", "Starman", "Anchor", "", "", "Music Box"};
+        for (uint16_t id : kSmb3BoxFiller) {
+            out.push_back({MakeItem(3, ItemKind::InventoryItem, id), p + " " + kBoxNames[id], 0, ItemClassification::Filler});
+        }
+    }
     return out;
 }
 
@@ -151,6 +163,8 @@ Unlocks UnlocksFrom(const std::vector<uint32_t>& items) {
             case ItemKind::MapKey:
                 if (arg < 8) u.smb3MapKeys = static_cast<uint8_t>(u.smb3MapKeys | (1u << arg));
                 break;
+            case ItemKind::Coins:
+                break; // given once, in the game (its ApplyArchipelagoItem)
         }
     }
     return u;

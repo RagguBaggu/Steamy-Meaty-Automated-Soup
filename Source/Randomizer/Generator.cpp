@@ -157,6 +157,11 @@ void DealCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSet
 
 } // namespace
 
+void DealRunCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSettings, uint64_t seed) {
+    for (Record& r : run) r.characterMap.clear();
+    DealCharacters(run, runSettings, seed);
+}
+
 std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_t seed) {
     std::vector<Record> run;
     const uint8_t games = RunGames(kRunSettingsVersion, runSettings);

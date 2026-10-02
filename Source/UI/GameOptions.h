@@ -24,5 +24,6 @@ inline constexpr const char* kCVarSmb3EnhancedSave = "gEnhancements.SMB3.Enhance
 inline constexpr const char* kCVarSmb1ForgivingDamage = "gEnhancements.SMB1.ForgivingDamage";
 inline constexpr const char* kCVarSmbllForgivingDamage = "gEnhancements.SMBLL.ForgivingDamage";
 inline constexpr const char* kCVarSmb2KeepExtraHearts = "gEnhancements.SMB2U.KeepExtraHearts";
+inline constexpr const char* kCVarSmb3CountedBox = "gEnhancements.SMB3.CountedItemBox";
 
 } // namespace UI

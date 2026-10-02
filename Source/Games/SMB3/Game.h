@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -292,6 +293,14 @@ public:
         // Warp Whistle), each put back in a box that has none of it, on the
         // map with the box closed.
         uint16_t restock = 0;
+        // The counted item box (docs/ITEM_BOX_PLAN.md, Randomizer/Inventory.h),
+        // an enhancement: on, the map's box is a view of the file's inventory --
+        // one slot per kind held (a reusable kind of `restock`'s whenever
+        // received), in both players' boxes -- and every change the box sees
+        // (an item used, one a chest or the king put in) comes back through
+        // TakeInventoryChanges. Off, the box is the cartridge's 28 slots.
+        bool countedBox = false;
+        std::map<uint16_t, uint16_t> inventory; // Randomizer::InventoryKind -> count
         // Archipelago's drawbridge option (Randomizer::Smb3MapKey): 0 the
         // cartridge's (world 3's bridges flip on every level entered and
         // left), 1 all raised, 2 all lowered for good (the Controller
@@ -351,6 +360,9 @@ public:
     std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The counted box's changes since the last call (Options::countedBox):
+    // (kind, +n) for items that went in, (kind, -n) for items used.
+    std::vector<std::pair<uint16_t, int>> TakeInventoryChanges() { return std::exchange(inventoryChanges_, {}); }
     // The pack's maps as they stand (Options::maps): the map being played and
     // every map's clears, for the pack's own save. Unset when no pack map has
     // been entered.
@@ -611,6 +623,13 @@ private:
     [[noreturn]] void MainFlow(Next at);
     bool onMap_ = false; // not in the cartridge: the map's frame loop is running (ApplyArchipelagoItem)
     BoxOffer boxOffer_;            // not in the cartridge: Archipelago's box offer (BoxOffer.h)
+    // Not in the cartridge: the counted box's mirror (Inventory.cpp) -- what
+    // was last written into each player's 28 slots -- and its changes.
+    std::array<uint8_t, 0x1C> boxMirror_{};
+    bool boxMirrored_ = false;
+    bool boxNumbersShown_ = false; // the overlay is up (DrawCountedBoxNumbers)
+    static constexpr int kBoxNumbersBank = 62; // a Soup::PPU guest bank no other GuGFX user takes
+    std::vector<std::pair<uint16_t, int>> inventoryChanges_;
     uint8_t boxOfferAnswer_ = 0;   // 0 none, 1 use it, 2 keep it: the map loop acts on it
     bool padMutedUntilRelease_ = false; // the answer's buttons are not the game's
     // Not in the cartridge: the active pack map into its slot's tables
@@ -840,6 +859,8 @@ private:
     bool deathLinkApplied_ = false; // ... and has
     bool DeathLinkCanKill();        // Randomizer.cpp
     void RestockBoxItems();         // Randomizer.cpp (Options::restock)
+    void SyncCountedBox();          // Inventory.cpp (Options::countedBox)
+    void DrawCountedBoxNumbers();   // Inventory.cpp: the counts, while the box is open
     uint8_t BoomBoomLock(uint32_t spriteList) const; // Randomizer.cpp: a list's Boom Boom lock number, 0 none
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says

@@ -80,13 +80,13 @@ std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::strin
         const ArchipelagoGame& game = run.games[g];
         if (!game.present) continue;
         settings[g] = ArchipelagoSettings(game);
-        if (settings[g].levels == LevelShuffle::OtherGames || settings[g].enemies == EnemyShuffle::AllGames ||
-            !SettingsAvailable(g, settings[g])) {
+        if (settings[g].enemies == EnemyShuffle::AllGames || !SettingsAvailable(g, settings[g])) {
             error = std::string("this version cannot do those options for ") + kGameNames[g];
             return {};
         }
         std::string why;
-        if (game.hasLevelMap && !ValidLevelMap(g, settings[g], game.levelMap, why)) {
+        if (game.hasLevelMap && settings[g].levels != LevelShuffle::OtherGames &&
+            !ValidLevelMap(g, settings[g], game.levelMap, why)) {
             error = std::string(kGameNames[g]) + "'s level map: " + why;
             return {};
         }
@@ -96,16 +96,85 @@ std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::strin
         error = "slot_data names no games";
         return {};
     }
-    std::vector<Record> records = GenerateRun(EncodeRunSettings(games, settings), run.seed);
+    std::string why;
+    if (!ValidSharedLevelMaps(run, settings, why)) {
+        error = "the levels from other games: " + why;
+        return {};
+    }
+    const std::vector<uint8_t> runSettings = EncodeRunSettings(games, settings);
+    std::vector<Record> records = GenerateRun(runSettings, run.seed);
     for (Record& r : records) {
         const ArchipelagoGame& game = run.games[r.game];
-        if (game.hasLevelMap) {
-            // The characters were dealt per slot from the slot's content's own
-            // game, which a same-game map never changes, so they stand.
-            r.levelMap = game.levelMap;
+        if (game.hasLevelMap) r.levelMap = game.levelMap;
+    }
+    // Each slot's character is of its content's game: dealt again over the
+    // maps as they now stand (the same as GenerateRun's own for a same-game
+    // map, which never changes a slot's content's game).
+    DealRunCharacters(records, runSettings, run.seed);
+    return records;
+}
+
+bool ValidSharedLevelMaps(const ArchipelagoRun& run, const GameSettings (&settings)[kGameCount], std::string& why) {
+    // The games set to levels from other games share one pool (GenerateRun):
+    // every level of theirs the run plays dealt to one of their slots, once,
+    // a level only to a slot of its kind (and theme, when all match themes),
+    // and a slot the run never plays left holding its own level.
+    uint8_t shared = 0, mapped = 0;
+    bool themes = true;
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (!run.games[g].present || settings[g].levels != LevelShuffle::OtherGames) continue;
+        shared = static_cast<uint8_t>(shared | (1u << g));
+        if (run.games[g].hasLevelMap) mapped = static_cast<uint8_t>(mapped | (1u << g));
+        themes = themes && settings[g].matchThemes;
+    }
+    if (mapped == 0) return true; // the port deals the pool itself
+    if (mapped != shared) {
+        why = "some of the games sharing the pool have no level map";
+        return false;
+    }
+    std::vector<bool> seen[kGameCount];
+    for (uint8_t g = 0; g < kGameCount; ++g) seen[g].assign(Levels(g).size(), false);
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        if (!(shared & (1u << g))) continue;
+        const auto levels = Levels(g);
+        const std::vector<uint16_t>& map = run.games[g].levelMap;
+        if (map.size() != levels.size()) {
+            why = std::string(kGameNames[g]) + "'s map has " + std::to_string(map.size()) + " entries, the game " +
+                  std::to_string(levels.size());
+            return false;
+        }
+        for (size_t slot = 0; slot < map.size(); ++slot) {
+            const uint16_t entry = map[slot];
+            const uint8_t cg = IsForeignContent(entry) ? ForeignContentGame(entry) : g;
+            const uint16_t ci = IsForeignContent(entry) ? ForeignContentIndex(entry) : entry;
+            const std::string where = std::string(kGameNames[g]) + " slot " + std::to_string(slot);
+            if (cg >= kGameCount || !(shared & (1u << cg)) || (IsForeignContent(entry) && cg == g) ||
+                ci >= Levels(cg).size()) {
+                why = where + " holds " + std::to_string(entry) + ", no level of the pool";
+                return false;
+            }
+            if (seen[cg][ci]) {
+                why = where + ": its level is dealt twice";
+                return false;
+            }
+            seen[cg][ci] = true;
+            const LevelEntry& s = levels[slot];
+            const LevelEntry& c = Levels(cg)[ci];
+            const bool slotPlayed = ShuffleGroup(g, settings[g], s) >= 0;
+            if (!slotPlayed) {
+                if (cg != g || ci != slot) {
+                    why = where + " is in a world the run never plays, and was moved";
+                    return false;
+                }
+                continue;
+            }
+            if (ShuffleGroup(cg, settings[cg], c) < 0 || s.kind != c.kind || (themes && s.theme != c.theme)) {
+                why = where + " was dealt a level of another kind, or one the run never plays";
+                return false;
+            }
         }
     }
-    return records;
+    return true;
 }
 
 uint32_t FinalBossLocation(uint8_t game, uint8_t lostLevelsWorlds) {

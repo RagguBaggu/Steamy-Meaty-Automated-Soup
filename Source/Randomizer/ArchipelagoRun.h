@@ -14,7 +14,9 @@
 //           its own, or both (Randomizer/Items.h)
 //   "games": { "<game>": { ...options... }, ... } -- the games in the run,
 //           keyed "0" SMB1, "1" The Lost Levels, "2" SMB2, "3" SMB3, each:
-//     "level_shuffle": "off" | "within_world" | "any_world"
+//     "level_shuffle": "off" | "within_world" | "any_world" | "other_games"
+//                                     (AP2: the games set to it share one pool,
+//                                     Generator.h's GenerateRun)
 //     "match_themes": bool
 //     "enemy_shuffle": "off" | "own_game"
 //     "water_enemies_anywhere": bool
@@ -24,7 +26,10 @@
 //                                     the drawbridges wait for the Water Land
 //                                     Drawbridge Controller)
 //     "level_map": [int, ...]         (optional: the APWorld's level shuffle,
-//                                     slot -> content; overrides the port's)
+//                                     slot -> content; overrides the port's.
+//                                     Another game's level is Catalog.h's
+//                                     ForeignContent: $8000 | game << 12 |
+//                                     its index in that game's Levels)
 //   "goal": "all_games" | "any_count" | "chosen_games" (§10.5; default all):
 //           beat every game of the run, `goal_count` of them, or `goal_games`
 //   "goal_count": int

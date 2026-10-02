@@ -62,6 +62,8 @@ add_library(smas_engine STATIC
     Source/Randomizer/Catalog.cpp
     Source/Randomizer/ArchipelagoRecords.cpp
     Source/Randomizer/Items.cpp
+    Source/Randomizer/Inventory.cpp
+    Source/Games/SMB3/Inventory.cpp
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
     Source/Randomizer/ApIcon.cpp

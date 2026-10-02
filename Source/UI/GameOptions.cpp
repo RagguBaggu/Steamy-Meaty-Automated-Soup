@@ -209,6 +209,11 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.starTime = o.starTime;
         smb3.starSlow = o.starSlow;
         smb3.restock = o.restock;
+        // The counted item box (docs/ITEM_BOX_PLAN.md): the file's inventory.
+        smb3.countedBox = CountedBoxOn(ctx);
+        if (smb3.countedBox) {
+            if (const std::optional<int> file = InventoryFile(ctx)) smb3.inventory = ctx.saveData->Records().Inventory(*file);
+        }
         // The drawbridge option (Randomizer::Smb3MapKey), frozen in the record's settings.
         if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) {
             Randomizer::GameSettings s;

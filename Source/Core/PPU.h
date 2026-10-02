@@ -200,6 +200,13 @@ public:
     void SetGuestObjs(const std::vector<GuestObj>& objs);
     void ClearGuestObjs() { guestObjs_.clear(); }
     const std::vector<GuestObj>& GuestObjs() const { return guestObjs_; }
+    // A second set of guest sprites, for a game's own overlay (a counted
+    // item box's numbers, say) beside another owner's guest sprites: the
+    // same fields, set and cleared on its own so neither wipes the other,
+    // drawn in front of the set above and sharing its kMaxGuestObjs.
+    void SetOverlayObjs(const std::vector<GuestObj>& objs);
+    void ClearOverlayObjs() { overlayObjs_.clear(); }
+    const std::vector<GuestObj>& OverlayObjs() const { return overlayObjs_; }
 
     // --- BG tints: tilemap entries drawn in another colour ---------------
     // Not the SNES's: an enhancement a game turns on to mark some BG tiles
@@ -326,6 +333,7 @@ private:
     std::array<ObjTint, 128> objTints_{}; // SetObjTints
     bool anyObjTint_ = false;
     std::vector<GuestObj> guestObjs_;
+    std::vector<GuestObj> overlayObjs_;
     uint16_t oamAddress_ = 0; // word address, 0-271
     bool oamWriteHigh_ = false;
     bool oamReadHigh_ = false;

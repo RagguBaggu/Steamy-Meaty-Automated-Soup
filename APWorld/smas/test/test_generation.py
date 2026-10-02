@@ -5,7 +5,7 @@ placed, every location reachable, the goal reachable. The rest checks what
 the port depends on (docs/AP1_PLAN.md §3, §10 in the port's repository).
 """
 
-from ..catalog import GAMES
+from ..catalog import GAME_NAMES, GAMES
 from . import SMASTestBase
 
 
@@ -97,6 +97,126 @@ class TestShuffledEverything(SMASTestBase):
             self.assertEqual(sorted(level_map), list(range(len(game.levels))), key)
             for slot, content in enumerate(level_map):
                 self.assertEqual(game.levels[slot].kind, game.levels[content].kind, key)
+
+
+class TestLevelsFromOtherGames(SMASTestBase):
+    """AP2: the run's games share one pool (the port's GenerateRun / ValidSharedLevelMaps)."""
+    options = {"access": "both", "level_shuffle": "other_games", "everything": True,
+               "lost_levels_worlds": "all_together", "smb3_tower_pwing_blocks": "normal"}
+
+    def contents(self) -> dict[tuple[str, int], tuple[str, int]]:
+        """(game, slot) -> (game, level) for every slot of the run."""
+        out = {}
+        for key in self.world.run:
+            for slot, entry in enumerate(self.world.level_maps[key]):
+                out[(key, slot)] = self.world.content(key, entry)
+        return out
+
+    def test_one_pool_by_kind_each_level_once(self) -> None:
+        contents = self.contents()
+        self.assertEqual(sorted(contents.values()), sorted(contents.keys()))   # every level dealt once
+        moved = 0
+        for (key, slot), (content_key, index) in contents.items():
+            self.assertEqual(GAMES[key].levels[slot].kind, GAMES[content_key].levels[index].kind)
+            moved += content_key != key
+        self.assertGreater(moved, 100)   # most levels end up in another game's slot
+
+    def test_slot_data_encodes_other_games_levels(self) -> None:
+        data = self.world.fill_slot_data()
+        for key in self.world.run:
+            game = GAMES[key]
+            options = data["games"][str(game.index)]
+            self.assertEqual(options["level_shuffle"], "other_games")
+            for slot, entry in enumerate(options["level_map"]):
+                content_key, index = self.world.content(key, entry)
+                self.assertEqual(entry & 0x8000 != 0, content_key != key)
+                if content_key != key:
+                    self.assertEqual(entry, 0x8000 | (GAMES[content_key].index << 12) | index)
+
+    def test_a_level_is_located_in_the_slot_it_plays_in(self) -> None:
+        # Some SMB1 level played in another game's slot past world 1 (whose unlocks are starting items): its
+        # clear sits in that game's world region, behind that slot's own unlock.
+        contents = self.contents()
+        (host, slot), (_, index) = next(((h, s), c) for (h, s), c in contents.items()
+                                        if c[0] == "SMB1" and h != "SMB1" and GAMES[h].levels[s].world > 0)
+        lv = GAMES["SMB1"].levels[index]
+        location = self.multiworld.get_location(f"SMB1 {lv.name} Clear", self.player)
+        host_level = GAMES[host].levels[slot]
+        region = location.parent_region.name
+        if host == "SMB3":
+            self.assertIn("SMB3 World", region)
+            self.assertIn("map", region)
+        else:
+            self.assertEqual(region, f"{GAME_NAMES[host]} World {host_level.world + 1}")
+        state = self.multiworld.state.copy()
+        self.assertFalse(location.access_rule(state))
+        state.prog_items[self.player][f"{GAME_NAMES[host]} {host_level.name}"] = 1
+        self.assertTrue(location.access_rule(state))
+
+    def hosts(self) -> dict[int, str]:
+        """A level's clear ID -> the game whose slot plays it."""
+        return {GAMES[ck].levels[ci].clear: h for (h, _), (ck, ci) in self.contents().items()}
+
+    def seeds_both_ways(self, clear: int, check) -> None:
+        """Runs `check` on seeds until the level `clear` has played both in an SMB3 slot and in another
+        game's (the test base's own seed is random, so one seed alone may never move it)."""
+        seen = set()
+        for seed in range(1, 60):
+            self.world_setup(seed)
+            home = self.hosts()[clear] == "SMB3"
+            check(home)
+            seen.add(home)
+            if seen == {True, False}:
+                return
+        self.fail(f"no seed of 1-59 played the level both at home and away: {seen}")
+
+    def test_smb3_pwing_spots_only_where_smb3_hosts_them(self) -> None:
+        from ..logic_smb3 import NEEDS
+        game = GAMES["SMB3"]
+        in_levels = [l for l in game.locations if l.id in NEEDS["pwing"] and l.in_level]   # 5-6's coins
+        self.assertTrue(in_levels)
+        clear = in_levels[0].in_level
+
+        def check(home: bool) -> None:
+            names = {loc.name for loc in self.multiworld.get_locations(self.player)}
+            for loc in in_levels:
+                if loc.in_level == clear:
+                    self.assertEqual(f"SMB3 {loc.name}" in names, home, loc.name)
+
+        self.seeds_both_ways(clear, check)
+
+    def test_the_secret_house_only_where_smb3_hosts_1_3(self) -> None:
+        # 1-3's secret house: its chests go with 1-3, and only where SMB3 plays it (docs/AP2_PLAN.md).
+        game = GAMES["SMB3"]
+        panels = {lv.panel: lv for lv in game.levels}
+        secret = [loc for loc in game.locations if loc.kind == "toad_house_chest" and loc.place in panels]
+        self.assertTrue(secret)
+        clear = panels[secret[0].place].clear
+
+        def check(home: bool) -> None:
+            names = {loc.name for loc in self.multiworld.get_locations(self.player)}
+            for loc in secret:
+                self.assertEqual(f"SMB3 {loc.name}" in names, home, loc.name)
+
+        self.seeds_both_ways(clear, check)
+
+
+class TestFillerMix(SMASTestBase):
+    """The user's SMB3-only seed (2026-10-01) was nearly all 1-Ups: filler is now a mix -- 1-ups, a coin, ten
+    coins and SMB3's box items, any kind of them."""
+    options = {"games": ["SMB3"], "access": "both", "goal": "chosen_games", "goal_games": ["SMB3"],
+               "smb3_locations": ["Level Clears", "Toad Houses", "Hammer Bros", "Coins"]}
+
+    def test_filler_is_a_mix(self) -> None:
+        from collections import Counter
+        filler = Counter(item.name for item in self.multiworld.itempool
+                         if item.player == self.player and item.classification == 0)
+        total = sum(filler.values())
+        self.assertGreater(total, 500)
+        self.assertLess(filler["SMB3 1-Up"], total * 0.35)
+        for name in ("SMB3 Coin", "SMB3 10 Coins", "SMB3 Super Mushroom", "SMB3 Fire Flower", "SMB3 Super Leaf",
+                     "SMB3 Starman", "SMB3 Jugem's Cloud", "SMB3 Anchor", "SMB3 Music Box"):
+            self.assertGreater(filler[name], 0, name)
 
 
 class TestOneGame(SMASTestBase):

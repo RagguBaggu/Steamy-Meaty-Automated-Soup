@@ -59,6 +59,7 @@
 #include "Randomizer/CatalogJson.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
+#include "Randomizer/Inventory.h"
 #include "Randomizer/ItemSprites.h"
 #include "Randomizer/Items.h"
 #include "Randomizer/Record.h"
@@ -1187,6 +1188,9 @@ struct Rig {
         smb3.starSlow = Items(3).starSlow;
         smb3.restock = Items(3).restock;
         smb3.drawbridges = smb3Drawbridges;
+        // As UI::ApplyGameOptions: the counted item box and the file's inventory.
+        smb3.countedBox = countedBox || save->Mode() == SaveMode::Archipelago;
+        if (smb3.countedBox && bus.Read8(0x701FF2) == 0) smb3.inventory = save->Records().Inventory(bus.Read8(0x70000E) & 3);
         smb3.slotAccess = Access(3);
         smb3.worldAccess = Access(3, true);
         cart->Smb3().SetOptions(smb3);
@@ -1198,6 +1202,10 @@ struct Rig {
         });
         cart->RunFrame();
         TakeChecks();
+        // As UI::ServiceShellRequests: the counted box's changes into the file.
+        for (const auto& [kind, delta] : cart->TakeInventoryChanges()) {
+            if (bus.Read8(0x701FF2) == 0) save->Records().AddInventory(bus.Read8(0x70000E) & 3, kind, delta);
+        }
         // As UI::ServiceDeathLink: the lives lost, taken every frame, and a
         // received death waiting for the running game's clean point.
         deaths += cart->TakeDeaths();
@@ -1281,6 +1289,7 @@ struct Rig {
     bool toadHouseApItems = false;
     bool levelReentry = false;
     uint8_t smb3Drawbridges = 0; // Games::SMB3::Game::Options::drawbridges
+    bool countedBox = false;     // the counted item box's toggle (Archipelago mode: always), as UI::CountedBoxOn
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
@@ -1499,6 +1508,92 @@ void CheckArchipelagoMultiworld() {
     fs::remove_all(dir, ec);
 }
 
+// AP2 (docs/AP2_PLAN.md): levels from other games from slot_data -- the
+// APWorld's shared pool as the records' maps (ForeignContent entries), the
+// characters dealt over it from each slot's content's game, and a map the
+// pool could not have made refused.
+void CheckArchipelagoOtherGames() {
+    std::printf("\n-- AP2: levels from other games in slot_data --\n");
+    using namespace Randomizer;
+    auto records = [](const std::string& json, std::string& error) {
+        ArchipelagoRun run;
+        if (!Archipelago::ParseSlotData(json, run, error)) return std::vector<Record>{};
+        return RecordsFromArchipelago(run, error);
+    };
+    auto first = [](uint8_t game, LevelKind kind, size_t skip = 0) {
+        const auto levels = Levels(game);
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (levels[i].kind == kind && skip-- == 0) return static_cast<uint16_t>(i);
+        }
+        return static_cast<uint16_t>(0xFFFF);
+    };
+    auto identity = [](uint8_t game) {
+        std::vector<uint16_t> map(Levels(game).size());
+        for (size_t i = 0; i < map.size(); ++i) map[i] = static_cast<uint16_t>(i);
+        return map;
+    };
+    auto json = [](const std::vector<uint16_t>& smb1, const std::vector<uint16_t>& smb3, bool smb3Map = true) {
+        auto list = [](const std::vector<uint16_t>& map) {
+            std::string text;
+            for (uint16_t v : map) text += (text.empty() ? "" : ",") + std::to_string(v);
+            return text;
+        };
+        return std::string(R"({"format": 1, "seed": "77", "games": {)") +
+               R"("0": {"level_shuffle": "other_games", "random_character": true, "level_map": [)" + list(smb1) + "]}," +
+               R"("3": {"level_shuffle": "other_games", "random_character": true)" +
+               (smb3Map ? R"(, "level_map": [)" + list(smb3) + "]" : std::string()) + "}}}";
+    };
+    // SMB1's first normal level traded with SMB3's, and SMB1's first castle with SMB3's first airship.
+    const uint16_t smb1Normal = first(0, LevelKind::Normal), smb3Normal = first(3, LevelKind::Normal);
+    const uint16_t smb1Boss = first(0, LevelKind::WorldBoss), smb3Boss = first(3, LevelKind::WorldBoss);
+    std::vector<uint16_t> smb1 = identity(0), smb3 = identity(3);
+    smb1[smb1Normal] = ForeignContent(3, smb3Normal);
+    smb3[smb3Normal] = ForeignContent(0, smb1Normal);
+    smb1[smb1Boss] = ForeignContent(3, smb3Boss);
+    smb3[smb3Boss] = ForeignContent(0, smb1Boss);
+    std::string error;
+    const std::vector<Record> run = records(json(smb1, smb3), error);
+    bool maps = run.size() == 2, cast = run.size() == 2;
+    for (const Record& r : run) {
+        maps = maps && r.levelMap == (r.game == 0 ? smb1 : smb3);
+        for (size_t i = 0; cast && i < r.characterMap.size(); ++i) {
+            const uint16_t e = r.levelMap[i];
+            const uint8_t content = IsForeignContent(e) ? ForeignContentGame(e) : r.game;
+            cast = CharacterGame(static_cast<Character>(r.characterMap[i])) == content;
+        }
+        cast = cast && r.characterMap.size() == Levels(r.game).size();
+    }
+    Check(error.empty() && maps, "a shared pool's maps from slot_data are the records' (" + error + ")");
+    Check(cast, "each slot's character is of its content's game: SMB1's slot playing SMB3's level, an SMB3 character");
+
+    struct Bad {
+        std::vector<uint16_t> smb1, smb3;
+        bool smb3Map;
+        const char* what;
+    };
+    std::vector<uint16_t> kind1 = identity(0), kind3 = identity(3);
+    kind1[smb1Normal] = ForeignContent(3, smb3Boss); // an airship in a normal level's slot
+    kind3[smb3Boss] = ForeignContent(0, smb1Normal);
+    std::vector<uint16_t> twice1 = smb1;
+    twice1[smb1Boss] = ForeignContent(3, smb3Normal); // SMB3's level dealt twice
+    std::vector<uint16_t> self1 = identity(0);
+    self1[smb1Normal] = ForeignContent(0, smb1Normal); // its own game as "another"
+    std::vector<uint16_t> absent1 = identity(0);
+    absent1[smb1Normal] = ForeignContent(2, 0); // SMB2, not in the run
+    const Bad bad[] = {
+        {kind1, kind3, true, "an airship dealt to a normal level's slot"},
+        {twice1, smb3, true, "another game's level dealt twice"},
+        {smb1, smb3, false, "one game of the pool without its map"},
+        {self1, identity(3), true, "a game's own level written as another game's"},
+        {absent1, identity(3), true, "a level of a game outside the pool"},
+    };
+    for (const Bad& b : bad) {
+        error.clear();
+        const bool refused = records(json(b.smb1, b.smb3, b.smb3Map), error).empty() && !error.empty();
+        Check(refused, std::string("refused: ") + b.what + " (" + error + ")");
+    }
+}
+
 // AP1.2 (docs/AP1_PLAN.md §3, Randomizer/ArchipelagoRun.h): slot_data as the
 // file's records -- the same tables a Randomizer-mode seed with the same
 // settings makes, never a cross-game character, and the APWorld's own level
@@ -1585,7 +1680,6 @@ void CheckArchipelagoSlotData() {
         {R"({"format": 2, "seed": "1", "games": {"0": {}}})", "an unknown format"},
         {R"({"format": 1, "games": {"0": {}}})", "no seed"},
         {R"({"format": 1, "seed": "1", "games": {}})", "no games"},
-        {R"({"format": 1, "seed": "1", "games": {"0": {"level_shuffle": "other_games"}}})", "levels from other games (AP2)"},
         {R"({"format": 1, "seed": "1", "games": {"0": {"enemy_shuffle": "all_games"}}})", "enemies from all games (AP2)"},
         {R"({"format": 1, "seed": "1", "games": {"3": {"level_shuffle": "any_world", "match_themes": true}}})",
          "match themes, which only means something for levels from other games"},
@@ -5986,6 +6080,93 @@ void CheckSmb3WhiteHouseInDetour() {
               (back ? "" : " (SMB1 NOT running again)") + ":" + got);
 }
 
+// The counted item box (docs/ITEM_BOX_PLAN.md), SMB3's view of the file's
+// inventory, in Normal mode with the toggle: the cartridge's own box counted
+// when it turns on, an item a chest puts in counted, items from elsewhere
+// shown, and a use -- the box opened with X on the map, the cursor moved, A
+// -- taking one away while the slot stays; the inventory into the file's
+// chunk and back.
+void CheckCountedBox() {
+    std::printf("\n-- The counted item box --\n");
+    namespace Ram = Games::SMB3::Ram;
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    if (!r.Boot(FreshDir("smas_randomizer_check_counted_box")) || !Smb3ToMap(r, 0)) {
+        Check(false, "SMB3's map");
+        return;
+    }
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(0);
+    auto slots = [&](uint32_t player) {
+        std::string s;
+        for (uint32_t i = 0; i < 0x1C; ++i) {
+            const uint8_t v = w8(box + player * 0x23 + i);
+            if (v == 0) break;
+            s += (s.empty() ? "" : " ") + std::to_string(v);
+        }
+        return s;
+    };
+    Randomizer::Store& store = r.save->Records();
+    const int file = r.bus.Read8(0x70000E) & 3;
+    auto count = [&](uint8_t item) { return store.InventoryCount(file, Randomizer::InventoryKind(3, item)); };
+    // The cartridge's own box: two Mushrooms and a Leaf. Then the toggle.
+    for (uint32_t p = 0; p < 2; ++p) {
+        const uint8_t old[] = {0x01, 0x01, 0x03};
+        for (uint32_t i = 0; i < 3; ++i) r.bus.Write8(0x7E0000u | (box + p * 0x23 + i), old[i]);
+    }
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    r.countedBox = true;
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(count(0x01) == 2 && count(0x03) == 1 && slots(0) == "1 3" && slots(1) == "1 3",
+          "turned on: the box's two Mushrooms and a Leaf counted (" + std::to_string(count(0x01)) + ", " +
+              std::to_string(count(0x03)) + "), one slot each in both boxes (" + slots(0) + " / " + slots(1) + ")");
+    // A chest's Fire Flower (into the first free slot, as CODE_27A8D9 does),
+    // and three more from elsewhere (the file's inventory).
+    r.bus.Write8(0x7E0000u | (box + 2), 0x02);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    store.AddInventory(file, Randomizer::InventoryKind(3, 0x02), 3);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(count(0x02) == 4 && slots(0) == "1 2 3" && slots(1) == "1 2 3",
+          "a chest's Fire Flower counted, three more from the file: 4 (" + std::to_string(count(0x02)) +
+              "), one slot (" + slots(0) + ")");
+    // Use it: X opens the box, Right to the Flower, A.
+    const uint8_t before = w8(0x0747);
+    r.Tap(Input::kX, 4, 2);
+    for (int f = 0; f < 120 && !(w8(Ram::Global_OpenReserveBoxFlag) != 0 && w8(Ram::Global_ReserveBoxState) == 0x04); ++f) r.Frame(0);
+    const bool opened = w8(Ram::Global_OpenReserveBoxFlag) != 0 && w8(Ram::Global_ReserveBoxState) == 0x04;
+    for (int f = 0; f < 3; ++f) r.Frame(0);
+    std::string numbers;
+    for (const auto& o : r.ppu.OverlayObjs()) numbers += std::to_string(o.tile) + "@" + std::to_string(o.x) + " ";
+    Check(numbers == "2@76 4@100 1@124 ",
+          "open: the counts under the icons, in the status bar's digits (" + numbers + ")");
+    r.Shot("counted_box_open");
+    r.Tap(Input::kRight, 2, 4);
+    const uint8_t cursor = w8(Ram::Overworld_ReserveBoxSlotIndex);
+    r.Tap(Input::kA, 2, 2);
+    for (int f = 0; f < 240 && !(w8(Ram::Global_OpenReserveBoxFlag) == 0 && w8(Ram::Global_ReserveBoxState) == 0x00 && w8(0x0423) == 0); ++f) {
+        r.Frame(0);
+    }
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    Check(r.ppu.OverlayObjs().empty(), "closed: no counts shown");
+    Check(opened && cursor == 1 && count(0x02) == 3 && slots(0) == "1 2 3" && w8(0x0747) == 0x02,
+          std::string("used from the box (") + (opened ? "opened" : "NOT opened") + ", cursor on slot " +
+              std::to_string(cursor) + "): Fire Mario ($0747 " + std::to_string(before) + " -> " +
+              std::to_string(w8(0x0747)) + "), 3 left (" + std::to_string(count(0x02)) + ") and the slot stays (" +
+              slots(0) + ")");
+    // The inventory into the file's chunk and back.
+    const std::vector<uint8_t> tail = store.SaveFileTail(file);
+    Randomizer::Store back;
+    back.LoadFileTail(file, tail);
+    Check(back.Inventory(file) == store.Inventory(file) && back.InventoryCount(file, Randomizer::InventoryKind(3, 0x02)) == 3,
+          "the inventory saved and read back ('INVT', " + std::to_string(tail.size()) + " bytes of tail)");
+    // Off again: the box stays as it was shown, and nothing counts.
+    r.countedBox = false;
+    r.bus.Write8(0x7E0000u | (box + 3), 0x09);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(count(0x09) == 0 && slots(0) == "1 2 3 9",
+          "turned off: the box is the cartridge's again (" + slots(0) + "), and a Star put in is not counted");
+}
+
 // AP1.3 (docs/AP1_PLAN.md §10.7, §10.9-12): the power-up items are caps. In
 // Archipelago mode each game gives from a power-up found in a level at most
 // what the file's received items hold; the Starman nothing until its first
@@ -6149,6 +6330,7 @@ void CheckArchipelagoItemsLand() {
         for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
         WaitInLevel(r, 1500);
         const uint8_t lives = Wram(r, 0x075A);
+        const uint8_t coins = Wram(r, 0x075E);
         Randomizer::Store& store = r.save->Records();
         store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, Randomizer::kSmb3InventoryPWing));
@@ -6156,7 +6338,12 @@ void CheckArchipelagoItemsLand() {
         store.AddArchipelagoItem(0, MakeItem(0, ItemKind::OneUp));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
         store.AddArchipelagoItem(0, MakeItem(1, ItemKind::WorldUnlock, 3));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::Coins, 1));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::Coins, 10));
         for (int f = 0; f < 240; ++f) r.Frame(0);
+        Check(Wram(r, 0x075E) == (coins + 11) % 100 && store.ArchipelagoItemApplied(0, 6) && store.ArchipelagoItemApplied(0, 7),
+              "SMB1 running: a coin and ten coins counted as picked up ($075E " + std::to_string(coins) + " -> " +
+                  std::to_string(Wram(r, 0x075E)) + ")");
         Check(Wram(r, 0x0756) == 0 && Wram(r, 0x075A) == lives + 1 && store.ArchipelagoItemApplied(0, 0) &&
                   store.ArchipelagoItemApplied(0, 2) && store.ArchipelagoItemApplied(0, 3) &&
                   Randomizer::ItemOptionsFor(Randomizer::UnlocksFrom(store.ArchipelagoItems(0)), 0).powerUpCap == 2,
@@ -6164,9 +6351,9 @@ void CheckArchipelagoItemsLand() {
                   std::to_string(Wram(r, 0x0756)) + "), a 1-up adds a life (" + std::to_string(lives) + " -> " +
                   std::to_string(Wram(r, 0x075A)) + ")");
         Check(store.PowerUp(0, Randomizer::Character::Smb3Mario) == 0 && store.PowerUp(0, Randomizer::Character::Smb3Luigi) == 0 &&
-                  store.ArchipelagoItemApplied(0, 4) && !store.ArchipelagoItemApplied(0, 1) && store.ArchipelagoItemApplied(0, 5),
+                  store.ArchipelagoItemApplied(0, 4) && store.ArchipelagoItemApplied(0, 1) && store.ArchipelagoItemApplied(0, 5),
               "SMB3 not running: its tier is only counted (SMB3 Mario's and Luigi's profiles stay small); its P-wing "
-              "waits for SMB3; a world unlock is only counted");
+              "is the file's at once (the counted box, always on in Archipelago mode); a world unlock is only counted");
     }
     {
         // SMB3's map: two tiers (only unlocks: both players stay small), a
@@ -6184,7 +6371,21 @@ void CheckArchipelagoItemsLand() {
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, Randomizer::kSmb3InventoryPWing));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Randomizer::Smb3Suit::Tanooki)));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::OneUp));
+        const uint8_t coins = r.bus.Read8(0x7E0000u | Games::SMB3::IndividualPlayerData::CoinCount(0));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Coins, 10));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, 0x02)); // filler: a Fire Flower
         for (int f = 0; f < 30; ++f) r.Frame(0);
+        bool flower = true;
+        for (uint8_t who = 0; who < 2; ++who) {
+            const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(who);
+            int n = 0;
+            for (uint32_t s2 = 0; s2 < 0x1C; ++s2) n += r.bus.Read8(0x7E0000u | (box + s2)) == 0x02 ? 1 : 0;
+            flower = flower && n == 1;
+        }
+        const uint8_t coinsAfter = r.bus.Read8(0x7E0000u | Games::SMB3::IndividualPlayerData::CoinCount(0));
+        Check(coinsAfter == coins + 10 && flower,
+              "SMB3's map: ten coins paid into the count (" + std::to_string(coins) + " -> " + std::to_string(coinsAfter) +
+                  "); a filler Fire Flower, with no tier for it, one in each box (" + (flower ? "yes" : "no") + ")");
         bool pWing = true, tanooki = true;
         for (uint8_t who = 0; who < 2; ++who) { // both players' boxes (§10.12)
             const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(who);
@@ -6212,8 +6413,13 @@ void CheckArchipelagoItemsLand() {
         r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
         for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
         const uint8_t lives = r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount);
+        const uint8_t coins = r.bus.Read8(0x7E0000u | Ram::Player_CurrentCoinCount);
         r.save->Records().AddArchipelagoItem(0, MakeItem(2, ItemKind::OneUp));
+        r.save->Records().AddArchipelagoItem(0, MakeItem(2, ItemKind::Coins, 1));
         for (int f = 0; f < 10; ++f) r.Frame(0);
+        Check(r.bus.Read8(0x7E0000u | Ram::Player_CurrentCoinCount) == coins + 1,
+              "SMB2 in a level: a coin for the Bonus Chance (" + std::to_string(coins) + " -> " +
+                  std::to_string(r.bus.Read8(0x7E0000u | Ram::Player_CurrentCoinCount)) + ")");
         Check(r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount) == lives + 1 && allApplied(r),
               "SMB2 in a level: a 1-up adds a life (" + std::to_string(lives) + " -> " +
                   std::to_string(r.bus.Read8(0x7E0000u | Ram::Player_CurrentLifeCount)) + ")");
@@ -6654,22 +6860,22 @@ void CheckPWingRestock() {
                 r.save->Records().AddArchipelagoItem(0, Randomizer::MakeItem(3, Randomizer::ItemKind::InventoryItem, id));
             }
         }
-        // How many (item, player) pairs the boxes hold, and optionally take them out.
+        // How many of the items both boxes hold, copies counted (one each per
+        // player is right: the user once got two Hammers), and optionally
+        // take them out.
         auto boxes = [&](bool clear) {
-            int with = 0;
+            int copies = 0;
             for (uint16_t id : items) {
                 for (uint8_t who = 0; who < 2; ++who) {
                     const uint32_t box = 0x7E0000u | Games::SMB3::IndividualPlayerData::ReserveSlots(who);
-                    bool has = false;
                     for (uint32_t s2 = 0; s2 < 0x1C; ++s2) {
                         if (r.bus.Read8(box + s2) != id) continue;
-                        has = true;
+                        ++copies;
                         if (clear) r.bus.Write8(box + s2, 0x00);
                     }
-                    with += has ? 1 : 0;
                 }
             }
-            return with;
+            return copies;
         };
         const bool entered = EnterSmb3Panel(r, 0x2, 0x04); // the map first (the items land), then 1-1
         const int before = boxes(true);                      // used, from both boxes
@@ -6680,8 +6886,8 @@ void CheckPWingRestock() {
         const int onMap = boxes(false);
         if (received) {
             Check(entered && before == 6 && afterLevel == 6 && onMap == 6,
-                  "received: the P-Wing, Hammer and Warp Whistle are in both boxes (" + std::to_string(before) +
-                      " of 6), back after a level (" + std::to_string(afterLevel) + ") and, used on the map, back at "
+                  "received: one P-Wing, Hammer and Warp Whistle each in both boxes (" + std::to_string(before) +
+                      " copies, want 6), back after a level (" + std::to_string(afterLevel) + ") and, used on the map, back at "
                       "once (" + std::to_string(onMap) + ")");
         } else {
             Check(entered && before == 0 && afterLevel == 0 && onMap == 0,
@@ -11637,6 +11843,7 @@ void CheckSmb3GuestShellsIn23() {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (std::getenv("SOUP_UNBUFFERED")) std::setvbuf(stdout, nullptr, _IONBF, 0); // (a crash's last line, debugging)
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
@@ -11703,9 +11910,14 @@ int main(int argc, char** argv) {
     } else if (g_only == "apfiles") {
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckArchipelagoOtherGames();
         CheckApWorldFixtures();
         CheckArchipelagoGoal();
         CheckArchipelagoItems();
+    } else if (g_only == "countedbox") {
+        CheckCountedBox();
+    } else if (g_only == "apothergames") {
+        CheckArchipelagoOtherGames();
     } else if (g_only == "apworld") {
         CheckApWorldFixtures();
         CheckArchipelagoGoal();
@@ -11808,6 +12020,7 @@ int main(int argc, char** argv) {
         CheckGameSelect();
         CheckArchipelagoMultiworld();
         CheckArchipelagoSlotData();
+        CheckArchipelagoOtherGames();
         CheckApWorldFixtures();
         CheckArchipelagoGoal();
         CheckArchipelagoItems();
@@ -11817,6 +12030,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoAccess();
         CheckDeathLink();
         CheckPWingRestock();
+        CheckCountedBox();
         CheckItemSprites();
         CheckSmb3MapCurrent();
         CheckSmb3MapGraphs(-1);

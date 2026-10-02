@@ -865,6 +865,8 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
         // CODE_208452.
         onMap_ = true; // not in the cartridge: a clean point for Archipelago's items
         RestockBoxItems(); // and its reusable box items back, the box closed
+        SyncCountedBox();  // or the counted box's view of the file's inventory
+        DrawCountedBoxNumbers();
         WaitForVBlank_CODE_20801F();
         ResetSpriteOAM();
         OverworldTileAnimations();

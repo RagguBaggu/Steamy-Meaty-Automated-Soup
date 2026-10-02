@@ -193,6 +193,12 @@ bool ArchipelagoActive(UIContext& ctx);
 // Archipelago mode's files always use Enhanced Save, for every game that
 // has it; the Enhancements page shows it ticked and locked.
 bool EnhancedSaveForced(UIContext& ctx);
+// The counted item box (docs/ITEM_BOX_PLAN.md): the file whose inventory the
+// running game shows -- in any mode, not in the attract demos nor a pack's
+// test level -- and whether the box is on (the Enhancements toggle; always in
+// Archipelago mode).
+std::optional<int> InventoryFile(UIContext& ctx);
+bool CountedBoxOn(UIContext& ctx);
 // A randomized run (Randomizer mode with a record for `game`, or
 // Archipelago mode; never an attract demo): SMB3's cleared level panels can
 // always be entered again.

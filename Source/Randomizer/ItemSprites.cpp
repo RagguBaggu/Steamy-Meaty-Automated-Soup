@@ -69,6 +69,7 @@ enum class Icon : uint8_t {
     Smb3Inventory, // + the inventory item's number in the key
     Smb3OneUp,
     Smb3Drawbridge,
+    SmbCoin,
 };
 
 // The icon for `item`, and (for SMB1/The Lost Levels and SMB3's inventory)
@@ -104,6 +105,11 @@ Icon IconOf(uint32_t item, uint32_t& variant) {
         case ItemKind::Suit: variant = 4 + ItemArg(item); return Icon::Smb3Inventory; // frog 4, tanooki 5, hammer 6
         case ItemKind::InventoryItem: variant = ItemArg(item); return Icon::Smb3Inventory;
         case ItemKind::MapKey: return Icon::Smb3Drawbridge;
+        case ItemKind::Coins:
+            // SMB1's spinning coin (The Lost Levels' own colours); SMB2's and
+            // SMB3's coin items show it too.
+            variant = game == 1 ? 1 : 0;
+            return Icon::SmbCoin;
     }
     return Icon::None;
 }
@@ -143,6 +149,11 @@ bool RecipeFor(const Soup::Bus& bus, uint32_t item, SpriteRecipe& out) {
         }
         case Icon::Smb3OneUp:
             out = Mirrored(kSmb3LevelTiles + (0x50 - 0x40) * 32u, kSmb3LevelTiles + (0x51 - 0x40) * 32u, kSmb3Palettes + 2 * 0x20u);
+            return true;
+        case Icon::SmbCoin:
+            // SMB1's spinning coin at its widest (Blocks.cpp's
+            // kSpinningCoinTiles[0], $28, 16x16), OBJ palette 4: the star's row.
+            out = Square(kSmb1Tiles, 0x28, lost ? 0x0EAEA7u : 0x04B043u);
             return true;
         case Icon::Smb3Drawbridge: {
             // World 3's lowered bridge across (map tile $B2: BG tiles $36-$39,

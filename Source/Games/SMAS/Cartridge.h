@@ -183,6 +183,10 @@ public:
     // it was dropped -- a detour's guest on the frame its level ended, a game
     // returning to the shell -- which would otherwise go with it.
     std::vector<uint32_t> TakeChecks();
+    // The counted item box's changes since the last call (docs/ITEM_BOX_PLAN.md:
+    // SMB3::Game::TakeInventoryChanges), kept across a dropped module as the
+    // checks are.
+    std::vector<std::pair<uint16_t, int>> TakeInventoryChanges();
 
     // DeathLink (docs/AP1_PLAN.md §7). The lives lost since the last call, in
     // every game -- counted by the game that takes the life, so a detour's
@@ -203,6 +207,7 @@ private:
     // are replaced.
     void CarryChecks();
     std::vector<uint32_t> carriedChecks_;
+    std::vector<std::pair<uint16_t, int>> carriedInventory_;
     int carriedDeaths_ = 0;
     std::deque<uint64_t> deathLinkKillEnds_; // the frame each applied kill stops waiting for its death
     uint64_t frames_ = 0;

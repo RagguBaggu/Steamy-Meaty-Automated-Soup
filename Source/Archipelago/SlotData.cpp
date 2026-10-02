@@ -124,7 +124,7 @@ bool ParseSlotData(const std::string& text, Randomizer::ArchipelagoRun& out, std
         const json& o = *it;
         Randomizer::ArchipelagoGame& game = out.games[static_cast<size_t>(g)];
         game.present = true;
-        if (!Choice(o, "level_shuffle", {"off", "within_world", "any_world"}, 0, game.levelShuffle, error) ||
+        if (!Choice(o, "level_shuffle", {"off", "within_world", "any_world", "other_games"}, 0, game.levelShuffle, error) ||
             !Flag(o, "match_themes", game.matchThemes, error) ||
             !Choice(o, "enemy_shuffle", {"off", "own_game"}, 0, game.enemyShuffle, error) ||
             !Flag(o, "water_enemies_anywhere", game.waterEnemiesAnywhere, error) ||

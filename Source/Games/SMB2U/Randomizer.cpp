@@ -440,6 +440,13 @@ bool Game::ApplyArchipelagoItem(uint32_t item) {
         W8(Ram::Player_CurrentLifeCount, static_cast<uint8_t>(lives < 0x63 ? lives + 1 : 0x63)); // OneUp_Status01's cap of 99
         W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_1up));
     }
+    if (Randomizer::ItemKindOf(item) == Randomizer::ItemKind::Coins) {
+        // The level's coins, for its Bonus Chance (a pot's coin, Coin_Status01,
+        // counts one); kept to the two digits the screen shows.
+        const unsigned coins = R8(Ram::Player_CurrentCoinCount) + Randomizer::ItemArg(item);
+        W8(Ram::Player_CurrentCoinCount, static_cast<uint8_t>(coins > 99 ? 99 : coins));
+        W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Coin));
+    }
     return true;
 }
 

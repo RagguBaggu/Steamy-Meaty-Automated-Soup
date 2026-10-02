@@ -653,8 +653,15 @@ client, `apclientpp`.
   cancellation off the five received deaths are sent; with SMB1's kill off it
   never dies; with the hosts' counts off both detour deaths vanish; with the
   client's echo test off the sender takes its own death.
-- Still the user's: a real session against a local Archipelago server, then
-  a real multiworld (the plan's AP1.6 done-when).
+- **Done (2026-10-01): a real local multiworld, played by the user** -- the
+  plan's AP1.6 done-when. Archipelago 0.6.8's own generator and server, three
+  players on one machine: SMAS in the port, APQuest (Archipelago's demo game,
+  its own client) and Ship of Harkinian (`oot_soh.apworld` 1.4.1) as the
+  DeathLink partner. The user reported everything working. The kit
+  (`build/ap-test/`, not committed: the player YAMLs, `run.py` running the
+  checkout's scripts without its module updater, `generate`/`server`/
+  `apquest.bat`, a `smoke.py` that connects as the SMAS slot and prints its
+  `slot_data`) is described in its `README.txt`.
 
 **The location logic (2026-09-30).** The user read every level of all four
 games: SMB1, The Lost Levels and SMB2 need no power-up anywhere, and SMB3's

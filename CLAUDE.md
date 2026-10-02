@@ -1269,6 +1269,20 @@ here.
   until the "Water Land Drawbridge Controller" (`Options::drawbridges`). It
   found a level-shuffle bug: a fortress in another fortress's slot opened
   the wrong lock (`RandoState::slotLock`). See `docs/AP1_PLAN.md`.
+  **AP1's gate passed 2026-10-01** (a real local multiworld with APQuest and
+  Ship of Harkinian, played by the user), and **AP2 has started**
+  (`docs/AP2_PLAN.md`): `level_shuffle: other_games` puts the run's games in
+  one pool, a level's locations in the slot it plays in, whichever game's
+  (`ValidSharedLevelMaps`, `DealRunCharacters` on the port's side); SMB3's
+  P-Wing spots and 1-3's secret house only where SMB3 plays them. Filler is a
+  mix now (1-ups, coins, SMB3 box items), and a reusable box item no longer
+  arrives twice. **The counted item box** (`docs/ITEM_BOX_PLAN.md`, an
+  enhancement, always on in Archipelago mode): the file's inventory
+  (`Randomizer/Inventory.h`, the store's `'INVT'` chunk, kept in every mode),
+  SMB3's map box as its view (`SMB3/Inventory.cpp`: one slot per kind, the
+  cartridge's box routines read back as count changes) with the counts drawn
+  on libSoup's new guest-object overlay layer (`PPU::SetOverlayObjs`); other
+  games' slots and their sources are next.
 - `Source/Packs/` — content packs for the level/overworld editor (plan:
   `docs/EDITOR_PLAN.md`, E0 in progress since 2026-09-30). A pack is a
   folder (`pack.json` + `content.bin`) of levels in each game's own format.

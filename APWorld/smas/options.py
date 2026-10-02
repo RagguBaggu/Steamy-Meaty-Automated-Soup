@@ -25,12 +25,15 @@ class Access(Choice):
 
 
 class LevelShuffle(Choice):
-    """Shuffle each game's levels: within their worlds, or from any world. Castles, fortresses and airships
-    only trade with their own kind."""
+    """Shuffle each game's levels: within their worlds, or from any world -- or levels from other games: the
+    games in the run share one pool, so a slot in one game may play another game's level, as that game's own
+    character. Castles, fortresses and airships only trade with their own kind (a castle or an airship ends a
+    world in any game; SMB3's fortresses only trade among themselves)."""
     display_name = "Level Shuffle"
     option_off = 0
     option_within_world = 1
     option_any_world = 2
+    option_other_games = 3
     default = 0
 
 

@@ -32,6 +32,10 @@
 //   'APIT' u32 length, u8 layout, u32 count, count x (u32 item ID, u8
 //          applied): the items the server sent the file, in its order
 //          (Randomizer/Items.h), each with whether a game has taken it
+//   'INVT' u32 length, u8 layout, u16 count, count x (u16 kind, u16
+//          count): the counted item box's inventory (Randomizer/Inventory.h),
+//          sorted by kind, kinds with none left out -- the one chunk Normal
+//          mode's EX files carry too
 //   anything else: kept byte for byte and written back, so a file written by
 //   a newer port survives an older one.
 //
@@ -180,9 +184,16 @@ public:
     void AddArchipelagoItem(int file, uint32_t item);
     bool ArchipelagoItemApplied(int file, size_t index) const;
     void SetArchipelagoItemApplied(int file, size_t index);
+    // The counted item box's inventory (Randomizer/Inventory.h, the
+    // enhancement): how many of each kind the file holds. A count of 0
+    // removes the kind; AddInventory clamps at 0 and 9999.
+    const std::map<uint16_t, uint16_t>& Inventory(int file) const;
+    uint16_t InventoryCount(int file, uint16_t kind) const;
+    void SetInventoryCount(int file, uint16_t kind, uint16_t count);
+    void AddInventory(int file, uint16_t kind, int delta);
     // Everything the store keeps for `file` -- records, checks, item classes,
-    // its multiworld and any chunk it does not know -- gone, as for a file
-    // started over.
+    // its multiworld, its inventory and any chunk it does not know -- gone,
+    // as for a file started over.
     void ClearFile(int file);
 
     bool Dirty() const { return dirty_; }
@@ -205,6 +216,7 @@ private:
     std::array<std::optional<ArchipelagoLink>, kFileCount> archipelago_{};
     std::array<std::vector<uint32_t>, kFileCount> apItems_{};
     std::array<std::vector<bool>, kFileCount> apItemsApplied_{};
+    std::array<std::map<uint16_t, uint16_t>, kFileCount> inventory_{};
     bool dirty_ = false;
 };
 

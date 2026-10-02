@@ -763,7 +763,9 @@
         {"id": 2097183, "hex": "0x0020001F", "kind": "level_unlock", "arg": 31, "count": 1, "class": "progression", "name": "SMB1 8-4"},
         {"id": 3145728, "hex": "0x00300000", "kind": "progressive_power_up", "arg": 0, "count": 2, "class": "progression", "name": "SMB1 Progressive Power-Up"},
         {"id": 5242880, "hex": "0x00500000", "kind": "progressive_starman", "arg": 0, "count": 3, "class": "useful", "name": "SMB1 Progressive Starman"},
-        {"id": 8388608, "hex": "0x00800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB1 1-Up"}
+        {"id": 8388608, "hex": "0x00800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB1 1-Up"},
+        {"id": 10485761, "hex": "0x00A00001", "kind": "coins", "arg": 1, "count": 0, "class": "filler", "name": "SMB1 Coin"},
+        {"id": 10485770, "hex": "0x00A0000A", "kind": "coins", "arg": 10, "count": 0, "class": "filler", "name": "SMB1 10 Coins"}
       ],
       "enemies": {"land": ["0x00", "0x01", "0x02", "0x03", "0x04", "0x05", "0x06", "0x09", "0x0E", "0x0F", "0x10"], "water": ["0x07", "0x0A", "0x0B"], "progression": [], "kinds": {"ground": ["0x00", "0x01", "0x02", "0x03", "0x04", "0x06", "0x0E"], "tall": ["0x05"], "flier": ["0x09", "0x0F", "0x10"], "swimmer": ["0x07", "0x0A", "0x0B"], "stationary": []}, "shells": ["0x00", "0x01", "0x02", "0x03"], "shell_entries": [], "kept_entries": []}
     },
@@ -2391,7 +2393,9 @@
         {"id": 18874419, "hex": "0x01200033", "kind": "level_unlock", "arg": 51, "count": 1, "class": "progression", "name": "Lost Levels D-4"},
         {"id": 19922944, "hex": "0x01300000", "kind": "progressive_power_up", "arg": 0, "count": 2, "class": "progression", "name": "Lost Levels Progressive Power-Up"},
         {"id": 22020096, "hex": "0x01500000", "kind": "progressive_starman", "arg": 0, "count": 3, "class": "useful", "name": "Lost Levels Progressive Starman"},
-        {"id": 25165824, "hex": "0x01800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "Lost Levels 1-Up"}
+        {"id": 25165824, "hex": "0x01800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "Lost Levels 1-Up"},
+        {"id": 27262977, "hex": "0x01A00001", "kind": "coins", "arg": 1, "count": 0, "class": "filler", "name": "Lost Levels Coin"},
+        {"id": 27262986, "hex": "0x01A0000A", "kind": "coins", "arg": 10, "count": 0, "class": "filler", "name": "Lost Levels 10 Coins"}
       ],
       "enemies": {"land": ["0x00", "0x01", "0x02", "0x03", "0x05", "0x06", "0x09", "0x0E", "0x0F", "0x10"], "water": ["0x07", "0x0A", "0x0B"], "progression": [], "kinds": {"ground": ["0x00", "0x01", "0x02", "0x03", "0x06", "0x0E"], "tall": ["0x05"], "flier": ["0x09", "0x0F", "0x10"], "swimmer": ["0x07", "0x0A", "0x0B"], "stationary": []}, "shells": ["0x00", "0x01", "0x02", "0x03"], "shell_entries": [], "kept_entries": []}
     },
@@ -2849,7 +2853,9 @@
         {"id": 35651603, "hex": "0x02200013", "kind": "level_unlock", "arg": 19, "count": 1, "class": "progression", "name": "SMB2 7-2"},
         {"id": 38797312, "hex": "0x02500000", "kind": "progressive_starman", "arg": 0, "count": 3, "class": "useful", "name": "SMB2 Progressive Starman"},
         {"id": 39845888, "hex": "0x02600000", "kind": "extra_heart", "arg": 0, "count": 2, "class": "useful", "name": "SMB2 Extra Heart"},
-        {"id": 41943040, "hex": "0x02800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB2 1-Up"}
+        {"id": 41943040, "hex": "0x02800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB2 1-Up"},
+        {"id": 44040193, "hex": "0x02A00001", "kind": "coins", "arg": 1, "count": 0, "class": "filler", "name": "SMB2 Coin"},
+        {"id": 44040202, "hex": "0x02A0000A", "kind": "coins", "arg": 10, "count": 0, "class": "filler", "name": "SMB2 10 Coins"}
       ],
       "enemies": {"land": ["0x01", "0x02", "0x03", "0x04", "0x05", "0x06", "0x07", "0x08", "0x09", "0x0D", "0x0E", "0x0F", "0x10", "0x1A", "0x23", "0x24", "0x25", "0x29"], "water": [], "progression": ["0x0A", "0x0B", "0x0C", "0x12", "0x13", "0x1C", "0x1E", "0x26", "0x3B", "0x41"], "kinds": {"ground": ["0x01", "0x02", "0x03", "0x04", "0x05", "0x06", "0x07", "0x09", "0x0D", "0x0E", "0x24", "0x25", "0x29"], "tall": ["0x08", "0x1A"], "flier": ["0x0F", "0x10"], "swimmer": [], "stationary": ["0x23"]}, "shells": [], "shell_entries": [], "kept_entries": []}
     },
@@ -5810,7 +5816,16 @@
         {"id": 57671692, "hex": "0x0370000C", "kind": "inventory_item", "arg": 12, "count": 1, "class": "useful", "name": "SMB3 Warp Whistle"},
         {"id": 59768832, "hex": "0x03900000", "kind": "map_key", "arg": 0, "count": 1, "class": "progression", "name": "SMB3 Water Land Drawbridge Controller"},
         {"id": 55574528, "hex": "0x03500000", "kind": "progressive_starman", "arg": 0, "count": 3, "class": "progression", "name": "SMB3 Progressive Starman"},
-        {"id": 58720256, "hex": "0x03800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB3 1-Up"}
+        {"id": 58720256, "hex": "0x03800000", "kind": "one_up", "arg": 0, "count": 0, "class": "filler", "name": "SMB3 1-Up"},
+        {"id": 60817409, "hex": "0x03A00001", "kind": "coins", "arg": 1, "count": 0, "class": "filler", "name": "SMB3 Coin"},
+        {"id": 60817418, "hex": "0x03A0000A", "kind": "coins", "arg": 10, "count": 0, "class": "filler", "name": "SMB3 10 Coins"},
+        {"id": 57671681, "hex": "0x03700001", "kind": "inventory_item", "arg": 1, "count": 0, "class": "filler", "name": "SMB3 Super Mushroom"},
+        {"id": 57671682, "hex": "0x03700002", "kind": "inventory_item", "arg": 2, "count": 0, "class": "filler", "name": "SMB3 Fire Flower"},
+        {"id": 57671683, "hex": "0x03700003", "kind": "inventory_item", "arg": 3, "count": 0, "class": "filler", "name": "SMB3 Super Leaf"},
+        {"id": 57671687, "hex": "0x03700007", "kind": "inventory_item", "arg": 7, "count": 0, "class": "filler", "name": "SMB3 Jugem's Cloud"},
+        {"id": 57671689, "hex": "0x03700009", "kind": "inventory_item", "arg": 9, "count": 0, "class": "filler", "name": "SMB3 Starman"},
+        {"id": 57671690, "hex": "0x0370000A", "kind": "inventory_item", "arg": 10, "count": 0, "class": "filler", "name": "SMB3 Anchor"},
+        {"id": 57671693, "hex": "0x0370000D", "kind": "inventory_item", "arg": 13, "count": 0, "class": "filler", "name": "SMB3 Music Box"}
       ],
       "enemies": {"land": ["0x2F", "0x30", "0x33", "0x39", "0x3D", "0x3F", "0x40", "0x45", "0x55", "0x58", "0x6C", "0x6D", "0x6E", "0x6F", "0x70", "0x71", "0x72", "0x73", "0x74", "0x7A", "0x7B", "0x7C", "0x7E", "0x80", "0x81", "0x82", "0x86", "0x87", "0x89", "0x9F"], "water": ["0x3B", "0x61", "0x62", "0x6A", "0x77", "0x88"], "progression": [], "kinds": {"ground": ["0x30", "0x39", "0x3F", "0x40", "0x55", "0x6C", "0x6D", "0x6E", "0x70", "0x71", "0x72", "0x73"], "tall": ["0x7A", "0x7B", "0x7C", "0x7E", "0x81", "0x82", "0x86", "0x87"], "flier": ["0x2F", "0x58", "0x6F", "0x74", "0x80", "0x9F"], "swimmer": ["0x3B", "0x61", "0x62", "0x6A", "0x77"], "stationary": ["0x33", "0x3D", "0x89"]}, "shells": ["0x6C", "0x6D", "0x70"], "shell_entries": [{"list": "0x27F7A0", "offset": "0x2B", "id": "0x6C"}, {"list": "0x27F7A0", "offset": "0x2E", "id": "0x6C"}], "kept_entries": [{"list": "0x27F4F0", "id": "0x9F"}]}
     }

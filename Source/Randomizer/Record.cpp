@@ -26,6 +26,9 @@ constexpr uint32_t kTagArchipelago = Tag("APST");
 constexpr uint8_t kArchipelagoLayout = 2; // 2: access (1 reads as worlds)
 constexpr uint32_t kTagArchipelagoItems = Tag("APIT");
 constexpr uint8_t kArchipelagoItemsLayout = 1;
+constexpr uint32_t kTagInventory = Tag("INVT");
+constexpr uint8_t kInventoryLayout = 1;
+constexpr uint16_t kInventoryMax = 9999;
 
 // Record payload layout, version 1 (little-endian throughout):
 //   u8 layout version (1), u8 game, u16 generatorVersion, u8 settingsVersion,
@@ -310,6 +313,9 @@ void Store::Clear() {
     for (auto& a : apItemsApplied_) {
         a.clear();
     }
+    for (auto& v : inventory_) {
+        v.clear();
+    }
     dirty_ = false;
 }
 
@@ -482,11 +488,46 @@ void Store::SetArchipelagoItemApplied(int file, size_t index) {
     }
 }
 
+const std::map<uint16_t, uint16_t>& Store::Inventory(int file) const {
+    static const std::map<uint16_t, uint16_t> none;
+    return file >= 0 && file < kFileCount ? inventory_[static_cast<size_t>(file)] : none;
+}
+
+uint16_t Store::InventoryCount(int file, uint16_t kind) const {
+    const std::map<uint16_t, uint16_t>& inv = Inventory(file);
+    const auto it = inv.find(kind);
+    return it == inv.end() ? 0 : it->second;
+}
+
+void Store::SetInventoryCount(int file, uint16_t kind, uint16_t count) {
+    if (file < 0 || file >= kFileCount) {
+        return;
+    }
+    std::map<uint16_t, uint16_t>& inv = inventory_[static_cast<size_t>(file)];
+    count = std::min(count, kInventoryMax);
+    if (InventoryCount(file, kind) == count) {
+        return;
+    }
+    if (count == 0) {
+        inv.erase(kind);
+    } else {
+        inv[kind] = count;
+    }
+    dirty_ = true;
+}
+
+void Store::AddInventory(int file, uint16_t kind, int delta) {
+    const int count = std::clamp<int>(InventoryCount(file, kind) + delta, 0, kInventoryMax);
+    SetInventoryCount(file, kind, static_cast<uint16_t>(count));
+}
+
 void Store::ClearFile(int file) {
     if (file < 0 || file >= kFileCount) {
         return;
     }
     const size_t f = static_cast<size_t>(file);
+    dirty_ = dirty_ || !inventory_[f].empty();
+    inventory_[f].clear();
     for (auto& r : records_[f]) {
         dirty_ = dirty_ || r.has_value();
         r.reset();
@@ -534,6 +575,8 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
     apItems.clear();
     std::vector<bool>& apApplied = apItemsApplied_[static_cast<size_t>(file)];
     apApplied.clear();
+    std::map<uint16_t, uint16_t>& inventory = inventory_[static_cast<size_t>(file)];
+    inventory.clear();
 
     Reader rd(tail.data(), tail.size());
     while (!rd.AtEnd()) {
@@ -614,6 +657,20 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
+        if (tag == kTagInventory && !payload.empty() && payload[0] == kInventoryLayout) {
+            Reader vr(payload.data() + 1, payload.size() - 1);
+            const uint16_t count = vr.U16();
+            std::map<uint16_t, uint16_t> read;
+            for (uint16_t i = 0; i < count && vr.Ok(); ++i) {
+                const uint16_t kind = vr.U16();
+                const uint16_t n = vr.U16();
+                if (n != 0) read[kind] = std::min(n, kInventoryMax);
+            }
+            if (vr.Ok()) {
+                inventory = std::move(read);
+                continue;
+            }
+        }
         unknown.push_back({tag, std::move(payload)});
     }
 }
@@ -624,7 +681,7 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
     }
     bool any = !unknown_[static_cast<size_t>(file)].empty() || !checked_[static_cast<size_t>(file)].empty() ||
                !classes_[static_cast<size_t>(file)].empty() || archipelago_[static_cast<size_t>(file)].has_value() ||
-               !apItems_[static_cast<size_t>(file)].empty();
+               !apItems_[static_cast<size_t>(file)].empty() || !inventory_[static_cast<size_t>(file)].empty();
     for (const auto& r : records_[static_cast<size_t>(file)]) {
         any = any || r.has_value();
     }
@@ -679,6 +736,16 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
             it.U8(i < applied.size() && applied[i] ? 1 : 0);
         }
         w.Chunk(kTagArchipelagoItems, it.out);
+    }
+    if (const std::map<uint16_t, uint16_t>& inventory = inventory_[static_cast<size_t>(file)]; !inventory.empty()) {
+        Writer v;
+        v.U8(kInventoryLayout);
+        v.U16(static_cast<uint16_t>(inventory.size()));
+        for (const auto& [kind, n] : inventory) {
+            v.U16(kind);
+            v.U16(n);
+        }
+        w.Chunk(kTagInventory, v.out);
     }
     for (const Unknown& u : unknown_[static_cast<size_t>(file)]) {
         w.Chunk(u.tag, u.bytes);

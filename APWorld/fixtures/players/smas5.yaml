@@ -1,0 +1,10 @@
+name: Fifth
+game: Super Mario All-Stars
+Super Mario All-Stars:
+  access: both
+  level_shuffle: other_games
+  random_character: true
+  lost_levels_worlds: nine_then_a_to_d
+  smb3_locations: ["Level Clears", "Toad Houses", "Hammer Bros", "Coins"]
+  goal: any_count
+  goal_count: 2

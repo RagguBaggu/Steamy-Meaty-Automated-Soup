@@ -5,6 +5,7 @@
 
 #include "Games/SMAS/Cartridge.h"
 #include "Randomizer/Characters.h"
+#include "Randomizer/Inventory.h"
 #include "Randomizer/Items.h"
 
 namespace Games::SMAS {
@@ -49,6 +50,18 @@ void ApplyArchipelagoItems(Cartridge& cart, Randomizer::Store& store, int file) 
                 continue;
             default:
                 break;
+        }
+        // The counted item box (always on in Archipelago mode,
+        // docs/ITEM_BOX_PLAN.md): an SMB3 box item or suit goes into the
+        // file's inventory at once, whatever is running. (The reusable three
+        // are SMB3's to show whenever received: Options::restock.)
+        if (game == 3 && (kind == ItemKind::InventoryItem || kind == ItemKind::Suit)) {
+            const uint16_t arg = Randomizer::ItemArg(item);
+            const uint8_t box = static_cast<uint8_t>(kind == ItemKind::Suit ? 0x04 + arg : arg);
+            const uint16_t invKind = Randomizer::InventoryKind(3, box);
+            if (!Randomizer::InventoryReusable(invKind)) store.AddInventory(file, invKind, 1);
+            store.SetArchipelagoItemApplied(file, i);
+            continue;
         }
         if (running != game || waiting[game]) {
             waiting[game] = true;

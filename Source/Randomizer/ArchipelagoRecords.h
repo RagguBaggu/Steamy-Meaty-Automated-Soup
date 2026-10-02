@@ -30,6 +30,11 @@ bool ValidLevelMap(uint8_t game, const GameSettings& settings, const std::vector
 // when it cannot be played: no games, an unknown format, an option this build
 // does not have, or a level map ValidLevelMap refuses.
 std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::string& error);
+// Levels from other games (AP2): the maps of the games whose shuffle is
+// "other_games", checked as one pool -- every level of theirs the run plays
+// dealt once, to a slot of its kind. True when none of them sends a map
+// (the port deals the pool itself).
+bool ValidSharedLevelMaps(const ArchipelagoRun& run, const GameSettings (&settings)[kGameCount], std::string& why);
 
 // The goal (docs/AP1_PLAN.md §10.5), as the APWorld's completion condition
 // reads it. A game is beaten when its final boss's level is cleared --

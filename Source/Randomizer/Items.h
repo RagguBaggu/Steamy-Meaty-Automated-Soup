@@ -30,6 +30,7 @@ enum class ItemKind : uint8_t {
     InventoryItem = 7,      // SMB3: an item for the map's inventory (the P-wing, §10.6)
     OneUp = 8,              // every game: an extra life (filler)
     MapKey = 9,             // SMB3: something that changes the map for good (Smb3MapKey)
+    Coins = 10,             // every game: coins, as many as the argument (filler)
 };
 
 // Archipelago's classification, as the catalogue suggests it to the APWorld.
@@ -42,6 +43,14 @@ enum class Smb3Suit : uint8_t { Frog = 0, Tanooki = 1, Hammer = 2 };
 inline constexpr uint16_t kSmb3InventoryPWing = 0x08;
 inline constexpr uint16_t kSmb3InventoryHammer = 0x0B;      // breaks a map boulder
 inline constexpr uint16_t kSmb3InventoryWarpWhistle = 0x0C;
+// SMB3's box items dealt as filler (the user, 2026-10-01): one each into the
+// box, any kind whatever the tiers held -- using one is capped like a found
+// power-up (the box offer, BoxOffer.h). Not the suits (their own unlocks) nor
+// the reusable three.
+inline constexpr uint16_t kSmb3BoxFiller[] = {0x01, 0x02, 0x03, 0x07, 0x09, 0x0A, 0x0D};
+// The coin items' amounts.
+inline constexpr uint16_t kCoinItems[] = {1, 10};
+
 // SMB3's map keys (ItemKind::MapKey's argument). The Water Land Drawbridge
 // Controller lowers world 3's drawbridges for good -- in a run with the
 // drawbridge option (GameSettings::logicEnhancements bit 1), which keeps them
