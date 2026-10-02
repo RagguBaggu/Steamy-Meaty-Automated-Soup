@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
     const char* shotFile = nullptr;
     const char* uiShotFile = nullptr;
     std::string uiTab;
-    int uiSelect = 0;
+    int uiSelect = -1; // (-1: no --ui-select, the selection left as it opens)
     const char* uiPack = nullptr;
     int uiCopyWorld = -1;
     const char* uiScript = nullptr;
@@ -576,12 +576,14 @@ int main(int argc, char** argv) {
     // The randomizer's maps: their folder, opened when it is there (a copy of
     // a world into it starts one).
     bool openOnMaps = randomizerMaps;
+    int openOnMap = -1; // the map picked once the maps tab is up (switching to it picks its first entry)
     if (randomizerMaps && !uiPack) {
         packFolder = "Source/Randomizer/Maps/hub";
         std::string error;
         if (std::filesystem::exists(std::filesystem::path(packFolder) / "pack.json")) {
             pack = Packs::Load(packFolder, error);
             packStatus = pack ? "Opened " + packFolder + "." : "Not opened: " + error;
+            if (pack && !pack->maps.empty()) openOnMap = kPackMapBase; // the hub's first map, its inspector open
         } else {
             packStatus = "No hub yet: copy a world (World 9 is the warp zone) into it to start one; Save writes " + packFolder + ".";
         }
@@ -702,6 +704,9 @@ int main(int argc, char** argv) {
             GameFrame(false, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
             if (!title && wram[0x0729] == 0x0D) break; // Overworld_CurrentProcess: the map engine idle
         }
+        // Those frames ran at once, and each queued its audio: dropped, or
+        // the map's sound would play seconds behind its picture.
+        audio.Flush();
         status.clear();
     };
 
@@ -1072,24 +1077,34 @@ int main(int argc, char** argv) {
                           track ? track->Label().c_str() : "(no SMB1 track)", loud, silent);
             check(loud > 100.0 && silent == 0.0, line);
 
-            // The import takes an .spc and nothing else.
-            const std::string spcPath = (std::filesystem::temp_directory_path() / "smas_editor_selftest.spc").string();
+            // The import takes an .spc and nothing else, by the path as it is
+            // pasted: in a folder whose name has spaces and a letter outside
+            // the ANSI code page, in Explorer's "Copy as path" quotes with a
+            // space after.
+            const std::filesystem::path folder =
+                std::filesystem::temp_directory_path() / std::filesystem::path(std::u8string(u8"smas editor \u00E9 test"));
+            const std::filesystem::path spcPath = folder / "self test.spc";
             std::vector<uint8_t> bytes;
             std::string why;
             bool wrote = false;
             if (track) {
                 if (const auto spc = Packs::TrackSpc(assets, *track)) {
-                    if (std::FILE* out = std::fopen(spcPath.c_str(), "wb")) {
-                        wrote = std::fwrite(spc->data(), 1, spc->size(), out) == spc->size();
-                        std::fclose(out);
-                    }
+                    std::error_code ec;
+                    std::filesystem::create_directories(folder, ec);
+                    std::ofstream out(spcPath, std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(spc->data()), static_cast<std::streamsize>(spc->size()));
+                    wrote = static_cast<bool>(out);
                 }
             }
-            const bool takes = wrote && Editor::ReadSpcFile(spcPath, bytes, why);
+            const std::u8string u8 = spcPath.u8string();
+            const std::string pasted = "\"" + std::string(u8.begin(), u8.end()) + "\" ";
+            const bool takes = wrote && Editor::ReadSpcFile(pasted, bytes, why);
+            const std::string takeWhy = why;
             const bool refuses = !Editor::ReadSpcFile(argv[0], bytes, why);
-            std::filesystem::remove(spcPath);
-            check(takes && refuses, std::string("the import takes an .spc (") + (takes ? "yes" : "NO") + ") and refuses the editor's own .exe (" +
-                                        (refuses ? "yes" : "NO") + ")");
+            std::error_code ec;
+            std::filesystem::remove_all(folder, ec);
+            check(takes && refuses, std::string("the import takes an .spc pasted as a quoted path in a non-ANSI folder (") +
+                                        (takes ? "yes" : "NO: " + takeWhy) + ") and refuses the editor's own .exe (" + (refuses ? "yes" : "NO") + ")");
 
             // 1-1 played from the list with a pack open plays the pack's
             // music for $25; with none, the cartridge's.
@@ -1157,7 +1172,7 @@ int main(int argc, char** argv) {
             --scriptWait;
             return;
         }
-        if (uiShotFrames == 3) selected = uiSelect; // (once the tab is up: switching to it picks its first entry)
+        if (uiShotFrames == 3 && uiSelect >= 0) selected = uiSelect; // (once the tab is up: switching to it picks its first entry)
         if (uiShotFrames < 5 || scriptAt >= scriptLines.size()) return;
         std::istringstream line(scriptLines[scriptAt++]);
         std::string op;
@@ -1375,6 +1390,10 @@ int main(int argc, char** argv) {
             if (ImGui::BeginTabItem("maps", nullptr, pickMaps ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (gameTab != kMapsTab) selected = 0;
                 gameTab = kMapsTab;
+                if (openOnMap >= 0) {
+                    selected = openOnMap;
+                    openOnMap = -1;
+                }
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -1726,7 +1745,7 @@ int main(int argc, char** argv) {
         } else if (uiShotFile) {
             // --ui-shot: the tab's entry picked once the tab is up, a few
             // frames for the canvas and the layout, then the picture.
-            if (uiShotFrames == 1) selected = uiSelect;
+            if (uiShotFrames == 1 && uiSelect >= 0) selected = uiSelect;
             if (++uiShotFrames == 6) {
                 int w = 0, h = 0;
                 const std::vector<uint32_t> pixels = host.Capture(w, h);

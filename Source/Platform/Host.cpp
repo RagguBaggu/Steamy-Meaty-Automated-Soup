@@ -220,6 +220,13 @@ void AudioOut::PumpFrame(Soup::Audio::ISongProvider& provider) {
     SDL_SetAudioStreamFrequencyRatio(stream_, playbackRatio_);
 }
 
+void AudioOut::Flush() {
+    if (stream_) SDL_ClearAudioStream(stream_);
+    queuedFramesEma_ = kTargetQueuedFrames;
+    playbackRatio_ = 1.0f;
+    if (stream_) SDL_SetAudioStreamFrequencyRatio(stream_, playbackRatio_);
+}
+
 void AudioOut::SetGain(float gain) {
     if (stream_) SDL_SetAudioStreamGain(stream_, gain);
 }

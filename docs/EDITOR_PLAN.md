@@ -2271,3 +2271,22 @@ Nothing wrong was found, and nothing changed in what plays:
   targets, the control register, the timers' counters). It now writes
   them as blargg's `save_spc` does: `Snes_Spc::save_spc_ram`, a local
   change to the vendored core recorded in its README.
+
+### More from play-testing (2026-10-02)
+
+- **Importing an `.spc` said "cannot open"** for a path pasted with
+  Explorer's "Copy as path" quotes, and `std::fopen` could not open a name
+  outside the ANSI code page. The picker now trims the quotes and spaces,
+  opens through a UTF-8 `std::filesystem::path`, says whether the file is
+  missing or will not open, and has a Browse... button
+  (`SDL_ShowOpenFileDialog`, `.spc` filtered). The editor self-test pastes
+  a quoted path into a folder named `smas editor é test`; without the quote
+  handling it fails.
+- **`--randomizer-maps` opened on the cartridge's World 1**, whose read-only
+  view has no inspector, so the hub looked as if its menu had gone. It opens
+  on the hub's first map. (`--ui-shot` without `--ui-select` now leaves the
+  selection as it opens.)
+- **"Play this map" played its sound seconds late.** Getting onto the map
+  runs SMB3's title and a new game at once, and every one of those frames
+  queued its audio. `Platform::AudioOut::Flush` drops it once the map is
+  reached (the engine still ran every frame, so it stays where the game is).

@@ -107,6 +107,9 @@ public:
     void PumpFrame(Soup::APU& apu);
     void PumpFrame(Soup::Audio::ISongProvider& provider); // the editor's music preview
     void SetGain(float gain);
+    // Everything queued for the device dropped: after frames run faster than
+    // real time (a fast-forward), whose audio would otherwise play late.
+    void Flush();
     double QueuedFrames() const { return queuedFramesEma_; } // smoothed
     float PlaybackRatio() const { return playbackRatio_; }
 

@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cctype>
 #include <filesystem>
+#include <fstream>
+#include <mutex>
+
+#include <SDL3/SDL.h>
 
 #include <imgui.h>
 
@@ -43,15 +48,54 @@ void MusicPreview::RenderAudio(int16_t* out, size_t frameCount, int) {
     }
 }
 
-bool ReadSpcFile(const std::string& path, std::vector<uint8_t>& bytes, std::string& why) {
-    std::FILE* in = std::fopen(path.c_str(), "rb");
+namespace {
+
+// A path as typed or pasted: spaces and Explorer's "Copy as path" quotes
+// taken off, and read as UTF-8 (what ImGui and SDL's dialog give), so a
+// name outside the ANSI code page opens too.
+std::filesystem::path PathFromText(std::string text) {
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.pop_back();
+    size_t start = 0;
+    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start]))) ++start;
+    text = text.substr(start);
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') text = text.substr(1, text.size() - 2);
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+}
+
+std::string Utf8(const std::filesystem::path& p) {
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+// The "Browse..." dialog's answer (SDL_ShowOpenFileDialog calls back on a
+// thread of its choosing): polled by the picker under a lock.
+struct SpcDialog {
+    std::mutex mutex;
+    std::string path;
+    bool ready = false;
+};
+SpcDialog spcDialog;
+
+void OnSpcChosen(void*, const char* const* files, int) {
+    if (!files || !files[0]) return; // cancelled
+    std::lock_guard<std::mutex> lock(spcDialog.mutex);
+    spcDialog.path = files[0];
+    spcDialog.ready = true;
+}
+
+} // namespace
+
+bool ReadSpcFile(const std::string& text, std::vector<uint8_t>& bytes, std::string& why) {
+    const std::filesystem::path path = PathFromText(text);
+    std::ifstream in(path, std::ios::binary);
     if (!in) {
-        why = "cannot open " + path;
+        std::error_code ec;
+        why = std::filesystem::exists(path, ec) ? "cannot open " + Utf8(path) + " (is it in use?)" : "no file at " + Utf8(path);
         return false;
     }
     bytes.assign(0x10200, 0);
-    bytes.resize(std::fread(bytes.data(), 1, bytes.size(), in));
-    std::fclose(in);
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(in.gcount()));
     static const char kSignature[] = "SNES-SPC700 Sound File Data";
     if (bytes.size() < 0x10180 || std::memcmp(bytes.data(), kSignature, sizeof kSignature - 1) != 0) {
         why = "not an .spc file";
@@ -110,16 +154,30 @@ bool DrawMusicPicker(Packs::MusicChoice& choice, MusicPickerHost& host, bool hur
         case Packs::MusicChoice::Kind::File: {
             if (host.pack) changed = FileCombo("File", choice.file, *host.pack, false) || changed;
             // Importing: a path, read as an .spc into the pack.
-            static char path[512] = "";
+            static char path[1024] = "";
             static std::string importNote;
-            ImGui::InputText("##spcpath", path, sizeof path);
+            {
+                std::lock_guard<std::mutex> lock(spcDialog.mutex);
+                if (spcDialog.ready) {
+                    std::snprintf(path, sizeof path, "%s", spcDialog.path.c_str());
+                    spcDialog.ready = false;
+                }
+            }
+            ImGui::SetNextItemWidth(-160.0f);
+            ImGui::InputTextWithHint("##spcpath", "a path, or Browse", path, sizeof path);
+            ImGui::SameLine();
+            if (ImGui::Button("Browse...")) {
+                static const SDL_DialogFileFilter kFilters[] = {{"SPC music", "spc"}, {"All files", "*"}};
+                SDL_ShowOpenFileDialog(OnSpcChosen, nullptr, nullptr, kFilters, 2, nullptr, false);
+            }
             ImGui::SameLine();
             if (ImGui::Button("Import .spc") && host.pack) {
                 std::vector<uint8_t> bytes;
                 if (ReadSpcFile(path, bytes, importNote)) {
-                    std::string name = std::filesystem::path(path).filename().string();
+                    const std::filesystem::path from = PathFromText(path);
+                    std::string name = Utf8(from.filename());
                     for (int n = 2; host.pack->FindMusic(name); ++n) {
-                        name = std::filesystem::path(path).stem().string() + " (" + std::to_string(n) + ").spc";
+                        name = Utf8(from.stem()) + " (" + std::to_string(n) + ").spc";
                     }
                     host.pack->musicFiles.push_back({name, std::move(bytes)});
                     choice.file = name;
