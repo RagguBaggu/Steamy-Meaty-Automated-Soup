@@ -100,6 +100,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = ctx.pack->SmbSource(Packs::Game::Smb1);
         smb1.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smb1);
+        smb1.campaign = ctx.pack->SmbCampaign(Packs::Game::Smb1); // its worlds (E5 step 4)
     }
     cart->Smb1().SetOptions(smb1);
 
@@ -142,6 +143,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smbll.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = ctx.pack->SmbSource(Packs::Game::Smbll);
         smbll.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smbll);
+        smbll.campaign = ctx.pack->SmbCampaign(Packs::Game::Smbll); // its worlds (E5 step 4)
     }
     cart->Smbll().SetOptions(smbll);
 

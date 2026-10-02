@@ -261,8 +261,18 @@ public:
         // And the music it gives an area in place of its own song
         // (SetLevelMusic). Unset: the cartridge's.
         SmbAreaMusic areaMusic;
+        // And its campaign (docs/EDITOR_PLAN.md, E5 step 4; Campaign.cpp):
+        // the worlds as the pack plays them. Unset: the cartridge's.
+        SmbCampaignPtr campaign;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // Where the current player is in Options::campaign (`in` false: not in
+    // its worlds -- none, or an Add campaign's start in the cartridge's).
+    struct CampaignPlaceInfo {
+        bool in = false;
+        uint8_t world = 0, level = 0;
+    };
+    CampaignPlaceInfo DebugCampaignPlace() const;
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // The counted box's start effects taken since the last call (their
@@ -573,6 +583,34 @@ private:
     void RandoRestoreAfterSave();
     uint8_t RandoFirstArea(uint8_t world, uint8_t display) const;
     uint8_t RandoMainArea(uint8_t world, uint8_t display) const;
+
+    // --- A content pack's campaign (Campaign.cpp) ---
+    // Not in the cartridge. Each player's place in Options::campaign; the
+    // counters hold the content's coordinates while a level plays, as the
+    // randomizer's do.
+    struct CampaignSlot {
+        bool in = false;        // in the campaign's worlds
+        bool inContent = false; // the counters hold the place's content
+        uint8_t world = 0, level = 0;
+    };
+    bool CampaignOn() const;
+    // The level sources' `packLevel`: a test start's pack level, else the
+    // campaign's (kCartridgeLevelOnly for its cartridge levels), else -1.
+    int16_t QueryPackLevel() const;
+    void CampaignNext(CampaignSlot& slot) const;
+    // LoadLevelID: the place -> its content's counters. True if it did.
+    bool CampaignEnter();
+    // The flagpole: the place moved on (true inside: into its world's
+    // fourth level, for the hidden 1-up); nothing: no campaign.
+    std::optional<bool> CampaignFlagpole();
+    void CampaignAtAxe();          // ReachedCastleAxe: the world counter -> what the world counts as
+    bool CampaignCutsceneFinish(); // Cutscene_Finish: true when it moved the run on
+    bool CampaignWarp(uint8_t world); // a warp to world `world`: the campaign's; true: reload the level ID
+    void CampaignGameOver();       // GameOver_Confirm: a continue restarts the place's world
+    void CampaignStart();          // TitleScreen_StartGame: the file's place, or game select's pick
+    std::array<uint8_t, 2> CampaignPlace(const CampaignSlot& slot) const; // the file's world and level for it
+    void CampaignSaveStart();      // SaveGame: the place into the file, and its counters
+    void CampaignSaveEnd();
     void LoadLevelHeader();                      // CODE_04C041 (line 23349)
     void ApplyLevelSource();                     // not in the cartridge: Options::levelSource
     void SetGrowVineAtLevelEntranceFlag();       // CODE_04C10B
@@ -1254,6 +1292,12 @@ private:
     bool randoArmed_ = false;
     std::array<std::array<uint8_t, 3>, 2> randoSaveStash_{}; // RandoSlotCountersForSave
     std::array<bool, 2> randoSaveStashed_{};
+    // The campaign (Campaign.cpp): [0] the current player, [1] the other,
+    // swapped with the counters.
+    std::array<CampaignSlot, 2> campaign_{};
+    int16_t campaignPackLevel_ = -1;
+    std::array<uint8_t, 6> campaignSaveStash_{}; // CampaignSaveStart
+    bool campaignSaveStashed_ = false;
 
     // ---- Direct page / low WRAM ($0000-$00FF) ----
     uint8_t& frameCounter_ = wram_[0x0009];     // RAM_SMB1_Global_FrameCounter $0009

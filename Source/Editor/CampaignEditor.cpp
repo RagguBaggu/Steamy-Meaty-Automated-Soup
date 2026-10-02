@@ -323,6 +323,20 @@ void CampaignEditor::DrawInspector() {
     if (!world) return;
 
     ImGui::SeparatorText(("World " + Packs::CampaignShownLabel(*c, static_cast<size_t>(world_))).c_str());
+    // A new game picked at this world in game select (the file's world byte
+    // goes to 8 / D, so a Replace campaign's later worlds start from there).
+    if (host_.play) {
+        const int most = game_ == Packs::Game::Smbll ? 13 : 8;
+        ImGui::BeginDisabled(c->mode == Packs::CampaignMode::Add ? world_ != 0 : world_ >= most);
+        if (ImGui::SmallButton("Play the campaign from here")) host_.play(game_, c->mode == Packs::CampaignMode::Add ? -1 : world_);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip(c->mode == Packs::CampaignMode::Add
+                                  ? "An Add campaign starts after the cartridge's last world: play from its first,\n"
+                                    "which comes after the cartridge's last castle."
+                                  : "As a new game picked at this world in game select. Esc stops.");
+        }
+    }
     char label[2] = {world->label.empty() ? '\0' : world->label[0], '\0'};
     ImGui::SetNextItemWidth(40.0f);
     if (ImGui::InputText("Label", label, sizeof label, ImGuiInputTextFlags_CharsUppercase)) {

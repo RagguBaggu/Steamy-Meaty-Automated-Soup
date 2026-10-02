@@ -85,6 +85,38 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
             case Game::Smb2u: error = "SMB2 levels are not supported yet (docs/EDITOR_PLAN.md, E8)"; return nullptr;
         }
     }
+    // The SMB1 / The Lost Levels campaigns (E5 step 4): what each world
+    // shows, what it counts as, and its levels by content ID.
+    for (const Campaign& campaign : pack.campaigns) {
+        auto playable = std::make_shared<Games::SmbCampaign>();
+        playable->add = campaign.mode == CampaignMode::Add;
+        for (size_t w = 0; w < campaign.worlds.size(); ++w) {
+            const CampaignWorld& world = campaign.worlds[w];
+            if (world.levels.empty()) continue;
+            Games::SmbCampaignWorld out;
+            const std::optional<uint8_t> tile = CampaignLabelTile(CampaignShownLabel(campaign, w));
+            out.shown = static_cast<uint8_t>(tile ? *tile - 1 : 0x23); // past Z: the font's last tile
+            out.countsAs = world.countsAs;
+            out.hard = world.hard;
+            for (const CampaignLevel& level : world.levels) {
+                Games::SmbCampaignLevel l;
+                if (level.kind == CampaignLevel::Kind::Pack) {
+                    const Level* found = pack.Find(level.name);
+                    if (found == nullptr || found->game != campaign.game) {
+                        error = "the campaign names level \"" + level.name + "\", which the pack does not have for that game";
+                        return nullptr;
+                    }
+                    l.packLevel = static_cast<int16_t>(found - pack.levels.data());
+                } else {
+                    l.world = level.world;
+                    l.display = level.level;
+                }
+                out.levels.push_back(l);
+            }
+            playable->worlds.push_back(std::move(out));
+        }
+        if (!playable->worlds.empty()) installed->smbCampaigns_[campaign.game == Game::Smbll ? 1 : 0] = playable;
+    }
     if (!pack.maps.empty() && !installed->PlaceSmb3Maps(pack, bus, error)) return nullptr;
     installed->layout_.MapOnto(bus);
     return installed;
@@ -269,6 +301,7 @@ bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
 
 const Installed::SmbLevel* Installed::FindSmb(int g, const Games::SmbAreaQuery& q, uint16_t& key) const {
     key = CanonicalSlot(g, q.world, q.level);
+    if (q.packLevel == Games::kCartridgeLevelOnly) return nullptr; // a campaign's cartridge level
     int index = q.packLevel;
     if (index < 0) {
         const auto slot = smb_[g].find(key);

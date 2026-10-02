@@ -56,7 +56,7 @@
 // button does, and picks the copy. `--ui-script FILE` then drives it, a line
 // a frame (after `wait N`, N frames): `tool N` (0 tiles, 1 panels, 2
 // sprites, 3 start, 4 locks), `brush HEX`, `pick-panel N` (the panels tool, its Nth panel picked), `zoom N` (0 fit, 1-4), `level-area N` / `pick-object N` / `pick-sprite N` / `move-picked X ROW` / `delete-picked` /
-// `add-object K X ROW` / `add-sprite K X ROW` (K: the palette's index) / `level-undo` / `level-redo` / `new-level` / `campaign` and `campaign-*` (main.cpp's handler) / `add-area T` / `remove-area` / `remember-level` and the checks
+// `add-object K X ROW` / `add-sprite K X ROW` (K: the palette's index) / `level-undo` / `level-redo` / `new-level` / `campaign` and `campaign-*` (main.cpp's handler: `campaign-play W`, `campaign-place W L CW CL`) / `add-area T` / `remove-area` / `remember-level` and the checks
 // `expect-level-remembered`, `expect-areas N`,
 // `expect-entries OBJECTS SPRITES` / `expect-picked-at X ROW` (the level editor), `click S C R` / `rclick S C R`
 // (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
@@ -340,6 +340,7 @@ int main(int argc, char** argv) {
     bool playing = false;           // the viewport shows the game and the pads drive it
     std::string playingName;        // "SMB1 1-2"
     std::optional<Games::ForeignRequest> playingRequest;
+    bool playingCampaign = false; // PlayCampaign: a game's own run, not a test start
     const EditorGame* playingGame = nullptr;
     std::vector<TestLine> results;  // newest last
     std::string status;
@@ -414,6 +415,7 @@ int main(int argc, char** argv) {
     // it carries into the next.
     auto StopPlaying = [&]() {
         playing = false;
+        playingCampaign = false;
         if (musicPack) {
             Packs::ClearExpansion(machine.bus);
             musicPack.reset();
@@ -495,7 +497,11 @@ int main(int argc, char** argv) {
     },
                                      [&] { mapEditor.MarkDirty(); }});
     // The SMB1 / The Lost Levels campaign editor (E5 step 3).
-    Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); }});
+    std::function<void(Packs::Game, int)> playCampaign; // PlayCampaign, below
+    Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); },
+                                           [&](Packs::Game game, int world) {
+                                               if (playCampaign) playCampaign(game, world);
+                                           }});
     // The selected cartridge level's areas, as Pack::areaMusic names them
     // (SMB1/SMBLL: the area byte; SMB3: its level data's address), with a
     // label each -- worked out once per selection.
@@ -648,11 +654,13 @@ int main(int argc, char** argv) {
         smb1.levelEntry = installed.SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = installed.SmbSource(Packs::Game::Smb1);
         smb1.areaMusic = installed.SmbMusic(Packs::Game::Smb1);
+        smb1.campaign = installed.SmbCampaign(Packs::Game::Smb1);
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         smbll.levelEntry = installed.SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = installed.SmbSource(Packs::Game::Smbll);
         smbll.areaMusic = installed.SmbMusic(Packs::Game::Smbll);
+        smbll.campaign = installed.SmbCampaign(Packs::Game::Smbll);
         cart->Smbll().SetOptions(smbll);
         Games::SMB3::Game::Options smb3;
         smb3.levelSource = installed.Smb3Source();
@@ -706,7 +714,9 @@ int main(int argc, char** argv) {
             results.push_back({playingName, test.result, static_cast<double>(test.frames) / Platform::kSnesFrameHz});
         }
         // A level under test ends with the testing; a map, back at the shell.
-        if (playMap >= 0 ? cart->ActiveGameX2() == 0 : !cart->Testing()) StopPlaying();
+        // A map or a campaign plays as a game's own run (no test start): it
+        // ends when the game hands back to the shell.
+        if (playMap >= 0 || playingCampaign ? cart->ActiveGameX2() == 0 : !cart->Testing()) StopPlaying();
     };
 
     // Play pack map `index`: the pack laid onto the machine before a fresh
@@ -762,6 +772,42 @@ int main(int argc, char** argv) {
         packStatus = "A new level; not saved yet.";
         return true;
     };
+
+    // Play a pack's SMB1 / The Lost Levels campaign (E5 step 4) from world
+    // `world`, as a new game picked there in game select (the campaign plays
+    // only in a game's own run, never in a test start); -1: an Add
+    // campaign, from the cartridge's 1-1.
+    auto PlayCampaign = [&](Packs::Game which, int world) {
+        if (!cart || !pack) return;
+        std::string error;
+        Packs::ClearExpansion(machine.bus);
+        playPack = Packs::Installed::Install(*pack, machine.bus, error, &assets);
+        if (!playPack) {
+            status = "Can't play it: " + error;
+            return;
+        }
+        const EditorGame& game = which == Packs::Game::Smbll ? kGames[1] : kGames[0];
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        machine.bus.Write8(0x70000E, 0x00); // the save file the launch reads
+        cart->DebugLaunchFromGameSelect(GameX2(game), static_cast<uint8_t>(world < 0 ? 0 : world), 0x00);
+        playMap = -1;
+        playing = true;
+        playingCampaign = true;
+        playingName = world < 0 ? std::string("the campaign") : "the campaign from world " + std::to_string(world + 1);
+        playingRequest.reset();
+        playingGame = &game;
+        const uint8_t* wram = machine.bus.Wram();
+        for (int f = 0; f < 3000 && playing; ++f) {
+            const bool title = wram[0x0770] == 0x00; // the title, until a game starts
+            GameFrame(false, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
+            if (wram[0x0770] == 0x01 && wram[0x0772] == 0x03 && wram[0x000F] == 0x08) break; // in control
+        }
+        audio.Flush();
+        status.clear();
+    };
+
+    playCampaign = PlayCampaign;
 
     auto PlayMap = [&](int index) {
         if (!cart || !pack || index < 0 || index >= static_cast<int>(pack->maps.size())) return;
@@ -1463,6 +1509,35 @@ int main(int argc, char** argv) {
                 int by = 0;
                 line >> by;
                 ok = campaignEditor.MoveLevel(std::atoi(a.c_str()), by);
+            } else if (op == "campaign-play") {
+                // From world A (1-based), as the inspector's button.
+                PlayCampaign(kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1, std::atoi(a.c_str()) - 1);
+                ok = playing;
+            } else if (op == "campaign-place") {
+                // expect: the running game's place is world A, level B (1-based), with the
+                // level counters ($075F, $075C) C and D (1-based)
+                int level = 0, w = 0, l = 0;
+                line >> level >> w >> l;
+                const bool smbll = playingGame == &kGames[1];
+                struct {
+                    bool in;
+                    int world, level;
+                } place{};
+                if (smbll) {
+                    const auto p = cart->Smbll().DebugCampaignPlace();
+                    place = {p.in, p.world, p.level};
+                } else {
+                    const auto p = cart->Smb1().DebugCampaignPlace();
+                    place = {p.in, p.world, p.level};
+                }
+                const uint8_t* wram = machine.bus.Wram();
+                char what[160];
+                std::snprintf(what, sizeof what, "the campaign plays world %s level %d, the counters %d-%d (it is %d-%d, %d-%d)", a.c_str(),
+                              level, w, l, place.world + 1, place.level + 1, wram[0x075F] + 1, wram[0x075C] + 1);
+                scriptCheck(playing && place.in && place.world + 1 == std::atoi(a.c_str()) && place.level + 1 == level &&
+                                wram[0x075F] + 1 == w && wram[0x075C] + 1 == l,
+                            what);
+                return;
             } else if (op == "campaign-undo") {
                 campaignEditor.Undo();
                 ok = true;
@@ -1489,7 +1564,7 @@ int main(int argc, char** argv) {
                 scriptCheck(got == want, "the campaign is \"" + want + "\" (it is \"" + got + "\")");
                 return;
             }
-            scriptCheck(ok, op + (a.empty() ? "" : " " + a));
+            scriptCheck(ok, op + (a.empty() ? "" : " " + a) + (ok || status.empty() ? "" : " (" + status + ")"));
         } else if (op == "new-level") {
             scriptCheck(NewPackLevel(kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1), "a new level from the template");
         } else if (op == "add-area") {

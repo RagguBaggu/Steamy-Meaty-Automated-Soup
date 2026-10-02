@@ -507,6 +507,19 @@ void Game::PlayerState05_LevelEndWalk() {
     ReportLevelClear();  // not in the cartridge: the check catalogue (Randomizer/Checks.h)
     if (EndForeignLevel(ForeignResult::Cleared)) return; // not in the cartridge: a guest's level is over
     RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
+    // Not in the cartridge: a pack's campaign moves its own place on, the
+    // hidden 1-up armed as below on the way into a world's fourth level, and
+    // the next level loaded as CODE_0DB0D7 does (no 9-4 roll-over).
+    if (const std::optional<bool> fourth = CampaignFlagpole()) {
+        if (*fourth && unknownRAM0748_ >= kHidden1upCoinThreshold) {
+            ++canFindHidden1upFlag_;
+        }
+        LoadLevelID();
+        ++unknownRAM0757_;
+        FadeOutAndRestartState();
+        currentStartingScreen_ = 0x00;
+        return;
+    }
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {
         // `LDY $075F` is left over from SMB1's per-world table and nothing
@@ -617,6 +630,8 @@ bool Game::SwapToOtherPlayer() {
     // counters, and hard mode -- kept once for the run -- is the new
     // player's level's, or the run's own again.
     std::swap(rando_[0], rando_[1]);
+    std::swap(campaign_[0], campaign_[1]); // and campaign place (Campaign.cpp), with its content's hard mode
+    if (CampaignOn() && campaign_[0].in && campaign_[0].inContent) CampaignHardMode(campaign_[0]);
     if (rando_[0].inContent) {
         hardModeActiveFlag_ = currentWorld_ >= 0x09 ? 0x01 : 0x00;
         useHardModeEnemyBehaviorFlag_ = hardModeActiveFlag_;

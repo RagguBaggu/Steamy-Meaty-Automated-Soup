@@ -20,6 +20,9 @@ class CampaignEditor {
 public:
     struct Host {
         std::function<void()> edited; // after every change: the pack is now unsaved
+        // Play the campaign from world `world` (0-based), as a new game picked
+        // there in game select starts it. Unset: no button.
+        std::function<void(Packs::Game game, int world)> play;
     };
     explicit CampaignEditor(Host host) : host_(std::move(host)) {}
 

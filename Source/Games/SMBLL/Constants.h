@@ -180,6 +180,7 @@ inline constexpr uint32_t kSRAM_RunningDemoFlag = 0x701FF2;
 // being read out of the demo flag and the byte after it: every level
 // started as 1-1, and a demo would have started world 2.
 inline constexpr uint32_t kSRAM_InitialSelectedWorld = 0x700008;
+inline constexpr uint32_t kSRAM_CurrentSaveFile = 0x70000E; // SRAM_SMAS_Global_CurrentSaveFile
 inline constexpr uint32_t kSRAM_InitialSelectedLevel = 0x700009;
 inline constexpr uint32_t kSRAM_Controller1PluggedInFlag = 0x701FF4;
 inline constexpr uint32_t kSRAM_Controller2PluggedInFlag = 0x701FF6;

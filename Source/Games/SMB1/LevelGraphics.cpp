@@ -887,7 +887,7 @@ void Game::SetLevelMusic() {
                 // Not in the cartridge: a pack's music for the area's own song
                 // (not the pipe cutscene's), before the port write sends it.
                 const auto r = useClass ? options_.areaMusic({sublevelIDAndTileset_, currentWorld_, currentLevel_,
-                                                              hardModeActiveFlag_ != 0, foreignPackLevel_})
+                                                              hardModeActiveFlag_ != 0, QueryPackLevel()})
                                         : std::nullopt;
                 apu_.SongProvider().SetReplacements(r ? std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{{a, *r}}
                                                       : std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{});

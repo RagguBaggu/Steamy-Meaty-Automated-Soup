@@ -112,6 +112,8 @@ void Game::RandoLeaveToSlot(int player) {
 }
 
 uint8_t Game::RandoShownWorld(int player) const {
+    const CampaignSlot& place = campaign_[static_cast<size_t>(player & 1)];
+    if (CampaignOn() && place.in) return options_.campaign->worlds[place.world].shown; // Campaign.cpp
     const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
     if (slot.inContent) {
         return slot.world;
@@ -120,6 +122,8 @@ uint8_t Game::RandoShownWorld(int player) const {
 }
 
 uint8_t Game::RandoShownLevel(int player) const {
+    const CampaignSlot& place = campaign_[static_cast<size_t>(player & 1)];
+    if (CampaignOn() && place.in) return place.level; // Campaign.cpp
     const RandoSlot& slot = rando_[static_cast<size_t>(player & 1)];
     if (slot.inContent) {
         return slot.display;

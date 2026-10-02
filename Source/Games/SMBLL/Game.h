@@ -231,8 +231,18 @@ public:
         // And the music it gives an area in place of its own song
         // (SetLevelMusic). Unset: the cartridge's.
         SmbAreaMusic areaMusic;
+        // And its campaign (docs/EDITOR_PLAN.md, E5 step 4; Campaign.cpp):
+        // the worlds as the pack plays them. Unset: the cartridge's.
+        SmbCampaignPtr campaign;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // Where the current player is in Options::campaign (`in` false: not in
+    // its worlds -- none, or an Add campaign's start in the cartridge's).
+    struct CampaignPlaceInfo {
+        bool in = false;
+        uint8_t world = 0, level = 0;
+    };
+    CampaignPlaceInfo DebugCampaignPlace() const;
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
     // The counted box's start effects taken since the last call (their
@@ -423,6 +433,27 @@ private:
     void RandoRestoreAfterSave();
     uint8_t RandoFirstArea(uint8_t world, uint8_t display) const;
     uint8_t RandoMainArea(uint8_t world, uint8_t display) const;
+
+    // --- A content pack's campaign (Campaign.cpp; SMB1's is the model) ---
+    struct CampaignSlot {
+        bool in = false;        // in the campaign's worlds
+        bool inContent = false; // the counters hold the place's content
+        uint8_t world = 0, level = 0;
+    };
+    bool CampaignOn() const;
+    int16_t QueryPackLevel() const; // the level sources' `packLevel`
+    void CampaignNext(CampaignSlot& slot) const;
+    void CampaignHardMode(const CampaignSlot& slot); // $07FB/$076A for the place's content
+    bool CampaignEnter();
+    std::optional<bool> CampaignFlagpole();
+    void CampaignAtAxe();
+    bool CampaignCutsceneFinish();
+    bool CampaignWarp(uint8_t world);
+    void CampaignGameOver();
+    void CampaignStart();
+    std::array<uint8_t, 2> CampaignPlace(const CampaignSlot& slot) const;
+    void CampaignSaveStart();
+    void CampaignSaveEnd();
     // Options::worldsPlayed.
     bool RandoWorld9AlwaysOpen() const { return options_.worldsPlayed == 1 || options_.worldsPlayed == 2; }
     bool RandoEndsAfterWorld8() const { return options_.worldsPlayed == 0; }
@@ -1241,6 +1272,11 @@ private:
     bool randoArmed_ = false;
     std::array<std::array<uint8_t, 3>, 2> randoSaveStash_{};
     std::array<bool, 2> randoSaveStashed_{};
+    // The campaign (Campaign.cpp): [0] the current player, [1] the other.
+    std::array<CampaignSlot, 2> campaign_{};
+    int16_t campaignPackLevel_ = -1;
+    std::array<uint8_t, 6> campaignSaveStash_{};
+    bool campaignSaveStashed_ = false;
     // The carry CODE_0D85FE's `ASL` tests, threaded from its caller the
     // way the port threads every other carry.
     bool startGameCarry_ = false;

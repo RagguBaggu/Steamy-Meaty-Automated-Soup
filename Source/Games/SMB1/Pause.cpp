@@ -506,9 +506,13 @@ void Game::SaveGame() {
     // not the level being played in it; the level's coordinates come back
     // on the way out, whichever return this takes.
     RandoSlotCountersForSave();
+    CampaignSaveStart(); // and a pack campaign's place (Campaign.cpp)
     struct RestoreCounters {
         Game* game;
-        ~RestoreCounters() { game->RandoRestoreAfterSave(); }
+        ~RestoreCounters() {
+            game->CampaignSaveEnd();
+            game->RandoRestoreAfterSave();
+        }
     } restoreCounters{this};
     uint16_t checksum = 0x0000; // $00/$01
     uint16_t index = bus_.Read16(kSRAM_SaveFileIndex);

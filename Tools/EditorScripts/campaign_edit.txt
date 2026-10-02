@@ -39,3 +39,10 @@ shot build/ew/campaign_edit.bmp
 save
 wait 2
 expect-saved
+# Played from world 1 in Replace mode, as game select starts it: the cartridge's 1-2, played as at home (its
+# counters say 1-2). (In Add mode a new game is the cartridge's own 1-1.)
+campaign-mode replace
+campaign-play 1
+wait 2
+campaign-place 1 1 1 2
+shot build/ew/campaign_play.bmp

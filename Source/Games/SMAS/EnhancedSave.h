@@ -32,6 +32,18 @@ inline constexpr uint32_t kSmb1Valid = kSmb1Section + 0; // $01 once SMB1 saved 
 inline constexpr uint32_t kSmb1World = kSmb1Section + 1; // furthest world reached, 0-based
 inline constexpr uint32_t kSmb1Level = kSmb1Section + 2; // furthest level in it, 0-based (the display level)
 inline constexpr uint32_t kSmb1SectionSize = 0x10;
+// A content pack's campaign (docs/EDITOR_PLAN.md, E5 step 4), whatever the
+// Enhanced Save option, as for SMB3's pack maps below: where the file is in
+// it, for SMB1 here and The Lost Levels in its own section. Valid is $01
+// once the game saved with a campaign; In is $01 once the file has reached
+// the campaign's worlds (an Add campaign's start in the cartridge's own:
+// $00); World and Level are its place in them, 0-based.
+inline constexpr uint32_t kCampaignValid = 4;
+inline constexpr uint32_t kCampaignIn = 5;
+inline constexpr uint32_t kCampaignWorld = 6;
+inline constexpr uint32_t kCampaignLevel = 7;
+inline constexpr uint32_t kSmbllSection = 0x20;
+inline constexpr uint32_t kSmbllSectionSize = 0x10;
 
 inline constexpr uint32_t kSmb3Section = 0x40;       // to the end of the block
 inline constexpr uint32_t kSmb3Valid = kSmb3Section + 0;   // $01 once SMB3 saved with the option on

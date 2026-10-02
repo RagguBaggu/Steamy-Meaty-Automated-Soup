@@ -128,6 +128,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB1/Pause.cpp
     Source/Games/SMB1/RamMap.cpp
     Source/Games/SMB1/Randomizer.cpp
+    Source/Games/SMB1/Campaign.cpp
     Source/Games/SMB1/Foreign.cpp
     Source/Games/SMB1/Guest.cpp
     Source/Games/SMB1/GuestHost.cpp
@@ -162,6 +163,7 @@ add_library(smas_engine STATIC
     Source/Games/SMBLL/Pause.cpp
     Source/Games/SMBLL/RamMap.cpp
     Source/Games/SMBLL/Randomizer.cpp
+    Source/Games/SMBLL/Campaign.cpp
     Source/Games/SMBLL/Foreign.cpp
     Source/Games/SMBLL/Guest.cpp
     Source/Games/SMBLL/GuestHost.cpp

@@ -521,6 +521,7 @@ void Game::TitleScreen_StartGame() {
     soundCh3_ = kSound0063_Correct;
     // (Standalone-build file-select/erase branches don't exist here.)
     SetCurrentWorld(bus_.Read8(kSRAM_InitialSelectedWorld));
+    CampaignStart(); // not in the cartridge: a pack's campaign, from the file's place (Campaign.cpp)
     unknownRAM0E67_ = 0x01;
     UploadPlayerPose();
     LoadLevelID();
@@ -696,7 +697,7 @@ uint8_t Game::ReadLevelIDByte() {
     uint8_t y = static_cast<uint8_t>(bus_.Read8(kROM_LevelData_LevelIDRelativePtrs + currentWorld_) + currentLevel_);
     uint8_t area = bus_.Read8(kROM_LevelData_LevelIDsAndTileset + y);
     if (options_.levelEntry) { // not in the cartridge: a content pack's level in this slot (Games/Common/LevelSource.h)
-        options_.levelEntry({area, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, foreignPackLevel_}, area);
+        options_.levelEntry({area, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, QueryPackLevel()}, area);
     }
     return area;
 }
@@ -707,6 +708,7 @@ void Game::LoadLevelID() {
     // play yet goes back to game select (Options::slotAccess).
     if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true;
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
+    CampaignEnter();  // not in the cartridge: a pack's campaign place -> its level (Campaign.cpp)
     sublevelIDAndTileset_ = ReadLevelIDByte();
     currentLevelType_ = static_cast<uint8_t>((sublevelIDAndTileset_ & 0x60) >> 5);
 }
@@ -784,7 +786,7 @@ void Game::ApplyLevelSource() {
         return;
     }
     SmbAreaStreams streams{levelDataPointer_, spriteListDataPointer_};
-    options_.levelSource({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, foreignPackLevel_},
+    options_.levelSource({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, QueryPackLevel()},
                          streams);
     levelDataPointer_ = streams.objects;
     spriteListDataPointer_ = streams.sprites;

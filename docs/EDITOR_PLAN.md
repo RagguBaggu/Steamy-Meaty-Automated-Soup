@@ -2356,6 +2356,98 @@ its areas' music.
     the map scripts. Every target builds.
 - **Not yet played:** nothing reads a campaign at run time until step 4.
 
+### E5, step 4: the campaign runtime (2026-10-02)
+
+- **The model (`Games/Common/LevelSource.h`'s `SmbCampaign`, set as
+  `Options::campaign`; each game's `Campaign.cpp`).**
+  - Each player has a place in the campaign: a world and a level of it,
+    and whether its worlds are reached yet (an Add campaign starts in the
+    cartridge's own). `Packs::Installed::SmbCampaign` builds it once:
+    labels become tiles, pack levels become content IDs, and empty worlds
+    are dropped.
+  - While a level plays, the counters (`$075F`, `$075C`, `$0760`) hold
+    the content's coordinates, as the randomizer's level shuffle does. A
+    cartridge level gets its own, so it plays exactly as at home, intro
+    walk included. A pack level gets the world its campaign world counts
+    as, on that world's main area index, since a pack level never has an
+    intro.
+  - Hard mode is the world's. For The Lost Levels it is also always on
+    for a cartridge level of A-D, whose areas are worlds 1-4's in hard
+    mode.
+- **The level sources (`QueryPackLevel`):**
+  - a test start's pack level, else the campaign's;
+  - for a campaign's cartridge level, `kCartridgeLevelOnly`, so the
+    pack's slots never replace it.
+- **Where the place moves on:**
+  - **The flagpole:** the next level, or the next world after a world's
+    last. The hidden 1-up is armed as the cartridge arms it.
+  - **A castle's end:** at the axe the world counter becomes what the
+    world counts as, so the cutscene is Toad's, or Peach's for one that
+    counts as 8. `Cutscene_Finish` then moves the place on as the
+    flagpole does. After Peach it goes through `StartNextLevelAfterDeath`,
+    as the cartridge does after its ending.
+  - **A warp:** "world N" is the campaign's Nth world, clamped to its
+    last.
+  - **A game over:** a continue restarts the place's world.
+  - Past the last world it starts again at the first. SMB1's Add
+    campaign is entered at the cartridge's 8-4 `Cutscene_Finish`, in place
+    of the second quest. The Lost Levels' Add entry, after D-4, is step 5's.
+- **"WORLD x-y"** shows the place: the world's label (or its place) and
+  its level.
+- **The save:** the place goes in the file's Enhanced Save section
+  (`EnhancedSave::kCampaignValid`/`In`/`World`/`Level`), whatever the
+  option, as SMB3's pack maps do. That is SMB1's section, and a new one at
+  `$20` for The Lost Levels, which the shell now clears with the file.
+  - The file's own world byte records the place's world, capped at 8 or
+    D (an Add campaign's worlds all record 8-4 or D-4), so game select
+    shows it.
+  - Picking the file's own world in game select resumes the exact place.
+    Picking another world starts that world of the campaign (in Add mode,
+    the cartridge's).
+- **The app:** `UI::ApplyGameOptions` hands each game its campaign
+  wherever the pack's levels play (Custom mode). A test start never uses
+  it.
+- **The editor:** "Play the campaign from here" in the campaign
+  inspector launches as game select would, a new game picked at that
+  world (`PlayCampaign`). The editor's F5 is a test start, which a
+  campaign never plays in.
+- **A cartridge limit, not the runtime's:** Peach's ending replaces the
+  room with 8-4's last one. A castle counting as 8 that isn't built like
+  8-4's last room loses its floor under the ending, and the player falls.
+  The campaign moves on correctly once the ending reaches its last state.
+- **Checks:**
+  - **PackCheck `--campaign`**, per game, from game select on a fresh
+    machine. A Replace campaign of three template levels, told apart by
+    their header timer (`$0715`):
+    - a new game starts at the campaign's 1-1, with "WORLD 1-1" showing;
+    - four staged flagpoles step A, B, C (world "Q", counting as 4: the
+      status bar shows tile 26), A, then wrap to the start, with the
+      counters holding each world's counts-as value;
+    - a game over in world Q continues there;
+    - the pause menu's SAVE writes the place;
+    - a fresh machine from that file resumes at world 1's B, where game
+      select's pick alone would start A;
+    - the control, with no campaign, plays the cartridge's 1-1 with
+      nothing from the pack.
+    - A pack castle, the player dropped onto its axe: Toad's whole
+      cutscene (counting as 2), and Peach's from its last state (counting
+      as 8). Either way the campaign's next world follows.
+    - A staged warp, through a pack level's enterable pipe, reaches the
+      campaign's fourth world.
+    - A/B: with the saved place ignored, the resume fails; with
+      `CampaignCutsceneFinish` off, both castle checks fail; with
+      `CampaignWarp` off, both warps fail.
+  - **`campaign_edit.txt`** (27 checks) adds a play from world 1. It
+    plays the cartridge's 1-2, as at home, as the campaign's 1-1.
+  - **The faithful path:** `wram_gate.py --probe` with this tree's probe
+    is IDENTICAL on all 154 runs. RandomizerCheck (700 checks), PackCheck,
+    the editor self-test and the other editor scripts all pass.
+- **Left for later:**
+  - The Lost Levels' Add entry after D-4 (step 5).
+  - Game select showing a campaign's worlds past 8 / D.
+  - A world counting as D in The Lost Levels, whose ending may hand back
+    to the shell before `Cutscene_Finish`; untested.
+
 ### §9a: the editor's internal mode (2026-10-01)
 
 `SMASEditor --randomizer-maps` edits the randomizer's own SMB3 maps:

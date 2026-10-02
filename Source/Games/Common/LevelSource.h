@@ -59,6 +59,35 @@ using SmbLevelEntry = std::function<void(const SmbAreaQuery& slot, uint8_t& area
 // provider (ISongProvider::SetReplacements). Nothing: its own song.
 using SmbAreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(const SmbAreaQuery&)>;
 
+// SMB1 and The Lost Levels: a content pack's campaign (docs/EDITOR_PLAN.md,
+// E5 step 4) -- the game's worlds as the pack plays them, each an ordered
+// list of levels, the cartridge's or the pack's. The game keeps where each
+// player is in it (a world and a level of the campaign) and, while a level
+// plays, holds the content's coordinates in its counters, as the
+// randomizer's level shuffle does: a cartridge level its own, so it plays
+// as it does at home; a pack level the world it counts as. Unset, the
+// default, and the game's worlds are its own.
+struct SmbCampaignLevel {
+    int16_t packLevel = -1;         // the pack's level (its content ID), or -1: the cartridge's
+    uint8_t world = 0, display = 0; // the cartridge's, as the game shows it ("1-2": 0, 1)
+};
+struct SmbCampaignWorld {
+    uint8_t shown = 0;     // what "WORLD x" shows, as the world counter would hold it (its tile - 1)
+    uint8_t countsAs = 0;  // the world counter's value in its pack levels, and at its castle's end
+    bool hard = false;     // SMB1's second quest / The Lost Levels' hard mode
+    std::vector<SmbCampaignLevel> levels; // never empty
+};
+struct SmbCampaign {
+    // Add: the cartridge's game first, and these worlds after its last
+    // (SMB1's 8-4, The Lost Levels' D-4). Replace: these are the game.
+    bool add = false;
+    std::vector<SmbCampaignWorld> worlds; // never empty
+};
+using SmbCampaignPtr = std::shared_ptr<const SmbCampaign>;
+// A level source's `packLevel` for a campaign's cartridge level: the
+// cartridge's own areas, whatever the pack slots there.
+inline constexpr int16_t kCartridgeLevelOnly = -2;
+
 // SMB3: a level entered from the map, once CODE_29BF84 (and the randomizer)
 // have picked it. `panel` is the map position the player stands on, keyed
 // as Randomizer::LevelEntry::id is (world << 12 | row << 8 | column);

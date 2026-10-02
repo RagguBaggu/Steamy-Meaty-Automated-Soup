@@ -67,6 +67,7 @@
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
+#include "Packs/SmbArea.h"
 #include "Packs/Vanilla.h"
 #include "Randomizer/Catalog.h"
 
@@ -1025,6 +1026,381 @@ ContentIdRun RunContentId(const Packs::Pack& source, int index, bool withPackLev
     return out;
 }
 
+
+// --campaign: a pack's SMB1 / The Lost Levels campaign played from game
+// select (docs/EDITOR_PLAN.md, E5 step 4). Per game, a Replace campaign of
+// three template levels told apart by their header's timer setting ($0715):
+// world 1 (counts as 1) plays A then B, world "Q" (counts as 4) plays C,
+// world 3 (counts as 6) plays A. Staged flagpoles must move the place on in
+// that order -- the counters holding the world each counts as, the pack's
+// level loading, "WORLD x-y" showing the place -- and the last wraps to the
+// start. A game over's continue restarts the place's world; the pause menu's
+// SAVE records the place in the file, and a fresh machine started from that
+// file resumes there. The control: the same file without the campaign
+// plays the cartridge's 1-1 (timer setting 1, nothing from the pack).
+struct CampaignRig {
+    std::unique_ptr<TestRig> rig;
+    std::shared_ptr<const Packs::Installed> pack;
+    Packs::Game game = Packs::Game::Smb1;
+    bool campaignOn = true;
+    uint8_t gameX2() const { return game == Packs::Game::Smbll ? 0x04 : 0x02; }
+    void Frame(uint16_t pad) {
+        rig->input.DebugSetState(0, pad);
+        rig->input.DebugSetState(1, 0);
+        Games::SMB1::Game::Options o1;
+        Games::SMBLL::Game::Options oll;
+        o1.levelEntry = pack->SmbEntry(Packs::Game::Smb1);
+        o1.levelSource = pack->SmbSource(Packs::Game::Smb1);
+        oll.levelEntry = pack->SmbEntry(Packs::Game::Smbll);
+        oll.levelSource = pack->SmbSource(Packs::Game::Smbll);
+        if (campaignOn) {
+            o1.campaign = pack->SmbCampaign(Packs::Game::Smb1);
+            oll.campaign = pack->SmbCampaign(Packs::Game::Smbll);
+        }
+        rig->cart->Smb1().SetOptions(o1);
+        rig->cart->Smbll().SetOptions(oll);
+        rig->cart->RunFrame();
+    }
+    uint8_t Ram(uint16_t a) const { return rig->bus.Read8(0x7E0000 | a); }
+    void Poke(uint16_t a, uint8_t v) {
+        if (game == Packs::Game::Smbll) rig->cart->Smbll().DebugPokeRam(a, v);
+        else rig->cart->Smb1().DebugPokeRam(a, v);
+    }
+    bool InLevel() const { return Ram(0x0770) == 0x01 && Ram(0x0772) == 0x03 && Ram(0x000F) == 0x08; }
+    bool WaitInLevel(int limit) {
+        for (int f = 0; f < limit; ++f) {
+            if (InLevel()) return true;
+            Frame(0);
+        }
+        return false;
+    }
+    void Tap(uint16_t pad, int frames) {
+        for (int f = 0; f < frames; ++f) Frame(f < 4 ? pad : 0);
+    }
+    // From game select: world and level as picked there, then Start on the title.
+    bool Launch(uint8_t world, uint8_t level) {
+        rig->bus.Write8(0x70000E, 0x00); // file 1
+        rig->cart->DebugLaunchFromGameSelect(gameX2(), world, level);
+        for (int f = 0; f < 1500 && Ram(0x0770) == 0x00; ++f) Frame((f % 40) < 3 ? Soup::Input::kStart : 0);
+        return WaitInLevel(2000);
+    }
+    struct Place {
+        bool in = false;
+        int world = 0, level = 0;
+    };
+    Place Where() const {
+        if (game == Packs::Game::Smbll) {
+            const auto p = rig->cart->Smbll().DebugCampaignPlace();
+            return {p.in, p.world, p.level};
+        }
+        const auto p = rig->cart->Smb1().DebugCampaignPlace();
+        return {p.in, p.world, p.level};
+    }
+    // The flagpole walk's last frame, staged: on to the next level.
+    bool Flagpole() {
+        Poke(0x000F, 0x05);
+        Poke(0x0746, 0x05);
+        for (int f = 0; f < 5; ++f) Frame(0);
+        return WaitInLevel(2500);
+    }
+    // The status bar's "WORLD w-l" tiles (BG3 at VRAM $5872: blank, world+1, '-', level+1).
+    std::pair<int, int> Shown() const {
+        const uint8_t* vram = rig->ppu.DebugVRAM();
+        return {vram[0x5873 * 2], vram[0x5875 * 2]};
+    }
+};
+
+void CheckCampaign() {
+    std::printf("\n-- SMB1 / The Lost Levels campaigns --\n");
+    std::string error;
+    Assets::AssetStore assets("Assets");
+    Soup::Bus bus;
+    if (!assets.LoadAll(error)) {
+        Check(false, "the assets load (" + error + ")");
+        return;
+    }
+    assets.MapOntoBus(bus);
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        const std::string name = Packs::GameName(game);
+        Packs::Pack pack;
+        pack.id = "packcheck-campaign";
+        for (const char* level : {"A", "B", "C"}) {
+            std::optional<Packs::Level> t = Packs::SmbTemplateLevel(bus, game, level);
+            if (!t) {
+                Check(false, name + ": the template level");
+                return;
+            }
+            // Timer setting 1, 2, 3: which level is which, read at $0715.
+            t->smbAreas[0].objects[0] = static_cast<uint8_t>((t->smbAreas[0].objects[0] & 0x3F) | ((level[0] - 'A' + 1) << 6));
+            pack.levels.push_back(std::move(*t));
+        }
+        Packs::Campaign c;
+        c.game = game;
+        auto own = [](const char* n) { return Packs::CampaignLevel{Packs::CampaignLevel::Kind::Pack, 0, 0, n}; };
+        c.worlds.push_back({"", 0, false, {own("A"), own("B")}});
+        c.worlds.push_back({"Q", 3, false, {own("C")}});
+        c.worlds.push_back({"", 5, false, {own("A")}});
+        pack.campaigns = {c};
+        const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_campaign").string();
+        std::filesystem::remove_all(dir);
+        if (!Packs::Save(pack, dir, error)) {
+            Check(false, name + ": the pack saves (" + error + ")");
+            return;
+        }
+        auto boot = [&](CampaignRig& r, const std::vector<uint8_t>* sram) {
+            r.rig = std::make_unique<TestRig>();
+            r.game = game;
+            if (!r.rig->Boot(dir, r.pack)) return false;
+            if (sram) {
+                for (size_t i = 0; i < sram->size(); ++i) r.rig->bus.Write8(0x700000 + static_cast<uint32_t>(i), (*sram)[i]);
+            }
+            return true;
+        };
+        CampaignRig r;
+        if (!boot(r, nullptr)) {
+            Check(false, name + ": boot");
+            continue;
+        }
+        const bool started = r.Launch(0, 0);
+        auto [w, l] = r.Shown();
+        CampaignRig::Place at = r.Where();
+        char what[300];
+        std::snprintf(what, sizeof what,
+                      "%s: a new game starts in the campaign's 1-1, pack level A (timer setting %u, world counter %u, "
+                      "%d pack loads), WORLD %d-%d",
+                      name.c_str(), r.Ram(0x0715), r.Ram(0x075F), r.pack->Uses(), w, l);
+        Check(started && at.in && at.world == 0 && at.level == 0 && r.Ram(0x0715) == 1 && r.Ram(0x075F) == 0 &&
+                  r.pack->Uses() > 0 && w == 1 && l == 1,
+              what);
+
+        // The flagpoles: A -> B -> C (world Q, counting as 4) -> A (world 3,
+        // counting as 6) -> back to the start.
+        struct Step {
+            int world, level, timer, counter, shownWorld, shownLevel;
+        };
+        const Step steps[] = {{0, 1, 2, 0, 1, 2}, {1, 0, 3, 3, 26, 1}, {2, 0, 1, 5, 3, 1}, {0, 0, 1, 0, 1, 1}};
+        for (const Step& s : steps) {
+            const bool in = r.Flagpole();
+            at = r.Where();
+            std::tie(w, l) = r.Shown();
+            std::snprintf(what, sizeof what,
+                          "%s: the flagpole moves on to campaign world %d level %d (place %d-%d, timer setting %u, world "
+                          "counter %u, WORLD %d-%d)",
+                          name.c_str(), s.world + 1, s.level + 1, at.world + 1, at.level + 1, r.Ram(0x0715), r.Ram(0x075F), w, l);
+            Check(in && at.in && at.world == s.world && at.level == s.level && r.Ram(0x0715) == s.timer &&
+                      r.Ram(0x075F) == s.counter && w == s.shownWorld && l == s.shownLevel,
+                  what);
+        }
+
+        // Into world Q's C, then a game over: the continue restarts world Q.
+        r.Flagpole();
+        r.Flagpole(); // world 1's B, then world Q's C
+        r.Poke(0x075A, 0x00); // the last life
+        if (game == Packs::Game::Smbll) r.rig->cart->Smbll().KillForDeathLink();
+        else r.rig->cart->Smb1().KillForDeathLink();
+        for (int f = 0; f < 600 && r.Ram(0x0770) != 0x03; ++f) r.Frame(0); // the game-over screen
+        const bool gameOver = r.Ram(0x0770) == 0x03;
+        for (int f = 0; f < 600 && !r.InLevel(); ++f) r.Frame((f % 40) < 3 ? Soup::Input::kStart : 0); // CONTINUE
+        at = r.Where();
+        std::snprintf(what, sizeof what, "%s: a game over in world Q continues there (place %d-%d, timer setting %u)",
+                      name.c_str(), at.world + 1, at.level + 1, r.Ram(0x0715));
+        Check(gameOver && r.InLevel() && at.in && at.world == 1 && at.level == 0 && r.Ram(0x0715) == 3, what);
+
+        // On to world 1's B (Q -> world 3 -> world 1's A -> B), then pause,
+        // SAVE: the file records the place. Game select's pick of the file's
+        // world alone would start world 1's A, so B can only come from it.
+        r.Flagpole();
+        r.Flagpole();
+        r.Flagpole();
+        r.Tap(0, 30);
+        r.Tap(Soup::Input::kStart, 90);
+        r.Tap(Soup::Input::kDown, 20);
+        r.Tap(Soup::Input::kStart, 90);
+        const uint32_t section = 0x700800 + (game == Packs::Game::Smbll ? 0x20 : 0x10);
+        std::snprintf(what, sizeof what, "%s: SAVE records the place in the file's section (valid %u, in %u, world %u, level %u)",
+                      name.c_str(), r.rig->bus.Read8(section + 4), r.rig->bus.Read8(section + 5), r.rig->bus.Read8(section + 6),
+                      r.rig->bus.Read8(section + 7));
+        Check(r.rig->bus.Read8(section + 4) == 1 && r.rig->bus.Read8(section + 5) == 1 && r.rig->bus.Read8(section + 6) == 0 &&
+                  r.rig->bus.Read8(section + 7) == 1,
+              what);
+        std::vector<uint8_t> sram(0x2000);
+        for (size_t i = 0; i < sram.size(); ++i) sram[i] = r.rig->bus.Read8(0x700000 + static_cast<uint32_t>(i));
+        const uint8_t savedWorld = r.rig->bus.Read8(0x700010 + r.rig->bus.Read16(0x700004));
+
+        // A fresh machine from that file: game select's pick is the file's
+        // world, so the saved place resumes.
+        CampaignRig again;
+        const bool resumed = boot(again, &sram) && again.Launch(savedWorld, 0);
+        at = again.Where();
+        std::snprintf(what, sizeof what,
+                      "%s: a fresh machine resumes the file at world 1's B (file world byte %u; place %d-%d, timer setting %u)",
+                      name.c_str(), savedWorld, at.world + 1, at.level + 1, again.Ram(0x0715));
+        Check(resumed && at.in && at.world == 0 && at.level == 1 && again.Ram(0x0715) == 2, what);
+
+        // The control: no campaign, the cartridge's 1-1.
+        CampaignRig control;
+        const bool controlOk = boot(control, nullptr);
+        control.campaignOn = false;
+        const bool plain = controlOk && control.Launch(0, 0);
+        std::snprintf(what, sizeof what, "%s: without the campaign the same start plays the cartridge's 1-1 (timer setting %u, %d pack loads)",
+                      name.c_str(), control.Ram(0x0715), control.pack ? control.pack->Uses() : -1);
+        Check(plain && !control.Where().in && control.Ram(0x0715) == 1 && control.pack->Uses() == 0, what);
+        std::filesystem::remove_all(dir);
+    }
+
+    // A warp: a pack level with an enterable pipe (column 4, its top at
+    // row 8), the warp zone switched on ($06D6) and the player dropped on
+    // the pipe's middle holding Down. SMB1's left pipe in world 1 and The
+    // Lost Levels' $02 both lead to world 4 -- the campaign's fourth world
+    // (pack level C, timer setting 3, counting as 4).
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        const std::string name = Packs::GameName(game);
+        Packs::Pack pack;
+        pack.id = "packcheck-campaign-warp";
+        std::optional<Packs::Level> pipe = Packs::SmbTemplateLevel(bus, game, "Pipe");
+        std::string why;
+        std::optional<Packs::SmbAreaData> data = pipe ? Packs::DecodeSmbArea(pipe->smbAreas[0], why) : std::nullopt;
+        bool placed = false;
+        for (const Packs::SmbObjectKind& kind : Packs::SmbObjectPalette(game)) {
+            if (!data || placed || kind.name.rfind("Pipe (enterable)", 0) != 0) continue;
+            Packs::SmbObject o = kind.object;
+            Packs::SmbPlace(o, 4, 8);
+            Packs::SmbSetLength(o, 3);
+            data->objects.push_back(o);
+            data->Repage();
+            pipe->smbAreas[0].objects = data->ObjectBytes();
+            placed = true;
+        }
+        if (!placed) {
+            Check(false, name + ": a pack level with an enterable pipe");
+            continue;
+        }
+        pack.levels.push_back(*pipe);
+        for (const char* level : {"A", "B", "C"}) {
+            std::optional<Packs::Level> t = Packs::SmbTemplateLevel(bus, game, level);
+            t->smbAreas[0].objects[0] = static_cast<uint8_t>((t->smbAreas[0].objects[0] & 0x3F) | ((level[0] - 'A' + 1) << 6));
+            pack.levels.push_back(std::move(*t));
+        }
+        Packs::Campaign c;
+        c.game = game;
+        auto own = [](const char* n) { return Packs::CampaignLevel{Packs::CampaignLevel::Kind::Pack, 0, 0, n}; };
+        c.worlds.push_back({"", 0, false, {own("Pipe")}});
+        c.worlds.push_back({"", 1, false, {own("A")}});
+        c.worlds.push_back({"", 2, false, {own("B")}});
+        c.worlds.push_back({"", 3, false, {own("C")}});
+        pack.campaigns = {c};
+        const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_campaign_warp").string();
+        std::filesystem::remove_all(dir);
+        CampaignRig r;
+        r.rig = std::make_unique<TestRig>();
+        r.game = game;
+        if (!Packs::Save(pack, dir, error) || !r.rig->Boot(dir, r.pack) || !r.Launch(0, 0)) {
+            Check(false, name + ": the warp campaign starts");
+            continue;
+        }
+        r.Poke(0x0219, 0x48); // X: the pipe's middle (columns 4-5)
+        r.Poke(0x0237, 0x30); // Y: above it
+        r.Poke(0x00A0, 0x00);
+        for (int f = 0; f < 60; ++f) r.Frame(0); // landed on its top
+        r.Poke(0x06D6, game == Packs::Game::Smbll ? 0x02 : 0x01); // the warp zone on
+        int f = 0;
+        for (; f < 120 && r.Ram(0x000F) != 0x03; ++f) r.Frame(Soup::Input::kDown); // into the pipe (player state 3)
+        const bool intoPipe = r.Ram(0x000F) == 0x03;
+        const bool in = r.WaitInLevel(3000);
+        const CampaignRig::Place at = r.Where();
+        char what[260];
+        std::snprintf(what, sizeof what,
+                      "%s: a warp to world 4 goes to the campaign's fourth world (into the pipe: %s; place %d-%d, timer "
+                      "setting %u, world counter %u)",
+                      name.c_str(), intoPipe ? "yes" : "no", at.world + 1, at.level + 1, r.Ram(0x0715), r.Ram(0x075F));
+        Check(intoPipe && in && at.in && at.world == 3 && at.level == 0 && r.Ram(0x0715) == 3 && r.Ram(0x075F) == 3, what);
+        std::filesystem::remove_all(dir);
+    }
+
+    // A castle's end: a pack castle (the template with an axe over its
+    // ground, timer setting 3), the player dropped onto the axe, in a world
+    // counting as 2 (Toad's whole cutscene) and in one counting as 8 (Peach's
+    // table, from its last state); either way the campaign's next world (pack
+    // level A, timer setting 1) follows.
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        for (const uint8_t countsAs : {uint8_t{1}, uint8_t{7}}) {
+            const std::string name = Packs::GameName(game);
+            Packs::Pack pack;
+            pack.id = "packcheck-campaign-castle";
+            std::optional<Packs::Level> castle = Packs::SmbTemplateLevel(bus, game, "Castle");
+            std::optional<Packs::Level> a = Packs::SmbTemplateLevel(bus, game, "A");
+            std::string why;
+            std::optional<Packs::SmbAreaData> data = castle ? Packs::DecodeSmbArea(castle->smbAreas[0], why) : std::nullopt;
+            bool placed = false;
+            for (const Packs::SmbObjectKind& kind : Packs::SmbObjectPalette(game)) {
+                if (!data || placed || kind.name != "Axe") continue;
+                Packs::SmbObject axe = kind.object;
+                Packs::SmbPlace(axe, 6, 0); // column 6 of the first screen
+                // The template's flagpole goes: the axe is this level's end.
+                std::erase_if(data->objects, [](const Packs::SmbObject& o) { return o.Row() == 0x0D && o.b[1] == 0x41; });
+                data->objects.push_back(axe);
+                data->Repage();
+                castle->smbAreas[0].objects = data->ObjectBytes();
+                placed = true;
+            }
+            if (!placed || !a) {
+                Check(false, name + ": a pack castle with an axe");
+                continue;
+            }
+            castle->smbAreas[0].objects[0] = static_cast<uint8_t>((castle->smbAreas[0].objects[0] & 0x3F) | 0xC0); // timer setting 3
+            a->smbAreas[0].objects[0] = static_cast<uint8_t>((a->smbAreas[0].objects[0] & 0x3F) | 0x40);           // timer setting 1
+            pack.levels = {*castle, *a};
+            Packs::Campaign c;
+            c.game = game;
+            c.worlds.push_back({"", countsAs, false, {{Packs::CampaignLevel::Kind::Pack, 0, 0, "Castle"}}});
+            c.worlds.push_back({"", 2, false, {{Packs::CampaignLevel::Kind::Pack, 0, 0, "A"}}});
+            pack.campaigns = {c};
+            const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_campaign_castle").string();
+            std::filesystem::remove_all(dir);
+            CampaignRig r;
+            r.rig = std::make_unique<TestRig>();
+            r.game = game;
+            if (!Packs::Save(pack, dir, error) || !r.rig->Boot(dir, r.pack) || !r.Launch(0, 0)) {
+                Check(false, name + ": the castle campaign starts");
+                continue;
+            }
+            const uint8_t startTimer = r.Ram(0x0715), startCounter = r.Ram(0x075F);
+            // The axe takes a player landing on it (CODE_03E3CC): dropped from
+            // above it, he does -- the cutscene ($0770 = 2).
+            r.Poke(0x0219, 0x62); // X, over column 6
+            r.Poke(0x0237, 0x30); // Y, above row 6
+            r.Poke(0x00A0, 0x00); // falling from rest
+            int f = 0;
+            for (; f < 600 && r.Ram(0x0770) != 0x02; ++f) r.Frame(0);
+            const bool cutscene = r.Ram(0x0770) == 0x02;
+            // Peach's table, from its last state: the ending's own steps need
+            // 8-4's last room under them (a castle shaped otherwise loses its
+            // floor to the ending's picture), so a world counting as 8 is
+            // taken straight to Cutscene_Finish (state $0C, its timer $07B1
+            // run out) -- the place's step is what is checked.
+            if (countsAs == 7 && cutscene) {
+                r.Poke(0x0772, 0x0C);
+                r.Poke(0x07B1, 0x00);
+            }
+            // Through it into the next level.
+            int g = 0;
+            for (; g < 12000 && !(r.Ram(0x0770) == 0x01 && r.InLevel()); ++g) r.Frame(0);
+            const CampaignRig::Place at = r.Where();
+            char what[300];
+            std::snprintf(what, sizeof what,
+                          "%s: a pack castle counting as world %u (timer setting %u, world counter %u) -- its axe after %d "
+                          "frames, the cutscene, then campaign world 2's A after %d more (place %d-%d, timer setting %u, "
+                          "world counter %u)",
+                          name.c_str(), countsAs + 1, startTimer, startCounter, f, g, at.world + 1, at.level + 1, r.Ram(0x0715),
+                          r.Ram(0x075F));
+            Check(startTimer == 3 && startCounter == countsAs && cutscene && r.InLevel() && at.in && at.world == 1 &&
+                      at.level == 0 && r.Ram(0x0715) == 1 && r.Ram(0x075F) == 2,
+                  what);
+            std::filesystem::remove_all(dir);
+        }
+    }
+}
+
 void CheckContentIds(const std::string& smb3PackDir) {
     std::printf("\n-- pack levels by content ID --\n");
     std::string error;
@@ -1086,7 +1462,8 @@ void CheckContentIds(const std::string& smb3PackDir) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool io = false, maps = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false;
+    bool io = false, maps = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false,
+         campaign = false;
     std::string testPack, contentIdsSmb3, musicFile;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
@@ -1094,6 +1471,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--layout") == 0) layout = true;
         else if (std::strcmp(argv[i], "--library") == 0) library = true;
         else if (std::strcmp(argv[i], "--save-sets") == 0) saveSets = true;
+        else if (std::strcmp(argv[i], "--campaign") == 0) campaign = true;
         else if (std::strcmp(argv[i], "--content-ids") == 0) {
             contentIds = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') contentIdsSmb3 = argv[++i];
@@ -1114,8 +1492,8 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds && musicFile.empty()) {
-        io = maps = layout = library = saveSets = contentIds = true;
+    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds && !campaign && musicFile.empty()) {
+        io = maps = layout = library = saveSets = contentIds = campaign = true;
     }
     if (io) CheckIo();
     if (maps) CheckMaps();
@@ -1123,6 +1501,7 @@ int main(int argc, char** argv) {
     if (library) CheckLibrary();
     if (saveSets) CheckSaveSets();
     if (contentIds) CheckContentIds(contentIdsSmb3);
+    if (campaign) CheckCampaign();
     if (testStart) CheckTestStart(testPack);
     if (!musicFile.empty()) CheckMusic(musicFile);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");

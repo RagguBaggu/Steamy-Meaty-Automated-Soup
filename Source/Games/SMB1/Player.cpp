@@ -480,6 +480,17 @@ void Game::PlayerState05_LevelEndWalk() {
     ReportLevelClear();  // not in the cartridge: the check catalogue (Randomizer/Checks.h)
     if (EndForeignLevel(ForeignResult::Cleared)) return; // not in the cartridge: a guest's level is over
     RandoLeaveToSlot(0); // not in the cartridge: the run moves on from the randomizer's slot
+    // Not in the cartridge: a pack's campaign moves its own place on, the
+    // hidden 1-up armed as below on the way into a world's fourth level.
+    if (const std::optional<bool> fourth = CampaignFlagpole()) {
+        if (*fourth && unknownRAM0748_ >= kHidden1upCoinThreshold[currentWorld_ & 0x07]) {
+            ++canFindHidden1upFlag_;
+        }
+        currentStartingScreen_ = 0x00;
+        SwapToOtherPlayer();
+        LoadNextSublevel();
+        return;
+    }
     ++currentLevelNumberDisplay_;
     if (currentLevelNumberDisplay_ == 0x03) {
         if (unknownRAM0748_ >= kHidden1upCoinThreshold[currentWorld_ & 0x07]) {
@@ -574,6 +585,7 @@ bool Game::SwapToOtherPlayer() {
     std::swap(currentWorld_, otherPlayersWorld_);
     std::swap(currentLevel_, otherPlayersLevel_);
     std::swap(rando_[0], rando_[1]); // not in the cartridge: each player's randomizer slot
+    std::swap(campaign_[0], campaign_[1]); // and campaign place (Campaign.cpp)
     return false;
 }
 

@@ -797,6 +797,7 @@ void Game::Cutscene_Finish() {
     if (timers0788_[0x29] != 0) {
         return;
     }
+    if (CampaignCutsceneFinish()) return; // not in the cartridge: a pack's campaign moves on (Campaign.cpp)
     if (unknownRAM1680_ != 0 || currentWorld_ >= 0x07) {
         // CODE_038B15: world 8, or the ending's pause menu was used --
         // straight into the next game rather than the next world.
@@ -1043,6 +1044,7 @@ void Game::GameOver_Confirm() {
     // CODE_03A18D
     RandoLeaveToSlot(0); // not in the cartridge: both players continue from their randomizer slots
     RandoLeaveToSlot(1);
+    CampaignGameOver(); // and from their campaign places' worlds (Campaign.cpp)
     unknownRAM0B78_ = 0x00;
     playerCurrentLifeCount_ = 0x04;
     unknownRAM0F03_ = 0x00;

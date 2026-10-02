@@ -2947,6 +2947,9 @@ void Boot::ClearSaveChunk(int x) {
         if ((x & 3) == 0) {
             start = Ex::kSmb1Section;
             size = Ex::kSmb1SectionSize;
+        } else if ((x & 3) == 1) {
+            start = Ex::kSmbllSection;
+            size = Ex::kSmbllSectionSize;
         } else if ((x & 3) == 3) {
             start = Ex::kSmb3Section;
             size = Ex::kSmb3SectionSize;

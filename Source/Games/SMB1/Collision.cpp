@@ -410,7 +410,7 @@ void Game::EnterPipeDownwards() {
         // there.
         rando_[0].inContent = false;
         if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true; // not in the cartridge: a warp to a locked world (Archipelago)
-        if (RandoEnterSlot() || options_.levelEntry) {
+        if (RandoEnterSlot() || CampaignWarp(world) || options_.levelEntry) {
             sublevelIDAndTileset_ = ReadLevelIDByte();
         }
         triggeredScreenExitFlag_ = 0x00;
@@ -542,6 +542,7 @@ void Game::ReachedCastleAxe() {
     // Not in the cartridge: the cutscene is the randomizer's slot's -- Toad,
     // or Peach and the ending only in the eighth world's castle slot.
     RandoLeaveToSlot(0);
+    CampaignAtAxe(); // not in the cartridge: and a pack's campaign world's (Campaign.cpp)
     currentState_ = 0x00;
     gameMode_ = 0x02; // the cutscene
     if (bus_.Read8(0x2142) != kLevelMusic_PassedBoss) {

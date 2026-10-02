@@ -750,6 +750,7 @@ void Game::Cutscene_Finish() {
     if (timers0788_[0x29] != 0) {
         return;
     }
+    if (CampaignCutsceneFinish()) return; // not in the cartridge: a pack's campaign moves on (Campaign.cpp)
     AdvanceToNextWorld(); // CODE_0D885C
 }
 
@@ -1131,6 +1132,7 @@ void Game::GameOver_Confirm() {
     // CODE_0D9A1D
     RandoLeaveToSlot(0); // not in the cartridge: both players continue from their randomizer slots
     RandoLeaveToSlot(1);
+    CampaignGameOver(); // and from their campaign places' worlds (Campaign.cpp)
     blinkingCursorFrameCounter_ = 0x00;
     playerCurrentLifeCount_ = 0x04;
     playerCurrentCoinCount_ = 0x00;

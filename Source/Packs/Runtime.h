@@ -40,6 +40,9 @@ public:
     // And the music a pack gives an area (Pack::areaMusic, a level's own
     // areas' SmbArea::music first), for SMB1 and The Lost Levels.
     Games::SmbAreaMusic SmbMusic(Game game) const;
+    // And the pack's campaign for that game (Pack::campaigns), its levels
+    // resolved and its empty worlds left out; null when it has none.
+    Games::SmbCampaignPtr SmbCampaign(Game game) const { return smbCampaigns_[game == Game::Smbll ? 1 : 0]; }
     // SMB3.
     Games::Smb3LevelSource Smb3Source() const;
     Games::Smb3LevelIdentity Smb3Identity() const;
@@ -95,6 +98,7 @@ private:
     std::map<int, Smb3Level> smb3Levels_; // SMB3's
     std::map<uint16_t, int> smb_[2];      // [0] SMB1, [1] SMBLL: slot (world << 4 | level-ID index) -> level
     std::map<uint16_t, int> smb3_;        // map panel -> level
+    Games::SmbCampaignPtr smbCampaigns_[2]; // [0] SMB1, [1] SMBLL
     Games::Smb3Maps smb3Maps_;
     Pack music_;                                  // the pack's music files and its areas' choices (Pack::areaMusic)
     const Assets::AssetStore* musicAssets_ = nullptr;
