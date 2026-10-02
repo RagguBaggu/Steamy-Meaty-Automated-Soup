@@ -70,6 +70,17 @@ std::vector<Item> Build(uint8_t game) {
         out.push_back({MakeItem(game, ItemKind::Coins, n), p + (n == 1 ? std::string(" Coin") : " " + std::to_string(n) + " Coins"),
                        0, ItemClassification::Filler});
     }
+    if (game < 3) {
+        // The counted item box's slots for this game (docs/ITEM_BOX_PLAN.md):
+        // one each into the file's inventory, used from SMB3's box (the
+        // APWorld deals them only with SMB3 in the run).
+        out.push_back({MakeItem(game, ItemKind::InventoryItem, 0x01), p + (game == 2 ? " Mushroom" : " Super Mushroom"), 0,
+                       ItemClassification::Filler});
+        if (game != 2) {
+            out.push_back({MakeItem(game, ItemKind::InventoryItem, 0x02), p + " Fire Flower", 0, ItemClassification::Filler});
+        }
+        out.push_back({MakeItem(game, ItemKind::InventoryItem, 0x09), p + " Starman", 0, ItemClassification::Filler});
+    }
     if (game == 3) {
         static const char* const kBoxNames[] = {"", "Super Mushroom", "Fire Flower", "Super Leaf", "", "", "", "Jugem's Cloud",
                                                 "", "Starman", "Anchor", "", "", "Music Box"};
@@ -155,7 +166,7 @@ Unlocks UnlocksFrom(const std::vector<uint32_t>& items) {
                 u.extraHearts = static_cast<uint8_t>(std::min<int>(u.extraHearts + 1, kExtraHearts));
                 break;
             case ItemKind::InventoryItem:
-                u.inventory.push_back(arg);
+                if (g == 3) u.inventory.push_back(arg); // (another game's: the file's inventory alone)
                 break;
             case ItemKind::OneUp:
                 ++u.oneUps[g];

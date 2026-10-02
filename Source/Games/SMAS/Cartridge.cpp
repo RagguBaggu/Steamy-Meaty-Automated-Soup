@@ -478,7 +478,15 @@ void Cartridge::CarryChecks() {
     if (smb3_) {
         const auto changes = smb3_->TakeInventoryChanges();
         carriedInventory_.insert(carriedInventory_.end(), changes.begin(), changes.end());
+        const auto uses = smb3_->TakeInventoryUses();
+        carriedInventoryUses_.insert(carriedInventoryUses_.end(), uses.begin(), uses.end());
     }
+    auto effects = [this](std::vector<uint16_t> taken) {
+        carriedStartEffects_.insert(carriedStartEffects_.end(), taken.begin(), taken.end());
+    };
+    if (smb1_) effects(smb1_->TakeStartEffectsUsed());
+    if (smbll_) effects(smbll_->TakeStartEffectsUsed());
+    if (smb2u_) effects(smb2u_->TakeStartEffectsUsed());
     auto deaths = [this](int lives, int kills) {
         carriedDeaths_ += lives;
         for (int k = 0; k < kills; ++k) deathLinkKillEnds_.push_back(frames_ + kDeathLinkWindow);
@@ -497,6 +505,16 @@ std::vector<uint32_t> Cartridge::TakeChecks() {
 std::vector<std::pair<uint16_t, int>> Cartridge::TakeInventoryChanges() {
     CarryChecks();
     return std::exchange(carriedInventory_, {});
+}
+
+std::vector<uint16_t> Cartridge::TakeInventoryUses() {
+    CarryChecks();
+    return std::exchange(carriedInventoryUses_, {});
+}
+
+std::vector<uint16_t> Cartridge::TakeStartEffectsUsed() {
+    CarryChecks();
+    return std::exchange(carriedStartEffects_, {});
 }
 
 int Cartridge::TakeDeaths() {

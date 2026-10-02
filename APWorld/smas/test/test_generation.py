@@ -219,6 +219,26 @@ class TestFillerMix(SMASTestBase):
             self.assertGreater(filler[name], 0, name)
 
 
+class TestBoxItemsWithSmb3(SMASTestBase):
+    """Other games' box items (the counted item box) are filler only with SMB3 in the run."""
+    options = {"everything": True}
+
+    def test_other_games_box_items_dealt(self) -> None:
+        names = {item.name for item in self.multiworld.itempool if item.player == self.player}
+        self.assertIn("SMB1 Fire Flower", names)
+        self.assertIn("Lost Levels Starman", names)
+        self.assertIn("SMB2 Mushroom", names)
+
+
+class TestBoxItemsWithoutSmb3(SMASTestBase):
+    options = {"games": ["SMB1", "Lost Levels"], "everything": True, "goal": "chosen_games", "goal_games": ["SMB1"]}
+
+    def test_no_box_items_without_smb3(self) -> None:
+        names = {item.name for item in self.multiworld.itempool if item.player == self.player}
+        for name in ("SMB1 Super Mushroom", "SMB1 Fire Flower", "SMB1 Starman", "Lost Levels Fire Flower"):
+            self.assertNotIn(name, names)
+
+
 class TestOneGame(SMASTestBase):
     options = {"games": ["SMB2"], "goal": "chosen_games", "goal_games": ["SMB2"]}
 

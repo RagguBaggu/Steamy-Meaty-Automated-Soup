@@ -55,6 +55,11 @@ void ApplyArchipelagoItems(Cartridge& cart, Randomizer::Store& store, int file) 
         // docs/ITEM_BOX_PLAN.md): an SMB3 box item or suit goes into the
         // file's inventory at once, whatever is running. (The reusable three
         // are SMB3's to show whenever received: Options::restock.)
+        if (game < 3 && kind == ItemKind::InventoryItem) { // another game's box item: the inventory's
+            store.AddInventory(file, Randomizer::InventoryKind(game, static_cast<uint8_t>(Randomizer::ItemArg(item))), 1);
+            store.SetArchipelagoItemApplied(file, i);
+            continue;
+        }
         if (game == 3 && (kind == ItemKind::InventoryItem || kind == ItemKind::Suit)) {
             const uint16_t arg = Randomizer::ItemArg(item);
             const uint8_t box = static_cast<uint8_t>(kind == ItemKind::Suit ? 0x04 + arg : arg);

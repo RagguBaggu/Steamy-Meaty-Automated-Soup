@@ -104,6 +104,13 @@ struct SeedRequest {
     // A pasted seed code's exact settings (Randomizer::SeedCode): generated as
     // they are, so the code reproduces its seed. nullopt: `options`.
     std::optional<std::pair<uint8_t, std::vector<uint8_t>>> codeSettings;
+    // A multi-game seed with SMB3 and another game: how many of SMB3's Toad
+    // house chests hold another game's item (0 none, 1 some, 2 half, 3 all;
+    // Randomizer::ChestShare, docs/ITEM_BOX_PLAN.md).
+    uint8_t chestShare = 0;
+    // SMB3's counted item box, fixed into the seed (kCVarSmb3CountedBox as it
+    // stands; Randomizer::kCountedBoxBit).
+    bool countedBox = false;
 };
 
 // What generating a request on its slot would do.
@@ -196,9 +203,23 @@ bool EnhancedSaveForced(UIContext& ctx);
 // The counted item box (docs/ITEM_BOX_PLAN.md): the file whose inventory the
 // running game shows -- in any mode, not in the attract demos nor a pack's
 // test level -- and whether the box is on (the Enhancements toggle; always in
-// Archipelago mode).
+// Archipelago mode and in a multi-game Randomizer seed).
 std::optional<int> InventoryFile(UIContext& ctx);
 bool CountedBoxOn(UIContext& ctx);
+// The running Randomizer file's SMB3 seed's counted box, which no toggle
+// changes (Randomizer::CountedBox, or a multi-game seed with SMB3 and another
+// game); none when no SMB3 seed is running.
+std::optional<bool> SeedCountedBox(UIContext& ctx);
+// The counted box's toggle (kCVarSmb3CountedBox): turning it on is a click,
+// turning it off asks first (the user, 2026-10-01) -- each file's counts go
+// back into SMB3's 28 slots in a fixed order and what does not fit is lost
+// (SMB3 Game::UnpackCountedBox).
+void CountedBoxCheckbox(const char* label, const char* tooltip);
+// Whether the file holds a Starman waiting for `game`'s next level (used from
+// that game's slot in the box: Randomizer::InventoryPendingKind).
+bool PendingStar(UIContext& ctx, uint8_t game);
+// How many SMB2 Mushrooms wait for its next level (the same, kept to 255).
+uint8_t PendingMushrooms(UIContext& ctx);
 // A randomized run (Randomizer mode with a record for `game`, or
 // Archipelago mode; never an attract demo): SMB3's cleared level panels can
 // always be entered again.

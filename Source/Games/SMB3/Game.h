@@ -301,6 +301,14 @@ public:
         // TakeInventoryChanges. Off, the box is the cartridge's 28 slots.
         bool countedBox = false;
         std::map<uint16_t, uint16_t> inventory; // Randomizer::InventoryKind -> count
+        // Another game's item in the box (its slot a placeholder id): may it
+        // be used? Per game, the power-up tier held (-1: any) and whether its
+        // Starman works -- Archipelago's caps for that game.
+        std::array<int8_t, 4> boxGuestPowerUpCap{-1, -1, -1, -1};
+        std::array<bool, 4> boxGuestStar{true, true, true, true};
+        // In a multi-game Randomizer seed: the Toad house chests holding
+        // another game's item (Randomizer::Record::chestMap). Empty: none.
+        std::vector<uint16_t> chestMap;
         // Archipelago's drawbridge option (Randomizer::Smb3MapKey): 0 the
         // cartridge's (world 3's bridges flip on every level entered and
         // left), 1 all raised, 2 all lowered for good (the Controller
@@ -366,6 +374,10 @@ public:
     // The counted box's changes since the last call (Options::countedBox):
     // (kind, +n) for items that went in, (kind, -n) for items used.
     std::vector<std::pair<uint16_t, int>> TakeInventoryChanges() { return std::exchange(inventoryChanges_, {}); }
+    // Another game's items used from the box since the last call (their
+    // kinds), for the app to carry out: that game's profiles, or a start
+    // effect for its next level (docs/ITEM_BOX_PLAN.md).
+    std::vector<uint16_t> TakeInventoryUses() { return std::exchange(inventoryUses_, {}); }
     // The pack's maps as they stand (Options::maps): the map being played and
     // every map's clears, for the pack's own save. Unset when no pack map has
     // been entered.
@@ -631,7 +643,10 @@ private:
     std::array<uint8_t, 0x1C> boxMirror_{};
     bool boxMirrored_ = false;
     bool boxNumbersShown_ = false; // the overlay is up (DrawCountedBoxNumbers)
-    static constexpr int kBoxNumbersBank = 62; // a Soup::PPU guest bank no other GuGFX user takes
+    bool boxIconsBuilt_ = false;   // the other games' icons' bank is set up
+    std::vector<uint16_t> inventoryUses_;
+    static constexpr int kBoxNumbersBank = 62; // Soup::PPU guest banks no other GuGFX user takes
+    static constexpr int kBoxIconsBank = 61;
     std::vector<std::pair<uint16_t, int>> inventoryChanges_;
     uint8_t boxOfferAnswer_ = 0;   // 0 none, 1 use it, 2 keep it: the map loop acts on it
     bool padMutedUntilRelease_ = false; // the answer's buttons are not the game's
@@ -868,7 +883,10 @@ private:
     bool DeathLinkCanKill();        // Randomizer.cpp
     void RestockBoxItems();         // Randomizer.cpp (Options::restock)
     void SyncCountedBox();          // Inventory.cpp (Options::countedBox)
+    void UnpackCountedBox();        // Inventory.cpp: the box turned off, the counts back into 28 slots
     void DrawCountedBoxNumbers();   // Inventory.cpp: the counts, while the box is open
+    bool UseGuestBoxItem(uint8_t id); // Inventory.cpp: another game's item used (LevelEngine::BoxGuests)
+    uint8_t ChestGuestItem(uint8_t chest); // Inventory.cpp: a chest's other-game item (BoxGuests::chestItem)
     uint8_t BoomBoomLock(uint32_t spriteList) const; // Randomizer.cpp: a list's Boom Boom lock number, 0 none
     // Archipelago's chest icon (Options::toadHouseApItems): the class of the
     // chest opened last, taken as it opens (once checked, the lookup says
@@ -877,6 +895,7 @@ private:
     bool apIconDrawn_ = false;
     static constexpr int kApIconBank = 63; // Soup::PPU::kGuestBankCount: no other GuGFX user takes it
     uint16_t checkPanel_ = 0;
+    uint16_t chestPanel_ = 0;    // the panel entered, as the map named it (ChestGuestItem: a Toad house's chests)
     uint8_t checkMapSprite_ = 0; // a Hammer Bros battle: the Bro's map-sprite slot + 1
     uint16_t checkWhiteHouse_ = 0;    // a white Toad house: the panel of the level that earned it
     uint16_t whiteHouseEarnedBy_ = 0; // the last level cleared with its $D4 controller set to the house

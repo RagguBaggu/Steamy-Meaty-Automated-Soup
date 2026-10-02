@@ -1093,6 +1093,11 @@ struct Rig {
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
         Games::SMB1::Game::Options smb1;
+        auto pendingStar = [&](uint8_t g) { // as UI::PendingStar
+            return bus.Read8(0x701FF2) == 0 &&
+                   save->Records().InventoryCount(bus.Read8(0x70000E) & 3, Randomizer::InventoryPendingKind(g, Randomizer::kInventoryStarman)) > 0;
+        };
+        smb1.pendingStar = pendingStar(0);
         smb1.enhancedSave = true;
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 0)) {
@@ -1115,6 +1120,7 @@ struct Rig {
         smb1.slotAccess = Access(0);
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
+        smbll.pendingStar = pendingStar(1);
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 1)) {
                 smbll.levelMap = rec->levelMap;
@@ -1151,6 +1157,9 @@ struct Rig {
         smb2.itemClasses = itemClasses;
         if (smb2Character >= 0) smb2.slotCharacters.assign(20, static_cast<uint8_t>(smb2Character));
         GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
+        smb2.pendingStar = pendingStar(2);
+        smb2.pendingMushrooms = bus.Read8(0x701FF2) != 0 ? 0 : static_cast<uint8_t>(std::min<int>(255,
+            save->Records().InventoryCount(bus.Read8(0x70000E) & 3, Randomizer::InventoryPendingKind(2, Randomizer::kInventoryMushroom))));
         smb2.healthUpgrades = Items(2).healthUpgrades;
         smb2.starTime = Items(2).starTime;
         smb2.slotAccess = Access(2);
@@ -1160,6 +1169,7 @@ struct Rig {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 3)) {
                 smb3.levelMap = rec->levelMap;
                 smb3.enemyMap = rec->enemyMap;
+                smb3.chestMap = rec->chestMap; // multi-game chests (the counted item box)
                 smb3.characterProfiles = true;
                 smb3.slotCharacters = Randomizer::SlotCharacters(*rec);
                 smb3.powerUps = PowerUps(3);
@@ -1189,8 +1199,23 @@ struct Rig {
         smb3.restock = Items(3).restock;
         smb3.drawbridges = smb3Drawbridges;
         // As UI::ApplyGameOptions: the counted item box and the file's inventory.
-        smb3.countedBox = countedBox || save->Mode() == SaveMode::Archipelago;
-        if (smb3.countedBox && bus.Read8(0x701FF2) == 0) smb3.inventory = save->Records().Inventory(bus.Read8(0x70000E) & 3);
+        smb3.countedBox = countedBox;
+        if (save->Mode() == SaveMode::Archipelago) {
+            smb3.countedBox = true;
+        } else if (save->Mode() == SaveMode::Randomizer && bus.Read8(0x701FF2) == 0) {
+            const int file = bus.Read8(0x70000E) & 3;
+            if (const Randomizer::Record* rec = save->Records().Find(file, 3)) {
+                Randomizer::GameSettings s;
+                smb3.countedBox = (save->Records().MultiGames(file) & 0x07) != 0 ||
+                                  (Randomizer::DecodeSettingsForGame(rec->settingsVersion, rec->settings, 3, s) &&
+                                   Randomizer::CountedBox(s));
+            }
+        }
+        if (bus.Read8(0x701FF2) == 0) smb3.inventory = save->Records().Inventory(bus.Read8(0x70000E) & 3);
+        for (uint8_t g = 0; g < 4; ++g) {
+            smb3.boxGuestPowerUpCap[g] = Items(g).powerUpCap;
+            smb3.boxGuestStar[g] = Items(g).starTime != 0;
+        }
         smb3.slotAccess = Access(3);
         smb3.worldAccess = Access(3, true);
         cart->Smb3().SetOptions(smb3);
@@ -1205,6 +1230,12 @@ struct Rig {
         // As UI::ServiceShellRequests: the counted box's changes into the file.
         for (const auto& [kind, delta] : cart->TakeInventoryChanges()) {
             if (bus.Read8(0x701FF2) == 0) save->Records().AddInventory(bus.Read8(0x70000E) & 3, kind, delta);
+        }
+        for (uint16_t kind : cart->TakeInventoryUses()) {
+            if (bus.Read8(0x701FF2) == 0) Randomizer::ApplyInventoryUse(save->Records(), bus.Read8(0x70000E) & 3, kind);
+        }
+        for (uint16_t kind : cart->TakeStartEffectsUsed()) {
+            if (bus.Read8(0x701FF2) == 0) save->Records().AddInventory(bus.Read8(0x70000E) & 3, kind, -1);
         }
         // As UI::ServiceDeathLink: the lives lost, taken every frame, and a
         // received death waiting for the running game's clean point.
@@ -6159,12 +6190,336 @@ void CheckCountedBox() {
     back.LoadFileTail(file, tail);
     Check(back.Inventory(file) == store.Inventory(file) && back.InventoryCount(file, Randomizer::InventoryKind(3, 0x02)) == 3,
           "the inventory saved and read back ('INVT', " + std::to_string(tail.size()) + " bytes of tail)");
-    // Off again: the box stays as it was shown, and nothing counts.
+    // Off again: the counts go back as single items in the order
+    // (CheckCountedBoxOff), and the box is the cartridge's -- nothing counts.
     r.countedBox = false;
-    r.bus.Write8(0x7E0000u | (box + 3), 0x09);
     for (int f = 0; f < 5; ++f) r.Frame(0);
-    Check(count(0x09) == 0 && slots(0) == "1 2 3 9",
-          "turned off: the box is the cartridge's again (" + slots(0) + "), and a Star put in is not counted");
+    const std::string unpacked = slots(0);
+    r.bus.Write8(0x7E0000u | (box + 6), 0x09);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(unpacked == "3 2 2 2 1 1" && count(0x01) + count(0x02) + count(0x03) == 0 && count(0x09) == 0 &&
+              slots(0) == "3 2 2 2 1 1 9",
+          "turned off: the counts back as single items (" + unpacked + "), the box the cartridge's again (" + slots(0) +
+              "), and a Star put in is not counted");
+}
+
+// The counted item box's other games' slots (docs/ITEM_BOX_PLAN.md, unit 4):
+// in a Randomizer-mode file with SMB1's and SMB3's records, SMB1 Fire Flowers
+// and an SMB2 Starman shown in SMB3's box as placeholder ids, drawn in their
+// own games' sprites (the cursor's own copy hidden over them) with their
+// counts, and used: the Flower makes both of SMB1's characters fiery in the
+// file's profiles, the Starman waits for SMB2's next level.
+void CheckCountedBoxGuests() {
+    std::printf("\n-- The counted item box: other games' slots --\n");
+    namespace Ram = Games::SMB3::Ram;
+    using Randomizer::InventoryKind;
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    if (!r.Boot(FreshDir("smas_randomizer_check_counted_guests"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    Randomizer::Store& store = r.save->Records();
+    store.Put(0, Randomizer::Generate(0, 1, {0, 0}, 5));
+    store.Put(0, Randomizer::Generate(3, 1, {0, Randomizer::kCountedBoxBit}, 6)); // made with the box on
+    if (!Smb3ToMap(r, 0)) {
+        Check(false, "SMB3's map");
+        return;
+    }
+    const int file = r.bus.Read8(0x70000E) & 3;
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(0);
+    auto slots = [&]() {
+        std::string s;
+        for (uint32_t i = 0; i < 0x1C && w8(box + i) != 0; ++i) s += (s.empty() ? "" : " ") + std::to_string(w8(box + i));
+        return s;
+    };
+    const uint16_t flower = InventoryKind(0, Randomizer::kInventoryFireFlower);
+    const uint16_t star2 = InventoryKind(2, Randomizer::kInventoryStarman);
+    store.AddInventory(file, flower, 2);
+    store.AddInventory(file, star2, 1);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    Check(slots() == "15 21", "SMB1's Fire Flower and SMB2's Starman in the box as placeholders $0F and $15 (" + slots() + ")");
+    r.Tap(Input::kX, 4, 2);
+    for (int f = 0; f < 120 && !(w8(Ram::Global_OpenReserveBoxFlag) != 0 && w8(Ram::Global_ReserveBoxState) == 0x04); ++f) r.Frame(0);
+    for (int f = 0; f < 3; ++f) r.Frame(0);
+    std::string drawn;
+    for (const auto& o : r.ppu.OverlayObjs()) {
+        drawn += (o.large ? "icon" : "digit") + std::to_string(o.tile) + "@" + std::to_string(o.x) + " ";
+    }
+    Check(drawn == "icon2@72 digit2@76 icon14@96 digit1@100 " && r.ppu.DebugGuestBankVram(61) != nullptr,
+          "open: their own games' sprites in their slots, with their counts (" + drawn + ")");
+    Check(w8(Games::SMB3::OAMBuffer::YDisp(0)) == 0xF0, "the cursor's own copy hidden over another game's item");
+    {
+        // The icons' bank holds their tiles and colours (guest id 1: SMB1's Flower, tile 2, palette 1).
+        const uint8_t* v = r.ppu.DebugGuestBankVram(61);
+        const uint8_t* c = r.ppu.DebugGuestBankObjColors(61);
+        int tilesSet = 0, colorsSet = 0;
+        for (int b = 0; v && b < 32 * 4; ++b) tilesSet += v[2 * 32 + b] != 0;
+        for (int b = 2; c && b < 32; ++b) colorsSet += c[1 * 32 + b] != 0;
+        Check(tilesSet > 0 && colorsSet > 0, "the icons' bank holds SMB1's Flower (" + std::to_string(tilesSet) +
+                                                 " tile bytes, " + std::to_string(colorsSet) + " colour bytes)");
+    }
+    r.Shot("counted_box_guests");
+    const uint8_t before = store.PowerUp(file, Randomizer::Character::Smb1Mario);
+    r.Tap(Input::kA, 2, 2);
+    for (int f = 0; f < 240 && !(w8(Ram::Global_OpenReserveBoxFlag) == 0 && w8(Ram::Global_ReserveBoxState) == 0x00); ++f) r.Frame(0);
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    Check(store.PowerUp(file, Randomizer::Character::Smb1Mario) == 2 && store.PowerUp(file, Randomizer::Character::Smb1Luigi) == 2 &&
+              store.InventoryCount(file, flower) == 1 && slots() == "15 21",
+          "the Flower used: SMB1 Mario and Luigi fiery in the file (" + std::to_string(before) + " -> " +
+              std::to_string(store.PowerUp(file, Randomizer::Character::Smb1Mario)) + "), 1 left, the slot kept (" + slots() + ")");
+    // The Starman: right to it, A.
+    r.Tap(Input::kX, 4, 2);
+    for (int f = 0; f < 120 && !(w8(Ram::Global_OpenReserveBoxFlag) != 0 && w8(Ram::Global_ReserveBoxState) == 0x04); ++f) r.Frame(0);
+    r.Tap(Input::kRight, 2, 4);
+    r.Tap(Input::kA, 2, 2);
+    for (int f = 0; f < 240 && !(w8(Ram::Global_OpenReserveBoxFlag) == 0 && w8(Ram::Global_ReserveBoxState) == 0x00); ++f) r.Frame(0);
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    Check(store.InventoryCount(file, star2) == 0 && store.InventoryCount(file, Randomizer::InventoryPendingKind(2, 0x09)) == 1 &&
+              slots() == "15",
+          "SMB2's Starman used: none left, waiting for SMB2's next level, its slot gone (" + slots() + ")");
+}
+
+// The counted item box's start effects (docs/ITEM_BOX_PLAN.md, unit 4): a
+// Starman used from SMB1's or SMB2's slot waits in the file
+// (Randomizer::InventoryPendingKind) and that game's next level starts with
+// star power, using it up; with none waiting, no star.
+void CheckPendingStars() {
+    std::printf("\n-- The counted item box: a Starman waiting for a game's next level --\n");
+    for (const bool pending : {true, false}) {
+        {
+            Rig r;
+            if (!r.Boot(FreshDir("smas_randomizer_check_pending_star1"))) return;
+            const int file = r.bus.Read8(0x70000E) & 3;
+            const uint16_t kind = Randomizer::InventoryPendingKind(0, Randomizer::kInventoryStarman);
+            if (pending) r.save->Records().AddInventory(file, kind, 1);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            WaitInLevel(r, 1500);
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const uint8_t star = Wram(r, 0x07AF);
+            const uint16_t left = r.save->Records().InventoryCount(file, kind);
+            Check(pending ? star != 0 && left == 0 : star == 0,
+                  std::string(pending ? "SMB1 with a Starman waiting: 1-1 starts with star power ($07AF "
+                                      : "SMB1 with none waiting: no star ($07AF ") +
+                      std::to_string(star) + "), " + std::to_string(left) + " left");
+        }
+        {
+            namespace Ram = Games::SMB2U::Ram;
+            Rig r;
+            if (!r.Boot(FreshDir("smas_randomizer_check_pending_star2"))) return;
+            const int file = r.bus.Read8(0x70000E) & 3;
+            const uint16_t kind = Randomizer::InventoryPendingKind(2, Randomizer::kInventoryStarman);
+            if (pending) r.save->Records().AddInventory(file, kind, 1);
+            r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+            for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+            const uint8_t star = r.bus.Read8(0x7E0000u | Ram::Player_StarPowerTimer);
+            const uint16_t left = r.save->Records().InventoryCount(file, kind);
+            Check(pending ? star != 0 && left == 0 : star == 0,
+                  std::string(pending ? "SMB2 with a Starman waiting: 1-1 starts with star power ("
+                                      : "SMB2 with none waiting: no star (") +
+                      std::to_string(star) + "), " + std::to_string(left) + " left");
+        }
+    }
+    {
+        // SMB2's Mushrooms: three waiting, 1-1 starts with SMB2's two extra
+        // containers, all filled, and the third waits for the next level.
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_pending_mushroom"))) return;
+        const int file = r.bus.Read8(0x70000E) & 3;
+        const uint16_t kind = Randomizer::InventoryPendingKind(2, Randomizer::kInventoryMushroom);
+        r.save->Records().AddInventory(file, kind, 3);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        const uint8_t upgrades = r.bus.Read8(0x7E0000u | Ram::Player_NumberOfHealthUpgrades);
+        const uint8_t hp = r.bus.Read8(0x7E0000u | Ram::Player_CurrentHP);
+        const uint16_t left = r.save->Records().InventoryCount(file, kind);
+        Check(upgrades == 2 && hp == 0x3F && left == 1,
+              "SMB2 with three Mushrooms waiting: 1-1 starts with two extra hearts, filled (upgrades " +
+                  std::to_string(upgrades) + ", HP $" + std::to_string(hp) + "), one left for the next level (" +
+                  std::to_string(left) + ")");
+    }
+}
+
+// The counted box is fixed by the seed (the user, 2026-10-01: switching it
+// mid-run makes too many problems): the toggle as it stood goes into the
+// seed (Randomizer::kCountedBoxBit, shown in its description and carried by
+// its seed code), and a seeded Randomizer file's SMB3 keeps it whichever way
+// the toggle is turned later. A multi-game seed with SMB3 always has it,
+// without the bit (its deal is unchanged).
+void CheckSeedFixesCountedBox() {
+    std::printf("\n-- The counted item box: fixed by the seed --\n");
+    using namespace Randomizer;
+    GameSettings opts;
+    auto smb3Box = [](const std::vector<uint8_t>& blob) {
+        GameSettings s;
+        return DecodeSettingsForGame(kRunSettingsVersion, blob, 3, s) && CountedBox(s);
+    };
+    const std::vector<uint8_t> on = SeedSettings(0x08, false, opts, 0, 0, true);
+    const std::vector<uint8_t> off = SeedSettings(0x08, false, opts, 0, 0, false);
+    const std::vector<uint8_t> multi = SeedSettings(0x09, true, opts, 0, 3, true);
+    GameSettings described;
+    DecodeSettingsForGame(kRunSettingsVersion, on, 3, described);
+    Check(smb3Box(on) && !smb3Box(off) && !smb3Box(multi) && multi == SeedSettings(0x09, true, opts, 0, 3, false) &&
+              DescribeSettings(described, 3).find("Counted item box") != std::string::npos &&
+              !smb3Box(SeedSettings(0x01, false, opts, 0, 0, true)),
+          "the toggle goes into an SMB3 seed (and its description), not into a multi-game seed's, nor another game's");
+    // In play: the toggle's rig field stands for the CVar.
+    namespace Ram = Games::SMB3::Ram;
+    auto boxOn = [&](bool seededOn, bool toggle) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_seed_box"))) return -1;
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        for (const Record& rec : GenerateRun(SeedSettings(0x08, false, opts, 0, 0, seededOn), 3)) r.save->Records().Put(0, rec);
+        r.countedBox = toggle;
+        if (!Smb3ToMap(r, 0)) return -1;
+        // Three Fire Flowers in the file's inventory: the counted box shows one
+        // slot (with its count), the cartridge's box gets them as three items.
+        const int file = r.bus.Read8(0x70000E) & 3;
+        r.save->Records().AddInventory(file, InventoryKind(3, 0x02), 3);
+        for (int f = 0; f < 5; ++f) r.Frame(0);
+        const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(0);
+        auto slot = [&](uint32_t s) { return r.bus.Read8(0x7E0000u | ((box + s) & 0xFFFF)); };
+        return slot(0) == 0x02 && slot(1) == 0x00 ? 1 : slot(0) == 0x02 && slot(1) == 0x02 && slot(2) == 0x02 ? 0 : -1;
+    };
+    const int a = boxOn(true, false), b = boxOn(false, true), c = boxOn(true, true), d = boxOn(false, false);
+    Check(a == 1 && b == 0 && c == 1 && d == 0,
+          "a seed made with the box keeps it with the toggle off (" + std::to_string(a) + "), one made without stays without "
+          "it with the toggle on (" + std::to_string(b) + "); " + std::to_string(c) + "/" + std::to_string(d) + " as made");
+}
+
+// The counted box turned off (the user, 2026-10-01): the file's counts go
+// back into the cartridge's 28 slots, in the user's order -- Whistle, Hammer,
+// P-Wing, Anchor, Jugem's Cloud, (Music Box), the suits, Starman, Leaf, Fire
+// Flower, Mushroom -- and what does not fit, and other games' items, are
+// gone from the inventory; a waiting start stays.
+void CheckCountedBoxOff() {
+    std::printf("\n-- The counted item box: turned off --\n");
+    using Randomizer::InventoryKind;
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    if (!r.Boot(FreshDir("smas_randomizer_check_box_off"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.countedBox = true;
+    if (!Smb3ToMap(r, 0)) {
+        Check(false, "SMB3's map");
+        return;
+    }
+    const int file = r.bus.Read8(0x70000E) & 3;
+    Randomizer::Store& store = r.save->Records();
+    const uint16_t pending = Randomizer::InventoryPendingKind(0, Randomizer::kInventoryStarman);
+    store.AddInventory(file, InventoryKind(3, 0x01), 20); // Mushrooms: last, and culled past the 28th slot
+    store.AddInventory(file, InventoryKind(3, 0x0C), 2);  // Warp Whistles: first
+    store.AddInventory(file, InventoryKind(3, 0x09), 1);  // a Starman
+    store.AddInventory(file, InventoryKind(3, 0x04), 1);  // a Frog Suit
+    store.AddInventory(file, InventoryKind(3, 0x06), 1);  // a Hammer Suit: before the Frog
+    store.AddInventory(file, InventoryKind(3, 0x02), 5);  // Fire Flowers
+    store.AddInventory(file, InventoryKind(0, Randomizer::kInventoryFireFlower), 1); // another game's: culled
+    store.AddInventory(file, pending, 1);
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(0);
+    auto slots = [&](uint32_t player) {
+        std::string s;
+        for (uint32_t i = 0; i < 0x1C; ++i) s += (s.empty() ? "" : " ") + std::to_string(r.bus.Read8(0x7E0000u | ((box + player + i) & 0xFFFF)));
+        return s;
+    };
+    const std::string counted = slots(0);
+    r.countedBox = false; // the toggle, after the prompt's Yes
+    for (int f = 0; f < 5; ++f) r.Frame(0);
+    // 2 whistles, hammer suit, frog suit, star, 5 flowers = 10; 18 of the 20 mushrooms.
+    std::string want = "12 12 6 4 9 2 2 2 2 2";
+    for (int i = 0; i < 18; ++i) want += " 1";
+    int left = 0;
+    for (uint16_t kind : Randomizer::InventoryKinds()) left += store.InventoryCount(file, kind);
+    Check(slots(0) == want && slots(0x23) == want && left == 0 && store.InventoryCount(file, pending) == 1,
+          "off: the counts back as 28 single items in the order (" + slots(0) + "), both players', the rest culled ("
+          + std::to_string(left) + " left), the waiting Starman kept (" + std::to_string(store.InventoryCount(file, pending)) +
+          "); counted it was " + counted);
+}
+
+// Multi-game chests (docs/ITEM_BOX_PLAN.md, unit 5b): a multi-game
+// Randomizer seed's "other games' items in Toad houses" share deals SMB3's
+// chests the run's other games' box items (Record::chestMap, generator
+// version 12), kept with the record and reproduced by its seed code; and in
+// play, a chest that holds one gives it -- drawn rising out of the chest in
+// its own game's sprite -- into SMB3's (counted) box and the file's inventory.
+void CheckMultiGameChests() {
+    std::printf("\n-- The counted item box: other games' items in SMB3's Toad house chests --\n");
+    using namespace Randomizer;
+    GameSettings opts;
+    auto smb3Of = [](const std::vector<Record>& run) -> Record {
+        for (const Record& r : run) {
+            if (r.game == 3) return r;
+        }
+        return Record{};
+    };
+    int counts[4] = {};
+    bool onlySmb1 = true;
+    for (uint8_t share = 0; share < 4; ++share) {
+        const Record smb3 = smb3Of(GenerateRun(SeedSettings(0x09, true, opts, 0, share), 42));
+        for (uint16_t kind : smb3.chestMap) {
+            counts[share] += kind != 0;
+            onlySmb1 = onlySmb1 && (kind == 0 || InventoryKindGame(kind) == 0);
+        }
+        if (share == 3) Check(smb3.chestMap.size() == Smb3ToadHouses().size() * 3, "a chest each, three a house (" +
+                                                                                    std::to_string(smb3.chestMap.size()) + ")");
+    }
+    Check(counts[0] == 0 && counts[1] > 5 && counts[1] < 30 && counts[2] > 20 && counts[2] < 46 && counts[3] == 66 && onlySmb1,
+          "none, some, half and all: " + std::to_string(counts[0]) + ", " + std::to_string(counts[1]) + ", " +
+              std::to_string(counts[2]) + " and " + std::to_string(counts[3]) + " of 66 chests, only SMB1's items in an SMB1+SMB3 run");
+    const Record single = smb3Of(GenerateRun(SeedSettings(0x08, false, opts, 0, 3), 42));
+    const Record withSmb2 = smb3Of(GenerateRun(SeedSettings(0x0C, true, opts, 0, 3), 42));
+    bool smb2Only = !withSmb2.chestMap.empty();
+    for (uint16_t kind : withSmb2.chestMap) smb2Only = smb2Only && InventoryKindGame(kind) == 2;
+    Check(single.chestMap.empty() && smb2Only, "an SMB3-only seed has none; an SMB2+SMB3 run deals only SMB2's");
+    // Kept with the record, and its seed code reproduces it.
+    const Record dealt = smb3Of(GenerateRun(SeedSettings(0x09, true, opts, 0, 2), 7));
+    Store store;
+    store.Put(0, dealt);
+    Store back;
+    back.LoadFileTail(0, store.SaveFileTail(0));
+    const Record again = smb3Of(GenerateRun(dealt.settings, dealt.seed));
+    Check(back.Find(0, 3) && back.Find(0, 3)->chestMap == dealt.chestMap && again.chestMap == dealt.chestMap,
+          "the chests are kept with the record (layout 2) and its seed code deals them again");
+
+    // In play: every chest holding SMB1's items, world 1's first house, the middle chest.
+    namespace Ram = Games::SMB3::Ram;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_multi_chests"))) return;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    const std::vector<Record> run = GenerateRun(SeedSettings(0x09, true, opts, 0, 3), 11);
+    for (const Record& rec : run) r.save->Records().Put(0, rec);
+    const uint16_t kind = smb3Of(run).chestMap[1]; // 0x040C is the first house; chest 1, the middle
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    const bool entered = EnterSmb3Panel(r, 0x4, 0x0C) && w8(Ram::Global_TilesetFromHeader) == 0x07;
+    for (int f = 0; f < 900 && w8(Ram::Level_Player_XPosLo) < 0x40; ++f) r.Frame(Input::kRight);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    r.bus.Write8(0x7E0000u | Ram::Level_Player_XPosLo, 0x78);
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    r.Tap(Input::kY, 4, 2);
+    const uint8_t given = w8(Ram::NorSpr035_ToadHouseChestItem_ItemToGive);
+    int drawn = 0, hidden = 0;
+    bool shot = false;
+    for (int f = 0; f < 900 && w8(Ram::Global_TilesetFromHeader) == 0x07; ++f) {
+        r.Frame(0);
+        for (const auto& o : r.ppu.OverlayObjs()) drawn += o.large && o.bank == 61 && o.y < 0xC0 ? 1 : 0;
+        hidden += w8(Games::SMB3::OAMBuffer::YDisp(0)) == 0xF0 ? 1 : 0;
+        if (!shot && drawn == 10) {
+            r.Shot("multi_chest_rising");
+            shot = true;
+        }
+    }
+    for (int f = 0; f < 120; ++f) r.Frame(0); // back on the map, the box read back
+    const uint16_t count = r.save->Records().InventoryCount(0, kind);
+    Check(entered && kind != 0 && given >= 0x0E && drawn > 10 && count == 1,
+          std::string("the middle chest gives ") + InventoryKindName(kind) + " (placeholder " + std::to_string(given) +
+              "), drawn rising in its own sprite (" + std::to_string(drawn) + " frames), and back on the map it is the "
+              "file's (" + std::to_string(count) + ")");
 }
 
 // AP1.3 (docs/AP1_PLAN.md §10.7, §10.9-12): the power-up items are caps. In
@@ -6374,7 +6729,14 @@ void CheckArchipelagoItemsLand() {
         const uint8_t coins = r.bus.Read8(0x7E0000u | Games::SMB3::IndividualPlayerData::CoinCount(0));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Coins, 10));
         store.AddArchipelagoItem(0, MakeItem(3, ItemKind::InventoryItem, 0x02)); // filler: a Fire Flower
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::InventoryItem, 0x02)); // and SMB1's, for its slot in the box
         for (int f = 0; f < 30; ++f) r.Frame(0);
+        {
+            bool shown = false;
+            for (uint32_t s2 = 0; s2 < 0x1C; ++s2) shown = shown || r.bus.Read8(0x7E0000u | (Games::SMB3::IndividualPlayerData::ReserveSlots(0) + s2)) == 0x0F;
+            Check(store.InventoryCount(0, Randomizer::InventoryKind(0, 0x02)) == 1 && shown,
+                  "SMB1's Fire Flower from Archipelago: in the file's inventory, its slot in SMB3's box ($0F)");
+        }
         bool flower = true;
         for (uint8_t who = 0; who < 2; ++who) {
             const uint32_t box = Games::SMB3::IndividualPlayerData::ReserveSlots(who);
@@ -11916,6 +12278,11 @@ int main(int argc, char** argv) {
         CheckArchipelagoItems();
     } else if (g_only == "countedbox") {
         CheckCountedBox();
+        CheckCountedBoxGuests();
+        CheckPendingStars();
+        CheckSeedFixesCountedBox();
+        CheckCountedBoxOff();
+        CheckMultiGameChests();
     } else if (g_only == "apothergames") {
         CheckArchipelagoOtherGames();
     } else if (g_only == "apworld") {
@@ -12031,6 +12398,11 @@ int main(int argc, char** argv) {
         CheckDeathLink();
         CheckPWingRestock();
         CheckCountedBox();
+        CheckCountedBoxGuests();
+        CheckPendingStars();
+        CheckSeedFixesCountedBox();
+        CheckCountedBoxOff();
+        CheckMultiGameChests();
         CheckItemSprites();
         CheckSmb3MapCurrent();
         CheckSmb3MapGraphs(-1);

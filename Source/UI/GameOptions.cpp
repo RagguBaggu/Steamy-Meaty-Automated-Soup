@@ -68,6 +68,7 @@ void ApplyGameOptions(UIContext& ctx) {
 
     Games::SMB1::Game::Options smb1;
     smb1.nesBrickBounce = CVarGetBool(kCVarSmb1NesBrickBounce, false);
+    smb1.pendingStar = PendingStar(ctx, 0); // the counted item box's Starman for SMB1's next level
     smb1.enhancedSave = smb1EnhancedSave;
     smb1.forgivingDamage = CVarGetBool(kCVarSmb1ForgivingDamage, false);
     smb1.levelMap = ActiveLevelMap(ctx, 0); // the randomizer's level shuffle (UI/SaveModes.h)
@@ -104,6 +105,7 @@ void ApplyGameOptions(UIContext& ctx) {
 
     Games::SMBLL::Game::Options smbll;
     smbll.nesBrickBounce = CVarGetBool(kCVarSmbllNesBrickBounce, false);
+    smbll.pendingStar = PendingStar(ctx, 1);
     smbll.forgivingDamage = CVarGetBool(kCVarSmbllForgivingDamage, false);
     // The randomizer (UI/SaveModes.h): the file's level shuffle, and which
     // worlds it plays -- a record from before that setting existed (settings
@@ -162,6 +164,8 @@ void ApplyGameOptions(UIContext& ctx) {
         smb2.guestPlayer = guest.character;
         smb2.guestPlayerPowerUp = guest.powerUp;
     }
+    smb2.pendingStar = PendingStar(ctx, 2);
+    smb2.pendingMushrooms = PendingMushrooms(ctx);
     smb2.healthUpgrades = items(2).healthUpgrades;
     smb2.starTime = items(2).starTime;
     smb2.slotAccess = slots(2);
@@ -212,10 +216,17 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.starTime = o.starTime;
         smb3.starSlow = o.starSlow;
         smb3.restock = o.restock;
+        if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) smb3.chestMap = record->chestMap; // multi-game chests
         // The counted item box (docs/ITEM_BOX_PLAN.md): the file's inventory.
         smb3.countedBox = CountedBoxOn(ctx);
+        // (Off, too: counts left over go back into the cartridge's box, UnpackCountedBox.)
+        if (const std::optional<int> file = InventoryFile(ctx)) smb3.inventory = ctx.saveData->Records().Inventory(*file);
         if (smb3.countedBox) {
-            if (const std::optional<int> file = InventoryFile(ctx)) smb3.inventory = ctx.saveData->Records().Inventory(*file);
+            for (uint8_t g = 0; g < 4; ++g) { // other games' items in it: their own caps
+                const Randomizer::GameItemOptions gi = items(g);
+                smb3.boxGuestPowerUpCap[g] = gi.powerUpCap;
+                smb3.boxGuestStar[g] = gi.starTime != 0;
+            }
         }
         // The drawbridge option (Randomizer::Smb3MapKey), frozen in the record's settings.
         if (const Randomizer::Record* record = ActiveRecord(ctx, 3)) {

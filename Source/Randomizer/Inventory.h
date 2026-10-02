@@ -16,6 +16,8 @@
 // Fire Flower, 9 Starman.
 namespace Randomizer {
 
+class Store;
+
 constexpr uint16_t InventoryKind(uint8_t game, uint8_t item) { return static_cast<uint16_t>((game << 8) | item); }
 constexpr uint8_t InventoryKindGame(uint16_t kind) { return static_cast<uint8_t>(kind >> 8); }
 constexpr uint8_t InventoryKindItem(uint16_t kind) { return static_cast<uint8_t>(kind); }
@@ -35,5 +37,16 @@ std::string InventoryKindName(uint16_t kind);
 // them without a count and a use never takes one away; found in a chest they
 // count like any other.
 bool InventoryReusable(uint16_t kind);
+
+// A start effect waiting for a game's next level (a Starman, or SMB2's
+// Mushroom, used from another game's slot): kept in the inventory too, as
+// game << 8 | $80 | item, never shown as a slot.
+constexpr uint16_t InventoryPendingKind(uint8_t game, uint8_t item) { return InventoryKind(game, static_cast<uint8_t>(0x80 | item)); }
+
+// Another game's item used from the box (SMB3::Game::TakeInventoryUses):
+// a Mushroom or Fire Flower raises every character of its game to it in the
+// file's profiles (never lowers one); a Starman, or SMB2's Mushroom, waits
+// for that game's next level (InventoryPendingKind).
+void ApplyInventoryUse(Store& store, int file, uint16_t kind);
 
 } // namespace Randomizer

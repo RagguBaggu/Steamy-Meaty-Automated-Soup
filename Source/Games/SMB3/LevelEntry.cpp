@@ -154,6 +154,13 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         }, this);
     }
     engine.SetDrawbridges(options_.drawbridges); // not in the cartridge: Archipelago's drawbridge option
+    LevelEngine::BoxGuests boxGuests; // not in the cartridge: the counted box's other games' items
+    if (options_.countedBox) {
+        boxGuests.first = 0x0E;
+        boxGuests.use = [this](uint8_t id) { return UseGuestBoxItem(id); };
+        if (!options_.chestMap.empty()) boxGuests.chestItem = [this](uint8_t chest) { return ChestGuestItem(chest); };
+        engine.SetBoxGuests(&boxGuests);
+    }
     if (const Smb3MapOverlay* laid = PackMapLaid()) {
         // A pack map's style and start.
         const Smb3MapOverlay& map = *laid;
@@ -1024,6 +1031,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         W8(0x0780, 0x00);
         if (debugFrameHook_) debugFrameHook_(false);
         tintInLevel_ = true; // not in the cartridge: Archipelago's check colours
+        DrawCountedBoxNumbers(); // and the counted box: a Toad house's box and chest item (Inventory.cpp)
         // Not in the cartridge: DeathLink's kill (KillForDeathLink), as a pit
         // does it -- power-up gone (CODE_23C261 then makes him small), then
         // CODE_27A547.

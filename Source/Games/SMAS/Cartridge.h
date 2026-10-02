@@ -187,6 +187,11 @@ public:
     // SMB3::Game::TakeInventoryChanges), kept across a dropped module as the
     // checks are.
     std::vector<std::pair<uint16_t, int>> TakeInventoryChanges();
+    // And another game's items used from it (SMB3::Game::TakeInventoryUses).
+    std::vector<uint16_t> TakeInventoryUses();
+    // And the start effects the games took (a Starman waiting for a level:
+    // each game's TakeStartEffectsUsed), as Randomizer::InventoryPendingKind.
+    std::vector<uint16_t> TakeStartEffectsUsed();
 
     // DeathLink (docs/AP1_PLAN.md §7). The lives lost since the last call, in
     // every game -- counted by the game that takes the life, so a detour's
@@ -208,6 +213,8 @@ private:
     void CarryChecks();
     std::vector<uint32_t> carriedChecks_;
     std::vector<std::pair<uint16_t, int>> carriedInventory_;
+    std::vector<uint16_t> carriedInventoryUses_;
+    std::vector<uint16_t> carriedStartEffects_;
     int carriedDeaths_ = 0;
     std::deque<uint64_t> deathLinkKillEnds_; // the frame each applied kill stops waiting for its death
     uint64_t frames_ = 0;

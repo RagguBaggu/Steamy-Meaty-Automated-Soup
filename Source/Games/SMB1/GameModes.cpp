@@ -3,6 +3,7 @@
 
 #include "Games/SMB1/Game.h"
 
+#include "Randomizer/Inventory.h"
 #include "Core/Bus.h"
 #include "Games/SMB1/Constants.h"
 
@@ -886,6 +887,14 @@ void Game::Level_State02_EnterLevel() {
     // CODE_03A294 (RTS) and CODE_03A28F:
     unknownRAM06C9_ = 0xFF;
     ++copyOfDisableSpriteOAMResetFlag_;
+    // Not in the cartridge (Options::pendingStar): the counted box's Starman,
+    // taken as the level is entered and given as play begins, as a detour's
+    // ForeignStart::star is.
+    if (options_.pendingStar) {
+        options_.pendingStar = false;
+        foreignStar_ = true;
+        startEffectsUsed_.push_back(Randomizer::InventoryPendingKind(0, Randomizer::kInventoryStarman));
+    }
     ++currentState_;
 }
 

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 
+#include "Randomizer/Characters.h"
 #include "Randomizer/Items.h"
+#include "Randomizer/Record.h"
 
 namespace Randomizer {
 
@@ -46,6 +48,19 @@ bool InventoryReusable(uint16_t kind) {
     if (InventoryKindGame(kind) != 3) return false;
     const uint8_t item = InventoryKindItem(kind);
     return std::find(std::begin(kSmb3Reusable), std::end(kSmb3Reusable), item) != std::end(kSmb3Reusable);
+}
+
+void ApplyInventoryUse(Store& store, int file, uint16_t kind) {
+    const uint8_t game = InventoryKindGame(kind), item = InventoryKindItem(kind);
+    if (game == 3 || !IsInventoryKind(kind)) return; // (SMB3's own act in SMB3)
+    if (game != 2 && (item == kInventoryMushroom || item == kInventoryFireFlower)) {
+        const uint8_t tier = item == kInventoryMushroom ? 1 : 2; // SMB1/The Lost Levels: $0756's 1 big, 2 fire
+        for (Character c : CharactersOf(game)) {
+            if (store.PowerUp(file, c) < tier) store.SetPowerUp(file, c, tier);
+        }
+        return;
+    }
+    store.AddInventory(file, InventoryPendingKind(game, item), 1);
 }
 
 } // namespace Randomizer

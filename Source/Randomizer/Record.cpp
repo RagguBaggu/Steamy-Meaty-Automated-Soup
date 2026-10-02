@@ -36,6 +36,9 @@ constexpr uint16_t kInventoryMax = 9999;
 //   (u16), enemyMap (u16), characterMap (bytes) -- and profiles (u16-counted
 //   bytes).
 constexpr uint8_t kRecordLayout = 1;
+// Layout 2 (2026-10-01): layout 1 then chestMap (u16-counted u16). Written
+// only for a record with chests, so every other record stays as it was.
+constexpr uint8_t kRecordLayoutChests = 2;
 
 class Writer {
 public:
@@ -127,7 +130,7 @@ private:
 
 std::vector<uint8_t> SerializeRecord(const Record& r) {
     Writer w;
-    w.U8(kRecordLayout);
+    w.U8(r.chestMap.empty() ? kRecordLayout : kRecordLayoutChests);
     w.U8(r.game);
     w.U16(r.generatorVersion);
     w.U8(r.settingsVersion);
@@ -137,12 +140,14 @@ std::vector<uint8_t> SerializeRecord(const Record& r) {
     w.Words(r.enemyMap);
     w.Bytes(r.characterMap);
     w.Bytes(r.profiles);
+    if (!r.chestMap.empty()) w.Words(r.chestMap);
     return w.out;
 }
 
 std::optional<Record> ParseRecord(const std::vector<uint8_t>& payload) {
     Reader rd(payload.data(), payload.size());
-    if (rd.U8() != kRecordLayout) {
+    const uint8_t layout = rd.U8();
+    if (layout != kRecordLayout && layout != kRecordLayoutChests) {
         return std::nullopt;
     }
     Record r;
@@ -155,6 +160,7 @@ std::optional<Record> ParseRecord(const std::vector<uint8_t>& payload) {
     r.enemyMap = rd.Words();
     r.characterMap = rd.Bytes();
     r.profiles = rd.Bytes();
+    if (layout == kRecordLayoutChests) r.chestMap = rd.Words();
     if (!rd.Ok() || r.game >= kGameCount) {
         return std::nullopt;
     }

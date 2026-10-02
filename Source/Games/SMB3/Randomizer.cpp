@@ -232,6 +232,15 @@ void Game::CheckEnterLevel(bool battle) {
     checkPanel_ = 0;
     checkMapSprite_ = 0;
     checkWhiteHouse_ = 0;
+    chestPanel_ = 0;
+    if (!battle && LevelByPosition(R8(Ram::Overworld_OWSprIDBeingEntered))) {
+        // The counted box's multi-game chests (ChestGuestItem): the house's
+        // panel, read here because the level clears the map's position.
+        const uint8_t p = R8(Ram::Level_Player_CurrentCharacter);
+        const uint8_t xHi = R8(Ram::Overworld_Mario_XPosHi + p), xLo = R8(Ram::Overworld_Mario_XPosLo + p);
+        chestPanel_ = static_cast<uint16_t>((R8(Ram::Global_CurrentWorld) << 12) | ((R8(Ram::Overworld_Mario_YPosLo + p) >> 4) << 8) |
+                                            static_cast<uint8_t>((xHi << 4) | (xLo >> 4)));
+    }
     if (battle || (!options_.reportChecks && !options_.toadHouseAllChests)) {
         return;
     }

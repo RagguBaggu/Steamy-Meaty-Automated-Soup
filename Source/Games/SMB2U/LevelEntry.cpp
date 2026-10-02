@@ -25,6 +25,7 @@
 
 #include "Games/SMB2U/Game.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -34,6 +35,7 @@
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
+#include "Randomizer/Inventory.h"
 
 namespace Games::SMB2U {
 
@@ -121,6 +123,22 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
+    if (options_.pendingMushrooms > 0) {
+        // Not in the cartridge (Options::pendingMushrooms): the counted box's
+        // Mushrooms, a heart container each for this level, as many as fit
+        // under SMB2's two extra (DATA_11CBEE's three entries); the rest wait.
+        const uint8_t base = options_.healthUpgrades >= 0 ? static_cast<uint8_t>(options_.healthUpgrades)
+                                                          : R8(Ram::Player_NumberOfHealthUpgrades);
+        const int room = 2 - base - boxHearts_;
+        for (int n = 0; n < room && options_.pendingMushrooms > 0; ++n) {
+            --options_.pendingMushrooms;
+            ++boxHearts_;
+            startEffectsUsed_.push_back(Randomizer::InventoryPendingKind(2, Randomizer::kInventoryMushroom));
+            if (options_.healthUpgrades < 0) {
+                W8(Ram::Player_NumberOfHealthUpgrades, static_cast<uint8_t>(R8(Ram::Player_NumberOfHealthUpgrades) + 1));
+            }
+        }
+    }
     LoadCheckpointHP_CODE_14E098();
     const uint8_t level = R8(Ram::Level_CurrentLevel);
     if (level != R8(0x02E6)) {
@@ -157,8 +175,18 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
 }
 
 void Game::LoadCheckpointHP_CODE_14E098() {
-    // Not in the cartridge (Options::healthUpgrades): Archipelago's hearts.
-    if (options_.healthUpgrades >= 0) W8(Ram::Player_NumberOfHealthUpgrades, static_cast<uint8_t>(options_.healthUpgrades));
+    // Not in the cartridge (Options::pendingStar): the counted box's Starman,
+    // taken as a level starts and given once he can move (Player.cpp).
+    if (options_.pendingStar && !pendingStarArmed_) {
+        pendingStarArmed_ = true;
+        options_.pendingStar = false;
+        startEffectsUsed_.push_back(Randomizer::InventoryPendingKind(2, Randomizer::kInventoryStarman));
+    }
+    // Not in the cartridge (Options::healthUpgrades): Archipelago's hearts,
+    // and this level's from the counted box (boxHearts_).
+    if (options_.healthUpgrades >= 0) {
+        W8(Ram::Player_NumberOfHealthUpgrades, static_cast<uint8_t>(std::min(2, options_.healthUpgrades + boxHearts_)));
+    }
     // SMB2U_LoadCheckpointInformation's CODE_14E098 entry ($14E098): the
     // HP for the number of health upgrades (PHB / PLB $11).
     W8(Ram::Player_CurrentHP, R8(kDATA_11CBEE + R8(Ram::Player_NumberOfHealthUpgrades)));
@@ -390,6 +418,7 @@ void Game::LeaveLevel_CODE_118B8D() {
             W8(Ram::Player_NumberOfHealthUpgrades, 0x00);
             W8(Ram::NorSpr3F_Mushroom_CollectedMushroom1, 0x00);
             W8(Ram::NorSpr3F_Mushroom_CollectedMushroom2, 0x00);
+            boxHearts_ = 0; // (and the counted box's go with them)
         }
         W8(0x06C2, 0x00); // STY: the DEY left 0
         LoadCheckpointInformation();
@@ -417,6 +446,7 @@ void Game::LeaveLevel_CODE_118B8D() {
         return; // JMP CODE_1181A8
     }
     // CODE_118BED: the level's collectibles reset.
+    boxHearts_ = 0; // not in the cartridge: the counted box's hearts were this level's
     const uint8_t healthUpgrades = R8(Ram::Player_NumberOfHealthUpgrades);
     W8(Ram::Player_CurrentHP, 0x1F);
     for (uint32_t addr : {Ram::Player_NumberOfHealthUpgrades, Ram::Player_HasUnlockedDoor, Ram::Player_HasCollected1UpMushroom,

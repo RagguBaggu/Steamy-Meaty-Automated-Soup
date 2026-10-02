@@ -4129,6 +4129,13 @@ CODE_28C297:
     Sbc(0x10);
     Tay();
     if (!N()) goto CODE_28C297;
+    if (BoxGuestId(R8(Ram::NorSpr035_ToadHouseChestItem_ItemToGive + x))) {
+        // Not in the cartridge: another game's item (BoxGuests) has no tiles
+        // here -- off screen, and Game draws it in their place.
+        for (uint32_t row = 0; row <= 0x30; row += 0x10) {
+            for (uint32_t e = 1; e < 0x10; e += 4) W8(0x0800 + row + e, 0xF0);
+        }
+    }
 }
 
 // Not in the cartridge (ToadHouse::apItems): the chest item's main routine

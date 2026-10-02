@@ -70,14 +70,19 @@ enum class Icon : uint8_t {
     Smb3OneUp,
     Smb3Drawbridge,
     SmbCoin,
+    SmbFlower,    // SMB1's and The Lost Levels' Fire Flower (variant: which)
+    Smb2Mushroom, // SMB2's red mushroom
 };
 
 // The icon for `item`, and (for SMB1/The Lost Levels and SMB3's inventory)
 // what picks its variant.
 Icon IconOf(uint32_t item, uint32_t& variant) {
     variant = 0;
-    if (!IsItem(item)) return Icon::None;
     const uint8_t game = ItemGame(item);
+    // (Another game's box item, InventoryItem below, has a sprite whether or
+    // not the catalogue deals it: the counted item box shows its slot.)
+    const bool guestBoxItem = ItemKindOf(item) == ItemKind::InventoryItem && game < 3;
+    if (!IsItem(item) && !guestBoxItem) return Icon::None;
     switch (ItemKindOf(item)) {
         case ItemKind::WorldUnlock: return Icon::WorldUnlock;
         case ItemKind::LevelUnlock: return Icon::LevelUnlock;
@@ -103,7 +108,20 @@ Icon IconOf(uint32_t item, uint32_t& variant) {
             return Icon::SmbOneUp;
         case ItemKind::ExtraHeart: return Icon::Smb2Heart;
         case ItemKind::Suit: variant = 4 + ItemArg(item); return Icon::Smb3Inventory; // frog 4, tanooki 5, hammer 6
-        case ItemKind::InventoryItem: variant = ItemArg(item); return Icon::Smb3Inventory;
+        case ItemKind::InventoryItem:
+            if (game != 3) {
+                // Another game's box item (the counted item box): its own
+                // power-up's sprite.
+                variant = game == 1 ? 1 : 0;
+                switch (ItemArg(item)) {
+                    case 0x01: return game == 2 ? Icon::Smb2Mushroom : Icon::SmbMushroom;
+                    case 0x02: return game == 2 ? Icon::None : Icon::SmbFlower;
+                    case 0x09: return game == 2 ? Icon::Smb2Star : Icon::SmbStar;
+                    default: return Icon::None;
+                }
+            }
+            variant = ItemArg(item);
+            return Icon::Smb3Inventory;
         case ItemKind::MapKey: return Icon::Smb3Drawbridge;
         case ItemKind::Coins:
             // SMB1's spinning coin (The Lost Levels' own colours); SMB2's and
@@ -150,6 +168,12 @@ bool RecipeFor(const Soup::Bus& bus, uint32_t item, SpriteRecipe& out) {
         case Icon::Smb3OneUp:
             out = Mirrored(kSmb3LevelTiles + (0x50 - 0x40) * 32u, kSmb3LevelTiles + (0x51 - 0x40) * 32u, kSmb3Palettes + 2 * 0x20u);
             return true;
+        case Icon::SmbFlower:
+            // kPowerupTiles' flower (SpritesScenery.cpp): $D6 over $D9, each
+            // mirrored, property $28 -- OBJ palette 4, the star's row.
+            out = Mirrored(kSmb1Tiles + 0xD6 * 32u, kSmb1Tiles + 0xD9 * 32u, lost ? 0x0EAEA7u : 0x04B043u);
+            return true;
+        case Icon::Smb2Mushroom: out = Square(kSmb2Table0, 0xAC - 0x80, kSmb2Palettes); return true; // the 1-up's tile, red
         case Icon::SmbCoin:
             // SMB1's spinning coin at its widest (Blocks.cpp's
             // kSpinningCoinTiles[0], $28, 16x16), OBJ palette 4: the star's row.
@@ -180,6 +204,29 @@ uint32_t ItemSpriteKey(uint32_t item) {
     uint32_t variant = 0;
     const Icon icon = IconOf(item, variant);
     return (static_cast<uint32_t>(icon) << 8) | (variant & 0xFF);
+}
+
+bool ItemSpriteTiles(const Soup::Bus& bus, uint32_t item, std::array<std::array<uint8_t, 32>, 4>& tiles,
+                     std::array<uint16_t, 16>& colors) {
+    SpriteRecipe recipe;
+    if (!RecipeFor(bus, item, recipe)) return false;
+    bool any = false;
+    for (int n = 0; n < 16; ++n) {
+        colors[static_cast<size_t>(n)] =
+            static_cast<uint16_t>(bus.Read8(recipe.palette + n * 2u) | (bus.Read8(recipe.palette + n * 2u + 1) << 8));
+        any = any || (n != 0 && colors[static_cast<size_t>(n)] != 0);
+    }
+    for (int q = 0; q < 4; ++q) {
+        const TileRef& tile = recipe.tiles[q];
+        for (uint32_t b = 0; b < 32; ++b) {
+            uint8_t v = bus.Read8(tile.address + b);
+            if (tile.hflip) { // each plane byte's bits reversed
+                v = static_cast<uint8_t>(((v * 0x0802u & 0x22110u) | (v * 0x8020u & 0x88440u)) * 0x10101u >> 16);
+            }
+            tiles[static_cast<size_t>(q)][b] = v;
+        }
+    }
+    return any;
 }
 
 bool ItemSprite(const Soup::Bus& bus, uint32_t item, std::array<uint32_t, kItemSpriteSize * kItemSpriteSize>& rgba) {

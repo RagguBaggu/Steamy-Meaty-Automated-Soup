@@ -40,7 +40,10 @@ namespace Randomizer {
 // tables are version 10's; only the enemy map's pool version differs. The
 // same version deals the Mario randomizer's character map (R4 unit 6), which
 // only settings no earlier version could make ask for.
-inline constexpr uint16_t kGeneratorVersion = 11;
+// Version 12: SMB3's Toad house chests holding other games' items in a
+// multi-game seed (Record::chestMap, its own stream after the characters),
+// which only settings no earlier version could make ask for.
+inline constexpr uint16_t kGeneratorVersion = 12;
 
 // The version at which `game`'s own output last changed -- what its stream
 // is seeded with, so a later version that only adds another game leaves

@@ -36,6 +36,12 @@ uint8_t ErasedWith(const Store& store, int file, int game);
 // switch for SMB2 (it has no swimming enemies), and `brickBounce` (bit n:
 // game n has NES brick bounce on) as the logic-relevant Enhancement it is
 // (plan §2.4).
-std::vector<uint8_t> SeedSettings(uint8_t games, bool multi, const GameSettings& options, uint8_t brickBounce);
+// `chestShare` (0-3, Settings.h ChestShare): SMB3's Toad house chests holding
+// other games' items, in a multi-game seed with SMB3 and another game.
+// `countedBox`: SMB3's counted item box toggle as it stands, fixed into the
+// seed (Settings.h kCountedBoxBit) -- except in a multi-game seed with SMB3
+// and another game, which always has the box and so needs no bit.
+std::vector<uint8_t> SeedSettings(uint8_t games, bool multi, const GameSettings& options, uint8_t brickBounce,
+                                  uint8_t chestShare = 0, bool countedBox = false);
 
 } // namespace Randomizer

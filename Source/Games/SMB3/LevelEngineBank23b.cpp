@@ -2016,6 +2016,11 @@ CODE_23DDAB:
     SMB3_GetToadHouseChestItem_Main();
     Txa();
     if (Z()) goto CODE_23DDBA;
+    if (boxGuests_ != nullptr && boxGuests_->chestItem && !(toadHouse_ != nullptr && toadHouse_->apItems)) {
+        // Not in the cartridge (BoxGuests::chestItem): a chest holding another
+        // game's item gives its placeholder (the item id + 1, as the pick's).
+        if (const uint8_t id = boxGuests_->chestItem(ToadHouseChestUnderPlayer()); id != 0) LdxImm(static_cast<uint8_t>(id + 1));
+    }
     if (toadHouse_ != nullptr) {
         toadHouse_->opened = static_cast<int8_t>(ToadHouseChestUnderPlayer()); // not in the cartridge: for the check
     }

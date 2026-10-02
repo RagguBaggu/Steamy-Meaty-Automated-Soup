@@ -23,6 +23,7 @@
 #include "UI/GameOptions.h"
 #include "UI/Menu.h"
 #include "UI/UIContext.h"
+#include "UI/Widgets.h"
 
 namespace UI {
 
@@ -152,7 +153,8 @@ std::vector<uint8_t> RequestSettings(const SeedRequest& request) {
     // from below, so it is part of what a seed means.
     const uint8_t brickBounce = static_cast<uint8_t>((CVarGetBool(kCVarSmb1NesBrickBounce, false) ? 0x01 : 0x00) |
                                                      (CVarGetBool(kCVarSmbllNesBrickBounce, false) ? 0x02 : 0x00));
-    return Randomizer::SeedSettings(request.games, request.multi, request.options, brickBounce);
+    return Randomizer::SeedSettings(request.games, request.multi, request.options, brickBounce, request.chestShare,
+                                    request.countedBox);
 }
 
 bool GenerateSeed(UIContext& ctx, const SeedRequest& request, std::string& error) {
@@ -242,8 +244,80 @@ std::optional<int> InventoryFile(UIContext& ctx) {
     return ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
 }
 
+bool PendingStar(UIContext& ctx, uint8_t game) {
+    const std::optional<int> file = InventoryFile(ctx);
+    return file && ctx.saveData->Records().InventoryCount(*file, Randomizer::InventoryPendingKind(game, Randomizer::kInventoryStarman)) > 0;
+}
+
+uint8_t PendingMushrooms(UIContext& ctx) {
+    const std::optional<int> file = InventoryFile(ctx);
+    if (!file) return 0;
+    const uint16_t n = ctx.saveData->Records().InventoryCount(*file, Randomizer::InventoryPendingKind(2, Randomizer::kInventoryMushroom));
+    return static_cast<uint8_t>(n > 255 ? 255 : n);
+}
+
+std::optional<bool> SeedCountedBox(UIContext& ctx) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file || ctx.saveData->Mode() != SaveMode::Randomizer) return std::nullopt;
+    const Randomizer::Record* smb3 = ctx.saveData->Records().Find(*file, 3);
+    if (smb3 == nullptr) return std::nullopt;
+    // A multi-game seed always has it (the user, 2026-10-01): its other
+    // games' items have nowhere else to go.
+    if ((ctx.saveData->Records().MultiGames(*file) & 0x07) != 0) return true;
+    Randomizer::GameSettings settings;
+    return Randomizer::DecodeSettingsForGame(smb3->settingsVersion, smb3->settings, 3, settings) &&
+           Randomizer::CountedBox(settings);
+}
+
+void CountedBoxCheckbox(const char* label, const char* tooltip) {
+    static const char* s_askFor = nullptr; // the checkbox whose Off waits on the prompt
+    constexpr const char* kTitle = "Turn off the Counted Item Box?";
+    ImGui::PushID(label);
+    bool on = CVarGetBool(kCVarSmb3CountedBox, false);
+    if (ImGui::Checkbox(label, &on)) {
+        if (on) {
+            CVarSetBool(kCVarSmb3CountedBox, true);
+        } else {
+            s_askFor = label; // (stays on until Yes)
+        }
+    }
+    if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) Tooltip(tooltip);
+    if (s_askFor == label) {
+        ImGui::OpenPopup(kTitle);
+        s_askFor = nullptr;
+    }
+    if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+        ImGui::TextUnformatted(
+            "SMB3's item box goes back to 28 single items. The next time each file reaches SMB3's map, its "
+            "counts are put back into the box one item per slot, in this order, until the 28 slots are full:");
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Warp Whistle, Hammer, P-Wing, Anchor, Jugem's Cloud, Music Box, Hammer Suit, "
+                               "Tanooki Suit, Frog Suit, Starman, Super Leaf, Fire Flower, Super Mushroom.");
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Anything that does not fit is lost, and so is every other game's item in the box. "
+                               "Files whose seed fixes the box are not changed.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("Yes", ImVec2(120.0f, 0.0f))) {
+            CVarSetBool(kCVarSmb3CountedBox, false);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
+
 bool CountedBoxOn(UIContext& ctx) {
-    return EnhancedSaveForced(ctx) || CVarGetBool(kCVarSmb3CountedBox, false);
+    if (EnhancedSaveForced(ctx)) return true;
+    // A seeded file keeps the box its seed was made with (the user,
+    // 2026-10-01): switching it mid-run makes too many problems.
+    if (const std::optional<bool> seeded = SeedCountedBox(ctx)) return *seeded;
+    return CVarGetBool(kCVarSmb3CountedBox, false);
 }
 
 bool RandomizedRun(UIContext& ctx, int game) {
@@ -427,6 +501,12 @@ void ServiceShellRequests(UIContext& ctx) {
     // The counted item box's changes (an item used, one a chest put in).
     for (const auto& [kind, delta] : cart->TakeInventoryChanges()) {
         if (const std::optional<int> file = InventoryFile(ctx)) ctx.saveData->Records().AddInventory(*file, kind, delta);
+    }
+    for (uint16_t kind : cart->TakeInventoryUses()) { // another game's item used from the box
+        if (const std::optional<int> file = InventoryFile(ctx)) Randomizer::ApplyInventoryUse(ctx.saveData->Records(), *file, kind);
+    }
+    for (uint16_t kind : cart->TakeStartEffectsUsed()) { // and a game took its waiting Starman
+        if (const std::optional<int> file = InventoryFile(ctx)) ctx.saveData->Records().AddInventory(*file, kind, -1);
     }
     for (const auto& back : cart->TakeProfileReports()) {
         if (const std::optional<int> file = RunningFile(ctx)) {

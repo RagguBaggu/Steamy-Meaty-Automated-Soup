@@ -140,6 +140,13 @@ std::string DescribeSettings(const GameSettings& s, uint8_t game) {
     if (game == 3 && (s.logicEnhancements & 0x02)) {
         text += " | Drawbridge Controller";
     }
+    if (game == 3 && ChestShare(s) != 0) {
+        static const char* kShares[] = {"", "some", "half", "all"};
+        text += std::string(" | Other games' items in ") + kShares[ChestShare(s)] + " chests";
+    }
+    if (game == 3 && CountedBox(s)) {
+        text += " | Counted item box";
+    }
     return text;
 }
 

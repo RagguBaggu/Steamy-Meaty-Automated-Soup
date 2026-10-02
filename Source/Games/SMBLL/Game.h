@@ -154,6 +154,10 @@ public:
     struct Options {
         // As SMB1's: big Mario falls straight away after breaking a brick.
         bool nesBrickBounce = false;
+        // The counted item box (docs/ITEM_BOX_PLAN.md): a Starman used from
+        // this game's slot in another game's box waits for its next level,
+        // which starts with star power; TakeStartEffectsUsed says it was taken.
+        bool pendingStar = false;
         // As SMB1's: a hit on fire Mario only takes the flower.
         bool forgivingDamage = false;
         // The randomizer (docs/RANDOMIZER_PLAN.md, Randomizer.cpp). The level
@@ -231,6 +235,9 @@ public:
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The counted box's start effects taken since the last call (their
+    // Randomizer::InventoryPendingKind): Options::pendingStar.
+    std::vector<uint16_t> TakeStartEffectsUsed() { return std::exchange(startEffectsUsed_, {}); }
     // Not in the cartridge: an Archipelago item that acts once
     // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a 1-up -- done at a
     // clean point (the player in control in a level). False: not now, ask again next frame. (A
@@ -1191,6 +1198,7 @@ private:
     Randomizer::CheckTints checkTints_;         // UpdateCheckTints
     std::optional<ForeignStart> foreignPending_; // StartForeignLevel's start, until the title's own load is done
     bool foreignStar_ = false;                   // ForeignStart::star, until the level's play begins
+    std::vector<uint16_t> startEffectsUsed_;     // TakeStartEffectsUsed
     int16_t foreignPackLevel_ = -1;              // ForeignStart::packLevel, for the level sources
     void ForeignStarAtStart();                   // Level_State03_Gameplay: that star (Foreign.cpp)
     void FinishForeignStart();

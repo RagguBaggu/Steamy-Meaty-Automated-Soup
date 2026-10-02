@@ -290,6 +290,7 @@ CODE_29DA3F:
     Ldy(0x0B);
     Lda(kReserveSlots + y);
     if (Z()) goto CODE_29DA73;
+    if (BoxGuestId(R8(kReserveSlots + y))) goto CODE_29DA73; // not in the cartridge: Game draws it (BoxGuests)
     Asl();
     Asl();
     Tay();
@@ -949,6 +950,19 @@ void LevelEngine::ProcessUsedReservePowerup_Main() {
         CODE_29DB11();
     };
 
+    if (BoxGuestId(R8(kReserveSlots + y))) {
+        // Not in the cartridge: another game's item (BoxGuests), used as a
+        // Starman is -- the power-up sound, out of the box, the box closed.
+        if (boxGuests_->use && boxGuests_->use(R8(kReserveSlots + y))) {
+            LdaImm(static_cast<uint8_t>(Def::Define_SMAS_Sound0060_GetPowerup));
+            Sta(Ram::Global_SoundCh1);
+            codeDCF4();
+            CODE_29DB11();
+        } else {
+            codeDD66();
+        }
+        return;
+    }
     Lda(kReserveSlots + y);
     if (powerUpRules_ != nullptr) {
         // Not in the cartridge: Archipelago's caps. A power-up the file may
@@ -1089,6 +1103,13 @@ CODE_29DF40:
     Sta(OAMBuffer::Prop(0));
     LdaImm(0x02);
     Sta(OAMTileSizeBuffer::Slot(0));
+    if (boxGuests_ != nullptr) {
+        // Not in the cartridge: over another game's item (BoxGuests) the
+        // cursor's copy hides -- Game draws that item itself.
+        uint32_t slot = static_cast<uint32_t>(R8(Ram::Overworld_ReserveBoxPageIndex) + R8(Ram::Overworld_ReserveBoxSlotIndex));
+        if (R8(Ram::Level_Player_CurrentCharacter) != 0) slot += kPlayer2;
+        if (BoxGuestId(R8(kReserveSlots + slot))) W8(OAMBuffer::YDisp(0), 0xF0);
+    }
 }
 
 // CODE_29E6AA ($29E6AA; line 88566): the lives' two digits into $1F4A/B.

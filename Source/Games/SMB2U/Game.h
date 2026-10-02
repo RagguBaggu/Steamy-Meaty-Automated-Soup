@@ -169,6 +169,13 @@ public:
         // Starman's $04E1, 0 for none (it only vanishes); -1, the cartridge's
         // $3F.
         int8_t healthUpgrades = -1;
+        // The counted item box (docs/ITEM_BOX_PLAN.md): a Starman used from
+        // SMB2's slot in another game's box waits for SMB2's next level, which
+        // starts with star power; TakeStartEffectsUsed says it was taken.
+        bool pendingStar = false;
+        // And SMB2's Mushrooms used from the box: each one a heart container
+        // for the next level only, filled, up to the two extra SMB2 allows.
+        uint8_t pendingMushrooms = 0;
         int16_t starTime = -1;
         // Archipelago's access (docs/AP1_PLAN.md §10.1): per slot
         // (Level_CurrentLevel's numbering), whether the file may play it. A
@@ -208,6 +215,9 @@ public:
     }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // The counted box's start effects taken since the last call (their
+    // Randomizer::InventoryPendingKind): Options::pendingStar.
+    std::vector<uint16_t> TakeStartEffectsUsed() { return std::exchange(startEffectsUsed_, {}); }
     // Not in the cartridge: an Archipelago item that acts once
     // (Randomizer/Items.h, docs/AP1_PLAN.md §6) -- a 1-up -- done at a
     // clean point (a frame a level ran). False: not now, ask again next frame. (A
@@ -706,6 +716,9 @@ private:
     void HostPlayForeignLevel();                 // in place of the sublevel and its main loop
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
     bool apLevelFrame_ = false;                 // a level frame ran this RunFrame (ApplyArchipelagoItem)
+    bool pendingStarArmed_ = false;             // Options::pendingStar taken: star power once he can move
+    uint8_t boxHearts_ = 0;                     // Options::pendingMushrooms taken: this level's extra containers
+    std::vector<uint16_t> startEffectsUsed_;    // TakeStartEffectsUsed
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game
     // starts (the save buffer unpacked).

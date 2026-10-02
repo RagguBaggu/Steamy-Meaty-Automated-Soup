@@ -44,11 +44,24 @@ struct GameSettings {
     // Enhancements that change what a player can reach, frozen with the
     // seed (plan §2.4). Bit 0: SMB1/SMBLL's NES brick bounce. Bit 1: SMB3's
     // drawbridges raised until the Water Land Drawbridge Controller
-    // (Archipelago only: Items.h, Smb3MapKey).
+    // (Archipelago only: Items.h, Smb3MapKey). Bits 2-3, SMB3 in a
+    // multi-game seed: how many of its Toad house chests hold another game's
+    // item for the counted item box (ChestShare; docs/ITEM_BOX_PLAN.md).
+    // Bit 4, SMB3: the counted item box, as the toggle stood when the seed
+    // was made -- fixed for the file from then on (the user, 2026-10-01: a
+    // box switched mid-run makes too many problems). A multi-game seed with
+    // SMB3 and another game has it without the bit (CountedBoxForSeed).
     uint8_t logicEnhancements = 0;
 
     bool operator==(const GameSettings&) const = default;
 };
+
+// SMB3's Toad house chests holding other games' items (logicEnhancements
+// bits 2-3): 0 none, 1 some (a quarter), 2 half, 3 all.
+inline constexpr uint8_t kChestShareShift = 2;
+constexpr uint8_t ChestShare(const GameSettings& s) { return static_cast<uint8_t>((s.logicEnhancements >> kChestShareShift) & 0x03); }
+inline constexpr uint8_t kCountedBoxBit = 0x10;
+constexpr bool CountedBox(const GameSettings& s) { return (s.logicEnhancements & kCountedBoxBit) != 0; }
 
 // Bumped whenever the encoding below changes; DecodeSettings keeps reading
 // every older version, giving a field it did not have its Off default.

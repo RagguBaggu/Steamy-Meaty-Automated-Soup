@@ -219,6 +219,22 @@ public:
     uint8_t StartXLo() const { return packMapStart ? packMapStart->xLo : 0x20; }
     // With the rules: where the box marks Archipelago's offer (BoxOffer.h).
     void SetBoxOffer(BoxOffer* offer) { boxOffer_ = offer; }
+    // Not in the cartridge: the counted item box's other games' items
+    // (docs/ITEM_BOX_PLAN.md). Box item ids from `first` up are placeholders
+    // the cartridge has none of: drawn as an empty slot (Game draws the
+    // icon over it), the cursor's copy hidden, and a use asked of `use` --
+    // true: used, the slot taken out and the box closed, as a Starman's;
+    // false: the "wrong" buzz, the item kept. Null or `first` 0: none.
+    struct BoxGuests {
+        uint8_t first = 0;
+        std::function<bool(uint8_t)> use;
+        // A Toad house chest (0-2, the third of the room) that holds another
+        // game's item instead of its own: that item's placeholder id, or 0
+        // (Record::chestMap). Null: every chest its own.
+        std::function<uint8_t(uint8_t)> chestItem;
+    };
+    void SetBoxGuests(const BoxGuests* guests) { boxGuests_ = guests; }
+    bool BoxGuestId(uint8_t id) const { return boxGuests_ != nullptr && boxGuests_->first != 0 && id >= boxGuests_->first; }
     // Not in the cartridge: the check catalogue's pickups. A touched coin
     // (CODE_23D4FC), the coin a bump collects (CODE_23D7ED) and a bumped
     // block that gives something (CODE_23D61C) are added here as kind << 28
@@ -254,6 +270,7 @@ private:
     const PowerUpRules* powerUpRules_ = nullptr; // SetPowerUpRules
     uint8_t drawbridges_ = 0;                    // SetDrawbridges
     BoxOffer* boxOffer_ = nullptr;               // SetBoxOffer
+    const BoxGuests* boxGuests_ = nullptr;       // SetBoxGuests
     // The chest item's main routine with ToadHouse::apItems (LevelEngineSprites28a.cpp).
     void ApChestItem();
     // SMB3_GetToadHouseChestItem_Main's pick: the player's third of the room.

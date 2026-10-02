@@ -1,4 +1,6 @@
 #include "Randomizer/Generator.h"
+#include "Randomizer/Checks.h"
+#include "Randomizer/Inventory.h"
 
 #include <algorithm>
 
@@ -157,6 +159,36 @@ void DealCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSet
 
 } // namespace
 
+namespace {
+
+// SMB3's Toad house chests in a multi-game seed (version 12): each chest of
+// each house, by the settings' share, holds one of the run's other games' box
+// items (Inventory.h) -- drawn from a stream of its own, last, so a run
+// without them is exactly what it was.
+void DealChests(std::vector<Record>& run, const std::vector<uint8_t>& runSettings, uint64_t seed) {
+    GameSettings smb3;
+    if (!DecodeSettingsForGame(kRunSettingsVersion, runSettings, 3, smb3) || ChestShare(smb3) == 0) return;
+    const uint8_t games = RunGames(kRunSettingsVersion, runSettings);
+    std::vector<uint16_t> kinds;
+    for (uint16_t kind : InventoryKinds()) {
+        const uint8_t g = InventoryKindGame(kind);
+        if (g != 3 && (games & (1u << g))) kinds.push_back(kind);
+    }
+    auto it = std::find_if(run.begin(), run.end(), [](const Record& r) { return r.game == 3; });
+    if (kinds.empty() || it == run.end()) return;
+    static constexpr int kQuarters[4] = {0, 1, 2, 4};
+    const int share = kQuarters[ChestShare(smb3)];
+    Rng rng(StreamSeed(kGeneratorVersion, 0xF2, kRunSettingsVersion, runSettings, seed));
+    it->chestMap.assign(Smb3ToadHouses().size() * 3, 0);
+    for (uint16_t& chest : it->chestMap) {
+        const bool taken = static_cast<int>(rng.Below(4)) < share;
+        const uint16_t kind = kinds[rng.Below(static_cast<uint32_t>(kinds.size()))];
+        if (taken) chest = kind;
+    }
+}
+
+} // namespace
+
 void DealRunCharacters(std::vector<Record>& run, const std::vector<uint8_t>& runSettings, uint64_t seed) {
     for (Record& r : run) r.characterMap.clear();
     DealCharacters(run, runSettings, seed);
@@ -195,6 +227,7 @@ std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_
     }
     if (slots.empty()) {
         DealCharacters(run, runSettings, seed);
+        DealChests(run, runSettings, seed);
         return run;
     }
     Rng rng(StreamSeed(kGeneratorVersion, 0xF0, kRunSettingsVersion, runSettings, seed));
@@ -223,6 +256,7 @@ std::vector<Record> GenerateRun(const std::vector<uint8_t>& runSettings, uint64_
         }
     }
     DealCharacters(run, runSettings, seed);
+    DealChests(run, runSettings, seed);
     return run;
 }
 

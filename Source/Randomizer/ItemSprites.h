@@ -24,4 +24,11 @@ uint32_t ItemSpriteKey(uint32_t item);
 // has none or its data is not on the bus (the assets not loaded).
 bool ItemSprite(const Soup::Bus& bus, uint32_t item, std::array<uint32_t, kItemSpriteSize * kItemSpriteSize>& rgba);
 
+// The same sprite as a game would draw it: four 8x8 4bpp tiles (top left,
+// top right, bottom left, bottom right, mirrored already where the game
+// mirrors one) and its 16 BGR555 colours -- for a guest bank (the counted
+// item box's other games' icons). False as ItemSprite.
+bool ItemSpriteTiles(const Soup::Bus& bus, uint32_t item, std::array<std::array<uint8_t, 32>, 4>& tiles,
+                     std::array<uint16_t, 16>& colors);
+
 } // namespace Randomizer

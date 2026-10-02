@@ -70,7 +70,8 @@ void DrawSmb2QualityOfLife(UI::UIContext& ctx) {
                      "starts with the meter full. Only losing a life takes them away (and puts that level's "
                      "mushrooms back). Once you have all four hearts, subspace mushrooms turn green: each one "
                      "heals you and gives an extra life. Hearts are not saved to the file, so they start over "
-                     "when you load it.");
+                     "when you load it. (With it on, SMB2 Mushrooms from SMB3's counted item box matter less: "
+                     "their extra hearts are for one level, and this already keeps the ones you find.)");
     UI::SectionHeader("Saving");
     EnhancedSaveCheckbox(ctx, UI::kCVarSmb2EnhancedSave,
                      "Game select lets you start from any level you have reached, not just the start of a "
@@ -84,16 +85,21 @@ void DrawSmb3QualityOfLife(UI::UIContext& ctx) {
         const char* tooltip =
             "The map's item box keeps one slot for each kind of item you have, with a count, instead of 28 "
             "single items: use one and the slot stays while any are left. The counts are kept with the "
-            "file. Turning it on counts what the box already holds.";
-        if (UI::EnhancedSaveForced(ctx)) {
-            bool on = true;
+            "file. Turning it on counts what the box already holds. A Randomizer seed keeps the box as it was "
+            "when the seed was made, and a multi-game seed always uses it. In a run with other games, their items "
+            "get slots too: a Mushroom or Fire Flower powers up that game's characters, a Starman starts its "
+            "next level with star power, and an SMB2 Mushroom adds a heart for SMB2's next level (up to two; "
+            "SMB2's Keep Extra Hearts already keeps the hearts you find, so they matter less with it on).";
+        const std::optional<bool> seeded = UI::SeedCountedBox(ctx);
+        if (UI::EnhancedSaveForced(ctx) || seeded) {
+            bool on = UI::EnhancedSaveForced(ctx) || *seeded;
             ImGui::BeginDisabled();
             ImGui::Checkbox("Counted Item Box", &on);
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::TextDisabled("(always on in Archipelago mode)");
+            ImGui::TextDisabled(UI::EnhancedSaveForced(ctx) ? "(always on in Archipelago mode)" : "(fixed by this file's seed)");
         } else {
-            UI::CVarCheckbox("Counted Item Box", UI::kCVarSmb3CountedBox, false, tooltip);
+            UI::CountedBoxCheckbox("Counted Item Box", tooltip);
         }
     }
     UI::SectionHeader("Saving");

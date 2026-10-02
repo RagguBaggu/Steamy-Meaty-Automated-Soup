@@ -266,7 +266,7 @@ class SMASWorld(World):
         a coin 3, ten coins 2, and SMB3's box items 3 between them (the user, 2026-10-01)."""
         key = self.random.choice(self.run)
         names, weights = [], []
-        filler = [item for item in GAMES[key].items if item.count == 0]
+        filler = [item for item in GAMES[key].items if item.count == 0 and self._filler_dealt(key, item)]
         boxes = sum(1 for item in filler if item.kind == "inventory_item")
         for item in filler:
             if item.kind == "one_up":
@@ -280,6 +280,13 @@ class SMASWorld(World):
             names.append(item.name)
             weights.append(weight)
         return self.random.choices(names, weights)[0]
+
+    def _filler_dealt(self, key: str, item) -> bool:
+        """Another game's box item (the counted item box) only with SMB3 in the run: its box is the only view of
+        the inventory so far."""
+        if item.kind != "inventory_item" or key == "SMB3":
+            return True
+        return "SMB3" in self.run
 
     def _start_items(self) -> list[str]:
         """World 1 of every game in the run (docs/AP1_PLAN.md §10.4)."""

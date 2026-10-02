@@ -74,6 +74,11 @@ struct Record {
     // as" him in a run without his game (R6.4). Still layout 1: a reader
     // that knows only the first part never reaches the rest.
     std::vector<uint8_t> profiles;
+    // SMB3, in a multi-game seed: what its Toad house chests hold for the
+    // counted item box (docs/ITEM_BOX_PLAN.md) -- three a house, in
+    // Smb3ToadHouses()'s order -- a Randomizer::InventoryKind of another
+    // game's, or 0 for the chest's own item. Empty: every chest its own.
+    std::vector<uint16_t> chestMap;
 
     // The seed code that reproduces this record on the same generator.
     std::string Code() const;

@@ -1292,8 +1292,15 @@ here.
   (`Randomizer/Inventory.h`, the store's `'INVT'` chunk, kept in every mode),
   SMB3's map box as its view (`SMB3/Inventory.cpp`: one slot per kind, the
   cartridge's box routines read back as count changes) with the counts drawn
-  on libSoup's new guest-object overlay layer (`PPU::SetOverlayObjs`); other
-  games' slots and their sources are next.
+  on libSoup's new guest-object overlay layer (`PPU::SetOverlayObjs`). Other
+  games' items sit in it as placeholder ids from `$0E` (`LevelEngine::BoxGuests`),
+  drawn in their own sprites, and give that game's power-up to all its
+  characters, or a Starman/SMB2 Mushroom waiting for its next level. They come
+  from Archipelago filler and, in multi-game Randomizer seeds (which always
+  have the box on), from SMB3's Toad house chests: a seed setting, dealt by
+  generator v12 into `Record::chestMap` (record layout 2). A seed fixes the
+  box as the toggle stood when it was made (`Randomizer::kCountedBoxBit`,
+  `UI::SeedCountedBox`): it is never switched mid-run. `--only countedbox`.
 - `Source/Packs/` — content packs for the level/overworld editor (plan:
   `docs/EDITOR_PLAN.md`, E0 in progress since 2026-09-30). A pack is a
   folder (`pack.json` + `content.bin`) of levels in each game's own format.

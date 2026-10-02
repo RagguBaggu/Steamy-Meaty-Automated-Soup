@@ -1946,7 +1946,10 @@ private:
 } // namespace
 
 void Game::Player_CODE_128008() {
-    if (foreign_ && foreignStart_.star && R8(Ram::Player_CurrentState) == 0x00) ForeignStarAtStart(); // not in the cartridge (Foreign.cpp)
+    if (((foreign_ && foreignStart_.star) || pendingStarArmed_) && R8(Ram::Player_CurrentState) == 0x00) {
+        pendingStarArmed_ = false;
+        ForeignStarAtStart(); // not in the cartridge (Foreign.cpp; and the counted box's Starman)
+    }
     if (GuestPlayerHostFrame()) return; // not in the cartridge: a guest player's frame (GuestPlayerHost.cpp)
     PlayerEngine engine(bus_, &cpu_);
     engine.Player();

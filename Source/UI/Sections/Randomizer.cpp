@@ -26,6 +26,7 @@
 #include "Randomizer/Checks.h"
 #include "Randomizer/Record.h"
 #include "UI/CVar.h"
+#include "UI/GameOptions.h"
 #include "UI/Menu.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
@@ -42,6 +43,7 @@ constexpr const char* kCVarMatchThemes = "gRandomizer.Seed.MatchThemes";
 constexpr const char* kCVarEnemies = "gRandomizer.Seed.Enemies";
 constexpr const char* kCVarWater = "gRandomizer.Seed.WaterEnemiesAnywhere";
 constexpr const char* kCVarWorlds = "gRandomizer.Seed.LostLevelsWorlds";
+constexpr const char* kCVarChestShare = "gRandomizer.Seed.ChestShare"; // SeedRequest::chestShare
 // 0: each game's Mario; 1: the Mario randomizer; 2 + a Randomizer::Character:
 // always play as him (R4 unit 6).
 constexpr const char* kCVarCharacter = "gRandomizer.Seed.Character";
@@ -115,6 +117,8 @@ UI::SeedRequest CurrentRequest() {
     r.options.enemies = static_cast<Randomizer::EnemyShuffle>(UI::CVarGetInt(kCVarEnemies, 0) % 3);
     r.options.waterEnemiesAnywhere = UI::CVarGetBool(kCVarWater, false);
     r.options.lostLevelsWorlds = static_cast<Randomizer::LostLevelsWorlds>(UI::CVarGetInt(kCVarWorlds, 0) % 3);
+    r.chestShare = static_cast<uint8_t>(UI::CVarGetInt(kCVarChestShare, 0) & 3);
+    r.countedBox = UI::CVarGetBool(UI::kCVarSmb3CountedBox, false);
     const int character = UI::CVarGetInt(kCVarCharacter, 0);
     // 0 each game's Mario, 1 random from the level's own game, 2 + a
     // Character always him, kCharacterEveryCast random from every game's cast.
@@ -322,6 +326,30 @@ void DrawSeedPanel(UI::UIContext& ctx) {
                        "Worlds 1-9, then A-D: world 9 is always open (warping no longer locks it); levels from any "
                        "world shuffle among 1-9 and among A-D.\n"
                        "Worlds 1-D together: world 9 is always open, and every world shuffles as one.");
+    }
+    if (request.multi && (request.games & 0x08) && (request.games & 0x07)) {
+        static const char* const kShares[] = {"None", "Some (a quarter)", "Half", "All"};
+        Choice("Other games' items in Toad houses", kCVarChestShare, request.chestShare, kShares, 4, [](int) { return true; });
+        UI::HelpMarker("How many of SMB3's Toad house chests hold another game's item -- an SMB1 Fire Flower, a Lost "
+                       "Levels Starman, an SMB2 Mushroom -- instead of their own. They go in SMB3's item box (a "
+                       "multi-game seed always uses the counted item box): a Mushroom or Fire Flower powers up that "
+                       "game's characters, a Starman starts its next level with star power, an SMB2 Mushroom adds a "
+                       "heart for SMB2's next level.");
+    }
+    if (request.games & 0x08) {
+        // The Enhancements toggle itself, fixed into the seed.
+        const bool forced = request.multi && (request.games & 0x07);
+        if (forced) {
+            bool on = true;
+            ImGui::BeginDisabled();
+            ImGui::Checkbox("SMB3: Counted Item Box", &on);
+            ImGui::EndDisabled();
+        } else {
+            UI::CountedBoxCheckbox("SMB3: Counted Item Box", nullptr);
+        }
+        UI::HelpMarker("SMB3's map item box keeps one slot per kind of item, with a count, instead of 28 single "
+                       "items (the Enhancements menu's toggle). The seed keeps it as it is now: the file cannot "
+                       "switch it later. A multi-game seed with SMB3 always has it.");
     }
     ImGui::EndDisabled();
     ImGui::EndDisabled(); // fromCode
