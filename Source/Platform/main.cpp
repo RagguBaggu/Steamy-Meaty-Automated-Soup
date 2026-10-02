@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
         installedTimes = ReadPackFileTimes(dir); // before reading: a write meanwhile shows as a change
         std::string packError;
         const std::optional<Packs::Pack> pack = Packs::Load(dir, packError);
-        if (pack) ui.pack = Packs::Installed::Install(*pack, bus, packError);
+        if (pack) ui.pack = Packs::Installed::Install(*pack, bus, packError, &assets);
         if (ui.pack) {
             installedPack = pack;
             installedSaveSet = Packs::SaveSetName(*pack, dir);

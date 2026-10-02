@@ -1,5 +1,6 @@
 #include "Games/SMBLL/Game.h"
 
+#include "Core/APU.h"
 #include "Core/Bus.h"
 #include "Games/SMBLL/Constants.h"
 
@@ -884,6 +885,15 @@ void Game::SetLevelMusic() {
         a = bonusRoom ? kLevelMusic_BonusRoom : kLevelMusicPerAreaClass[y < 6 ? y : 0];
         if (unknownRAM0EDF_ == 0) { // CODE_0FD93B
             musicCh1_ = a;
+            if (options_.areaMusic) {
+                // Not in the cartridge: a pack's music for the area's own song
+                // (not the pipe cutscene's), before the port write sends it.
+                const auto r = useAreaClass ? options_.areaMusic({sublevelIDAndTileset_, currentWorld_, currentLevel_,
+                                                                  hardModeActiveFlag_ != 0, foreignPackLevel_})
+                                            : std::nullopt;
+                apu_.SongProvider().SetReplacements(r ? std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{{a, *r}}
+                                                      : std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{});
+            }
         }
     }
     // CODE_0FD943. The area that latches the music into $0EDF is $07,

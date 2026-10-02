@@ -338,6 +338,9 @@ public:
         // And which level the address-keyed checks take a moved level for
         // (Games/Common/LevelSource.h). Unset: its own address.
         Smb3LevelIdentity levelIdentity;
+        // And the music it gives an area in place of its own song. Unset:
+        // the cartridge's.
+        Smb3AreaMusic areaMusic;
         // A content pack's maps (docs/EDITOR_PLAN.md §3, E2), in campaign
         // order, and the one a new game starts on (-1: the cartridge's world
         // 1). Each way into a world lays the active map into its slot's
@@ -667,6 +670,11 @@ private:
     bool MapDark(uint8_t screen, bool cartridge) const;
     // The pack map laid over the ROM, if one is (a node is the cartridge's).
     const Smb3MapOverlay* PackMapLaid() const;
+    // A pack's music (E4): for the area whose song is about to start, and
+    // for the map being loaded (its own, or none -- a level's replacement
+    // ends on the way back).
+    void PackAreaMusic(uint8_t song);
+    void PackMapMusic();
     // The campaign's next map after the one being played (the throne room,
     // Bowser), or kLeavePack past its end.
     int NextPackMap() const;

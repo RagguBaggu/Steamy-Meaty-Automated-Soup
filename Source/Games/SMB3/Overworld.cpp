@@ -198,6 +198,24 @@ void Game::PackMapWhistle() {
     }
 }
 
+void Game::PackAreaMusic(uint8_t song) {
+    if (!options_.areaMusic) return;
+    const uint32_t address = R8(0x1EBB) | (R8(0x1EBC) << 8) | (R8(0x1EBD) << 16); // the area entered
+    const std::optional<Soup::Audio::ISongProvider::SongReplacement> r = options_.areaMusic(address);
+    std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement> replacements;
+    if (r) replacements[song] = *r;
+    apu_.SongProvider().SetReplacements(std::move(replacements));
+}
+
+void Game::PackMapMusic() {
+    if (!options_.areaMusic && !options_.maps) return;
+    std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement> replacements;
+    if (const Smb3MapOverlay* map = options_.maps ? PackMapLaid() : nullptr; map && map->music) {
+        for (uint8_t song : map->musicSongs) replacements[song] = *map->music;
+    }
+    apu_.SongProvider().SetReplacements(std::move(replacements));
+}
+
 int Game::NextPackMap() const {
     return packMap_ + 1 < static_cast<int>(options_.maps->size()) ? packMap_ + 1 : kLeavePack;
 }
@@ -520,6 +538,7 @@ void Game::InitOverworld_CODE_29A700() {
 // --- CODE_2080E5 ($2080E5; line 124) ---------------------------------------------
 
 bool Game::MapLoad_CODE_2080E5() {
+    PackMapMusic(); // not in the cartridge: a pack map's music, or a level's ended
     pipeExit_.reset(); // not in the cartridge: a pack pipe's trip is over (its controller placed the player)
     linkAfterLevel_.reset(); // or a link's through a pipe level, lost to a game over
     WriteNmiTimen(0x00);
@@ -719,6 +738,7 @@ void Game::UploadMusicBankOverworld() {
 // --- CODE_208251 ($208251; line 291): the map load, up to its frame loop ----------
 
 bool Game::MapLoad_CODE_208251() {
+    PackMapMusic(); // not in the cartridge: a pack map's music (the hub's, by the whistle)
     ResetSpriteOAM();
     ResetLayerPositions_CODE_20F9EC();
     W8(Ram::Global_ScratchRAM00, 0xFF);

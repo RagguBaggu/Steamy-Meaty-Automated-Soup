@@ -98,6 +98,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (packPlays) { // a content pack's levels (Source/Packs/)
         smb1.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = ctx.pack->SmbSource(Packs::Game::Smb1);
+        smb1.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smb1);
     }
     cart->Smb1().SetOptions(smb1);
 
@@ -138,6 +139,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (packPlays) { // a content pack's levels (Source/Packs/)
         smbll.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = ctx.pack->SmbSource(Packs::Game::Smbll);
+        smbll.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smbll);
     }
     cart->Smbll().SetOptions(smbll);
 
@@ -228,6 +230,7 @@ void ApplyGameOptions(UIContext& ctx) {
     if (packPlays) { // a content pack's levels (Source/Packs/)
         smb3.levelSource = ctx.pack->Smb3Source();
         smb3.levelIdentity = ctx.pack->Smb3Identity();
+        smb3.areaMusic = ctx.pack->Smb3Music();
         // And its maps (docs/EDITOR_PLAN.md §3), with where this file left
         // them; each save of them goes to the pack's own file -- not while
         // testing, which writes no saves.

@@ -240,6 +240,9 @@ public:
         // level can take a slot with its own area and type. Unset: the
         // cartridge's level-ID table.
         SmbLevelEntry levelEntry;
+        // And the music it gives an area in place of its own song
+        // (SetLevelMusic). Unset: the cartridge's.
+        SmbAreaMusic areaMusic;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // The locations checked since the last call (Options::reportChecks).

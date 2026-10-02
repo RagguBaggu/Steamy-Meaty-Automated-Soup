@@ -35,8 +35,12 @@ bool Smb3PlaysPanel(uint8_t mapSprite) {
 
 } // namespace
 
-std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus& bus, std::string& error) {
+std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus& bus, std::string& error,
+                                                    const Assets::AssetStore* assets) {
     std::shared_ptr<Installed> installed(new Installed());
+    installed->music_.musicFiles = pack.musicFiles;
+    installed->music_.areaMusic = pack.areaMusic;
+    installed->musicAssets_ = assets;
     // Each world's first level-ID entry, for CanonicalSlot. A bus without the
     // cartridge's tables (world 1 must start at entry 0) keys slots as given.
     for (Game game : {Game::Smb1, Game::Smbll}) {
@@ -228,6 +232,8 @@ bool Installed::PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::strin
         if (map.label.size() == 1 && map.label[0] >= '0' && map.label[0] <= '9') {
             overlay->shownDigit = static_cast<int8_t>(map.label[0] - '0');
         }
+        overlay->music = Music(map.musicChoice);
+        overlay->musicSongs = {map.music, map.returnMusic};
         maps->push_back(std::move(*overlay));
     }
     smb3Maps_ = std::move(maps);
@@ -250,6 +256,7 @@ bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
             return false;
         }
         placed.areas[area.areaByte] = streams;
+        if (area.music.kind != MusicChoice::Kind::Original) placed.music[area.areaByte] = area.music;
     }
     smbLevels_[index] = std::move(placed);
     return true;
@@ -317,6 +324,7 @@ bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
         layout_.Write(at[i], bytes);
         layout_.Write(spritesAt[i], area.sprites);
         if (area.identity != 0) identity_[at[i]] = area.identity;
+        if (area.music.kind != MusicChoice::Kind::Original) smb3Music_[at[i]] = area.music;
     }
     smb3Levels_[index] = {at[0], spritesAt[0], level.smb3Tileset};
     return true;
@@ -346,6 +354,38 @@ Games::SmbLevelSource Installed::SmbSource(Game game) const {
         }
         streams = area->second;
         ++self->uses_;
+    };
+}
+
+std::optional<Soup::Audio::ISongProvider::SongReplacement> Installed::Music(const MusicChoice& choice) const {
+    return ResolveMusic(music_, choice, musicAssets_, musicCache_);
+}
+
+Games::SmbAreaMusic Installed::SmbMusic(Game game) const {
+    const int g = game == Game::Smb1 ? 0 : 1;
+    return [self = shared_from_this(), g, game](const Games::SmbAreaQuery& q) -> std::optional<Soup::Audio::ISongProvider::SongReplacement> {
+        // The pack's level in that slot: its own area's choice.
+        uint16_t key = 0;
+        if (const SmbLevel* level = self->FindSmb(g, q, key)) {
+            if (const auto own = level->music.find(q.area); own != level->music.end()) return self->Music(own->second);
+        }
+        // Else the cartridge's area, as the pack gives it.
+        for (const Pack::AreaMusic& a : self->music_.areaMusic) {
+            if (a.game == game && a.area == q.area) return self->Music(a.music);
+        }
+        return std::nullopt;
+    };
+}
+
+Games::Smb3AreaMusic Installed::Smb3Music() const {
+    return [self = shared_from_this()](uint32_t address) -> std::optional<Soup::Audio::ISongProvider::SongReplacement> {
+        if (const auto own = self->smb3Music_.find(address); own != self->smb3Music_.end()) return self->Music(own->second);
+        const auto identity = self->identity_.find(address);
+        const uint32_t as = identity != self->identity_.end() ? identity->second : address;
+        for (const Pack::AreaMusic& a : self->music_.areaMusic) {
+            if (a.game == Game::Smb3 && a.area == as) return self->Music(a.music);
+        }
+        return std::nullopt;
     };
 }
 

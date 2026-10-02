@@ -8,6 +8,7 @@
 
 #include "Games/Common/LevelSource.h"
 #include "Packs/Layout.h"
+#include "Packs/Music.h"
 #include "Packs/Pack.h"
 
 namespace Soup {
@@ -27,14 +28,24 @@ class Installed : public std::enable_shared_from_this<Installed> {
 public:
     // Null, with `error` set, when a level does not fit or a slot is invalid.
     // Map before anything builds a guest machine (Layout::MapOnto).
-    static std::shared_ptr<const Installed> Install(const Pack& pack, Soup::Bus& bus, std::string& error);
+    // `assets` (optional) is what the pack's music is made with when it
+    // names one of the games' tracks (Packs/Music.h); without it, only the
+    // pack's own music files play.
+    static std::shared_ptr<const Installed> Install(const Pack& pack, Soup::Bus& bus, std::string& error,
+                                                    const Assets::AssetStore* assets = nullptr);
 
     // SMB1 (Game::Smb1) and The Lost Levels (Game::Smbll).
     Games::SmbLevelEntry SmbEntry(Game game) const;
     Games::SmbLevelSource SmbSource(Game game) const;
+    // And the music a pack gives an area (Pack::areaMusic, a level's own
+    // areas' SmbArea::music first), for SMB1 and The Lost Levels.
+    Games::SmbAreaMusic SmbMusic(Game game) const;
     // SMB3.
     Games::Smb3LevelSource Smb3Source() const;
     Games::Smb3LevelIdentity Smb3Identity() const;
+    // And the music a pack gives an SMB3 area: a pack area's own
+    // (Smb3Area::music), else Pack::areaMusic for the address it answers as.
+    Games::Smb3AreaMusic Smb3Music() const;
     // SMB3's maps, in campaign order, each ready to be laid into its slot
     // (Packs/MapOverlay.h); null when the pack has none.
     Games::Smb3Maps Smb3Maps() const { return smb3Maps_; }
@@ -57,6 +68,7 @@ private:
         int g = 0; // 0 SMB1, 1 SMBLL
         uint8_t entry = 0;
         std::map<uint8_t, Games::SmbAreaStreams> areas; // by area byte
+        std::map<uint8_t, MusicChoice> music;          // by area byte, the areas that have their own
     };
     struct Smb3Level {
         uint32_t level = 0;
@@ -82,8 +94,13 @@ private:
     std::map<uint16_t, int> smb_[2];      // [0] SMB1, [1] SMBLL: slot (world << 4 | level-ID index) -> level
     std::map<uint16_t, int> smb3_;        // map panel -> level
     Games::Smb3Maps smb3Maps_;
+    Pack music_;                                  // the pack's music files and its areas' choices (Pack::areaMusic)
+    const Assets::AssetStore* musicAssets_ = nullptr;
+    mutable MusicCache musicCache_;
+    std::optional<Soup::Audio::ISongProvider::SongReplacement> Music(const MusicChoice& choice) const;
     MapMode mapMode_ = MapMode::Replace;
     std::map<uint32_t, uint32_t> identity_; // SMB3: a placed area's address -> the address it answers as
+    std::map<uint32_t, MusicChoice> smb3Music_; // SMB3: a placed area's address -> its own music
     mutable int uses_ = 0;
     mutable std::map<uint16_t, int> fellThrough_;
     mutable std::map<uint16_t, int> otherSlots_;

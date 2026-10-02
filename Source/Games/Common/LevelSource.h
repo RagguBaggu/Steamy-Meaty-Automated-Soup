@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Core/ISongProvider.h"
 #include "Games/Common/Foreign.h"
 #include "Games/Common/MapStyle.h"
 
@@ -51,6 +52,12 @@ using SmbLevelSource = std::function<void(const SmbAreaQuery&, SmbAreaStreams&)>
 // underground, castle) the game takes from this byte.
 using SmbLevelEntry = std::function<void(const SmbAreaQuery& slot, uint8_t& area)>;
 
+// And the music a pack gives an area in place of its own song
+// (docs/EDITOR_PLAN.md §8, E4): asked as the game picks the area's song, with
+// the query the level source gets; the game hands the answer to the sound
+// provider (ISongProvider::SetReplacements). Nothing: its own song.
+using SmbAreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(const SmbAreaQuery&)>;
+
 // SMB3: a level entered from the map, once CODE_29BF84 (and the randomizer)
 // have picked it. `panel` is the map position the player stands on, keyed
 // as Randomizer::LevelEntry::id is (world << 12 | row << 8 | column);
@@ -86,6 +93,11 @@ using Smb3LevelSource = std::function<void(const Smb3LevelQuery&, Smb3LevelPoint
 // as a vanilla level whose behaviour it borrows (the editor's "water like
 // 3-1"). Unset: every address is itself.
 using Smb3LevelIdentity = std::function<uint32_t(uint32_t address)>;
+
+// And the music a pack gives an SMB3 area in place of its own song
+// (docs/EDITOR_PLAN.md §8, E4), by the address of the area's level data as
+// the game holds it ($1EBB-$1EBD). Nothing: its own song.
+using Smb3AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint32_t levelAddress)>;
 
 // SMB3: a content pack's map (docs/EDITOR_PLAN.md §3, E2), ready to be laid
 // into a world slot's tables. The map engine reads a world's map through its
@@ -141,6 +153,10 @@ struct Smb3MapOverlay {
     std::vector<std::pair<uint16_t, PipeExit>> pipes;
     // The digit (0-9) the status bar and the "WORLD n" box show; -1: the slot's number.
     int8_t shownDigit = -1;
+    // Its music (E4): what plays in place of its own songs -- the one it
+    // enters with and the one it comes back to after a level.
+    std::optional<Soup::Audio::ISongProvider::SongReplacement> music;
+    std::vector<uint8_t> musicSongs;
     // Its style: the behaviours the cartridge gives a world by its number
     // (Smb3MapFeature), and the screens in darkness (a bit each).
     uint32_t features = 0;

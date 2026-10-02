@@ -889,6 +889,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
         if (R8(0x1206) != Def::LevelMusic_ToadHouse) {
             const uint8_t backup = R8(Ram::Global_MusicRegisterBackup);
             if (backup != 0) {
+                PackAreaMusic(backup); // not in the cartridge: a pack's music for the area
                 if (backup != R8(0x1206)) {
                     W8(Ram::Global_MusicCh1, backup);
                 }

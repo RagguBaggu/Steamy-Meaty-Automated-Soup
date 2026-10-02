@@ -491,14 +491,17 @@ int main(int argc, char** argv) {
             Games::SMB1::Game::Options smb1;
             smb1.levelEntry = playPack->SmbEntry(Packs::Game::Smb1);
             smb1.levelSource = playPack->SmbSource(Packs::Game::Smb1);
+            smb1.areaMusic = playPack->SmbMusic(Packs::Game::Smb1);
             cart->Smb1().SetOptions(smb1);
             Games::SMBLL::Game::Options smbll;
             smbll.levelEntry = playPack->SmbEntry(Packs::Game::Smbll);
             smbll.levelSource = playPack->SmbSource(Packs::Game::Smbll);
+            smbll.areaMusic = playPack->SmbMusic(Packs::Game::Smbll);
             cart->Smbll().SetOptions(smbll);
             Games::SMB3::Game::Options smb3;
             smb3.levelSource = playPack->Smb3Source();
             smb3.levelIdentity = playPack->Smb3Identity();
+            smb3.areaMusic = playPack->Smb3Music();
             smb3.maps = playPack->Smb3Maps();
             smb3.mapStart = playMap;
             smb3.mapsAdd = playPack->Smb3MapMode() == Packs::MapMode::Add;
@@ -529,7 +532,7 @@ int main(int argc, char** argv) {
         if (!cart || !pack || index < 0 || index >= static_cast<int>(pack->maps.size())) return;
         std::string error;
         Packs::ClearExpansion(machine.bus);
-        playPack = Packs::Installed::Install(*pack, machine.bus, error);
+        playPack = Packs::Installed::Install(*pack, machine.bus, error, &assets);
         if (!playPack) {
             status = "Can't play it: " + error;
             return;

@@ -1889,3 +1889,39 @@ setting their replacements as an area's or a map's music is picked.
   tempo, and replacing SMB1's overworld music and hurried plays exactly as
   itself hurried with its warning muted (difference 0.00) -- far from it
   unmuted (A/B: without the mute, 790). All three pass.
+
+### E4, step 4b: the games set their replacements (2026-10-01)
+
+- **SMB1 and The Lost Levels:** `SetLevelMusic`, as it writes the area's own
+  song to the music mirror (before the port write that sends it), asks
+  `Options::areaMusic` (`Games::SmbAreaMusic`, the query the level source
+  gets) and hands the answer to the provider -- the song replaced, or nothing.
+  The pipe cutscene's tune is not the area's song and is left alone.
+  `Installed::SmbMusic`: the pack level in that slot's own area choice first,
+  then `Pack::areaMusic` by area byte.
+- **SMB3:** the level loop, as it writes the area's song from
+  `Global_MusicRegisterBackup` once the entry's fade has played, asks
+  `Options::areaMusic` (`Games::Smb3AreaMusic`) by the area's level data
+  address as the game holds it (`$1EBB-$1EBD`); `Installed::Smb3Music` answers
+  with a pack area's own choice (by where it was laid out), else
+  `Pack::areaMusic` by the address the area answers as (its identity, or
+  itself). Each map load (`CODE_2080E5`, and `CODE_208251` for the whistle's
+  hub) sets a pack map's choice over its own songs -- the one it enters with
+  and the one it comes back to (`Smb3MapOverlay::music`, `musicSongs`) -- or
+  nothing, ending a level's replacement on the way back.
+- **The app** passes them (`UI::ApplyGameOptions`, the editor's play) and
+  installs packs with the asset store, so catalogue tracks can be made.
+- **E4's done-when, SMB1 -- `Smb1PlayerProbe --music-report --state-digest`**
+  (new: `--audio`, the real engine rendered a frame at a time, and the music
+  report): a pack giving 1-1's area (`$25`) an imported SMW Central `.spc`
+  (Tectonic Complex) and the same pack with no music (`MusicCheck --make-pack
+  DIR 25 [FILE]`). Over the scripted 1-1 run the song `$02` is replaced for
+  304 frames, a sound effect playing over it on 58 of them (RMS 708), and all
+  590 state-digest lines and the trace are identical with and without it --
+  the game cannot tell.
+- **SMB3 -- `Smb3Probe --map-music MAP.spc LEVEL.spc`:** world 1's map in a
+  pack with one file, 1-1 (by its cartridge address) with another; with the
+  real engine, the map's file plays on the map, the level's in 1-1 and the
+  map's again on the way back (both songs are `$02`, in different banks), and
+  with the same pack and no music all of WRAM is the same at the end of the
+  same 1099 frames. A/B: without the level's hook, 1-1 keeps the map's file.

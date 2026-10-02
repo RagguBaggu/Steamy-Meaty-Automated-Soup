@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "Core/APU.h"
 #include "Games/SMB1/Game.h"
 
 #include "Core/Bus.h"
@@ -882,6 +883,15 @@ void Game::SetLevelMusic() {
         a = (unknownRAM00DB_ == 0x1B) ? kLevelMusic_BonusRoom : kLevelMusicPerAreaClass[y < 6 ? y : 0];
         if (unknownRAM0EDF_ == 0) {
             musicCh1_ = a;
+            if (options_.areaMusic) {
+                // Not in the cartridge: a pack's music for the area's own song
+                // (not the pipe cutscene's), before the port write sends it.
+                const auto r = useClass ? options_.areaMusic({sublevelIDAndTileset_, currentWorld_, currentLevel_,
+                                                              hardModeActiveFlag_ != 0, foreignPackLevel_})
+                                        : std::nullopt;
+                apu_.SongProvider().SetReplacements(r ? std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{{a, *r}}
+                                                      : std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement>{});
+            }
         }
     }
     // CODE_05C944

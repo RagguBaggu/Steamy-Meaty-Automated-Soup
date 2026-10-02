@@ -157,6 +157,10 @@ public:
     // A byte of the replacement core's RAM (0 with none), for checks.
     uint8_t PeekReplacementRam(uint16_t address);
     uint8_t ReplacingSong() const { return replacing_; } // the song being replaced, or 0
+    // The .spc replacing it, or null.
+    std::shared_ptr<const std::vector<uint8_t>> ReplacementSpc() const {
+        return replacing_ ? replacements_.at(replacing_).spc : nullptr;
+    }
     float ReplacementGain() const { return replacementGain_; }
     static constexpr uint16_t kSongPlayingAddress = 0x0006;  // $06: nonzero while a song plays
     static constexpr uint16_t kMasterVolumeAddress = 0x0059; // $59

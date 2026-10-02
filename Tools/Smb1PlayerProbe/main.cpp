@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +45,7 @@
 #include "Core/IRQ.h"
 #include "Core/Input.h"
 #include "Core/PPU.h"
+#include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMBLL/Game.h"
 #include "Games/SMAS/SaveData.h"
@@ -782,6 +784,12 @@ int main(int argc, char** argv) {
     // diffs these, so a byte that moves on a path no column prints still
     // shows up.
     bool stateDigest = false;
+    // --audio: the real sound engine, a frame's samples rendered after each
+    // frame as the app does; --music-report (implies it): at the end, how
+    // long a pack's music replaced a song, and how often a sound effect
+    // played over it (docs/EDITOR_PLAN.md §8, E4).
+    bool audio = false;
+    bool musicReport = false;
     // --relocate-levels: the level-source A/B (docs/EDITOR_PLAN.md §2, E0).
     // SMB1's and The Lost Levels' level-data bank halves ($04/$0E:8000-FFFF)
     // are copied $40 banks up, into the ROM image's free space, and every
@@ -898,6 +906,10 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(argv[i], "--state-digest") == 0) {
             stateDigest = true;
+        } else if (std::strcmp(argv[i], "--audio") == 0) {
+            audio = true;
+        } else if (std::strcmp(argv[i], "--music-report") == 0) {
+            audio = musicReport = true;
         } else if (std::strcmp(argv[i], "--pack") == 0 && i + 1 < argc) {
             packDir = argv[++i];
         } else if (std::strcmp(argv[i], "--relocate-levels") == 0) {
@@ -1069,6 +1081,17 @@ int main(int argc, char** argv) {
         return 1;
     }
     assets.MapOntoBus(bus);
+    // --audio: the real engine as the APU's provider before the cartridge
+    // boots (Boot::Init's engine "upload" is a power cycle of it).
+    Soup::Audio::SpcSongProvider* spc = nullptr;
+    if (audio) {
+        auto provider = std::make_unique<Soup::Audio::SpcSongProvider>();
+        const std::vector<uint8_t>* engine = assets.Find("SMAS_SPCEngine");
+        if (engine && provider->LoadEngine(engine->data(), engine->size(), 0x0500)) {
+            spc = provider.get();
+            apu.SetSongProvider(std::move(provider));
+        }
+    }
     // --pack: laid out and mapped before the cartridge (and any guest machine,
     // which copies the ROM when it is made) exists.
     std::shared_ptr<const Packs::Installed> pack;
@@ -1094,7 +1117,7 @@ int main(int argc, char** argv) {
         }
         std::string packError;
         const std::optional<Packs::Pack> loaded = Packs::Load(packDir, packError);
-        if (loaded) pack = Packs::Installed::Install(*loaded, bus, packError);
+        if (loaded) pack = Packs::Installed::Install(*loaded, bus, packError, &assets);
         if (!pack) {
             std::fprintf(stderr, "--pack %s: %s\n", packDir.c_str(), packError.c_str());
             return 1;
@@ -1106,8 +1129,51 @@ int main(int argc, char** argv) {
     Games::SMAS::SaveData(saveDir).LoadInto(bus);
 
     Games::SMAS::Cartridge::ShellAssets shellAssets;
+    if (spc) {
+        shellAssets.audio.randomChatterSamples = *assets.Find("SMAS_RandomChatterSamples");
+        shellAssets.audio.mainSamples = *assets.Find("SMAS_MainSamples");
+        shellAssets.audio.smb1MusicBank = *assets.Find("SMB1_MusicBank");
+        shellAssets.audio.smb2uMusicBank = *assets.Find("SMB2U_MusicBank");
+        shellAssets.audio.smb3LevelMusicBank = *assets.Find("SMB3_MusicBank_Level");
+        shellAssets.audio.smb3OverworldMusicBank = *assets.Find("SMB3_MusicBank_Overworld");
+        shellAssets.hasAudio = true;
+    }
     Games::SMAS::Cartridge cart(bus, ppu, apu, input, irq, shellAssets);
     cart.PowerOn();
+
+    // A frame of the game, and (--audio) its samples.
+    double audioCarry = 0.0;
+    std::vector<int16_t> audioBuffer;
+    struct MusicReport {
+        bool on = false;
+        int replaced = 0, withEffects = 0;
+        uint8_t song = 0;
+        double sum = 0.0;
+        long samples = 0;
+        ~MusicReport() {
+            if (on) {
+                std::printf("MUSIC replaced song $%02X for %d frames, a sound effect over it on %d of them, RMS %.1f\n", song, replaced,
+                            withEffects, samples ? std::sqrt(sum / static_cast<double>(samples)) : 0.0);
+            }
+        }
+    } musicReportOut;
+    musicReportOut.on = musicReport;
+    auto runFrame = [&]() {
+        cart.RunFrame();
+        if (!spc) return;
+        audioCarry += 32000.0 / 60.0988;
+        const int n = static_cast<int>(audioCarry);
+        audioCarry -= n;
+        audioBuffer.resize(static_cast<size_t>(n) * 2);
+        spc->RenderAudio(audioBuffer.data(), static_cast<size_t>(n), 32000);
+        if (const uint8_t song = spc->ReplacingSong()) {
+            ++musicReportOut.replaced;
+            musicReportOut.song = song;
+            if (spc->PeekRam(Soup::Audio::SpcSongProvider::kSfxVoicesAddress) != 0) ++musicReportOut.withEffects;
+            for (int16_t sample : audioBuffer) musicReportOut.sum += static_cast<double>(sample) * sample;
+            musicReportOut.samples += static_cast<long>(audioBuffer.size());
+        }
+    };
 
     // --relocate-levels: before anything builds a guest machine, which copies
     // the ROM when it is made.
@@ -1138,10 +1204,12 @@ int main(int argc, char** argv) {
             Games::SMB1::Game::Options smb1;
             smb1.levelEntry = pack->SmbEntry(Packs::Game::Smb1);
             smb1.levelSource = pack->SmbSource(Packs::Game::Smb1);
+            smb1.areaMusic = pack->SmbMusic(Packs::Game::Smb1);
             cart.Smb1().SetOptions(smb1);
             Games::SMBLL::Game::Options smbll;
             smbll.levelEntry = pack->SmbEntry(Packs::Game::Smbll);
             smbll.levelSource = pack->SmbSource(Packs::Game::Smbll);
+            smbll.areaMusic = pack->SmbMusic(Packs::Game::Smbll);
             cart.Smbll().SetOptions(smbll);
             return;
         }
@@ -1241,7 +1309,7 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             running = g.GameMode() == 1 && g.CurrentState() == 3;
         }
         if (!running) {
@@ -1301,7 +1369,7 @@ int main(int argc, char** argv) {
                 portsRead->read = read->second;
             }
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             emitDigest();
             std::printf("R %04d", t);
             for (uint16_t column : log.columns) {
@@ -1384,7 +1452,7 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             emitDigest();
             if (!smbllLiveSprites && g.GameMode() == 1) {
                 for (uint16_t slot = 0; slot < 9; ++slot) {
@@ -1555,7 +1623,7 @@ int main(int argc, char** argv) {
             }
             std::printf("%c", 10);
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             emitDigest();
             if (recordFile != nullptr) {
                 RecordReplayPass(recordFile, recordPass, g, bus, pad);
@@ -1728,7 +1796,7 @@ int main(int argc, char** argv) {
             input.DebugSetState(0, 0);
             input.DebugSetState(1, 0);
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             emitDigest();
             // --at N --ppm FILE: render the SHELL's own picture at frame N.
             // Nothing else in this tool can do that -- every other mode
@@ -1819,7 +1887,7 @@ int main(int argc, char** argv) {
             }
             input.DebugSetState(0, pad);
             applyOptions();
-            cart.RunFrame();
+            runFrame();
             emitDigest();
 
             if (!entryArmed) {
@@ -1953,7 +2021,7 @@ int main(int argc, char** argv) {
         // starts the game would pick the two-player entry.
         input.DebugSetState(1, (gMirrorToPad2 && armed) ? pad : 0);
         applyOptions();
-        cart.RunFrame();
+        runFrame();
         emitDigest();
         // Only while the level is actually being played: during a death,
         // a level reload or a fade, BG2 is legitimately cleared and every

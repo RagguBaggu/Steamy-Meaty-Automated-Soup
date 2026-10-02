@@ -217,6 +217,32 @@ int main(int argc, char** argv) {
         std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
         if (!ok) ++failures;
     };
+    if (argc > 3 && std::strcmp(argv[1], "--make-pack") == 0) {
+        // --make-pack DIR AREA [FILE.spc]: a pack giving SMB1's area AREA (its
+        // area byte, hex) that file as its music -- or, with none, the same
+        // pack with no music: the pair E4's done-when plays A/B
+        // (Smb1PlayerProbe --music-report --state-digest).
+        Packs::Pack pack;
+        pack.id = pack.name = "musiccheck";
+        if (argc > 4) {
+            std::FILE* in = std::fopen(argv[4], "rb");
+            if (!in) return 1;
+            Packs::MusicFile file;
+            file.name = "imported.spc";
+            file.spc.resize(0x10200);
+            file.spc.resize(std::fread(file.spc.data(), 1, file.spc.size(), in));
+            std::fclose(in);
+            pack.musicFiles.push_back(std::move(file));
+            Packs::MusicChoice choice;
+            choice.kind = Packs::MusicChoice::Kind::File;
+            choice.file = "imported.spc";
+            pack.areaMusic.push_back({Packs::Game::Smb1, static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 16)), choice});
+        }
+        std::string error;
+        const bool saved = Packs::Save(pack, argv[2], error);
+        std::printf("%s %s\n", saved ? "wrote" : "not written:", saved ? argv[2] : error.c_str());
+        return saved ? 0 : 1;
+    }
     if (argc > 2 && std::strcmp(argv[1], "--spc") == 0) {
         // Each imported file replacing SMB1's overworld music, and the hurry.
         for (int i = 2; i < argc; ++i) {

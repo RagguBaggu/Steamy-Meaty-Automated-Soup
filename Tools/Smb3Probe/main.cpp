@@ -29,6 +29,7 @@
 //   Smb3Probe --map-hub
 //   Smb3Probe --map-sprites
 //   Smb3Probe --map-e3
+//   Smb3Probe --map-music MAP.spc LEVEL.spc
 //   Smb3Probe --map-gameover [SHOT.ppm] [--cartridge-start]
 //
 // --panel-ab N   the level-source A/B (docs/EDITOR_PLAN.md §2): a faithful
@@ -266,6 +267,7 @@ struct Rig {
     Games::Smb3Maps maps;
     int mapStart = 0;
     bool mapsAdd = false;
+    Games::Smb3AreaMusic areaMusic;
     std::optional<Games::Smb3MapProgress> mapProgress;
     std::function<void(const Games::Smb3MapProgress&)> mapProgressSaved;
     // Run by Boot once the assets are on the bus, before the cartridge.
@@ -360,6 +362,7 @@ struct Rig {
             Games::SMB3::Game::Options options;
             options.levelSource = levelSource;
             options.levelIdentity = levelIdentity;
+            options.areaMusic = areaMusic;
             options.maps = maps;
             options.mapStart = mapStart;
             options.mapsAdd = mapsAdd;
@@ -4120,6 +4123,143 @@ int RunMapE3() {
     return failures ? 1 : 0;
 }
 
+// --map-music MAP.spc LEVEL.spc: a pack's music in SMB3 (E4 step 4b). World
+// 1's map copied into a pack with MAP as its music, and 1-1 (the
+// cartridge's, by its level data's address) given LEVEL; with the real
+// engine and its audio rendered: MAP plays on the map, LEVEL in 1-1, and MAP
+// again on the way back (the level's end staged). (Both songs are $02, the
+// map's in the map bank and 1-1's in the level bank.) Then the same
+// run with the same pack and no music: the game must end in the same state
+// (all of WRAM), frame for frame the same length -- it cannot tell.
+int RunMapMusic(const std::string& mapPath, const std::string& levelPath) {
+    namespace Ram = Games::SMB3::Ram;
+    auto load = [](const std::string& path, const char* name) {
+        Packs::MusicFile f;
+        f.name = name;
+        std::FILE* in = std::fopen(path.c_str(), "rb");
+        if (!in) {
+            std::fprintf(stderr, "%s: cannot open\n", path.c_str());
+            std::exit(1);
+        }
+        f.spc.resize(0x10200);
+        f.spc.resize(std::fread(f.spc.data(), 1, f.spc.size(), in));
+        std::fclose(in);
+        return f;
+    };
+    const Packs::MusicFile mapFile = load(mapPath, "map.spc"), levelFile = load(levelPath, "level.spc");
+    Packs::Pack withMusic, without;
+    uint32_t level11 = 0;
+    uint8_t mapSong = 0;
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        std::optional<Packs::Map> w1 = Packs::Smb3VanillaMap(scratch.bus, 0, "Music");
+        if (!w1) return 1;
+        mapSong = w1->music;
+        Packs::PanelContent oneOne;
+        oneOne.vanilla = 0x0204;
+        uint8_t tileset = 0;
+        uint32_t sprites = 0;
+        std::string why;
+        Packs::VanillaPanels(scratch.bus)(oneOne, tileset, level11, sprites, why);
+        without.id = "smb3probe-map-music";
+        without.maps = {*w1};
+        withMusic = without;
+        withMusic.musicFiles = {mapFile, levelFile};
+        Packs::MusicChoice choice;
+        choice.kind = Packs::MusicChoice::Kind::File;
+        choice.file = mapFile.name;
+        withMusic.maps[0].musicChoice = choice;
+        choice.file = levelFile.name;
+        withMusic.areaMusic = {{Packs::Game::Smb3, level11, choice}};
+    }
+    // Which file is playing: 1 the map's, 2 the level's, 0 none.
+    auto which = [&](const std::shared_ptr<const std::vector<uint8_t>>& spc) {
+        return !spc ? 0 : *spc == mapFile.spc ? 1 : *spc == levelFile.spc ? 2 : 3;
+    };
+    struct Result {
+        uint8_t onMap = 0, inLevel = 0, back = 0;
+        int onMapFile = 0, inLevelFile = 0, backFile = 0;
+        int frames = 0;
+        std::vector<uint8_t> wram;
+    };
+    auto play = [&](const Packs::Pack& pack) {
+        Result result;
+        auto r = std::make_unique<Rig>();
+        r->relocate = false;
+        r->audio = true;
+        std::shared_ptr<const Packs::Installed> installed;
+        r->beforeCart = [&](Rig& rig) {
+            std::string error;
+            installed = Packs::Installed::Install(pack, rig.bus, error);
+            if (installed) {
+                rig.maps = installed->Smb3Maps();
+                rig.areaMusic = installed->Smb3Music();
+            }
+        };
+        if (!r->Boot() || !installed) std::exit(1);
+        auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        auto poke = [&](uint32_t a, uint8_t v) { r->bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+        auto onMap = [&]() { return r->cart->ActiveGameX2() == 0x08 && w8(Ram::Overworld_CurrentProcess) == 0x0D; };
+        auto frame = [&]() {
+            r->Frame(0, false);
+            ++result.frames;
+        };
+        r->bus.Write8(0x70000E, 0x00);
+        r->cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+        for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) {
+            r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+            ++result.frames;
+        }
+        for (int f = 0; f < 3000 && !onMap(); ++f) frame();
+        for (int f = 0; f < 120; ++f) frame(); // the map's song under way
+        result.onMap = r->spy->ReplacingSong();
+        result.onMapFile = which(r->spy->ReplacementSpc());
+        poke(Ram::Overworld_Mario_XPosLo, 0x40);
+        poke(Ram::Overworld_Mario_XPosHi, 0x00);
+        poke(Ram::Overworld_Mario_YPosLo, 0x20);
+        frame();
+        for (int f = 0; f < 600 && onMap(); ++f) {
+            r->Frame((f % 20) < 2 ? Soup::Input::kA : 0, false);
+            ++result.frames;
+        }
+        for (int f = 0; f < 400; ++f) frame();
+        result.inLevel = r->spy->ReplacingSong();
+        result.inLevelFile = which(r->spy->ReplacementSpc());
+        poke(0x0713, 0x00);
+        poke(0x0014, 0x01);
+        for (int f = 0; f < 3000 && !onMap(); ++f) frame();
+        for (int f = 0; f < 120; ++f) frame();
+        result.back = r->spy->ReplacingSong();
+        result.backFile = which(r->spy->ReplacementSpc());
+        result.wram.assign(r->bus.Wram(), r->bus.Wram() + 0x20000);
+        return result;
+    };
+    const Result a = play(withMusic), b = play(without);
+    int failures = 0;
+    auto report = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    char text[256];
+    static const char* const kWhich[] = {"nothing", "the map's file", "the level's file", "another"};
+    std::snprintf(text, sizeof text, "on the map, its song ($%02X) is replaced by %s (replacing $%02X)", mapSong, kWhich[a.onMapFile], a.onMap);
+    report(a.onMap == mapSong && mapSong != 0 && a.onMapFile == 1, text);
+    std::snprintf(text, sizeof text, "in 1-1, its song by %s (replacing $%02X)", kWhich[a.inLevelFile], a.inLevel);
+    report(a.inLevel != 0 && a.inLevelFile == 2, text);
+    std::snprintf(text, sizeof text, "back on the map, by %s again (replacing $%02X)", kWhich[a.backFile], a.back);
+    report(a.back == mapSong && a.backFile == 1, text);
+    std::snprintf(text, sizeof text, "without the music nothing is replaced ($%02X/$%02X/$%02X)", b.onMap, b.inLevel, b.back);
+    report(b.onMap == 0 && b.inLevel == 0 && b.back == 0, text);
+    int differ = 0;
+    for (size_t i = 0; i < a.wram.size() && i < b.wram.size(); ++i) differ += a.wram[i] != b.wram[i] ? 1 : 0;
+    std::snprintf(text, sizeof text, "the game cannot tell: the same length (%d and %d frames) and all of WRAM the same at the end (%d bytes differ)",
+                  a.frames, b.frames, differ);
+    report(a.frames == b.frames && differ == 0, text);
+    std::printf("\nMAP-MUSIC: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 int RunTrace(const std::string& scriptPath, int frames, const std::string& cols, const std::vector<int>& shots,
              const std::string& shotDir, int fcAtStart, bool suppressSprites, const std::string& seedFrom) {
     std::vector<ScriptLine> script;
@@ -4400,8 +4540,9 @@ int main(int argc, char** argv) {
     PanelAbOptions panelAb; // --panel-ab and its options
     bool mapAbTamper = false;
     std::string mapStartShot;
+    std::string musicLevelPath; // --map-music's second file
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, MapE3, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, MapE3, MapMusic, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -4484,6 +4625,11 @@ int main(int argc, char** argv) {
         else if (a == "--map-hub") mode = Mode::MapHub;
         else if (a == "--map-sprites") mode = Mode::MapSprites;
         else if (a == "--map-e3") mode = Mode::MapE3;
+        else if (a == "--map-music" && i + 2 < argc) {
+            mode = Mode::MapMusic;
+            mapStartShot = argv[++i];
+            musicLevelPath = argv[++i];
+        }
         else if (a == "--map-campaign") {
             mode = Mode::MapCampaign;
             if (more && argv[i + 1][0] != '-') mapStartShot = argv[++i];
@@ -4568,6 +4714,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapHub) return RunMapHub();
     if (mode == Mode::MapSprites) return RunMapSprites();
     if (mode == Mode::MapE3) return RunMapE3();
+    if (mode == Mode::MapMusic) return RunMapMusic(mapStartShot, musicLevelPath);
     if (mode == Mode::MapGameOver) return RunMapGameOver(mapStartShot, mapCartridgeStart);
     if (mode == Mode::Check) return RunCheck();
     if (mode == Mode::Demo3) return RunDemo3();
