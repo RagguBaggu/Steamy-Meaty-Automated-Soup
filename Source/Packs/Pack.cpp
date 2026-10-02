@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Packs/ChunkIO.h"
+#include "Packs/Vanilla.h"
 
 namespace Packs {
 
@@ -15,6 +16,7 @@ constexpr uint32_t kTagLevel = Tag('L', 'E', 'V', 'L');
 constexpr uint32_t kTagMap = Tag('M', 'A', 'P', ' ');
 constexpr uint32_t kTagMusicFile = Tag('M', 'U', 'S', 'F');
 constexpr uint32_t kTagAreaMusic = Tag('A', 'M', 'U', 'S');
+constexpr uint32_t kTagCampaign = Tag('S', 'E', 'Q', ' ');
 constexpr const char* kJsonName = "pack.json";
 constexpr const char* kContentName = "content.bin";
 
@@ -237,7 +239,96 @@ bool ReadMap(Reader& r, Map& map, uint32_t version) {
            map.layout.size() == static_cast<size_t>(map.screens) * Map::kScreenBytes;
 }
 
+void WriteCampaign(Writer& w, const Campaign& c) {
+    w.U8(static_cast<uint8_t>(c.game));
+    w.U8(static_cast<uint8_t>(c.mode));
+    w.U32(static_cast<uint32_t>(c.worlds.size()));
+    for (const CampaignWorld& world : c.worlds) {
+        w.String(world.label);
+        w.U8(world.countsAs);
+        w.U8(world.hard ? 1 : 0);
+        w.U32(static_cast<uint32_t>(world.levels.size()));
+        for (const CampaignLevel& level : world.levels) {
+            w.U8(static_cast<uint8_t>(level.kind));
+            w.U8(level.world);
+            w.U8(level.level);
+            w.String(level.name);
+        }
+    }
+}
+
+bool ReadCampaign(Reader& r, Campaign& c) {
+    const uint8_t game = r.U8(), mode = r.U8();
+    if (game > 1 || mode > 1) return false;
+    c.game = static_cast<Game>(game);
+    c.mode = static_cast<CampaignMode>(mode);
+    const uint32_t worlds = r.U32();
+    for (uint32_t i = 0; i < worlds && r.Ok(); ++i) {
+        CampaignWorld world;
+        world.label = r.String();
+        world.countsAs = r.U8();
+        world.hard = r.U8() != 0;
+        const uint32_t levels = r.U32();
+        for (uint32_t k = 0; k < levels && r.Ok(); ++k) {
+            CampaignLevel level;
+            const uint8_t kind = r.U8();
+            if (kind > 1) return false;
+            level.kind = static_cast<CampaignLevel::Kind>(kind);
+            level.world = r.U8();
+            level.level = r.U8();
+            level.name = r.String();
+            world.levels.push_back(std::move(level));
+        }
+        c.worlds.push_back(std::move(world));
+    }
+    return r.Ok();
+}
+
 } // namespace
+
+std::string CartridgeLevelName(Game game, uint8_t world, uint8_t level) {
+    const bool letter = game == Game::Smbll && world >= 9;
+    return std::string(1, letter ? static_cast<char>('A' + world - 9) : static_cast<char>('1' + world)) + "-" +
+           std::to_string(level + 1);
+}
+
+std::optional<uint8_t> CampaignLabelTile(const std::string& label) {
+    if (label.size() != 1) return std::nullopt;
+    const char c = label[0];
+    if (c >= '1' && c <= '9') return static_cast<uint8_t>(c - '0');
+    if (c >= 'A' && c <= 'Z') return static_cast<uint8_t>(10 + c - 'A');
+    return std::nullopt;
+}
+
+std::string CampaignShownLabel(const Campaign& campaign, size_t index) {
+    if (index < campaign.worlds.size() && !campaign.worlds[index].label.empty()) return campaign.worlds[index].label;
+    const size_t place = index + 1 + (campaign.mode == CampaignMode::Add ? static_cast<size_t>(SmbWorlds(campaign.game)) : 0);
+    if (place <= 9) return std::string(1, static_cast<char>('0' + place));
+    if (place <= 35) return std::string(1, static_cast<char>('A' + place - 10));
+    return {};
+}
+
+Campaign CartridgeCampaign(Game game) {
+    Campaign c;
+    c.game = game;
+    for (int w = 0; w < SmbWorlds(game); ++w) {
+        CampaignWorld world;
+        world.countsAs = static_cast<uint8_t>(w);
+        world.hard = game == Game::Smbll && w >= 9;
+        for (uint8_t level = 0; level < 4; ++level) {
+            world.levels.push_back({CampaignLevel::Kind::Cartridge, static_cast<uint8_t>(w), level, ""});
+        }
+        c.worlds.push_back(std::move(world));
+    }
+    return c;
+}
+
+const Campaign* Pack::FindCampaign(Game game) const {
+    for (const Campaign& c : campaigns) {
+        if (c.game == game) return &c;
+    }
+    return nullptr;
+}
 
 uint32_t PresetFeatures(uint8_t preset) {
     switch (preset) {
@@ -312,6 +403,22 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
     for (const Map& map : pack.maps) {
         j["maps"].push_back({{"name", map.name}, {"label", map.label}, {"screens", map.screens}});
     }
+    // The campaigns, as a person reads them (their content is in content.bin).
+    j["campaigns"] = nlohmann::ordered_json::array();
+    for (const Campaign& c : pack.campaigns) {
+        nlohmann::ordered_json worlds = nlohmann::ordered_json::array();
+        for (const CampaignWorld& world : c.worlds) {
+            nlohmann::ordered_json levels = nlohmann::ordered_json::array();
+            for (const CampaignLevel& level : world.levels) {
+                levels.push_back(level.kind == CampaignLevel::Kind::Pack ? level.name
+                                                                         : CartridgeLevelName(c.game, level.world, level.level));
+            }
+            worlds.push_back({{"label", world.label}, {"countsAs", world.countsAs + 1}, {"hard", world.hard}, {"levels", levels}});
+        }
+        j["campaigns"].push_back({{"game", kGameKeys[static_cast<uint8_t>(c.game)]},
+                                  {"mode", c.mode == CampaignMode::Add ? "add" : "replace"},
+                                  {"worlds", worlds}});
+    }
     {
         std::ofstream out(dir / kJsonName, std::ios::binary);
         out << j.dump(2) << '\n';
@@ -348,6 +455,11 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
             WriteMusic(body, a.music);
         }
         w.Chunk(kTagAreaMusic, body);
+    }
+    for (const Campaign& c : pack.campaigns) {
+        Writer body;
+        WriteCampaign(body, c);
+        w.Chunk(kTagCampaign, body);
     }
     std::ofstream out(dir / kContentName, std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.Data().data()), static_cast<std::streamsize>(w.Data().size()));
@@ -441,6 +553,15 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
             }
             continue;
         }
+        if (tag == kTagCampaign) {
+            Campaign c;
+            if (!ReadCampaign(body, c)) {
+                error = std::string(kContentName) + " is damaged (a campaign ends early)";
+                return std::nullopt;
+            }
+            pack.campaigns.push_back(std::move(c));
+            continue;
+        }
         if (tag != kTagLevel) continue; // a newer chunk kind: kept out, not an error
         Level level;
         if (!ReadLevel(body, level, version)) {
@@ -457,6 +578,37 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
         if (pack.Find(s.level) == nullptr) {
             error = "a slot names level \"" + s.level + "\", which the pack does not have";
             return std::nullopt;
+        }
+    }
+    for (const Campaign& c : pack.campaigns) {
+        const std::string game = GameName(c.game);
+        if (pack.FindCampaign(c.game) != &c) {
+            error = "two campaigns for " + game;
+            return std::nullopt;
+        }
+        for (size_t w = 0; w < c.worlds.size(); ++w) {
+            const CampaignWorld& world = c.worlds[w];
+            const std::string where = game + "'s campaign, world " + std::to_string(w + 1);
+            if (world.countsAs >= SmbWorlds(c.game)) {
+                error = where + " counts as a world the game does not have";
+                return std::nullopt;
+            }
+            if (!world.label.empty() && !CampaignLabelTile(world.label)) {
+                error = where + "'s label is not one of 1-9 or A-Z";
+                return std::nullopt;
+            }
+            for (const CampaignLevel& level : world.levels) {
+                if (level.kind == CampaignLevel::Kind::Pack) {
+                    const Level* found = pack.Find(level.name);
+                    if (found == nullptr || found->game != c.game) {
+                        error = where + " names level \"" + level.name + "\", which the pack does not have for that game";
+                        return std::nullopt;
+                    }
+                } else if (level.world >= SmbWorlds(c.game) || level.level > 3) {
+                    error = where + " names a cartridge level the game does not have";
+                    return std::nullopt;
+                }
+            }
         }
     }
     for (size_t i = 0; i < pack.maps.size(); ++i) {

@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -112,6 +113,20 @@ Packs::Pack SamplePack() {
     b.smb3Areas.push_back({Pattern(13, 7), Pattern(4, 8), 0, 0});
     p.levels = {a, b};
     p.slots = {{Packs::Game::Smb1, Packs::SmbSlot(0, 0), "Grassy Start"}, {Packs::Game::Smb3, 0x0204, "Castle"}};
+    // An SMB1 campaign after the cartridge's worlds: a pack level and a
+    // cartridge one, then a world labelled Z counting as 8, in hard mode.
+    Packs::Campaign campaign;
+    campaign.game = Packs::Game::Smb1;
+    campaign.mode = Packs::CampaignMode::Add;
+    Packs::CampaignWorld first, second;
+    first.levels.push_back({Packs::CampaignLevel::Kind::Pack, 0, 0, "Grassy Start"});
+    first.levels.push_back({Packs::CampaignLevel::Kind::Cartridge, 0, 1, ""});
+    second.label = "Z";
+    second.countsAs = 7;
+    second.hard = true;
+    second.levels.push_back({Packs::CampaignLevel::Kind::Cartridge, 7, 3, ""});
+    campaign.worlds = {first, second};
+    p.campaigns = {campaign};
     // A map with one of each kind of panel and everything else set.
     Packs::Map m;
     m.name = "Mushroom Heights";
@@ -187,7 +202,7 @@ void CheckIo() {
     Check(saved, "a pack saves" + (error.empty() ? "" : " (" + error + ")"));
     const std::optional<Packs::Pack> back = Packs::Load(dir, error);
     Check(back.has_value(), "and loads back" + (error.empty() ? "" : " (" + error + ")"));
-    Check(back && *back == pack, "equal to what was saved, levels over 64 KB and a map included");
+    Check(back && *back == pack, "equal to what was saved, levels over 64 KB, a map and a campaign included");
 
     // A truncated content.bin is refused, not half-read.
     const auto content = dir / "content.bin";
@@ -215,6 +230,28 @@ void CheckIo() {
     error.clear();
     refused = !Packs::Load(dir, error);
     Check(refused, "a map's panel naming a missing level is refused: " + error);
+    // A campaign is refused for each thing it can name wrong.
+    auto campaignRefused = [&](const char* what, const std::function<void(Packs::Campaign&)>& spoil) {
+        Packs::Pack spoiled = pack;
+        spoil(spoiled.campaigns[0]);
+        Packs::Save(spoiled, dir, error);
+        error.clear();
+        const bool no = !Packs::Load(dir, error);
+        Check(no, std::string("a campaign ") + what + " is refused: " + error);
+    };
+    campaignRefused("naming a missing level", [](Packs::Campaign& c) { c.worlds[0].levels[0].name = "Nowhere"; });
+    campaignRefused("naming another game's level", [](Packs::Campaign& c) { c.worlds[0].levels[0].name = "Castle"; });
+    campaignRefused("naming a cartridge world past 8", [](Packs::Campaign& c) { c.worlds[1].levels[0].world = 8; });
+    campaignRefused("counting as a world past 8", [](Packs::Campaign& c) { c.worlds[1].countsAs = 8; });
+    campaignRefused("with a label that is not one tile", [](Packs::Campaign& c) { c.worlds[1].label = "10"; });
+    {
+        Packs::Pack twice = pack;
+        twice.campaigns.push_back(pack.campaigns[0]);
+        Packs::Save(twice, dir, error);
+        error.clear();
+        refused = !Packs::Load(dir, error);
+        Check(refused, "two campaigns for one game are refused: " + error);
+    }
     Packs::Save(pack, dir, error);
 
     // A newer format.

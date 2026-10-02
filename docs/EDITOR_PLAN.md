@@ -2296,6 +2296,66 @@ its areas' music.
   - The palette is names, not thumbnails the loader draws.
   - A size is changed with its slider, not by dragging an edge.
 
+### E5, step 3: the campaign format (2026-10-02)
+
+- **The format (`Packs/Pack.h`, pack format 6):** a `SEQ ` chunk per game,
+  `Pack::campaigns`, at most one each for SMB1 and The Lost Levels.
+  - **Mode:** `Replace` means its worlds are the game, and a new game
+    starts in the first. `Add` means the cartridge's game, with these
+    worlds after its last: after SMB1's 8-4 (in place of the second
+    quest), after The Lost Levels' D-4.
+  - **A world (`CampaignWorld`):**
+    - `label`: one character, 1-9 or A-Z, the font's tiles
+      (`CampaignLabelTile`). If empty, its place shows instead
+      (`CampaignShownLabel`), counted on from the cartridge's last world
+      in Add mode, so an SMB1 Add pack's first world shows as 9.
+    - `countsAs`: the cartridge world the games' world-keyed behaviour
+      sees. SMB1 0-7; The Lost Levels 0-12, where 8 is world 9 and 9-12
+      are A-D.
+    - `hard`: the second quest, or hard mode.
+    - its levels in order.
+  - **A level (`CampaignLevel`):** the cartridge's, as people name it
+    ("1-2", intro included; `CartridgeLevelName`), or the pack's by name.
+    A cartridge entry plays the cartridge's level, whatever the pack
+    slots there.
+  - **pack.json** summarises each campaign as names ("1-2", "New level").
+  - **Load refuses:**
+    - a pack level the pack lacks, or one of another game;
+    - a cartridge level the game lacks;
+    - a `countsAs` past the game's worlds;
+    - a label that is not one tile;
+    - two campaigns for one game.
+  - Older packs load with no campaign.
+- **`Packs::CartridgeCampaign`** is the cartridge's worlds as a campaign:
+  each world counts as itself, has its four levels, and The Lost Levels'
+  A-D are hard. It is where the editor's "Start from the cartridge's
+  worlds" begins.
+- **The editor (`Editor/CampaignEditor.h`):** the SMB tabs' "Campaign"
+  button, beside "New level".
+  - The middle shows each world as a row of its levels in play order; the
+    pack's own levels are in yellow.
+  - The inspector has the mode, the worlds (add, remove, earlier, later)
+    and the picked world: its label, "Counts as", the second quest or hard
+    mode, and its levels (reorder, remove, add from the pack's levels and
+    every cartridge level).
+  - Undo and redo cover every change.
+  - **A fix along the way:** opening or starting a pack now clears the
+    level editor's undo history too (`LevelEditor::Forget`). Before, an
+    undo after opening another pack put the old pack's level into it.
+- **Checks:**
+  - **PackCheck `--io`:** the sample pack carries an Add campaign with a
+    pack level, a cartridge level and a labelled hard world. It round-trips
+    equal, and Load refuses each of the five spoilt campaigns and a second
+    campaign for the same game.
+  - **`Tools/EditorScripts/campaign_edit.txt`** (24 checks): an empty
+    campaign showing as world 9 in Add mode, levels of both kinds added and
+    moved, a labelled second world, undo and redo across a removal, then
+    saved and loaded back equal. Its verbs are `campaign` and the
+    `campaign-*` family.
+  - **Unchanged:** the editor self-test, PackCheck, `level_edit.txt` and
+    the map scripts. Every target builds.
+- **Not yet played:** nothing reads a campaign at run time until step 4.
+
 ### §9a: the editor's internal mode (2026-10-01)
 
 `SMASEditor --randomizer-maps` edits the randomizer's own SMB3 maps:

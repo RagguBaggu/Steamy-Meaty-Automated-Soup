@@ -18,7 +18,8 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 5; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music
+inline constexpr uint32_t kFormatVersion = 6; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+                                              // 6: SMB1 / The Lost Levels campaigns
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -233,6 +234,64 @@ enum class MapMode : uint8_t {
     Add,     // the cartridge's game, with the pack's maps reached from it (the warp zone)
 };
 
+// SMB1 / The Lost Levels campaigns (docs/EDITOR_PLAN.md, E5 step 3) --------
+//
+// A game's worlds as the pack plays them: each an ordered list of levels,
+// the pack's or the cartridge's. A campaign is Replace (its worlds are the
+// game: a new game starts in its first) or Add (the cartridge's game, its
+// worlds played after the cartridge's last: SMB1's 8-4, in place of the
+// second quest; The Lost Levels' D-4).
+
+// One level of a world: the cartridge's, as people name it (world and
+// level as the game shows them, 0-based: "1-2" is world 0, level 1, its
+// pipe intro included), or the pack's by name. A cartridge level plays as
+// the cartridge has it, whatever the pack slots there.
+struct CampaignLevel {
+    enum class Kind : uint8_t { Cartridge, Pack };
+    Kind kind = Kind::Cartridge;
+    uint8_t world = 0, level = 0; // Cartridge
+    std::string name;             // Pack
+    bool operator==(const CampaignLevel&) const = default;
+};
+
+struct CampaignWorld {
+    // What the status bar and the preview show for it: one character, 1-9
+    // or A-Z (the font's tiles); empty: its place in the campaign (counted
+    // on from the cartridge's last world in Add mode), 10 on as A on.
+    std::string label;
+    // The cartridge world it counts as for everything the games key on the
+    // world (Bowser's fire and hammers, the fake Bowsers, the loops, the
+    // hidden 1-up, Toad or Peach at its end): SMB1 0-7, The Lost Levels
+    // 0-12 (8 is world 9, 9-12 A-D).
+    uint8_t countsAs = 0;
+    // SMB1's second quest / The Lost Levels' hard mode while it is played
+    // (the faster enemies, the entries marked for it). The Lost Levels'
+    // A-D are worlds 1-4 in hard mode.
+    bool hard = false;
+    std::vector<CampaignLevel> levels;
+    bool operator==(const CampaignWorld&) const = default;
+};
+
+enum class CampaignMode : uint8_t { Replace, Add };
+
+struct Campaign {
+    Game game = Game::Smb1; // Smb1 or Smbll
+    CampaignMode mode = CampaignMode::Replace;
+    std::vector<CampaignWorld> worlds;
+    bool operator==(const Campaign&) const = default;
+};
+// What `label` draws as, a status-bar tile (1-9, A-Z: 10-35); nothing if
+// it is not one character of those.
+std::optional<uint8_t> CampaignLabelTile(const std::string& label);
+// "1-2", "A-1": a cartridge level as people say it.
+std::string CartridgeLevelName(Game game, uint8_t world, uint8_t level);
+// What world `index` of `campaign` shows: its label, else its place (after
+// the cartridge's worlds in Add mode) as 1-9 then A-Z; empty past Z.
+std::string CampaignShownLabel(const Campaign& campaign, size_t index);
+// The cartridge's own worlds as a campaign, each counting as itself with
+// its four levels (The Lost Levels' A-D in hard mode): where one starts.
+Campaign CartridgeCampaign(Game game);
+
 struct Pack {
     std::string id; // stable across edits: saves are kept under it
     std::string name;
@@ -254,6 +313,8 @@ struct Pack {
         bool operator==(const AreaMusic&) const = default;
     };
     std::vector<AreaMusic> areaMusic;
+    std::vector<Campaign> campaigns; // SMB1's and The Lost Levels', one each at most
+    const Campaign* FindCampaign(Game game) const;
     const MusicFile* FindMusic(const std::string& name) const;
     const Level* Find(const std::string& name) const;
     const Map* FindMap(const std::string& name) const;

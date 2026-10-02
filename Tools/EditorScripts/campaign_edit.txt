@@ -1,0 +1,41 @@
+# SMASEditor --ui-script: the SMB1 campaign editor (E5 step 3) on a new pack.
+# Run from the repo root, with a folder that does not exist yet:
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-campaign --ui-script Tools/EditorScripts/campaign_edit.txt
+# A world's levels are checked as names ("1-2"; a pack level's spaces as _).
+# A level of the pack's own, to put in the campaign.
+new-level
+wait 6
+campaign
+wait 4
+campaign-expect none
+# One empty world, then Add mode: it shows as world 9, after 8-4.
+campaign-new empty
+wait 2
+campaign-expect 1 [1]
+campaign-mode add
+campaign-expect 1 [9]
+campaign-add-level pack New level
+campaign-add-level cart 1-2
+campaign-expect 1 [9] New_level 1-2
+campaign-move-level 1 -1
+campaign-expect 1 [9] 1-2 New_level
+# A second world labelled Z, counting as world 8 in the second quest.
+campaign-add-world
+campaign-set-world Z 8 1
+campaign-add-level cart 8-4
+campaign-expect 2 [Z] 8-4
+# Undo and redo across a removal.
+campaign-world 0
+campaign-remove-level 0
+campaign-expect 2 [9] New_level
+campaign-undo
+campaign-expect 2 [9] 1-2 New_level
+campaign-redo
+campaign-expect 2 [9] New_level
+campaign-undo
+wait 2
+shot build/ew/campaign_edit.bmp
+# Saved and loaded back the same.
+save
+wait 2
+expect-saved

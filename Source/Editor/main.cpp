@@ -56,7 +56,7 @@
 // button does, and picks the copy. `--ui-script FILE` then drives it, a line
 // a frame (after `wait N`, N frames): `tool N` (0 tiles, 1 panels, 2
 // sprites, 3 start, 4 locks), `brush HEX`, `pick-panel N` (the panels tool, its Nth panel picked), `zoom N` (0 fit, 1-4), `level-area N` / `pick-object N` / `pick-sprite N` / `move-picked X ROW` / `delete-picked` /
-// `add-object K X ROW` / `add-sprite K X ROW` (K: the palette's index) / `level-undo` / `level-redo` / `new-level` / `add-area T` / `remove-area` / `remember-level` and the checks
+// `add-object K X ROW` / `add-sprite K X ROW` (K: the palette's index) / `level-undo` / `level-redo` / `new-level` / `campaign` and `campaign-*` (main.cpp's handler) / `add-area T` / `remove-area` / `remember-level` and the checks
 // `expect-level-remembered`, `expect-areas N`,
 // `expect-entries OBJECTS SPRITES` / `expect-picked-at X ROW` (the level editor), `click S C R` / `rclick S C R`
 // (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
@@ -96,6 +96,7 @@
 #include "Core/Input.h"
 #include "Games/Common/PlayerCheats.h"
 #include "Editor/Canvas.h"
+#include "Editor/CampaignEditor.h"
 #include "Editor/LevelEditor.h"
 #include "Editor/MapEditor.h"
 #include "Editor/MusicPicker.h"
@@ -137,6 +138,7 @@ constexpr int kPackMapBase = 100;
 // In an SMB1 / The Lost Levels tab, `selected` from here on is a pack level's
 // index in Pack::levels (E5 step 2).
 constexpr int kPackLevelBase = 1000;
+constexpr int kCampaignSelect = 900; // an SMB tab's "The pack's campaign"
 constexpr const EditorGame& kSmb3 = kGames[2];
 
 // The map sprites' names (Misc_Defines_SMB3.asm's SpriteID_OWSprXX), as
@@ -492,6 +494,8 @@ int main(int argc, char** argv) {
         return built;
     },
                                      [&] { mapEditor.MarkDirty(); }});
+    // The SMB1 / The Lost Levels campaign editor (E5 step 3).
+    Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); }});
     // The selected cartridge level's areas, as Pack::areaMusic names them
     // (SMB1/SMBLL: the area byte; SMB3: its level data's address), with a
     // label each -- worked out once per selection.
@@ -1410,6 +1414,82 @@ int main(int argc, char** argv) {
             }
         } else if (op == "stop") {
             StopPlaying(); // Esc
+        } else if (op == "campaign") {
+            selected = kCampaignSelect;
+        } else if (op.rfind("campaign-", 0) == 0) {
+            // The campaign editor (E5 step 3), as its buttons work it.
+            std::string a;
+            line >> a;
+            bool ok = false;
+            if (op == "campaign-new") {
+                ok = campaignEditor.Create(a == "cartridge");
+            } else if (op == "campaign-remove") {
+                ok = campaignEditor.Remove();
+            } else if (op == "campaign-mode") {
+                ok = campaignEditor.SetMode(a == "add" ? Packs::CampaignMode::Add : Packs::CampaignMode::Replace);
+            } else if (op == "campaign-world") {
+                campaignEditor.PickWorld(std::atoi(a.c_str()));
+                ok = true;
+            } else if (op == "campaign-add-world") {
+                ok = campaignEditor.AddWorld();
+            } else if (op == "campaign-remove-world") {
+                ok = campaignEditor.RemoveWorld();
+            } else if (op == "campaign-move-world") {
+                ok = campaignEditor.MoveWorld(std::atoi(a.c_str()));
+            } else if (op == "campaign-set-world") {
+                // LABEL ("-": none), the world it counts as (1-based), hard 0/1
+                int countsAs = 1, hard = 0;
+                line >> countsAs >> hard;
+                ok = campaignEditor.SetWorld(a == "-" ? std::string() : a, countsAs - 1, hard != 0);
+            } else if (op == "campaign-add-level") {
+                // pack NAME... | cart W-L ("1-2", "A-1")
+                Packs::CampaignLevel level;
+                std::string rest;
+                std::getline(line, rest);
+                rest.erase(0, rest.find_first_not_of(' '));
+                if (a == "pack") {
+                    level.kind = Packs::CampaignLevel::Kind::Pack;
+                    level.name = rest;
+                } else if (rest.size() >= 3) {
+                    const char w = rest[0];
+                    level.world = static_cast<uint8_t>(w >= 'A' ? 9 + (w - 'A') : w - '1');
+                    level.level = static_cast<uint8_t>(rest[2] - '1');
+                }
+                ok = campaignEditor.AddLevel(level);
+                a += " " + rest;
+            } else if (op == "campaign-remove-level") {
+                ok = campaignEditor.RemoveLevel(std::atoi(a.c_str()));
+            } else if (op == "campaign-move-level") {
+                int by = 0;
+                line >> by;
+                ok = campaignEditor.MoveLevel(std::atoi(a.c_str()), by);
+            } else if (op == "campaign-undo") {
+                campaignEditor.Undo();
+                ok = true;
+            } else if (op == "campaign-redo") {
+                campaignEditor.Redo();
+                ok = true;
+            } else if (op == "campaign-expect") {
+                // WORLDS, then the picked world's levels as names ("1-2", a pack level's name with _ for spaces)
+                const Packs::Campaign* c = campaignEditor.Campaign();
+                std::string got = c ? std::to_string(c->worlds.size()) : "none";
+                if (c && campaignEditor.PickedWorld() >= 0 && campaignEditor.PickedWorld() < static_cast<int>(c->worlds.size())) {
+                    const Packs::CampaignWorld& w = c->worlds[static_cast<size_t>(campaignEditor.PickedWorld())];
+                    got += " [" + Packs::CampaignShownLabel(*c, static_cast<size_t>(campaignEditor.PickedWorld())) + "]";
+                    for (const Packs::CampaignLevel& l : w.levels) {
+                        std::string name = l.kind == Packs::CampaignLevel::Kind::Pack
+                                               ? l.name
+                                               : Packs::CartridgeLevelName(c->game, l.world, l.level);
+                        std::replace(name.begin(), name.end(), ' ', '_');
+                        got += " " + name;
+                    }
+                }
+                std::string want = a, more;
+                while (line >> more) want += " " + more;
+                scriptCheck(got == want, "the campaign is \"" + want + "\" (it is \"" + got + "\")");
+                return;
+            }
+            scriptCheck(ok, op + (a.empty() ? "" : " " + a));
         } else if (op == "new-level") {
             scriptCheck(NewPackLevel(kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1), "a new level from the template");
         } else if (op == "add-area") {
@@ -1644,7 +1724,17 @@ int main(int argc, char** argv) {
             mapPanel = -1;
             mapEditor.Edit(nullptr, -1);
             levelEditor.Edit(nullptr, -1);
-            if (gameTab != kMapsTab && selected >= kPackLevelBase) {
+            campaignEditor.Edit(nullptr, Packs::Game::Smb1);
+            if (gameTab != kMapsTab && selected == kCampaignSelect) {
+                // The pack's campaign for this tab's game (a pack made if none).
+                ShowCanvas(std::nullopt);
+                if (!pack) {
+                    pack = Packs::Pack{};
+                    pack->id = std::filesystem::path(packFolder).filename().string();
+                    pack->name = pack->id;
+                }
+                campaignEditor.Edit(&*pack, kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1);
+            } else if (gameTab != kMapsTab && selected >= kPackLevelBase) {
                 // A pack level: the level editor draws it.
                 ShowCanvas(std::nullopt);
                 if (pack) levelEditor.Edit(&*pack, selected - kPackLevelBase);
@@ -1718,6 +1808,8 @@ int main(int argc, char** argv) {
                 std::optional<Packs::Pack> opened = Packs::Load(packFolder, error);
                 if (opened) {
                     mapEditor.Forget();
+                    levelEditor.Forget();
+                    campaignEditor.Forget();
                     pack = std::move(opened);
                     mapEditor.MarkSaved();
                     if (gameTab == kMapsTab) selected = pack->maps.empty() ? 0 : kPackMapBase;
@@ -1730,6 +1822,8 @@ int main(int argc, char** argv) {
             ImGui::SameLine();
             if (ImGui::Button("New")) {
                 mapEditor.Forget();
+                levelEditor.Forget();
+                campaignEditor.Forget();
                 pack = Packs::Pack{};
                 pack->id = std::filesystem::path(packFolder).filename().string();
                 pack->name = pack->id;
@@ -1870,6 +1964,17 @@ int main(int argc, char** argv) {
             if (selected < static_cast<int>(levels.size())) ImGui::SameLine();
             if (ImGui::Button("New level")) NewPackLevel(tabGame);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("1-1's ground, scenery, flagpole and castle, and nothing else.");
+            // The pack's worlds for this game (E5 step 3).
+            ImGui::SameLine();
+            const Packs::Campaign* campaign = pack ? pack->FindCampaign(tabGame) : nullptr;
+            ImGui::BeginDisabled(selected == kCampaignSelect);
+            if (ImGui::Button("Campaign")) selected = kCampaignSelect;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", campaign ? (std::to_string(campaign->worlds.size()) + " worlds, " +
+                                                  (campaign->mode == Packs::CampaignMode::Add ? "added" : "replacing"))
+                                                     .c_str()
+                                               : "none");
         }
         if (gameTab == kMapsTab && selected < kPackMapBase) {
             // A world into the pack, as the start of a map of one's own (World
@@ -1990,8 +2095,21 @@ int main(int argc, char** argv) {
         const ImVec2 viewPos(vp->WorkPos.x + kListWidth, vp->WorkPos.y);
         const bool editingMap = !playing && gameTab == kMapsTab && mapEditor.Map() >= 0;
         const bool editingLevel = !playing && gameTab != kMapsTab && levelEditor.Level() >= 0;
+        const bool editingCampaign = !playing && gameTab != kMapsTab && campaignEditor.Editing();
         constexpr float kInspectorWidth = 420.0f;
-        const ImVec2 viewSize(vp->WorkSize.x - kListWidth - (editingMap || editingLevel ? kInspectorWidth : 0.0f), vp->WorkSize.y);
+        const ImVec2 viewSize(vp->WorkSize.x - kListWidth -
+                                  (editingMap || editingLevel || editingCampaign ? kInspectorWidth : 0.0f),
+                              vp->WorkSize.y);
+        if (editingCampaign) {
+            campaignEditor.HandleKeys();
+            ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - kInspectorWidth, vp->WorkPos.y));
+            ImGui::SetNextWindowSize(ImVec2(kInspectorWidth, vp->WorkSize.y));
+            ImGui::Begin("Campaign inspector", nullptr,
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoTitleBar);
+            campaignEditor.DrawInspector();
+            ImGui::End();
+        }
         if (editingLevel) {
             levelEditor.HandleKeys();
             ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - kInspectorWidth, vp->WorkPos.y));
@@ -2025,9 +2143,11 @@ int main(int argc, char** argv) {
                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
                              ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBringToFrontOnFocus);
             static const char* const kZooms[] = {"Fit", "1x", "2x", "3x", "4x"};
-            ImGui::SetNextItemWidth(90.0f);
-            ImGui::Combo("Zoom", &zoom, kZooms, 5);
-            ImGui::SameLine();
+            if (!editingCampaign) {
+                ImGui::SetNextItemWidth(90.0f);
+                ImGui::Combo("Zoom", &zoom, kZooms, 5);
+                ImGui::SameLine();
+            }
             if (gameTab == kMapsTab) {
                 // Where the map's screens meet, over either map canvas.
                 ImGui::Checkbox("Screen edges", &screenEdges);
@@ -2039,6 +2159,9 @@ int main(int argc, char** argv) {
                 ImGui::SameLine();
                 ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Ctrl+S: save the pack");
                 mapEditor.DrawCanvas(zoom);
+            } else if (editingCampaign) {
+                ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Ctrl+S: save the pack");
+                campaignEditor.DrawOverview();
             } else if (editingLevel) {
                 if (ImGui::SmallButton("Play this level (F5)")) PlayPackLevel(levelEditor.Level());
                 ImGui::SameLine();
