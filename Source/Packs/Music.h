@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "Core/ISongProvider.h"
 
 namespace Assets {
 class AssetStore;
@@ -43,5 +47,16 @@ bool LoadSoundEngine(Soup::Audio::SpcSongProvider& spc, const Assets::AssetStore
 // ripped (SpcSongProvider::ExportSpc) as soon as the engine has started it,
 // so it plays on by itself from its first note.
 std::optional<std::vector<uint8_t>> TrackSpc(const Assets::AssetStore& store, const Track& track);
+
+struct Pack;
+struct MusicChoice;
+// A pack's music choice as the provider plays it (ISongProvider::
+// SongReplacement): a file of the pack's, or a track ripped with `store`
+// (null: tracks cannot be made, and resolve to nothing). Nothing for the
+// original, a file the pack does not have, or a track not in the catalogue.
+// Each .spc is made once per `cache`.
+using MusicCache = std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>>;
+std::optional<Soup::Audio::ISongProvider::SongReplacement> ResolveMusic(const Pack& pack, const MusicChoice& choice,
+                                                                        const Assets::AssetStore* store, MusicCache& cache);
 
 } // namespace Packs

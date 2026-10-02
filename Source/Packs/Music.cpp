@@ -4,6 +4,7 @@
 
 #include "Assets/AssetStore.h"
 #include "Core/SpcSongProvider.h"
+#include "Packs/Pack.h"
 
 namespace Packs {
 
@@ -143,6 +144,44 @@ std::optional<std::vector<uint8_t>> TrackSpc(const Assets::AssetStore& store, co
         spc.RenderAudio(slice.data(), Soup::Audio::SpcSongProvider::kMuteSliceSamples, 32000);
     }
     return std::nullopt; // the engine never started it
+}
+
+std::optional<Soup::Audio::ISongProvider::SongReplacement> ResolveMusic(const Pack& pack, const MusicChoice& choice,
+                                                                        const Assets::AssetStore* store, MusicCache& cache) {
+    auto file = [&](const std::string& name) -> std::shared_ptr<const std::vector<uint8_t>> {
+        if (name.empty()) return nullptr;
+        const std::string key = "file:" + name;
+        if (const auto found = cache.find(key); found != cache.end()) return found->second;
+        const MusicFile* f = pack.FindMusic(name);
+        auto bytes = f ? std::make_shared<const std::vector<uint8_t>>(f->spc) : nullptr;
+        cache[key] = bytes;
+        return bytes;
+    };
+    Soup::Audio::ISongProvider::SongReplacement r;
+    switch (choice.kind) {
+        case MusicChoice::Kind::Original: return std::nullopt;
+        case MusicChoice::Kind::File:
+            r.spc = file(choice.file);
+            r.hurrySpc = file(choice.hurryFile);
+            break;
+        case MusicChoice::Kind::Track: {
+            const Track* track = FindTrack(choice.bank, choice.song);
+            if (!track || !store) return std::nullopt;
+            const std::string key = "track:" + std::string(track->bank) + "/" + std::to_string(track->song);
+            if (const auto found = cache.find(key); found != cache.end()) {
+                r.spc = found->second;
+            } else {
+                std::optional<std::vector<uint8_t>> made = TrackSpc(*store, *track);
+                r.spc = made ? std::make_shared<const std::vector<uint8_t>>(std::move(*made)) : nullptr;
+                cache[key] = r.spc;
+            }
+            break;
+        }
+    }
+    if (!r.spc) return std::nullopt;
+    r.trimSamples = static_cast<int>(choice.trimSamples);
+    r.volume = static_cast<float>(choice.volume) / 100.0f;
+    return r;
 }
 
 } // namespace Packs

@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <vector>
 
 namespace Soup::Audio {
 
@@ -101,6 +103,21 @@ public:
     // START!" loading screen) idles that many frames; 0 when the provider
     // doesn't run the real engine.
     virtual double LastUploadSeconds() const { return 0.0; }
+
+    // Replaced songs (docs/EDITOR_PLAN.md §8, E4): the running game's song
+    // IDs mapped to recordings that play in their place -- each a whole .spc
+    // file (a recording of a running sound driver, which plays by itself),
+    // with a start trim, a volume, and for SMB1/SMBLL a "hurry" version for
+    // when time runs low. SpcSongProvider plays them on a second core; a
+    // provider without one ignores them. Empty: nothing replaced.
+    struct SongReplacement {
+        std::shared_ptr<const std::vector<uint8_t>> spc;
+        std::shared_ptr<const std::vector<uint8_t>> hurrySpc; // or none: the normal one plays on
+        int trimSamples = 0; // 32 kHz sample frames skipped at its start
+        float volume = 1.0f;
+        bool operator==(const SongReplacement&) const = default;
+    };
+    virtual void SetReplacements(std::map<uint8_t, SongReplacement> /*bySong*/) {}
 };
 
 } // namespace Soup::Audio

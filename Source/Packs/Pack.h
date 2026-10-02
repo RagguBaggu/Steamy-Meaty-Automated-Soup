@@ -18,11 +18,34 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 4; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode
+inline constexpr uint32_t kFormatVersion = 5; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
 const char* GameName(Game game);
+
+// Music (docs/EDITOR_PLAN.md §8, E4): what plays in place of an area's or a
+// map's own song -- the original, one of the games' tracks (Packs/Music.h),
+// or one of the pack's own .spc files. The engine's other songs (a star,
+// a death, the course clear) are left as they are.
+struct MusicChoice {
+    enum class Kind : uint8_t { Original, Track, File };
+    Kind kind = Kind::Original;
+    std::string bank;      // Track: its bank (Packs::Track::bank; empty the shell's)
+    uint8_t song = 0;      // Track: its number there
+    std::string file;      // File: one of Pack::musicFiles, by name
+    std::string hurryFile; // File, SMB1/SMBLL: the version for when time runs low (optional)
+    uint32_t trimSamples = 0; // 32 kHz sample frames skipped at its start
+    uint16_t volume = 100;    // percent
+    bool operator==(const MusicChoice&) const = default;
+};
+
+// One of the pack's own music files: an .spc as imported.
+struct MusicFile {
+    std::string name; // unique in the pack
+    std::vector<uint8_t> spc;
+    bool operator==(const MusicFile&) const = default;
+};
 
 // SMB1 / The Lost Levels: one area, as the cartridge's tables hold one.
 struct SmbArea {
@@ -33,6 +56,7 @@ struct SmbArea {
     uint8_t areaByte = 0;
     std::vector<uint8_t> objects; // the two header bytes, 2-byte objects, $FD
     std::vector<uint8_t> sprites; // 2-byte entries ($xE: 3), $FF
+    MusicChoice music;            // in place of its own song
     bool operator==(const SmbArea&) const = default;
 };
 
@@ -47,6 +71,7 @@ struct Smb3Area {
     // The address SMB3's address-keyed checks take this area for
     // (Games/Common/LevelSource.h, Smb3LevelIdentity); 0: its own.
     uint32_t identity = 0;
+    MusicChoice music; // in place of its own song
     bool operator==(const Smb3Area&) const = default;
 };
 
@@ -189,6 +214,7 @@ struct Map {
     // picks a set at random).
     std::array<std::array<MapCell, 6>, 3> airshipSpots{};
     uint8_t music = 0, returnMusic = 0; // on entering the map, and on coming back to it
+    MusicChoice musicChoice;            // in place of that song
     uint8_t cameraCap = 0;              // MaxOverworldScreenXPos
     // Cells whose cleared state survives a reload or a game over (fortress
     // rubble, opened locks; DATA_218000).
@@ -214,6 +240,18 @@ struct Pack {
     std::vector<Slot> slots;
     std::vector<Map> maps; // SMB3's, in campaign order
     MapMode mapMode = MapMode::Replace;
+    std::vector<MusicFile> musicFiles;
+    // The cartridge's own areas' music: the game, and the area as it names
+    // it -- SMB1/SMBLL its area byte ($0750), SMB3 its level data's address.
+    // (A pack level's areas carry their own.)
+    struct AreaMusic {
+        Game game = Game::Smb1;
+        uint32_t area = 0;
+        MusicChoice music;
+        bool operator==(const AreaMusic&) const = default;
+    };
+    std::vector<AreaMusic> areaMusic;
+    const MusicFile* FindMusic(const std::string& name) const;
     const Level* Find(const std::string& name) const;
     const Map* FindMap(const std::string& name) const;
     bool operator==(const Pack&) const = default;

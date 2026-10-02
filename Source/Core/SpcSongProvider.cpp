@@ -67,6 +67,7 @@ void SpcSongProvider::WritePort(int port, uint8_t value) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (engineLoaded_) {
         spc_.write_port(0, port, value);
+        if (port == 0 && value != lastPorts_[0] && (value & 0x7F) == 0x7F) HurryCommand(value);
         if (port >= 0 && port < 4) lastPorts_[port] = value;
         if (port == 2 && value != lastMusicPort_) {
             lastMusicPort_ = value;
@@ -95,6 +96,25 @@ void SpcSongProvider::MusicCommand(uint8_t command) {
     }
 }
 
+void SpcSongProvider::HurryCommand(uint8_t value) {
+    // CODE_102E masks port 0 to 7 bits; $7F is CODE_101E's hurry.
+    if (!replacing_ || hurry_) return;
+    if (!replacements_.at(replacing_).hurrySpc && secondDriver_ != Driver::Other) {
+        // A driver that hurries itself: the same command.
+        second_->write_port(0, 0, value);
+        hurry_ = true;
+        return;
+    }
+    hurryPending_ = true;
+    hurryWarned_ = false;
+    hurryWait_ = 0;
+}
+
+uint8_t SpcSongProvider::PeekReplacementRam(uint16_t address) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return second_ ? second_->smp_ram()[address] : 0;
+}
+
 void SpcSongProvider::StartReplacement(uint8_t song) {
     const SongReplacement& r = replacements_.at(song);
     StopReplacement();
@@ -104,16 +124,40 @@ void SpcSongProvider::StartReplacement(uint8_t song) {
     if (core->load_spc(r.spc->data(), static_cast<long>(r.spc->size())) != nullptr) return; // not an .spc
     core->clear_echo();
     if (r.trimSamples > 0) core->skip(r.trimSamples * 2);
+    // This engine, if its code is the boot image's ($0500 on); else SMW's
+    // family, if it takes the hurry as SMW's driver does.
+    constexpr size_t kEngineCode = 0x0500, kCompared = 0x400;
+    secondDriver_ = Driver::Other;
+    if (bootImage_.size() >= kEngineCode + kCompared &&
+        std::memcmp(core->smp_ram() + kEngineCode, bootImage_.data() + kEngineCode, kCompared) == 0) {
+        secondDriver_ = Driver::Smas;
+    } else {
+        auto probe = std::make_unique<Snes_Spc>();
+        probe->init();
+        if (probe->load_spc(r.spc->data(), static_cast<long>(r.spc->size())) == nullptr) {
+            // A second in -- its song started: AddmusicK zeroes $0387 as a
+            // song starts, so a hurry before then is undone -- then the hurry.
+            probe->skip(60 * 1064);
+            probe->write_port(0, 0, 0xFF);
+            probe->skip(4 * 1064);
+            if (probe->smp_ram()[kSmwTempoIncreaseAddress] == 0x0A && probe->smp_ram()[kSmwSfxVoicesAddress] != 0) {
+                secondDriver_ = Driver::Smw;
+            }
+        }
+    }
     second_ = std::move(core);
     replacing_ = song;
     songSeen_ = false;
     fadeFrom_ = 0;
     replacementGain_ = r.volume;
+    hurryPending_ = hurryWarned_ = hurry_ = false;
 }
 
 void SpcSongProvider::StopReplacement() {
     second_.reset();
+    secondDriver_ = Driver::Other;
     replacing_ = 0;
+    hurryPending_ = hurryWarned_ = hurry_ = false;
     replacementGain_ = 0.0f;
     if (muted_ == Muted::Nothing) spc_.mute_voices(0); // (RenderAudio's slices set it otherwise)
 }
@@ -158,7 +202,27 @@ void SpcSongProvider::RenderAudio(int16_t* out, size_t frameCount, int /*sampleR
                 StopReplacement();
             }
         }
-        if (replacing_) {
+        if (replacing_ && hurryPending_) {
+            // The hurry's warning: silent until its voice has come and gone
+            // (or 3 seconds), then the hurry version if there is one.
+            if (ram[kSfxVoicesAddress] != 0) {
+                hurryWarned_ = true;
+            } else if (hurryWarned_ || ++hurryWait_ > 3000) {
+                hurryPending_ = false;
+                hurry_ = true;
+                const SongReplacement& r = replacements_.at(replacing_);
+                if (r.hurrySpc) {
+                    auto core = std::make_unique<Snes_Spc>();
+                    core->init();
+                    if (core->load_spc(r.hurrySpc->data(), static_cast<long>(r.hurrySpc->size())) == nullptr) {
+                        core->clear_echo();
+                        second_ = std::move(core);
+                        secondDriver_ = Driver::Other; // (its own hurry has been played: nothing more to send it)
+                    }
+                }
+            }
+        }
+        if (replacing_ && !hurryPending_) {
             // Its volume: the engine's duck and fade, as SetReplacements says.
             float gain = replacements_.at(replacing_).volume;
             const float master = ram[kMasterVolumeAddress];
@@ -171,6 +235,10 @@ void SpcSongProvider::RenderAudio(int16_t* out, size_t frameCount, int /*sampleR
             }
             replacementGain_ = gain;
             mix_.resize(slice * 2);
+            // A driver that hurries itself: its sound effects (the hurry's
+            // warning) muted, the real engine playing the game's own.
+            if (secondDriver_ == Driver::Smas) second_->mute_voices(second_->smp_ram()[kSfxVoicesAddress]);
+            if (secondDriver_ == Driver::Smw) second_->mute_voices(second_->smp_ram()[kSmwSfxVoicesAddress]);
             second_->play(static_cast<int>(slice) * 2, mix_.data());
             for (size_t i = 0; i < slice * 2; ++i) {
                 const float sum = static_cast<float>(to[i]) + static_cast<float>(mix_[i]) * replacementGain_;

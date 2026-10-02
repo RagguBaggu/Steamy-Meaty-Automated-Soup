@@ -1819,3 +1819,73 @@ echo the game waits on is its own.
   SMB3's Athletic, replacing SMB1's overworld music, gives exactly SMB1's
   effects plus it. A/B: without the port pattern, SMB1's bank never loads;
   without clearing port 1, every rip is silent.
+
+### E4, step 4a: the pack's music, and the hurry (2026-10-01)
+
+Step 4 is in two halves: 4a the data and the runtime pieces, 4b the games
+setting their replacements as an area's or a map's music is picked.
+
+- **The format (pack format 5):** a `MusicChoice` -- the original, one of the
+  catalogue's tracks (bank and song), or one of the pack's own `.spc` files
+  (`Pack::musicFiles`, chunk `MUSF`) with an optional hurry file, a start trim
+  and a volume (percent). A pack level's areas carry their own
+  (`SmbArea::music`, `Smb3Area::music`), a map has one for its own song
+  (`Map::musicChoice`), and the cartridge's own areas are given theirs in
+  `Pack::areaMusic` (chunk `AMUS`), keyed by game and area as the game names
+  it -- SMB1/SMBLL the area byte (`$0750`), SMB3 the level data's address.
+  Only the area's or map's own song is replaced: a star, a death or a course
+  clear plays as it always does.
+- **`Packs::ResolveMusic`** turns a choice into what the provider plays
+  (`ISongProvider::SongReplacement`, moved up from `SpcSongProvider` so the
+  games can set replacements through the interface; a provider without a
+  second core ignores them): a pack file's bytes, or a track ripped with the
+  asset store, each made once per cache.
+- **The hurry:** SMB1/SMBLL's low-time command is `$FF` on port 0, which the
+  engine reads as `$7F` (`CODE_102E` masks it; `CODE_101E` raises the tempo
+  and plays the warning as a sound effect). While a song is replaced the
+  provider silences it from that command until the warning's voice has left
+  `$1A`, then plays the hurry file from its start -- or, with none, the
+  normal one on, at its own speed.
+- **Checks -- `MusicCheck`:** the warning takes a voice (two seconds) and the
+  hurry version starts the frame it ends; meanwhile the replacement is
+  silent (difference 0.00 from the warning alone); after it, the mix is the
+  engine's plus the hurry file from its start, exactly; with no hurry file,
+  the normal one plays on. A pack's choices resolve to the file (with its
+  hurry file, trim and volume) or the track's rip (made once), and to nothing
+  for the original, a missing file, an unknown track, or no assets.
+  PackCheck's round trip carries files, a hurry file, area, level-area and
+  map choices. **A finding for every audio check:** the vendored core's
+  output depends slightly on where its play calls fall, so a reference must
+  be cut into the same slices as the provider's (it drifted after ~160
+  frames when it was not).
+- **The engine's own hurry (the user's question: why not just raise the
+  replacement's tempo?).** A replacement that is this engine itself -- any
+  catalogue track, or any rip of SMAS's music, recognised by the engine's
+  code in its RAM (`$0500` on, against the boot image) -- has no need of a
+  hurry file: with none given, the provider sends it the same command, and it
+  hurries exactly as the real engine does, its own copy of the warning muted
+  by its own `$1A`. A pack's hurry file still overrides it. Checked: hurried,
+  the second core has the real engine's tempo for that song (`$53` `$31` ->
+  `$3C`, `$03C8` `$0A`, the same values from the same frame), and during the
+  warning the replacement's part is its music alone (684 RMS against the real
+  engine's music at 693; with its warning unmuted, 1498 -- the A/B).
+- **AddmusicK files: their own hurry too.** Most SMW Central `.spc`s are
+  AddmusicK's, and AddMusicKFF keeps SMW's hurry: a port-0 command with bit 7
+  set calls `SpeedUpMusic`, which adds `$0A` to the tempo through `$0387` and
+  plays SMW's warning (`$1D`) through its own sound effects, whose voices it
+  keeps at `$1D` as SMW's engine does. Three files from SMW Central (two
+  versions of one song, and another; kept out of the repo) all start the
+  same way -- PC `$042E`, the song (`$0A`) waiting on port 2, `$51` `$36` --
+  and, hurried, all set `$0387` to `$0A`, raise `$51`, and hold voices 6 and 7
+  in `$1D` for the two-second warning. So the provider tries a replacement on
+  a scratch core as it starts: a second in (AddmusicK zeroes `$0387` as a
+  song starts, so an earlier hurry is undone -- the first probe, at two
+  frames, missed all three), then `$FF` on port 0; `$0387` = `$0A` with a
+  voice in `$1D` makes it SMW's family (`SpcSongProvider::Driver::Smw`),
+  which is then hurried with the game and its own warning muted by its own
+  `$1D`. Any other driver plays on at its normal speed. **Checks --
+  `MusicCheck --spc FILE...`** (the files are SMW Central's, so they are
+  given on the command line, not kept): each is SMW's family, raises its
+  tempo, and replacing SMB1's overworld music and hurried plays exactly as
+  itself hurried with its warning muted (difference 0.00) -- far from it
+  unmuted (A/B: without the mute, 790). All three pass.

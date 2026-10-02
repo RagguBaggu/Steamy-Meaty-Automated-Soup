@@ -22,6 +22,8 @@
 // Run from the repo root (Assets/).
 //
 //   MusicCheck [--verbose]
+//   MusicCheck --spc FILE...   (also: each imported .spc's hurry -- SMW Central
+//                               files the repo cannot carry)
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +39,7 @@
 #include "Assets/AssetStore.h"
 #include "Core/SpcSongProvider.h"
 #include "Packs/Music.h"
+#include "Packs/Pack.h"
 
 namespace {
 
@@ -107,17 +110,41 @@ std::vector<uint8_t> MakeSpc(const Assets::AssetStore& store, uint8_t song) {
     return *TrackSpcCached(store, *Packs::FindTrack("SMB1_MusicBank", song));
 }
 
-// The test .spc played alone from its start, `frames` frames of it.
-std::vector<int16_t> PlaySpcAlone(const std::vector<uint8_t>& file, int frames) {
+// The test .spc played alone from its start, `frames` frames of it -- in
+// the provider's slices, as the replacement is played: 1 ms slices counted
+// from each frame's start, the first frame entered `startInFrame` samples in.
+std::vector<int16_t> PlaySpcAlone(const std::vector<uint8_t>& file, int frames, int startInFrame = 0) {
+    auto core = std::make_unique<Snes_Spc>();
+    core->init();
+    core->load_spc(file.data(), static_cast<long>(file.size()));
+    core->clear_echo();
+    std::vector<int16_t> out(static_cast<size_t>(frames) * kSamplesPerFrame * 2);
+    size_t written = 0;
+    for (int f = 0; f < frames; ++f) {
+        for (int s = f == 0 ? startInFrame : 0; s < kSamplesPerFrame; s += Soup::Audio::SpcSongProvider::kMuteSliceSamples) {
+            const int n = std::min(Soup::Audio::SpcSongProvider::kMuteSliceSamples, kSamplesPerFrame - s);
+            if ((written + static_cast<size_t>(n)) * 2 > out.size()) return out;
+            core->play(n * 2, out.data() + written * 2);
+            written += static_cast<size_t>(n);
+        }
+    }
+    return out;
+}
+
+// An .spc played alone, as the provider plays a replacement whose driver
+// hurries itself: hurried ($FF on port 0) at the start of frame `hurryFrame`,
+// and with `muteAt` set, the voices that byte names muted before each slice.
+std::vector<int16_t> PlaySpcHurried(const std::vector<uint8_t>& file, int frames, int hurryFrame, int muteAt) {
     auto core = std::make_unique<Snes_Spc>();
     core->init();
     core->load_spc(file.data(), static_cast<long>(file.size()));
     core->clear_echo();
     std::vector<int16_t> out(static_cast<size_t>(frames) * kSamplesPerFrame * 2);
     for (int f = 0; f < frames; ++f) {
-        // (In the provider's slices, as the replacement is played.)
+        if (f == hurryFrame) core->write_port(0, 0, 0xFF);
         for (int s = 0; s < kSamplesPerFrame; s += Soup::Audio::SpcSongProvider::kMuteSliceSamples) {
             const int n = std::min(Soup::Audio::SpcSongProvider::kMuteSliceSamples, kSamplesPerFrame - s);
+            core->mute_voices(muteAt >= 0 ? core->smp_ram()[muteAt] : 0);
             core->play(n * 2, out.data() + (static_cast<size_t>(f) * kSamplesPerFrame + s) * 2);
         }
     }
@@ -131,11 +158,14 @@ struct ReplacedRun {
     std::vector<uint8_t> replacing;     // ReplacingSong(), by frame
     std::vector<float> gain;            // ReplacementGain(), by frame
     std::vector<uint32_t> ports;        // the four ports as the game reads them, by frame
+    std::vector<uint8_t> hurry;         // ReplacementInHurry(), by frame
+    std::vector<uint8_t> sfxVoices;     // $1A, by frame
 };
 
 ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
                         const std::map<uint8_t, Soup::Audio::SpcSongProvider::SongReplacement>& replacements,
-                        const std::map<int, uint8_t>& musicCommands, int frames) {
+                        const std::map<int, uint8_t>& musicCommands, int frames, const std::map<int, uint8_t>& port0 = {},
+                        bool coin = true) {
     ReplacedRun run;
     auto spc = std::make_unique<Soup::Audio::SpcSongProvider>();
     Packs::LoadSoundEngine(*spc, store, "SMB1_MusicBank");
@@ -144,7 +174,8 @@ ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
     std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
     for (int f = 0; f < frames; ++f) {
         if (const auto c = musicCommands.find(f); c != musicCommands.end()) spc->WritePort(2, c->second);
-        if (f == kEffectFrame) spc->WritePort(3, 0x01); // the coin
+        if (f == kEffectFrame && coin) spc->WritePort(3, 0x01); // the coin
+        if (const auto c = port0.find(f); c != port0.end()) spc->WritePort(0, c->second);
         spc->RenderAudio(frame.data(), kSamplesPerFrame, 32000);
         run.audio.insert(run.audio.end(), frame.begin(), frame.end());
         run.replacing.push_back(spc->ReplacingSong());
@@ -152,8 +183,23 @@ ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
         uint32_t ports = 0;
         for (int p = 0; p < 4; ++p) ports |= static_cast<uint32_t>(spc->ReadPort(p)) << (8 * p);
         run.ports.push_back(ports);
+        run.hurry.push_back(spc->ReplacementInHurry() ? 1 : 0);
+        run.sfxVoices.push_back(spc->PeekRam(Soup::Audio::SpcSongProvider::kSfxVoicesAddress));
     }
     return run;
+}
+
+// The RMS of (o - e - x shifted to start at sample `at`), over [from, to) frames.
+double RmsWithAt(const std::vector<int16_t>& o, const std::vector<int16_t>& e, const std::vector<int16_t>& x, size_t at, int fromFrame,
+                 int toFrame) {
+    double sum = 0.0;
+    const size_t from = static_cast<size_t>(fromFrame) * kSamplesPerFrame * 2, to = static_cast<size_t>(toFrame) * kSamplesPerFrame * 2;
+    for (size_t i = from; i < to && i < o.size(); ++i) {
+        const double xs = i >= at && i - at < x.size() ? x[i - at] : 0.0;
+        const double d = static_cast<double>(o[i]) - e[i] - xs;
+        sum += d * d;
+    }
+    return std::sqrt(sum / static_cast<double>(to - from));
 }
 
 } // namespace
@@ -171,6 +217,70 @@ int main(int argc, char** argv) {
         std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
         if (!ok) ++failures;
     };
+    if (argc > 2 && std::strcmp(argv[1], "--spc") == 0) {
+        // Each imported file replacing SMB1's overworld music, and the hurry.
+        for (int i = 2; i < argc; ++i) {
+            std::printf("\n-- %s --\n", argv[i]);
+            std::FILE* in = std::fopen(argv[i], "rb");
+            if (!in) {
+                check(false, "the file opens");
+                continue;
+            }
+            auto file = std::make_shared<std::vector<uint8_t>>(0x10200);
+            file->resize(std::fread(file->data(), 1, file->size(), in));
+            std::fclose(in);
+            constexpr int kHurryFrame = 300, kRun = 600;
+            Soup::Audio::SpcSongProvider::SongReplacement replacement;
+            replacement.spc = file;
+            Soup::Audio::SpcSongProvider rep;
+            Packs::LoadSoundEngine(rep, store, "SMB1_MusicBank");
+            rep.SetReplacements({{kSmb1OverworldMusic, replacement}});
+            const std::map<int, uint8_t> commands{{kMusicFrame, kSmb1OverworldMusic}};
+            const std::map<int, uint8_t> hurryCommand{{kHurryFrame, 0xFF}};
+            const ReplacedRun effects = RunReplaced(store, Muted::Music, {}, commands, kRun, hurryCommand, false);
+            std::vector<int16_t> fr(static_cast<size_t>(kSamplesPerFrame) * 2), audio;
+            uint8_t increase = 0;
+            bool smw = false;
+            int warnFrom = -1, warnTo = -1;
+            for (int f = 0; f < kRun; ++f) {
+                if (f == kMusicFrame) rep.WritePort(2, kSmb1OverworldMusic);
+                if (f == kHurryFrame) rep.WritePort(0, 0xFF);
+                rep.RenderAudio(fr.data(), kSamplesPerFrame, 32000);
+                audio.insert(audio.end(), fr.begin(), fr.end());
+                smw = smw || rep.ReplacementDriver() == Soup::Audio::SpcSongProvider::Driver::Smw;
+                if (f > kHurryFrame) {
+                    increase = rep.PeekReplacementRam(Soup::Audio::SpcSongProvider::kSmwTempoIncreaseAddress);
+                    if (rep.PeekReplacementRam(Soup::Audio::SpcSongProvider::kSmwSfxVoicesAddress) != 0) {
+                        if (warnFrom < 0) warnFrom = f;
+                        warnTo = f;
+                    }
+                }
+            }
+            char text[256];
+            std::snprintf(text, sizeof text, "its driver is SMW's family (%s), and hurried it raises its tempo ($0387 = $%02X)", smw ? "yes" : "NO", increase);
+            check(smw && increase == 0x0A, text);
+            // The replacement's part (the mix less the engine's) against the
+            // file alone, hurried at the same moment: its warning muted, and not.
+            std::vector<int16_t> part(audio.size());
+            for (size_t k = 0; k < audio.size(); ++k) part[k] = static_cast<int16_t>(std::clamp(audio[k] - effects.audio[k], -32768, 32767));
+            std::vector<int16_t> muted(audio.size(), 0), unmuted(audio.size(), 0);
+            const std::vector<int16_t> m = PlaySpcHurried(*file, kRun - kMusicFrame, kHurryFrame - kMusicFrame,
+                                                          Soup::Audio::SpcSongProvider::kSmwSfxVoicesAddress);
+            const std::vector<int16_t> u = PlaySpcHurried(*file, kRun - kMusicFrame, kHurryFrame - kMusicFrame, -1);
+            const size_t start = static_cast<size_t>(kMusicFrame) * kSamplesPerFrame * 2;
+            std::copy(m.begin(), m.end(), muted.begin() + static_cast<ptrdiff_t>(start));
+            std::copy(u.begin(), u.end(), unmuted.begin() + static_cast<ptrdiff_t>(start));
+            const std::vector<int16_t> none(audio.size(), 0);
+            const double toMuted = RmsSplit(part, none, muted, kMusicFrame, kRun), toUnmuted = RmsSplit(part, none, unmuted, warnFrom, warnTo),
+                         whole = Rms(part, kMusicFrame, kRun);
+            std::snprintf(text, sizeof text,
+                          "it plays as itself, hurried, its own warning (frames %d-%d) muted (difference %.2f, part %.1f; from it unmuted %.1f)", warnFrom,
+                          warnTo, toMuted, whole, toUnmuted);
+            check(warnFrom > kHurryFrame && whole > 100.0 && toMuted < 0.01 * whole && toUnmuted > 0.2 * whole, text);
+        }
+        std::printf("\nMUSICCHECK --spc: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+        return failures ? 1 : 0;
+    }
     {
         // The bank loaded: SMB1's song $03 (Underwater) -- the shell's own
         // bank has only $01 and $02.
@@ -322,6 +432,145 @@ int main(int argc, char** argv) {
         std::snprintf(text, sizeof text, "%s replaces SMB1's overworld music: the mix is SMB1's effects plus it (difference %.2f, mix %.1f)",
                       athletic->Label().c_str(), split, whole);
         check(whole > 100.0 && split < 0.01 * whole, text);
+    }
+    // E4 step 4: the hurry. SMB1's overworld music replaced by the bonus
+    // room's .spc, with SMB3's Athletic as its hurry version; SMB1's hurry
+    // ($FF on port 0) at frame 60.
+    {
+        std::printf("\n-- the hurry --\n");
+        constexpr int kHurryFrame = 60, kRun = 400;
+        Soup::Audio::SpcSongProvider::SongReplacement replacement;
+        replacement.spc = std::make_shared<const std::vector<uint8_t>>(MakeSpc(store, 0x01));
+        replacement.hurrySpc = std::make_shared<const std::vector<uint8_t>>(*TrackSpcCached(store, *Packs::FindTrack("SMB3_MusicBank_Level", 0x01)));
+        const std::map<int, uint8_t> commands{{kMusicFrame, kSmb1OverworldMusic}};
+        const std::map<int, uint8_t> hurryCommand{{kHurryFrame, 0xFF}};
+        const ReplacedRun o = RunReplaced(store, Muted::Nothing, {{kSmb1OverworldMusic, replacement}}, commands, kRun, hurryCommand, false);
+        const ReplacedRun effects = RunReplaced(store, Muted::Music, {}, commands, kRun, hurryCommand, false);
+        int warnFrom = -1, warnTo = -1, hurryAt = -1;
+        for (int f = kHurryFrame; f < kRun; ++f) {
+            if (o.sfxVoices[static_cast<size_t>(f)] != 0 && warnFrom < 0) warnFrom = f;
+            if (o.sfxVoices[static_cast<size_t>(f)] != 0) warnTo = f;
+            if (o.hurry[static_cast<size_t>(f)] && hurryAt < 0) hurryAt = f;
+        }
+        char text[256];
+        std::snprintf(text, sizeof text, "the hurry's warning takes a voice (frames %d-%d) and the hurry version starts as it ends (frame %d)", warnFrom,
+                      warnTo, hurryAt);
+        check(warnFrom >= kHurryFrame && warnTo > warnFrom && (hurryAt == warnTo + 1 || hurryAt == warnTo + 2), text);
+        // While the warning plays, nothing of the replacement: the mix is the engine's effects (the warning) alone.
+        const double during = RmsWithAt(o.audio, effects.audio, {}, 0, warnFrom, warnTo), warning = Rms(effects.audio, warnFrom, warnTo);
+        std::snprintf(text, sizeof text, "while it plays, the replacement is silent (RMS of the difference from the warning alone %.2f; the warning %.1f)",
+                      during, warning);
+        check(warning > 50.0 && during < 0.01 * warning, text);
+        // Then the hurry .spc from its start, at whichever 1 ms slice of that
+        // frame it began (the slices count from each frame's start), played
+        // alone in the same slices: the core's output depends slightly on
+        // where its play calls fall, so a reference cut differently drifts.
+        double best = 1e9;
+        for (int slice = 0; slice < kSamplesPerFrame; slice += Soup::Audio::SpcSongProvider::kMuteSliceSamples) {
+            const std::vector<int16_t> alone = PlaySpcAlone(*replacement.hurrySpc, kRun, slice);
+            const size_t at = (static_cast<size_t>(hurryAt) * kSamplesPerFrame + static_cast<size_t>(slice)) * 2;
+            best = std::min(best, RmsWithAt(o.audio, effects.audio, alone, at, hurryAt + 2, kRun));
+        }
+        const double after = Rms(o.audio, hurryAt + 2, kRun);
+        std::snprintf(text, sizeof text, "then the mix is the engine's plus the hurry version from its start (difference %.2f, mix %.1f)", best, after);
+        check(after > 100.0 && best < 0.01 * after, text);
+        // Without a hurry version: the normal one again after the warning.
+        replacement.hurrySpc.reset();
+        const ReplacedRun n = RunReplaced(store, Muted::Nothing, {{kSmb1OverworldMusic, replacement}}, commands, kRun, hurryCommand, false);
+        const double resumed = RmsWithAt(n.audio, effects.audio, {}, 0, warnTo + 5, kRun);
+        std::snprintf(text, sizeof text, "with no hurry version, the normal one plays on after the warning (RMS %.1f)", resumed);
+        check(n.hurry[kRun - 1] && n.replacing[kRun - 1] == kSmb1OverworldMusic && resumed > 100.0, text);
+    }
+    // The engine's own hurry: a replacement that is this engine (the bonus
+    // room's rip) with no hurry version is sent the hurry too, and must hurry
+    // as the real engine does when it plays that song itself, its own copy
+    // of the warning muted.
+    {
+        std::printf("\n-- the engine's own hurry, in the second core --\n");
+        constexpr int kHurryFrame = 60, kRun = 300;
+        Soup::Audio::SpcSongProvider::SongReplacement replacement;
+        replacement.spc = std::make_shared<const std::vector<uint8_t>>(MakeSpc(store, 0x01));
+        const std::map<int, uint8_t> commands{{kMusicFrame, kSmb1OverworldMusic}};
+        const std::map<int, uint8_t> hurryCommand{{kHurryFrame, 0xFF}};
+        // The real engine playing the bonus room itself, hurried: its tempo
+        // state and its music alone.
+        Soup::Audio::SpcSongProvider ref;
+        Packs::LoadSoundEngine(ref, store, "SMB1_MusicBank");
+        ref.SetMuted(Muted::SoundEffects);
+        // The replaced run, a frame at a time, with the second core's state.
+        Soup::Audio::SpcSongProvider rep;
+        Packs::LoadSoundEngine(rep, store, "SMB1_MusicBank");
+        rep.SetReplacements({{kSmb1OverworldMusic, replacement}});
+        const ReplacedRun effects = RunReplaced(store, Muted::Music, {}, commands, kRun, hurryCommand, false);
+        std::vector<int16_t> fr(static_cast<size_t>(kSamplesPerFrame) * 2);
+        std::vector<int16_t> refMusic, repAudio;
+        bool engine = false, sameTempo = true;
+        int warnFrom = -1, warnTo = -1;
+        for (int f = 0; f < kRun; ++f) {
+            if (f == kMusicFrame) {
+                ref.WritePort(2, 0x01);
+                rep.WritePort(2, kSmb1OverworldMusic);
+            }
+            if (f == kHurryFrame) {
+                ref.WritePort(0, 0xFF);
+                rep.WritePort(0, 0xFF);
+            }
+            ref.RenderAudio(fr.data(), kSamplesPerFrame, 32000);
+            refMusic.insert(refMusic.end(), fr.begin(), fr.end());
+            rep.RenderAudio(fr.data(), kSamplesPerFrame, 32000);
+            repAudio.insert(repAudio.end(), fr.begin(), fr.end());
+            engine = engine || rep.ReplacementDriver() == Soup::Audio::SpcSongProvider::Driver::Smas;
+            if (f > kHurryFrame + 2) {
+                sameTempo = sameTempo && rep.PeekReplacementRam(0x53) == ref.PeekRam(0x53) && rep.PeekReplacementRam(0x03C8) == ref.PeekRam(0x03C8);
+                if (rep.PeekRam(Soup::Audio::SpcSongProvider::kSfxVoicesAddress) != 0) {
+                    if (warnFrom < 0) warnFrom = f;
+                    warnTo = f;
+                }
+            }
+        }
+        char text[256];
+        std::snprintf(text, sizeof text, "a rip of this engine is recognised as it (%s); hurried, it has the real engine's tempo for that song "
+                      "($53 $%02X, $03C8 $%02X: %s)", engine ? "yes" : "NO", ref.PeekRam(0x53), ref.PeekRam(0x03C8), sameTempo ? "the same" : "NOT the same");
+        check(engine && sameTempo && ref.PeekRam(0x03C8) != 0, text);
+        // While the warning plays, the replacement's part is its music alone,
+        // about as loud as the real engine's music then -- not its own warning too.
+        const double part = RmsWithAt(repAudio, effects.audio, {}, 0, warnFrom, warnTo), music = Rms(refMusic, warnFrom, warnTo),
+                     warning = Rms(effects.audio, warnFrom, warnTo);
+        std::snprintf(text, sizeof text, "during the warning (frames %d-%d) the replacement is its music alone (RMS %.1f; the real engine's music %.1f, "
+                      "the warning %.1f)", warnFrom, warnTo, part, music, warning);
+        check(warnFrom > 0 && part < 1.5 * music && part > 0.5 * music && warning > music, text); // (its warning too would be ~sqrt(music^2 + warning^2))
+    }
+    // E4 step 4: a pack's music choices as the provider plays them.
+    {
+        std::printf("\n-- a pack's music choices --\n");
+        Packs::Pack pack;
+        pack.musicFiles = {{"bonus.spc", MakeSpc(store, 0x01)}, {"bonus hurry.spc", MakeSpc(store, 0x03)}};
+        Packs::MusicCache cache;
+        Packs::MusicChoice file;
+        file.kind = Packs::MusicChoice::Kind::File;
+        file.file = "bonus.spc";
+        file.hurryFile = "bonus hurry.spc";
+        file.trimSamples = 320;
+        file.volume = 80;
+        const auto f = Packs::ResolveMusic(pack, file, &store, cache);
+        check(f && *f->spc == pack.musicFiles[0].spc && f->hurrySpc && *f->hurrySpc == pack.musicFiles[1].spc && f->trimSamples == 320 &&
+                  f->volume == 0.8f,
+              "a file of the pack's: its .spc, its hurry version, its trim and volume");
+        Packs::MusicChoice track;
+        track.kind = Packs::MusicChoice::Kind::Track;
+        track.bank = "SMB3_MusicBank_Level";
+        track.song = 0x01;
+        const auto t = Packs::ResolveMusic(pack, track, &store, cache);
+        const auto again = Packs::ResolveMusic(pack, track, &store, cache);
+        check(t && *t->spc == *TrackSpcCached(store, *Packs::FindTrack("SMB3_MusicBank_Level", 0x01)) && again && again->spc == t->spc,
+              "a track: its rip, made once");
+        Packs::MusicChoice missing = file;
+        missing.file = "not in the pack.spc";
+        Packs::MusicChoice unknown = track;
+        unknown.song = 0x7F;
+        check(!Packs::ResolveMusic(pack, Packs::MusicChoice{}, &store, cache) && !Packs::ResolveMusic(pack, missing, &store, cache) &&
+                  !Packs::ResolveMusic(pack, unknown, &store, cache) && !Packs::ResolveMusic(pack, track, nullptr, cache = {}),
+              "nothing for the original, a missing file, an unknown track, or a track with no assets to make it from");
     }
     std::printf("\nMUSICCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

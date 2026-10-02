@@ -155,6 +155,22 @@ Packs::Pack SamplePack() {
     link.to = {0, 9, 4};
     link.viaPipe = true;
     m.panels.push_back({{1, 14, 2}, link});
+    // Music: a file of the pack's (and its hurry version), a track of SMB3's
+    // on a map, a pack area's own choice, and one of the cartridge's areas.
+    p.musicFiles = {{"theme.spc", Pattern(0x10200, 30)}, {"theme hurry.spc", Pattern(0x10200, 31)}};
+    Packs::MusicChoice file;
+    file.kind = Packs::MusicChoice::Kind::File;
+    file.file = "theme.spc";
+    file.hurryFile = "theme hurry.spc";
+    file.trimSamples = 1234;
+    file.volume = 80;
+    Packs::MusicChoice track;
+    track.kind = Packs::MusicChoice::Kind::Track;
+    track.bank = "SMB3_MusicBank_Overworld";
+    track.song = 0x09;
+    m.musicChoice = track;
+    p.levels[0].smbAreas[1].music = file;
+    p.areaMusic = {{Packs::Game::Smb1, 0x25, track}, {Packs::Game::Smb3, 0x259789, file}};
     p.maps = {m, node};
     p.mapMode = Packs::MapMode::Add;
     return p;

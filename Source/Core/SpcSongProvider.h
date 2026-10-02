@@ -135,13 +135,27 @@ public:
     // fading (the other $80+ commands: $03CA counting) as $59 against what it
     // was when the fade began. Commands $01-$18 are songs
     // (Engine.asm CODE_07E7); the map is keyed by the running game's song
-    // IDs, so whoever knows the game and level sets it.
-    struct SongReplacement {
-        std::shared_ptr<const std::vector<uint8_t>> spc; // a whole .spc file
-        int trimSamples = 0;  // 32 kHz sample frames skipped at its start
-        float volume = 1.0f;
-    };
-    void SetReplacements(std::map<uint8_t, SongReplacement> bySong);
+    // IDs, so whoever knows the game and level sets it. The hurry (port 0's
+    // $7F, as $FF from SMB1/SMBLL: CODE_101E, a faster tempo and the warning
+    // jingle): with a hurry version, the replacement is silent until the
+    // warning is over -- its voice gone from $1A -- and then plays it. With
+    // none, a replacement whose driver hurries itself is sent the same
+    // command and hurries as it would in its own game, its own copy of the
+    // warning muted by its own sound-effect voices: this engine (a track of
+    // the catalogue, or any rip of SMAS's music -- the engine's code in its
+    // RAM; its voices at $1A), or SMW's family (SMW's own engine and
+    // AddmusicK, most of SMW Central's music: tried on a scratch core as the
+    // replacement starts -- the hurry sets $0387, SMW's tempo increase, to
+    // $0A and takes a voice at $1D, SMW's sound-effect voices). Any other
+    // plays on at its own speed.
+    enum class Driver : uint8_t { Other, Smas, Smw };
+    void SetReplacements(std::map<uint8_t, SongReplacement> bySong) override;
+    bool ReplacementInHurry() const { return hurry_; }
+    Driver ReplacementDriver() const { return secondDriver_; }
+    static constexpr uint16_t kSmwSfxVoicesAddress = 0x001D;   // SMW/AddmusicK: the voices its sound effects own
+    static constexpr uint16_t kSmwTempoIncreaseAddress = 0x0387;
+    // A byte of the replacement core's RAM (0 with none), for checks.
+    uint8_t PeekReplacementRam(uint16_t address);
     uint8_t ReplacingSong() const { return replacing_; } // the song being replaced, or 0
     float ReplacementGain() const { return replacementGain_; }
     static constexpr uint16_t kSongPlayingAddress = 0x0006;  // $06: nonzero while a song plays
@@ -173,6 +187,7 @@ private:
 
     // The second core (SetReplacements).
     void MusicCommand(uint8_t command);
+    void HurryCommand(uint8_t value);
     void StartReplacement(uint8_t song);
     void StopReplacement();
     std::map<uint8_t, SongReplacement> replacements_;
@@ -183,6 +198,11 @@ private:
     bool songSeen_ = false;       // the engine has started the replaced song ($06 set)
     uint8_t fadeFrom_ = 0;        // $59 as the engine's fade began, 0 when not fading
     float replacementGain_ = 0.0f;
+    bool hurryPending_ = false;   // the warning playing: the replacement silent
+    bool hurryWarned_ = false;    // ... its voice seen in $1A
+    int hurryWait_ = 0;           // slices waited (a bound, if no voice shows)
+    bool hurry_ = false;          // the hurry version (or the normal one, sped up or not) playing
+    Driver secondDriver_ = Driver::Other; // the replacement's driver, as far as its hurry goes
     std::vector<int16_t> mix_;
 };
 

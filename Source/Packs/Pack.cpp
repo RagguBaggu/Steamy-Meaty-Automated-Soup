@@ -13,6 +13,8 @@ namespace {
 
 constexpr uint32_t kTagLevel = Tag('L', 'E', 'V', 'L');
 constexpr uint32_t kTagMap = Tag('M', 'A', 'P', ' ');
+constexpr uint32_t kTagMusicFile = Tag('M', 'U', 'S', 'F');
+constexpr uint32_t kTagAreaMusic = Tag('A', 'M', 'U', 'S');
 constexpr const char* kJsonName = "pack.json";
 constexpr const char* kContentName = "content.bin";
 
@@ -29,6 +31,29 @@ std::optional<Game> GameFromKey(const std::string& key) {
     return std::nullopt;
 }
 
+void WriteMusic(Writer& w, const MusicChoice& m) {
+    w.U8(static_cast<uint8_t>(m.kind));
+    w.String(m.bank);
+    w.U8(m.song);
+    w.String(m.file);
+    w.String(m.hurryFile);
+    w.U32(m.trimSamples);
+    w.U16(m.volume);
+}
+
+MusicChoice ReadMusic(Reader& r) {
+    MusicChoice m;
+    const uint8_t kind = r.U8();
+    m.kind = kind <= static_cast<uint8_t>(MusicChoice::Kind::File) ? static_cast<MusicChoice::Kind>(kind) : MusicChoice::Kind::Original;
+    m.bank = r.String();
+    m.song = r.U8();
+    m.file = r.String();
+    m.hurryFile = r.String();
+    m.trimSamples = r.U32();
+    m.volume = r.U16();
+    return m;
+}
+
 void WriteLevel(Writer& w, const Level& level) {
     w.U8(static_cast<uint8_t>(level.game));
     w.String(level.name);
@@ -40,6 +65,7 @@ void WriteLevel(Writer& w, const Level& level) {
             w.Bytes(a.sprites);
             w.I16(a.alternate);
             w.U32(a.identity);
+            WriteMusic(w, a.music);
         }
     } else {
         w.U32(static_cast<uint32_t>(level.smbAreas.size()));
@@ -47,11 +73,12 @@ void WriteLevel(Writer& w, const Level& level) {
             w.U8(a.areaByte);
             w.Bytes(a.objects);
             w.Bytes(a.sprites);
+            WriteMusic(w, a.music);
         }
     }
 }
 
-bool ReadLevel(Reader& r, Level& level) {
+bool ReadLevel(Reader& r, Level& level, uint32_t version) {
     const uint8_t game = r.U8();
     if (game > 3) return false;
     level.game = static_cast<Game>(game);
@@ -65,6 +92,7 @@ bool ReadLevel(Reader& r, Level& level) {
             a.sprites = r.Bytes();
             a.alternate = r.I16();
             a.identity = r.U32();
+            if (version >= 5) a.music = ReadMusic(r);
             level.smb3Areas.push_back(std::move(a));
         }
     } else {
@@ -74,6 +102,7 @@ bool ReadLevel(Reader& r, Level& level) {
             a.areaByte = r.U8();
             a.objects = r.Bytes();
             a.sprites = r.Bytes();
+            if (version >= 5) a.music = ReadMusic(r);
             level.smbAreas.push_back(std::move(a));
         }
     }
@@ -140,6 +169,7 @@ void WriteMap(Writer& w, const Map& map) {
     w.U32(static_cast<uint32_t>(map.keptClears.size()));
     for (const MapCell& c : map.keptClears) WriteCell(w, c);
     w.U8(static_cast<uint8_t>(map.cartridgeWorld));
+    WriteMusic(w, map.musicChoice);
 }
 
 bool ReadMap(Reader& r, Map& map, uint32_t version) {
@@ -200,6 +230,7 @@ bool ReadMap(Reader& r, Map& map, uint32_t version) {
     const uint32_t kept = r.U32();
     for (uint32_t i = 0; i < kept && r.Ok(); ++i) map.keptClears.push_back(ReadCell(r));
     if (version >= 4) map.cartridgeWorld = static_cast<int8_t>(r.U8());
+    if (version >= 5) map.musicChoice = ReadMusic(r);
     if (map.cartridgeWorld < -1 || map.cartridgeWorld > 7) return false;
     // The shape the rest of the port relies on.
     return r.Ok() && map.screens >= 1 && map.screens <= Map::kMaxScreens &&
@@ -230,6 +261,13 @@ const char* GameName(Game game) {
         case Game::Smb3: return "Super Mario Bros. 3";
     }
     return "?";
+}
+
+const MusicFile* Pack::FindMusic(const std::string& musicName) const {
+    for (const MusicFile& file : musicFiles) {
+        if (file.name == musicName) return &file;
+    }
+    return nullptr;
 }
 
 const Map* Pack::FindMap(const std::string& mapName) const {
@@ -294,6 +332,22 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
         Writer body;
         WriteMap(body, map);
         w.Chunk(kTagMap, body);
+    }
+    for (const MusicFile& file : pack.musicFiles) {
+        Writer body;
+        body.String(file.name);
+        body.Bytes(file.spc);
+        w.Chunk(kTagMusicFile, body);
+    }
+    if (!pack.areaMusic.empty()) {
+        Writer body;
+        body.U32(static_cast<uint32_t>(pack.areaMusic.size()));
+        for (const Pack::AreaMusic& a : pack.areaMusic) {
+            body.U8(static_cast<uint8_t>(a.game));
+            body.U32(a.area);
+            WriteMusic(body, a.music);
+        }
+        w.Chunk(kTagAreaMusic, body);
     }
     std::ofstream out(dir / kContentName, std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.Data().data()), static_cast<std::streamsize>(w.Data().size()));
@@ -360,9 +414,36 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
             pack.maps.push_back(std::move(map));
             continue;
         }
+        if (tag == kTagMusicFile) {
+            MusicFile file;
+            file.name = body.String();
+            file.spc = body.Bytes();
+            if (!body.Ok()) {
+                error = std::string(kContentName) + " is damaged (a music file ends early)";
+                return std::nullopt;
+            }
+            pack.musicFiles.push_back(std::move(file));
+            continue;
+        }
+        if (tag == kTagAreaMusic) {
+            const uint32_t n = body.U32();
+            for (uint32_t i = 0; i < n && body.Ok(); ++i) {
+                Pack::AreaMusic a;
+                const uint8_t game = body.U8();
+                a.game = static_cast<Game>(game > 3 ? 0 : game);
+                a.area = body.U32();
+                a.music = ReadMusic(body);
+                pack.areaMusic.push_back(std::move(a));
+            }
+            if (!body.Ok()) {
+                error = std::string(kContentName) + " is damaged (the area music ends early)";
+                return std::nullopt;
+            }
+            continue;
+        }
         if (tag != kTagLevel) continue; // a newer chunk kind: kept out, not an error
         Level level;
-        if (!ReadLevel(body, level)) {
+        if (!ReadLevel(body, level, version)) {
             error = std::string(kContentName) + " is damaged (a level ends early)";
             return std::nullopt;
         }
