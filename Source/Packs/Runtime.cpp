@@ -250,13 +250,18 @@ bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
     placed.g = level.game == Game::Smb1 ? 0 : 1;
     placed.entry = level.smbAreas[0].areaByte;
     for (const SmbArea& area : level.smbAreas) {
+        // Keyed by bits 0-6, as LoadLevelHeader reads the area: bit 7 is the
+        // sprite list's page flag an area change carries into $0750 ($A5
+        // is $25). Of two areas alike there, the first is the one played.
+        const uint8_t key = static_cast<uint8_t>(area.areaByte & 0x7F);
+        if (placed.areas.count(key)) continue;
         Games::SmbAreaStreams streams{layout_.Place(area.objects), layout_.Place(area.sprites)};
         if (streams.objects == 0 || streams.sprites == 0) {
             error = "level \"" + level.name + "\" does not fit in the free banks";
             return false;
         }
-        placed.areas[area.areaByte] = streams;
-        if (area.music.kind != MusicChoice::Kind::Original) placed.music[area.areaByte] = area.music;
+        placed.areas[key] = streams;
+        if (area.music.kind != MusicChoice::Kind::Original) placed.music[key] = area.music;
     }
     smbLevels_[index] = std::move(placed);
     return true;
@@ -347,7 +352,7 @@ Games::SmbLevelSource Installed::SmbSource(Game game) const {
             ++self->otherSlots_[static_cast<uint16_t>((g << 12) | key)];
             return;
         }
-        const auto area = level->areas.find(q.area);
+        const auto area = level->areas.find(static_cast<uint8_t>(q.area & 0x7F));
         if (area == level->areas.end()) {
             ++self->fellThrough_[static_cast<uint16_t>((g << 8) | q.area)]; // an area the level does not define: the cartridge's
             return;
@@ -367,7 +372,9 @@ Games::SmbAreaMusic Installed::SmbMusic(Game game) const {
         // The pack's level in that slot: its own area's choice.
         uint16_t key = 0;
         if (const SmbLevel* level = self->FindSmb(g, q, key)) {
-            if (const auto own = level->music.find(q.area); own != level->music.end()) return self->Music(own->second);
+            if (const auto own = level->music.find(static_cast<uint8_t>(q.area & 0x7F)); own != level->music.end()) {
+                return self->Music(own->second);
+            }
         }
         // Else the cartridge's area, as the pack gives it: by bits 0-6, what
         // LoadLevelHeader reads ($0750's bit 7 is a sprite list page flag

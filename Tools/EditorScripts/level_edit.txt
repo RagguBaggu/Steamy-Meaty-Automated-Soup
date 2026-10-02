@@ -1,0 +1,70 @@
+# SMASEditor --ui-script: the SMB1 level editor (E5 step 2) on a pack copy of
+# 1-1. Run from the repo root, with a pack of the cartridge's levels:
+#   PackCheck --make-vanilla build/ew/vp5
+#   SMASEditor --ui-tab smb1 --ui-select 1000 --ui-pack build/ew/vp5 --ui-script Tools/EditorScripts/level_edit.txt
+# (the pack is not saved). Columns are absolute metatile columns (page * 16 +
+# column); rows are a level object's 0-11 and a sprite's 0-13.
+zoom 2
+wait 8
+remember-level
+# The pipe at page 2, column 6 (absolute 38), row 8: moved, then undone and redone.
+pick-object 6
+expect-picked-at 38 8
+move-picked 41 7
+wait 6
+expect-picked-at 41 7
+level-undo
+wait 6
+expect-level-remembered
+level-redo
+wait 6
+level-undo
+wait 6
+expect-level-remembered
+# Delete the first sprite (1-1's first Goomba), then undo it.
+pick-sprite 0
+delete-picked
+wait 6
+level-undo
+wait 6
+expect-level-remembered
+# Add a ? block (palette 0) at column 5, row 7, and a Goomba (sprite palette 6) at column 9, row 11.
+add-object 0 5 7
+wait 6
+expect-picked-at 5 7
+add-sprite 6 9 11
+wait 6
+expect-picked-at 9 11
+shot build/ew/level_edit.bmp
+level-undo
+level-undo
+wait 6
+expect-level-remembered
+# The edited level played, as F5 plays it: the ? block again, then the pack's level in the game.
+add-object 0 5 7
+wait 6
+play
+run-game 400
+wait 2
+expect-playing
+shot build/ew/level_play.bmp
+# A new level from the template, with an underground room added and taken away again.
+stop
+wait 4
+new-level
+wait 8
+expect-areas 1
+zoom 0
+wait 3
+shot build/ew/level_new.bmp
+add-area 2
+wait 6
+expect-areas 2
+shot build/ew/level_newarea.bmp
+expect-entries 0 0
+remove-area
+wait 6
+expect-areas 1
+level-undo
+wait 6
+expect-areas 2

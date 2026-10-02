@@ -58,6 +58,18 @@ std::optional<Level> SmbVanillaLevel(const Soup::Bus& bus, Game game, uint8_t wo
 // of the same world (1-1's bonus room, $C2, also exits into 1-2's $40).
 std::vector<uint8_t> SmbAreasReached(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex);
 
+// That slot as a level holding only those areas, each once, its entry area
+// first (SmbVanillaLevel keeps every area any exit names): what the editor
+// copies into a pack to edit (E5 step 2).
+std::optional<Level> SmbVanillaLevelReached(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex,
+                                            const std::string& name);
+
+// A new level to start from (E5 step 2's template): the game's 1-1 emptied --
+// its one area, keeping only its header, the scenery and terrain commands,
+// the fixed objects (the flagpole among them) and the castle; no blocks,
+// pipes, holes, staircase or sprite-list entries. Unbroken ground to the flag.
+std::optional<Level> SmbTemplateLevel(const Soup::Bus& bus, Game game, const std::string& name);
+
 // Pack::Slot's number for (world, level-ID index).
 constexpr uint16_t SmbSlot(uint8_t world, uint8_t levelIndex) {
     return static_cast<uint16_t>((world << 4) | levelIndex);

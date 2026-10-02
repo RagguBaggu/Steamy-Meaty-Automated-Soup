@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -45,8 +46,25 @@ struct LevelCanvas {
 //    the tileset's Map16 table (DATA_21CE5A/DATA_21CE80), as CODE_209D7A
 //    builds a column. Horizontal levels; a vertical one is refused for now.
 // Both draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes.
+// `eachFrame`, when given, runs before each of the start's frames (SMB1 and
+// The Lost Levels): what sets a game's options (a pack's level sources) as
+// the editor's play does, since a launch builds a fresh module.
 std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                                       const Games::ForeignStart& start, std::string& error);
+                                       const Games::ForeignStart& start, std::string& error,
+                                       const std::function<void()>& eachFrame = {});
+
+// One SMB1 / The Lost Levels area as the game builds it from `area`'s own
+// bytes, not the ROM's (E5 step 2: an area being edited): the game started
+// in its 1-1, the area's streams put in the last free bank and handed to the
+// loader through Options::levelSource for the area's byte, entered as a pipe
+// enters it (DebugEnterArea) in `world` (0-based; The Lost Levels' 9-12, A-D,
+// in hard mode), and its columns read as BuildCanvas reads them. Its pixel
+// (x, y) is metatile column x / 16; a level object's row r is at y = 32 +
+// 16r, a sprite's row r at y = 16r. Leaves the cartridge mid-level and the
+// scratch bytes in the bank: the caller powers on again and clears them
+// (Packs::ClearExpansion).
+std::optional<LevelCanvas> BuildSmbAreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, Packs::Game game,
+                                              const Packs::SmbArea& area, uint8_t world, std::string& error);
 
 // The map canvas (E2 step 1): an SMB3 world's map drawn whole, read-only.
 // Its picture is the map's nine rows (2-10, as the catalogue counts them:

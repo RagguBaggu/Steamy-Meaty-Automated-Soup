@@ -2214,6 +2214,88 @@ its areas' music.
   made by the fixed reader (152/152 IDENTICAL, both controls holding),
   SMB1's state digest, PackCheck and `RandomizerCheck --only detour`.
 
+### E5, step 2: the level editor (2026-10-02)
+
+- **What it edits.** A pack's SMB1 / The Lost Levels levels, one area at a
+  time (`Editor/LevelEditor.h`). The levels tab lists "The pack's levels".
+  - "Copy this level into the pack" takes a cartridge level with the
+    areas it reaches (`Packs::SmbVanillaLevelReached`).
+  - "New level" starts from the template (`Packs::SmbTemplateLevel`): 1-1
+    emptied to its header, scenery, terrain, fixed objects and castle, so
+    the ground runs unbroken to the flagpole.
+- **The canvas is drawn by the game.** `Editor::BuildSmbAreaCanvas` maps
+  the area's own bytes into the last free bank and hands them to the
+  loader through `Options::levelSource`. It then enters the area as a pipe
+  would (`DebugEnterArea`) and reads BG1 the way `BuildCanvas` does.
+  - Each object is marked yellow and each sprite entry red, where the
+    codec places it.
+  - A click picks an entry, a drag moves it, and Delete removes it.
+  - The palette ("Add", grouped as the listing groups them) places a kind
+    at the next click.
+- **The inspector:**
+  - the picked entry's fields: kind, row, width or height, an area
+    change's target, world and page, and hard-mode only;
+  - the header;
+  - every object and sprite entry in a list;
+  - the area combo, with "Add an area" and "Remove this area". A new
+    area takes the lowest index of its type the level does not define,
+    so its byte stays inside the cartridge's tables;
+  - "Plays", the slot the level takes the place of (`Pack::slots`), or
+    none.
+- **Undo and redo** work per level, 200 deep, and cover every change,
+  areas included.
+- **Writing the streams again (`SmbAreaData::Repage`).** After a move, an
+  addition or a removal, every entry goes in column order. A page flag is
+  set when an entry is one page on, and a skip (objects) or jump (sprites)
+  is inserted when it is further. Pages run 0-31.
+  - Every vanilla area keeps its positions, and the game places the
+    repaged streams where the codec says: SMB1 2,015 entries in 31 areas,
+    The Lost Levels 4,666 in 65.
+  - A/B: without the skips, 9 and 19 areas move.
+  - The 8 maze areas are left out, because their area-loop command
+    restarts the stream at fixed offsets. The editor warns on them.
+- **The meters.**
+  - The sprite list's bytes, against its 256.
+  - Objects at once, against the decoder's five slots
+    (`SmbForecastDecode`): it runs the decoder's own rule column by
+    column, including a blocked object dropping the rest of its page.
+    Dropped objects get a red X.
+  - The forecast matches all 10 objects the cartridge itself never
+    draws. Counting overlapping spans finds 4 of them.
+- **F5 / "Play this level"** lays the pack on the machine before a fresh
+  power-on and plays the level from its test start
+  (`Packs::RequestForLevel`): its first slot, or by content ID. The pack's
+  options are set before every frame (`SetPackOptions`, shared with map
+  play).
+- **The runtime keys a pack's SMB areas by bits 0-6** (`Packs::Installed`).
+  Bit 7 is the sprite list's page flag, which an area change carries into
+  `$0750`. The first area with a given key wins.
+- **Checks:**
+  - `SMASEditor --self-test`: each game's 1-1 copied into a pack with a ?
+    block added. The editor's canvas of that area matches the game's own
+    canvas of the pack's level in 1-1's slot, with 0 pixels different. It
+    differs from the cartridge's 1-1 by 252 pixels, which is the block.
+    A/B: without the pack's options on each frame, 252 pixels differ and
+    the check fails.
+  - `SMASEditor --self-test`: the template plays in both games, loads its
+    area from the pack, and running and jumping clears it.
+  - `Tools/EditorScripts/level_edit.txt` (22 checks): pick, move, undo
+    and redo, delete, add, play (Mario in normal play), a new level, and
+    adding, removing and undoing an area.
+    - New verbs: `add-object`, `add-sprite`, `move-picked`,
+      `delete-picked`, `level-undo`/`level-redo`, `play`, `run-game N`
+      (a script's waits are host frames, so the game runs on the clock),
+      `stop`, `new-level`, `add-area`, `remove-area`.
+    - New checks: `expect-playing`, `expect-areas`.
+  - `SmbAreaCheck` adds the repage pass and the forecast against the
+    game.
+- **Unchanged:** the map scripts, PackCheck, and the pack-mode relocation
+  A/B with fresh vanilla and tampered packs (152/152 IDENTICAL, both
+  controls holding).
+- **Left from the step's list:**
+  - The palette is names, not thumbnails the loader draws.
+  - A size is changed with its slider, not by dragging an edge.
+
 ### §9a: the editor's internal mode (2026-10-01)
 
 `SMASEditor --randomizer-maps` edits the randomizer's own SMB3 maps:

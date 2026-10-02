@@ -24,10 +24,12 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "Packs/SmbArea.h"
 #include "Packs/Vanilla.h"
+#include "Packs/Library.h"
 #include "Platform/Machine.h"
 
 namespace {
@@ -47,6 +49,11 @@ size_t OldObjectLength(const Soup::Bus& bus, uint32_t at) {
     }
     return 0;
 }
+
+// Where a repaged area's streams go for the game to read (the last free
+// bank, as Editor::BuildSmbAreaCanvas puts an edited area).
+constexpr uint32_t kScratchObjects = 0x7D8000;
+constexpr uint32_t kScratchSprites = 0x7DC000;
 
 struct Visit {
     uint8_t area, world, level, display;
@@ -94,6 +101,10 @@ void CheckGame(Platform::Machine& m, std::optional<Games::SMAS::Cartridge>& cart
 
     int roundTrips = 0, decodeFails = 0, oldWrong = 0, objectsChecked = 0, objectsMisplaced = 0, objectsUnreached = 0;
     int spritesChecked = 0, spritesMisplaced = 0, spritesUnreached = 0, loaded = 0;
+    int repageKept = 0, repageLoops = 0, repageLoaded = 0, repageChecked = 0, repageMisplaced = 0;
+    int dropsFlagged = 0, dropsAll = 0, flaggedClean = 0; // the decode forecast against the game's drops
+    std::string flaggedCleanList;
+    std::string repageMoved, repageList;
     std::string misplaced, undecoded, unreached;
     GameT& g = ((*cart).*module)();
     for (const Visit& v : visits) {
@@ -109,63 +120,158 @@ void CheckGame(Platform::Machine& m, std::optional<Games::SMAS::Cartridge>& cart
         }
         if (data->ObjectBytes() == area->objects && data->SpriteBytes() == area->sprites) ++roundTrips;
 
-        // Where the game places everything.
+        // Where the game places everything: the cartridge's own streams,
+        // then the codec's repage of them (Packs::SmbAreaData::Repage) fed
+        // to the game in their place through Options::levelSource.
         std::map<uint16_t, std::pair<uint8_t, uint8_t>> objectsAt, spritesAt; // offset -> (page, column), first claim
-        g.SetDebugPlacementHooks(
-            [&](uint16_t offset, uint8_t page, uint8_t column) { objectsAt.emplace(offset, std::make_pair(page, column)); },
-            [&](uint16_t offset, uint8_t page, uint8_t column) { spritesAt.emplace(offset, std::make_pair(page, column)); });
-        g.DebugEnterArea(v.area, v.world, v.level, v.display, v.hard);
-        bool in = false;
-        for (int f = 0; f < 900 && !in; ++f) {
-            frame(0);
-            in = g.GameMode() == 0x01 && g.CurrentState() == 0x03;
-        }
-        if (in) {
-            ++loaded;
-            for (int step = 0; step < 40 * 16; ++step) {
-                g.DebugScrollOneMetatile();
-                g.DebugParseSpriteList();
-                g.DebugRunVBlank();
+        struct Tally {
+            int checked = 0, misplaced = 0, unreached = 0;
+            std::string list;
+        };
+        auto measure = [&](const Packs::SmbAreaData& d, bool scratch, Tally& objectsT, Tally& spritesT) {
+            objectsAt.clear();
+            spritesAt.clear();
+            if (scratch) {
+                const std::vector<uint8_t> objectBytes = d.ObjectBytes(), spriteBytes = d.SpriteBytes();
+                m.bus.MapROMRegion(kScratchObjects, objectBytes.data(), objectBytes.size());
+                m.bus.MapROMRegion(kScratchSprites, spriteBytes.data(), spriteBytes.size());
+                typename GameT::Options options;
+                const uint8_t key = static_cast<uint8_t>(v.area & 0x7F);
+                options.levelSource = [key](const Games::SmbAreaQuery& q, Games::SmbAreaStreams& streams) {
+                    if ((q.area & 0x7F) == key) streams = {kScratchObjects, kScratchSprites};
+                };
+                g.SetOptions(options);
             }
-        }
-        g.SetDebugPlacementHooks(nullptr, nullptr);
-        if (!in) {
+            g.SetDebugPlacementHooks(
+                [&](uint16_t offset, uint8_t page, uint8_t column) { objectsAt.emplace(offset, std::make_pair(page, column)); },
+                [&](uint16_t offset, uint8_t page, uint8_t column) { spritesAt.emplace(offset, std::make_pair(page, column)); });
+            g.DebugEnterArea(v.area, v.world, v.level, v.display, v.hard);
+            bool in = false;
+            for (int f = 0; f < 900 && !in; ++f) {
+                frame(0);
+                in = g.GameMode() == 0x01 && g.CurrentState() == 0x03;
+            }
+            if (in) {
+                for (int step = 0; step < 40 * 16; ++step) {
+                    g.DebugScrollOneMetatile();
+                    g.DebugParseSpriteList();
+                    g.DebugRunVBlank();
+                }
+            }
+            g.SetDebugPlacementHooks(nullptr, nullptr);
+            if (scratch) g.SetOptions({});
+            if (!in) return false;
+            for (const Packs::SmbObject& o : d.objects) {
+                if (o.IsPageSkip()) continue; // (a skip is never placed: it sets the page)
+                const auto at = objectsAt.find(o.offset);
+                if (at == objectsAt.end()) {
+                    ++objectsT.unreached;
+                    if (!scratch) {
+                        char one[64];
+                        std::snprintf(one, sizeof one, "%s obj+%u (page %u)", tag, o.offset, o.page);
+                        unreached += one;
+                    }
+                    continue;
+                }
+                ++objectsT.checked;
+                if (at->second.first != (o.page & 0xFF) || at->second.second != o.Column()) {
+                    ++objectsT.misplaced;
+                    char one[96];
+                    std::snprintf(one, sizeof one, "%s obj+%u: codec %u/%u, game %u/%u", tag, o.offset, o.page, o.Column(), at->second.first,
+                                  at->second.second);
+                    objectsT.list += one;
+                }
+            }
+            for (const Packs::SmbSprite& sp : d.sprites) {
+                if (sp.IsPageJump()) continue;
+                const auto at = spritesAt.find(sp.offset);
+                if (at == spritesAt.end()) {
+                    ++spritesT.unreached;
+                    continue;
+                }
+                ++spritesT.checked;
+                if (at->second.first != (sp.page & 0xFF) || at->second.second != sp.Column()) {
+                    ++spritesT.misplaced;
+                    char one[96];
+                    std::snprintf(one, sizeof one, "%s spr+%u: codec %u/%u, game %u/%u", tag, sp.offset, sp.page, sp.Column(),
+                                  at->second.first, at->second.second);
+                    spritesT.list += one;
+                }
+            }
+            return true;
+        };
+        Tally objectsT, spritesT;
+        if (!measure(*data, false, objectsT, spritesT)) {
             undecoded += std::string(tag) + ": did not load";
             continue;
         }
-        for (const Packs::SmbObject& o : data->objects) {
-            if (o.IsPageSkip()) continue; // (a skip is never placed: it sets the page)
-            const auto at = objectsAt.find(o.offset);
-            if (at == objectsAt.end()) {
-                ++objectsUnreached;
-                char one[64];
-                std::snprintf(one, sizeof one, "%s obj+%u (page %u)", tag, o.offset, o.page);
-                unreached += one;
-                continue;
+        ++loaded;
+        objectsChecked += objectsT.checked;
+        objectsMisplaced += objectsT.misplaced;
+        objectsUnreached += objectsT.unreached;
+        spritesChecked += spritesT.checked;
+        spritesMisplaced += spritesT.misplaced;
+        spritesUnreached += spritesT.unreached;
+        misplaced += objectsT.list + spritesT.list;
+        const auto cartridgeObjectsAt = objectsAt, cartridgeSpritesAt = spritesAt; // (for the dump)
+        // The forecast: the objects it says the game never draws are the
+        // ones the game never placed.
+        {
+            const Packs::SmbDecodeForecast forecast = Packs::SmbForecastDecode(game, *data);
+            std::set<uint16_t> predicted;
+            for (const int i : forecast.dropped) predicted.insert(data->objects[static_cast<size_t>(i)].offset);
+            std::set<uint16_t> actual;
+            for (const Packs::SmbObject& o : data->objects) {
+                if (!o.IsPageSkip() && !cartridgeObjectsAt.count(o.offset)) actual.insert(o.offset);
             }
-            ++objectsChecked;
-            if (at->second.first != (o.page & 0xFF) || at->second.second != o.Column()) {
-                ++objectsMisplaced;
+            dropsAll += static_cast<int>(actual.size());
+            if (predicted == actual) {
+                dropsFlagged += static_cast<int>(actual.size());
+            } else {
+                ++flaggedClean;
                 char one[96];
-                std::snprintf(one, sizeof one, "%s obj+%u: codec %u/%u, game %u/%u", tag, o.offset, o.page, o.Column(), at->second.first,
-                              at->second.second);
-                misplaced += one;
+                std::snprintf(one, sizeof one, "%s (forecast %zu, game %zu)", tag, predicted.size(), actual.size());
+                flaggedCleanList += one;
             }
         }
-        for (const Packs::SmbSprite& s : data->sprites) {
-            if (s.IsPageJump()) continue;
-            const auto at = spritesAt.find(s.offset);
-            if (at == spritesAt.end()) {
-                ++spritesUnreached;
-                continue;
+
+        // The repage: every entry keeps its page and column (what an edit
+        // that moves nothing must leave alone), and the game agrees.
+        Packs::SmbAreaData repaged = *data;
+        repaged.Repage();
+        auto placesOf = [](const Packs::SmbAreaData& d) {
+            std::vector<std::tuple<int, int, uint8_t, uint8_t, uint8_t>> out; // X, offset-free content, flags cleared
+            for (Packs::SmbObject o : d.objects) {
+                if (o.IsPageSkip()) continue;
+                const int x = o.X();
+                o.SetPageFlag(false);
+                out.emplace_back(x, 0, o.b[0], o.b[1], o.Size() == 3 ? o.b[2] : 0);
             }
-            ++spritesChecked;
-            if (at->second.first != (s.page & 0xFF) || at->second.second != s.Column()) {
-                ++spritesMisplaced;
-                char one[96];
-                std::snprintf(one, sizeof one, "%s spr+%u: codec %u/%u, game %u/%u", tag, s.offset, s.page, s.Column(), at->second.first,
-                              at->second.second);
-                misplaced += one;
+            for (Packs::SmbSprite sp : d.sprites) {
+                if (sp.IsPageJump()) continue;
+                const int x = sp.X();
+                sp.SetPageFlag(false);
+                out.emplace_back(x, 1, sp.b[0], sp.b[1], sp.Size() == 3 ? sp.b[2] : 0);
+            }
+            std::sort(out.begin(), out.end());
+            return out;
+        };
+        if (placesOf(repaged) == placesOf(*data)) {
+            ++repageKept;
+        } else {
+            repageMoved += tag;
+        }
+        if (repaged.HasAreaLoop()) {
+            ++repageLoops; // (its loop restarts at fixed offsets the repage moves: not fed to the game)
+        } else {
+            Tally ro, rs;
+            if (measure(repaged, true, ro, rs)) {
+                ++repageLoaded;
+                repageChecked += ro.checked + rs.checked;
+                repageMisplaced += ro.misplaced + rs.misplaced;
+                repageList += ro.list + rs.list;
+            } else {
+                repageList += std::string(tag) + ": did not load";
             }
         }
         if (verbose) {
@@ -173,17 +279,17 @@ void CheckGame(Platform::Machine& m, std::optional<Games::SMAS::Cartridge>& cart
         }
         if (const char* dump = std::getenv("SMBAREACHECK_DUMP"); dump && std::strtoul(dump, nullptr, 16) == v.area) {
             for (const Packs::SmbObject& o : data->objects) {
-                const auto at = objectsAt.find(o.offset);
+                const auto at = cartridgeObjectsAt.find(o.offset);
                 std::printf("    obj+%-3u %02X %02X %02X  codec page %2u col %2u  game %s  %s\n", o.offset, o.b[0], o.b[1], o.Size() == 3 ? o.b[2] : 0,
                             o.page, o.Column(),
-                            at == objectsAt.end() ? "-" : (std::to_string(at->second.first) + " col " + std::to_string(at->second.second)).c_str(),
+                            at == cartridgeObjectsAt.end() ? "-" : (std::to_string(at->second.first) + " col " + std::to_string(at->second.second)).c_str(),
                             Packs::DescribeSmbObject(game, o).name.c_str());
             }
             for (const Packs::SmbSprite& s : data->sprites) {
-                const auto at = spritesAt.find(s.offset);
+                const auto at = cartridgeSpritesAt.find(s.offset);
                 std::printf("    spr+%-3u %02X %02X %02X  codec page %2u col %2u  game %s\n", s.offset, s.b[0], s.b[1], s.Size() == 3 ? s.b[2] : 0, s.page,
                             s.Column(),
-                            at == spritesAt.end() ? "-" : (std::to_string(at->second.first) + " col " + std::to_string(at->second.second)).c_str());
+                            at == cartridgeSpritesAt.end() ? "-" : (std::to_string(at->second.first) + " col " + std::to_string(at->second.second)).c_str());
             }
         }
     }
@@ -201,6 +307,14 @@ void CheckGame(Platform::Machine& m, std::optional<Games::SMAS::Cartridge>& cart
           "the game places every object and sprite where the codec says: " + std::to_string(objectsChecked) + " objects, " +
               std::to_string(spritesChecked) + " sprites (" + std::to_string(objectsUnreached) + " / " + std::to_string(spritesUnreached) +
               " never reached by the scroll)" + misplaced);
+    Check(flaggedClean == 0 && dropsFlagged == dropsAll,
+          "the decode forecast names exactly the objects the game never draws: " + std::to_string(dropsAll) + " in all, " +
+              std::to_string(flaggedClean) + " areas where it differs" + flaggedCleanList);
+    Check(repageKept == loaded && repageMisplaced == 0 && repageLoaded + repageLoops == loaded && repageChecked > 0,
+          "repaged, every area keeps every entry's page and column (" + std::to_string(repageKept) + " of " + std::to_string(loaded) +
+              "), and the game places the repaged streams where the codec says: " + std::to_string(repageChecked) + " entries in " +
+              std::to_string(repageLoaded) + " areas (" + std::to_string(repageLoops) + " with an area loop not fed)" +
+              (repageMoved.empty() ? "" : "; moved:" + repageMoved) + repageList);
     std::printf("  (the old two-byte reader got %d of these %d areas' stream ends wrong)\n", oldWrong, n);
     if (!unreached.empty()) std::printf("  (never reached:%s)\n", unreached.c_str());
 }

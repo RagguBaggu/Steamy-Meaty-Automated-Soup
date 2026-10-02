@@ -69,8 +69,8 @@ private:
     struct SmbLevel {
         int g = 0; // 0 SMB1, 1 SMBLL
         uint8_t entry = 0;
-        std::map<uint8_t, Games::SmbAreaStreams> areas; // by area byte
-        std::map<uint8_t, MusicChoice> music;          // by area byte, the areas that have their own
+        std::map<uint8_t, Games::SmbAreaStreams> areas; // by area byte, bits 0-6
+        std::map<uint8_t, MusicChoice> music;          // the same, the areas that have their own
     };
     struct Smb3Level {
         uint32_t level = 0;

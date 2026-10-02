@@ -52,7 +52,9 @@ struct SmbArea {
     // The area byte that names it inside its level ($0750: type in bits 5-6,
     // index in 0-4). A pack level's areas are its own namespace: pipes,
     // vines and $xE sprite entries reach them by these bytes, and a byte the
-    // level does not define is the cartridge's area.
+    // level does not define is the cartridge's area. Bits 0-6 name it: bit 7
+    // is the sprite list's page flag, which an area change carries in ($A5
+    // reaches $25), and LoadLevelHeader ignores it.
     uint8_t areaByte = 0;
     std::vector<uint8_t> objects; // the two header bytes, 2-byte objects, $FD
     std::vector<uint8_t> sprites; // 2-byte entries ($xE: 3), $FF

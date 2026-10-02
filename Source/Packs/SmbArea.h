@@ -104,6 +104,18 @@ struct SmbAreaData {
     // jump itself). Checked against the games' own parsers over every
     // vanilla area (Tools/SmbAreaCheck).
     void Place();
+    // The streams written again from each entry's `page` and column (as an
+    // edit leaves them), the order and the page bits worked out afresh: every
+    // entry in column order (the decoder and the parser take them as the
+    // camera reaches them, never out of order; entries at one column keep
+    // their order), its page flag set when it is one page on, and a page
+    // skip (objects, row $D) or page jump (sprites, row $F) before it when it
+    // is further on. An area change's page flag is its area byte's bit 7,
+    // which names the same area. Pages run 0-31. Then Place. An area with an
+    // area-loop command restarts its stream at fixed offsets
+    // (kLoopRestartLevelDataIndex), which this moves: see HasAreaLoop.
+    void Repage();
+    bool HasAreaLoop() const;
     // Back to Pack::SmbArea's bytes.
     std::vector<uint8_t> ObjectBytes() const;
     std::vector<uint8_t> SpriteBytes() const;
@@ -122,6 +134,47 @@ struct SmbObjectInfo {
     uint8_t length = 0; // the width or height, in metatiles
 };
 SmbObjectInfo DescribeSmbObject(Game game, const SmbObject& object);
+
+// The decoder works on five objects at once (CODE_03A5CC's slots, $1300),
+// each holding its slot for every column it spans (a command, a block, a
+// column of bricks: one; a row or a hole: its width; a pipe: two). It reads
+// the stream in order: an object whose column comes while all five are busy
+// stays at the stream's head and holds back everything after it, and once
+// its page passes it is skipped -- with every object after it on that page.
+// The forecast runs that, column by column: how many slots are busy at each
+// absolute metatile column, and which objects (indices in `objects`) the
+// game will never draw. The editor's meter shows both.
+constexpr int kSmbObjectSlots = 5;
+struct SmbDecodeForecast {
+    std::vector<int> busy;    // by absolute metatile column
+    std::vector<int> dropped; // object indices
+};
+SmbDecodeForecast SmbForecastDecode(Game game, const SmbAreaData& area);
+// The sprite list's index is eight bits ($0739): 256 bytes, its $FF too.
+constexpr int kSmbSpriteListBytes = 256;
+
+// What the editor can add (E5 step 2): each kind of object and sprite-list
+// entry as a template -- its bytes with column 0 and a usual row, which a
+// placement replaces (SmbPlace) -- under a group for the palette.
+struct SmbObjectKind {
+    std::string group, name;
+    SmbObject object;
+};
+std::vector<SmbObjectKind> SmbObjectPalette(Game game);
+struct SmbSpriteKind {
+    std::string group, name;
+    SmbSprite sprite;
+};
+std::vector<SmbSpriteKind> SmbSpritePalette(Game game);
+// `object` put at absolute metatile column `x` and, where its kind has one,
+// metatile row `row` (rows 0-11; an alternate object keeps its own row in
+// byte 1); `sprite` the same (rows 0-13; an area change or a page jump
+// keeps its row). The page goes in `page`, for SmbAreaData::Repage.
+void SmbPlace(SmbObject& object, int x, int row);
+void SmbPlace(SmbSprite& sprite, int x, int row);
+// An object's size field set to draw `length` metatiles (1-16; a pipe 1-8,
+// keeping whether it is enterable); does nothing to a kind with no size.
+void SmbSetLength(SmbObject& object, int length);
 
 // An enemy's or thing's name by sprite ID (the listing's SpriteID_NorSprXXX;
 // The Lost Levels' $04 is its red Piranha Plant).

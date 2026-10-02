@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 
 #include "Core/Input.h"
@@ -17,6 +18,10 @@ constexpr int kSmbHeight = 240;     // 30 tile rows: the status bar's and the le
 constexpr int kSmbTileRows = kSmbHeight / 8;
 constexpr int kMaxScreens = 48;     // the longest SMB1/SMBLL area is well short of it
 constexpr int kMarginColumns = 16;  // a screen past the stream's end, for its last objects
+// Where BuildSmbAreaCanvas puts an area's streams: the last free bank (Packs'
+// layout clears it with the rest, Packs::ClearExpansion).
+constexpr uint32_t kScratchObjectsAt = 0x7D8000;
+constexpr uint32_t kScratchSpritesAt = 0x7DC000;
 
 constexpr int kSmb3Rows = 27;              // metatile rows of a horizontal level (CODE_209D7A's $1A + 1)
 constexpr uint32_t kDATA_218200 = 0x218200; // a horizontal level's layout per screen
@@ -75,24 +80,22 @@ void DrawTile(LevelCanvas& canvas, const Bg1& bg, int px, int py, uint16_t word)
 // The test start, run until `ready` says the level is in place.
 template <typename Ready>
 bool EnterLevel(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                const Games::ForeignStart& start, Ready ready) {
+                const Games::ForeignStart& start, Ready ready, const std::function<void()>& eachFrame = {}) {
     cart.StartTestLevel(gameX2, start);
     for (int f = 0; f < 2000; ++f) {
         machine.input.DebugSetState(0, 0);
         machine.input.DebugSetState(1, 0);
+        if (eachFrame) eachFrame();
         cart.RunFrame();
         if (cart.ActiveGameX2() == gameX2 && ready()) return true;
     }
     return false;
 }
 
+// The area the game is in, built ahead and read: its columns, as BG1 holds
+// them after each step's VBlank, to a screen past its stream's end.
 template <typename GameT>
-std::optional<LevelCanvas> BuildSmb(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine,
-                                    uint8_t gameX2, const Games::ForeignStart& start, std::string& error) {
-    if (!EnterLevel(cart, machine, gameX2, start, [&] { return game.GameMode() == 0x01 && game.CurrentState() == 0x03; })) {
-        error = "the level did not load";
-        return std::nullopt;
-    }
+std::optional<LevelCanvas> CollectSmb(GameT& game, Platform::Machine& machine, std::string& error) {
     const std::optional<Bg1> bg = ReadBg1(machine, error);
     if (!bg) return std::nullopt;
     auto word = [&](uint32_t address) {
@@ -152,6 +155,54 @@ std::optional<LevelCanvas> BuildSmb(GameT& game, Games::SMAS::Cartridge& cart, P
         }
     }
     return canvas;
+}
+
+template <typename GameT>
+std::optional<LevelCanvas> BuildSmb(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine,
+                                    uint8_t gameX2, const Games::ForeignStart& start, std::string& error,
+                                    const std::function<void()>& eachFrame = {}) {
+    if (!EnterLevel(cart, machine, gameX2, start, [&] { return game.GameMode() == 0x01 && game.CurrentState() == 0x03; }, eachFrame)) {
+        error = "the level did not load";
+        return std::nullopt;
+    }
+    return CollectSmb(game, machine, error);
+}
+
+// BuildSmbAreaCanvas: the game started in its 1-1, then `area` entered as a
+// pipe enters an area, its streams read from the scratch place.
+template <typename GameT>
+std::optional<LevelCanvas> BuildSmbArea(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
+                                        const Packs::SmbArea& area, uint8_t world, bool hard, std::string& error) {
+    auto inLevel = [&] { return game.GameMode() == 0x01 && game.CurrentState() == 0x03; };
+    if (!EnterLevel(cart, machine, gameX2, Games::ForeignStart{}, inLevel)) {
+        error = "the game did not start";
+        return std::nullopt;
+    }
+    if (area.objects.size() > kScratchSpritesAt - kScratchObjectsAt || area.sprites.size() > 0x4000) {
+        error = "the area is too long to draw";
+        return std::nullopt;
+    }
+    machine.bus.MapROMRegion(kScratchObjectsAt, area.objects.data(), area.objects.size());
+    machine.bus.MapROMRegion(kScratchSpritesAt, area.sprites.data(), area.sprites.size());
+    typename GameT::Options options;
+    const uint8_t key = static_cast<uint8_t>(area.areaByte & 0x7F);
+    options.levelSource = [key](const Games::SmbAreaQuery& q, Games::SmbAreaStreams& streams) {
+        if ((q.area & 0x7F) == key) streams = {kScratchObjectsAt, kScratchSpritesAt};
+    };
+    game.SetOptions(options);
+    game.DebugEnterArea(area.areaByte, world, 0, 0, hard);
+    bool in = false;
+    for (int f = 0; f < 900 && !in; ++f) {
+        machine.input.DebugSetState(0, 0);
+        machine.input.DebugSetState(1, 0);
+        cart.RunFrame();
+        in = inLevel();
+    }
+    if (!in) {
+        error = "the area did not load";
+        return std::nullopt;
+    }
+    return CollectSmb(game, machine, error);
 }
 
 // Every metatile of rows [firstRow, firstRow + rows) of an SMB3 layout's
@@ -336,10 +387,18 @@ std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::
     return map;
 }
 
+std::optional<LevelCanvas> BuildSmbAreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, Packs::Game game,
+                                              const Packs::SmbArea& area, uint8_t world, std::string& error) {
+    const bool lost = game == Packs::Game::Smbll;
+    const bool hard = lost && world >= 9; // worlds A-D are hard mode's
+    return lost ? BuildSmbArea(cart.Smbll(), cart, machine, 0x04, area, world, hard, error)
+                : BuildSmbArea(cart.Smb1(), cart, machine, 0x02, area, world, hard, error);
+}
+
 std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                                       const Games::ForeignStart& start, std::string& error) {
-    if (gameX2 == 2) return BuildSmb(cart.Smb1(), cart, machine, gameX2, start, error);
-    if (gameX2 == 4) return BuildSmb(cart.Smbll(), cart, machine, gameX2, start, error);
+                                       const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
+    if (gameX2 == 2) return BuildSmb(cart.Smb1(), cart, machine, gameX2, start, error, eachFrame);
+    if (gameX2 == 4) return BuildSmb(cart.Smbll(), cart, machine, gameX2, start, error, eachFrame);
     if (gameX2 == 8) return BuildSmb3(cart, machine, start, error);
     error = "no canvas for this game yet";
     return std::nullopt;

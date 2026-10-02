@@ -6,6 +6,7 @@
 #include "Core/Bus.h"
 #include "Games/SMB1/Constants.h"
 #include "Games/SMBLL/Constants.h"
+#include "Packs/SmbArea.h"
 
 namespace Packs {
 
@@ -154,8 +155,9 @@ std::optional<Level> SmbVanillaLevel(const Soup::Bus& bus, Game game, uint8_t wo
         if (!area) return std::nullopt;
         // Every area its $xE entries name. CODE_03C5D3 applies only the ones
         // naming the current world (SMBLL's world 9 takes them all), but an
-        // area the level never reaches is only unused, so all are kept. The
-        // byte is kept whole: the game keys the area by all eight bits.
+        // area the level never reaches is only unused, so all are kept, each
+        // byte as written (a byte with bit 7 set is the same area, and the
+        // pack runtime keys by bits 0-6, so a copy of both is not used).
         for (size_t k = 0; k + 2 < area->sprites.size();) {
             const uint8_t first = area->sprites[k];
             if (first == 0xFF) break;
@@ -168,6 +170,20 @@ std::optional<Level> SmbVanillaLevel(const Soup::Bus& bus, Game game, uint8_t wo
         }
         level.smbAreas.push_back(std::move(*area));
     }
+    return level;
+}
+
+std::optional<Level> SmbVanillaLevelReached(const Soup::Bus& bus, Game game, uint8_t world, uint8_t levelIndex,
+                                            const std::string& name) {
+    Level level;
+    level.name = name;
+    level.game = game;
+    for (const uint8_t areaByte : SmbAreasReached(bus, game, world, levelIndex)) {
+        std::optional<SmbArea> area = SmbVanillaArea(bus, game, areaByte, world);
+        if (!area) return std::nullopt;
+        level.smbAreas.push_back(std::move(*area));
+    }
+    if (level.smbAreas.empty()) return std::nullopt;
     return level;
 }
 
@@ -300,6 +316,27 @@ std::optional<Map> Smb3VanillaMap(const Soup::Bus& bus, uint8_t world, const std
         }
     }
     return map;
+}
+
+std::optional<Level> SmbTemplateLevel(const Soup::Bus& bus, Game game, const std::string& name) {
+    std::optional<Level> level = SmbVanillaLevelReached(bus, game, 0, 0, name); // 1-1: index 0 in world 1
+    if (!level || level->smbAreas.empty()) return std::nullopt;
+    level->smbAreas.resize(1);
+    SmbArea& area = level->smbAreas[0];
+    std::string why;
+    std::optional<SmbAreaData> data = DecodeSmbArea(area, why);
+    if (!data) return std::nullopt;
+    std::erase_if(data->objects, [](const SmbObject& o) {
+        if (o.Row() == 0x0E || o.IsPageSkip()) return false;      // scenery and terrain; a skip
+        if (o.Row() == 0x0D) return false;                         // the fixed objects: the flagpole
+        if (o.Row() == 0x0F) return o.AlternateIndex() != 0x20;    // the castle (word 16) stays
+        return true;
+    });
+    data->sprites.clear();
+    data->Repage();
+    area.objects = data->ObjectBytes();
+    area.sprites = data->SpriteBytes();
+    return level;
 }
 
 } // namespace Packs
