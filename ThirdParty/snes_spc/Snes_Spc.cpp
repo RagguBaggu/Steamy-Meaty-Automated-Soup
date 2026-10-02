@@ -121,6 +121,17 @@ void Snes_Spc::timers_loaded()
 	set_tempo( m.tempo );
 }
 
+// (SMAS PC Port: see Snes_Spc.h.)
+void Snes_Spc::save_spc_ram( uint8_t* out ) const
+{
+	memcpy( out, RAM, 0x10000 );
+	if ( m.rom_enabled )
+		memcpy( out + rom_addr, m.hi_ram, sizeof m.hi_ram );
+	for ( int i = 0; i < timer_count; i++ )
+		out [0xF0 + r_t0out + i] = (uint8_t) m.timers [i].counter;
+	memcpy( out + 0xF0, REGS, r_t0out );
+}
+
 // Loads registers from unified 16-byte format
 void Snes_Spc::load_regs( uint8_t const in [reg_count] )
 {

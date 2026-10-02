@@ -455,11 +455,12 @@ void Game::EnterPipeDownwards() {
         currentLevelNumberDisplay_ = 0x00;
         // Not in the cartridge: a guest's warp zone is its level's way out.
         if (EndForeignLevel(ForeignResult::Cleared)) return;
-        // Not in the cartridge: the warp's world is a randomizer slot, so
-        // load the level that plays there.
+        // Not in the cartridge: the warp's world is a randomizer slot, or a
+        // content pack's (Options::levelEntry), so load the level that plays
+        // there.
         RandoAbandonContent();
         if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true; // not in the cartridge: a warp to a locked world (Archipelago)
-        if (RandoEnterSlot()) {
+        if (RandoEnterSlot() || options_.levelEntry) {
             sublevelIDAndTileset_ = ReadLevelIDByte();
         }
         triggeredScreenExitFlag_ = 0x00;

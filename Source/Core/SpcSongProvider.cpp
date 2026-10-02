@@ -288,7 +288,7 @@ std::vector<uint8_t> SpcSongProvider::ExportSpc() {
     file[0x29] = regs.y;
     file[0x2A] = regs.psw;
     file[0x2B] = regs.sp;
-    std::memcpy(file.data() + 0x100, spc_.smp_ram(), 0x10000);
+    spc_.save_spc_ram(file.data() + 0x100); // (RAM, with $F0-$FF the SMP's registers)
     for (int p = 0; p < 4; ++p) file[0x100 + 0xF4 + p] = lastPorts_[p]; // what the engine reads there
     for (int r = 0; r < 0x80; ++r) file[0x10100 + r] = static_cast<uint8_t>(spc_.dsp_register(r));
     std::memcpy(file.data() + 0x101C0, spc_.smp_ram() + 0xFFC0, 0x40);

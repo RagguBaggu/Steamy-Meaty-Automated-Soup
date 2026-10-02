@@ -532,6 +532,191 @@ int main(int argc, char** argv) {
         std::snprintf(text, sizeof text, "every track is ripped as an .spc that plays by itself (%d not made, %d silent in its first ten seconds, of %zu)", unmade, silent,
                       Packs::Tracks().size());
         check(unmade == 0 && silent == 0, text);
+        // A report, not a check: each rip against the engine that made it,
+        // carried on, the same slices on both. A right rip still differs --
+        // an .spc keeps no timer phase (the rip runs a few samples off), no
+        // voice's live state and no echo history, and songs that roll the
+        // engine's random numbers ($18/$19, stepped in its idle loop) roll
+        // them differently at another phase -- so this measures, it does
+        // not judge. Under 5% typical (loudness, a half second at a time, at
+        // the best alignment, which must hold: no drift) is "the same song".
+        // Diagnostics: MUSICCHECK_RIP_DIAG="SMB1 - Overworld" (each half
+        // second), MUSICCHECK_RIP_DIVERGE=<track> (where the two engines'
+        // RAM parts), MUSICCHECK_RIP_SECONDS / MUSICCHECK_RIP_FROM (samples).
+        {
+            int off = 0;
+            double worst = 0.0;
+            std::string offList;
+            for (const Packs::Track& track : Packs::Tracks()) {
+                Soup::Audio::SpcSongProvider native;
+                if (!Packs::LoadSoundEngine(native, store, track.bank)) continue;
+                native.WritePort(1, 0x00);
+                native.WritePort(2, track.song);
+                std::vector<int16_t> slice(static_cast<size_t>(Soup::Audio::SpcSongProvider::kMuteSliceSamples) * 2);
+                std::optional<std::vector<uint8_t>> rip;
+                for (int i = 0; i < 200 && !rip; ++i) {
+                    if (native.PeekRam(0xD4) == track.song && native.PeekRam(Soup::Audio::SpcSongProvider::kSongPlayingAddress) != 0) {
+                        rip = native.ExportSpc();
+                    } else {
+                        native.RenderAudio(slice.data(), Soup::Audio::SpcSongProvider::kMuteSliceSamples, 32000);
+                    }
+                }
+                if (!rip) continue;
+                auto core = std::make_unique<Snes_Spc>();
+                core->init();
+                core->load_spc(rip->data(), static_cast<long>(rip->size()));
+                core->clear_echo();
+                const int seconds = std::getenv("MUSICCHECK_RIP_SECONDS") ? std::atoi(std::getenv("MUSICCHECK_RIP_SECONDS")) : 5;
+                const int kSlices = 32000 * seconds / Soup::Audio::SpcSongProvider::kMuteSliceSamples;
+                std::vector<int16_t> a, b, chunkA(slice.size()), chunkB(slice.size());
+                const char* diverge = std::getenv("MUSICCHECK_RIP_DIVERGE");
+                const bool watch = diverge && track.Label() == diverge;
+                bool parted = false;
+                for (int s = 0; s < kSlices; ++s) {
+                    native.RenderAudio(chunkA.data(), Soup::Audio::SpcSongProvider::kMuteSliceSamples, 32000);
+                    core->play(static_cast<int>(chunkB.size()), chunkB.data());
+                    if (watch && (s % 1000) == 999) {
+                        // Every second: the engine's working RAM ($00-$3FF)
+                        // where the two differ.
+                        std::string where;
+                        for (int addr = 0; addr < 0x400 && where.size() < 900; ++addr) {
+                            if (addr >= 0xF0 && addr <= 0xFF) continue;
+                            if (native.PeekRam(static_cast<uint16_t>(addr)) != core->smp_ram()[addr]) {
+                                char one[32];
+                                std::snprintf(one, sizeof one, " $%03X:%02X/%02X", addr, native.PeekRam(static_cast<uint16_t>(addr)),
+                                              core->smp_ram()[addr]);
+                                where += one;
+                            }
+                        }
+                        int whole = 0, lo = 0x10000, hi = 0;
+                        for (int addr = 0; addr < 0x10000; ++addr) {
+                            if (native.PeekRam(static_cast<uint16_t>(addr)) != core->smp_ram()[addr]) {
+                                ++whole;
+                                lo = std::min(lo, addr);
+                                hi = std::max(hi, addr);
+                            }
+                        }
+                        const std::vector<uint8_t> dspNow = native.ExportSpc();
+                        std::printf("    %.0f s:%s  [%d bytes of RAM differ, $%04X-$%04X; ESA $%02X EDL $%02X EFB $%02X FLG $%02X / rip FLG $%02X]\n",
+                                    (s + 1) * Soup::Audio::SpcSongProvider::kMuteSliceSamples / 32000.0, where.c_str(), whole, lo, hi,
+                                    dspNow[0x10100 + 0x6D], dspNow[0x10100 + 0x7D], dspNow[0x10100 + 0x0D], dspNow[0x10100 + 0x6C],
+                                    core->dsp_register(0x6C));
+                    }
+                    if (watch && !parted) {
+                        // The first slice where the two engines' RAM or DSP
+                        // registers part (the timer/port page $F0-$FF aside).
+                        std::string where;
+                        for (int addr = 0; addr < 0x10000 && where.size() < 400; ++addr) {
+                            if (addr >= 0xF0 && addr <= 0xFF) continue;
+                            if (native.PeekRam(static_cast<uint16_t>(addr)) != core->smp_ram()[addr]) {
+                                char one[32];
+                                std::snprintf(one, sizeof one, " $%04X:%02X/%02X", addr, native.PeekRam(static_cast<uint16_t>(addr)),
+                                              core->smp_ram()[addr]);
+                                where += one;
+                            }
+                        }
+                        const std::vector<uint8_t> now = native.ExportSpc();
+                        for (int r = 0; r < 0x80 && where.size() < 600; ++r) {
+                            if (now[0x10100 + r] != core->dsp_register(r)) {
+                                char one[32];
+                                std::snprintf(one, sizeof one, " dsp$%02X:%02X/%02X", r, now[0x10100 + r], core->dsp_register(r));
+                                where += one;
+                            }
+                        }
+                        if (!where.empty()) {
+                            parted = true;
+                            std::printf("    parted at %.3f s (native/rip):%s\n", s * Soup::Audio::SpcSongProvider::kMuteSliceSamples / 32000.0,
+                                        where.c_str());
+                        }
+                    }
+                    a.insert(a.end(), chunkA.begin(), chunkA.end());
+                    b.insert(b.end(), chunkB.begin(), chunkB.end());
+                }
+                // An .spc keeps no timer phase and no voice's live state, so a
+                // right rip runs a few samples off the engine and may start a
+                // held note afresh. Judged a half second at a time, from a
+                // quarter second in: each half second at its best alignment
+                // (near the whole run's, within +/-30 ms), the alignment must
+                // hold (no drift: the tempo is right) and the typical half
+                // second must match (the samples and notes are right).
+                const long n = static_cast<long>(a.size() / 2);
+                auto mismatch = [&](long from, long to, long lag, long step) {
+                    double diff = 0.0, energy = 0.0;
+                    for (long k = from; k < to; k += step) {
+                        for (int c = 0; c < 2; ++c) {
+                            const double d = static_cast<double>(a[k * 2 + c]) - b[(k + lag) * 2 + c];
+                            diff += d * d;
+                            energy += static_cast<double>(a[k * 2 + c]) * a[k * 2 + c];
+                        }
+                    }
+                    return energy > 0 ? std::sqrt(diff / energy) : 0.0;
+                };
+                long lag = 0;
+                double best = 1e9;
+                for (long l = -960; l <= 960; ++l) {
+                    const double r = mismatch(8000, n - 960, l, 16);
+                    if (r < best) {
+                        best = r;
+                        lag = l;
+                    }
+                }
+                std::vector<double> ratios;
+                std::vector<long> lags;
+                const long from = std::getenv("MUSICCHECK_RIP_FROM") ? std::atol(std::getenv("MUSICCHECK_RIP_FROM")) : 8000;
+                for (long w = from; w + 16000 + 960 < n; w += 16000) {
+                    double wBest = 1e9;
+                    long wLag = lag;
+                    for (long l = std::max(-960L, lag - 24); l <= std::min(960L, lag + 24); ++l) {
+                        const double r = mismatch(w, w + 16000, l, 2);
+                        if (r < wBest) {
+                            wBest = r;
+                            wLag = l;
+                        }
+                    }
+                    // The loudness envelope at that alignment (10 ms blocks): what
+                    // a sub-millisecond phase cannot change, and a wrong note,
+                    // a silent voice or another instrument's attack does.
+                    double envDiff = 0.0, envEnergy = 0.0;
+                    for (long blk = w; blk + 320 <= w + 16000; blk += 320) {
+                        double ea = 0.0, eb = 0.0;
+                        for (long k = blk; k < blk + 320; ++k) {
+                            for (int c = 0; c < 2; ++c) {
+                                ea += static_cast<double>(a[k * 2 + c]) * a[k * 2 + c];
+                                eb += static_cast<double>(b[(k + wLag) * 2 + c]) * b[(k + wLag) * 2 + c];
+                            }
+                        }
+                        ea = std::sqrt(ea / 640.0);
+                        eb = std::sqrt(eb / 640.0);
+                        envDiff += (ea - eb) * (ea - eb);
+                        envEnergy += ea * ea;
+                    }
+                    const double env = envEnergy > 0 ? std::sqrt(envDiff / envEnergy) : 0.0;
+                    ratios.push_back(env);
+                    lags.push_back(wLag);
+                    if (const char* diag = std::getenv("MUSICCHECK_RIP_DIAG"); diag && track.Label() == diag) {
+                        std::printf("    %.2f s: lag %ld, waveform %.1f%% off, loudness %.1f%% off\n", w / 32000.0, wLag, 100.0 * wBest, 100.0 * env);
+                    }
+                }
+                std::vector<double> sorted = ratios;
+                std::sort(sorted.begin(), sorted.end());
+                const double median = sorted.empty() ? 0.0 : sorted[sorted.size() / 2];
+                int steady = 0;
+                for (const long l : lags) steady += std::abs(l - lag) <= 2 ? 1 : 0;
+                const bool ok = median < 0.05 && steady * 10 >= static_cast<int>(lags.size()) * 7;
+                worst = std::max(worst, median);
+                if (!ok) {
+                    ++off;
+                    char one[128];
+                    std::snprintf(one, sizeof one, "\n    %s: typical half second %.1f%% off, %d of %zu at the run's alignment", track.Label().c_str(),
+                                  100.0 * median, steady, lags.size());
+                    offList += one;
+                }
+            }
+            std::snprintf(text, sizeof text,
+                          "the rips against their engines: %d of %zu past 5%% typical (the worst %.1f%%; --verbose lists them)", off,
+                          Packs::Tracks().size(), 100.0 * worst);
+            std::printf("  (report) %s%s\n", text, verbose ? offList.c_str() : "");
+        }
         // SMB3's Athletic replacing SMB1's overworld music.
         const Packs::Track* athletic = Packs::FindTrack("SMB3_MusicBank_Level", 0x01);
         auto file = std::make_shared<const std::vector<uint8_t>>(*TrackSpcCached(store, *athletic));

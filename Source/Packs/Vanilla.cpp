@@ -1,6 +1,7 @@
 #include "Packs/Vanilla.h"
 
 #include <set>
+#include <utility>
 
 #include "Core/Bus.h"
 #include "Games/SMB1/Constants.h"
@@ -41,13 +42,17 @@ Tables TablesFor(Game game) {
 constexpr size_t kMaxStream = 0x2000;
 
 std::vector<uint8_t> ReadObjects(const Soup::Bus& bus, uint32_t at) {
-    // The two header bytes, then two-byte objects until one starts $FD.
+    // The two header bytes, then objects until one starts $FD: two bytes, or
+    // three for a row-$F one (the SMAS alternate objects, CODE_048E15 /
+    // CODE_0E88C0), as the decoder steps them (CODE_03A5CC).
     std::vector<uint8_t> out{bus.Read8(at), bus.Read8(at + 1)};
-    for (uint32_t k = 2; k < kMaxStream; k += 2) {
+    for (uint32_t k = 2; k < kMaxStream;) {
         const uint8_t first = bus.Read8(at + k);
         out.push_back(first);
         if (first == 0xFD) return out;
-        out.push_back(bus.Read8(at + k + 1));
+        const uint32_t size = (first & 0x0F) == 0x0F ? 3 : 2;
+        for (uint32_t i = 1; i < size; ++i) out.push_back(bus.Read8(at + k + i));
+        k += size;
     }
     return {};
 }
@@ -98,7 +103,11 @@ uint8_t SmbEntryArea(const Soup::Bus& bus, Game game, uint8_t world, uint8_t lev
     return bus.Read8(t.levelIds + y);
 }
 
-std::optional<SmbArea> SmbVanillaArea(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world) {
+namespace {
+
+// Area `areaByte`'s object stream and sprite list, as LoadLevelHeader finds
+// them in `world`.
+std::pair<uint32_t, uint32_t> SmbAreaAddresses(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world) {
     const Tables t = TablesFor(game);
     const uint8_t type = static_cast<uint8_t>((areaByte & 0x60) >> 5);
     uint8_t index = static_cast<uint8_t>(areaByte & 0x1F);
@@ -111,6 +120,17 @@ std::optional<SmbArea> SmbVanillaArea(const Soup::Bus& bus, Game game, uint8_t a
     const uint32_t sprites = bank | bus.Read8(t.spriteLo + y) | (bus.Read8(t.spriteHi + y) << 8);
     y = static_cast<uint8_t>(bus.Read8(t.objectRelative + type) + index);
     const uint32_t objects = bank | bus.Read8(t.objectLo + y) | (bus.Read8(t.objectHi + y) << 8);
+    return {objects, sprites};
+}
+
+} // namespace
+
+uint32_t SmbObjectStreamAddress(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world) {
+    return SmbAreaAddresses(bus, game, areaByte, world).first;
+}
+
+std::optional<SmbArea> SmbVanillaArea(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world) {
+    const auto [objects, sprites] = SmbAreaAddresses(bus, game, areaByte, world);
     SmbArea area;
     area.areaByte = areaByte;
     area.objects = ReadObjects(bus, objects);

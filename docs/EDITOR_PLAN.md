@@ -2065,3 +2065,209 @@ Central `.spc` with custom samples while every sound effect still plays,
 and the same run with and without it has the same state digest. SMB2's
 dropdowns come with E8's SMB2 tab; the format and runtime already carry
 its areas' music.
+
+### E5: what the research found (2026-10-01)
+
+**An area's format** (as `CODE_04C041`/`CODE_0EC3BD` and the decoders
+`CODE_03A5CC`/`CODE_0DA316` read it):
+
+- **Two header bytes:**
+  - byte 0: foreground scenery (bits 0-2; 4-7 set the background colour,
+    and SMB1 folds them all to 4), entrance (3-5), timer (6-7);
+  - byte 1: terrain (0-3), background scenery (4-5; SMB1 folds 1 to 0),
+    area style (6-7; 3 is the cloud override).
+- **Objects:** two bytes, three when byte 0's row nibble is `$F`.
+  - byte 0: column (high nibble), row (low nibble);
+  - the page flag is bit 7 of the object's last byte;
+  - rows 0-`$B`: byte 1 = type (bits 4-6) and size (0-3). Type 0 is a
+    single block picked by the size, 7 a pipe, 1-6 platforms, rows and
+    columns of bricks, stones and coins;
+  - row `$C`: holes, rope, bridges, water, coin-block rows;
+  - row `$D`: a page skip (byte 1 bit 6 clear: page = bits 0-4), or one of
+    the fixed objects (J-pipe, flagpole, axe, chain, bridge, scroll stops,
+    generators, the loop command; SMBLL adds wind on and off);
+  - row `$E`: a scenery or terrain change;
+  - row `$F`: the SMAS alternate objects (48 in SMB1, 64 in SMBLL; a
+    table of which do something);
+  - `$FD` at an object's start ends the stream.
+- **Sprites:** two bytes (column/row; page flag, hard-mode bit, ID), three
+  for a row-`$E` area change (area byte, world in bits 5-7, page), a
+  row-`$F` page jump, `$FF` at an entry's start ends the list.
+- **Round-trip hazards:** several encodings mean the same thing, and
+  vanilla uses them, so the editor keeps every object's raw bytes and
+  writes them back unless the object was edited:
+  - header values the games fold;
+  - unused bits in scenery changes;
+  - column nibbles on page skips;
+  - a page flag versus an explicit skip;
+  - SMB1's single-block aliases.
+
+  Objects must stay in stream order: the decoder never sorts, and a maze's
+  loop command restarts at fixed stream offsets.
+- **Caps:** five objects decoding at once, a sprite list of 256 bytes.
+
+**Two bugs this found, both fixed in step 1:**
+
+- **`Packs::ReadObjects` stepped two bytes per object**, so a row-`$F`
+  object could hide the real `$FD`. It got the stream's end wrong for 15
+  of SMB1's 34 areas and 32 of The Lost Levels' 71, reading on into other
+  data (the copy still held the real stream, which is why E0's relocation
+  A/B played the same).
+- **A warp zone skipped `Options::levelEntry`.** The warp writes the area
+  byte from the ROM tables, and only a randomizer slot re-read it, so a
+  pack level in a warped-to slot started with the cartridge's area. The
+  warp now re-reads through the hook when one is set (both games).
+
+**The campaign** (what a world-advance hook must cover):
+
+- **Picking a level:** `ReadLevelIDByte` (the level-ID tables, wrapping
+  worlds past 8 / D to 1-1) is where `levelEntry` already sits.
+- **Advancing a world:**
+  - SMB1: `Cutscene_Finish` (`CODE_038B15`), whose `world >= 7` test
+    chooses the ending, and the Peach-or-Toad choice;
+  - SMBLL: `AdvanceToNextWorld` (`CODE_0D885C`), the ending menu
+    (`CODE_0E819D`), the `$0EC4` final-castle flag, and 9-4's roll into A
+    (`CODE_0DB0B0`);
+  - both: the warp zones' world tables, and the randomizer's
+    `Foreign.cpp` copies of the cleared-boss step.
+- **Behaviour keyed by world:** about 40 comparisons and world-indexed
+  tables (Bowser's fire and hammers, the fake Bowsers, the loops, the
+  hidden 1-up, the preview's sprites, the Toad scene). A pack world needs
+  a "counts as world N", as SMB3's maps have `levelsWorld`.
+- **The shown world:** one tile on the status bar and the preview
+  (`$0A-$0D` are A-D), all of it already through
+  `RandoShownWorld`/`RandoShownLevel`.
+- **The save:** world, shown level and level index per file, kept only if
+  ahead. Game select draws worlds up to 13, and a world byte with bit 7
+  set means an empty file. Pack progress needs its own store, as SMB3's
+  pack maps have (`Packs/MapProgress.h`).
+
+### E5: the steps
+
+1. **The format and its round trip.** `Packs/SmbArea` decodes an area into
+   its header fields, objects and sprites, each named per game and keeping
+   its raw bytes, and encodes it back. Checks: every vanilla area of both
+   games re-encodes byte-identically, and an edited object re-encodes to
+   what the decoder reads back. Plus the two fixes above.
+2. **The level editor.** The canvas with its objects and sprites marked;
+   pick, drag, resize, add from a palette of thumbnails the real loader
+   draws, delete; the header's fields; the level's areas and their links
+   (pipes, vines, `$xE`); undo; a new level from a vanilla one or a
+   template; meters (sprite list, objects per column). It saves into the
+   pack's levels and slots, and F5 plays the level being edited. Check: an
+   edited area renders the same in the editor as in the game.
+3. **The campaign format.** A pack's SMB1 / The Lost Levels worlds: each an
+   ordered list of levels (the pack's or the cartridge's), what it counts
+   as for world-keyed behaviour, the name it shows, and Replace or Add.
+4. **The campaign runtime.** The world-advance hook at the sites above,
+   more worlds than the cartridge has, the shown world, warps into pack
+   worlds, and the pack's own progress store.
+5. **Add mode and the done-when.** The pack's worlds after the
+   cartridge's: SMB1's after Peach's 8-4 (instead of the second quest),
+   The Lost Levels' after D-4. A new level plays, and an Add pack's world
+   9 follows vanilla 8-4.
+
+### E5, step 1: the format and its round trip (2026-10-01)
+
+- **The codec (`Packs/SmbArea.h`):**
+  - `DecodeSmbArea` reads a `Pack::SmbArea` into its header
+    (`SmbHeader`, each field a getter/setter), its objects (`SmbObject`)
+    and its sprite entries (`SmbSprite`). Each keeps its own bytes,
+    because several encodings mean the same thing and vanilla uses them;
+    `ObjectBytes`/`SpriteBytes` write them back. A byte past a terminator
+    is an error, not data.
+  - `Place` works out each entry's page and stream offset as the games'
+    parsers do.
+  - `DescribeSmbObject` / `DescribeSmbSprite` name them per game.
+- **The rule the check found:** the sprite list's guard (`$073B`)
+  outlives a page jump. `CODE_03C51F` steps past the jump and parses the
+  next entry at once, so that entry's page flag is swallowed, and a jump
+  straight after a jump is no jump. The research had missed it. Areas in
+  both games depend on it (SMB1's `$40` and `$65`, The Lost Levels' `$40`,
+  `$26` and `$63` among them), and the codec put their later sprites a page
+  late until it was modelled.
+- **The games' own word on it:** a debug hook in each game reports every
+  object the decoder claims (`CODE_03A78D`) and every sprite entry the
+  parser positions (`CODE_03C541`), with its stream offset, page and
+  column (`Game::SetDebugPlacementHooks`). `Game::DebugParseSpriteList`
+  runs the parser alone, the screen's edges set from Layer 1 first.
+- **The two fixes** from the research (`ReadObjects`, the warp's
+  `levelEntry`). The warp's check comes with step 4, which plays warps
+  into pack worlds.
+- **Checks -- `Tools/SmbAreaCheck`:** every area each game's level table
+  and its areas' `$xE` entries reach, in the worlds they apply in.
+  - **Round trip:** SMB1's 34 and The Lost Levels' 70 areas decode and
+    encode back byte-identically. The old two-byte reader got 15 and 31
+    of those stream ends wrong.
+  - **Placement:** each area entered with the game's own loader and
+    scrolled through. Every object (1,948 and 4,317) and every sprite
+    entry (456 and 881) the game places is where the codec says, page
+    and column.
+  - **Ten objects are never placed**, all in The Lost Levels. They are
+    vanilla objects the cartridge itself never draws: five objects are
+    already decoding (the five slots), and the page passes them by. For
+    example, area `$00` has four rows of stone 16 wide at column 0, so its
+    objects at columns 9, 13 and 15 are dropped. Step 2's meter for
+    objects at once is for exactly this.
+  - `SMBAREACHECK_DUMP=AA` lists an area's entries with both positions.
+- **Unchanged:** the pack-mode relocation A/B with a fresh vanilla pack
+  made by the fixed reader (152/152 IDENTICAL, both controls holding),
+  SMB1's state digest, PackCheck and `RandomizerCheck --only detour`.
+
+### §9a: the editor's internal mode (2026-10-01)
+
+`SMASEditor --randomizer-maps` edits the randomizer's own SMB3 maps:
+- the folder is `Source/Randomizer/Maps/hub`;
+- it opens on the maps tab;
+- a panel may be "A randomizer slot" (`PanelContent::Kind::RandomizerSlot`),
+  and never a pack's level.
+
+Played in the editor, a slot panel opens a stand-in level. Dealing levels
+into slots, the hub's progress in the run's file and its Archipelago logic
+are §9a's items 2-4, still to come.
+
+### The map editor, from play-testing (2026-10-02)
+
+- **Pipes to other worlds.** A panel's "Opens" has "A pipe to another
+  world", which is both a link to a map and the warp zone's own pipes.
+  - "Goes to" lists the pack's maps, the cartridge's worlds 1-8 and "World
+    N, by the warp zone's rule" (the warp zone's pipes, which a copied hub
+    starts with; a note says what the rule does in each mode).
+  - A cartridge world the pack has no node for is added as one, and
+    reused the next time.
+  - "Comes out at" (its start or a square) and "On the way" (straight
+    there or a pipe level) are radio choices.
+  - The SMB3 level list leaves the warp zone's pipes out.
+  - **A crash came with it:** adding the node mid-draw moved the pack's
+    maps under the inspector's pointer to the current one. It is now added
+    at the next frame's inspector. `Tools/EditorScripts/map_pipes.txt`
+    takes the list's path, and segfaulted on the old placement.
+- **Screen edges** (the canvas toolbar's "Screen edges", on by default):
+  a line where each 16-column screen meets the next and each screen's
+  number, from 0 as the panel inspector counts them, on pack maps and on
+  the cartridge's worlds (`Editor::DrawScreenEdges`).
+- **Script verbs:** `pick-panel N`, `link-world W`, `expect-maps N`,
+  `zoom N`.
+
+### E4, after: a report that a song "uses the wrong samples" (2026-10-02)
+
+Nothing wrong was found, and nothing changed in what plays:
+
+- **Every game's songs use the same samples.** Each game's music bank
+  writes only songs (`$C000`); the samples are the shell's (`$3C00`
+  directory, `$4000` data), and no game uploads more.
+- **A ripped track is the engine's own song.** `MusicCheck` now reports
+  each rip against the engine that made it, carried on (it is a report,
+  not a check). The tempo never drifts, and the rip's engine RAM stays
+  the engine's apart from scratch bytes, its echo buffer at a shifted
+  position and its random numbers.
+  - What still differs is what an `.spc` cannot hold: the rip runs a few
+    samples off, keeps no voice mid-note and no echo history, and the
+    songs that roll the engine's random numbers (`$18`/`$19`, stepped in
+    its idle loop) roll them differently: Bowser's battles, the airship,
+    Hammer Bros, Battle Mode. 64 of 76 are within 5% on loudness.
+- **One real fix on the way:** `SpcSongProvider::ExportSpc` wrote RAM
+  `$F0-$FF` as RAM, where an `.spc` keeps the SMP's registers (the timer
+  targets, the control register, the timers' counters). It now writes
+  them as blargg's `save_spc` does: `Snes_Spc::save_spc_ram`, a local
+  change to the vendored core recorded in its README.

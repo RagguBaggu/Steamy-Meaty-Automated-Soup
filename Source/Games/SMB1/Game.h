@@ -147,6 +147,20 @@ public:
     void DebugEnterArea(uint8_t area, uint8_t world, uint8_t level, uint8_t display, bool hard);
     // The VBlank routine on its own (the scanner's queues drained as a frame's would be).
     void DebugRunVBlank() { VBlankRoutine(); }
+    // Not in the cartridge: the editor's area checks (Packs/SmbArea.h, E5).
+    // Each object the decoder claims a slot for (its offset in the stream past
+    // the header, the page $072A and column $0726 it is placed at) and each
+    // sprite entry the parser positions (its offset in the list, the page
+    // and column it spawns at). Unset, nothing is called.
+    using DebugPlacementHook = std::function<void(uint16_t offset, uint8_t page, uint8_t column)>;
+    // The sprite-list parser on its own (the sprite engine without the
+    // player): slot 0 emptied before each try, until the list waits for the
+    // camera or ends.
+    void DebugParseSpriteList();
+    void SetDebugPlacementHooks(DebugPlacementHook objects, DebugPlacementHook sprites) {
+        debugObjectHook_ = std::move(objects);
+        debugSpriteHook_ = std::move(sprites);
+    }
     uint16_t DebugPipelineColumn() const;
     uint8_t DebugPipelineRingSlot() const;
     // The area and variant pickups are keyed on now (ReportPickup), for the check tints' harness.
@@ -1200,6 +1214,7 @@ private:
 
     // --- port state, not WRAM ---
     bool exitToShellRequested_ = false;
+    DebugPlacementHook debugObjectHook_, debugSpriteHook_; // SetDebugPlacementHooks
     Options options_;                           // SetOptions
     std::vector<uint32_t> checks_;              // TakeChecks
     int deaths_ = 0;                            // TakeDeaths

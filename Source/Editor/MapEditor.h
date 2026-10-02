@@ -33,6 +33,11 @@ class Bus;
 // shown but not edited. The pack itself (opening, saving) is the caller's.
 namespace Editor {
 
+// Where a map's screens meet (each 16 columns, 256 map pixels): a line at
+// every edge and each screen's number (from 0, as the panel inspector counts
+// them), over a map drawn from `origin` at `scale`, `height` map pixels tall.
+void DrawScreenEdges(ImDrawList* draw, ImVec2 origin, float scale, int screens, int height);
+
 class MapEditor {
 public:
     struct Host {
@@ -46,6 +51,9 @@ public:
         std::function<void(int map)> show;
         // The music pickers' resolve and preview (its pack is the editor's).
         MusicPickerHost music;
+        // The randomizer's own maps (docs/EDITOR_PLAN.md §9a, internal): a
+        // panel may be a randomizer slot, and never a level of the pack's.
+        bool randomizerMaps = false;
     };
     explicit MapEditor(Host host) : host_(std::move(host)) {}
     ~MapEditor();
@@ -75,6 +83,12 @@ public:
     const Packs::Map* EditedMap() { return Current(); }
     void SetTool(int tool) { tool_ = static_cast<Tool>(tool); }
     void SetBrush(uint8_t tile) { brush_ = tile; }
+    void SetScreenEdges(bool on) { screenEdges_ = on; } // DrawScreenEdges over the canvas
+    void SelectPanel(int panel) { panel_ = panel; }
+    // The picked panel made a pipe to cartridge world `world` (0-7), as its
+    // "Goes to" list does: the world's node added to the pack if it has none.
+    // (Queued as the list queues it: applied by the next DrawInspector.)
+    void LinkPickedPanelToWorld(uint8_t world) { pendingNode_ = PendingNode{map_, panel_, world}; }
     bool SquareOnScreen(const Packs::MapCell& cell, ImVec2& centre) const;
     // The picked panel's link: pick the square it arrives on, on its target
     // map (the inspector's "Pick it on that map"). False: no link picked.
@@ -126,6 +140,16 @@ private:
     std::optional<ArrivalPick> pickingArrival_;
     int returnMap_ = -1, returnPanel_ = -1;
     void EndArrivalPick();
+    // A cartridge world picked as a pipe's destination that the pack has no
+    // node for yet: added (and the panel linked to it) at the start of the
+    // next frame's inspector, since adding a map moves the pack's maps and
+    // the rest of this frame's drawing holds a pointer into them.
+    struct PendingNode {
+        int map = -1, panel = -1;
+        uint8_t world = 0;
+    };
+    std::optional<PendingNode> pendingNode_;
+    void AddPendingNode();
     int spriteSlot_ = 2;
     int lock_ = -1;
     // The drawn map and the tile picker, and what they were drawn from.
@@ -135,6 +159,7 @@ private:
     ImVec2 lastOrigin_{0, 0};
     float lastScale_ = 0.0f;
     bool stale_ = true;
+    bool screenEdges_ = true;
     std::map<int, MapGraphics> composed_; // preset << 1 | sky look -> graphics with the preset's palette
 };
 

@@ -1,6 +1,7 @@
 #include "Editor/MapEditor.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -83,6 +84,20 @@ bool InputString(const char* label, std::string& value, size_t max = 63) {
 
 } // namespace
 
+void DrawScreenEdges(ImDrawList* draw, ImVec2 origin, float scale, int screens, int height) {
+    const ImU32 line = IM_COL32(255, 220, 0, 170), text = IM_COL32(255, 230, 90, 255), shade = IM_COL32(0, 0, 0, 150);
+    const float bottom = origin.y + static_cast<float>(height) * scale;
+    for (int s = 0; s < screens; ++s) {
+        const float x = origin.x + static_cast<float>(s * LevelCanvas::kScreenWidth) * scale;
+        if (s > 0) draw->AddLine(ImVec2(x, origin.y), ImVec2(x, bottom), line, 2.0f);
+        char label[16];
+        std::snprintf(label, sizeof label, "screen %d", s);
+        const ImVec2 at(x + 4.0f, origin.y + 3.0f), size = ImGui::CalcTextSize(label);
+        draw->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + size.x + 2.0f, at.y + size.y + 1.0f), shade, 2.0f);
+        draw->AddText(at, text, label);
+    }
+}
+
 MapEditor::~MapEditor() {
     for (uint64_t t : screens_) Platform::DestroyTexture(t);
     if (tiles_) Platform::DestroyTexture(tiles_);
@@ -126,6 +141,42 @@ bool MapEditor::PickArrival() {
     pickingArrival_ = ArrivalPick{map_, panel_, static_cast<int>(target - pack_->maps.data())};
     if (host_.show) host_.show(pickingArrival_->target);
     return true;
+}
+
+void MapEditor::AddPendingNode() {
+    // A cartridge world picked as a pipe's destination: added to the pack as
+    // a node (as the maps list's "Add it as a node" does), and the pipe
+    // linked to it.
+    if (!pendingNode_ || !pack_ || !host_.cartridge) return;
+    const PendingNode pending = *pendingNode_;
+    pendingNode_.reset();
+    // The world's node if the pack has one already, else a new one.
+    std::string name;
+    for (const Packs::Map& m : pack_->maps) {
+        if (m.Node() && m.cartridgeWorld == pending.world) name = m.name;
+    }
+    std::optional<Packs::Map> node;
+    if (name.empty()) {
+        name = "World " + std::to_string(pending.world + 1) + " (the cartridge's)";
+        for (int n = 2; pack_->FindMap(name); ++n) {
+            name = "World " + std::to_string(pending.world + 1) + " (the cartridge's, " + std::to_string(n) + ")";
+        }
+        node = Packs::Smb3VanillaMap(*host_.cartridge, pending.world, name);
+        if (!node) return;
+        node->cartridgeWorld = static_cast<int8_t>(pending.world);
+    }
+    if (pending.map < 0 || pending.map >= static_cast<int>(pack_->maps.size())) return;
+    Packs::Map& from = pack_->maps[static_cast<size_t>(pending.map)];
+    if (pending.panel < 0 || pending.panel >= static_cast<int>(from.panels.size())) return;
+    Change();
+    Packs::PanelContent& content = from.panels[static_cast<size_t>(pending.panel)].content;
+    const bool viaPipe = content.kind == Packs::PanelContent::Kind::MapLink && content.viaPipe;
+    content = {};
+    content.kind = Packs::PanelContent::Kind::MapLink;
+    content.level = name;
+    content.viaPipe = viaPipe;
+    if (node) pack_->maps.push_back(std::move(*node)); // (the map being edited keeps its index)
+    Edited();
 }
 
 void MapEditor::EndArrivalPick() {
@@ -392,6 +443,7 @@ void MapEditor::DrawCanvas(int zoom) {
         ImGui::Image(static_cast<ImTextureID>(screens_[s]), size);
     }
     ImDrawList* draw = ImGui::GetWindowDrawList();
+    if (screenEdges_) DrawScreenEdges(draw, origin, scale, static_cast<int>(screens_.size()), screensHeight_);
     // Map pixels (x from the left edge, y from row 0) to the screen.
     auto at = [&](int x, int y) {
         return ImVec2(origin.x + static_cast<float>(x) * scale, origin.y + static_cast<float>(y - MapCanvas::kTopY) * scale);
@@ -562,6 +614,9 @@ bool MapEditor::SquareOnScreen(const Packs::MapCell& cell, ImVec2& centre) const
 }
 
 void MapEditor::DrawInspector() {
+    // A cartridge world picked as a pipe's destination last frame, added
+    // before anything here holds a map: adding one moves the pack's maps.
+    AddPendingNode();
     Packs::Map* map = Current();
     if (!map) return;
     if (stale_) Rebuild();
@@ -710,23 +765,67 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
     ImGui::Text("Screen %u, column %u, row %u", panel.cell.screen, panel.cell.column, panel.cell.row);
     ImGui::Text("Opens: %s", PanelName(panel.content).c_str());
 
-    static const char* const kKinds[] = {"A panel of SMB3's", "A level of the pack's", "Another game's level", "Another map",
-                                         "A pipe to a square"};
-    int kind = 0;
+    // What a panel may open. A pack's maps take its own levels; the
+    // randomizer's maps take randomizer slots instead (§9a). "A pipe to
+    // another world" is both a link to a map (the pack's, or a cartridge
+    // world as a node) and the warp zone's own pipes, which go by the rule
+    // the cartridge's warp zone has.
+    using Kind = Packs::PanelContent::Kind;
+    enum class Opens { Smb3, PackLevel, Slot, OtherGame, World, Square };
+    struct KindOption {
+        const char* label;
+        Opens opens;
+    };
+    std::vector<KindOption> kinds = {{"An SMB3 level, Toad house or game", Opens::Smb3}};
+    kinds.push_back(host_.randomizerMaps ? KindOption{"A randomizer slot", Opens::Slot}
+                                         : KindOption{"A level of the pack's", Opens::PackLevel});
+    kinds.insert(kinds.end(), {{"A level from another game", Opens::OtherGame},
+                               {"A pipe to another world", Opens::World},
+                               {"A pipe to a square on this map", Opens::Square}});
+    const bool warpPipe = panel.content.kind == Kind::Vanilla && (panel.content.vanilla >> 12) == 8;
+    Opens opens = Opens::Smb3;
     switch (panel.content.kind) {
-        case Packs::PanelContent::Kind::PackLevel: kind = 1; break;
-        case Packs::PanelContent::Kind::OtherGame: kind = 2; break;
-        case Packs::PanelContent::Kind::MapLink: kind = 3; break;
-        case Packs::PanelContent::Kind::Pipe: kind = 4; break;
-        default: break;
+        case Kind::Vanilla: opens = warpPipe ? Opens::World : Opens::Smb3; break;
+        case Kind::PackLevel: opens = Opens::PackLevel; break;
+        case Kind::RandomizerSlot: opens = Opens::Slot; break;
+        case Kind::OtherGame: opens = Opens::OtherGame; break;
+        case Kind::MapLink: opens = Opens::World; break;
+        case Kind::Pipe: opens = Opens::Square; break;
     }
-    if (ImGui::Combo("Opens", &kind, kKinds, 5)) {
+    const char* shown = "?";
+    for (const KindOption& option : kinds) {
+        if (option.opens == opens) shown = option.label;
+    }
+    // The warp zone's own pipes, one a world (the cartridge's World 9).
+    auto warpPipes = [&]() {
+        std::array<std::optional<uint16_t>, 8> byWorld{};
+        const Packs::Map* zone = CartridgeWarpZone();
+        if (!zone || !host_.cartridge) return byWorld;
+        for (const Packs::MapPanel& p : zone->panels) {
+            uint8_t to = 0;
+            uint32_t ignored = 0;
+            std::string why;
+            if (Packs::VanillaPanels(*host_.cartridge)(p.content, to, ignored, ignored, why) && to < 8 && !byWorld[to]) {
+                byWorld[to] = p.content.vanilla;
+            }
+        }
+        return byWorld;
+    };
+    std::optional<Opens> picked;
+    if (ImGui::BeginCombo("Opens", shown)) {
+        for (const KindOption& option : kinds) {
+            if (ImGui::Selectable(option.label, option.opens == opens)) picked = option.opens;
+        }
+        ImGui::EndCombo();
+    }
+    if (picked && *picked != opens) {
         Change();
         Packs::PanelContent content;
-        switch (kind) {
-            case 0: content.vanilla = 0x0204; break;
-            case 1:
-                content.kind = Packs::PanelContent::Kind::PackLevel;
+        switch (*picked) {
+            case Opens::Smb3: content.vanilla = 0x0204; break;
+            case Opens::Slot: content.kind = Kind::RandomizerSlot; break;
+            case Opens::PackLevel:
+                content.kind = Kind::PackLevel;
                 for (const Packs::Level& level : pack_->levels) {
                     if (level.game == Packs::Game::Smb3) {
                         content.level = level.name;
@@ -734,21 +833,27 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
                     }
                 }
                 break;
-            case 2:
-                content.kind = Packs::PanelContent::Kind::OtherGame;
+            case Opens::OtherGame:
+                content.kind = Kind::OtherGame;
                 content.game = Packs::Game::Smb1;
                 break;
-            case 3:
-                content.kind = Packs::PanelContent::Kind::MapLink;
+            case Opens::World: {
+                // Another of the pack's maps if there is one, else the warp
+                // zone's own pipe to world 1.
                 for (const Packs::Map& other : pack_->maps) {
                     if (other.name != map.name) {
+                        content.kind = Kind::MapLink;
                         content.level = other.name;
                         break;
                     }
                 }
+                if (content.kind != Kind::MapLink) {
+                    if (const auto pipe = warpPipes()[0]) content.vanilla = *pipe;
+                }
                 break;
-            case 4:
-                content.kind = Packs::PanelContent::Kind::Pipe;
+            }
+            case Opens::Square:
+                content.kind = Kind::Pipe;
                 content.to = panel.cell; // until its other end is picked
                 pickingPipeEnd_ = true;
                 break;
@@ -756,11 +861,125 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
         panel.content = content;
         Edited();
     }
-    switch (panel.content.kind) {
+    if (opens == Opens::World && !picked) {
+        // Where it goes: the pack's maps, the cartridge's worlds (as nodes,
+        // added to the pack when picked), or the warp zone's own rule.
+        std::string current = panel.content.kind == Kind::MapLink ? panel.content.level : PanelName(panel.content);
+        if (panel.content.kind == Kind::Vanilla && host_.cartridge) {
+            uint8_t to = 0;
+            uint32_t ignored = 0;
+            std::string why;
+            if (Packs::VanillaPanels(*host_.cartridge)(panel.content, to, ignored, ignored, why)) {
+                current = "World " + std::to_string(to + 1) + ", by the warp zone's rule";
+            }
+        }
+        if (ImGui::BeginCombo("Goes to", current.c_str())) {
+            ImGui::SeparatorText("The pack's maps");
+            for (const Packs::Map& other : pack_->maps) {
+                if (&other == &map) continue;
+                if (ImGui::Selectable(other.name.c_str(), panel.content.kind == Kind::MapLink && panel.content.level == other.name)) {
+                    Change();
+                    const bool wasLink = panel.content.kind == Kind::MapLink;
+                    const bool viaPipe = wasLink && panel.content.viaPipe;
+                    panel.content = {};
+                    panel.content.kind = Kind::MapLink;
+                    panel.content.level = other.name;
+                    panel.content.viaPipe = viaPipe;
+                    Edited();
+                }
+            }
+            ImGui::SeparatorText("The cartridge's worlds");
+            for (uint8_t world = 0; world < 8; ++world) {
+                const Packs::Map* node = nullptr;
+                for (const Packs::Map& other : pack_->maps) {
+                    if (other.Node() && other.cartridgeWorld == world) node = &other;
+                }
+                char label[64];
+                if (node) {
+                    std::snprintf(label, sizeof label, "World %u (as \"%s\")", world + 1u, node->name.c_str());
+                } else {
+                    std::snprintf(label, sizeof label, "World %u (adds it to the pack)", world + 1u);
+                }
+                ImGui::PushID(world);
+                if (ImGui::Selectable(label, node && panel.content.kind == Kind::MapLink && panel.content.level == node->name)) {
+                    if (node) {
+                        Change();
+                        const bool viaPipe = panel.content.kind == Kind::MapLink && panel.content.viaPipe;
+                        panel.content = {};
+                        panel.content.kind = Kind::MapLink;
+                        panel.content.level = node->name;
+                        panel.content.viaPipe = viaPipe;
+                        Edited();
+                    } else {
+                        pendingNode_ = PendingNode{map_, panel_, world};
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::SeparatorText("As the warp zone's own pipes go");
+            const auto pipes = warpPipes();
+            for (uint8_t world = 0; world < 8; ++world) {
+                if (!pipes[world]) continue;
+                char label[48];
+                std::snprintf(label, sizeof label, "World %u, by the warp zone's rule", world + 1u);
+                ImGui::PushID(100 + world);
+                if (ImGui::Selectable(label, panel.content.kind == Kind::Vanilla && panel.content.vanilla == *pipes[world])) {
+                    Change();
+                    panel.content = {};
+                    panel.content.vanilla = *pipes[world];
+                    Edited();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (panel.content.kind == Kind::Vanilla) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled(pack_->mapMode == Packs::MapMode::Add
+                                    ? "The warp zone's rule, in Add mode: the cartridge's own world."
+                                    : "The warp zone's rule, in Replace mode: the first of the pack's maps that loads into that "
+                                      "world (its \"Looks like\"); with none, nothing.");
+            ImGui::PopTextWrapPos();
+        } else {
+            int arrive = panel.content.arrive ? 1 : 0;
+            ImGui::Text("Comes out at:");
+            ImGui::SameLine();
+            bool changed = ImGui::RadioButton("its start", &arrive, 0);
+            ImGui::SameLine();
+            changed = ImGui::RadioButton("a square", &arrive, 1) || changed;
+            if (changed) {
+                Change();
+                panel.content.arrive = arrive == 1;
+                Edited();
+            }
+            if (panel.content.arrive) {
+                ImGui::Text("  screen %u, column %u, row %u", panel.content.to.screen, panel.content.to.column, panel.content.to.row);
+                ImGui::SameLine();
+                if (ImGui::SmallButton(("Pick it on \"" + panel.content.level + "\"").c_str())) PickArrival();
+            }
+            int via = panel.content.viaPipe ? 1 : 0;
+            ImGui::Text("On the way:");
+            ImGui::SameLine();
+            changed = ImGui::RadioButton("straight there", &via, 0);
+            ImGui::SameLine();
+            changed = ImGui::RadioButton("a pipe level", &via, 1) || changed;
+            if (changed) {
+                Change();
+                panel.content.viaPipe = via == 1;
+                Edited();
+            }
+            ImGui::TextDisabled(panel.content.viaPipe ? "One of SMB3's pipe levels plays first, as a pipe on a map does."
+                                                      : "At once, as the warp zone's pipes go.");
+        }
+    }
+    // (A kind just picked shows its own controls from the next frame; the
+    // map links have theirs above, so MapLink has no case here.)
+    switch (picked ? Kind::MapLink : panel.content.kind) {
         case Packs::PanelContent::Kind::Vanilla: {
-            // Every panel of the cartridge's nine maps.
+            if (warpPipe) break; // (above: a pipe to another world)
+            // Every level, house and game of the cartridge's eight worlds.
             if (ImGui::BeginCombo("Panel", PanelName(panel.content).c_str())) {
-                for (uint8_t world = 0; world < 9 && host_.cartridge; ++world) {
+                for (uint8_t world = 0; world < 8 && host_.cartridge; ++world) {
                     const std::optional<Packs::Map> vanilla = Packs::Smb3VanillaMap(*host_.cartridge, world, "");
                     if (!vanilla) continue;
                     for (const Packs::MapPanel& p : vanilla->panels) {
@@ -792,6 +1011,9 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
             }
             break;
         }
+        case Packs::PanelContent::Kind::RandomizerSlot:
+            ImGui::TextDisabled("The run deals it a level: any game's, played as a\ntrip into that game, or SMB3's own. Played here,\nit opens a stand-in level.");
+            break;
         case Packs::PanelContent::Kind::OtherGame: {
             static const char* const kGames[] = {"Super Mario Bros.", "The Lost Levels", "Super Mario Bros. 2"};
             int game = static_cast<int>(panel.content.game);
@@ -817,41 +1039,6 @@ void MapEditor::DrawPanelInspector(Packs::Map& map) {
                 ImGui::EndCombo();
             }
             ImGui::TextDisabled("Played as a trip into that game (E2 step 6).");
-            break;
-        }
-        case Packs::PanelContent::Kind::MapLink: {
-            if (ImGui::BeginCombo("Map", panel.content.level.c_str())) {
-                for (const Packs::Map& other : pack_->maps) {
-                    if (ImGui::Selectable(other.name.c_str(), other.name == panel.content.level)) {
-                        Change();
-                        panel.content.level = other.name;
-                        panel.content.arrive = false; // (its square was another map's)
-                        Edited();
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            bool arrive = panel.content.arrive;
-            if (ImGui::Checkbox("Arrive at a square of it", &arrive)) {
-                Change();
-                panel.content.arrive = arrive;
-                Edited();
-            }
-            if (arrive) {
-                ImGui::Text("At screen %u, column %u, row %u", panel.content.to.screen, panel.content.to.column, panel.content.to.row);
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Pick it on that map")) PickArrival();
-            } else {
-                ImGui::TextDisabled("Entering it goes to that map's start.");
-            }
-            bool viaPipe = panel.content.viaPipe;
-            if (ImGui::Checkbox("Through a pipe level first", &viaPipe)) {
-                Change();
-                panel.content.viaPipe = viaPipe;
-                Edited();
-            }
-            ImGui::TextDisabled(viaPipe ? "One of SMB3's pipe levels plays on the way; the link is\ntaken once it is cleared."
-                                        : "At once, as the warp zone's pipes.");
             break;
         }
         case Packs::PanelContent::Kind::Pipe: {

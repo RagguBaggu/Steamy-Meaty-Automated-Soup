@@ -193,6 +193,20 @@ void Game::CheckLevelLoopBack() {
 // sprite list once the camera has reached its column.
 // ---------------------------------------------------------------------------
 
+void Game::DebugParseSpriteList() {
+    // The screen's edges from Layer 1, as the scroll (CODE_03AE4E) leaves
+    // them; the debug scroll moves only the layers.
+    unknownRAM071C_ = layer1XPosLo_;
+    ComputeRightEdgeScreen();
+    for (int i = 0; i < 64; ++i) {
+        const uint8_t before = spriteListDataIndex_;
+        SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, 0, 0x00);
+        SpawnFromSpriteList(0);
+        if (spriteListDataIndex_ == before) break;
+    }
+    SlotWrite(kRAM_NorSpr_SpriteSlotExistsFlag, 0, 0x00);
+}
+
 void Game::SpawnFromSpriteList(uint8_t slot) {
     if (spriteToSpawnFromGeneratorObject_ != 0) {
         SlotWrite(kRAM_NorSpr_SpriteID, slot, spriteToSpawnFromGeneratorObject_);
@@ -252,6 +266,7 @@ void Game::SpawnFromSpriteList(uint8_t slot) {
     SlotWrite(kRAM_NorSpr_XPosHi, slot, initialXPosHiOfSpriteListSprite_);
     const uint8_t xLo = static_cast<uint8_t>(first & 0xF0);
     SlotWrite(kRAM_NorSpr_XPosLo, slot, xLo);
+    if (debugSpriteHook_) debugSpriteHook_(spriteListDataIndex_, initialXPosHiOfSpriteListSprite_, static_cast<uint8_t>(xLo >> 4)); // not in the cartridge
     carry = xLo >= unknownRAM071D_;
     SubWithBorrow(SlotRead(kRAM_NorSpr_XPosHi, slot), unknownRAM071B_, carry);
     if (!carry) {

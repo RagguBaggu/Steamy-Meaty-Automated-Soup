@@ -635,6 +635,7 @@ void Game::ProcessObject(uint8_t slot) {
         }
         // CODE_0DA4D7: claim the slot at this stream position and step
         // the stream past the object.
+        if (debugObjectHook_) debugObjectHook_(levelDataIndex_, unknownRAM072A_, unknownRAM0726_); // not in the cartridge
         SetObjectSlotIndex(x, levelDataIndex_);
         if (useAlternateObjectsFlag_ != 0) {
             ++threeByteObjectFlag_;

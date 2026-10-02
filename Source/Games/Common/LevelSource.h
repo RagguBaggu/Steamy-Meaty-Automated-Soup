@@ -22,7 +22,8 @@ namespace Games {
 
 // SMB1 and The Lost Levels: one area, as CODE_04C041 / CODE_0EC3BD resolve
 // it. `area` is the area byte ($0750: type in bits 5-6, index in 0-4),
-// `world`/`level` the counters at the time ($075F/$075C), `hardMode` the
+// `world`/`level` the counters at the time ($075F, and $0760: the level-ID
+// index, which counts an intro area as its own), `hardMode` the
 // game's hard-mode flag (SMB1's second quest $07FC, SMBLL's $07FB).
 // `packLevel`: a pack level the game was started in (ForeignStart::packLevel),
 // which the source plays whatever the slot; -1 for none.

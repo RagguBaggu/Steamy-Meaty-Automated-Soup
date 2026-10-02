@@ -40,6 +40,8 @@ std::optional<uint8_t> SmbLevelIndexOfShown(const Soup::Bus& bus, Game game, uin
 // A-D remap their ground areas: LoadWorldAToDOverworldLevelHack), its object
 // stream read to the $FD and its sprite list to the $FF.
 std::optional<SmbArea> SmbVanillaArea(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world);
+// Where that area's object stream (its header first) is.
+uint32_t SmbObjectStreamAddress(const Soup::Bus& bus, Game game, uint8_t areaByte, uint8_t world);
 
 // Slot (world, level-ID index) as a level: its entry area and every area its
 // areas' $xE sprite entries name, transitively.

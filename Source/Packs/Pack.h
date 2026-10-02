@@ -85,7 +85,7 @@ struct Level {
 };
 
 // A level played in a slot of a game's own.
-//  SMB1/SMBLL: world << 4 | the level-ID index ($075F/$075C, 0-based; the
+//  SMB1/SMBLL: world << 4 | the level-ID index ($075F/$0760, 0-based; the
 //              index counts an intro area -- 1-2's pipe -- as its own).
 //  SMB3:       the map panel, world << 12 | row << 8 | column, as
 //              Randomizer::LevelEntry::id.

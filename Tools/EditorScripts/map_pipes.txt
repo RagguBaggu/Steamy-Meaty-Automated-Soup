@@ -1,0 +1,21 @@
+# SMASEditor --ui-script: pipes to other worlds (the panel inspector's
+# "Goes to"), as the list queues them. Run from the repo root:
+#   SMASEditor --ui-tab maps --ui-copy-world 8 --ui-pack build/ew/ui-pipes --ui-script Tools/EditorScripts/map_pipes.txt
+# (the warp zone copied into a new pack). Picking a cartridge world the pack
+# has no node for adds it -- applied at the next frame's inspector: adding a
+# map mid-draw left the inspector with a dangling map and crashed
+# (2026-10-02) -- and picking it again reuses the node.
+wait 10
+pick-panel 0
+expect-maps 1
+link-world 2
+wait 3
+expect-maps 2
+pick-panel 1
+link-world 2
+wait 3
+expect-maps 2
+pick-panel 2
+link-world 5
+wait 3
+expect-maps 3

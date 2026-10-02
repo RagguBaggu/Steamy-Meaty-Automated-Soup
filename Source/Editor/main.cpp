@@ -55,11 +55,16 @@
 // `--ui-copy-world N` copies world N into the pack first, as the maps tab's
 // button does, and picks the copy. `--ui-script FILE` then drives it, a line
 // a frame (after `wait N`, N frames): `tool N` (0 tiles, 1 panels, 2
-// sprites, 3 start, 4 locks), `brush HEX`, `click S C R` / `rclick S C R`
+// sprites, 3 start, 4 locks), `brush HEX`, `pick-panel N` (the panels tool, its Nth panel picked), `zoom N` (0 fit, 1-4), `click S C R` / `rclick S C R`
 // (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
 // `save`, `play` (the map, as F5), `shot FILE`, and the checks `expect-tile S C R HEX`,
 // `expect-panels N`, `expect-dirty 0|1` and `expect-saved` (the folder loads
 // back equal); it ends with the checks' tally and exit 1 on a failure.
+//
+// `--randomizer-maps` (internal, docs/EDITOR_PLAN.md §9a) edits the
+// randomizer's own SMB3 maps, which ship with the port: the folder is
+// Source/Randomizer/Maps/hub, and a panel may be a randomizer slot (the run
+// deals it a level) but never a pack's level. It opens on the maps tab.
 //
 // `--shot SPEC FILE` (Packs/PlaySpec.h's forms) plays that level the editor's
 // way with a hidden window, waits for normal play and a second more, and
@@ -266,11 +271,13 @@ int main(int argc, char** argv) {
     std::string uiScriptShot; // the script's next picture
     bool selfTest = false;
     bool mapsOnly = false; // --self-test's map checks alone
+    bool randomizerMaps = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
         else if (std::strcmp(argv[i], "--canvas-dump") == 0 && i + 1 < argc) canvasDumpDir = argv[++i];
         else if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
         else if (std::strcmp(argv[i], "--maps-only") == 0) mapsOnly = true;
+        else if (std::strcmp(argv[i], "--randomizer-maps") == 0) randomizerMaps = true;
         else if (std::strcmp(argv[i], "--ui-shot") == 0 && i + 1 < argc) uiShotFile = argv[++i];
         else if (std::strcmp(argv[i], "--ui-tab") == 0 && i + 1 < argc) uiTab = argv[++i];
         else if (std::strcmp(argv[i], "--ui-select") == 0 && i + 1 < argc) uiSelect = std::atoi(argv[++i]);
@@ -284,7 +291,9 @@ int main(int argc, char** argv) {
     }
 
     Platform::HostWindow host;
-    if (!host.Open("SMAS Level Editor v" SMASPORT_VERSION, 1440, 840, selfTest || shotSpec || uiShotFile || uiScript)) {
+    const char* title = randomizerMaps ? "SMAS Level Editor v" SMASPORT_VERSION " - the randomizer's maps (internal)"
+                                       : "SMAS Level Editor v" SMASPORT_VERSION;
+    if (!host.Open(title, 1440, 840, selfTest || shotSpec || uiShotFile || uiScript)) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1); // vsync paces the loop; the game keeps its own clock below
@@ -335,6 +344,7 @@ int main(int argc, char** argv) {
     int canvasKey = -1; // gameTab << 16 | selected, of what `canvas` shows
     std::string canvasNote;
     int zoom = 0;       // 0: fit the height
+    bool screenEdges = true; // the maps tab: where the screens meet (Editor::DrawScreenEdges)
     // The "maps" tab: what the selected map's canvas has besides its picture,
     // and the panel picked on it (an index in Randomizer::Levels(3), or -1).
     std::optional<Editor::MapCanvas> map;
@@ -459,7 +469,7 @@ int main(int argc, char** argv) {
                                      if (!looks[static_cast<size_t>(world)]) looks[static_cast<size_t>(world)] = CaptureLook(world);
                                      return looks[static_cast<size_t>(world)] ? &*looks[static_cast<size_t>(world)] : nullptr;
                                  },
-                                 &machine.bus, [&](int m) { selected = kPackMapBase + m; }, musicHost});
+                                 &machine.bus, [&](int m) { selected = kPackMapBase + m; }, musicHost, randomizerMaps});
     // The selected cartridge level's areas, as Pack::areaMusic names them
     // (SMB1/SMBLL: the area byte; SMB3: its level data's address), with a
     // label each -- worked out once per selection.
@@ -562,6 +572,19 @@ int main(int argc, char** argv) {
         pack = Packs::Load(uiPack, error);
         packFolder = uiPack;
         if (!pack) std::printf("--ui-pack %s: %s\n", uiPack, error.c_str());
+    }
+    // The randomizer's maps: their folder, opened when it is there (a copy of
+    // a world into it starts one).
+    bool openOnMaps = randomizerMaps;
+    if (randomizerMaps && !uiPack) {
+        packFolder = "Source/Randomizer/Maps/hub";
+        std::string error;
+        if (std::filesystem::exists(std::filesystem::path(packFolder) / "pack.json")) {
+            pack = Packs::Load(packFolder, error);
+            packStatus = pack ? "Opened " + packFolder + "." : "Not opened: " + error;
+        } else {
+            packStatus = "No hub yet: copy a world (World 9 is the warp zone) into it to start one; Save writes " + packFolder + ".";
+        }
     }
     if (uiCopyWorld >= 0 && uiCopyWorld < kMapWorlds) {
         if (!pack) {
@@ -1154,6 +1177,22 @@ int main(int argc, char** argv) {
             int t = 0;
             line >> t;
             mapEditor.SetTool(t);
+        } else if (op == "zoom") {
+            line >> zoom; // 0 fit, 1-4 times
+        } else if (op == "pick-panel") {
+            int i = 0;
+            line >> i;
+            mapEditor.SetTool(1);
+            mapEditor.SelectPanel(i);
+        } else if (op == "link-world") {
+            int w = 1;
+            line >> w;
+            mapEditor.LinkPickedPanelToWorld(static_cast<uint8_t>(w - 1));
+        } else if (op == "expect-maps") {
+            size_t n = 0;
+            line >> n;
+            const size_t have = pack ? pack->maps.size() : 0;
+            scriptCheck(have == n, "the pack has " + std::to_string(n) + " maps (it has " + std::to_string(have) + ")");
         } else if (op == "brush") {
             std::string hex;
             line >> hex;
@@ -1331,7 +1370,9 @@ int main(int argc, char** argv) {
                     ImGui::EndTabItem();
                 }
             }
-            if (ImGui::BeginTabItem("maps", nullptr, uiShotFrames == 0 && uiTab == "maps" ? ImGuiTabItemFlags_SetSelected : 0)) {
+            const bool pickMaps = (uiShotFrames == 0 && uiTab == "maps") || openOnMaps;
+            openOnMaps = false;
+            if (ImGui::BeginTabItem("maps", nullptr, pickMaps ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (gameTab != kMapsTab) selected = 0;
                 gameTab = kMapsTab;
                 ImGui::EndTabItem();
@@ -1572,6 +1613,12 @@ int main(int argc, char** argv) {
             ImGui::SetNextItemWidth(90.0f);
             ImGui::Combo("Zoom", &zoom, kZooms, 5);
             ImGui::SameLine();
+            if (gameTab == kMapsTab) {
+                // Where the map's screens meet, over either map canvas.
+                ImGui::Checkbox("Screen edges", &screenEdges);
+                mapEditor.SetScreenEdges(screenEdges);
+                ImGui::SameLine();
+            }
             if (editingMap) {
                 if (ImGui::SmallButton("Play this map (F5)")) PlayMap(mapEditor.Map());
                 ImGui::SameLine();
@@ -1605,6 +1652,7 @@ int main(int argc, char** argv) {
                     // The map's marks, at map pixels (x, y): the catalogue's
                     // panels in this world, the start and the map sprites.
                     ImDrawList* draw = ImGui::GetWindowDrawList();
+                    if (screenEdges) Editor::DrawScreenEdges(draw, origin, scale, canvas->screens, canvas->height);
                     auto at = [&](int x, int y) {
                         return ImVec2(origin.x + static_cast<float>(x) * scale,
                                       origin.y + static_cast<float>(y - Editor::MapCanvas::kTopY) * scale);

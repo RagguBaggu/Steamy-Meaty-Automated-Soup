@@ -122,6 +122,11 @@ public:
 	// (SMAS PC Port: a DSP register as it stands, for writing an .spc of the
 	// running engine -- SpcSongProvider::ExportSpc. See README.md.)
 	int dsp_register( int addr ) const { return dsp.read( addr ); }
+	// (SMAS PC Port: the 64KB RAM image an .spc stores, as blargg's save_spc
+	// writes it -- the RAM under the IPL ROM when the ROM is mapped in, and
+	// $F0-$FF as the SMP's registers (save_regs: the last values written,
+	// the timers' counters), which RAM there does not hold. See README.md.)
+	void save_spc_ram( uint8_t* ram_out ) const;
 	
 	void run_until( time_t t ) { run_until_( t ); }
 public:

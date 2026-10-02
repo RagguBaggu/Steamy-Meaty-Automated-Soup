@@ -37,6 +37,13 @@ high-level `gme.h`/`Music_Emu` wrapper bundled in the same source tree).
   (`Spc_Dsp::read` on the private `dsp` member), so the port can write an
   `.spc` of the running engine (`SpcSongProvider::ExportSpc`); this copy
   leaves out blargg's `save_spc`/`copy_state`. Re-add it after an update.
+- `Snes_Spc::save_spc_ram(out)`: the 64KB RAM image an `.spc` stores, as
+  blargg's `save_spc` writes it -- `$F0-$FF` as the SMP's registers (the
+  last values written and the timers' counters, which RAM there does not
+  hold) and the RAM under the IPL ROM. Without it an exported `.spc` loaded
+  stale bytes as its timer targets and control register, and played at the
+  wrong rate (E4; `MusicCheck`'s "every rip plays as the engine that made
+  it"). Re-add it after an update.
 
 ## Updating
 
