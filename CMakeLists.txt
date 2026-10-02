@@ -69,6 +69,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/CatalogJson.cpp
     Source/Packs/ChunkIO.cpp
     Source/Packs/Pack.cpp
+    Source/Packs/Music.cpp
     Source/Packs/Layout.cpp
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp

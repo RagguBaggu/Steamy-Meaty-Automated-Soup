@@ -8,7 +8,9 @@
 // (Soup::Audio::SpcSongProvider::SetMusicMuted).
 //
 // This runs the engine as the games do -- the engine image, the main
-// samples and SMB1's music bank uploaded, commands on its four ports --
+// samples and SMB1's music bank uploaded (Packs::LoadSoundEngine, behind the
+// shell's port pattern: without it the engine never takes an upload, and
+// plays the shell's own two songs), commands on its four ports --
 // and renders SMB1's overworld music with a sound effect on each sound
 // port in turn, three ways: the music muted by $1A (A), the sound effects
 // muted by it instead (M), and nothing muted (C). With the mask right, the
@@ -24,14 +26,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "Assets/AssetStore.h"
 #include "Core/SpcSongProvider.h"
+#include "Packs/Music.h"
 
 namespace {
 
@@ -57,12 +62,7 @@ using Muted = Soup::Audio::SpcSongProvider::Muted;
 Run Render(const Assets::AssetStore& store, Muted muted, const Effect& effect) {
     Run run;
     auto spc = std::make_unique<Soup::Audio::SpcSongProvider>();
-    const std::vector<uint8_t>& engine = *store.Find("SMAS_SPCEngine");
-    spc->LoadEngine(engine.data(), engine.size(), 0x0500);
-    const std::vector<uint8_t>& samples = *store.Find("SMAS_MainSamples");
-    spc->UploadApuData(samples.data(), samples.size());
-    const std::vector<uint8_t>& bank = *store.Find("SMB1_MusicBank");
-    spc->UploadApuData(bank.data(), bank.size());
+    Packs::LoadSoundEngine(*spc, store, "SMB1_MusicBank");
     spc->SetMuted(muted);
     std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
     for (int f = 0; f < kFrames; ++f) {
@@ -93,21 +93,18 @@ double RmsSplit(const std::vector<int16_t>& a, const std::vector<int16_t>& b, co
     return std::sqrt(sum / static_cast<double>(to - from));
 }
 
-// An .spc standing in for an imported file, ripped the way they are: the
-// engine with SMB1's bank playing `song`, a frame in, exported
-// (SpcSongProvider::ExportSpc) -- it plays on by itself.
+// Packs::TrackSpc, each track made once.
+std::optional<std::vector<uint8_t>> TrackSpcCached(const Assets::AssetStore& store, const Packs::Track& track) {
+    static std::map<std::string, std::optional<std::vector<uint8_t>>> made;
+    const std::string key = std::string(track.bank) + "/" + std::to_string(track.song);
+    if (!made.count(key)) made[key] = Packs::TrackSpc(store, track);
+    return made[key];
+}
+
+// An .spc standing in for an imported file, ripped the way they are: SMB1's
+// song `song` (Packs::TrackSpc) -- it plays on by itself.
 std::vector<uint8_t> MakeSpc(const Assets::AssetStore& store, uint8_t song) {
-    Soup::Audio::SpcSongProvider spc;
-    const std::vector<uint8_t>& engine = *store.Find("SMAS_SPCEngine");
-    spc.LoadEngine(engine.data(), engine.size(), 0x0500);
-    const std::vector<uint8_t>& samples = *store.Find("SMAS_MainSamples");
-    spc.UploadApuData(samples.data(), samples.size());
-    const std::vector<uint8_t>& bank = *store.Find("SMB1_MusicBank");
-    spc.UploadApuData(bank.data(), bank.size());
-    spc.WritePort(2, song);
-    std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
-    spc.RenderAudio(frame.data(), kSamplesPerFrame, 32000);
-    return spc.ExportSpc();
+    return *TrackSpcCached(store, *Packs::FindTrack("SMB1_MusicBank", song));
 }
 
 // The test .spc played alone from its start, `frames` frames of it.
@@ -141,12 +138,7 @@ ReplacedRun RunReplaced(const Assets::AssetStore& store, Muted muted,
                         const std::map<int, uint8_t>& musicCommands, int frames) {
     ReplacedRun run;
     auto spc = std::make_unique<Soup::Audio::SpcSongProvider>();
-    const std::vector<uint8_t>& engine = *store.Find("SMAS_SPCEngine");
-    spc->LoadEngine(engine.data(), engine.size(), 0x0500);
-    const std::vector<uint8_t>& samples = *store.Find("SMAS_MainSamples");
-    spc->UploadApuData(samples.data(), samples.size());
-    const std::vector<uint8_t>& bank = *store.Find("SMB1_MusicBank");
-    spc->UploadApuData(bank.data(), bank.size());
+    Packs::LoadSoundEngine(*spc, store, "SMB1_MusicBank");
     spc->SetMuted(muted);
     spc->SetReplacements(replacements);
     std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
@@ -179,6 +171,17 @@ int main(int argc, char** argv) {
         std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
         if (!ok) ++failures;
     };
+    {
+        // The bank loaded: SMB1's song $03 (Underwater) -- the shell's own
+        // bank has only $01 and $02.
+        Soup::Audio::SpcSongProvider spc;
+        Packs::LoadSoundEngine(spc, store, "SMB1_MusicBank");
+        spc.WritePort(2, 0x03);
+        std::vector<int16_t> frame(static_cast<size_t>(kSamplesPerFrame) * 2);
+        for (int f = 0; f < 30; ++f) spc.RenderAudio(frame.data(), kSamplesPerFrame, 32000);
+        check(spc.PeekRam(0xD4) == 0x03 && spc.PeekRam(Soup::Audio::SpcSongProvider::kSongPlayingAddress) != 0,
+              "SMB1's music bank is loaded: its song $03 (Underwater) plays");
+    }
     const Effect effects[] = {
         {"SMB1's coin ($2143 = $01)", 3, 0x01},
         {"SMB1's jump ($2141 = $01)", 1, 0x01},
@@ -214,14 +217,19 @@ int main(int argc, char** argv) {
         const double effectA = Rms(a.audio, kEffectFrame, to);
         std::snprintf(text, sizeof text, "muted, the effect still plays (RMS %.1f while it owns its voice)", effectA);
         check(effectA > 50.0, text);
-        const double split = RmsSplit(a.audio, m.audio, c.audio, 0, kFrames), whole = Rms(c.audio, 0, kFrames);
+        // Around the effect, from just before it to just after it ends: where
+        // the voices change hands. (Later in the song the whole mix clips --
+        // the DSP clamps its sums -- where neither half does, so they cannot
+        // add up there.)
+        const int from = kEffectFrame - 10, until = std::min(kFrames, lastOwned + 30);
+        const double split = RmsSplit(a.audio, m.audio, c.audio, from, until), whole = Rms(c.audio, from, until);
         std::snprintf(text, sizeof text, "music muted + effects muted = the whole mix (RMS of the difference %.2f, of the mix %.1f)", split, whole);
         check(split < 0.01 * whole, text);
     }
     // E4 step 2: a replaced song. SMB1's overworld music ($02) replaced by an
-    // .spc ripped from the engine playing another song ($01).
+    // .spc ripped from the engine playing another song ($01, the bonus room).
     {
-        std::printf("\n-- a replaced song (SMB1's overworld music by an .spc of its song $01) --\n");
+        std::printf("\n-- a replaced song (SMB1's overworld music by an .spc of its bonus room) --\n");
         constexpr int kStopFrame = 200, kRunFrames = 260;
         auto file = std::make_shared<const std::vector<uint8_t>>(MakeSpc(store, 0x01));
         const std::vector<int16_t> alone = PlaySpcAlone(*file, kRunFrames);
@@ -270,6 +278,50 @@ int main(int argc, char** argv) {
         std::snprintf(text, sizeof text, "$F1 ducks it with the engine's music (gain %.3f), $F2 puts it back (%.3f), $F0 stops it (song %u)",
                       d.gain[80], d.gain[120], d.replacing[150]);
         check(d.gain[80] > 0.2f && d.gain[80] < 0.9f && d.gain[120] == 1.0f && d.replacing[150] == 0, text);
+    }
+    // E4 step 3: every game's tracks (Packs::Tracks), each ripped as an .spc
+    // that plays by itself, and one of another game's replacing SMB1's.
+    {
+        std::printf("\n-- the catalogue (%zu tracks) --\n", Packs::Tracks().size());
+        int silent = 0, unmade = 0;
+        for (const Packs::Track& track : Packs::Tracks()) {
+            const std::optional<std::vector<uint8_t>> file = TrackSpcCached(store, track);
+            if (!file) {
+                std::printf("  %s: not made\n", track.Label().c_str());
+                ++unmade;
+                continue;
+            }
+            // Its first ten seconds, a second at a time (some open quietly).
+            const std::vector<int16_t> heard = PlaySpcAlone(*file, 600);
+            double rms = 0.0;
+            for (int w = 0; w < 600; w += 60) rms = std::max(rms, Rms(heard, w, w + 60));
+            if (rms < 10.0) {
+                std::printf("  %s: silent (RMS %.1f)\n", track.Label().c_str(), rms);
+                ++silent;
+            } else if (verbose) {
+                std::printf("  %s: RMS %.1f\n", track.Label().c_str(), rms);
+            }
+        }
+        char text[200];
+        std::snprintf(text, sizeof text, "every track is ripped as an .spc that plays by itself (%d not made, %d silent in its first ten seconds, of %zu)", unmade, silent,
+                      Packs::Tracks().size());
+        check(unmade == 0 && silent == 0, text);
+        // SMB3's Athletic replacing SMB1's overworld music.
+        const Packs::Track* athletic = Packs::FindTrack("SMB3_MusicBank_Level", 0x01);
+        auto file = std::make_shared<const std::vector<uint8_t>>(*TrackSpcCached(store, *athletic));
+        Soup::Audio::SpcSongProvider::SongReplacement replacement;
+        replacement.spc = file;
+        const std::map<int, uint8_t> commands{{kMusicFrame, kSmb1OverworldMusic}};
+        const ReplacedRun o = RunReplaced(store, Muted::Nothing, {{kSmb1OverworldMusic, replacement}}, commands, 200);
+        const ReplacedRun effects = RunReplaced(store, Muted::Music, {}, commands, 200);
+        const std::vector<int16_t> alone = PlaySpcAlone(*file, 200);
+        std::vector<int16_t> spcPart(o.audio.size(), 0);
+        const size_t start = static_cast<size_t>(kMusicFrame) * kSamplesPerFrame * 2;
+        for (size_t i = start; i < spcPart.size() && i - start < alone.size(); ++i) spcPart[i] = alone[i - start];
+        const double split = RmsSplit(effects.audio, spcPart, o.audio, kMusicFrame, 200), whole = Rms(o.audio, kMusicFrame, 200);
+        std::snprintf(text, sizeof text, "%s replaces SMB1's overworld music: the mix is SMB1's effects plus it (difference %.2f, mix %.1f)",
+                      athletic->Label().c_str(), split, whole);
+        check(whole > 100.0 && split < 0.01 * whole, text);
     }
     std::printf("\nMUSICCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

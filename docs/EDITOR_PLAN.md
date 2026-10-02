@@ -1786,3 +1786,36 @@ echo the game waits on is its own.
   fail.
 - **Not yet:** the replacements are set only by the checks -- the pack's music
   (step 4) will set them per level, by the running game's song IDs.
+
+### E4, step 3: every game's tracks (2026-10-01)
+
+- **The catalogue** (`Packs::Tracks`, `Source/Packs/Music.h`): every distinct
+  song of the shell's own bank (2), SMB1's (18 -- The Lost Levels launch with
+  the same bank, whose `$15` is their title screen), SMB2's (16), and SMB3's
+  level (24) and map (16) banks, 76 in all, named from the banks' labels
+  (`SPC700/*_MusicBank.asm`). A track is a bank and a song number: the engine
+  is the same everywhere, and a game's songs are its bank's pointer table at
+  `$C000`, uploaded as it launches.
+- **Built-in tracks play the way imported ones do:** `Packs::TrackSpc` loads
+  the engine with the track's bank, sends its song, and rips it
+  (`SpcSongProvider::ExportSpc`) as soon as the engine has started it -- an
+  `.spc` like any other, for the second core. `Packs::LoadSoundEngine` is the
+  engine as a game has it: the image, the main samples and a bank, each
+  upload behind the shell's port pattern (0 on ports 0, 2 and 3, `$FF` on
+  port 1, which is what calls the engine's receiver). A rip clears port 1
+  first: an `.spc` whose port 1 reads `$FF` sits in the receiver, silent.
+- **A correction to steps 1 and 2:** their checks uploaded without that port
+  pattern, so the engine never took SMB1's bank and played the shell's own
+  game-select song where they said SMB1's overworld. They now load through
+  `LoadSoundEngine`, with a check that SMB1's bank is in (its `$03`,
+  Underwater, plays -- the shell's bank has two songs), and still pass. With
+  the real overworld music the mix clips later in the song, where the two
+  muted halves cannot add up (the DSP clamps its sums); the split check now
+  covers the effect's window, where the voices change hands (difference
+  under 0.5 against ~330).
+- **Checks -- `MusicCheck`, its third part:** all 76 tracks are ripped and
+  each plays by itself within its first ten seconds (four open quietly:
+  SMB1's Bowser Battle, SMB3's Airship and Title Screen, its World 5 map); and
+  SMB3's Athletic, replacing SMB1's overworld music, gives exactly SMB1's
+  effects plus it. A/B: without the port pattern, SMB1's bank never loads;
+  without clearing port 1, every rip is silent.
