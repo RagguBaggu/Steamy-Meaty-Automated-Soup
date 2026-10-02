@@ -881,8 +881,9 @@ void Game::GrowCutsceneWindow() {
 void Game::EndingPauseMenuInitialize() {
     OpenPauseMenu(); // JSL CODE_0FDA18
     // Not in the cartridge: a randomizer run of worlds 1-8 is complete here,
-    // so the 8-4 ending closes it the way D-4's does ($1680 stays 1).
-    if (currentWorld_ < 0x08 && !RandoEndsAfterWorld8()) {
+    // so the 8-4 ending closes it the way D-4's does ($1680 stays 1); and a
+    // pack's Add campaign follows D-4 (Campaign.cpp).
+    if (!CampaignAfterLastCastle() && currentWorld_ < 0x08 && !RandoEndsAfterWorld8()) {
         unknownRAM1680_ = 0x10;
         currentLevel_ = 0x00;
         currentLevelNumberDisplay_ = 0x00;

@@ -21,7 +21,8 @@
 //
 // Past the campaign's last world it starts again at its first. An Add
 // campaign is entered after the cartridge's 8-4, in place of the second
-// quest. A death keeps the content, as the counters already say where it
+// quest: when the ending's menu closes, Cutscene_Finish starts the
+// campaign's first world where the cartridge would start world 1 again. A death keeps the content, as the counters already say where it
 // restarts. "WORLD x-y" shows the place: its world's label and its level.
 //
 // The place is saved in the file's Enhanced Save section
@@ -107,11 +108,13 @@ void Game::CampaignAtAxe() {
 bool Game::CampaignCutsceneFinish() {
     if (!CampaignOn()) return false;
     CampaignSlot& slot = campaign_[0];
+    // Peach's table: world 8, or the ending's menu ($1680), which has put
+    // the world back to 1 already (RestartInHardMode).
     const bool ending = unknownRAM1680_ != 0 || currentWorld_ >= 0x07;
     if (slot.in) {
-        CampaignNext(slot);
-    } else if (options_.campaign->add && currentWorld_ >= 0x07) {
-        slot = {true, false, 0, 0}; // the cartridge's 8-4: on into the campaign
+        if (slot.inContent) CampaignNext(slot); // (a place just entered stays)
+    } else if (options_.campaign->add && ending) {
+        slot = {true, false, 0, 0}; // the cartridge's 8-4: on into the campaign, not the second quest
     } else {
         return false;
     }

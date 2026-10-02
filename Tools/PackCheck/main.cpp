@@ -1317,6 +1317,163 @@ void CheckCampaign() {
         std::filesystem::remove_all(dir);
     }
 
+    // E5's done-when: an Add campaign's first world follows the cartridge's
+    // last castle -- SMB1's 8-4, The Lost Levels' D-4 -- where the cartridge
+    // goes on into SMB1's second quest or, after D-4, back to the shell. Both
+    // are staged at the ending's menu (below): the campaign's world (pack
+    // level A, timer setting 1) must play, out of the second quest / hard
+    // mode, shown as world 9 / E. The control, no campaign: SMB1 starts its
+    // second quest at 1-1, and The Lost Levels' menu does not hand back to
+    // the cutscene. And an Add campaign's new game is the cartridge's own
+    // 1-1, nothing from the pack.
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        const std::string name = Packs::GameName(game);
+        Packs::Pack pack;
+        pack.id = "packcheck-campaign-add";
+        std::optional<Packs::Level> a = Packs::SmbTemplateLevel(bus, game, "A");
+        a->smbAreas[0].objects[0] = static_cast<uint8_t>((a->smbAreas[0].objects[0] & 0x3F) | 0x40); // timer setting 1
+        pack.levels = {*a};
+        Packs::Campaign c;
+        c.game = game;
+        c.mode = Packs::CampaignMode::Add;
+        c.worlds.push_back({"", 2, false, {{Packs::CampaignLevel::Kind::Pack, 0, 0, "A"}}});
+        pack.campaigns = {c};
+        const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_campaign_add").string();
+        std::filesystem::remove_all(dir);
+        if (!Packs::Save(pack, dir, error)) {
+            Check(false, name + ": the Add pack saves");
+            continue;
+        }
+        const bool smbll = game == Packs::Game::Smbll;
+        const uint8_t lastWorld = smbll ? 12 : 7;
+        for (const bool withCampaign : {true, false}) {
+            CampaignRig r;
+            r.rig = std::make_unique<TestRig>();
+            r.game = game;
+            r.campaignOn = withCampaign;
+            if (!r.rig->Boot(dir, r.pack)) {
+                Check(false, name + ": boot");
+                continue;
+            }
+            if (withCampaign) {
+                CampaignRig fresh;
+                fresh.rig = std::make_unique<TestRig>();
+                fresh.game = game;
+                const bool started = fresh.rig->Boot(dir, fresh.pack) && fresh.Launch(0, 0);
+                char what[200];
+                std::snprintf(what, sizeof what, "%s: an Add campaign's new game is the cartridge's 1-1 (in the campaign: %s, %d pack loads)",
+                              name.c_str(), fresh.Where().in ? "yes" : "no", fresh.pack->Uses());
+                Check(started && !fresh.Where().in && fresh.pack->Uses() == 0 && fresh.Ram(0x075F) == 0, what);
+            }
+            const bool started = r.Launch(lastWorld, 3); // the last castle
+            const uint8_t launchedWorld = r.Ram(0x075F), launchedLevel = r.Ram(0x075C);
+            // Staged where the ending's menu leaves the cutscene (its own
+            // steps wait for the sound ports to fall quiet, which only the
+            // ending's silence gives): SMB1 at state $0C with $1680 = $80 and
+            // RestartInHardMode's world 1 and second quest; The Lost Levels
+            // runs the menu's opening (state $0D, CODE_0E819D, where its Add
+            // hook is) and then what state $0E sets, state $0A and $1680's
+            // bit 7.
+            r.Poke(0x0770, 0x02);
+            uint8_t menuFlag = 0;
+            if (smbll) {
+                r.Poke(0x0EC4, 0x01); // the final castle: Peach's table
+                r.Poke(0x0772, 0x0D);
+                for (int k = 0; k < 60 && r.Ram(0x0772) == 0x0D; ++k) r.Frame(0);
+                menuFlag = r.Ram(0x1680);
+                r.Poke(0x0772, 0x0A);
+                r.Poke(0x1680, static_cast<uint8_t>(menuFlag | 0x80));
+            } else {
+                r.Poke(0x075F, 0x00);
+                r.Poke(0x07FC, 0x01);
+                r.Poke(0x1680, 0x80);
+                r.Poke(0x0772, 0x0C);
+            }
+            // The Lost Levels' menu is open: Start, CONTINUE.
+            int f = 0;
+            for (; f < 3000 && !(r.Ram(0x0770) == 0x01 && r.InLevel()); ++f) {
+                r.Frame(smbll && (f % 60) < 3 ? Soup::Input::kStart : 0);
+            }
+            const CampaignRig::Place at = r.Where();
+            auto [w, l] = r.Shown();
+            char what[300];
+            if (withCampaign) {
+                std::snprintf(what, sizeof what,
+                              "%s: after %s (launched at %u-%u), the Add campaign's first world plays (menu flag $%02X; place %d-%d %s, timer "
+                              "setting %u, world counter %u, second quest/hard %u, WORLD tile %d-%d) after %d frames",
+                              name.c_str(), smbll ? "D-4" : "8-4", launchedWorld + 1, launchedLevel + 1, menuFlag, at.world + 1, at.level + 1, at.in ? "in" : "out",
+                              r.Ram(0x0715), r.Ram(0x075F), r.Ram(smbll ? 0x07FB : 0x07FC), w, l, f);
+                Check(started && r.InLevel() && at.in && at.world == 0 && at.level == 0 && r.Ram(0x0715) == 1 &&
+                          r.Ram(0x075F) == 2 && r.Ram(smbll ? 0x07FB : 0x07FC) == 0 && w == (smbll ? 14 : 9) && l == 1 &&
+                          r.pack->Uses() > 0 && (!smbll || menuFlag == 0x10),
+                      what);
+            } else if (smbll) {
+                // The cartridge leaves $1680 alone after D-4, so the menu
+                // hands back to the shell rather than to the cutscene.
+                std::snprintf(what, sizeof what, "%s: without it, D-4's ending menu does not hand back to the cutscene (menu flag $%02X)",
+                              name.c_str(), menuFlag);
+                Check(started && menuFlag != 0x10, what);
+            } else {
+                std::snprintf(what, sizeof what,
+                              "%s: without it, 8-4's ending starts the second quest at 1-1 (world counter %u, second quest "
+                              "flag %u, %d pack loads)",
+                              name.c_str(), r.Ram(0x075F), r.Ram(0x07FC), r.pack->Uses());
+                Check(started && r.InLevel() && r.Ram(0x075F) == 0 && r.Ram(0x07FC) == 1 && r.pack->Uses() == 0, what);
+            }
+        }
+        std::filesystem::remove_all(dir);
+    }
+
+    // Step 1's warp fix (Options::levelEntry re-read after a warp): no
+    // campaign, a pack level with an enterable pipe slotted in 1-1 and pack
+    // level C (timer setting 3) in 4-1; the warp to world 4 must start C,
+    // not the cartridge's 4-1.
+    for (Packs::Game game : {Packs::Game::Smb1, Packs::Game::Smbll}) {
+        const std::string name = Packs::GameName(game);
+        Packs::Pack pack;
+        pack.id = "packcheck-warp-slot";
+        std::optional<Packs::Level> pipe = Packs::SmbTemplateLevel(bus, game, "Pipe");
+        std::optional<Packs::Level> cl = Packs::SmbTemplateLevel(bus, game, "C");
+        std::string why;
+        std::optional<Packs::SmbAreaData> data = pipe ? Packs::DecodeSmbArea(pipe->smbAreas[0], why) : std::nullopt;
+        for (const Packs::SmbObjectKind& kind : Packs::SmbObjectPalette(game)) {
+            if (!data || kind.name.rfind("Pipe (enterable)", 0) != 0) continue;
+            Packs::SmbObject o = kind.object;
+            Packs::SmbPlace(o, 4, 8);
+            Packs::SmbSetLength(o, 3);
+            data->objects.push_back(o);
+            data->Repage();
+            pipe->smbAreas[0].objects = data->ObjectBytes();
+            break;
+        }
+        cl->smbAreas[0].objects[0] = static_cast<uint8_t>((cl->smbAreas[0].objects[0] & 0x3F) | 0xC0);
+        pack.levels = {*pipe, *cl};
+        const std::optional<uint8_t> fourOne = Packs::SmbLevelIndexOfShown(bus, game, 3, 0);
+        pack.slots = {{game, Packs::SmbSlot(0, 0), "Pipe"}, {game, Packs::SmbSlot(3, fourOne.value_or(0)), "C"}};
+        const std::string dir = (std::filesystem::temp_directory_path() / "smas_packcheck_warp_slot").string();
+        std::filesystem::remove_all(dir);
+        CampaignRig r;
+        r.rig = std::make_unique<TestRig>();
+        r.game = game;
+        r.campaignOn = false;
+        if (!Packs::Save(pack, dir, error) || !r.rig->Boot(dir, r.pack) || !r.Launch(0, 0)) {
+            Check(false, name + ": the warp-slot pack starts");
+            continue;
+        }
+        r.Poke(0x0219, 0x48);
+        r.Poke(0x0237, 0x30);
+        r.Poke(0x00A0, 0x00);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        r.Poke(0x06D6, game == Packs::Game::Smbll ? 0x02 : 0x01);
+        for (int f = 0; f < 120 && r.Ram(0x000F) != 0x03; ++f) r.Frame(Soup::Input::kDown);
+        const bool in = r.WaitInLevel(3000);
+        char what[200];
+        std::snprintf(what, sizeof what, "%s: a warp to world 4 starts the pack's level slotted in 4-1 (world counter %u, timer setting %u)",
+                      name.c_str(), r.Ram(0x075F), r.Ram(0x0715));
+        Check(in && r.Ram(0x075F) == 3 && r.Ram(0x0715) == 3, what);
+        std::filesystem::remove_all(dir);
+    }
+
     // A castle's end: a pack castle (the template with an axe over its
     // ground, timer setting 3), the player dropped onto the axe, in a world
     // counting as 2 (Toad's whole cutscene) and in one counting as 8 (Peach's

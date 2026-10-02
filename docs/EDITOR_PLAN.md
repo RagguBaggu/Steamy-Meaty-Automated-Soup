@@ -2448,6 +2448,45 @@ its areas' music.
   - A world counting as D in The Lost Levels, whose ending may hand back
     to the shell before `Cutscene_Finish`; untested.
 
+### E5, step 5: Add mode and the done-when -- E5 complete (2026-10-02)
+
+- **SMB1:** an Add campaign is entered where the cartridge would start its
+  second quest. Peach's ending menu runs `RestartInHardMode` (world 1,
+  second quest) and then `Cutscene_Finish` with `$1680` set. Keying the
+  entry on `$1680` as well as world 8 starts the campaign's first world
+  instead, out of the second quest.
+- **The Lost Levels:** after D-4 the ending's menu (CODE_0E819D) would
+  hand back to the shell. `CampaignAfterLastCastle` treats D-4 as the
+  cartridge treats 8-4: `$1680 = $10`, so CONTINUE and SAVE return to the
+  cutscene, whose `Cutscene_Finish` starts the campaign's first world.
+- **A general rule this needed:** `Cutscene_Finish` moves a place on only
+  when a level of it was being played (`inContent`), never a place just
+  entered.
+- **The done-when (PackCheck `--campaign`):**
+  - **"A new level plays":** the template and every staged step play a
+    pack level; the castle checks walk Toad's whole cutscene.
+  - **"An Add pack's world 9 follows vanilla 8-4":** from the cartridge's
+    own 8-4, at the ending menu's last state, the campaign's first world
+    plays, shown as world 9, out of the second quest. The Lost Levels', at
+    D-4, shows as world E.
+  - **Controls:** without the campaign, SMB1 starts its second quest at
+    1-1, and The Lost Levels' menu does not hand back to the cutscene. An
+    Add campaign's new game is the cartridge's own 1-1, with nothing from
+    the pack.
+  - **Staging:** both endings are staged at the menu. Its own opening
+    waits for the sound ports to fall quiet, which only the ending's
+    silence gives, and a level's music never does.
+- **Step 1's warp fix, checked:** with no campaign, a warp to world 4
+  starts the pack's level slotted in 4-1, not the cartridge's.
+- **Unchanged:** `wram_gate.py --probe` 154/154 IDENTICAL, RandomizerCheck,
+  PackCheck, SmbAreaCheck, the editor self-test and the editor scripts.
+- **E5 is complete.** Left over from its steps:
+  - The palette is names, not thumbnails the loader draws.
+  - A size is set with its slider, not by dragging an edge.
+  - Game select does not show a campaign's worlds past 8 / D.
+  - A world counting as 8 needs a castle built like 8-4's last room for
+    Peach's ending.
+
 ### §9a: the editor's internal mode (2026-10-01)
 
 `SMASEditor --randomizer-maps` edits the randomizer's own SMB3 maps:

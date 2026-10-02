@@ -978,6 +978,21 @@ here.
   Checks: `MusicCheck` (`--spc FILE...` for SMW Central files),
   `Smb1PlayerProbe --music-report --state-digest`, `Smb3Probe --map-music`,
   `PackCheck --music`.
+  **E5 (SMB1 / The Lost Levels levels and campaigns) is complete,
+  2026-10-02.**
+  - `Packs/SmbArea.h` is the area codec, and `Editor/LevelEditor.h` the
+    level editor, drawing an area from its own bytes through the game
+    (`BuildSmbAreaCanvas`).
+  - `Pack::campaigns` (pack format 6, `Editor/CampaignEditor.h`) are a
+    game's worlds as ordered lists of the pack's and the cartridge's
+    levels, Replace or Add.
+  - Each game's `Campaign.cpp` plays them (`Options::campaign`): the place
+    is kept beside counters that hold the content's coordinates, as the
+    randomizer's shuffle does. It moves on at the flagpole, a castle's
+    end, a warp and a game over, and is saved in the file's Enhanced Save
+    section. An Add campaign follows 8-4 (SMB1) or D-4.
+  - Checks: `SmbAreaCheck`, `PackCheck --campaign`,
+    `Tools/EditorScripts/level_edit.txt` and `campaign_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

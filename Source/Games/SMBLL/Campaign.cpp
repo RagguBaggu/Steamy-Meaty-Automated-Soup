@@ -16,7 +16,11 @@
 //  - a castle's end is CODE_0D8857's AdvanceToNextWorld, without its world
 //    increment, NoWorld9Flag or the ending's $1680: the campaign's next
 //    world follows. A world that counts as 8 or D sets $0EC4 (the final
-//    castle) as those worlds do.
+//    castle) as those worlds do;
+//  - an Add campaign is entered at D-4's ending: its menu (CODE_0E819D)
+//    would hand back to the shell, and instead treats D-4 as it treats
+//    8-4 -- CONTINUE and SAVE go back to the cutscene, whose
+//    Cutscene_Finish starts the campaign's first world.
 
 #include "Core/Bus.h"
 #include "Games/SMAS/EnhancedSave.h"
@@ -103,7 +107,7 @@ void Game::CampaignAtAxe() {
 
 bool Game::CampaignCutsceneFinish() {
     if (!CampaignOn() || !campaign_[0].in) return false;
-    CampaignNext(campaign_[0]);
+    if (campaign_[0].inContent) CampaignNext(campaign_[0]); // (a place just entered stays: CampaignAfterLastCastle)
     // CODE_0D885C without the world increment: the campaign's place is
     // the next world.
     currentLevel_ = 0x00;
@@ -112,6 +116,17 @@ bool Game::CampaignCutsceneFinish() {
     LoadLevelID();
     ++unknownRAM0757_;
     gameMode_ = 0x01;
+    return true;
+}
+
+bool Game::CampaignAfterLastCastle() {
+    if (!CampaignOn() || !options_.campaign->add || campaign_[0].in || currentWorld_ != kLastWorld) return false;
+    campaign_[0] = {true, false, 0, 0};
+    // As the 8-4 branch moves the file on: CONTINUE and SAVE hand back to
+    // the cutscene ($1680 = $10), whose Cutscene_Finish starts the place.
+    unknownRAM1680_ = 0x10;
+    currentLevel_ = 0x00;
+    currentLevelNumberDisplay_ = 0x00;
     return true;
 }
 

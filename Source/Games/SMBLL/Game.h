@@ -448,6 +448,7 @@ private:
     std::optional<bool> CampaignFlagpole();
     void CampaignAtAxe();
     bool CampaignCutsceneFinish();
+    bool CampaignAfterLastCastle(); // the ending's menu after D-4: an Add campaign's start
     bool CampaignWarp(uint8_t world);
     void CampaignGameOver();
     void CampaignStart();
