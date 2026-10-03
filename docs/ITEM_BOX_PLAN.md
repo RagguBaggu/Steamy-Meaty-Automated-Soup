@@ -42,6 +42,12 @@ simply leave SMB3's items out when SMB3 is not in the run.
   badge on each icon's corner, and another game's item in its own game's
   graphics (decoded from the ROM, as the item notices are). Another game's
   item sits in the slot as a placeholder id the engine never dispatches.
+  Since a tester's report (2026-10-02) it is drawn the way SMB3 draws its own:
+  outlined unless the cursor is on it, then in its colours, blinking while an
+  item is in use. The outline is built from its sprite (its darkest colour and
+  its silhouette's edge) in the colour of SMB3's own outline tiles. A badge in
+  its top-right corner (1 SMB1, L The Lost Levels, 2 SMB2) tells SMB1's and
+  The Lost Levels' alike-drawn items apart. Both are in guest bank 60.
 - **Using another game's item** is intercepted before the dispatch (where
   the box offer already hooks in): its power-up goes into every character's
   profile of that game (`Store::SetPowerUp`), and a Starman (or SMB2's

@@ -29,6 +29,43 @@ constexpr uint32_t kPlayer2 = 0x23; // Luigi's half
 constexpr uint8_t kGuestFirst = 0x0E;
 constexpr uint8_t kIds = 0x20;      // box ids this view uses: SMB3's 1-$0D, then the guests'
 
+// The outlines' bank (kBoxOutlinesBank): guest id k's outline at tiles
+// $20+2k/$21+2k over $30+2k/$31+2k, in sprite palette 0 (colour 1: SMB3's
+// own outline colour); the badges -- which game an item is from -- at $40 up,
+// in sprite palette 1 (colour 1 white, colour 2 black).
+constexpr uint16_t kOutlineTiles = 0x20;
+constexpr uint16_t kBadgeTiles = 0x40;
+// SMB3's own outline of the Mushroom, the open box's first item tile
+// (DATA_21EE39), on BG1's characters: what colour of BG palette 0 an outline is.
+constexpr uint16_t kSmb3OutlineTile = 0x2BF;
+
+// A pixel of a 4bpp SNES tile (32 bytes, planes 0/1 then 2/3 by row).
+uint8_t TilePixel(const uint8_t* tile, int x, int y) {
+    const int bit = 7 - x;
+    return static_cast<uint8_t>(((tile[2 * y] >> bit) & 1) | (((tile[2 * y + 1] >> bit) & 1) << 1) |
+                                (((tile[16 + 2 * y] >> bit) & 1) << 2) | (((tile[16 + 2 * y + 1] >> bit) & 1) << 3));
+}
+
+void SetTilePixel(uint8_t* tile, int x, int y, uint8_t color) {
+    const uint8_t bit = static_cast<uint8_t>(1u << (7 - x));
+    const int bytes[4] = {2 * y, 2 * y + 1, 16 + 2 * y, 16 + 2 * y + 1};
+    for (int p = 0; p < 4; ++p) {
+        if ((color >> p) & 1) {
+            tile[bytes[p]] |= bit;
+        } else {
+            tile[bytes[p]] = static_cast<uint8_t>(tile[bytes[p]] & ~bit);
+        }
+    }
+}
+
+// The badges' letters, 3x5: SMB1 "1", The Lost Levels "L", SMB2 "2" -- by
+// Randomizer's game index (0-2). SMB3's own items need none.
+constexpr char kBadgeGlyphs[3][5][4] = {
+    {".#.", "##.", ".#.", ".#.", "###"},
+    {"#..", "#..", "#..", "#..", "###"},
+    {"##.", "..#", ".#.", "#..", "###"},
+};
+
 // A kind's box id: SMB3's own item number, or a placeholder from $0E in the
 // inventory's order of the other games' kinds. 0: none.
 uint8_t BoxId(uint16_t kind) {
@@ -264,6 +301,7 @@ void Game::DrawCountedBoxNumbers() {
     // palette k.
     if (!boxIconsBuilt_) {
         std::vector<uint8_t> icons(0x10000, 0), iconColors(0x100, 0);
+        boxOutlineVram_.assign(0x10000, 0);
         for (uint8_t id = kGuestFirst; id < kGuestFirst + 8; ++id) {
             const uint16_t kind = KindOfBoxId(id);
             if (kind == 0) continue;
@@ -279,9 +317,97 @@ void Game::DrawCountedBoxNumbers() {
                 iconColors[static_cast<size_t>(k * 32 + c * 2)] = static_cast<uint8_t>(cols[static_cast<size_t>(c)]);
                 iconColors[static_cast<size_t>(k * 32 + c * 2 + 1)] = static_cast<uint8_t>(cols[static_cast<size_t>(c)] >> 8);
             }
+            // Its outline, as SMB3's own unselected items are drawn: the
+            // sprite's darkest colour (its own outline and inner lines) and
+            // the edge of its silhouette, in one colour.
+            uint8_t px[16][16];
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) px[y][x] = TilePixel(tiles[(y / 8) * 2 + x / 8].data(), x % 8, y % 8);
+            }
+            auto luma = [&](uint8_t c) {
+                const uint16_t v = cols[c];
+                return 3 * (v & 0x1F) + 6 * ((v >> 5) & 0x1F) + ((v >> 10) & 0x1F);
+            };
+            int darkest = -1, opaque = 0, ofDarkest = 0;
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    if (px[y][x] == 0) continue;
+                    ++opaque;
+                    if (darkest < 0 || luma(px[y][x]) < luma(static_cast<uint8_t>(darkest))) darkest = px[y][x];
+                }
+            }
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) ofDarkest += darkest >= 0 && px[y][x] == darkest;
+            }
+            // (A sprite mostly of its darkest colour would come out solid:
+            // only its edge, then.)
+            const bool lines = darkest >= 0 && ofDarkest * 2 < opaque;
+            auto clear = [&](int x, int y) { return x < 0 || y < 0 || x > 15 || y > 15 || px[y][x] == 0; };
+            const uint32_t o[4] = {kOutlineTiles + 2u * k, kOutlineTiles + 2u * k + 1, kOutlineTiles + 2u * k + 16,
+                                   kOutlineTiles + 2u * k + 17};
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    if (px[y][x] == 0) continue;
+                    const bool edge = clear(x - 1, y) || clear(x + 1, y) || clear(x, y - 1) || clear(x, y + 1);
+                    if (!edge && !(lines && px[y][x] == darkest)) continue;
+                    SetTilePixel(boxOutlineVram_.data() + o[(y / 8) * 2 + x / 8] * 32, x % 8, y % 8, 1);
+                }
+            }
         }
+        // The badges: the letter in white with a black rim, in an 8x8 tile.
+        for (int g = 0; g < 3; ++g) {
+            uint8_t* tile = boxOutlineVram_.data() + (kBadgeTiles + g) * 32;
+            auto lit = [&](int x, int y) {
+                const int gx = x - 2, gy = y - 1;
+                return gx >= 0 && gx < 3 && gy >= 0 && gy < 5 && kBadgeGlyphs[g][gy][gx] == '#';
+            };
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    bool rim = false;
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        for (int dx = -1; dx <= 1; ++dx) rim = rim || lit(x + dx, y + dy);
+                    }
+                    if (lit(x, y)) {
+                        SetTilePixel(tile, x, y, 1);
+                    } else if (rim) {
+                        SetTilePixel(tile, x, y, 2);
+                    }
+                }
+            }
+        }
+        boxOutlineColor_ = -1;
         ppu_.SetGuestBank(kBoxIconsBank, icons.data(), iconColors.data());
         boxIconsBuilt_ = true;
+    }
+    if (open) {
+        // The outlines' colour: the one of BG palette 0's colours SMB3's own
+        // outline tile draws its lines in, as the palette stands now. The
+        // tile is the box's fill ($7665) and the lines ($5581), about half
+        // each: the lines are the darker.
+        const uint32_t bgChars = static_cast<uint32_t>(bg.nba[0] & 0x0F) * 0x1000; // words
+        const uint8_t* native = ppu_.DebugVRAM() + (((bgChars + kSmb3OutlineTile * 16) * 2) & 0xFFFF);
+        auto cgram = [this](int c) { return ppu_.DebugCGRAM()[2 * c] | (ppu_.DebugCGRAM()[2 * c + 1] << 8); };
+        auto luma = [&cgram](int c) {
+            const int v = cgram(c);
+            return 3 * (v & 0x1F) + 6 * ((v >> 5) & 0x1F) + ((v >> 10) & 0x1F);
+        };
+        int index = 0;
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                const int c = TilePixel(native, x, y);
+                if (c != 0 && (index == 0 || luma(c) < luma(index))) index = c;
+            }
+        }
+        const int color = cgram(index != 0 ? index : 1);
+        if (color != boxOutlineColor_) {
+            std::vector<uint8_t> colors(0x100, 0);
+            colors[2] = static_cast<uint8_t>(color);
+            colors[3] = static_cast<uint8_t>(color >> 8);
+            colors[32 + 2] = 0xFF; // palette 1: colour 1 white, colour 2 black (zero)
+            colors[32 + 3] = 0x7F;
+            ppu_.SetGuestBank(kBoxOutlinesBank, boxOutlineVram_.data(), colors.data());
+            boxOutlineColor_ = color;
+        }
     }
     auto icon = [](uint8_t id, int x, uint8_t y) {
         Soup::PPU::GuestObj o;
@@ -294,6 +420,25 @@ void Game::DrawCountedBoxNumbers() {
         o.obsel = 0x00; // 8x8 / 16x16, characters at 0
         return o;
     };
+    auto outline = [&icon](uint8_t id, int x, uint8_t y) {
+        Soup::PPU::GuestObj o = icon(id, x, y);
+        o.tile = static_cast<uint16_t>(kOutlineTiles + 2 * (id - kGuestFirst));
+        o.attr = 0x30; // priority 3, palette 0
+        o.bank = kBoxOutlinesBank;
+        return o;
+    };
+    // Which game it is from, over the icon's top-right corner (SMB1 and The
+    // Lost Levels draw their items alike).
+    auto badge = [this](uint8_t id, int x, uint8_t y) {
+        Soup::PPU::GuestObj o;
+        o.x = static_cast<int16_t>(x + 9);
+        o.y = static_cast<uint8_t>(y - 1);
+        o.tile = static_cast<uint16_t>(kBadgeTiles + std::min<uint8_t>(Randomizer::InventoryKindGame(KindOfBoxId(id)), 2));
+        o.attr = 0x32; // priority 3, palette 1
+        o.bank = kBoxOutlinesBank;
+        o.obsel = 0x00;
+        return o;
+    };
 
     std::vector<Soup::PPU::GuestObj> objs;
     if (chestGuest) {
@@ -301,9 +446,16 @@ void Game::DrawCountedBoxNumbers() {
         // has come to rest in the box's row (CODE_28C28F).
         const uint8_t y = R8(Ram::Level_NorSpr_YPosLo);
         if (!(y >= 0xC8 && (R8(Ram::Global_FrameCounter) & 0x18) == 0)) {
-            objs.push_back(icon(chestItem, R8(Ram::Level_NorSpr_XPosLo), static_cast<uint8_t>(y - 1)));
+            const int x = R8(Ram::Level_NorSpr_XPosLo);
+            if (boxOutlineColor_ >= 0) objs.push_back(badge(chestItem, x, static_cast<uint8_t>(y - 1)));
+            objs.push_back(icon(chestItem, x, static_cast<uint8_t>(y - 1)));
         }
     }
+    // As SMB3 draws its own: the item under the cursor in colour, the rest
+    // outlined (CODE_29DF1D's sprite over the box's outline tiles), the
+    // cursor's item blinking while $A8 is set.
+    const uint8_t cursor = R8(Ram::Overworld_ReserveBoxSlotIndex);
+    const bool blinkOff = R8(0x00A8) != 0 && (R8(Ram::Global_FrameCounter) & 0x18) == 0;
     const uint32_t player = R8(Ram::Level_Player_CurrentCharacter) != 0 ? kPlayer2 : 0;
     const uint8_t page = R8(Ram::Overworld_ReserveBoxPageIndex);
     for (uint32_t i = 0; open && i < 7; ++i) {
@@ -311,7 +463,10 @@ void Game::DrawCountedBoxNumbers() {
         const uint16_t kind = id <= 0x0D ? Randomizer::InventoryKind(3, id) : KindOfBoxId(id);
         if (id == 0 || kind == 0) continue;
         const int x = 0x48 + 24 * static_cast<int>(i);
-        if (id >= kGuestFirst) objs.push_back(icon(id, x, 0xC7)); // the cursor's own Y: the item row
+        if (id >= kGuestFirst) { // the cursor's own Y: the item row
+            objs.push_back(badge(id, x, 0xC7));
+            objs.push_back(i == cursor && !blinkOff ? icon(id, x, 0xC7) : outline(id, x, 0xC7));
+        }
         if (!onMap_) continue; // (a Toad house's box: the counts are the map's to show)
         if (id <= 0x0D && Randomizer::InventoryReusable(kind) && ((options_.restock >> id) & 1) != 0) continue;
         const auto it = options_.inventory.find(kind);

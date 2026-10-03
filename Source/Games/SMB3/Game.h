@@ -647,6 +647,9 @@ private:
     std::vector<uint16_t> inventoryUses_;
     static constexpr int kBoxNumbersBank = 62; // Soup::PPU guest banks no other GuGFX user takes
     static constexpr int kBoxIconsBank = 61;
+    static constexpr int kBoxOutlinesBank = 60; // the icons' outlines and their games' badges
+    std::vector<uint8_t> boxOutlineVram_;       // that bank's characters, built with the icons
+    int boxOutlineColor_ = -1;                  // the outline colour the bank has (-1: none yet)
     std::vector<std::pair<uint16_t, int>> inventoryChanges_;
     uint8_t boxOfferAnswer_ = 0;   // 0 none, 1 use it, 2 keep it: the map loop acts on it
     bool padMutedUntilRelease_ = false; // the answer's buttons are not the game's

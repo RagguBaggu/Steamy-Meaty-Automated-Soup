@@ -6293,8 +6293,23 @@ void CheckCountedBoxGuests() {
     for (const auto& o : r.ppu.OverlayObjs()) {
         drawn += (o.large ? "icon" : "digit") + std::to_string(o.tile) + "@" + std::to_string(o.x) + " ";
     }
-    Check(drawn == "icon2@72 digit2@76 icon14@96 digit1@100 " && r.ppu.DebugGuestBankVram(61) != nullptr,
-          "open: their own games' sprites in their slots, with their counts (" + drawn + ")");
+    // Each with its game's badge (tile $40 + game: SMB1 "1", SMB2 "2"); the
+    // cursor's item (the Flower) in its colours, the Star outlined (bank 60's
+    // $20 + 2 * 7), as SMB3 draws its own.
+    Check(drawn == "digit64@81 icon2@72 digit2@76 digit66@105 icon46@96 digit1@100 " &&
+              r.ppu.DebugGuestBankVram(61) != nullptr && r.ppu.DebugGuestBankVram(60) != nullptr,
+          "open: their own games' sprites in their slots, with their games' badges and counts, only the cursor's in "
+          "colour (" + drawn + ")");
+    {
+        r.Tap(Input::kRight, 2, 4);
+        std::string moved;
+        for (const auto& o : r.ppu.OverlayObjs()) {
+            if (o.large) moved += std::to_string(o.tile) + "/" + std::to_string(o.bank) + " ";
+        }
+        r.Tap(Input::kLeft, 2, 4);
+        Check(moved == "34/60 14/61 " && w8(Ram::Overworld_ReserveBoxSlotIndex) == 0,
+              "the cursor on the Star: the Star in colour, the Flower outlined (" + moved + "), and back");
+    }
     Check(w8(Games::SMB3::OAMBuffer::YDisp(0)) == 0xF0, "the cursor's own copy hidden over another game's item");
     {
         // The icons' bank holds their tiles and colours (guest id 1: SMB1's Flower, tile 2, palette 1).
