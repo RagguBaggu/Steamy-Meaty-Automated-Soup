@@ -165,6 +165,7 @@ void Game::HostNoteForeignSlot() {
 
 void Game::HostPlayForeignLevel() {
     hostResult_ = ForeignResult::None;
+    SaveBeforeForeignLevel(bus_, [this] { SaveGame(); }); // the run, saved (Foreign.h)
     hostRequest_ = hostSlot_;
     while (hostResult_ == ForeignResult::None) {
         Soup::Fiber::YieldToHost(); // Cartridge runs it; the result comes back here

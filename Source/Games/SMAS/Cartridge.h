@@ -124,6 +124,15 @@ public:
     void BeginDetour(uint8_t guestGameX2, const ForeignStart& start, bool hostAsked = false);
     void EndDetour();
     bool InDetour() const { return detour_.has_value(); }
+    // The save memory that belongs on disk: the bus's, or during a detour the
+    // host's, as the snapshot froze it. The guest's own SRAM writes (its
+    // save routine writing its game's file, its top score) are not the run's
+    // and end with the detour; the host saved itself just before it began
+    // (Foreign.h's SaveBeforeForeignLevel), so closing the app mid-level
+    // keeps that save.
+    const uint8_t* PersistentSram() const {
+        return detour_ && detour_->machine.sram.size() == bus_.SRAMSize() ? detour_->machine.sram.data() : bus_.SRAMData();
+    }
     // The result the last detour ended with (None: none, or taken).
     ForeignResult TakeDetourResult() {
         const ForeignResult r = detourResult_;

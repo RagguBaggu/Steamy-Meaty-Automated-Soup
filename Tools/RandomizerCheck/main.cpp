@@ -7246,6 +7246,92 @@ void CheckSmb3Host() {
               std::to_string(died.livesAfter) + ")");
 }
 
+// A tester's report (2026-10-02): in an SMB3 run, SAVE & QUIT from the pause
+// menu of an SMB2 level its map had opened kept nothing of SMB3's -- the save
+// was SMB2's own file, undone with the detour's machine, and SMB3 went back to
+// the title unsaved. The run's game now saves as the other game's level
+// begins (Foreign.h), and what belongs on disk during a detour is the host's
+// save memory (Cartridge::PersistentSram), never the guest's.
+void CheckSaveInsideDetour() {
+    std::printf("\n-- R4: saving inside another game's level saves the run, not that game --\n");
+    namespace Ram = Games::SMB3::Ram;
+    namespace Smb2Ram = Games::SMB2U::Ram;
+    const auto levels = Randomizer::Levels(3);
+    Randomizer::Record rec;
+    rec.game = 3;
+    rec.levelMap.resize(levels.size());
+    for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+    rec.levelMap[LevelIndexById(3, 0x0204)] = Randomizer::ForeignContent(2, 0); // SMB3 1-1's panel: SMB2 1-1
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_detour_save"))) {
+        Check(false, "boot");
+        return;
+    }
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    if (!onMap) {
+        Check(false, "SMB3's map reached");
+        return;
+    }
+    // Progress no save has written yet: Mario's lives (SMB3_SaveGame_Main
+    // keeps them at the file's +2).
+    constexpr uint8_t kLives = 0x07;
+    r.bus.Write8(0x7E0000u | Ram::Level_Player_MariosLives, kLives);
+    const uint32_t file = 0x10 + r.bus.Read16(0x700004); // the SMB3 save, as an SRAM offset
+    const bool unsavedBefore = r.bus.Read8(0x700000 + file + 2) != kLives;
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+    r.Frame(0);
+    for (int f = 0; f < 900 && !r.cart->InDetour(); ++f) r.Frame(f < 4 ? Input::kA : 0);
+    const bool asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x06;
+    Check(asked && unsavedBefore, "SMB3's 1-1 panel holding SMB2 1-1 opens it, with SMB3's lives not yet saved");
+    if (!asked) return;
+    const std::vector<uint8_t> hostSram(r.cart->PersistentSram(), r.cart->PersistentSram() + r.bus.SRAMSize());
+    Check(hostSram[file + 2] == kLives, "entering it saved SMB3: its file has the new lives count");
+
+    // SMB2's level, then its pause menu's SAVE & QUIT (row 2).
+    const int before = r.smb2LevelFrames;
+    // (Past the entrance's fall from the door in the sky, which cannot pause.)
+    for (int f = 0; f < 1500 && r.smb2LevelFrames < before + 300; ++f) r.Frame(0);
+    auto tap = [&](uint16_t pad, int wait) {
+        r.Frame(pad);
+        for (int f = 0; f < wait; ++f) r.Frame(0);
+    };
+    tap(Input::kStart, 60);
+    for (int i = 0; i < 4 && r.bus.Read8(0x7E0000u | Smb2Ram::Global_BlinkingCursorPos) != 0x02; ++i) tap(Input::kDown, 8);
+    const bool onSaveQuit = r.bus.Read8(0x7E0000u | Smb2Ram::Global_BlinkingCursorPos) == 0x02;
+    if (std::getenv("SOUP_DETOUR_DEBUG")) {
+        std::printf("  [detour save] level frames %d -> %d, cursor %02X, in detour %d, game %u\n", before, r.smb2LevelFrames,
+                    r.bus.Read8(0x7E0000u | Smb2Ram::Global_BlinkingCursorPos), r.cart->InDetour() ? 1 : 0,
+                    r.cart->ActiveGameX2());
+        r.Shot("detour_save_menu");
+    }
+    r.Frame(Input::kStart);
+    bool guestWrote = false, keptHost = true;
+    for (int f = 0; f < 600 && r.cart->InDetour(); ++f) {
+        guestWrote = guestWrote || !std::equal(hostSram.begin(), hostSram.end(), r.bus.SRAMData());
+        keptHost = keptHost && (!r.cart->InDetour() ||
+                                std::equal(hostSram.begin(), hostSram.end(), r.cart->PersistentSram()));
+        r.Frame(0);
+    }
+    Check(onSaveQuit && guestWrote, "SMB2's SAVE & QUIT ran its save, writing SMB2's file to the detour's SRAM");
+    Check(keptHost, "while the detour ran, the SRAM to keep on disk stayed SMB3's, not SMB2's write");
+    for (int f = 0; f < 300 && r.cart->ActiveGameX2() != 0; ++f) r.Frame(0);
+    Check(!r.cart->InDetour() && r.cart->ActiveGameX2() == 0 &&
+              std::equal(hostSram.begin(), hostSram.end(), r.bus.SRAMData()),
+          "the quit reaches the SMAS title with SRAM exactly SMB3's entry save: its lives kept, no SMB2 write");
+}
+
 // The SMB3 logic (2026-09-30): the reusable box items -- the P-Wing, the
 // Hammer, the Warp Whistle -- once received, are back in each player's box
 // whenever it has none (Game::RestockBoxItems): after a level, and on the
@@ -11897,6 +11983,7 @@ void CheckDetour() {
     CheckSmbHost(0x04);
     CheckSmb2uHost();
     CheckSmb3Host();
+    CheckSaveInsideDetour();
     CheckRunGenerator();
     CheckRunInPlay();
     CheckSeedSlots();
@@ -12349,6 +12436,7 @@ int main(int argc, char** argv) {
         CheckSmb3TallPick();
     } else if (g_only == "smb3host") {
         CheckSmb3Host();
+        CheckSaveInsideDetour();
     } else if (g_only == "run") {
         CheckRunGenerator();
         CheckRunInPlay();

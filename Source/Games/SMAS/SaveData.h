@@ -114,6 +114,9 @@ public:
     // written once it exists or holds more than a NEW file, so looking at a
     // mode leaves nothing on disk.
     void SaveFrom(const Soup::Bus& bus);
+    // The same from an 8KB SRAM image other than the bus's: during a detour,
+    // the host's (Cartridge::PersistentSram).
+    void SaveFrom(const uint8_t* image);
 
     // Saves the active mode, then loads `mode`'s files into SRAM in its
     // place (the stripes, the EX blocks, the mode-owned header ranges and

@@ -279,9 +279,12 @@ void SaveData::LoadModeFiles(uint8_t* image) {
 }
 
 void SaveData::SaveFrom(const Soup::Bus& bus) {
+    SaveFrom(bus.SRAMData());
+}
+
+void SaveData::SaveFrom(const uint8_t* image) {
     std::filesystem::create_directories(saveDirectory_);
     std::filesystem::create_directories(ModeDirectory());
-    const uint8_t* image = bus.SRAMData();
     const bool normal = mode_ == SaveMode::Normal;
 
     // global.sav always carries Normal's copy of the mode-owned ranges.

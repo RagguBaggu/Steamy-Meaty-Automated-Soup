@@ -154,6 +154,7 @@ bool Game::HostForeignLevel() {
     switch (hostResult) {
         case ForeignResult::None:
             if (playsHimself) profileReports_.push_back({currentCharacter_, playerCurrentPowerUp_});
+            SaveBeforeForeignLevel(bus_, [this] { SaveGame(); }); // the run, saved (Foreign.h)
             hostRequest_ = request; // Cartridge runs it after this frame
             return true;
         case ForeignResult::Cleared:

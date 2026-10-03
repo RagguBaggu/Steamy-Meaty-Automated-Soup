@@ -144,6 +144,15 @@ std::optional<Game::Next> Game::HostForeignLevel(bool battle) {
         request->start.star = true;
         W8(Ram::Overworld_UsedReserveStarFlag, static_cast<uint8_t>(R8(Ram::Overworld_UsedReserveStarFlag) - 1));
     }
+    // The run, saved as the map's SAVE row saves it (CODE_29EEBC): the score
+    // into the player's record, then SMB3_SaveGame_Main (Foreign.h).
+    SaveBeforeForeignLevel(bus_, [this, player] {
+        const uint32_t score = IndividualPlayerData::Score(player);
+        W8(score + 0, R8(Ram::Level_Player_CurrentScoreHi));
+        W8(score + 1, R8(Ram::Level_Player_CurrentScoreMid));
+        W8(score + 2, R8(Ram::Level_Player_CurrentScoreLo));
+        SaveGame_CODE_00922D();
+    });
     hostResult_ = ForeignResult::None;
     hostRequest_ = request;
     while (hostResult_ == ForeignResult::None) {

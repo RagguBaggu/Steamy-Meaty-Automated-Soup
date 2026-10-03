@@ -64,4 +64,20 @@ struct ForeignRequest {
     ForeignStart start;
 };
 
+// The run is saved as another game's level begins (the user's call,
+// 2026-10-02): the host runs its own save routine -- what its pause menu's
+// SAVE runs -- just before it hands the level to Cartridge, which snapshots
+// it. The save on disk is then the run's all the while the guest plays, and
+// a save made inside the guest (its own game's file, not the run) is dropped
+// with the guest's machine (Cartridge::PersistentSram). No game saves at
+// that point itself, so the direct-page scratch the routine leaves
+// ($7E0000-$7E000F) is put back.
+template <class Bus, class Save>
+void SaveBeforeForeignLevel(Bus& bus, Save&& save) {
+    uint8_t scratch[0x10];
+    for (uint32_t i = 0; i < 0x10; ++i) scratch[i] = bus.Read8(0x7E0000 + i);
+    save();
+    for (uint32_t i = 0; i < 0x10; ++i) bus.Write8(0x7E0000 + i, scratch[i]);
+}
+
 } // namespace Games

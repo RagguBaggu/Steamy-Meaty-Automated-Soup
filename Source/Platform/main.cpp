@@ -315,15 +315,17 @@ int main(int argc, char** argv) {
     // progress rather than the session. The final flush below the loop
     // catches a clean exit.
     std::vector<uint8_t> sramMirror(bus.SRAMData(), bus.SRAMData() + bus.SRAMSize());
-    auto flushSaveIfDirty = [&]() {
+    // `image`: the SRAM that belongs on disk -- the bus's, or during a detour
+    // the host's (Cartridge::PersistentSram).
+    auto flushSaveIfDirty = [&](const uint8_t* image) {
         if (playRequest) {
             return false; // a test session (--play): Save/ is left as it was
         }
-        if (std::equal(sramMirror.begin(), sramMirror.end(), bus.SRAMData()) && !saveData.RecordsDirty()) {
+        if (std::equal(sramMirror.begin(), sramMirror.end(), image) && !saveData.RecordsDirty()) {
             return false;
         }
-        saveData.SaveFrom(bus);
-        std::copy(bus.SRAMData(), bus.SRAMData() + bus.SRAMSize(), sramMirror.begin());
+        saveData.SaveFrom(image);
+        std::copy(image, image + bus.SRAMSize(), sramMirror.begin());
         return true;
     };
 
@@ -933,7 +935,7 @@ int main(int argc, char** argv) {
         // a session. `nowTick` is the one this loop already sampled above.
         if (nowTick - saveCheckTick >= perfFrequency) {
             saveCheckTick = nowTick;
-            if (!(cart && cart->Testing())) flushSaveIfDirty(); // (testing: Save/ is left as it was)
+            if (!(cart && cart->Testing())) flushSaveIfDirty(cart ? cart->PersistentSram() : bus.SRAMData()); // (testing: Save/ is left as it was)
             UI::CVarSaveIfDirty();
             if (assetsReady) WatchPack();
         }
@@ -955,7 +957,7 @@ int main(int argc, char** argv) {
 
     // A clean exit gets the last word, so the second since the previous
     // check is not lost.
-    if (!(cart && cart->Testing()) && flushSaveIfDirty()) {
+    if (!(cart && cart->Testing()) && flushSaveIfDirty(cart ? cart->PersistentSram() : bus.SRAMData())) {
         SDL_Log("SRAM written to Save/ on exit.");
     }
     UI::CVarSaveIfDirty();

@@ -348,6 +348,16 @@ slot:
 - `game-over`
 - `quit`
 
+**Saving (2026-10-02, a tester's report).** The host saves itself, as its
+pause menu's SAVE would, just before it hands off
+(`Games::SaveBeforeForeignLevel`, `Games/Common/Foreign.h`). While the
+detour runs, the app writes the host's save memory from the snapshot to
+disk, never the guest's (`Cartridge::PersistentSram`). A save made inside
+the guest level writes only the guest game's own file, which the detour
+drops. So saving there, or quitting from there, keeps the run as it stood
+when the level began. `RandomizerCheck --only smb3host` drives SMB2's
+SAVE & QUIT from an SMB3 run.
+
 This needs roadmap F1 in full:
 
 - **A WRAM instance for each game**, mapped into `$7E0000-$7FFFFF` through
