@@ -692,9 +692,9 @@ void CheckSaveSets() {
         char c = 0;
         return in.get(c) ? static_cast<int>(static_cast<uint8_t>(c)) : -1;
     };
-    Check(firstByte(dir / "file1.sav") == 0xA1 && firstByte(one / "file1custom.sav") == 0xB2 &&
+    Check(firstByte(dir / "normal" / "file1.sav") == 0xA1 && firstByte(one / "file1custom.sav") == 0xB2 &&
               firstByte(two / "file1custom.sav") == 0xC3 && !std::filesystem::exists(dir / "file1custom.sav"),
-          "on disk: file1.sav is Normal's, each pack's are in " + one.parent_path().filename().string() + "/" +
+          "on disk: normal/file1.sav is Normal's, each pack's are in " + one.parent_path().filename().string() + "/" +
               one.filename().string() + " and its neighbour");
 
     // A fresh start in Custom mode on the second pack, as the app's next run.

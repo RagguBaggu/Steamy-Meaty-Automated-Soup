@@ -525,6 +525,7 @@ void CheckSmb3EveryWorld() {
 void CheckSaveFiles() {
     std::printf("\n-- Save/: file1ex.sav beside file1.sav, only once there is something in it --\n");
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "smas_enhanced_save_check";
+    const std::filesystem::path normal = dir / "normal"; // Normal mode's folder
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     Games::SMAS::SaveData save(dir);
@@ -532,16 +533,16 @@ void CheckSaveFiles() {
     bus.AllocateSRAM(0x2000);
     bus.Write8(0x700010, 0x03); // something in file 1's vanilla stripe
     save.SaveFrom(bus);
-    Check(std::filesystem::exists(dir / "file1.sav") && !std::filesystem::exists(dir / "file1ex.sav"),
+    Check(std::filesystem::exists(normal / "file1.sav") && !std::filesystem::exists(normal / "file1ex.sav"),
           "with the Enhanced Save block empty, no file1ex.sav is written");
     bus.Write8(Ex::Block(0) + Ex::kSmb1Valid, 0x01);
     bus.Write8(Ex::Block(0) + Ex::kSmb1World, 0x05);
     bus.Write8(Ex::Block(2) + Ex::kSmb3PowerUp, 0x04);
     save.SaveFrom(bus);
-    Check(std::filesystem::exists(dir / "file1ex.sav") && std::filesystem::file_size(dir / "file1ex.sav") == Ex::kBlockSize &&
-              std::filesystem::exists(dir / "file3ex.sav") && !std::filesystem::exists(dir / "file2ex.sav"),
+    Check(std::filesystem::exists(normal / "file1ex.sav") && std::filesystem::file_size(normal / "file1ex.sav") == Ex::kBlockSize &&
+              std::filesystem::exists(normal / "file3ex.sav") && !std::filesystem::exists(normal / "file2ex.sav"),
           "file1ex.sav and file3ex.sav appear, 256 bytes each; file2ex.sav does not");
-    Check(std::filesystem::file_size(dir / "file1.sav") == 0x120, "file1.sav keeps its vanilla size ($120)");
+    Check(std::filesystem::file_size(normal / "file1.sav") == 0x120, "file1.sav keeps its vanilla size ($120)");
     Soup::Bus reloaded;
     save.LoadInto(reloaded);
     Check(reloaded.Read8(0x700010) == 0x03 && reloaded.Read8(Ex::Block(0) + Ex::kSmb1World) == 0x05 &&
@@ -551,7 +552,7 @@ void CheckSaveFiles() {
     bus.Write8(Ex::Block(0) + Ex::kSmb1Valid, 0x00);
     bus.Write8(Ex::Block(0) + Ex::kSmb1World, 0x00);
     save.SaveFrom(bus);
-    std::ifstream in(dir / "file1ex.sav", std::ios::binary);
+    std::ifstream in(normal / "file1ex.sav", std::ios::binary);
     std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     Check(bytes.size() == Ex::kBlockSize && std::all_of(bytes.begin(), bytes.end(), [](char c) { return c == 0; }),
           "a block cleared later is written back as zeros, not left stale");

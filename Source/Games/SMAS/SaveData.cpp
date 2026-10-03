@@ -89,6 +89,17 @@ const char* ModeSuffix(SaveMode mode) {
     }
 }
 
+// Each mode's folder under the save directory (an Archipelago slot's and a
+// pack's set are one more level down).
+const char* ModeFolder(SaveMode mode) {
+    switch (mode) {
+        case SaveMode::Randomizer: return "randomizer";
+        case SaveMode::Archipelago: return "ap";
+        case SaveMode::Custom: return "packs";
+        default: return "normal";
+    }
+}
+
 ByteRange FileRange(int fileIndex) {
     return {kFileStripeStart + static_cast<size_t>(fileIndex) * kFileStripeSize, kFileStripeSize};
 }
@@ -179,7 +190,41 @@ SaveMode StepSaveMode(SaveMode mode, int step, bool withCustom) {
 
 SaveData::SaveData(std::filesystem::path saveDirectory) : saveDirectory_(std::move(saveDirectory)) {}
 
+void SaveData::MigrateFlatLayout() const {
+    // Normal's, Randomizer's and slotless Archipelago's files, as the flat
+    // layout named them (Custom always had a folder per pack).
+    std::error_code ec;
+    if (!std::filesystem::is_directory(saveDirectory_, ec)) {
+        return;
+    }
+    for (const SaveMode mode : {SaveMode::Normal, SaveMode::Randomizer, SaveMode::Archipelago}) {
+        std::vector<std::filesystem::path> names;
+        for (int i = 0; i < kFileCount; ++i) {
+            names.push_back(FileSavePath({}, i, mode));
+            names.push_back(ExSavePath({}, i, mode));
+        }
+        if (mode != SaveMode::Normal) {
+            names.push_back(GlobalModePath({}, mode)); // Normal's is global.sav, which stays
+        }
+        const std::filesystem::path folder = saveDirectory_ / ModeFolder(mode);
+        for (const std::filesystem::path& name : names) {
+            const std::filesystem::path from = saveDirectory_ / name;
+            const std::filesystem::path to = folder / name;
+            if (!FileExists(from) || FileExists(to)) {
+                continue;
+            }
+            std::filesystem::create_directories(folder, ec);
+            std::filesystem::rename(from, to, ec);
+            if (ec) {
+                std::fprintf(stderr, "SaveData: could not move %s into %s: %s\n", from.string().c_str(),
+                             folder.string().c_str(), ec.message().c_str());
+            }
+        }
+    }
+}
+
 void SaveData::LoadInto(Soup::Bus& bus) {
+    MigrateFlatLayout();
     bus.AllocateSRAM(kSRAMSize); // zeroes the whole image first
     uint8_t* image = bus.SRAMData();
 
@@ -328,7 +373,7 @@ std::filesystem::path SaveData::ModeDirectory() const {
     if (mode_ == SaveMode::Custom && !customSet_.empty()) {
         return saveDirectory_ / CustomSetDirectory(customSet_);
     }
-    return saveDirectory_;
+    return saveDirectory_ / ModeFolder(mode_);
 }
 
 void SaveData::SwitchCustomSet(Soup::Bus& bus, const std::string& id) {

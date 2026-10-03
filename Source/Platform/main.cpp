@@ -423,7 +423,7 @@ int main(int argc, char** argv) {
             installedPack = pack;
             installedSaveSet = Packs::SaveSetName(*pack, dir);
             // Where its save files left its SMB3 maps (Packs/MapProgress.h).
-            ui.packSaveDir = Games::SMAS::SaveData::CustomSetDirectory(installedSaveSet);
+            ui.packSaveDir = saveData.Directory() / Games::SMAS::SaveData::CustomSetDirectory(installedSaveSet);
             ui.packMapProgress = Packs::LoadMapProgress(ui.packSaveDir);
             SDL_Log("Pack \"%s\" installed: %zu levels, %zu bytes", pack->name.c_str(), pack->levels.size(),
                     ui.pack->Placed().BytesUsed());

@@ -821,9 +821,9 @@ void CheckArchipelagoSlots(const Blank& blank) {
     save.SaveFrom(bus);
     const fs::path fan = dir / SaveData::ArchipelagoSlotDirectory("Mario Fan");
     Check(fs::exists(fan / "file1ap.sav") && fs::exists(fan / "globalap.sav") && fs::exists(fan / "file1exap.sav") &&
-              !fs::exists(dir / "file1ap.sav"),
+              !fs::exists(dir / "ap" / "file1ap.sav"),
           "slot \"Mario Fan\" saves into its own folder, " + SaveData::ArchipelagoSlotDirectory("Mario Fan").generic_string() +
-              ", not Save/");
+              ", not Save/ap/");
     // Another slot: a fresh set.
     save.SwitchArchipelagoSlot(bus, "Luigi Fan");
     Check(std::equal(blank.stripe.begin(), blank.stripe.end(), bus.SRAMData() + 0x10) && bus.Read8(0x701FE0) == 0 &&
@@ -838,11 +838,11 @@ void CheckArchipelagoSlots(const Blank& blank) {
           "switching back brings \"Mario Fan\"'s file, top score and checks back");
     Check(SaveData::ArchipelagoSlotDirectory("a/b") != SaveData::ArchipelagoSlotDirectory("a_b"),
           "names that tidy to the same folder text still get their own folders");
-    // Without a slot the set is Save/'s, as before slots existed; outside
-    // Archipelago mode a slot change only waits for the next switch.
+    // Without a slot the set is Save/ap/'s; outside Archipelago mode a slot
+    // change only waits for the next switch.
     save.SwitchArchipelagoSlot(bus, "");
     save.SaveFrom(bus);
-    Check(!fs::exists(dir / "file1ap.sav") && bus.Read8(0x700010) != 0x03, "no slot: the unnamed set in Save/, still NEW");
+    Check(!fs::exists(dir / "ap" / "file1ap.sav") && bus.Read8(0x700010) != 0x03, "no slot: the unnamed set in Save/ap/, still NEW");
     save.SwitchMode(bus, SaveMode::Normal);
     save.SwitchArchipelagoSlot(bus, "Luigi Fan");
     save.SwitchMode(bus, SaveMode::Archipelago);
@@ -859,8 +859,10 @@ void CheckSaveModes(const Blank& blank) {
     // global header with a top score, one EX file.
     Randomizer::Rng rng(99);
     std::vector<std::vector<uint8_t>> normalFiles;
-    const char* names[] = {"file1.sav", "file2.sav", "file3.sav", "file4.sav", "global.sav", "file2ex.sav"};
+    const char* names[] = {"normal/file1.sav", "normal/file2.sav", "normal/file3.sav",
+                           "normal/file4.sav", "global.sav",       "normal/file2ex.sav"};
     const size_t sizes[] = {0x120, 0x120, 0x120, 0x120, 0x10 + 0x12 + 0x20, 0x100};
+    fs::create_directories(dir / "normal");
     for (int i = 0; i < 6; ++i) {
         std::vector<uint8_t> bytes(sizes[i]);
         for (uint8_t& b : bytes) b = static_cast<uint8_t>(rng.Next());
@@ -887,7 +889,7 @@ void CheckSaveModes(const Blank& blank) {
     Check(img[0x1FE0] == 0 && img[0x000E] == 0 && img[0x0495] == 0, "Randomizer: its own top score and header bytes start at zero");
     Check(img[0x0006] == normalImage[0x0006] && img[0x0002] == normalImage[0x0002],
           "the shared header (validity word, controller type) stays as it was");
-    Check(!fs::exists(dir / "file1rand.sav"), "no file is written just for switching");
+    Check(!fs::exists(dir / "randomizer" / "file1rand.sav"), "no file is written just for switching");
 
     // Play a little: file 2 saved, a top score, a record in file 3.
     bus.Write8(0x700010 + 0x120 + 0x00, 0x04);
@@ -898,11 +900,12 @@ void CheckSaveModes(const Blank& blank) {
     Check(save.RecordsDirty(), "a new record marks the save dirty");
     save.SaveFrom(bus);
     Check(!save.RecordsDirty(), "saving clears it");
-    Check(fs::exists(dir / "file2rand.sav") && !fs::exists(dir / "file1rand.sav"),
-          "Randomizer: file2rand.sav is written once it differs from NEW; file1rand.sav still is not");
-    Check(fs::exists(dir / "globalrand.sav") && fs::file_size(dir / "globalrand.sav") == 0x24,
+    const fs::path rand = dir / "randomizer";
+    Check(fs::exists(rand / "file2rand.sav") && !fs::exists(rand / "file1rand.sav"),
+          "Randomizer: randomizer/file2rand.sav is written once it differs from NEW; file1rand.sav still is not");
+    Check(fs::exists(rand / "globalrand.sav") && fs::file_size(rand / "globalrand.sav") == 0x24,
           "globalrand.sav holds the mode's $24 header bytes");
-    Check(fs::exists(dir / "file3exrand.sav") && fs::file_size(dir / "file3exrand.sav") > 0x100,
+    Check(fs::exists(rand / "file3exrand.sav") && fs::file_size(rand / "file3exrand.sav") > 0x100,
           "file3exrand.sav carries the record after the 256-byte EX block");
     Check(ReadAll(dir / "global.sav") == normalFiles[4], "global.sav still holds Normal's bytes, not Randomizer's");
 
@@ -911,7 +914,7 @@ void CheckSaveModes(const Blank& blank) {
     Check(save.Records().PresenceMask() == 0, "Archipelago has none of Randomizer's records");
     save.SwitchMode(bus, SaveMode::Normal);
     bool apFiles = false;
-    for (const auto& entry : fs::directory_iterator(dir)) {
+    for (const auto& entry : fs::recursive_directory_iterator(dir)) {
         apFiles = apFiles || entry.path().filename().string().find("ap.sav") != std::string::npos;
     }
     Check(!apFiles, "looking at Archipelago mode wrote no *ap.sav file");
@@ -930,6 +933,48 @@ void CheckSaveModes(const Blank& blank) {
     Check(bus2.Read8(0x700010 + 0x120) == 0x04 && bus2.Read8(0x701FE0) == 0x07 && bus2.Read8(0x70000E) == 0x01,
           "reloaded in Randomizer mode: the saved file, the top score and the current file come back");
     Check(again.Records().Find(2, 3) && *again.Records().Find(2, 3) == record, "and so does the record");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// Saves from before 2026-10-02 sat directly in Save/; the first load moves
+// each into its mode's folder, and never over a file already there.
+void CheckFlatSaveMigration(const Blank& blank) {
+    std::printf("\n-- SaveData: the flat layout moves into the mode folders --\n");
+    const fs::path dir = FreshDir("smas_randomizer_check_flat");
+    struct Legacy {
+        const char* name;
+        const char* folder; // "" for files that stay at the top
+        uint8_t fill;
+    };
+    const Legacy legacy[] = {
+        {"file1.sav", "normal", 0x11},          {"file3ex.sav", "normal", 0x12},
+        {"file2rand.sav", "randomizer", 0x21},  {"file2exrand.sav", "randomizer", 0x22},
+        {"globalrand.sav", "randomizer", 0x23}, {"file1ap.sav", "ap", 0x31},
+        {"globalap.sav", "ap", 0x32},           {"global.sav", "", 0x41},
+    };
+    for (const Legacy& f : legacy) WriteAll(dir / f.name, std::vector<uint8_t>(f.name[0] == 'g' ? 0x24 : 0x120, f.fill));
+    // file4.sav is already in its folder: the flat copy must not replace it.
+    fs::create_directories(dir / "normal");
+    WriteAll(dir / "normal" / "file4.sav", std::vector<uint8_t>(0x120, 0x51));
+    WriteAll(dir / "file4.sav", std::vector<uint8_t>(0x120, 0x52));
+
+    SaveData save(dir);
+    save.SetBlankFileStripe(blank.stripe);
+    Soup::Bus bus;
+    save.LoadInto(bus);
+    bool moved = true;
+    for (const Legacy& f : legacy) {
+        const fs::path to = *f.folder ? dir / f.folder / f.name : dir / f.name;
+        const std::vector<uint8_t> bytes = ReadAll(to);
+        moved = moved && !bytes.empty() && bytes[0] == f.fill && (!*f.folder || !fs::exists(dir / f.name));
+    }
+    Check(moved, "every flat Normal, Randomizer and Archipelago file is in its folder, global.sav stays at the top");
+    Check(ReadAll(dir / "normal" / "file4.sav")[0] == 0x51 && ReadAll(dir / "file4.sav")[0] == 0x52,
+          "a flat file whose place is taken is left where it was");
+    Check(bus.Read8(0x700010) == 0x11, "Normal loads file 1 from normal/file1.sav");
+    save.SwitchMode(bus, SaveMode::Randomizer);
+    Check(bus.Read8(0x700010 + 0x120) == 0x21, "Randomizer loads file 2 from randomizer/file2rand.sav");
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -12366,6 +12411,8 @@ int main(int argc, char** argv) {
         CheckSmb3ToadHouse();
         CheckSmb3ToadHouseMessage();
     } else if (g_only == "save") {
+        CheckSaveModes(blank);
+        CheckFlatSaveMigration(blank);
         CheckArchipelagoSlots(blank);
         CheckSmb3Reentry();
     } else if (g_only == "white") {
@@ -12383,6 +12430,7 @@ int main(int argc, char** argv) {
     } else {
         CheckCatalogue();
         CheckSaveModes(blank);
+        CheckFlatSaveMigration(blank);
         CheckArchipelagoSlots(blank);
         CheckGameSelect();
         CheckArchipelagoMultiworld();

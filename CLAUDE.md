@@ -1019,7 +1019,10 @@ here.
   **R0 and R1 are done (2026-09-27):** game select's L/R switch between the
   Normal, Randomizer and Archipelago save sets (`Games::SMAS::SaveData`
   modes, per-mode files `fileNrand.sav`/`fileNexrand.sav`/`globalrand.sav`
-  and `...ap.sav`; Normal's files are unchanged). A NEW Randomizer-mode
+  and `...ap.sav`; Normal's files are unchanged). Since 2026-10-02 each
+  mode's files are in its own folder (`Save/normal/`, `Save/randomizer/`,
+  `Save/ap/`, `Save/packs/`), `global.sav` alone at the top; the flat
+  layout is migrated on load. A NEW Randomizer-mode
   file gets a record: seed, frozen settings and generated tables, kept after
   the EX block. The seed code format and the generator stream are pinned by
   a Python model. No shuffle exists yet: generator v1 emits identity

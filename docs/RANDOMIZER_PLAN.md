@@ -74,6 +74,13 @@ case-sensitive:
 it is byte-identical to today's. The other two modes' copies of the
 mode-owned global bytes live in their own global files.
 
+**Folders (2026-10-02):** each mode's files are in its own folder under
+`Save/` -- `normal/`, `randomizer/`, `ap/<slot>/` (`ap/` itself with no
+slot), `packs/<id>/` for Custom mode -- with `global.sav` alone at the
+top. The names keep their suffixes. Saves from the earlier flat layout
+are moved into their folders on the first load
+(`SaveData::MigrateFlatLayout`).
+
 ### 2.2 What moves when the mode changes
 
 SRAM holds exactly one mode's files at a time. A mode change moves:
