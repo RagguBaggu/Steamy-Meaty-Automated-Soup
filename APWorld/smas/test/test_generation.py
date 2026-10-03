@@ -34,6 +34,14 @@ class TestDefaults(SMASTestBase):
         self.assertNotIn("Lost Levels 9-1 Clear", names)
         self.assertNotIn("Lost Levels A-1 Clear", names)
 
+    def test_default_locations(self) -> None:
+        """The per-kind options' defaults are the old per-game lists' defaults."""
+        self.assertEqual(self.world._location_kinds("SMB1"), {"level_clear"})
+        self.assertEqual(self.world._location_kinds("SMBLL"), {"level_clear"})
+        self.assertEqual(self.world._location_kinds("SMB2U"), {"level_clear", "mushroom"})
+        self.assertEqual(self.world._location_kinds("SMB3"),
+                         {"level_clear", "toad_house_chest", "white_toad_house", "map_sprite"})
+
     def test_slot_data(self) -> None:
         data = self.world.fill_slot_data()
         self.assertEqual(data["format"], 1)
@@ -205,7 +213,7 @@ class TestFillerMix(SMASTestBase):
     """The user's SMB3-only seed (2026-10-01) was nearly all 1-Ups: filler is now a mix -- 1-ups, a coin, ten
     coins and SMB3's box items, any kind of them."""
     options = {"games": ["SMB3"], "access": "both", "goal": "chosen_games", "goal_games": ["SMB3"],
-               "smb3_locations": ["Level Clears", "Toad Houses", "Hammer Bros", "Coins"]}
+               "smb3_coins": True}
 
     def test_filler_is_a_mix(self) -> None:
         from collections import Counter
@@ -246,3 +254,38 @@ class TestOneGame(SMASTestBase):
         names = {loc.name for loc in self.multiworld.get_locations(self.player)}
         self.assertTrue(all(n.startswith("SMB2 ") for n in names), sorted(names)[:5])
         self.assertIn("SMB2 1-1 Mushroom 1", names)
+
+
+class TestLocationOptions(SMASTestBase):
+    """Each kind of check is its own option: here SMB1's coins without its clears, SMB2's grass without its
+    Mushrooms. The Lost Levels' All Locations is on, but the game is not in the run, so it has no locations."""
+    options = {"games": ["SMB1", "SMB2"], "goal": "chosen_games", "goal_games": ["SMB2"],
+               "smb1_level_clears": False, "smb1_coins": True, "smb2_grass": True, "smb2_mushrooms": False,
+               "lost_levels_all_locations": True}
+
+    def test_each_kind_is_its_own_option(self) -> None:
+        self.assertEqual(self.world._location_kinds("SMB1"), {"coin"})
+        self.assertEqual(self.world._location_kinds("SMB2U"), {"level_clear", "grass"})
+        names = {loc.name for loc in self.multiworld.get_locations(self.player)}
+        self.assertNotIn("SMB1 1-1 Clear", names)
+        self.assertIn("SMB2 1-1 Clear", names)
+        self.assertNotIn("SMB2 1-1 Mushroom 1", names)
+        self.assertFalse(any(name.startswith("Lost Levels ") for name in names))
+
+
+class TestAllLocationsSwitch(SMASTestBase):
+    """A game's All Locations switch overrides its own options, even ones turned off."""
+    options = {"games": ["SMB1"], "goal": "chosen_games", "goal_games": ["SMB1"],
+               "smb1_all_locations": True, "smb1_level_clears": False}
+
+    def test_all_locations_overrides(self) -> None:
+        self.assertEqual(self.world._location_kinds("SMB1"), {"level_clear", "coin", "block"})
+
+
+class TestEverythingOverrides(SMASTestBase):
+    """Everything overrides every game's options, its All Locations switch left off."""
+    options = {"games": ["SMB2"], "goal": "chosen_games", "goal_games": ["SMB2"], "everything": True,
+               "smb2_level_clears": False, "smb2_mushrooms": False}
+
+    def test_everything_overrides(self) -> None:
+        self.assertEqual(self.world._location_kinds("SMB2U"), {"level_clear", "grass", "mushroom"})

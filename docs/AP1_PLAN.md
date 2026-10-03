@@ -267,7 +267,13 @@ inventory, the profiles).
    unlocks are one item per world per game (36 for all four); level unlocks
    one per level (185); "both" needs a level's world and the level itself.
 2. **Locations: an "Everything" switch, then options per game**, which
-   "Everything" overrides. The kinds each game offers:
+   "Everything" overrides. Since 2026-10-02 each kind is its own on/off
+   option (`smb1_coins`, `smb3_toad_houses`, ...), under a per-game "All
+   Locations" switch (`smb1_all_locations`, ...) that overrides that game's
+   kinds; a game not in the run has no locations whatever its options say.
+   The defaults are the earlier per-game lists' (every game's clears, plus
+   SMB2's Mushrooms and SMB3's Toad houses and Hammer Bros). The kinds each
+   game offers:
    - SMB1 and The Lost Levels: coins, blocks, level clears;
    - SMB2: grass tufts, **Mushrooms** (new: the two per level that raise
      the life meter, AP0 did not have them), level clears;
@@ -565,8 +571,9 @@ client, `apclientpp`.
   " Clear"); a name twice stops the world loading, and the port's
   `Checks.cpp` gives each of a clash its area (The Lost Levels' A-1 bonus coins).
 - `options.py`: the games, access, level and enemy shuffle, the Mario
-  randomizer, The Lost Levels' worlds, "Everything" then each game's location
-  kinds, the goal (all, any N, chosen) and DeathLink.
+  randomizer, The Lost Levels' worlds, "Everything", then each game's "All
+  Locations" switch and one option per location kind, the goal (all, any N,
+  chosen) and DeathLink.
 - `world.py`: regions Menu -> each game -> each world, a world entered with
   its world item (worlds or both); a location sits in the region of the slot
   its level plays in (the `level_map`) and needs that slot's level item

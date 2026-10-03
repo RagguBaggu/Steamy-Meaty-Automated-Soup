@@ -67,16 +67,19 @@ def foreign_content(game_index: int, level_index: int) -> int:
 # The option names of the games, and back.
 OPTION_TO_KEY = {"SMB1": "SMB1", "Lost Levels": "SMBLL", "SMB2": "SMB2U", "SMB3": "SMB3"}
 
-# The location kinds each game's option turns on.
+# Each game's location options (options.py) and the kinds each turns on.
+# The game's All Locations switch turns all of them on, and Everything every
+# game's.
 KIND_OPTIONS = {
-    "Level Clears": {"level_clear"},
-    "Coins": {"coin"},
-    "Blocks": {"block"},
-    "Grass": {"grass"},
-    "Mushrooms": {"mushroom"},
-    "Toad Houses": {"toad_house_chest", "white_toad_house"},
-    "Hammer Bros": {"map_sprite"},
+    "SMB1": {"smb1_level_clears": {"level_clear"}, "smb1_coins": {"coin"}, "smb1_blocks": {"block"}},
+    "SMBLL": {"lost_levels_level_clears": {"level_clear"}, "lost_levels_coins": {"coin"},
+              "lost_levels_blocks": {"block"}},
+    "SMB2U": {"smb2_level_clears": {"level_clear"}, "smb2_grass": {"grass"}, "smb2_mushrooms": {"mushroom"}},
+    "SMB3": {"smb3_level_clears": {"level_clear"}, "smb3_coins": {"coin"}, "smb3_blocks": {"block"},
+             "smb3_toad_houses": {"toad_house_chest", "white_toad_house"}, "smb3_hammer_bros": {"map_sprite"}},
 }
+ALL_LOCATIONS_OPTION = {"SMB1": "smb1_all_locations", "SMBLL": "lost_levels_all_locations",
+                        "SMB2U": "smb2_all_locations", "SMB3": "smb3_all_locations"}
 
 
 def location_name(game: Game, loc: CatalogLocation) -> str:
@@ -225,18 +228,11 @@ class SMASWorld(World):
     # --- where a location is -----------------------------------------------------------
 
     def _location_kinds(self, key: str) -> set[str]:
-        if self.options.everything:
-            return {"level_clear", "coin", "block", "grass", "mushroom", "toad_house_chest", "white_toad_house",
-                    "map_sprite"}
-        chosen = {
-            "SMB1": self.options.smb1_locations.value,
-            "SMBLL": self.options.lost_levels_locations.value,
-            "SMB2U": self.options.smb2_locations.value,
-            "SMB3": self.options.smb3_locations.value,
-        }[key]
+        every = self.options.everything or getattr(self.options, ALL_LOCATIONS_OPTION[key])
         kinds: set[str] = set()
-        for option in chosen:
-            kinds |= KIND_OPTIONS[option]
+        for option, option_kinds in KIND_OPTIONS[key].items():
+            if every or getattr(self.options, option):
+                kinds |= option_kinds
         return kinds
 
     # --- items -----------------------------------------------------------------------------
@@ -324,7 +320,7 @@ class SMASWorld(World):
         if len(pool) > unfilled:
             raise OptionError(
                 f"{self.player_name}: {len(pool)} items for {unfilled} locations -- turn more locations on "
-                f"(Everything, or more kinds per game).")
+                f"(Everything, a game's All Locations, or more kinds per game).")
         pool += [self.get_filler_item_name() for _ in range(unfilled - len(pool))]
         self.multiworld.itempool += [self.create_item(name) for name in pool]
 

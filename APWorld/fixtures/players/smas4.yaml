@@ -5,7 +5,7 @@ Super Mario All-Stars:
   access: levels
   level_shuffle: within_world
   lost_levels_worlds: nine_then_a_to_d
-  smb1_locations: ["Level Clears", "Coins", "Blocks"]
-  lost_levels_locations: ["Level Clears", "Blocks"]
+  smb1_all_locations: true
+  lost_levels_blocks: true
   goal: chosen_games
   goal_games: ["Lost Levels"]

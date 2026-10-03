@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from Options import Choice, DeathLink, OptionGroup, OptionSet, PerGameCommonOptions, Range, Toggle
+from Options import (Choice, DeathLink, DefaultOnToggle, OptionGroup, OptionSet, PerGameCommonOptions, Range,
+                     Toggle)
 
 
 class Games(OptionSet):
@@ -58,37 +59,104 @@ class LostLevelsWorlds(Choice):
 
 class Everything(Toggle):
     """Every location of every game in the run is a check -- every coin, block and patch of grass too. Overrides
-    the per-game location options below."""
+    each game's All Locations switch and its own location options."""
     display_name = "Everything"
 
 
-class Smb1Locations(OptionSet):
-    """SMB1's checks. Level clears, coins, item blocks."""
-    display_name = "SMB1 Locations"
-    valid_keys = {"Level Clears", "Coins", "Blocks"}
-    default = frozenset({"Level Clears"})
+# Each game's locations: an All Locations switch, which overrides that game's
+# own options, then one option per kind of check.
+
+class Smb1AllLocations(Toggle):
+    """Every SMB1 location is a check: level clears, coins and item blocks. Overrides SMB1's options below."""
+    display_name = "SMB1 All Locations"
 
 
-class LostLevelsLocations(OptionSet):
-    """The Lost Levels' checks. Level clears, coins, item blocks."""
-    display_name = "Lost Levels Locations"
-    valid_keys = {"Level Clears", "Coins", "Blocks"}
-    default = frozenset({"Level Clears"})
+class Smb1LevelClears(DefaultOnToggle):
+    """Clearing each SMB1 level is a check."""
+    display_name = "SMB1 Level Clears"
 
 
-class Smb2Locations(OptionSet):
-    """SMB2's checks. Level clears, pluckable grass, subspace Mushrooms."""
-    display_name = "SMB2 Locations"
-    valid_keys = {"Level Clears", "Grass", "Mushrooms"}
-    default = frozenset({"Level Clears", "Mushrooms"})
+class Smb1Coins(Toggle):
+    """Every SMB1 coin is a check."""
+    display_name = "SMB1 Coins"
 
 
-class Smb3Locations(OptionSet):
-    """SMB3's checks. Level clears, coins, item blocks, Toad houses (their chests, the white houses and 1-3's
-    secret house), Hammer Bros."""
-    display_name = "SMB3 Locations"
-    valid_keys = {"Level Clears", "Coins", "Blocks", "Toad Houses", "Hammer Bros"}
-    default = frozenset({"Level Clears", "Toad Houses", "Hammer Bros"})
+class Smb1Blocks(Toggle):
+    """Every SMB1 block that gives an item is a check."""
+    display_name = "SMB1 Blocks"
+
+
+class LostLevelsAllLocations(Toggle):
+    """Every Lost Levels location is a check: level clears, coins and item blocks. Overrides The Lost Levels'
+    options below."""
+    display_name = "Lost Levels All Locations"
+
+
+class LostLevelsLevelClears(DefaultOnToggle):
+    """Clearing each Lost Levels level is a check."""
+    display_name = "Lost Levels Level Clears"
+
+
+class LostLevelsCoins(Toggle):
+    """Every Lost Levels coin is a check."""
+    display_name = "Lost Levels Coins"
+
+
+class LostLevelsBlocks(Toggle):
+    """Every Lost Levels block that gives an item is a check."""
+    display_name = "Lost Levels Blocks"
+
+
+class Smb2AllLocations(Toggle):
+    """Every SMB2 location is a check: level clears, pluckable grass and subspace Mushrooms. Overrides SMB2's
+    options below."""
+    display_name = "SMB2 All Locations"
+
+
+class Smb2LevelClears(DefaultOnToggle):
+    """Clearing each SMB2 level is a check."""
+    display_name = "SMB2 Level Clears"
+
+
+class Smb2Grass(Toggle):
+    """Every patch of pluckable SMB2 grass is a check (not subspace's copies)."""
+    display_name = "SMB2 Grass"
+
+
+class Smb2Mushrooms(DefaultOnToggle):
+    """Each subspace Mushroom (the ones that raise the life meter) is a check."""
+    display_name = "SMB2 Mushrooms"
+
+
+class Smb3AllLocations(Toggle):
+    """Every SMB3 location is a check: level clears, coins, item blocks, Toad houses and Hammer Bros. Overrides
+    SMB3's options below."""
+    display_name = "SMB3 All Locations"
+
+
+class Smb3LevelClears(DefaultOnToggle):
+    """Clearing each SMB3 level is a check."""
+    display_name = "SMB3 Level Clears"
+
+
+class Smb3Coins(Toggle):
+    """Every SMB3 coin is a check."""
+    display_name = "SMB3 Coins"
+
+
+class Smb3Blocks(Toggle):
+    """Every SMB3 block that gives an item is a check, the giant ? blocks included."""
+    display_name = "SMB3 Blocks"
+
+
+class Smb3ToadHouses(DefaultOnToggle):
+    """The Toad houses are checks: their chests, the white houses and 1-3's secret house."""
+    display_name = "SMB3 Toad Houses"
+
+
+class Smb3HammerBros(DefaultOnToggle):
+    """Beating each Hammer Bro on the map is a check."""
+    display_name = "SMB3 Hammer Bros"
 
 
 class Smb3TowerPWingBlocks(Choice):
@@ -153,10 +221,24 @@ class SMASOptions(PerGameCommonOptions):
     random_character: RandomCharacter
     lost_levels_worlds: LostLevelsWorlds
     everything: Everything
-    smb1_locations: Smb1Locations
-    lost_levels_locations: LostLevelsLocations
-    smb2_locations: Smb2Locations
-    smb3_locations: Smb3Locations
+    smb1_all_locations: Smb1AllLocations
+    smb1_level_clears: Smb1LevelClears
+    smb1_coins: Smb1Coins
+    smb1_blocks: Smb1Blocks
+    lost_levels_all_locations: LostLevelsAllLocations
+    lost_levels_level_clears: LostLevelsLevelClears
+    lost_levels_coins: LostLevelsCoins
+    lost_levels_blocks: LostLevelsBlocks
+    smb2_all_locations: Smb2AllLocations
+    smb2_level_clears: Smb2LevelClears
+    smb2_grass: Smb2Grass
+    smb2_mushrooms: Smb2Mushrooms
+    smb3_all_locations: Smb3AllLocations
+    smb3_level_clears: Smb3LevelClears
+    smb3_coins: Smb3Coins
+    smb3_blocks: Smb3Blocks
+    smb3_toad_houses: Smb3ToadHouses
+    smb3_hammer_bros: Smb3HammerBros
     smb3_tower_pwing_blocks: Smb3TowerPWingBlocks
     smb3_tower_descent_block: Smb3TowerDescentBlock
     smb3_drawbridges: Smb3Drawbridges
@@ -169,6 +251,11 @@ class SMASOptions(PerGameCommonOptions):
 option_groups = [
     OptionGroup("Games and Progression", [Games, Access, Goal, GoalCount, GoalGames]),
     OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, LostLevelsWorlds, Smb3Drawbridges]),
-    OptionGroup("Locations", [Everything, Smb1Locations, LostLevelsLocations, Smb2Locations, Smb3Locations,
-                              Smb3TowerPWingBlocks, Smb3TowerDescentBlock]),
+    OptionGroup("Locations", [Everything]),
+    OptionGroup("SMB1 Locations", [Smb1AllLocations, Smb1LevelClears, Smb1Coins, Smb1Blocks]),
+    OptionGroup("Lost Levels Locations", [LostLevelsAllLocations, LostLevelsLevelClears, LostLevelsCoins,
+                                          LostLevelsBlocks]),
+    OptionGroup("SMB2 Locations", [Smb2AllLocations, Smb2LevelClears, Smb2Grass, Smb2Mushrooms]),
+    OptionGroup("SMB3 Locations", [Smb3AllLocations, Smb3LevelClears, Smb3Coins, Smb3Blocks, Smb3ToadHouses,
+                                   Smb3HammerBros, Smb3TowerPWingBlocks, Smb3TowerDescentBlock]),
 ]
