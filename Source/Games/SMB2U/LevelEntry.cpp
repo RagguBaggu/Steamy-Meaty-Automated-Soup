@@ -1698,6 +1698,7 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
         W8(0x0D13, 0x00);
         Inc8(0x0789);
         FadeIn_CODE_118B5A();
+        wager_ = 1; // (Options::bonusWager: each bonus chance's first bet is one coin)
         while (R8(Ram::Player_CurrentCoinCount) != 0) SlotMachineSpin_CODE_118F1A(); // CODE_118ECA
     }
     // CODE_118ECF: the reels' RAM ($29-$5C) cleared.
@@ -1718,6 +1719,35 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     W8(0x0100, 0xC0); // CODE_118890
     HideOam_CODE_14F9F0();
     return AfterLevel::CharacterSelect_CODE_118192;
+}
+
+void Game::AdjustBonusWager() {
+    // Not in the cartridge (Options::bonusWager): until the first reel is
+    // stopped, Up moves a coin onto the bet and Down takes one back; held,
+    // they repeat after 20 frames, every third frame. The counters redraw at
+    // once (CoinAndLifeText_CODE_119149, which waits a VBlank).
+    if (R8(Ram::SlotMachine_LeftReelState) != 0x02) return; // a reel is stopping: the bet is placed
+    constexpr uint8_t kUp = Joy::DPadU >> 8, kDown = Joy::DPadD >> 8;
+    const uint8_t press = R8(Ram::Global_ControllerPress1), hold = R8(Ram::Global_ControllerHold1);
+    if (!(hold & (kUp | kDown))) {
+        wagerHeld_ = 0;
+        return;
+    }
+    if (wagerHeld_ < 0xFF) ++wagerHeld_;
+    const bool step = (press & (kUp | kDown)) != 0 || (wagerHeld_ >= 20 && wagerHeld_ % 3 == 0);
+    if (!step) return;
+    const uint8_t coins = R8(Ram::Player_CurrentCoinCount);
+    if ((hold & kUp) && coins > 0 && wager_ < 99) {
+        W8(Ram::Player_CurrentCoinCount, static_cast<uint8_t>(coins - 1));
+        ++wager_;
+    } else if (!(hold & kUp) && wager_ > 1) {
+        W8(Ram::Player_CurrentCoinCount, static_cast<uint8_t>(coins + 1));
+        --wager_;
+    } else {
+        return;
+    }
+    W8(Ram::Global_SoundCh3, static_cast<uint8_t>(Def::Define_SMAS_Sound0063_Coin));
+    CoinAndLifeText_CODE_119149();
 }
 
 void Game::HandleNoSlotMachineBonus() {
@@ -1752,6 +1782,14 @@ void Game::SlotMachineSpin_CODE_118F1A() {
     // kind pay 3 (plus the cherry count), three 7s pay 10; two 7s on the left
     // and middle earn the three-coin service once.
     Dec8(Ram::Player_CurrentCoinCount);
+    if (options_.bonusWager) {
+        // Not in the cartridge: the last spin's bet again, as far as the
+        // coins go, the whole of it off the count now (AdjustBonusWager).
+        const uint8_t coins = R8(Ram::Player_CurrentCoinCount);
+        wager_ = static_cast<uint8_t>(std::clamp<unsigned>(wager_, 1, 1u + coins));
+        W8(Ram::Player_CurrentCoinCount, static_cast<uint8_t>(coins - (wager_ - 1)));
+        wagerHeld_ = 0;
+    }
     W8(Ram::SlotMachine_HasPlayedDrumrollEndSoundFlag, 0x00);
     W8(Ram::SlotMachine_WaitBeforePlayingDrumrollEndSoundTimer, 0x00);
     W8(Ram::SlotMachine_SpinningReelSoundFrameCounter, 0x00);
@@ -1772,6 +1810,7 @@ void Game::SlotMachineSpin_CODE_118F1A() {
             W8(Ram::SlotMachine_SpinningReelSoundFrameCounter, 0x00);
         }
         HandleSlotMachineButtonPresses(); // CODE_118F61
+        if (options_.bonusWager) AdjustBonusWager();
         HandleSlowedDownSlotMachineReels();
         MoveSlotMachineReels();
         DrawSlotMachineReels();
@@ -1811,6 +1850,8 @@ void Game::SlotMachineSpin_CODE_118F1A() {
         y = static_cast<uint8_t>(y + 2);
         if (left == 0x04) y = 0x0A;
     }
+    // Not in the cartridge (Options::bonusWager): the bet multiplies it.
+    if (options_.bonusWager) y = static_cast<uint8_t>(std::min<unsigned>(y * wager_, 99));
     // CODE_118FCD: the lives, capped at 99.
     unsigned lives = y + R8(Ram::Player_CurrentLifeCount);
     if (lives > 0xFF) lives = 0xFF;
@@ -1916,6 +1957,22 @@ void Game::CoinAndLifeText_CODE_119149() {
         a = 0x09;
     }
     W8(text + 0x09, a); // CODE_11919D
+    if (options_.bonusWager) {
+        // Not in the cartridge (Options::bonusWager): "BET x NN" on the coins'
+        // row, left of the coin (VRAM $0E45-$0E4C), in place of the stripe's
+        // end mark -- the buffer is free up to $144E. The digits as the coins'.
+        static constexpr uint8_t kBet[] = {0x0E, 0x45, 0x00, 0x0F, 0xCB, 0x15, 0xCE, 0x15, 0xDD, 0x15, 0xBD, 0x09,
+                                           0xDA, 0x15, 0xBD, 0x09, 0xBD, 0x09, 0xBD, 0x09, 0xFF};
+        for (uint32_t i = 0; i < sizeof kBet; ++i) W8(text + 0x2E + i, kBet[i]);
+        const uint32_t digits = text + 0x2E + 4 + 12;
+        uint8_t first = 0;
+        uint8_t second = Digits_CODE_1191B1(wager_, first);
+        if (first == 0xBF) std::swap(first, second); // one digit: it goes first
+        W8(digits + 0, first == 0xBF ? 0xBD : first);
+        W8(digits + 1, first == 0xBF ? 0x09 : 0x15);
+        W8(digits + 2, second == 0xBF ? 0xBD : second);
+        W8(digits + 3, second == 0xBF ? 0x09 : 0x15);
+    }
     W8(Ram::Global_StripeImageToUpload, 0x01);
     W8(0x0100, 0x40);
     EnableNmi_CODE_11913B();

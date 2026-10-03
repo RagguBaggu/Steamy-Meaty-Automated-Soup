@@ -162,6 +162,14 @@ re-entry, are snapshotted into a record's settings when it is generated
 cosmetic ones, and ones that only make the game more forgiving (Forgiving
 Damage, Keep Extra Hearts), stay live and are not snapshotted.
 
+Archipelago mode forces a few on, whatever the CVars say:
+- Enhanced Save, for every game;
+- SMB2's Bonus Chance Wagers (2026-10-03). Archipelago's coins can pile up
+  to 99, which is 99 spins at one coin each. Before the first reel stops,
+  Up and Down move coins onto the bet, and a spin's lives are multiplied by
+  it, still capped at 99 (`Options::bonusWager`,
+  `RandomizerCheck --only smb2wager`).
+
 ## 3. The randomizer record
 
 ### 3.1 Where it lives

@@ -149,6 +149,11 @@ public:
         // from level to level (each level starting with the meter full),
         // and only a death takes them away.
         bool keepExtraHearts = false;
+        // Bonus Chance wagers: before a spin's first reel is stopped, Up and
+        // Down move coins onto the bet (any number, held to go faster), and
+        // its lives won are multiplied by the bet, still capped at 99. For
+        // Archipelago's coins: 99 of them otherwise take 99 spins.
+        bool bonusWager = false;
         // The randomizer's level shuffle (docs/RANDOMIZER_PLAN.md,
         // Randomizer.cpp): 20 entries, slot level -> the level played there
         // (Level_CurrentLevel's numbering, 1-1 = 0 to 7-2 = 19). Empty: every
@@ -303,6 +308,7 @@ public:
     // controller at the n-th wait (oracle_level.run_level_exit feeds the same).
     // thenLoad: carry on into CODE_1181A8 (the next level's load and its
     // main loop) instead of stopping at the jump back into the level start.
+    uint8_t DebugWager() const { return wager_; } // the Bonus Chance's bet (Options::bonusWager)
     void DebugLeaveLevel(std::function<uint16_t(unsigned)> pad, bool thenLoad = false);
     // Debug: M4 Unit 3's gate -- the pause menu, as DebugLeaveLevel
     // (oracle_level.run_pause).
@@ -519,6 +525,7 @@ private:
     void HandleNoSlotMachineBonus();             // SMB2U_HandleNoSlotMachineBonus_Main ($119015)
     void WaitFrames_CODE_1190AB(uint8_t frames); // $1190AB (CODE_1190A5/CODE_1190A9's loop)
     void SlotMachineSpin_CODE_118F1A();          // $118EBE: one coin's spin and payout
+    void AdjustBonusWager();                     // not in the cartridge: Options::bonusWager's Up/Down
     void UploadBonusChanceGraphics_CODE_138A68(); // $138A68
     void BufferSlotMachineAndWarpZonePaletteData(); // $13DE8C
     void CoinAndLifeText_CODE_119149();          // $1190ED
@@ -681,6 +688,9 @@ private:
     Entry entry_ = Entry::PowerOn;
     bool nmiEnabled_ = false;
     bool exitToShellRequested_ = false;
+    // Options::bonusWager: port state, not WRAM.
+    uint8_t wager_ = 1;      // coins on this spin
+    uint8_t wagerHeld_ = 0;  // frames Up/Down has been held
     unsigned long long vblankCount_ = 0;
     unsigned long long frameCount_ = 0;
     // Consecutive yields inside one wait with no release: a watchdog for a

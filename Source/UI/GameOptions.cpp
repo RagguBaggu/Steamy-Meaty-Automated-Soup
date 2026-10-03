@@ -149,6 +149,7 @@ void ApplyGameOptions(UIContext& ctx) {
 
     Games::SMB2U::Game::Options smb2;
     smb2.keepExtraHearts = CVarGetBool(kCVarSmb2KeepExtraHearts, false);
+    smb2.bonusWager = forced || CVarGetBool(kCVarSmb2BonusWager, false); // (Archipelago mode: always)
     smb2.levelMap = ActiveLevelMap(ctx, 2); // the randomizer's level shuffle (UI/SaveModes.h)
     if (const Randomizer::Record* record = ActiveRecord(ctx, 2)) {
         smb2.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other worlds' enemies)

@@ -1192,6 +1192,7 @@ struct Rig {
         smbll.slotAccess = Access(1);
         cart->Smbll().SetOptions(smbll);
         Games::SMB2U::Game::Options smb2;
+        smb2.bonusWager = bonusWager || save->Mode() == SaveMode::Archipelago; // as UI::ApplyGameOptions
         if (save->Mode() != SaveMode::Normal && bus.Read8(0x701FF2) == 0) {
             if (const Randomizer::Record* rec = save->Records().Find(bus.Read8(0x70000E) & 3, 2)) {
                 smb2.levelMap = rec->levelMap;
@@ -1367,6 +1368,7 @@ struct Rig {
     bool toadHouseAllChests = false;
     bool toadHouseApItems = false;
     bool levelReentry = false;
+    bool bonusWager = false;     // SMB2's Bonus Chance wagers (Archipelago mode: always)
     uint8_t smb3Drawbridges = 0; // Games::SMB3::Game::Options::drawbridges
     bool countedBox = false;     // the counted item box's toggle (Archipelago mode: always), as UI::CountedBoxOn
     Randomizer::ItemClassLookup itemClasses;
@@ -7418,6 +7420,104 @@ void CheckSaveInsideDetour() {
           "the quit reaches the SMAS title with SRAM exactly SMB3's entry save: its lives kept, no SMB2 write");
 }
 
+// SMB2's Bonus Chance wagers (Options::bonusWager, 2026-10-03): Archipelago's
+// coins (up to 99) otherwise mean 99 spins. Off, a spin costs one coin and
+// pays as the cartridge; on, Up raises the bet before the first reel stops,
+// the bet comes off the coins, and the lives won are multiplied by it.
+void CheckSmb2BonusWager() {
+    std::printf("\n-- SMB2: the Bonus Chance's wagers --\n");
+    namespace Ram = Games::SMB2U::Ram;
+    for (const bool on : {false, true}) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb2_wager"))) {
+            Check(false, "boot");
+            return;
+        }
+        r.bonusWager = on;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+            r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        }
+        if (r.smb2LevelFrames < 30) {
+            Check(false, "SMB2's 1-1 reached");
+            return;
+        }
+        r.bus.Write8(0x7E0000u | Ram::Player_CurrentCoinCount, 90);
+        r.bus.Write8(0x7E0000u | Ram::Player_CurrentLifeCount, 3);
+        r.bus.Write8(0x7E0000u | Ram::Level_ExitLevelAction, 0x03);
+        bool spinning = false;
+        for (int f = 0; f < 1500 && !spinning; ++f) {
+            r.Frame(0);
+            spinning = w8(Ram::SlotMachine_LeftReelState) == 0x02 && w8(Ram::SlotMachine_RightReelState) == 0x02;
+        }
+        const uint8_t coinsAtSpin = w8(Ram::Player_CurrentCoinCount);
+        // Up: one press, then held past the repeat.
+        r.Tap(Input::kUp, 6, 1);
+        for (int f = 0; f < 32; ++f) r.Frame(Input::kUp);
+        for (int f = 0; f < 6; ++f) r.Frame(0);
+        const uint8_t coinsBet = w8(Ram::Player_CurrentCoinCount);
+        const int bet = 1 + coinsAtSpin - coinsBet;
+        if (on) r.Shot("smb2_wager");
+        // Spins at that bet until one wins (the reels' stops vary with the
+        // frame the button lands on): each pays the cartridge's payout from
+        // the reels (CODE_118F1A), times the bet.
+        bool paysRight = true, won = false, betKept = true;
+        std::string seen;
+        for (int spin = 0; spin < 12 && !won; ++spin) {
+            if (spin > 0) {
+                spinning = false;
+                for (int f = 0; f < 900 && !spinning; ++f) {
+                    r.Frame(0);
+                    spinning = w8(Ram::SlotMachine_LeftReelState) == 0x02 && w8(Ram::SlotMachine_RightReelState) == 0x02;
+                }
+                if (!spinning) break;
+                betKept = betKept && r.cart->Smb2u().DebugWager() == bet;
+            }
+            const uint8_t lives = w8(Ram::Player_CurrentLifeCount);
+            for (int i = 0; i < 3; ++i) r.Tap(Input::kA, 22 + 3 * spin, 2);
+            bool stopped = false;
+            for (int f = 0; f < 400 && !stopped; ++f) {
+                r.Frame(0);
+                stopped = (w8(Ram::SlotMachine_LeftReelState) | w8(Ram::SlotMachine_MiddleReelState) |
+                           w8(Ram::SlotMachine_RightReelState)) == 0;
+            }
+            for (int f = 0; f < 4; ++f) r.Frame(0);
+            const uint8_t a = w8(Ram::SlotMachine_LeftReelContents), b = w8(Ram::SlotMachine_MiddleReelContents),
+                          c = w8(Ram::SlotMachine_RightReelContents);
+            int base = 0;
+            bool cherries = false;
+            if (a == 0) {
+                ++base;
+                if (b == 0) {
+                    ++base;
+                    if (c == 0) {
+                        ++base;
+                        cherries = true;
+                    }
+                }
+            }
+            if (!cherries && a == b && a == c) base = a == 0x04 ? 0x0A : base + 2;
+            const int livesAfter = w8(Ram::Player_CurrentLifeCount);
+            paysRight = paysRight && stopped && livesAfter == std::min(99, lives + std::min(99, base * bet));
+            seen += " " + std::to_string(base) + "x" + std::to_string(bet) + ":" + std::to_string(lives) + "->" +
+                    std::to_string(livesAfter);
+            won = base > 0;
+        }
+        if (on) {
+            Check(bet > 2 && coinsBet == coinsAtSpin - (bet - 1),
+                  "on: Up moves coins onto the bet before the first reel stops (bet " + std::to_string(bet) + ", coins " +
+                      std::to_string(coinsAtSpin) + " -> " + std::to_string(coinsBet) + ")");
+            Check(won && paysRight && betKept,
+                  "and each spin's lives are the reels' payout times the bet, the bet kept from spin to spin (" + seen + ")");
+        } else {
+            Check(bet == 1 && won && paysRight,
+                  "off: Up does nothing, a spin costs one coin and pays as the cartridge (" + seen + ")");
+        }
+    }
+}
+
 // The SMB3 logic (2026-09-30): the reusable box items -- the P-Wing, the
 // Hammer, the Warp Whistle -- once received, are back in each player's box
 // whenever it has none (Game::RestockBoxItems): after a level, and on the
@@ -12520,6 +12620,8 @@ int main(int argc, char** argv) {
         CheckSmb3BoxOffer();
     } else if (g_only == "tall") {
         CheckSmb3TallPick();
+    } else if (g_only == "smb2wager") {
+        CheckSmb2BonusWager();
     } else if (g_only == "smb3host") {
         CheckSmb3Host();
         CheckSaveInsideDetour();
@@ -12617,6 +12719,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoItemsLand();
         CheckSmb3BoxOffer();
         CheckArchipelagoAccess();
+        CheckSmb2BonusWager();
         CheckDeathLink();
         CheckPWingRestock();
         CheckCountedBox();

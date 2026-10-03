@@ -35,19 +35,23 @@ void ForgivingDamageCheckbox(const char* cvar) {
                      "instead of shrinking him straight to small. Super Mario still shrinks as usual.");
 }
 
-// Enhanced Save's checkbox: ticked and locked in Archipelago mode, whose
-// files always use it (UI/SaveModes.h).
-void EnhancedSaveCheckbox(UI::UIContext& ctx, const char* cvar, const char* tooltip) {
+// A checkbox ticked and locked in Archipelago mode, whose files always use
+// the option (UI/SaveModes.h): Enhanced Save, SMB2's Bonus Chance wagers.
+void ArchipelagoForcedCheckbox(UI::UIContext& ctx, const char* label, const char* cvar, const char* tooltip) {
     if (!UI::EnhancedSaveForced(ctx)) {
-        UI::CVarCheckbox("Enhanced Save", cvar, false, tooltip);
+        UI::CVarCheckbox(label, cvar, false, tooltip);
         return;
     }
     bool on = true;
     ImGui::BeginDisabled();
-    ImGui::Checkbox("Enhanced Save", &on);
+    ImGui::Checkbox(label, &on);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextDisabled("(always on in Archipelago mode)");
+}
+
+void EnhancedSaveCheckbox(UI::UIContext& ctx, const char* cvar, const char* tooltip) {
+    ArchipelagoForcedCheckbox(ctx, "Enhanced Save", cvar, tooltip);
 }
 
 void DrawSmb1QualityOfLife(UI::UIContext& ctx) {
@@ -72,6 +76,13 @@ void DrawSmb2QualityOfLife(UI::UIContext& ctx) {
                      "heals you and gives an extra life. Hearts are not saved to the file, so they start over "
                      "when you load it. (With it on, SMB2 Mushrooms from SMB3's counted item box matter less: "
                      "their extra hearts are for one level, and this already keeps the ones you find.)");
+    UI::SectionHeader("Bonus Chance");
+    ArchipelagoForcedCheckbox(ctx, "Bonus Chance Wagers", UI::kCVarSmb2BonusWager,
+                              "Bet more than one coin on a spin of the Bonus Chance: before you stop the first "
+                              "reel, Up adds a coin to the bet and Down takes one back (hold to go faster). The "
+                              "lives a spin wins are multiplied by its bet, still up to 99, and the bet stays for "
+                              "the next spin. Coins from Archipelago can pile up to 99, which would otherwise take "
+                              "99 spins.");
     UI::SectionHeader("Saving");
     EnhancedSaveCheckbox(ctx, UI::kCVarSmb2EnhancedSave,
                      "Game select lets you start from any level you have reached, not just the start of a "
