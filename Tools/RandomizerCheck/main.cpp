@@ -3757,13 +3757,19 @@ void CheckSmb3SpecialHouses() {
 
 // SMB3 1-1 entered from the map and cleared (staged), then A on its panel
 // again: whether the level loads a second time.
-bool Smb3ReenterOneOne(bool reentry) {
+bool Smb3ReenterOneOne(bool reentry, uint16_t panel = 0x0204, const std::vector<uint16_t>& levelMap = {}) {
     namespace Ram = Games::SMB3::Ram;
     Rig r;
     if (!r.Boot(FreshDir("smas_randomizer_check_smb3_reentry"))) return false;
     r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    if (!levelMap.empty()) {
+        Randomizer::Record rec;
+        rec.game = 3;
+        rec.levelMap = levelMap;
+        r.save->Records().Put(0, rec);
+    }
     r.levelReentry = reentry;
-    if (!EnterSmb3Panel(r, 0x2, 0x04)) return false;
+    if (!EnterSmb3Panel(r, static_cast<uint8_t>(panel >> 8), static_cast<uint8_t>(panel & 0xFF))) return false;
     for (int f = 0; f < 30; ++f) r.Frame(0);
     Smb3StageExit(r, true);
     for (int f = 0; f < 120; ++f) r.Frame(0);
@@ -3772,10 +3778,19 @@ bool Smb3ReenterOneOne(bool reentry) {
     return r.smb3LevelFrames >= before + 2;
 }
 
+uint16_t LevelIndexById(uint8_t game, uint16_t id);
+
 void CheckSmb3Reentry() {
     std::printf("\n-- SMB3: a randomized run's cleared levels can be played again --\n");
     Check(!Smb3ReenterOneOne(false), "the cartridge: A on cleared 1-1's panel does nothing");
     Check(Smb3ReenterOneOne(true), "Options::levelReentry: A on it plays 1-1 again");
+    // A tester's report (2026-10-03): 6-9's level in 1-5's slot, cleared,
+    // could not be entered again. 1-5's panel is on the map's last row (Y $A0).
+    const auto levels = Randomizer::Levels(3);
+    std::vector<uint16_t> map(levels.size());
+    for (uint16_t i = 0; i < map.size(); ++i) map[i] = i;
+    std::swap(map[LevelIndexById(3, 0x0A04)], map[LevelIndexById(3, 0x5420)]);
+    Check(Smb3ReenterOneOne(true, 0x0A04, map), "6-9 in 1-5's slot, on the map's last row: cleared, A plays it again");
 }
 
 

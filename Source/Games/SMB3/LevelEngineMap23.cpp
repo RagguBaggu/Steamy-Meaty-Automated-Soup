@@ -1283,7 +1283,8 @@ CODE_238BB8:
         const uint8_t tile = R8(Ram::Global_CurrentlyProcessedMap16TileLo);
         const uint8_t who = R8(Ram::Level_Player_CurrentCharacter);
         const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + who);
-        if (Map::IsClearedPanel(tile) && yPos >= 0x20 && yPos < 0xA0) {
+        // (The layout's nine rows are Y $20-$A0: 1-5's panel is on the last.)
+        if (Map::IsClearedPanel(tile) && yPos >= 0x20 && yPos <= 0xA0) {
             auto read8 = [this](uint32_t address) { return R8(address); };
             const uint8_t original = Map::OriginalTile(read8, R8(Ram::Global_CurrentWorld),
                                                        R8(Ram::Overworld_Mario_XPosHi + who),
