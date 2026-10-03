@@ -1529,12 +1529,12 @@ void Boot::ReadGameSelectSaveTables() {
         bus_.Write8(0x700490 + static_cast<uint32_t>(chunk), hardModeSelected); // SRAM_SMAS_GameSelect_CanSelectHardModeWorldTable
 
         // Not in the cartridge: Archipelago's access. The position shown is
-        // an open slot -- the file's saved one if open, else the first.
+        // one it may select -- the file's saved one if so, else the first.
         if (ArchipelagoAccessKnown(chunk) && selectedWorldTable_[chunk] != 0xFF &&
-            !ArchipelagoSlotOpen(chunk, selectedWorldTable_[chunk], selectedLevelTable_[chunk])) {
+            !ArchipelagoSelectable(chunk, selectedWorldTable_[chunk], selectedLevelTable_[chunk])) {
             selectedWorldTable_[chunk] = 1;
             selectedLevelTable_[chunk] = subgame == 3 ? 0xFF : 1;
-            if (!ArchipelagoSlotOpen(chunk, 1, selectedLevelTable_[chunk])) ArchipelagoStep(chunk, +1);
+            if (!ArchipelagoSelectable(chunk, 1, selectedLevelTable_[chunk])) ArchipelagoStep(chunk, +1);
         }
     }
 }
@@ -1577,6 +1577,13 @@ bool Boot::ArchipelagoSlotOpen(int x, int world, int level) const {
     return ((bits >> SlotIndex(subgame, world, level)) & 1) != 0;
 }
 
+bool Boot::ArchipelagoSelectable(int x, int world, int level) const {
+    // SMB3's saved world too, locked or not: the throne room saves the next
+    // world when it is locked (SMB3's LevelEntry.cpp), so the file shows where
+    // it is; Start there waits for its unlock.
+    return ArchipelagoSlotOpen(x, world, level) || ((x & 3) == 3 && world == maxWorldTable_[x]);
+}
+
 bool Boot::ArchipelagoStep(int x, int step) {
     const int subgame = x & 3;
     // Every position in order, world-major; SMB3's are its worlds.
@@ -1595,7 +1602,7 @@ bool Boot::ArchipelagoStep(int x, int step) {
     }
     for (int k = 1; k <= count; ++k) {
         const auto& [w, l] = order[static_cast<size_t>((at + step * k + count * k) % count)];
-        if (ArchipelagoSlotOpen(x, w, l)) {
+        if (ArchipelagoSelectable(x, w, l)) {
             selectedWorldTable_[x] = static_cast<uint8_t>(w);
             selectedLevelTable_[x] = static_cast<uint8_t>(l);
             return true;

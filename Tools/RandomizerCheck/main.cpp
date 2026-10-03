@@ -7020,6 +7020,39 @@ void CheckArchipelagoAccess() {
             }
         }
     }
+    {
+        // SMB3, world unlocks, only World 1 (a tester's report, 2026-10-03):
+        // past World 1's throne room, World 2 is locked. The file is saved on
+        // World 2 and game select comes back showing it -- not World 1, whose
+        // airship would have to be beaten again.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_access_throne"))) return;
+        tied(r, {MakeItem(3, ItemKind::WorldUnlock, 0)}, 0, 3);
+        const bool entered = EnterSmb3Panel(r, 0x2, 0x04); // 1-1
+        const uint32_t file = 0x700010 + r.bus.Read16(0x700004);
+        const uint8_t worldBefore = r.bus.Read8(file);
+        // Won, with the airship's wand ($073D): the throne room, Peach's letter.
+        r.bus.Write8(0x7E073D, 0x01);
+        r.bus.Write8(0x7E0713, 0x00);
+        r.bus.Write8(0x7E0014, 0x01);
+        bool left = false;
+        for (int f = 0; f < 8000 && !left; ++f) {
+            r.Frame((f % 60) < 3 ? Input::kA : 0);
+            left = r.cart->ActiveGameX2() == 0x00;
+        }
+        bool select = false;
+        for (int f = 0; f < 600 && left && !select; ++f) {
+            r.Frame(0);
+            select = r.cart->Shell().GameMode() == 2;
+        }
+        for (int f = 0; f < 120 && select; ++f) r.Frame(0);
+        const uint8_t worldAfter = r.bus.Read8(file);
+        const int shown = r.cart->Shell().DebugSelectedWorld(3);
+        Check(entered && left && select && worldBefore != 0x01 && worldAfter == 0x01 && shown == 2, // ($FF: a new file)
+              "SMB3, only World 1 open: past its throne room the file is saved on World 2 (" + std::to_string(worldBefore) +
+                  " -> " + std::to_string(worldAfter) + "), and game select comes back showing World " +
+                  std::to_string(shown) + " (left " + std::to_string(left) + ", select " + std::to_string(select) + ")");
+    }
 }
 
 // R4 unit 4, SMB1 as the host: a record whose slot 1-1 holds another game's

@@ -384,6 +384,15 @@ void Game::MainFlow(Next at) {
             case Next::Map_2080B9:
                 EnterPackMap(); // not in the cartridge: a pack's map (Options::maps)
                 NewGame_CODE_2080B9();
+                if (std::exchange(saveForGameSelect_, false)) {
+                    // Not in the cartridge: the throne room's next world is
+                    // locked (Archipelago's access). Its map is set up: saved
+                    // as its SAVE row would (the score went into the player's
+                    // record in the throne room's end), then game select.
+                    SaveGame_CODE_00922D();
+                    exitToGameSelect_ = true;
+                    ExitToShell();
+                }
                 at = Next::Map_2080E5;
                 break;
             case Next::Map_2080E5:

@@ -1276,13 +1276,17 @@ Game::Next Game::ThroneRoom_CODE_208FC2() {
     }
     W8(Ram::Global_CurrentWorld, static_cast<uint8_t>(R8(Ram::Global_CurrentWorld) + 1));
     // Not in the cartridge: Archipelago's access -- on to the next world the
-    // file may play, or back to game select when none is left.
+    // file may play. With none open, the next world itself, saved and left
+    // for game select (MainFlow, once its map is set up): game select shows
+    // it, and plays it once its unlock arrives, instead of the world just
+    // beaten, whose last level would have to be played again (a tester's
+    // report, 2026-10-03).
     if (!options_.worldAccess.empty()) {
         uint8_t next = R8(Ram::Global_CurrentWorld);
         while (next < 8 && next < options_.worldAccess.size() && !options_.worldAccess[next]) ++next;
         if (next >= 8 || next >= options_.worldAccess.size()) {
-            exitToGameSelect_ = true;
-            ExitToShell();
+            next = R8(Ram::Global_CurrentWorld);
+            saveForGameSelect_ = true;
         }
         W8(Ram::Global_CurrentWorld, next);
     }

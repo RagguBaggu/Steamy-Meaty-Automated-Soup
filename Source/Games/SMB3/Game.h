@@ -433,6 +433,7 @@ public:
 
 private:
     bool exitToGameSelect_ = false; // TakeExitToGameSelect
+    bool saveForGameSelect_ = false; // the throne room's next world is locked: save it, then game select
     // --- WRAM and registers, through the bus (see point 2 above) ---
     uint8_t R8(uint32_t address) const;
     void W8(uint32_t address, uint8_t value);
