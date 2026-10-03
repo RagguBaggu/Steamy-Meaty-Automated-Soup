@@ -423,7 +423,7 @@ void DrawCaptureCommon(UI::UIContext& ctx) {
                "with the menu open or closed.");
     ImGui::BeginDisabled(!ctx.Cart());
     if (ImGui::Button("Capture now")) {
-        UI::CaptureFrame(ctx, UI::CVarGetBool("gDevTools.LegacySmb1Capture", true));
+        UI::CaptureFrame(ctx, UI::CVarGetBool("gDevTools.LegacySmb1Capture", UI::LegacySmb1CaptureDefault()));
     }
     ImGui::EndDisabled();
     DrawLastCapture();
@@ -443,12 +443,12 @@ void DrawCaptureGame(UI::UIContext& ctx, UI::GameID game) {
             break;
     }
     if (game == UI::GameID::SMB1) {
-        UI::CVarCheckbox("Also write capture.* to the working directory", "gDevTools.LegacySmb1Capture", true,
+        UI::CVarCheckbox("Also write capture.* to the working directory", "gDevTools.LegacySmb1Capture", UI::LegacySmb1CaptureDefault(),
                          "The flat capture.vram/.wram/.smb1ram/.ppm/... set the old SMB1 button wrote, which "
                          "Tools/Smb1PlayerProbe/l2_model.py and l2_stream.py read.");
     }
     if (ImGui::Button("Capture this frame")) {
-        UI::CaptureFrame(ctx, UI::CVarGetBool("gDevTools.LegacySmb1Capture", true));
+        UI::CaptureFrame(ctx, UI::CVarGetBool("gDevTools.LegacySmb1Capture", UI::LegacySmb1CaptureDefault()));
     }
     DrawLastCapture();
 }

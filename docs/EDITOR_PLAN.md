@@ -499,6 +499,12 @@ packs never touch it.
 reload. The editor authors and tests the maps; the port ships them as
 data.
 
+**How it ships (2026-10-02, `docs/RELEASE.md`):** compiled into
+`SMASPort.exe`, not installed as a folder, since seeds and the APWorld's
+logic depend on its exact contents. The user's aim for it: from SMB3, the
+hub reaches every level of all four games, each panel's level dealt by
+the level shuffle.
+
 **When:** after E3, which brings links, the warp-zone hub and maps
 alongside the vanilla worlds. It is planned together with
 `docs/RANDOMIZER_PLAN.md`. Until then, the only thing to keep in mind is

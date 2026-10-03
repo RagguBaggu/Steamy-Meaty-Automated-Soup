@@ -30,6 +30,11 @@ struct CaptureResult {
 };
 CaptureResult CaptureFrame(UIContext& ctx, bool alsoWriteLegacySmb1Files);
 
+// The "also write capture.*" setting's default: on in a development build,
+// off in a portable one, whose working directory is the player's install
+// folder (Platform/DataRoot.h).
+bool LegacySmb1CaptureDefault();
+
 // The last capture's result, for the page that shows it.
 const CaptureResult& LastCapture();
 

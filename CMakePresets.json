@@ -29,6 +29,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "windows-dist",
+      "inherits": "windows-release",
+      "cacheVariables": {
+        "SMAS_PORTABLE": "ON",
+        "X_VCPKG_APPLOCAL_DEPS_INSTALL": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/dist/SMAS-PC-Port"
+      }
     }
   ],
   "buildPresets": [
@@ -41,6 +50,12 @@
       "name": "windows-release",
       "configurePreset": "windows-release",
       "configuration": "Release"
+    },
+    {
+      "name": "windows-dist",
+      "configurePreset": "windows-dist",
+      "configuration": "Release",
+      "targets": ["SMASPort", "SMASEditor"]
     }
   ]
 }

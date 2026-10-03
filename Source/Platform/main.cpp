@@ -42,6 +42,7 @@
 #include "Packs/Pack.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
+#include "Platform/DataRoot.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
 #include "Platform/SyntheticPattern.h"
@@ -182,6 +183,8 @@ int main(int argc, char** argv) {
             playArg = argv[i + 1];
         }
     }
+    // A portable build's runtime files go beside the executable.
+    Platform::EnterDataRoot({&romPathArg, &packDirArg});
     // `--play level:<name>` names one of the pack's levels (the pack-level
     // content ID), resolved once the pack is installed (StartPlayRequest);
     // until then playRequest is a placeholder, which still makes this a
@@ -753,7 +756,7 @@ int main(int argc, char** argv) {
                 } else if (key == SDLK_F11) {
                     UI::CVarSetBool("gVideo.Fullscreen", !UI::CVarGetBool("gVideo.Fullscreen", false));
                 } else if (key == SDLK_F12 && cart) {
-                    UI::CaptureFrame(ui, UI::CVarGetBool("gDevTools.LegacySmb1Capture", true));
+                    UI::CaptureFrame(ui, UI::CVarGetBool("gDevTools.LegacySmb1Capture", UI::LegacySmb1CaptureDefault()));
                 }
             }
         }

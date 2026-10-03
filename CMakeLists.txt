@@ -5,6 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# A portable build (the windows-dist preset) keeps the apps' runtime files
+# -- Assets/, Save/, Packs/, Captures/, settings.ini -- beside the
+# executable instead of in the working directory (Platform/DataRoot.h).
+# Development builds leave it off and run from the repo root.
+option(SMAS_PORTABLE "Keep runtime files beside the executable (release builds)" OFF)
+
 find_package(SDL3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
@@ -295,9 +301,13 @@ target_link_libraries(smas_archipelago PRIVATE ap_client_deps)
 # the audio device (Platform/Host.h), and the emulated machine with its
 # assets and cartridge (Platform/Machine.h).
 add_library(smas_platform STATIC
+    Source/Platform/DataRoot.cpp
     Source/Platform/Host.cpp
     Source/Platform/Machine.cpp
 )
+if(SMAS_PORTABLE)
+    target_compile_definitions(smas_platform PUBLIC SMAS_PORTABLE)
+endif()
 target_include_directories(smas_platform PUBLIC Source)
 target_link_libraries(smas_platform PUBLIC
     SDL3::SDL3
@@ -518,3 +528,18 @@ endif()
 add_executable(ApClientCheck Tools/ApClientCheck/main.cpp)
 set_target_properties(ApClientCheck PROPERTIES CXX_STANDARD 17)
 target_link_libraries(ApClientCheck PRIVATE smas_archipelago ap_client_deps)
+
+# The release folder (docs/RELEASE.md): `cmake --install` after building the
+# windows-dist preset copies the two programs, their DLLs (vcpkg's
+# X_VCPKG_APPLOCAL_DEPS_INSTALL, set by the preset, deploys them beside each
+# installed executable), the CA bundle and the licence files, and nothing
+# else -- no tools, no libraries, and never Assets/ (the player's own ROM).
+install(TARGETS SMASPort SMASEditor RUNTIME DESTINATION .)
+install(FILES $<TARGET_FILE:SDL3::SDL3> DESTINATION .)
+install(FILES
+    ThirdParty/cacert/cacert.pem
+    LICENSE
+    NOTICES.md
+    Packaging/README.txt
+    DESTINATION .
+)

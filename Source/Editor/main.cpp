@@ -111,6 +111,7 @@
 #include "Packs/MapOverlay.h"
 #include "Packs/Music.h"
 #include "Packs/Vanilla.h"
+#include "Platform/DataRoot.h"
 #include "Platform/Host.h"
 #include "Platform/Machine.h"
 #include "Randomizer/Catalog.h"
@@ -298,6 +299,8 @@ int main(int argc, char** argv) {
             shotFile = argv[++i];
         }
     }
+    // A portable build's runtime files go beside the executable.
+    Platform::EnterDataRoot({&romPathArg, &canvasDumpDir, &shotFile, &uiShotFile, &uiPack, &uiScript});
 
     Platform::HostWindow host;
     const char* title = randomizerMaps ? "SMAS Level Editor v" SMASPORT_VERSION " - the randomizer's maps (internal)"

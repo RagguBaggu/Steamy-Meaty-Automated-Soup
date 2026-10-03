@@ -1435,6 +1435,13 @@ drops video frames and runs game frames in short catch-up bursts, capped
 at 4 per host frame), Debug's render cost makes the picture stutter. The
 "Platform Bootstrap" panel shows the measured game-clock rate.
 
+The player-facing release is the `windows-dist` preset plus `cmake --install
+build/windows-dist --config Release`, into `dist/SMAS-PC-Port/`: a portable
+folder (`SMAS_PORTABLE`: runtime files beside the exe, not in the working
+directory) holding only the two apps, their DLLs and the licence files.
+What ships and why: [docs/RELEASE.md](docs/RELEASE.md). Nothing the game
+reads at run time may live under `Source/` or `docs/`.
+
 `build/` is gitignored — CMake caches absolute paths, so **always delete
 `build/` after moving or renaming the repo folder** and reconfigure from
 scratch. vcpkg's own installed-packages tree also lives under

@@ -12,6 +12,7 @@
 #include "Core/Input.h"
 #include "Core/PPU.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Platform/DataRoot.h"
 #include "UI/GameTools.h"
 #include "UI/UIContext.h"
 
@@ -184,6 +185,10 @@ void WriteInfo(const std::filesystem::path& path, UIContext& ctx, GameID game) {
 }
 
 } // namespace
+
+bool LegacySmb1CaptureDefault() {
+    return !Platform::PortableBuild();
+}
 
 CaptureResult CaptureFrame(UIContext& ctx, bool alsoWriteLegacySmb1Files) {
     CaptureResult result;
