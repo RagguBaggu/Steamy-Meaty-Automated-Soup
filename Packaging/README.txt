@@ -15,6 +15,10 @@ Getting started
    beside it. After that, the ROM file is not needed again.
 3. Play.
 
+If Windows says MSVCP140.dll or VCRUNTIME140.dll was not found, install
+Microsoft's Visual C++ Redistributable (x64) and try again:
+https://aka.ms/vs/17/release/vc_redist.x64.exe
+
 
 Controls (keyboard; change them in the menu under Settings > Controls)
 --------
