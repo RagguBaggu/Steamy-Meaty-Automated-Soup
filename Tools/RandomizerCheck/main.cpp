@@ -7012,6 +7012,21 @@ void CheckArchipelagoAccess() {
                 const int w = r.cart->Shell().DebugSelectedWorld(g.game), l = r.cart->Shell().DebugSelectedLevel(g.game);
                 Check(select && w == 2 && l == 1, std::string(g.name) + ": the file was saved on 2-1, and game select shows it (" +
                                                       std::to_string(w) + "-" + std::to_string(l) + ")");
+                // As the tester did: the file's window, then Left back into World
+                // 1 (to play 1-3 again), and Right back to 2-1.
+                r.Tap(Input::kStart, 60);
+                const bool window = r.cart->Shell().FileWindowGame() == std::optional<int>(g.game);
+                r.Tap(Input::kLeft, 12);
+                r.Tap(Input::kLeft, 12);
+                const int lw = r.cart->Shell().DebugSelectedWorld(g.game), ll = r.cart->Shell().DebugSelectedLevel(g.game);
+                r.Tap(Input::kRight, 12);
+                r.Tap(Input::kRight, 12);
+                const int rw = r.cart->Shell().DebugSelectedWorld(g.game), rl = r.cart->Shell().DebugSelectedLevel(g.game);
+                const int last = g.game == 2 ? 3 : 4; // World 1's levels
+                Check(window && lw == 1 && ll == last - 1 && rw == 2 && rl == 1,
+                      std::string(g.name) + ": in its window, two Lefts reach 1-" + std::to_string(last - 1) + " (" +
+                          std::to_string(lw) + "-" + std::to_string(ll) + "), two Rights 2-1 again (" + std::to_string(rw) +
+                          "-" + std::to_string(rl) + ")");
             }
         }
     }
