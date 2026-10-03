@@ -362,6 +362,7 @@ void Game::LoadLevel_CODE_1181A8() {
                 break;
             }
             // CODE_1181B5: the sublevel, then play until a teleport.
+            FinishSplitOneShot(); // not in the cartridge: the console's IRQ timing (below)
             const bool horizontal = LoadSublevel_CODE_1181B5();
             if (debugStopAtMainLoop_) return;
             if (!(horizontal ? MainLoopHorizontal_CODE_1182CE() : MainLoopVertical_CODE_1183F9())) break;
@@ -372,6 +373,26 @@ void Game::LoadLevel_CODE_1181A8() {
         // JMP CODE_1181A8.
         LeaveLevel_CODE_118B8D();
     }
+}
+
+void Game::FinishSplitOneShot() {
+    // Not in the cartridge's code, but what the console does on its own (a
+    // tester's report, 2026-10-03). Leaving an area with a raster split (6-2's
+    // outside, $4F), CODE_118B31 sets the V-count to $FF: one more IRQ, which
+    // turns the split off (CODE_1195F2: V-count 0, NMITIMEN $81). On the
+    // console that IRQ comes at scanline 255 of the frame the last wait
+    // ends on -- some 30 lines after the NMI, while the loader is already
+    // running -- so the area's Layer 2 streams with the split off. The port
+    // runs a frame's main code apart from its scanline IRQs, so the IRQ came
+    // after the load: CODE_13F277 took the split's ten-metatile columns and
+    // left BG2's top ten rows to the area before (6-2's boss room kept the
+    // outside's stars). The one-shot is finished here, as the IRQ would have.
+    // A known deviation in timing, kept small: if an area's top background
+    // ever goes missing or stale after a split area, look here first
+    // (docs/SMB2U_PORT_PLAN.md, "the split's one-shot IRQ").
+    if (R8(Ram::Global_VCountTimerLo) != 0xFF) return;
+    W8(Ram::Global_VCountTimerLo, 0x00);
+    WriteNmiTimen(0x81);
 }
 
 void Game::LeaveLevel_CODE_118B8D() {

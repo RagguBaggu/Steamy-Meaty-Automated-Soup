@@ -1240,6 +1240,40 @@ the save's SRAM included) and 7 (Select twice, row 0, the fade). THE END is
 drawn by wait ~10500; ExitToShell is past the last checkpoint because it
 never returns.
 
+### Play-testing fixes
+
+**The split's one-shot IRQ (2026-10-03).** A tester saw 6-2's boss room
+keep the outside area's night sky and stars in its top background rows.
+
+The cause:
+1. The outside area has a raster split (`Global_VCountTimerLo = $4F`).
+2. Leaving it, `CODE_118B31` sets the V-count to `$FF`. That asks for one
+   more IRQ, `CODE_1195F2`, which turns the split off: V-count 0,
+   NMITIMEN `$81`.
+3. On the console that IRQ fires at scanline 255 of the frame the
+   teleport's last wait ends on, about 30 lines after the NMI, while the
+   loader is already running. So the next area's Layer 2 streams with the
+   split off.
+4. The port runs a frame's main code apart from its scanline IRQs, so the
+   IRQ came only after the load. `CODE_13F277` saw a split and took
+   `CODE_13F3E0`'s ten-metatile columns (tile rows 10-29), leaving rows
+   0-9 to the previous area.
+
+`Game::FinishSplitOneShot` finishes a pending one-shot at the start of
+each area load, as the console's IRQ would have. It is always on, with no
+toggle: the console never shows the glitch.
+
+Proof: the cpu65816 oracle reproduced the leftover rows only because it
+models no IRQs either. `RandomizerCheck --only smb2wager` checks the room
+renders the same from the cave and through the outside area (A/B: 10,706
+pixels differ without the fix). Two BG2 words still hold the outside's
+stars, both behind the room's foreground, because the room's own Layer 2
+never writes them from either side.
+
+**Watch for:** an area's top background going missing or stale after an
+area with a split. Look at `FinishSplitOneShot` first. The same timing gap
+(a scanline IRQ the console delivers mid-main-code) could show elsewhere.
+
 ---
 
 ## 10. Working alongside the other sessions

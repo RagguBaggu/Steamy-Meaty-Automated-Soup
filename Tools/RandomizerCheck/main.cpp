@@ -7420,6 +7420,61 @@ void CheckSaveInsideDetour() {
           "the quit reaches the SMAS title with SRAM exactly SMB3's entry save: its lives kept, no SMB2 write");
 }
 
+// A tester's report (2026-10-03): SMB2 6-2's boss room, reached from the
+// outside area, kept the night sky's stars in its top background rows -- the
+// split's one-shot IRQ landing after the load in the port, mid-load on the
+// console (Game::FinishSplitOneShot). The room now looks the same whichever
+// area the player comes from, as on the console.
+void CheckSmb2AreaBackground() {
+    std::printf("\n-- SMB2: an area's background never keeps the area before's --\n");
+    namespace Ram = Games::SMB2U::Ram;
+    std::vector<uint32_t> pictures[2];
+    for (int pass = 0; pass < 2; ++pass) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb2_bg2"))) {
+            Check(false, "boot");
+            return;
+        }
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x05, 0x00); // world 6; 6-1 becomes 6-2 below
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) {
+            if (r.smb2LevelFrames == 0 && w8(Ram::Level_CurrentLevel) == 15) r.bus.Write8(0x7E0000u | Ram::Level_CurrentLevel, 16);
+            r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        }
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        // A door: the player on screen `e`, whose entrance leads to sublevel `sub`.
+        auto teleportTo = [&](uint8_t sub) {
+            for (int e = 0; e < 11; ++e) {
+                if (w8(0x051F + 2 * e) != w8(Ram::Level_CurrentLevel) || (w8(0x0520 + 2 * e) >> 4) != sub) continue;
+                r.bus.Write8(0x7E0000u | Ram::Player_XPosHi, static_cast<uint8_t>(e));
+                r.bus.Write8(0x7E0537, static_cast<uint8_t>(e));
+                r.bus.Write8(0x7E0000u | Ram::Player_TeleportFlag, 0x01);
+                for (int f = 0; f < 240; ++f) r.Frame(0);
+                return w8(Ram::Level_CurrentSublevelOfLevel) == sub;
+            }
+            return false;
+        };
+        const bool started = w8(Ram::Level_CurrentLevel) == 16 && w8(Ram::Level_CurrentSublevelOfLevel) == 0;
+        const bool there = started && (pass == 0 || teleportTo(1)) && teleportTo(2);
+        if (!there) {
+            Check(false, std::string("6-2's boss room reached ") + (pass == 0 ? "from the cave" : "through the outside area"));
+            return;
+        }
+        // What the player sees. (Two of BG2's words still hold the outside's
+        // stars, both behind the room's foreground: the room's own Layer 2
+        // never writes them, from either side.)
+        std::vector<uint32_t> fb(256 * 224);
+        r.ppu.RenderFrame(fb.data(), r.bus, r.hdma, r.irq);
+        pictures[pass] = fb;
+        r.Shot(pass == 0 ? "smb2_62_boss_from_cave" : "smb2_62_boss_from_outside");
+    }
+    int differ = 0;
+    for (size_t i = 0; i < pictures[0].size(); ++i) differ += pictures[0][i] != pictures[1][i];
+    Check(differ == 0, "6-2's boss room looks the same from the cave and through the outside area (" + std::to_string(differ) +
+                           " pixels differ)");
+}
+
 // SMB2's Bonus Chance wagers (Options::bonusWager, 2026-10-03): Archipelago's
 // coins (up to 99) otherwise mean 99 spins. Off, a spin costs one coin and
 // pays as the cartridge; on, Up raises the bet before the first reel stops,
@@ -12622,6 +12677,7 @@ int main(int argc, char** argv) {
         CheckSmb3TallPick();
     } else if (g_only == "smb2wager") {
         CheckSmb2BonusWager();
+        CheckSmb2AreaBackground();
     } else if (g_only == "smb3host") {
         CheckSmb3Host();
         CheckSaveInsideDetour();
@@ -12720,6 +12776,7 @@ int main(int argc, char** argv) {
         CheckSmb3BoxOffer();
         CheckArchipelagoAccess();
         CheckSmb2BonusWager();
+        CheckSmb2AreaBackground();
         CheckDeathLink();
         CheckPWingRestock();
         CheckCountedBox();

@@ -504,6 +504,7 @@ private:
     bool MainLoopHorizontal_CODE_1182CE();       // $1182CE; true = teleport
     bool MainLoopVertical_CODE_1183F9();         // $1183E7; true = teleport
     void Teleport_CODE_118321(bool vertical);    // $118321 / $118433 (the vertical one ends a vase warp)
+    void FinishSplitOneShot();                   // not in the cartridge: the split one-shot IRQ the console fires mid-load
     void LeaveLevel_CODE_118B8D();               // $118B31: a death, game over (M4), the level cleared (M4)
     void LoadCheckpointInformation();            // SMB2U_LoadCheckpointInformation_Main ($14E061)
     void CharacterSelectScreen_CODE_14DA0A();    // $14DA0A: the character select screen after a death
