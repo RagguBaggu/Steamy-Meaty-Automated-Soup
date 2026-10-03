@@ -1134,6 +1134,9 @@ struct Rig {
         // As UI::ApplyGameOptions: the Archipelago starts the app has to answer.
         shell.archipelagoAskMask = Randomizer::ArchipelagoStartsToAsk(save->Records(), apRoomSeed);
         if (save->Mode() == SaveMode::Archipelago) Games::SMAS::ArchipelagoAccessFor(save->Records(), shell);
+        // As UI::ApplyGameOptions: Archipelago mode's files always use Enhanced
+        // Save, so game select offers SMB1's and SMB2's levels.
+        shell.enhancedSaveSmb1 = shell.enhancedSaveSmb2 = save->Mode() == SaveMode::Archipelago;
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
@@ -7004,6 +7007,11 @@ void CheckArchipelagoAccess() {
             } else {
                 Check(left && select, std::string(g.name) + ": World 2 locked, its 2-1 goes back to game select instead" +
                                           (left && !select ? " (NOT game select)" : ""));
+                // Saved there first (a tester's report, 2026-10-03: SMB1's
+                // game select showed 1-1 after 1-4, the run's place lost).
+                const int w = r.cart->Shell().DebugSelectedWorld(g.game), l = r.cart->Shell().DebugSelectedLevel(g.game);
+                Check(select && w == 2 && l == 1, std::string(g.name) + ": the file was saved on 2-1, and game select shows it (" +
+                                                      std::to_string(w) + "-" + std::to_string(l) + ")");
             }
         }
     }

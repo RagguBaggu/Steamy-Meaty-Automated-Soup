@@ -422,8 +422,8 @@ private:
     // wrapping) into the tables; and the first, when the one shown is not.
     bool ArchipelagoAccessKnown(int x) const;
     bool ArchipelagoSlotOpen(int x, int world, int level) const;
-    // An open slot, or SMB3's saved world even while locked: what game select
-    // may show and step to.
+    // An open slot, or the file's saved position even while locked: what game
+    // select may show and step to.
     bool ArchipelagoSelectable(int x, int world, int level) const;
     bool ArchipelagoStep(int x, int step);
     void GameSelectAdjustArchipelago(int x);

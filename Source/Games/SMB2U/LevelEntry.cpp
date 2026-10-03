@@ -115,8 +115,11 @@ constexpr uint8_t kDATA_14D863[] = {0xF0, 0x00, 0x00, 0xF0, 0x00, 0x00, 0x00};
 void Game::LevelPreviewHoldAndExit_CODE_118921() {
     // CODE_118921 ($1188C5; line 1086).
     // Not in the cartridge: Archipelago's access -- a slot the file may not
-    // play yet goes back to game select (Options::slotAccess).
+    // play yet goes back to game select (Options::slotAccess), saved first:
+    // the file is on the slot reached, so game select shows it rather than
+    // where the file last saved (a tester's report, 2026-10-03).
     if (RandoSlotLocked()) {
+        SaveGame();
         exitToGameSelect_ = true;
         ExitToShell();
     }

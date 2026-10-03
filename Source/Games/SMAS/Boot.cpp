@@ -1578,10 +1578,14 @@ bool Boot::ArchipelagoSlotOpen(int x, int world, int level) const {
 }
 
 bool Boot::ArchipelagoSelectable(int x, int world, int level) const {
-    // SMB3's saved world too, locked or not: the throne room saves the next
-    // world when it is locked (SMB3's LevelEntry.cpp), so the file shows where
-    // it is; Start there waits for its unlock.
-    return ArchipelagoSlotOpen(x, world, level) || ((x & 3) == 3 && world == maxWorldTable_[x]);
+    // The file's saved position too, locked or not: every game saves the slot
+    // it reached before a locked one sends it here (SMB3: the throne room's
+    // next world), so the file shows where it is; Start there waits for its
+    // unlock.
+    // (A file with no level saved -- a new one, or a game without a level
+    // select -- has no such position: $FF is not a level.)
+    return ArchipelagoSlotOpen(x, world, level) ||
+           (world == maxWorldTable_[x] && ((x & 3) == 3 || (level != 0xFF && level == maxLevelTable_[x])));
 }
 
 bool Boot::ArchipelagoStep(int x, int step) {

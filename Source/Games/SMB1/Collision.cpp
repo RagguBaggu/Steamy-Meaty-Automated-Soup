@@ -409,7 +409,10 @@ void Game::EnterPipeDownwards() {
         // content pack's (Options::levelEntry), so load the level that plays
         // there.
         rando_[0].inContent = false;
-        if (RandoSlotLocked()) exitToShellRequested_ = exitToGameSelect_ = true; // not in the cartridge: a warp to a locked world (Archipelago)
+        if (RandoSlotLocked()) { // not in the cartridge: a warp to a locked world (Archipelago), saved as LoadLevelID does
+            SaveGame();
+            exitToShellRequested_ = exitToGameSelect_ = true;
+        }
         if (RandoEnterSlot() || CampaignWarp(world) || options_.levelEntry) {
             sublevelIDAndTileset_ = ReadLevelIDByte();
         }
