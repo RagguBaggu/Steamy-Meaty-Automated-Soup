@@ -44,6 +44,8 @@ What's in this folder
   SMASEditor.exe   The level and overworld editor
   *.dll            Libraries the two programs use
   cacert.pem       Certificates for connecting to Archipelago servers
+  smas.apworld     The Archipelago world, for whoever hosts a multiworld
+                   (see "Archipelago" below)
   LICENSE          The GNU General Public License, version 3
   NOTICES.md       Licences of the components this port uses
 
@@ -59,6 +61,16 @@ Made when you play:
 Everything stays in this folder, so the whole folder can be moved or
 copied to another computer. Keep Save\ and settings.ini when you install
 a newer version over this one.
+
+
+Archipelago
+-----------
+
+To play in an Archipelago multiworld, the host needs smas.apworld:
+double-click it with Archipelago installed (or copy it into Archipelago's
+custom_worlds folder). Archipelago's Launcher can then make a template
+YAML of this game's options ("Generate Template Options"). In the port,
+press Escape and open Network > Archipelago to connect.
 
 
 Licence

@@ -55,7 +55,7 @@
       "name": "windows-dist",
       "configurePreset": "windows-dist",
       "configuration": "Release",
-      "targets": ["SMASPort", "SMASEditor"]
+      "targets": ["SMASPort", "SMASEditor", "apworld"]
     }
   ]
 }

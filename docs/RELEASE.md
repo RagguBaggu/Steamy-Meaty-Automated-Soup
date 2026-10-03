@@ -10,6 +10,7 @@ SMAS-PC-Port/
 ├── SMASEditor.exe
 ├── SDL3.dll  libssl-3-x64.dll  libcrypto-3-x64.dll  z.dll
 ├── cacert.pem
+├── smas.apworld      the Archipelago world, for multiworld hosts
 ├── LICENSE  NOTICES.md  README.txt
 └── (made on first run, always beside the exe)
     ├── Assets/       from the player's ROM
@@ -44,7 +45,9 @@ The folder lands in `dist/SMAS-PC-Port/` (git-ignored); zip that. The
   directory's root).
 - **`X_VCPKG_APPLOCAL_DEPS_INSTALL`**, so `cmake --install` deploys the
   DLLs vcpkg's libraries need beside the installed exes.
-- Builds only `SMASPort` and `SMASEditor`.
+- Builds only `SMASPort`, `SMASEditor` and `apworld`, which runs
+  `APWorld/build_apworld.py` (Python 3.8+ must be installed) so the
+  release carries an APWorld made from the same commit's catalogue.
 
 The `install()` rules at the end of `CMakeLists.txt` are the list of what
 ships. Nothing else goes in: none of the `Tools/` executables, no `.lib`,

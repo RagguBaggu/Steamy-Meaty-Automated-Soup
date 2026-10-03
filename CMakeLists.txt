@@ -543,3 +543,16 @@ install(FILES
     Packaging/README.txt
     DESTINATION .
 )
+
+# The Archipelago world (APWorld/), for whoever hosts a multiworld: built by
+# APWorld/build_apworld.py from the port's own catalogue and shipped beside
+# the apps. The windows-dist preset builds the `apworld` target.
+if(SMAS_PORTABLE)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_custom_target(apworld
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/APWorld/build_apworld.py --dist ${CMAKE_BINARY_DIR}/apworld
+        COMMENT "Building smas.apworld"
+        VERBATIM
+    )
+    install(FILES ${CMAKE_BINARY_DIR}/apworld/smas.apworld DESTINATION .)
+endif()
