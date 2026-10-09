@@ -2813,3 +2813,46 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
     differently once one before it is gone; 0 otherwise.
   - A/B: every write put one object back, 10,020 are unexplained.
   - The full self-test is unchanged (39 checks).
+
+### E7, step 4: editing SMB3 levels (2026-10-08)
+
+- **`Editor/Smb3LevelEditor`** edits a pack's SMB3 levels:
+  - a click picks an entry and a drag moves it (whole cells); Delete removes
+    it; the palette -- every slot of the area's object set that draws, each
+    pictured by the game's own loader when the mouse is over it, plus a
+    screen exit, and every sprite but the unused and the crashing -- adds
+    one where the next click is (a new object goes last: drawn over what is
+    there);
+  - the inspector: the picked object's size nibble and fourth/fifth bytes
+    (with what each stretches, and a five-byte object's length following its
+    size), an exit's destination bytes, the header's fields, the level's
+    areas (add, remove) and where an area's pipes and doors lead
+    (`Smb3Area::alternate`), a Toad house's chest, the meters (48 sprites,
+    15 screens, objects past the last screen);
+  - the sprite list stays sorted by screen, as the spawner walks it; undo and
+    redo cover every change.
+- **The SMB3 tab:** "Copy this level into the pack" (`Packs::Smb3VanillaLevel`:
+  the panel's area and the second area its header names, each at its real
+  length and answering as its original address, linked both ways), "New
+  level" (1-1's floor made one piece, its goal screen whole, the end card)
+  and "Plays" (the panel a pack level takes the place of).
+- **A Toad house's chest** is the pack's (`Smb3Area::chest`, pack format 7):
+  its "sprite pointer" is the chest's settings, laid out as they are, where
+  installing an area with no sprite list used to fail. `Smb3Probe`'s vanilla
+  pack keeps Toad houses' chests too, where it read a "list" at the chest.
+- **Checks:**
+  - `Tools/EditorScripts/smb3_edit.txt` (22): 1-1 copied (2 areas, 79
+    objects, 15 sprites), a row of bricks added, moved, resized and undone
+    back to the bytes it started with, a Goomba added and moved (the list
+    re-sorting under it) and deleted, the second area's link set, the pack
+    saved and loading back equal, F5 in normal play.
+  - `SMASEditor --self-test --smb3-only`: 1-1 with ? blocks added draws the
+    same in the editor as the game plays it in 1-1's slot (0 pixels differ;
+    531 from the cartridge's 1-1); a copied Toad house keeps its chest; a new
+    level from the template plays and is cleared (walking under the card and
+    jumping into it).
+  - The full self-test (42), the five other editor scripts, `PackCheck`, and
+    `Smb3Probe --panel-ab 60 --vanilla-pack` (77/77) are unchanged.
+- **For the cartridge:** a Mario who misses the end card walks off the right
+  edge and the level does not end (seen while writing the template's check).
+  Whether the cartridge does the same is an open question.

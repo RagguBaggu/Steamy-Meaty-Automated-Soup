@@ -197,6 +197,52 @@ std::vector<Smb3VanillaAreaRef> Smb3VanillaAreas(const Soup::Bus& bus) {
     return out;
 }
 
+namespace {
+
+// One area off the cartridge, its streams at their real lengths.
+std::optional<Smb3Area> VanillaArea(const Soup::Bus& bus, uint32_t level, uint32_t sprites, uint8_t tileset) {
+    Smb3Area area;
+    const size_t length = Smb3LevelLength(bus, level, tileset);
+    if (length == 0) return std::nullopt;
+    for (size_t k = 0; k < length; ++k) area.level.push_back(bus.Read8(level + static_cast<uint32_t>(k)));
+    if (tileset == 0x07) {
+        area.chest = sprites; // a Toad house: its chest
+    } else {
+        size_t k = 1;
+        while (k < 0x400 && bus.Read8(sprites + static_cast<uint32_t>(k)) != 0xFF) k += 3;
+        if (k >= 0x400) return std::nullopt;
+        for (size_t j = 0; j <= k; ++j) area.sprites.push_back(bus.Read8(sprites + static_cast<uint32_t>(j)));
+    }
+    area.identity = level;
+    return area;
+}
+
+} // namespace
+
+std::optional<Level> Smb3VanillaLevel(const Soup::Bus& bus, uint32_t level, uint32_t sprites, uint8_t tileset,
+                                      const std::string& name) {
+    auto r24 = [&](uint32_t a) {
+        return static_cast<uint32_t>(bus.Read8(a) | (bus.Read8(a + 1) << 8) | (bus.Read8(a + 2) << 16));
+    };
+    std::optional<Smb3Area> first = VanillaArea(bus, level, sprites, tileset);
+    if (!first) return std::nullopt;
+    Level out;
+    out.name = name;
+    out.game = Game::Smb3;
+    out.smb3Tileset = tileset;
+    const uint32_t sub = r24(level), subSprites = r24(level + 3);
+    const uint8_t subTileset = static_cast<uint8_t>(bus.Read8(level + 8) & 0x0F);
+    const bool valid = sub != level && sub >= 0x208000 && sub < 0x400000 && (sub & 0x8000) && subTileset >= 1 && subTileset <= 0x0E;
+    std::optional<Smb3Area> second = valid ? VanillaArea(bus, sub, subSprites, subTileset) : std::nullopt;
+    if (second) {
+        first->alternate = 1;
+        if (r24(sub) == level) second->alternate = 0;
+    }
+    out.smb3Areas.push_back(std::move(*first));
+    if (second) out.smb3Areas.push_back(std::move(*second));
+    return out;
+}
+
 int Smb3TileReward(const Soup::Bus& bus, uint8_t tile) {
     for (uint32_t y = 0; y < 8; ++y) {
         const uint8_t base = bus.Read8(0x21EC13 + y), count = bus.Read8(0x21EC03 + y), off = bus.Read8(0x21EC0B + y);

@@ -338,8 +338,9 @@ bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
             return false;
         }
         at[i] = layout_.Reserve(area.level.size());
-        spritesAt[i] = layout_.Reserve(area.sprites.size());
-        if (at[i] == 0 || spritesAt[i] == 0) {
+        // A Toad house: no list, its chest's settings as the pointer.
+        spritesAt[i] = area.sprites.empty() ? area.chest : layout_.Reserve(area.sprites.size());
+        if (at[i] == 0 || (!area.sprites.empty() && spritesAt[i] == 0)) {
             error = "level \"" + level.name + "\" does not fit in the free banks";
             return false;
         }
@@ -360,7 +361,7 @@ bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
             }
         }
         layout_.Write(at[i], bytes);
-        layout_.Write(spritesAt[i], area.sprites);
+        if (!area.sprites.empty()) layout_.Write(spritesAt[i], area.sprites);
         if (area.identity != 0) identity_[at[i]] = area.identity;
         if (area.music.kind != MusicChoice::Kind::Original) smb3Music_[at[i]] = area.music;
     }

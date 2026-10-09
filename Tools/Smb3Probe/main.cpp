@@ -2030,8 +2030,10 @@ std::optional<Packs::Pack> RecordVanillaSmb3Pack(bool tamper) {
         Packs::Smb3Area area;
         const size_t length = Packs::Smb3LevelLength(r->bus, p.level, p.tileset); // to its $FF (Packs/Smb3Area.h)
         for (uint32_t k = p.level; k < p.level + length; ++k) area.level.push_back(r->bus.Read8(k));
-        const size_t sprites = Packs::Smb3SpriteListLength(r->bus, p.sprites);
+        // (A Toad house's sprite pointer is its chest: no list, Pack.h's chest.)
+        const size_t sprites = p.tileset == 0x07 ? 0 : Packs::Smb3SpriteListLength(r->bus, p.sprites);
         for (size_t k = 0; k < sprites; ++k) area.sprites.push_back(r->bus.Read8(p.sprites + static_cast<uint32_t>(k)));
+        if (p.tileset == 0x07) area.chest = p.sprites;
         area.identity = p.level; // the address-keyed checks see the original
         if (tamper) area.level[6] ^= 0x01;
         level.smb3Areas.push_back(std::move(area));

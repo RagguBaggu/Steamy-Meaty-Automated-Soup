@@ -1037,6 +1037,12 @@ here.
   (`Game::DebugLogLayoutWrites`, over `RegisterMachine::SetDebugWriteWatch`);
   `Editor/Smb3LevelEditor` shows a pack's SMB3 levels with them, view-only
   until step 4. `SMASEditor --self-test --smb3-only`.
+  Step 4, editing: `Editor/Smb3LevelEditor` picks, drags, adds (a palette
+  pictured by the game's loader), resizes and deletes objects and sprites,
+  edits the header, the areas and their links and a Toad house's chest
+  (`Smb3Area::chest`, pack format 7), with undo; the SMB3 tab copies a
+  cartridge level into the pack (`Packs::Smb3VanillaLevel`) or starts one
+  from a template, and slots it. `Tools/EditorScripts/smb3_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

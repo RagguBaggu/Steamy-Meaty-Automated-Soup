@@ -68,6 +68,7 @@ void WriteLevel(Writer& w, const Level& level) {
             w.I16(a.alternate);
             w.U32(a.identity);
             WriteMusic(w, a.music);
+            w.U32(a.chest);
         }
     } else {
         w.U32(static_cast<uint32_t>(level.smbAreas.size()));
@@ -95,6 +96,7 @@ bool ReadLevel(Reader& r, Level& level, uint32_t version) {
             a.alternate = r.I16();
             a.identity = r.U32();
             if (version >= 5) a.music = ReadMusic(r);
+            if (version >= 7) a.chest = r.U32();
             level.smb3Areas.push_back(std::move(a));
         }
     } else {

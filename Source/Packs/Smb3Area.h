@@ -101,6 +101,15 @@ struct Smb3VanillaAreaRef {
 };
 std::vector<Smb3VanillaAreaRef> Smb3VanillaAreas(const Soup::Bus& bus);
 
+// A level of the cartridge's as a pack level (E7 step 4: "Copy this level
+// into the pack"): its area at `level` (its sprite list at `sprites` -- a
+// Toad house's chest -- entered in `tileset`) and the second area its header
+// names, each at its real length and answering as its original address
+// (Smb3Area::identity), linked to each other (Smb3Area::alternate) when the
+// second's header points back. Nothing when an area does not read.
+std::optional<Level> Smb3VanillaLevel(const Soup::Bus& bus, uint32_t level, uint32_t sprites, uint8_t tileset,
+                                      const std::string& name);
+
 // What a head hitting metatile `tile` gets: CODE_23D567's bumpable ranges
 // into DATA_21EBC3 -- 0 nothing, 1 a leaf (a mushroom when small), 2 a fire
 // flower (the same), 3 a star, 4 a coin, 5 a star (a coin while the star is

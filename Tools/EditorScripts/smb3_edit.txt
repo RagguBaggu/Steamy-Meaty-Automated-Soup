@@ -1,0 +1,59 @@
+# SMASEditor --ui-script: the SMB3 level editor (E7 step 4) on a copy of 1-1.
+# Run from the repo root, with a new pack folder:
+#   SMASEditor --ui-tab smb3 --ui-pack build/ew/ui-smb3 --ui-script Tools/EditorScripts/smb3_edit.txt
+# (1-1 is the tab's first level; the pack is saved into the folder). Columns
+# count across the screens (screen * 16 + column); rows are 0-26.
+copy-level
+wait 10
+expect-areas 2
+expect-entries 79 15
+remember-level
+# A row of bricks in the sky: added (picked), moved, resized, undone.
+add-object-name Bricks 20 10
+wait 6
+expect-entries 80 15
+expect-picked-at 20 10
+move-picked 24 12
+wait 6
+expect-picked-at 24 12
+set-size 5
+wait 6
+level-undo
+wait 6
+level-undo
+wait 6
+level-undo
+wait 6
+expect-level-remembered
+level-redo
+wait 6
+expect-entries 80 15
+# A Goomba: added, moved to the level's start (the list re-sorts), deleted.
+add-sprite 72 40 20
+wait 6
+expect-entries 80 16
+expect-picked-at 40 20
+move-picked 2 20
+wait 6
+expect-picked-at 2 20
+delete-picked
+wait 6
+expect-entries 80 15
+# The second area, and its link back.
+level-area 1
+wait 10
+link-area -1
+wait 4
+link-area 0
+wait 4
+level-area 0
+wait 10
+save
+wait 4
+expect-saved
+# F5: it plays.
+play
+run-game 400
+expect-playing
+stop
+wait 4

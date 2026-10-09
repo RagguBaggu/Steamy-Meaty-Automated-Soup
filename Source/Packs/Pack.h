@@ -18,8 +18,8 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 6; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
-                                              // 6: SMB1 / The Lost Levels campaigns
+inline constexpr uint32_t kFormatVersion = 7; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+                                              // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -74,6 +74,11 @@ struct Smb3Area {
     // The address SMB3's address-keyed checks take this area for
     // (Games/Common/LevelSource.h, Smb3LevelIdentity); 0: its own.
     uint32_t identity = 0;
+    // A Toad house has no sprite list (Packs/Smb3Area.h): its "sprite
+    // pointer" is its chest's settings -- CODE_208710 keeps the low byte in
+    // $0420 and the middle byte as the chest's contents index -- carried as
+    // the pointer itself when `sprites` is empty.
+    uint32_t chest = 0;
     MusicChoice music; // in place of its own song
     bool operator==(const Smb3Area&) const = default;
 };
