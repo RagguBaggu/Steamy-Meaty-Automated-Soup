@@ -157,6 +157,18 @@ public:
         hits_ = {};
         game_->GuestPlayerEngineFrame();
         Swim(view, static_cast<uint8_t>(press1 | (press2 & 0x80))); // (A folded onto B, as SMB2U_CombineButtonInputs folds it)
+        // The host's floor (R6.5), as CODE_128565's landing would have taken
+        // its own: ice is $0624 = $0F (friction one frame in 16), a conveyor
+        // DATA_119B9A's offset, both read in his next frame (the controls,
+        // and the move).
+        if (R8(Ram::Player_InAirFlag) == 0) {
+            switch (Guest::SurfaceUnder(view, X(), Y())) {
+                case Guest::Surface::Ice: W8(0x0624, 0x0F); break;
+                case Guest::Surface::ConveyorLeft: W8(Ram::Player_XSpeedOffset, 0xF0); break;
+                case Guest::Surface::ConveyorRight: W8(Ram::Player_XSpeedOffset, 0x10); break;
+                default: break;
+            }
+        }
         // CODE_1284BE threw the stand-in: the host throws its own.
         threw_ = carrying0 && R8(Ram::Player_CarryingSomethingFlag) == 0;
         throwXSpeed_ = static_cast<int8_t>(R8(Ram::NorSpr_XSpeed + kHeldSlot));

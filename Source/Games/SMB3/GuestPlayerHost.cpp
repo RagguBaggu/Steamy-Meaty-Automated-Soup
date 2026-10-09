@@ -46,6 +46,8 @@ constexpr uint32_t kProbeRestored[] = {Ram::Level_Player_XPosLo, Ram::Level_Play
 constexpr uint8_t kTileCoin = 0x40;         // CODE_23D4FC's coin, in every tileset
 constexpr uint32_t kDATA_21EC03 = 0x21EC03; // CODE_23D567's bumpable ranges: lengths,
 constexpr uint32_t kDATA_21AD84 = 0x21AD84; // CODE_23C4BA's water thresholds: per tile group ($0560) * 4 + page
+constexpr uint32_t kDATA_21AF48 = 0x21AF48; // CODE_23DBF3's conveyor tile per tile group (0: none)
+constexpr uint32_t kDATA_21EC47 = 0x21EC47; // and its push, per tile below it
 constexpr uint32_t kDATA_21EC13 = 0x21EC13; // first tiles,
 constexpr uint32_t kDATA_21EC1B = 0x21EC1B; // and the probes each answers
 constexpr uint32_t kDATA_21EC23 = 0x21EC23; // (the probe's bit)
@@ -130,6 +132,34 @@ Guest::Tile Game::GuestPlayerTileAt(int x, int y) const {
     return t;
 }
 
+// The floor's surface (R6.5), as the feet's two probes find it:
+//  - ice is CODE_23DC98's, in tile group $0B only: $22-$24 and $4A-$4C
+//    slippery, $36-$3A, $55 and $56 more so (one kind here);
+//  - a conveyor is CODE_23DBF3's, unless a P-switch is running: the tile
+//    group's DATA_21AF48 tile and the one before it, pushing by
+//    DATA_21EC47's $10 (right) and $F0 (left).
+Guest::Surface Game::GuestPlayerSurfaceAt(int x, int y) const {
+    const Guest::Tile t = GuestTileAt(x, y);
+    if (t != Guest::Tile::Solid && t != Guest::Tile::Top) return Guest::Surface::Plain;
+    const uint8_t tile = GuestLevelTile(x, y);
+    const uint8_t group = R8(0x0560);
+    if (group == 0x0B) {
+        if (static_cast<uint8_t>(tile - 0x22) < 3 || static_cast<uint8_t>(tile - 0x4A) < 3 ||
+            static_cast<uint8_t>(tile - 0x36) < 5 || tile == 0x55 || tile == 0x56) {
+            return Guest::Surface::Ice;
+        }
+    }
+    const uint8_t first = R8(kDATA_21AF48 + group);
+    if (first != 0 && R8(Ram::Level_PSwitchTimer) == 0) {
+        const auto index = static_cast<uint8_t>(first - tile);
+        if (index < 2) {
+            return static_cast<int8_t>(R8(kDATA_21EC47 + index)) < 0 ? Guest::Surface::ConveyorLeft
+                                                                      : Guest::Surface::ConveyorRight;
+        }
+    }
+    return Guest::Surface::Plain;
+}
+
 Guest::PlayerHostView Game::GuestPlayerView() const {
     Guest::PlayerHostView v;
     v.host = Guest::kSmb3;
@@ -141,6 +171,7 @@ Guest::PlayerHostView Game::GuestPlayerView() const {
     v.padHi = guestPadHi_;
     v.padLo = guestPadLo_;
     v.water = R8(0x0584) == 0xFF; // (CODE_23C4BA: every probe in water)
+    v.surfaceAt = [this](int x, int y) { return GuestPlayerSurfaceAt(x, y); };
     v.oamOrder = guestPlayerOamFirst_;
     return v;
 }

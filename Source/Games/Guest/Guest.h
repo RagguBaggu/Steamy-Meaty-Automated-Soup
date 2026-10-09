@@ -55,6 +55,11 @@ enum class Tile : uint8_t {
     Quicksand, // sunk into slowly, jumped out of (SMB2U's $92/$93)
 };
 
+// What a floor does to a guest player standing on it (R6.5), beside its Tile
+// (which stays Solid or Top): SMB2U's and SMB3's ice, and their conveyors,
+// which carry him a pixel a frame.
+enum class Surface : uint8_t { Plain, Ice, ConveyorLeft, ConveyorRight };
+
 struct PlayerView {
     // The player's hitbox, world pixels.
     int x = 0, y = 0, width = 16, height = 16;

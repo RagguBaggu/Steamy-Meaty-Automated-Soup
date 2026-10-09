@@ -40,11 +40,23 @@ struct PlayerHostView {
     // L R, and A X L R.
     uint8_t padHi = 0, padLo = 0;
     bool water = false; // the whole level is underwater
+    // The floor's surface at a world pixel (Guest.h's Surface); unset is
+    // plain everywhere.
+    std::function<Surface(int x, int y)> surfaceAt;
     // The OAM entry the host draws its own player from: he is drawn at its
     // rank (GuestObj::before), in front of what the host's player would be
     // in front of. 0xFF: behind every OAM entry.
     uint8_t oamOrder = 0xFF;
 };
+
+// The surface under a player at (x, y) (the convention above: feet at
+// y + 32), under either foot; ice over a conveyor.
+inline Surface SurfaceUnder(const PlayerHostView& view, int x, int y) {
+    if (!view.surfaceAt) return Surface::Plain;
+    const Surface left = view.surfaceAt(x + 3, y + 32), right = view.surfaceAt(x + 12, y + 32);
+    if (left == Surface::Ice || right == Surface::Ice) return Surface::Ice;
+    return left != Surface::Plain ? left : right;
+}
 
 // A 16x16 cell of the host's level, its top-left in world pixels.
 struct Cell {

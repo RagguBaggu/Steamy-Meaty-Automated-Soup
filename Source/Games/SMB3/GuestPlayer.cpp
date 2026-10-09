@@ -242,6 +242,18 @@ public:
         hits_ = {};
         Run(0x23BFA7);
         dx_ = X() - before;
+        // The host's floor (R6.5): his band's plains have no ice or conveyor,
+        // so what CODE_23DC98 and CODE_23DBF3 would have found under him is
+        // put where they put it, for his next frame's physics to read (the
+        // slippery tables; the push added around CODE_23DE53's move).
+        if (R8(kInAir) == 0) {
+            switch (Guest::SurfaceUnder(view, X(), Y() + bandTop_)) {
+                case Guest::Surface::Ice: W8(Ram::Level_Player_OnSlipperyGroundFlag, 0x01); break;
+                case Guest::Surface::ConveyorLeft: W8(0x0569, 0xF0); break;
+                case Guest::Surface::ConveyorRight: W8(0x0569, 0x10); break;
+                default: break;
+            }
+        }
         // CODE_279091, in the level loop's sprite pass (CODE_278FC1), which a
         // guest does not run: the star's somersault ends on landing, in water
         // or in quicksand. Without it the spin never ended, level to level.

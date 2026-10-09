@@ -1046,6 +1046,7 @@ private:
     static bool EngineProxyHook(void* context, int point); // LevelEngine::ProxyHook, the point as an int
     Guest::PlayerEngine* GuestPlayerAcquire();
     Guest::Tile GuestPlayerTileAt(int x, int y) const;
+    Guest::Surface GuestPlayerSurfaceAt(int x, int y) const; // (R6.5: ice and conveyors)
     Guest::PlayerHostView GuestPlayerView() const;
     void GuestPlayerFrame();      // the level loop, before CODE_23BFA7
     bool GuestPlayerStep();       // ProxyPoint::Step

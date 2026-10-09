@@ -186,7 +186,22 @@ void Game::GuestPlayerEngineStep(const Guest::PlayerHostView& view) {
     if (playerCurrentPhysicsType_ == 0) {
         unknownRAM0E67_ = 0;
     }
-    const int before = (playerXPosHi_ << 8) | playerXPosLo_;
+    // The host's floor (R6.5). Neither game has ice or a conveyor: a
+    // conveyor moves him a pixel a frame before his own move (his collision
+    // still keeps him out of a wall), and on ice his X speed changes at a
+    // quarter of its own rate, starting and stopping alike -- the nearest
+    // to SMB2U's and SMB3's, whose ice is a slow start and a long slide. A
+    // stop at a wall stays a stop.
+    const int before = (playerXPosHi_ << 8) | playerXPosLo_; // (the conveyor's pixel is his move too: SMB1 scrolls by it)
+    const Guest::Surface surface = playerCurrentPhysicsType_ == 0x00
+                                       ? Guest::SurfaceUnder(view, before, ((playerYPosHi_ << 8) | playerYPosLo_) - 0x100 + gpeBandTop_)
+                                       : Guest::Surface::Plain;
+    if (surface == Guest::Surface::ConveyorLeft || surface == Guest::Surface::ConveyorRight) {
+        const int x = before + (surface == Guest::Surface::ConveyorLeft ? -1 : 1);
+        playerXPosHi_ = static_cast<uint8_t>(x >> 8);
+        playerXPosLo_ = static_cast<uint8_t>(x);
+    }
+    const int speed0 = static_cast<int8_t>(playerXSpeed_) * 0x100 + playerSubXSpeed_;
     switch (playerCurrentState_) {
         case 0x09: PlayerState09_Grow(); break;
         case 0x0A: PlayerState0A_Shrink(); break;
@@ -197,6 +212,12 @@ void Game::GuestPlayerEngineStep(const Guest::PlayerHostView& view) {
             break;
     }
     gpeDx_ = ((playerXPosHi_ << 8) | playerXPosLo_) - before;
+    if (surface == Guest::Surface::Ice && playerCurrentState_ == 0x08 && !(playerXSpeed_ == 0 && (speed0 >= 0x200 || speed0 <= -0x200))) {
+        const int speed1 = static_cast<int8_t>(playerXSpeed_) * 0x100 + playerSubXSpeed_;
+        const int speed = speed0 + (speed1 - speed0) / 4;
+        playerXSpeed_ = static_cast<uint8_t>(speed >> 8);
+        playerSubXSpeed_ = static_cast<uint8_t>(speed);
+    }
     ProcessPlayerFireballsAndBreath();
     ComputeOffscreenFlags(0, 0);
     ComputeScreenPosition(0, 0);

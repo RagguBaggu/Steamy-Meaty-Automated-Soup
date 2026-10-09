@@ -104,6 +104,18 @@ Guest::PlayerHostView Game::GuestPlayerView() const {
     v.cameraX = R8(Ram::Global_CameraXPosLo) | (R8(Ram::Global_CameraXPosHi) << 8);
     v.cameraY = R8(Ram::Global_CameraYPosLo) | (R8(Ram::Global_CameraYPosHi) << 8);
     v.tileAt = [this](int x, int y) { return GuestPlayerTileAt(x, y); };
+    // CODE_128620's floor tiles: ice ($26, its $0C) and the conveyors ($60
+    // left, $61 right: DATA_119B9A's $F0/$10, its $0A), on any floor.
+    v.surfaceAt = [this](int x, int y) {
+        const Guest::Tile t = GuestTileAt(x, y);
+        if (t != Guest::Tile::Solid && t != Guest::Tile::Top) return Guest::Surface::Plain;
+        switch (GuestLevelTile(x, y)) {
+            case 0x26: return Guest::Surface::Ice;
+            case 0x60: return Guest::Surface::ConveyorLeft;
+            case 0x61: return Guest::Surface::ConveyorRight;
+            default: return Guest::Surface::Plain;
+        }
+    };
     // SMB2U_PollJoypadInputs' bytes, before SMB2U_CombineButtonInputs (which
     // only its own player's frame runs).
     v.padHi = R8(Ram::Global_ControllerHold1);

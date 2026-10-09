@@ -11471,6 +11471,109 @@ void CheckGuestPlayerSmb3Water() {
     Check(water != 0 && (swimming || GuestIsSmb2()) && stroked && hopped, what);
 }
 
+// R6.5: SMB2's and SMB3's ice and conveyors under another game's character,
+// on a flattened level whose floor row is staged: on ice he takes longer to
+// stop for his speed (frames to a standstill per pixel a frame at the
+// release), and a conveyor carries him a pixel a frame either way. SMB3's
+// tile group is staged with the row: $0B for its ice, $01 (a fortress, belt
+// tiles $34/$35) for its conveyors.
+void CheckGuestPlayerSurfaces(bool smb3Host) {
+    namespace Ram3 = Games::SMB3::Ram;
+    const char* host = smb3Host ? "SMB3" : "SMB2";
+    std::printf("\n-- R6.5: %s's ice and conveyors: %s --\n", host, Randomizer::CharacterName(g_guestWho));
+    char what[300];
+    Rig r;
+    if (!(smb3Host ? EnterSmb3AsGuest(r, g_guestWho, 0, "smas_randomizer_check_surfaces3")
+                   : EnterSmb2AsGuest(r, g_guestWho, 0, "smas_randomizer_check_surfaces2"))) {
+        Check(false, smb3Host ? "SMB3's 1-1 with another game's character" : "SMB2's 4-1 with another game's character");
+        return;
+    }
+    auto* g = GuestOf(r);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
+    for (int f = 0; f < 30; ++f) r.Frame(0);
+    const int feetRow = (g->State().y + 0x20) >> 4;
+    const uint8_t solid = smb3Host ? w8(Ram3::Global_Map16WallTileAttributeTable) : 0x2C;
+    // SMB3: a tile its 1-1 thresholds stand on (a floor), from a list.
+    auto floorTile = [&](std::initializer_list<int> tiles) {
+        for (const int t : tiles) {
+            if (t >= w8(Ram3::Global_Map16FloorTileAttributeTable + (t >> 6))) return static_cast<uint8_t>(t);
+        }
+        return uint8_t{0};
+    };
+    uint8_t group = 0x00;
+    auto stage = [&](uint8_t floor) {
+        if (smb3Host) {
+            FlattenSmb3(r, feetRow, solid);
+            for (uint32_t screen = 0; screen < 4; ++screen) {
+                const uint32_t base = r.bus.Read8(0x218200 + screen * 2) | (r.bus.Read8(0x218201 + screen * 2) << 8);
+                const uint32_t rowBase = (feetRow >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(feetRow) * 16) & 0xF0);
+                for (uint32_t c = 0; c < 16; ++c) r.bus.Write8(0x7E0000u | ((base + rowBase + c) & 0xFFFF), floor);
+            }
+            r.bus.Write8(0x7E0000u | Ram3::Global_TilesetFromHeader, static_cast<uint8_t>(group + 1)); // (CODE_23BFA7: $0560 from DATA_21E945, the tileset less one)
+        } else {
+            FlattenSmb2(r, feetRow & 0x0F);
+            for (uint32_t page = 0; page < 11; ++page) {
+                for (uint32_t c = 0; c < 16; ++c) r.bus.Write8(0x7E2000 + page * 0xF0 + static_cast<uint32_t>(feetRow & 0x0F) * 16 + c, floor);
+            }
+        }
+    };
+    // Run right for 60 frames, let go: frames to a standstill per pixel a
+    // frame he was moving at.
+    auto stopping = [&](uint8_t floor, double& speedOut) {
+        for (int f = 0; f < 20; ++f) {
+            stage(floor);
+            r.Frame(0);
+        }
+        int x8 = 0;
+        for (int f = 0; f < 60; ++f) {
+            stage(floor);
+            if (f == 52) x8 = g->State().x;
+            r.Frame(static_cast<uint16_t>(Input::kRight | Input::kY));
+        }
+        const double speed = (g->State().x - x8) / 8.0;
+        int still = 0, frames = 0;
+        for (; frames < 400 && still < 6; ++frames) {
+            stage(floor);
+            const int x = g->State().x;
+            r.Frame(0);
+            still = g->State().x == x ? still + 1 : 0;
+        }
+        speedOut = speed;
+        return speed > 0 ? (frames - still) / speed : 0.0;
+    };
+    auto carried = [&](uint8_t floor) {
+        for (int f = 0; f < 20; ++f) {
+            stage(floor);
+            r.Frame(0);
+        }
+        const int x0 = g->State().x;
+        for (int f = 0; f < 60; ++f) {
+            stage(floor);
+            r.Frame(0);
+        }
+        return g->State().x - x0;
+    };
+    // Ice.
+    group = 0x0B;
+    const uint8_t ice = smb3Host ? floorTile({0x22, 0x23, 0x24, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x4A, 0x4B, 0x4C, 0x55, 0x56}) : 0x26;
+    double plainSpeed = 0, iceSpeed = 0;
+    const double plain = stopping(solid, plainSpeed);
+    const double slick = stopping(ice, iceSpeed);
+    std::snprintf(what, sizeof what,
+                  "on %s's ice (tile $%02X) he takes longer to stop: %.1f frames per px/frame (from %.2f px/frame) against %.1f on its ground (from %.2f)",
+                  host, ice, slick, iceSpeed, plain, plainSpeed);
+    Check(ice != 0 && plain > 0 && slick > plain * 1.4, what);
+    // Conveyors.
+    group = 0x01;
+    const uint8_t right = smb3Host ? 0x35 : 0x61, left = smb3Host ? 0x34 : 0x60;
+    const int still = carried(solid), toRight = carried(right), toLeft = carried(left);
+    r.Shot(smb3Host ? "guest_player_smb3_conveyor" : "guest_player_smb2_conveyor");
+    std::snprintf(what, sizeof what, "%s's conveyors carry him (60 frames: $%02X %+d px, $%02X %+d px, its ground %+d px)", host, right,
+                  toRight, left, toLeft, still);
+    Check(toRight >= 50 && toRight <= 70 && toLeft <= -50 && toLeft >= -70 && still == 0, what);
+}
+
 // The other guests in SMB2's 4-1: each stands, runs and scrolls it.
 void CheckGuestPlayerSmb2HostOthers() {
     std::printf("\n-- R6.3: SMB2 as the host: the other games' characters in SMB2's 4-1 --\n");
@@ -11719,12 +11822,14 @@ void CheckGuestPlayerMatrix() {
             CheckGuestPlayerSmb3Contact();
             CheckGuestPlayerSmb3Transitions();
             CheckGuestPlayerSmb3Water();
+            CheckGuestPlayerSurfaces(true);
         }
         if (game != 2) {
             CheckGuestPlayerSmb2Host();
             CheckGuestPlayerSmb2HostContact();
             CheckGuestPlayerSmb2HostTransitions();
             CheckGuestPlayerSmb2Hands();
+            CheckGuestPlayerSurfaces(false);
         }
         std::printf("==== %s: %d failure(s) ====\n", Randomizer::CharacterName(who), g_failures - failures);
     }
@@ -13396,6 +13501,13 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2HostTransitions();
         g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
+    } else if (g_only == "guestsurfaces") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Peach,
+                               Randomizer::Character::Smb3Mario}) {
+            g_guestWho = who;
+            if (Randomizer::CharacterGame(who) != 3) CheckGuestPlayerSurfaces(true);
+            if (Randomizer::CharacterGame(who) != 2) CheckGuestPlayerSurfaces(false);
+        }
     } else if (g_only == "guestwater") {
         for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Mario,
                                Randomizer::Character::Smb2Peach}) {

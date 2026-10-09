@@ -1157,8 +1157,8 @@ What R6.5 listed, and where each stands:
 - **A second SPC:** parked. Every guest effect so far plays on the host's
   free channels, and no missing effect has been reported.
 - **Water:** done (21.1).
-- **Host-only physics:** quicksand was done in §19. Ice and conveyors are
-  next.
+- **Host-only physics:** quicksand was done in §19, and ice and conveyors
+  are done (21.2).
 - **HUD gauges** (SMB2's hearts, SMB3's P-meter): not started.
 
 ### 21.1 Water (2026-10-09)
@@ -1204,3 +1204,60 @@ Tests:
 - SMB1's 2-2 check now covers SMB2's characters too.
 - A/B: with the host's water cells off, all four `guestwater` characters
   fail.
+
+### 21.2 Ice and conveyors (2026-10-09)
+
+SMB2's and SMB3's ice and conveyors now work on other games' characters.
+SMB1 and The Lost Levels have neither.
+
+A floor's effect is a **surface** (`Guest::Surface`: plain, ice, conveyor
+left or right), reported by `PlayerHostView::surfaceAt` alongside its
+`Tile`, which stays Solid or Top. New `Tile` kinds would have reached every
+host's own tile comparisons. `Guest::SurfaceUnder` reads it under either
+foot.
+
+What the hosts report:
+
+- **SMB2** (`SMB2U/GuestPlayerHost.cpp`), from `CODE_128620`'s floor
+  tiles: `$26` ice, and the conveyors `$60` (left) and `$61` (right),
+  whose pushes are `DATA_119B9A`'s `$F0`/`$10`.
+- **SMB3** (`SMB3/GuestPlayerHost.cpp`, `GuestPlayerSurfaceAt`):
+  - Ice is `CODE_23DC98`'s, in tile group `$0B` only: `$22-$24` and
+    `$4A-$4C`, and the more slippery `$36-$3A`, `$55` and `$56`, as one
+    kind.
+  - A conveyor is `CODE_23DBF3`'s, unless a P-switch is running:
+    `DATA_21AF48`'s tile for the tile group and the one before it, pushed
+    by `DATA_21EC47`'s `$10`/`$F0`.
+  - `$0560`, the tile group, is set every frame from the header's tileset
+    through `DATA_21E945` (the tileset less one).
+
+What each guest does with them:
+
+- **SMB3's characters:** after his frame, the slippery flag
+  (`$0589 = 1`, ordinary ice) or the conveyor push (`$0569`), where his own
+  collision would have put them. His next frame's physics read them, as
+  SMB3's own frames do.
+- **SMB2's characters:** after his frame, `$0624 = $0F` (friction one frame
+  in 16, and slower acceleration) or `Player_XSpeedOffset`. Again, his next
+  frame reads them.
+- **SMB1's and The Lost Levels' characters:** neither game has these, so the
+  host side models them:
+  - a conveyor moves him a pixel a frame before his own move. His collision
+    keeps him out of walls, and the pixel counts in his displacement, which
+    SMB1 scrolls by;
+  - on ice, his X speed (with `$0705`, its fraction) changes at a quarter
+    of its own rate, both starting and stopping. A stop at a wall stays a
+    stop.
+
+Tests:
+
+- `RandomizerCheck --only guestsurfaces`, also part of `--only
+  guestmatrix` for every character from another game in both hosts. On a
+  flattened level, a staged floor row (and, in SMB3, the tileset) is used
+  to measure two things:
+  - stopping on ice: frames to a standstill per px/frame at release must be
+    over 1.4x the ground's. Observed ratios: SMB1's characters about 4.7x,
+    SMB2's about 20x on SMB3's ice, SMB3's own ordinary ice about 1.6x;
+  - conveyors: each carries him 60 px in 60 frames, either way, and plain
+    ground carries him nothing.
+- A/B: with no surface reported, all twelve cases fail.
