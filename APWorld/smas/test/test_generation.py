@@ -48,6 +48,7 @@ class TestDefaults(SMASTestBase):
         self.assertEqual(data["access"], "worlds")
         self.assertEqual(set(data["games"]), {"0", "1", "2", "3"})
         self.assertNotIn("level_map", data["games"]["0"])
+        self.assertEqual(data["games"]["0"]["enemy_shuffle"], "off")
         int(data["seed"])  # a decimal string
 
 
@@ -105,6 +106,27 @@ class TestShuffledEverything(SMASTestBase):
             self.assertEqual(sorted(level_map), list(range(len(game.levels))), key)
             for slot, content in enumerate(level_map):
                 self.assertEqual(game.levels[slot].kind, game.levels[content].kind, key)
+
+
+class TestEnemiesFromAllGames(SMASTestBase):
+    options = {"enemy_shuffle": "all_games", "everything": True, "access": "worlds"}
+
+    def test_slot_data_and_the_shell_rule(self) -> None:
+        data = self.world.fill_slot_data()
+        for game in data["games"].values():
+            self.assertEqual(game["enemy_shuffle"], "all_games")
+        # Every enemy shuffle takes the shell 6-3's beanstalk brick could be hit with.
+        from ..logic_smb3 import NEEDS
+        ident = next(iter(NEEDS["tail_if_enemy_shuffle"]))
+        loc = next(l for l in GAMES["SMB3"].locations if l.id == ident)
+        self.assertEqual(self.world._smb3_needs(loc, loc.in_level), ["tail"])
+
+
+class TestEnemyShuffleTrueIsOwnGame(SMASTestBase):
+    options = {"enemy_shuffle": True}
+
+    def test_an_old_yaml_true_is_own_game(self) -> None:
+        self.assertEqual(self.world.fill_slot_data()["games"]["0"]["enemy_shuffle"], "own_game")
 
 
 class TestLevelsFromOtherGames(SMASTestBase):

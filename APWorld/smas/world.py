@@ -620,7 +620,7 @@ class SMASWorld(World):
             game = GAMES[key]
             options: dict[str, Any] = {
                 "level_shuffle": shuffle,
-                "enemy_shuffle": "own_game" if self.options.enemy_shuffle else "off",
+                "enemy_shuffle": ("off", "own_game", "all_games")[self.options.enemy_shuffle.value],
                 "random_character": bool(self.options.random_character),
             }
             if key == "SMBLL":

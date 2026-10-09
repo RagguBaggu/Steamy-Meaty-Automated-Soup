@@ -126,7 +126,7 @@ bool ParseSlotData(const std::string& text, Randomizer::ArchipelagoRun& out, std
         game.present = true;
         if (!Choice(o, "level_shuffle", {"off", "within_world", "any_world", "other_games"}, 0, game.levelShuffle, error) ||
             !Flag(o, "match_themes", game.matchThemes, error) ||
-            !Choice(o, "enemy_shuffle", {"off", "own_game"}, 0, game.enemyShuffle, error) ||
+            !Choice(o, "enemy_shuffle", {"off", "own_game", "all_games"}, 0, game.enemyShuffle, error) ||
             !Flag(o, "water_enemies_anywhere", game.waterEnemiesAnywhere, error) ||
             !Flag(o, "random_character", game.randomCharacter, error) ||
             !Choice(o, "lost_levels_worlds", {"1-8", "1-9_then_a-d", "1-d_together"}, 0, game.lostLevelsWorlds, error)) {

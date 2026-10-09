@@ -38,9 +38,17 @@ class LevelShuffle(Choice):
     default = 0
 
 
-class EnemyShuffle(Toggle):
-    """Shuffle each game's enemies among their own game's, by kind (walkers, fliers, swimmers...)."""
+class EnemyShuffle(Choice):
+    """Shuffle the enemies, by kind (walkers, fliers, swimmers...): each game's among its own game's, or among
+    every game's -- a Goomba's place in SMB2 can hold an SMB3 Koopa, running its own game's code. Progression
+    enemies (SMB2's Trouters and other rides) and bosses are never shuffled."""
     display_name = "Enemy Shuffle"
+    option_off = 0
+    option_own_game = 1
+    option_all_games = 2
+    alias_false = 0
+    alias_true = 1
+    default = 0
 
 
 class RandomCharacter(Toggle):

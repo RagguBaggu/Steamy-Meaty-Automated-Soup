@@ -4,6 +4,7 @@ Super Mario All-Stars:
   access: both
   level_shuffle: other_games
   random_character: true
+  enemy_shuffle: all_games
   lost_levels_worlds: nine_then_a_to_d
   smb3_coins: true
   goal: any_count

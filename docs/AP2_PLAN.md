@@ -12,7 +12,7 @@ crosses games, which AP1 deliberately refused (AP1 §9):
    plan §7).
 
 Each part is its own unit, in that order. Part 1 is below; parts 2 and 3
-need design with the user first.
+were designed with the user on 2026-10-08 ("2-3" below).
 
 ## 1. Levels from other games
 
@@ -78,6 +78,60 @@ and the fixture player "Fifth" (all four games, `other_games`, the Mario
 randomizer) through the real generator into records. A/B: without the
 character re-deal, without the cross-game placement, without the P-Wing rule
 and without the secret-house rule, their checks fail.
+
+## 2-3. Other games' enemies and characters: the decisions (the user, 2026-10-08)
+
+What the logic could not see decided the shape. The port deals each slot's
+character from the seed, so the APWorld never knows who plays a level; and
+another game's character in an SMB2 level can pluck nothing, carry no key,
+dig no sand and throw nothing, while every SMB2 boss (Birdo's eggs, Mouser's
+bombs, Wart's vegetables) is beaten by throwing.
+
+1. **Characters: pick from the received ones.** Each game's own Mario is
+   always playable. The other characters, any game's, are items; at a level's
+   start the player picks among the ones received. The logic never needs a
+   character other than Mario, so nothing about what each character can do
+   enters it: the characters are useful items, never progression. This
+   replaces AP1's §10.0 (characters stay in their own games) once it lands.
+2. **Enemies from every game** become an option (part 2a below), with the
+   same conservative logic as the same-game shuffle.
+3. **SMB2's levels: build the abilities.** Other games' characters get
+   SMB2's pluck, carry, throw and dig in SMB2's levels (SMB2's guest host), so
+   they can finish them -- keys, bosses and all.
+4. **Order:** the enemies, then the characters.
+
+Units:
+
+| # | What | State |
+|---|---|---|
+| 2a | Enemies from every game in Archipelago | done 2026-10-08 |
+| 2b | SMB2's abilities for other games' characters (pluck, carry, throw, dig) | to design: R6 plan |
+| 2c | Character items and the picker; AP1 §10.0 lifted | after 2b |
+
+### 2a. Enemies from every game (done 2026-10-08)
+
+The port's generator already dealt them (`EnemyShuffle::AllGames`, R5);
+only Archipelago refused. Now:
+
+- **APWorld:** `enemy_shuffle` is a choice -- `off`, `own_game`,
+  `all_games` -- and an older YAML's `true`/`false` still means own game/off.
+  slot_data sends it per game.
+- **Port:** `Archipelago::ParseSlotData` reads `"all_games"`, and
+  `RecordsFromArchipelago` no longer refuses it: the records are the
+  Randomizer-mode run of the same settings, guests flagged in each enemy map
+  (`kEnemyFlagAllGames` and the guest games of this build). Archipelago mode
+  reads them through the same `ActiveRecord` as Randomizer mode, so the
+  guests spawn exactly as R5's checks have them.
+- **Logic:** unchanged, and the same for both shuffles. What the shuffle must
+  not take is never shuffled (SMB2's Trouters and other rides, bosses and
+  what their fights need: `ProgressionEnemies`), and the one location a
+  shell could be needed for, 6-3's beanstalk brick, needs a tail under
+  either.
+- Tests: `RandomizerCheck --only apfiles` (slot_data's `all_games` is the
+  Randomizer-mode run with guests in its enemy maps; it used to be on the
+  refused list), `--only apworld` (fixture "Fifth" has all four games on
+  `all_games`), the APWorld's `TestEnemiesFromAllGames` and
+  `TestEnemyShuffleTrueIsOwnGame`.
 
 ## Filler (2026-10-01)
 

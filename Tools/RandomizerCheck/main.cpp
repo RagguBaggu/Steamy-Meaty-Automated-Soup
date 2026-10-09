@@ -1720,6 +1720,20 @@ void CheckArchipelagoSlotData() {
     }
     Check(ownOnly, "every cast and \"always play as\" in slot_data are dropped: each slot plays its own game's character");
 
+    // Enemies from other games (AP2): the Randomizer-mode run with the same
+    // settings, its enemy map flagged for guests.
+    const std::vector<Randomizer::Record> guests = records(R"({"format": 1, "seed": "11",
+        "games": {"0": {"enemy_shuffle": "all_games"}, "3": {"enemy_shuffle": "all_games"}}})", error);
+    Randomizer::GameSettings allGames[Randomizer::kGameCount];
+    allGames[0].enemies = allGames[3].enemies = Randomizer::EnemyShuffle::AllGames;
+    const std::vector<Randomizer::Record> guestSeed = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x09, allGames), 11);
+    bool flagged = guests.size() == 2;
+    for (const Randomizer::Record& r : guests) {
+        flagged = flagged && r.enemyMap.size() > 4 && (r.enemyMap[4] & Randomizer::kEnemyFlagAllGames) != 0;
+    }
+    Check(error.empty() && flagged && guests == guestSeed,
+          "enemies from all games in slot_data: the same run as Randomizer mode, guests in its enemy maps (" + error + ")");
+
     // The APWorld's level map: taken when the shuffle could have made it.
     const std::vector<uint16_t> other = Randomizer::GenerateRun(Randomizer::EncodeRunSettings(0x09, each), 99)[0].levelMap;
     auto withMap = [](const std::vector<uint16_t>& map, const char* shuffle) {
@@ -1761,7 +1775,6 @@ void CheckArchipelagoSlotData() {
         {R"({"format": 2, "seed": "1", "games": {"0": {}}})", "an unknown format"},
         {R"({"format": 1, "games": {"0": {}}})", "no seed"},
         {R"({"format": 1, "seed": "1", "games": {}})", "no games"},
-        {R"({"format": 1, "seed": "1", "games": {"0": {"enemy_shuffle": "all_games"}}})", "enemies from all games (AP2)"},
         {R"({"format": 1, "seed": "1", "games": {"3": {"level_shuffle": "any_world", "match_themes": true}}})",
          "match themes, which only means something for levels from other games"},
     };

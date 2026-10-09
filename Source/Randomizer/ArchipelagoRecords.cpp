@@ -80,7 +80,7 @@ std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::strin
         const ArchipelagoGame& game = run.games[g];
         if (!game.present) continue;
         settings[g] = ArchipelagoSettings(game);
-        if (settings[g].enemies == EnemyShuffle::AllGames || !SettingsAvailable(g, settings[g])) {
+        if (!SettingsAvailable(g, settings[g])) {
             error = std::string("this version cannot do those options for ") + kGameNames[g];
             return {};
         }

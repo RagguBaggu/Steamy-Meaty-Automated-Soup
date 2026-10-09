@@ -18,7 +18,9 @@
 //                                     (AP2: the games set to it share one pool,
 //                                     Generator.h's GenerateRun)
 //     "match_themes": bool
-//     "enemy_shuffle": "off" | "own_game"
+//     "enemy_shuffle": "off" | "own_game" | "all_games"
+//                                     ("all_games", AP2: other games' enemies
+//                                     too, as guests -- R5, GenerateRun)
 //     "water_enemies_anywhere": bool
 //     "random_character": bool        (the Mario randomizer: own game only)
 //     "lost_levels_worlds": "1-8" | "1-9_then_a-d" | "1-d_together"
@@ -51,7 +53,7 @@ struct ArchipelagoGame {
     bool present = false;          // in the run
     uint8_t levelShuffle = 0;      // LevelShuffle: 0 off, 1 within world, 2 any world
     bool matchThemes = false;
-    uint8_t enemyShuffle = 0;      // EnemyShuffle: 0 off, 1 own game
+    uint8_t enemyShuffle = 0;      // EnemyShuffle: 0 off, 1 own game, 2 all games
     bool waterEnemiesAnywhere = false;
     bool randomCharacter = false;
     uint8_t lostLevelsWorlds = 0;  // LostLevelsWorlds

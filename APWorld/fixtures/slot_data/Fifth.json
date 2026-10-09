@@ -4,7 +4,7 @@
  "format": 1,
  "games": {
   "0": {
-   "enemy_shuffle": "off",
+   "enemy_shuffle": "all_games",
    "level_map": [
     36882,
     12,
@@ -43,7 +43,7 @@
    "random_character": true
   },
   "1": {
-   "enemy_shuffle": "off",
+   "enemy_shuffle": "all_games",
    "level_map": [
     45123,
     45075,
@@ -103,7 +103,7 @@
    "random_character": true
   },
   "2": {
-   "enemy_shuffle": "off",
+   "enemy_shuffle": "all_games",
    "level_map": [
     18,
     36881,
@@ -130,7 +130,7 @@
    "random_character": true
   },
   "3": {
-   "enemy_shuffle": "off",
+   "enemy_shuffle": "all_games",
    "level_map": [
     69,
     29,
