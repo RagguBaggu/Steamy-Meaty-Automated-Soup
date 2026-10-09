@@ -143,7 +143,7 @@ public:
     // default, and all a faithful game ever uses -- rendering is exactly as
     // before. libSoup is meant to ship on its own one day, so this knows
     // nothing about any game.
-    static constexpr int kGuestBankCount = 63;
+    static constexpr int kGuestBankCount = 127;
     // `vram` is 0x10000 bytes; `objColors` 256 bytes (128 BGR555 colours,
     // CGRAM $80-$FF) or nullptr to keep using CGRAM's. A bank is part of the
     // machine (a snapshot's restore puts back the bank it had) unless
@@ -151,6 +151,10 @@ public:
     // machine's state, and a restore leaves it as it is.
     void SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors, bool outsideSnapshots = false);
     void ClearGuestBank(int bank);
+    // A bank's own 128 BG colours (CGRAM $00-$7F, 256 bytes), for the BG
+    // words tagged with it (SetBgGuestTags); nullptr: CGRAM's. Set after
+    // SetGuestBank, which clears them.
+    void SetGuestBankBgColors(int bank, const uint8_t* bgColors);
     // One bank number per OAM entry (0-127), latched as a set: a game sets
     // them where it sends its OAM, so they always match the OAM on screen.
     void SetObjGuestTags(const std::array<uint8_t, 128>& tags);
@@ -246,6 +250,31 @@ public:
     // A colour as a tint draws it: `bgr555` recoloured around `rgb`.
     static uint16_t TintColor(uint16_t bgr555, uint32_t rgb);
 
+    // --- BG guest tags: tilemap entries drawn from a guest bank -----------
+    // GuGFX for backgrounds (docs/EDITOR_PLAN.md, E9: a content pack's tiles
+    // past the level's VRAM). Any tilemap word in VRAM can carry a bank
+    // number (1..kGuestBankCount): the characters its tile number names are
+    // read from that bank's VRAM image, at the BG's own character base, and
+    // its colours from the bank's BG colours when it has them
+    // (SetGuestBankBgColors). The word itself -- tile number, palette,
+    // flips, priority -- is VRAM's, so two words with the same tile number
+    // can draw different art. Like the tints, the tag follows the word, not
+    // the tile: a game re-tags the words on screen each frame. With no word
+    // tagged -- the default, and all a faithful game ever uses -- rendering
+    // is exactly as before.
+    struct BgGuestTag {
+        uint16_t word; // VRAM word address of a tilemap entry
+        uint8_t bank;  // 1..kGuestBankCount
+    };
+    // Replaces every tag: latched as a set.
+    void SetBgGuestTags(const std::vector<BgGuestTag>& tags);
+    void ClearBgGuestTags();
+    int BgGuestTaggedWords() const { return static_cast<int>(bgBankedWords_.size()); }
+    uint8_t BgGuestTagAt(uint16_t word) const { return bgBank_.empty() ? 0 : bgBank_[word & 0x7FFF]; }
+    // For a harness: the bank of the tilemap entry `bg` draws screen pixel
+    // (x, y) from (as DebugBgTintAtScreen).
+    uint8_t DebugBgGuestTagAtScreen(int bg, int x, int y) const;
+
     // --- OBJ tints: OAM entries drawn in another colour ------------------
     // BG tints' counterpart for sprites (docs/AP1_PLAN.md §10.2: a check that
     // is a sprite, SMB2's subspace mushroom). Each OAM entry can carry a tint
@@ -328,6 +357,7 @@ private:
     struct GuestBank {
         std::vector<uint8_t> vram;      // 0x10000 bytes, or empty: no bank
         std::vector<uint8_t> objColors; // 256 bytes, or empty: CGRAM's
+        std::vector<uint8_t> bgColors;  // 256 bytes (CGRAM $00-$7F), or empty: CGRAM's
         bool outsideSnapshots = false;
     };
     std::array<GuestBank, kGuestBankCount + 1> guestBanks_{};
@@ -445,6 +475,9 @@ private:
     // first use, and the words set, so a clear touches only those.
     std::vector<uint8_t> bgTint_;
     std::vector<uint16_t> bgTintedWords_;
+    // BG guest tags (see the public half), kept the same way.
+    std::vector<uint8_t> bgBank_;
+    std::vector<uint16_t> bgBankedWords_;
     std::array<uint32_t, kBgTintCount + 1> bgTintColors_{};
     // Modes 2/4/6: replace BG1/BG2's scrolled map coordinates for this
     // pixel's column from BG3's offset table (see the definition).

@@ -413,6 +413,11 @@ target_link_libraries(FiberSmoke PRIVATE smas_engine)
 add_executable(OffsetPerTileSmoke Tools/OffsetPerTileSmoke/main.cpp)
 target_link_libraries(OffsetPerTileSmoke PRIVATE smas_engine)
 
+# BG guest tags (docs/EDITOR_PLAN.md, E9 step 1): tilemap words drawn from a
+# guest bank's art and colours, and the untagged picture exactly as before.
+add_executable(BgGuestSmoke Tools/BgGuestSmoke/main.cpp)
+target_link_libraries(BgGuestSmoke PRIVATE smas_engine)
+
 # The hardware SMB3 needs (SMB3 plan P0.1): the re-armable raster IRQ and
 # its scanline-spanning (fiber) handlers, INIDISP/BGMODE/TM per scanline,
 # the WRAM port, the multiply/divide unit and the H/V counter latch --

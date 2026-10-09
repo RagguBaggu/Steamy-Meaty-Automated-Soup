@@ -233,6 +233,18 @@ void PPU::SetGuestBank(int bank, const uint8_t* vram, const uint8_t* objColors, 
     }
 }
 
+void PPU::SetGuestBankBgColors(int bank, const uint8_t* bgColors) {
+    if (bank <= 0 || bank > kGuestBankCount) {
+        return;
+    }
+    GuestBank& b = guestBanks_[static_cast<size_t>(bank)];
+    if (bgColors != nullptr) {
+        b.bgColors.assign(bgColors, bgColors + 256);
+    } else {
+        b.bgColors.clear();
+    }
+}
+
 void PPU::ClearGuestBank(int bank) {
     if (bank <= 0 || bank > kGuestBankCount) {
         return;
@@ -673,6 +685,35 @@ void PPU::ClearBgTints() {
     bgTintedWords_.clear();
 }
 
+void PPU::SetBgGuestTags(const std::vector<BgGuestTag>& tags) {
+    ClearBgGuestTags();
+    if (tags.empty()) {
+        return;
+    }
+    if (bgBank_.empty()) {
+        bgBank_.assign(0x8000, 0);
+    }
+    for (const BgGuestTag& t : tags) {
+        if (t.bank == 0 || t.bank > kGuestBankCount) continue;
+        const uint16_t word = t.word & 0x7FFF;
+        if (bgBank_[word] == 0) bgBankedWords_.push_back(word);
+        bgBank_[word] = t.bank;
+    }
+}
+
+void PPU::ClearBgGuestTags() {
+    for (uint16_t word : bgBankedWords_) bgBank_[word] = 0;
+    bgBankedWords_.clear();
+}
+
+uint8_t PPU::DebugBgGuestTagAtScreen(int bg, int x, int y) const {
+    if (bgBankedWords_.empty()) {
+        return 0;
+    }
+    const int mapX = x + bgHOFSValue_[bg], mapY = y + 1 + bgVOFSValue_[bg];
+    return bgBank_[TilemapWordAddressAt(bg, mapX, mapY)];
+}
+
 // Lightness is kept, hue comes from the tint: a luma at or below the tint
 // colour's own scales the tint colour toward black, one above it blends it
 // toward white. Black stays black and white stays white, but the darks in
@@ -819,11 +860,22 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     int effectiveTile = (tileNumber + subRow * 16 + subCol) & 0x03FF;
     uint32_t charWordAddr = static_cast<uint32_t>(charBase) + effectiveTile * wordsPerTile;
 
+    // A BG guest tag: the characters (and maybe the colours) from its bank.
+    const uint8_t* chars = vram_.data();
+    const uint8_t* bankColors = nullptr;
+    if (!bgBankedWords_.empty()) {
+        const uint8_t b = bgBank_[entryWord];
+        if (b != 0 && !guestBanks_[b].vram.empty()) {
+            chars = guestBanks_[b].vram.data();
+            if (!guestBanks_[b].bgColors.empty()) bankColors = guestBanks_[b].bgColors.data();
+        }
+    }
+
     int colorIndex = 0;
     for (int planePair = 0; planePair < bpp / 2; ++planePair) {
-        uint32_t rowByteAddr = charWordAddr * 2 + planePair * 16 + sub8Y * 2;
-        uint8_t low = vram_[rowByteAddr];
-        uint8_t high = vram_[rowByteAddr + 1];
+        uint32_t rowByteAddr = (charWordAddr * 2 + planePair * 16 + sub8Y * 2) & 0xFFFF;
+        uint8_t low = chars[rowByteAddr];
+        uint8_t high = chars[rowByteAddr + 1];
         int bit = 7 - sub8X;
         int p0 = (low >> bit) & 1;
         int p1 = (high >> bit) & 1;
@@ -850,6 +902,9 @@ PPU::BGPixel PPU::DecodeBGPixel(int bg, int x, int y) const {
     }
     cgramIndex &= 0xFF;
     uint16_t colorWord = static_cast<uint16_t>(cgram_[cgramIndex * 2] | (cgram_[cgramIndex * 2 + 1] << 8));
+    if (bankColors != nullptr && cgramIndex < 0x80) {
+        colorWord = static_cast<uint16_t>(bankColors[cgramIndex * 2] | (bankColors[cgramIndex * 2 + 1] << 8));
+    }
     if (!bgTintedWords_.empty() && bgTint_[entryWord] != 0) {
         colorWord = TintColor(colorWord, bgTintColors_[bgTint_[entryWord]]);
     }

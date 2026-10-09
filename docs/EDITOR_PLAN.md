@@ -3655,3 +3655,89 @@ and `ForeignStart` names no sublevel.
   - a level's world (`smb2World`) is not editable, as it decides a door's
     size;
   - an SMB2 campaign shows at most world 9 and four level squares.
+
+### E9: what the research found (2026-10-09)
+
+**The VRAM budget.** A level's BG1/BG2 characters share one base (SMB1
+word `$1000`, SMB3 `$2000`), so a level has at most 1,024 BG tiles and in
+practice far fewer free: E6 can only *replace* tiles, and a replaced tile
+changes every metatile and every level that loads it. The way past is
+the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
+
+- **`Soup::PPU` already has the pieces:**
+  - guest banks (`SetGuestBank`): whole 64 KB VRAM images, read with real
+    VRAM's addresses, with optional OBJ colours;
+  - a bank tag per OAM entry (`SetObjGuestTags`);
+  - BG tints: a tint per **tilemap word**, latched as a set each frame by
+    the game, read in `DecodeBGLayer` from the word the pixel came from.
+  A BG guest tag is the tint's twin: the tagged word's characters (and,
+  optionally, its palette row) come from a bank, at the tile number the
+  word already holds. Untagged words read VRAM as ever.
+- **Which words to tag is the game's business**, as for check tints: each
+  frame, every visible cell whose metatile uses banked tiles. Each game
+  already maps a cell to its BG1 tilemap words for the check tints:
+  - SMB1 / The Lost Levels: the `$0500` Map16 ring, absolute column C at
+    map tile column `(2C) & 63`, row r at tile row `4 + 2r`
+    (`Guest/SmbPickups.inc`);
+  - SMB3: the layout at `$7E2000`, level pixel (x, y) at map pixel
+    `(x mod 512, y mod 512)` (`SMB3/Randomizer.cpp`);
+  - SMB2: the sublevel's buffer and the camera against Layer 1's position
+    (`SMB2U/Randomizer.cpp`).
+  The game writes the metatile's Map16 words into VRAM itself (E6's
+  reskin layer patches the Map16 table), so a banked metatile's words hold
+  tile numbers that mean one thing in VRAM and another in its bank. Two
+  metatiles can use tile `$123` with different art.
+- **Bank numbers:** 1-63 are taken (the enemy shuffle 1-11, guest games
+  12-54, guest players 56-59, the counted box and the AP icon 60-63).
+  Packs need their own, and never run where those do, but a separate range
+  keeps them apart: `kGuestBankCount` goes to 127 and packs take 64-127.
+- **Sprites:** the OBJ tags exist; what tags them is per game. SMB3
+  brackets each sprite slot (`LevelEngine::SetSlotHook`) and SMB2 diffs
+  OAM around each slot (`RandoBeforeSlot` / `RandoAfterSlot`), both for
+  the enemy shuffle. SMB1 and The Lost Levels have no slot bracket (their
+  enemy shuffle keeps a class's graphics, and guest enemies are guest
+  objects).
+
+### E9: the steps
+
+1. **BG guest tags in `Soup::PPU`** (`SetBgGuestTags`, latched as a set
+   like the tints), optional BG colours in a bank, the bank count raised to
+   127. With no tag, the PPU's output is bit-identical: rendered frames
+   of each game hashed before and after.
+2. **The format and the runtime:** a reskin's **pages** (each a bank: up to
+   1,024 tiles at the BG's tile numbers, and up to eight palette rows) and
+   its **banked metatiles** (per metatile, each of its four words' page).
+   `Games::ReskinPatches` becomes the reskin as a whole (patches, pages,
+   banked metatiles); applying it installs its pages as banks 64 on.
+3. **The taggers:** each game, each frame of a level, tags the visible
+   cells' words for the area's reskin.
+4. **Sprite ExGFX:** a reskin's sprite pages, per sprite ID, through the
+   OBJ tags: SMB3's and SMB2's slot brackets, and a new one for SMB1 and
+   The Lost Levels.
+5. **The editor:** the remap view's pages (place ExGFX tiles past the
+   level's VRAM, give a metatile's quadrants a page) and a sprite's tiles.
+6. **The done-when:** a pack past the VRAM budget -- more distinct BG
+   tiles than VRAM holds -- plays and draws right; untagged PPU output is
+   bit-identical.
+
+### E9, step 1: BG guest tags in `Soup::PPU` (2026-10-09)
+
+- **`SetBgGuestTags`** (`BgGuestTag {word, bank}`, latched as a set like the
+  tints): a tagged tilemap word's characters are read from its bank's VRAM
+  image, at the BG's own character base and the tile number the word holds;
+  the word's palette, flips and priority are VRAM's. `ClearBgGuestTags`,
+  `BgGuestTagAt`, `DebugBgGuestTagAtScreen`.
+- **A bank's own BG colours** (`SetGuestBankBgColors`: 128 colours for CGRAM
+  `$00-$7F`), used by its tagged words only.
+- **127 banks** (`kGuestBankCount`, was 63): packs take 64-127.
+- A character read now wraps at 64 KB, as VRAM's address does; before, a
+  high character base with a high tile number read past the array.
+- **Checks:**
+  - `Tools/BgGuestSmoke` (9): a tagged word draws the bank's art and no
+    other pixel changes; the bank's colours, and CGRAM's for untagged
+    words; cleared tags and a tag naming an empty bank give the untagged
+    picture exactly; bank 128 refused, 127 set; tags latched as a set.
+  - The untagged picture is bit-identical: `SMASEditor --shot` from a build
+    without the change and one with it, on 17 levels of all four games
+    (SMB1 1-1, 1-2, 2-2, 4-4, 8-4; The Lost Levels 1-1, 3-2, A-4; SMB2 1-1,
+    1-2, 3-1, 4-1, 6-2, 7-2; SMB3 1-1, 1-2, 1-4), 17 of 17 identical.
