@@ -67,6 +67,7 @@ public:
     // for the cartridge's area (SMB3: the address the area answers as).
     Games::SmbAreaReskin SmbReskin(Game game) const;
     Games::Smb3AreaReskin Smb3Reskin() const;
+    Games::Smb2AreaReskin Smb2Reskin() const; // (a pack level's own: Smb2PackLevel::reskin)
     // A reskin's patches by name (null: no such reskin).
     Games::ReskinPatches Reskin(const std::string& name) const;
     // SMB3's maps, in campaign order, each ready to be laid into its slot
@@ -113,6 +114,7 @@ private:
     bool PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, std::string& error);
     std::map<int, Games::Smb2PackLevel> smb2Levels_; // SMB2's levels, by index in Pack::levels
     std::map<int, std::vector<MusicChoice>> smb2Music_; // and their sublevels' music
+    std::map<int, std::vector<std::string>> smb2Reskins_; // and reskins
     std::map<uint16_t, int> smb2_;                   // slot (level ID) -> level
     bool PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::string& error);
 

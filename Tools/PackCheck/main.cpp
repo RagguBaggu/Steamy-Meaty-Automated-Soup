@@ -226,8 +226,17 @@ Packs::Pack SamplePack() {
     // E9 step 4: a sprite page, and a Goomba drawn from it.
     p.reskins[0].objPages = {{Pattern(512 * 32, 47), {0x7C1F}}};
     p.reskins[0].sprites = {{0x06, 1}};
+    // E9 step 6: SMB2's -- a world set's tile, a colour and a Map16 word, a
+    // page with a flagged tile banked onto it and a skinned Shy Guy, given
+    // to the pack level's second sublevel and to 1-1's start.
+    p.reskins.push_back({"Sand", Packs::Game::Smb2u, {{0x188040, Pattern(0x20, 55)}, {0x14801E, {0x1F, 0x00}}, {0x11AD70, {0x34, 0x12}}}});
+    p.reskins[2].pages = {{Pattern(128 * 32, 56), {0x03FF}}};
+    p.reskins[2].banked = {{0x140, {1, 0, 0, 1}}, {0x05, {1, 1, 1, 1}}};
+    p.reskins[2].objPages = {{Pattern(32 * 32, 57), {}}};
+    p.reskins[2].sprites = {{0x01, 1}};
+    p.levels[2].smb2Areas[1].reskin = "Sand";
     p.levels[0].smbAreas[0].reskin = "Grass";
-    p.areaReskins = {{Packs::Game::Smb3, 0x259789, "Plains"}};
+    p.areaReskins = {{Packs::Game::Smb3, 0x259789, "Plains"}, {Packs::Game::Smb2u, 0x0000, "Sand"}};
     return p;
 }
 
@@ -328,6 +337,9 @@ void CheckIo() {
     reskinRefused("skinning a sprite onto a page it does not have", [](Packs::Pack& q) { q.reskins[0].sprites[0].page = 2; });
     reskinRefused("skinning a sprite ID past $FF", [](Packs::Pack& q) { q.reskins[0].sprites[0].id = 0x100; });
     reskinRefused("with more than 64 pages", [](Packs::Pack& q) { q.reskins[0].objPages.resize(64); });
+    reskinRefused("changing SMB2's code", [](Packs::Pack& q) { q.reskins[2].runs.push_back({0x118000, {0xEA}}); });
+    reskinRefused("banking an SMB2 tile past the flag", [](Packs::Pack& q) { q.reskins[2].banked[0].metatile = 0x200; });
+    reskinRefused("named by an SMB2 sublevel for another game", [](Packs::Pack& q) { q.levels[2].smb2Areas[1].reskin = "Grass"; });
     reskinRefused("banking an SMB3 metatile past the page plane", [](Packs::Pack& q) { q.reskins[1].banked[0].metatile = 0x01 << 16 | 0x200; });
     Packs::Save(pack, dir, error);
 

@@ -18,9 +18,10 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 11; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+inline constexpr uint32_t kFormatVersion = 12; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
                                                // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
-                                               // 8: reskins; 9: SMB2 levels; 10: SMB2 campaigns; 11: reskin pages
+                                               // 8: reskins; 9: SMB2 levels; 10: SMB2 campaigns; 11: reskin pages;
+                                               // 12: SMB2 reskins
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -149,6 +150,7 @@ struct Smb2Sublevel {
     // them); empty, and the rest is empty page records.
     std::vector<uint8_t> enemyTail;
     MusicChoice music;              // in place of its own song
+    std::string reskin;             // E9: its reskin (Pack::reskins; empty: none)
     bool operator==(const Smb2Sublevel&) const = default;
 };
 // And a level's row of each area table, one per sublevel 0-9 (the subspace

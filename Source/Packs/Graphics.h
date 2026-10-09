@@ -28,7 +28,7 @@ struct GfxRegion {
     GfxKind kind = GfxKind::Tiles4bpp;
 };
 
-// Every region of `game` (SMB2 has none before E8).
+// Every region of `game` (SMB2's from E9).
 const std::vector<GfxRegion>& GfxRegions(Game game);
 // The region holding all of [address, address + size), or null.
 const GfxRegion* GfxRegionOf(Game game, uint32_t address, size_t size);

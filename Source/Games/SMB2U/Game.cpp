@@ -50,6 +50,7 @@ Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, S
 Game::~Game() {
     // Not in the cartridge: a pack level's tables go with this module.
     if (packLevel_ && bus_.RomLayerTag(Soup::RomLayer::Level) == packLevel_->tables.get()) bus_.ClearRomPatchLayer(Soup::RomLayer::Level);
+    Games::DropAreaReskin(bus_, reskin_); // and its reskin (E9)
 }
 
 // --- WRAM ------------------------------------------------------------------
@@ -95,6 +96,7 @@ void Game::RunFrame() {
     // put back if another module changed them while this one was frozen.
     // With no pack, no layer: nothing happens.
     Games::ApplyRomLayer(bus_, Soup::RomLayer::Level, packLevel_ ? packLevel_->tables : nullptr);
+    Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_); // and the sublevel's reskin (E9)
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

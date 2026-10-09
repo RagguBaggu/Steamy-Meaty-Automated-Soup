@@ -596,6 +596,8 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
     smb2Levels_[index] = out;
     std::vector<MusicChoice>& music = smb2Music_[index];
     for (const Smb2Sublevel& a : level.smb2Areas) music.push_back(a.music);
+    std::vector<std::string>& reskins = smb2Reskins_[index];
+    for (const Smb2Sublevel& a : level.smb2Areas) reskins.push_back(a.reskin);
     return true;
 }
 
@@ -617,7 +619,21 @@ Games::Smb2LevelSource Installed::Smb2Source() const {
             if (sublevel >= music.size() || music[sublevel].kind == MusicChoice::Kind::Original) return std::nullopt;
             return self->Music(music[sublevel]);
         };
+        // And their reskins (E9).
+        out.reskin = [self, index](uint8_t sublevel) -> Games::ReskinPatches {
+            const std::vector<std::string>& names = self->smb2Reskins_.at(index);
+            return sublevel < names.size() ? self->Reskin(names[sublevel]) : nullptr;
+        };
         return out;
+    };
+}
+
+Games::Smb2AreaReskin Installed::Smb2Reskin() const {
+    return [self = shared_from_this()](uint16_t area) -> Games::ReskinPatches {
+        for (const Pack::AreaReskin& a : self->areaReskins_) {
+            if (a.game == Game::Smb2u && a.area == area) return self->Reskin(a.reskin);
+        }
+        return nullptr;
     };
 }
 

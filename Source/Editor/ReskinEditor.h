@@ -77,7 +77,9 @@ public:
     bool SetRow(int row, int exRow);
     bool SetColour(int row, int index, uint16_t colour);
     // Metatile `m`'s quadrant `q` (0 top-left, 1 bottom-left, 2 top-right,
-    // 3 bottom-right) as tilemap word `word`.
+    // 3 bottom-right; SMB2's in the screen's order: 1 top-right, 2
+    // bottom-left) as tilemap word `word`. SMB2's `m` is its tile, a flagged
+    // tile's plus $100.
     bool SetMap16(uint16_t m, int q, uint16_t word);
     // E9: tiles past VRAM. A page added (its number; 0 when the pack's 64
     // are taken); the ExGFX tiles from `exTile` (w x h) onto a page's tiles

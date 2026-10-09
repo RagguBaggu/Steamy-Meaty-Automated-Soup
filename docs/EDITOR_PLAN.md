@@ -3853,3 +3853,56 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
   with 1-1's ground (`$56`) banked onto it and a skinned Goomba, saves the
   pack and plays 1-1: tilemap words drawn from the page. A/B: without the
   `reskin-bank` lines the play check fails (0 words).
+
+### E9, step 6: SMB2's reskins (2026-10-09)
+
+- **Regions** (`Packs/Graphics.h`): SMB2's graphics banks `$16-$1D` (raw,
+  DMAed as they are; `$16`/`$17` sprites, `$18` backgrounds, `$19-$1D`
+  both) and Layer 3's 2bpp tiles, but not the player's; its palettes
+  (`BufferLevelPalette`'s sets, interleaved from `$14801C` to the fixed
+  colours at `$14B9CC`, the area rows `$14BF00-$14BF9F`, and bank `$11`'s
+  rows `$90-$CF` at `$11BB1C`); and its Map16 tables (`DATA_11AD64`'s four
+  classes, `$11AD6C-$11B563`, and the flagged tiles' `DATA_15A4C8` table
+  from `$15A4CE` up to its second table at `$15A7AE`, which tile * 8 can
+  reach).
+- **A reskin per sublevel** (pack format 12): `Smb2Sublevel::reskin` for a
+  pack level's sublevels (`Smb2PackLevel::reskin`), `Pack::areaReskins` for
+  the cartridge's, keyed as their music is (`$0533 << 8 | $0534`,
+  `Installed::Smb2Reskin`, `Options::areaReskin`). `ApplyPackReskin`
+  (`SMB2U/ReskinTags.cpp`) sets it on the graphics layer at the preview
+  (after the pack's level is in the slot, before its uploads) and at each
+  sublevel's load (`LoadSublevel_CODE_1181B5`), and `RunFrame` re-asserts
+  it. The preview's per-level uploads (the world's set at VRAM `$2000`,
+  the enemy sets) therefore take sublevel 0's reskin.
+- **The tagger** (`UpdateReskinTags`): a level frame's visible cells, read
+  from the level buffer as the check colours read them (`$11AAF0`/`$11AAFB`/
+  `$11AB06` plus the sublevel's offset), keyed by the tile with the flag
+  byte as `$100`, placed in BG1 as the check colours place them (a
+  horizontal level's map X is the screen X plus Layer 1's; a vertical
+  level's Y the same way). Not inside a vase or subspace. SMB2's Map16
+  words are in the screen's order, so its banked words need no
+  conversion.
+- **Sprites:** the enemy shuffle's slot bracket (`RandoBeforeSlot` /
+  `RandoAfterSlot`) also runs for a reskin with sprite pages; a slot with
+  no guest bank takes its ID's page (`$0090 + slot`, alive), and
+  `RandoSendGuestTags` installs the pages for this OBSEL.
+- **The remap view:** SMB2's tab has the ExGFX button. `CaptureGfxSources`
+  traces SMB2 (its frame hook; `Game::DebugPaletteSources`, recorded by
+  `BufferLevelPalette` and its helpers), `Map16EntryAddress` answers SMB2
+  (a flagged tile as `$100` + its tile), and the Map16 section labels
+  SMB2's words in its own order.
+- **Checks:**
+  - `SMASEditor --self-test` (`--e9-only`): every tile of every 1-1
+    sublevel banked onto a magenta page, with Shy Guys and Tweeters on a
+    sprite page. 1-1 tags 1,088 words, and 56,791 of the 57,344 tagged
+    pixels are the page's, with none elsewhere. Sprite entries are tagged.
+    1-2 has nothing.
+  - **Placement:** with only the tiles whose four Map16 words no other
+    tile has banked, every tagged word holds one of theirs (348, 0 not).
+    A/B: with the tagger shifted one cell, 0 and 348. The first form of
+    this check, everything but the sky banked, passed the shifted tagger
+    too, because many tiles share the sky's blank words.
+  - `Tools/EditorScripts/smb2_reskin.txt`: the remap view on 1-1 (a world
+    set tile, a colour row, a page with the sky banked), saved and played.
+  - PackCheck: an SMB2 reskin through the round trip, with three spoiled
+    ones refused.

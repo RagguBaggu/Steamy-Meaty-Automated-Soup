@@ -459,6 +459,8 @@ void Game::BufferLevelPalette() {
     const uint32_t bg = R8(Ram::Global_ScratchRAM07) | (R8(Ram::Global_ScratchRAM08) << 8) | (0x14u << 16);
     uint16_t y = static_cast<uint16_t>((header & 0x38) << 5);
     W16(0x04BC, (R8(Ram::Player_VaseWarpType) != 0) ? R16(bg + y) : 0x0000); // the backdrop colour
+    paletteSource_.fill(0); // not in the cartridge (DebugPaletteSources)
+    NotePaletteSource(0x00, bg + y, 0x100);
     for (uint16_t x = 0; x != 0x0100; x = static_cast<uint16_t>(x + 2), y = static_cast<uint16_t>(y + 2)) {
         W16(PaletteMirror::LowByte(0) + x, R16(bg + y)); // CODE_12F323
     }
@@ -473,6 +475,7 @@ void Game::BufferLevelPalette() {
     W8(Ram::Global_ScratchRAM09, 0x14);
     const uint32_t spr = R8(Ram::Global_ScratchRAM07) | (R8(Ram::Global_ScratchRAM08) << 8) | (0x14u << 16);
     uint8_t ys = static_cast<uint8_t>((header & 0x03) << 6);
+    NotePaletteSource(0xE0, spr + ys, 0x40);
     for (uint8_t x = 0; x != 0x40; x = static_cast<uint8_t>(x + 2), ys = static_cast<uint8_t>(ys + 2)) {
         W16(PaletteMirror::LowByte(0xE0) + x, R16(spr + ys)); // CODE_12F34F
     }
@@ -482,11 +485,15 @@ void Game::BufferLevelPalette() {
         W16(PaletteMirror::LowByte(0x80) + static_cast<uint32_t>(i),
             R16(Ram::Player_CurrentCharactersPalette + static_cast<uint32_t>(i)));
     }
+    NotePaletteSource(0x80, 0, 0x20);
+    NotePaletteSource(0x90, kDATA_11BB1C, 0x80);
     for (int i = 0x7E; i >= 0; i -= 2) { // CODE_12F372
         W16(PaletteMirror::LowByte(0x90) + static_cast<uint32_t>(i), R16(kDATA_11BB1C + static_cast<uint32_t>(i)));
     }
     W16(PaletteMirror::LowByte(0x00), R16(0x04BC));
     W16(PaletteMirror::LowByte(0x10), R16(0x04BC));
+    NotePaletteSource(0x00, 0, 2);
+    NotePaletteSource(0x10, 0, 2);
     // SEP #$20
     BufferAreaSpriteRows_CODE_13E457();
     BufferVasePalette_CODE_12FF53();
@@ -500,6 +507,8 @@ void Game::BufferFixedBgRows_CODE_13DD50() {
     const uint8_t sub = R8(Ram::Level_CurrentSublevelOfLevel);
     if (level == Def::LevelID_6_3 && (sub == 0x03 || sub == 0x04)) return; // CODE_13DD8D
     if (level == Def::LevelID_7_2 && sub == 0x05) return;
+    NotePaletteSource(0x00, kDATA_14B9BC, 0x10);
+    NotePaletteSource(0x08, kDATA_14B9CC, 0x10);
     for (uint32_t x = 0; x != 0x10; x += 2) { // CODE_13DD74
         W16(PaletteMirror::LowByte(0x00) + x, R16(kDATA_14B9BC + x));
         W16(PaletteMirror::LowByte(0x08) + x, R16(kDATA_14B9CC + x));
@@ -511,12 +520,14 @@ void Game::BufferSpriteRowD0_CODE_13DC00() {
     // CODE_13DC00 ($13DC00; line 26262): sprite row $D0 per level
     // (DATA_14B65C), or per boss room (DATA_14B8DC).
     const uint32_t level = R8(Ram::Level_CurrentLevel);
+    NotePaletteSource(0xD0, kDATA_14B65C + level * 0x20, 0x20);
     for (uint32_t y = 0; y != 0x20; y += 2) { // CODE_13DC11
         W16(PaletteMirror::LowByte(0xD0) + y, R16(kDATA_14B65C + level * 0x20 + y));
     }
     const uint8_t area = static_cast<uint8_t>(R8(kDATA_11D098 + level) + R8(Ram::Level_CurrentSublevelOfLevel));
     for (int x = 6; x >= 0; --x) { // CODE_13DC30
         if (area == R8(kDATA_138779 + static_cast<uint32_t>(x))) {
+            NotePaletteSource(0xD0, kDATA_14B8DC + static_cast<uint32_t>(x) * 0x20, 0x20);
             for (uint32_t y = 0; y != 0x20; y += 2) { // CODE_13DC4A
                 W16(PaletteMirror::LowByte(0xD0) + y, R16(kDATA_14B8DC + static_cast<uint32_t>(x) * 0x20 + y));
             }
@@ -531,12 +542,15 @@ void Game::BufferAreaSpriteRows_CODE_13E457() {
     // $10/$70 or $70 (DATA_14BF00-BF60); 6-1's generic vase does the
     // first kind too, entered from anywhere but the level entrance.
     auto rowsA = [this] { // CODE_13E49D
+        NotePaletteSource(0x10, kDATA_14BF00, 0x20);
+        NotePaletteSource(0x70, kDATA_14BF20, 0x20);
         for (uint32_t x = 0; x != 0x20; x += 2) {
             W16(PaletteMirror::LowByte(0x10) + x, R16(kDATA_14BF00 + x));
             W16(PaletteMirror::LowByte(0x70) + x, R16(kDATA_14BF20 + x));
         }
     };
     auto row70 = [this](uint32_t table) { // CODE_13E4B8 / CODE_13E4CC
+        NotePaletteSource(0x70, table, 0x20);
         for (uint32_t x = 0; x != 0x20; x += 2) W16(PaletteMirror::LowByte(0x70) + x, R16(table + x));
     };
     const uint8_t level = R8(Ram::Level_CurrentLevel);
@@ -563,6 +577,7 @@ void Game::BufferVasePalette_CODE_12FF53() {
     for (int x = 1; x >= 0; --x) {
         if (level == kDATA_12FF4F[x] && sub == kDATA_12FF51[x]) {
             W16(0x04BC, R16(kDATA_14BF80));
+            NotePaletteSource(0x00, kDATA_14BF80, 0x20);
             for (uint32_t i = 0; i != 0x20; i += 2) W16(PaletteMirror::LowByte(0x00) + i, R16(kDATA_14BF80 + i));
             return;
         }
@@ -580,6 +595,7 @@ void Game::SetFixedColorAndColorMath_CODE_14D0F2() {
     W8(Ram::Global_FixedColorData2Mirror, static_cast<uint8_t>(((backdrop >> 5) & 0x1F) | 0x40));
     W8(PaletteMirror::LowByte(0x00), 0x00);
     W8(PaletteMirror::HighByte(0x00), 0x00);
+    NotePaletteSource(0x00, 0, 2);
     W8(Ram::Global_UpdateEntirePaletteFlag, 0x01);
     if (R8(0x02C4) != 0) { // CODE_14D15B
         W8(Ram::Global_MainScreenLayersMirror, 0x02);

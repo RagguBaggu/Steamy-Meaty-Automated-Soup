@@ -126,6 +126,7 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
     CampaignEnter(); // not in the cartridge: a pack campaign's place -> its level (Campaign.cpp)
     PackEnterSlot(); // not in the cartridge: a content pack's level in the slot (PackLevels.cpp)
+    ApplyPackReskin(); // and its first sublevel's reskin, before the preview's uploads (ReskinTags.cpp)
     HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     if (options_.pendingMushrooms > 0) {
@@ -1210,6 +1211,7 @@ void Game::CharacterSelectScreen_CODE_14DA0A() {
 bool Game::LoadSublevel_CODE_1181B5() {
     RandoForgetGuestBanks(); // not in the cartridge: a new sublevel's graphics (GuGFX, Randomizer.cpp)
     GuestForget();           // and its guest enemies (GuestHost.cpp)
+    ApplyPackReskin();       // and a content pack's reskin for it (ReskinTags.cpp)
     // CODE_1181B5 ($1181B5): the NMI mirror (Layer 1's X page -- or on a
     // vertical level its Y page -- in the name-table bits), NMI off.
     uint8_t mirror = static_cast<uint8_t>(0xB0 | R8(Ram::Global_Layer1XPosHi));
@@ -1435,6 +1437,7 @@ bool Game::MainLoopHorizontal_CODE_1182CE() {
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
+                reskinLevelFrame_ = true; // and a pack reskin's tags
                 apLevelFrame_ = true;
                 if (debugFrameHook_) debugFrameHook_(true);
                 if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
@@ -1469,6 +1472,7 @@ bool Game::MainLoopVertical_CODE_1183F9() {
                 GuestFrame(); // not in the cartridge: guest enemies (GuestHost.cpp)
                 GuestPlayerHostAfterFrame(); // and a guest player (GuestPlayerHost.cpp)
                 tintLevelFrame_ = true; // not in the cartridge: Archipelago's check colours
+                reskinLevelFrame_ = true; // and a pack reskin's tags
                 apLevelFrame_ = true;
                 if (debugFrameHook_) debugFrameHook_(true);
                 UpdateVaseInteriorWindowHDMA_CODE_14D8A2();

@@ -1,0 +1,38 @@
+# SMASEditor --ui-script: SMB2's reskins (E9 step 6) -- the remap view on
+# SMB2's 1-1: a tile of the world's set and a colour row from the generated
+# ExGFX, a BG page with the sky tile ($40) banked onto it, saved for every
+# sublevel of 1-1 and played. Run from the repo root, with a new pack folder:
+#   SMASEditor --make-exgfx build/ew/exgfx
+#   SMASEditor --ui-tab smb2 --ui-pack build/ew/ui-smb2-reskin --ui-script Tools/EditorScripts/smb2_reskin.txt
+wait 10
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+expal-load build/ew/exgfx/ground.mw3
+# A tile of the world's set (VRAM $2000, BG1's tile $010) and row 2's colours.
+reskin-assign 0 0x10
+expect-reskin-tile 0x10 0
+reskin-row 2 3
+# A page, and the sky's four words drawn from it (SMB2's quadrants are the
+# screen's order).
+reskin-page-add bg 1
+reskin-page-assign bg 1 0 0x40 2 2
+reskin-bank 0x40 0 1
+reskin-bank 0x40 1 1
+reskin-bank 0x40 2 1
+reskin-bank 0x40 3 1
+reskin-save SMB2_Sky
+expect-reskin-pages 1 0 1 0
+save
+wait 4
+expect-saved
+reskin-close
+wait 6
+# F5: 1-1 plays with it.
+play
+run-game 600
+expect-playing
+expect-vram-tile 0x10 0
+expect-bg-tags 16
+stop
+wait 4

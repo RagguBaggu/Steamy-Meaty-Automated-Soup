@@ -219,7 +219,12 @@ struct Smb2PackLevel {
     uint8_t bank = 0x11;
     ReskinPatches tables;
     std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint8_t sublevel)> music;
+    // And a sublevel's reskin (E9; Smb2Sublevel::reskin); null: none.
+    std::function<ReskinPatches(uint8_t sublevel)> reskin;
 };
+// A cartridge area's reskin, the area keyed as Smb2AreaMusic's
+// ($0533 << 8 | $0534). Null: none.
+using Smb2AreaReskin = std::function<ReskinPatches(uint16_t area)>;
 // Asked at the level preview for the slot about to play ($0533), and with
 // the start's pack level (ForeignStart::packLevel; -1: none). Nothing: the
 // cartridge's level.

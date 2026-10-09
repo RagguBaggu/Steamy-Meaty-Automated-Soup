@@ -179,6 +179,7 @@ void ApplyGameOptions(UIContext& ctx) {
     smb2.slotAccess = slots(2);
     if (packPlays) {
         smb2.areaMusic = ctx.pack->Smb2Music();    // a content pack's music (E4)
+        smb2.areaReskin = ctx.pack->Smb2Reskin();  // its reskins (E9)
         smb2.levelSource = ctx.pack->Smb2Source(); // and its levels (E8)
         smb2.campaign = ctx.pack->SmbCampaign(Packs::Game::Smb2u); // its worlds (E8 step 5)
     }

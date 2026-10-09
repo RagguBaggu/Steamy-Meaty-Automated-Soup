@@ -18,7 +18,7 @@ constexpr float kScale = 2.0f;
 constexpr int kUndoDepth = 100;
 
 uint8_t GameX2(Packs::Game game) {
-    return game == Packs::Game::Smb1 ? 2 : game == Packs::Game::Smbll ? 4 : game == Packs::Game::Smb3 ? 8 : 0;
+    return game == Packs::Game::Smb1 ? 2 : game == Packs::Game::Smbll ? 4 : game == Packs::Game::Smb3 ? 8 : 6;
 }
 
 uint32_t Checker(int x, int y) {
@@ -52,6 +52,7 @@ bool ReskinEditor::Open(Packs::Pack* pack, const Target& target, const Soup::Bus
             const size_t a = target.areas[i].key;
             if (a < level.smbAreas.size()) named = level.smbAreas[a].reskin;
             if (a < level.smb3Areas.size()) named = level.smb3Areas[a].reskin;
+            if (a < level.smb2Areas.size()) named = level.smb2Areas[a].reskin;
         } else {
             for (const Packs::Pack::AreaReskin& r : pack->areaReskins) {
                 if (r.game == target.game && r.area == target.areas[i].key) named = r.reskin;
@@ -255,21 +256,25 @@ uint32_t ReskinEditor::MetatileKey(uint16_t m) const {
     return m;
 }
 
-// Map16's quadrant order (top-left, bottom-left, top-right, bottom-right)
-// to a banked metatile's (top-left, top-right, bottom-left, bottom-right).
-static constexpr int kBankedWord[4] = {0, 2, 1, 3};
+// Map16's quadrant order (top-left, bottom-left, top-right, bottom-right;
+// SMB2's is the screen's) to a banked metatile's (top-left, top-right,
+// bottom-left, bottom-right).
+static int BankedWord(Packs::Game game, int q) {
+    static constexpr int kColumns[4] = {0, 2, 1, 3};
+    return game == Packs::Game::Smb2u ? q : kColumns[q];
+}
 
 bool ReskinEditor::Bank(uint16_t m, int q, int page) {
-    if (!draft_ || q < 0 || q > 3 || m > (target_.game == Packs::Game::Smb3 ? 0x1FF : 0xFF)) return false;
+    if (!draft_ || q < 0 || q > 3 || m > (target_.game == Packs::Game::Smb3 || target_.game == Packs::Game::Smb2u ? 0x1FF : 0xFF)) return false;
     if (page < 0 || page > draft_->Pages(false)) return false;
     Change();
-    draft_->SetBanked(MetatileKey(m), kBankedWord[q], page);
+    draft_->SetBanked(MetatileKey(m), BankedWord(target_.game, q), page);
     return true;
 }
 
 int ReskinEditor::BankedPage(uint16_t m, int q) const {
     if (!draft_ || q < 0 || q > 3) return 0;
-    return draft_->Banked(MetatileKey(m))[static_cast<size_t>(kBankedWord[q])];
+    return draft_->Banked(MetatileKey(m))[static_cast<size_t>(BankedWord(target_.game, q))];
 }
 
 bool ReskinEditor::Skin(uint16_t id, int page) {
@@ -339,6 +344,7 @@ bool ReskinEditor::SaveToPack(const std::string& name) {
     for (Packs::Level& level : pack_->levels) {
         for (Packs::SmbArea& a : level.smbAreas) follow(a.reskin);
         for (Packs::Smb3Area& a : level.smb3Areas) follow(a.reskin);
+        for (Packs::Smb2Sublevel& a : level.smb2Areas) follow(a.reskin);
     }
     for (Packs::Pack::AreaReskin& a : pack_->areaReskins) follow(a.reskin);
     std::erase_if(pack_->areaReskins, [](const Packs::Pack::AreaReskin& a) { return a.reskin.empty(); });
@@ -348,8 +354,10 @@ bool ReskinEditor::SaveToPack(const std::string& name) {
         const uint32_t key = target_.areas[i].key;
         if (target_.packLevel >= 0 && target_.packLevel < static_cast<int>(pack_->levels.size())) {
             Packs::Level& level = pack_->levels[static_cast<size_t>(target_.packLevel)];
-            std::string* named = key < level.smbAreas.size() ? &level.smbAreas[key].reskin
-                                 : key < level.smb3Areas.size() ? &level.smb3Areas[key].reskin : nullptr;
+            std::string* named = key < level.smbAreas.size()    ? &level.smbAreas[key].reskin
+                                 : key < level.smb3Areas.size() ? &level.smb3Areas[key].reskin
+                                 : key < level.smb2Areas.size() ? &level.smb2Areas[key].reskin
+                                                                : nullptr;
             if (named && (on || *named == name)) *named = on ? name : std::string();
             continue;
         }
@@ -696,10 +704,16 @@ void ReskinEditor::Draw(bool* open) {
     ImGui::SeparatorText("Map16");
     ImGui::SetNextItemWidth(100);
     ImGui::InputInt("Metatile", &map16_, 1, 16, ImGuiInputTextFlags_CharsHexadecimal);
-    map16_ = std::clamp(map16_, 0, target_.game == Packs::Game::Smb3 ? 0x1FF : 0xFF);
+    map16_ = std::clamp(map16_, 0, target_.game == Packs::Game::Smb3 || target_.game == Packs::Game::Smb2u ? 0x1FF : 0xFF);
+    if (target_.game == Packs::Game::Smb2u) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(a flagged tile: $100 + its tile)");
+    }
     if (sources_ && rom_) {
         const uint32_t at = Map16EntryAddress(*rom_, GameX2(target_.game), sources_->tileset, static_cast<uint16_t>(map16_));
-        static const char* const kQuad[] = {"top-left", "bottom-left", "top-right", "bottom-right"};
+        static const char* const kColumns[] = {"top-left", "bottom-left", "top-right", "bottom-right"};
+        static const char* const kRows[] = {"top-left", "top-right", "bottom-left", "bottom-right"}; // SMB2's
+        const char* const* kQuad = target_.game == Packs::Game::Smb2u ? kRows : kColumns;
         for (int q = 0; q < 4 && at; ++q) {
             uint16_t word = draft_->Word(at + static_cast<uint32_t>(q) * 2);
             ImGui::SetNextItemWidth(80);

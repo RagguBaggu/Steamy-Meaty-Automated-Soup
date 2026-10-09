@@ -837,7 +837,10 @@ int GfxSources::Frames(int n) const {
 std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
                                             const Games::ForeignStart& start, int frames, std::string& error,
                                             const std::function<void()>& eachFrame) {
-    const Packs::Game game = gameX2 == 2 ? Packs::Game::Smb1 : gameX2 == 4 ? Packs::Game::Smbll : Packs::Game::Smb3;
+    const Packs::Game game = gameX2 == 2   ? Packs::Game::Smb1
+                             : gameX2 == 4 ? Packs::Game::Smbll
+                             : gameX2 == 6 ? Packs::Game::Smb2u
+                                           : Packs::Game::Smb3;
     GfxSources out;
     out.gameX2 = gameX2;
     out.vram.assign(0x10000, {});
@@ -869,6 +872,11 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
                 if (after) levelRan = true;
             });
         }
+        if (gameX2 == 6 && cart.ActiveGameX2() == 6) {
+            cart.Smb2u().SetDebugFrameHook([&levelRan](bool after) {
+                if (after) levelRan = true;
+            });
+        }
     };
     const bool in = EnterLevel(cart, machine, gameX2, start, [&] {
         armed();
@@ -884,6 +892,7 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
     }
     machine.dma.SetDebugByteHook(nullptr);
     if (gameX2 == 8) cart.Smb3().SetDebugFrameHook(nullptr);
+    if (gameX2 == 6 && cart.ActiveGameX2() == 6) cart.Smb2u().SetDebugFrameHook(nullptr);
     if (!in) {
         error = "the level did not reach normal play";
         return std::nullopt;
@@ -894,6 +903,7 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
     out.cgramBytes.assign(machine.ppu.DebugCGRAM(), machine.ppu.DebugCGRAM() + 0x200);
     if (gameX2 == 2) out.palette = cart.Smb1().DebugPaletteSources();
     if (gameX2 == 4) out.palette = cart.Smbll().DebugPaletteSources();
+    if (gameX2 == 6) out.palette = cart.Smb2u().DebugPaletteSources();
     if (gameX2 == 8) {
         out.palette = cart.Smb3().DebugPaletteSources();
         out.tileset = machine.bus.Wram()[0x070A];
@@ -915,6 +925,7 @@ uint32_t Map16EntryAddress(const Soup::Bus& bus, uint8_t gameX2, uint8_t tileset
                               static_cast<uint32_t>(bus.Read8(kDATA_21CE5A + tileset * 2u) | (bus.Read8(kDATA_21CE5A + tileset * 2u + 1) << 8));
         return base + static_cast<uint32_t>(m) * 8u;
     }
+    if (gameX2 == 6) return Smb2Map16Entry(bus, static_cast<uint8_t>(m), m >= 0x100); // (a flagged tile as $100 + its tile)
     return 0;
 }
 

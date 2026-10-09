@@ -260,15 +260,15 @@ void Game::RandoBeginSpriteFrame() {
         tintOamOwner_.fill(0xFF);
         tintOamLive_ = true;
     }
-    if (options_.enemyMap.empty()) {
+    if (options_.enemyMap.empty() && !(reskin_ && !reskin_->objPages.empty())) {
         return;
     }
     guestTags_.fill(0);
-    guestTagsLive_ = true;
+    guestTagsLive_ = true; // (also a pack reskin's skinned sprites, E9)
 }
 
 void Game::RandoBeforeSlot() {
-    if (options_.enemyMap.empty() && !guestMode_ && !options_.itemClasses) {
+    if (options_.enemyMap.empty() && !guestMode_ && !options_.itemClasses && !(reskin_ && !reskin_->objPages.empty())) {
         return;
     }
     for (uint32_t i = 0; i < oamBefore_.size(); ++i) {
@@ -301,14 +301,24 @@ void Game::RandoAfterSlot(uint8_t slot) {
             }
         }
     }
-    if (options_.enemyMap.empty() || slot >= randoGuests_.size()) {
+    const bool skins = reskin_ && !reskin_->objPages.empty(); // a pack reskin's skinned sprites (E9)
+    if ((options_.enemyMap.empty() || slot >= randoGuests_.size()) && !skins) {
         return;
     }
     // The slot's sprite is still the guest it was given (a slot reused by a
     // vegetable, a key or a thrown enemy draws from VRAM), and alive.
-    const RandoGuest& guest = randoGuests_[slot];
-    const bool isGuest = guest.bank != 0 && R8(Ram::NorSpr_SpriteID + slot) == guest.id &&
-                         R8(Ram::NorSpr_CurrentStatus + slot) != 0;
+    uint8_t bank = 0;
+    if (!options_.enemyMap.empty() && slot < randoGuests_.size()) {
+        const RandoGuest& guest = randoGuests_[slot];
+        const bool isGuest = guest.bank != 0 && R8(Ram::NorSpr_SpriteID + slot) == guest.id &&
+                             R8(Ram::NorSpr_CurrentStatus + slot) != 0;
+        bank = isGuest ? guest.bank : 0;
+    }
+    if (bank == 0 && skins && R8(Ram::NorSpr_CurrentStatus + slot) != 0) {
+        if (const uint8_t page = reskin_->spriteSkins[R8(Ram::NorSpr_SpriteID + slot)]; page != 0) {
+            bank = static_cast<uint8_t>(reskin_->ObjPageBank(page));
+        }
+    }
     // Every OAM entry the slot wrote is its own this frame (HideOam has
     // parked every entry beforehand, so a drawn entry always changes).
     for (uint32_t e = 0; e < 128; ++e) {
@@ -316,7 +326,7 @@ void Game::RandoAfterSlot(uint8_t slot) {
         for (uint32_t b = 0; b < 4; ++b) {
             changed = changed || R8(OAMBuffer::Base + e * 4 + b) != oamBefore_[e * 4 + b];
         }
-        if (changed) guestTags_[e] = isGuest ? guest.bank : 0;
+        if (changed) guestTags_[e] = bank;
     }
 }
 
@@ -334,6 +344,15 @@ void Game::RandoSendGuestTags() {
     }
     if (!guestTagsLive_) {
         return;
+    }
+    if (reskin_ && !reskin_->objPages.empty()) {
+        // A pack reskin's sprite pages (E9), built for this OBSEL.
+        const uint8_t obsel = ppu_.DebugBG().obsel;
+        if (skinPagesFor_ != reskin_.get() || skinObsel_ != obsel) {
+            Games::InstallObjPages(ppu_, *reskin_, obsel);
+            skinPagesFor_ = reskin_.get();
+            skinObsel_ = obsel;
+        }
     }
     ppu_.SetObjGuestTags(guestTags_);
 }

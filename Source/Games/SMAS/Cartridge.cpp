@@ -147,6 +147,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB2U:
             smb2u_->RunFrame();
             smb2u_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            smb2u_->UpdateReskinTags(); // a pack reskin's tiles past VRAM (E9)
             CollectProfileReports(2, smb2u_->TakeProfileReports());
             CollectProfileReports(smb2u_->TakeGuestPlayerReports());
             if (GuestEndedDetour() || TestLevelEnded()) break;

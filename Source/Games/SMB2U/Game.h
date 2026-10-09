@@ -215,6 +215,9 @@ public:
         // A content pack's music for an area in place of its own song
         // (docs/EDITOR_PLAN.md §8, E4; SetLevelMusic). Unset: the cartridge's.
         Smb2AreaMusic areaMusic;
+        // A content pack's reskin for a cartridge area (docs/EDITOR_PLAN.md,
+        // E9 step 6; ApplyPackReskin). Unset: the cartridge's graphics.
+        Smb2AreaReskin areaReskin;
         // A content pack's levels (docs/EDITOR_PLAN.md, E8; LevelSource.h):
         // asked at the preview for the slot about to play. Unset: the
         // cartridge's.
@@ -291,6 +294,13 @@ public:
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
+    // A pack reskin's banked metatiles on screen, as BG1 guest tags (E9;
+    // ReskinTags.cpp). Not in the cartridge.
+    void UpdateReskinTags();
+    // Where each CGRAM byte of the level palette came from in ROM (0: not
+    // the ROM's), as BufferLevelPalette and its helpers built it: the
+    // editor's remap view (E9 step 6), as the other games' do.
+    const std::array<uint32_t, 0x200>& DebugPaletteSources() const { return paletteSource_; }
     // Options::keepExtraHearts: a subspace mushroom found with the meter
     // already at its four-heart most is a green 1-up mushroom instead --
     // drawn green from its spawn and paying a life (and a refill) when
@@ -568,6 +578,7 @@ private:
     void SetLevelMusic();                        // SMB2U_SetLevelMusic_Main ($14E32E) (LayerStreamers.cpp)
     void SetLevelMusic_CODE_14E341();            // its second half, $0546 already set
     void PackAreaMusic();                        // not in the cartridge: a pack's music for the area (E4)
+    void ApplyPackReskin();                      // and its reskin (E9; ReskinTags.cpp)
     void SubspaceStreamersEnter();               // CODE_14F0F7 / CODE_13F143 / CODE_158141
     void SubspaceStreamersLeave();               // CODE_14F139 / CODE_13F184 / CODE_158182
     void SubspaceStreamStep(bool allLayers);     // CODE_14F19A (+ CODE_13F1BF / CODE_1581BD)
@@ -811,6 +822,16 @@ private:
     void HostNoteForeignSlot();                  // CODE_118921's first step
     void HostPlayForeignLevel();                 // in place of the sublevel and its main loop
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
+    bool reskinLevelFrame_ = false;             // and since the last UpdateReskinTags
+    std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
+    void NotePaletteSource(uint32_t colour, uint32_t rom, uint32_t bytes) { // (rom 0: not the ROM's)
+        for (uint32_t k = 0; k < bytes && colour * 2 + k < 0x200; ++k) paletteSource_[colour * 2 + k] = rom ? rom + k : 0;
+    }
+    ReskinPatches reskin_;                      // the sublevel's pack reskin (E9), on the ROM's graphics layer
+    ReskinPatches reskinBanks_;                 // whose pages are installed as guest banks
+    bool reskinTagsSent_ = false;
+    const void* skinPagesFor_ = nullptr;        // the reskin whose sprite pages are installed,
+    uint8_t skinObsel_ = 0;                     // for this OBSEL
     bool apLevelFrame_ = false;                 // a level frame ran this RunFrame (ApplyArchipelagoItem)
     bool pendingStarArmed_ = false;             // Options::pendingStar taken: star power once he can move
     uint8_t boxHearts_ = 0;                     // Options::pendingMushrooms taken: this level's extra containers

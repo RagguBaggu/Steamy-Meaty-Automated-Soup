@@ -76,6 +76,7 @@ void WriteLevel(Writer& w, const Level& level) {
             w.Bytes(a.enemies);
             w.Bytes(a.enemyTail);
             WriteMusic(w, a.music);
+            w.String(a.reskin);
         }
         return;
     }
@@ -124,6 +125,7 @@ bool ReadLevel(Reader& r, Level& level, uint32_t version) {
             a.enemies = r.Bytes();
             a.enemyTail = r.Bytes();
             a.music = ReadMusic(r);
+            if (version >= 12) a.reskin = r.String();
             level.smb2Areas.push_back(std::move(a));
         }
         return r.Ok();
@@ -815,6 +817,9 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
             if (!reskinFor(level.game, a.reskin, "level \"" + level.name + "\"")) return std::nullopt;
         }
         for (const Smb3Area& a : level.smb3Areas) {
+            if (!reskinFor(level.game, a.reskin, "level \"" + level.name + "\"")) return std::nullopt;
+        }
+        for (const Smb2Sublevel& a : level.smb2Areas) {
             if (!reskinFor(level.game, a.reskin, "level \"" + level.name + "\"")) return std::nullopt;
         }
     }

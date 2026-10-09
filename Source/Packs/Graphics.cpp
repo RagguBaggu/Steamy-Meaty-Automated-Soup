@@ -68,14 +68,37 @@ std::vector<GfxRegion> Smb3Regions() {
     return out;
 }
 
+// SMB2 (E9 step 6): its graphics banks (raw, DMAed as they are: banks $16
+// and $17 sprites, $18 backgrounds, $19-$1D both) and Layer 3's 2bpp tiles,
+// its palettes (BufferLevelPalette's sets: the BG and sprite sets of each
+// world interleaved from $14801C, the per-level and boss-room rows $D0 and
+// the fixed colours, the area rows, and bank $11's rows $90-$CF) and its
+// Map16 tables (DATA_11AD64's four classes, and DATA_15A4C8's flagged
+// tiles up to its second table, which tile * 8 can reach).
+std::vector<GfxRegion> Smb2Regions() {
+    std::vector<GfxRegion> out;
+    for (const Assets::Entry& e : Assets::Manifest()) {
+        const std::string_view name = e.name;
+        if (name.rfind("SMB2U_GFX_", 0) != 0 || Has(name, "Player")) continue;
+        out.push_back({e.name, e.snesStart, e.size, Has(name, "Layer3") ? GfxKind::Tiles2bpp : GfxKind::Tiles4bpp});
+    }
+    out.push_back({"Palettes DATA_14801C", 0x14801C, 0x14B9DC - 0x14801C, GfxKind::Palette});
+    out.push_back({"Area rows DATA_14BF00", 0x14BF00, 0xA0, GfxKind::Palette});
+    out.push_back({"Rows $90-$CF DATA_11BB1C", 0x11BB1C, 0x80, GfxKind::Palette});
+    out.push_back({"Map16 DATA_11AD6C", 0x11AD6C, 0x11B564 - 0x11AD6C, GfxKind::Map16});
+    out.push_back({"Map16 DATA_15A4CE", 0x15A4CE, 0x15A7AE - 0x15A4CE, GfxKind::Map16});
+    return out;
+}
+
 } // namespace
 
 const std::vector<GfxRegion>& GfxRegions(Game game) {
-    static const std::vector<GfxRegion> smb1 = SmbRegions(false), smbll = SmbRegions(true), smb3 = Smb3Regions(), none;
+    static const std::vector<GfxRegion> smb1 = SmbRegions(false), smbll = SmbRegions(true), smb3 = Smb3Regions(), smb2 = Smb2Regions(), none;
     switch (game) {
         case Game::Smb1: return smb1;
         case Game::Smbll: return smbll;
         case Game::Smb3: return smb3;
+        case Game::Smb2u: return smb2;
         default: return none;
     }
 }
