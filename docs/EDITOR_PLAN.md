@@ -3088,3 +3088,80 @@ metatiles with **no hook in either game**.
 - **Checks:** unchanged -- `Smb3Probe --map-ab 60` and `--panel-ab 60
   --vanilla-pack` (77/77 identical), the twelve map probes (`--map-e3`
   through `--map-styles`), the editor self-test and `PackCheck`.
+
+### E6, step 2: the format and the runtime, per level (2026-10-09)
+
+- **`Packs/Graphics.h`**, what a reskin may patch, from the manifest by name:
+  - SMB1 and The Lost Levels: each game's background, foreground, animated
+    and Layer 3 blobs (not the player's, the sprites' or the ending's; the
+    shared ones are either's), its palette pool and back-area colours, and
+    its Map16 table;
+  - SMB3: its graphics banks, `SMB3_Palettes`, and the Map16 tables of
+    tilesets 1-14, each up to the label after it (code follows).
+- **Pack format 8:**
+  - `Reskin` (`'GFX '`: a name, a game and `{address, bytes}` runs);
+  - `SmbArea::reskin` / `Smb3Area::reskin` name a pack area's;
+  - `Pack::areaReskins` (`'ARSK'`) the cartridge's areas', keyed as
+    `areaMusic` is.
+  - `Load` refuses a run outside its game's regions, a name used twice, and
+    an area naming a reskin the pack does not have for its game.
+  - `pack.json` lists them.
+- **The runtime:** `Installed::SmbReskin` / `Smb3Reskin` find an area's
+  reskin as its music is found. They answer with a shared pointer that the
+  game keeps while the area is loaded; its address tags the bus's graphics
+  layer (`Bus::RomLayerTag`). `Games::ApplyAreaReskin` sets or clears the
+  layer:
+  - SMB1/SMBLL: in `ApplyLevelSource` (`LoadLevelHeader`), before anything
+    of the area is uploaded;
+  - SMB3: in `LoadLevelScreen_CODE_208753`, before the loader; and off in
+    `MapLoad_CODE_2080E5`;
+  - every module also re-asserts its own at the top of each frame, so a
+    detour's guest game cannot leave its reskin on the host's levels, and
+    drops it when it is destroyed.
+  - With no pack the call is a comparison that does nothing.
+- **Where it applies:** `UI::ApplyGameOptions`, inside the existing
+  `packPlays` blocks (Custom mode and tests) beside `areaMusic`, so Normal,
+  Randomizer and Archipelago modes never see a reskin. The editor gives it
+  in `SetPackOptions`, and a cartridge level played in the editor gets the
+  pack's reskins as it gets its music.
+- **Checks:**
+  - `SMASEditor --self-test`: a generated reskin of SMB1 1-1's ground tiles
+    and a colour is in VRAM and CGRAM in 1-1, while 4-1, which loads the
+    same file into the same tiles, has the cartridge's. A tile of SMB3 1-1
+    is reskinned and 1-3 (the same graphics setting) is not. Nothing is
+    left on the ROM after. A/B: with the layer kept off, 1-1 shows 0 of 4
+    reskinned tiles and the check fails.
+  - `PackCheck`: the sample pack's reskins round-trip, and six spoiled
+    packs are refused. Its truncation check now cuts inside the last
+    chunk: 100 bytes landed exactly on a chunk boundary once the reskin
+    chunks were added.
+  - The faithful path is unchanged: `wram_gate.py --probe` 154/154
+    IDENTICAL, `Smb3Probe --map-ab` and `--panel-ab` 77/77, `--map-e3`,
+    `--map-games`, the editor self-test, the seven editor scripts and
+    `PackCheck`.
+
+### E6, step 3: importing ExGFX (2026-10-09)
+
+- **`Packs/ExGfx.h`:**
+  - `DecompressLz2`: a standalone LC_LZ2 decoder, refusing a stream that
+    is cut short, reaches back past its start or grows past 64 KB.
+  - `ReadExGfx` / `LoadExGfx`: raw or LC_LZ2, 4bpp or 2bpp (a Layer 3
+    file). LZ2 is taken when the whole file is one stream ending at its
+    `$FF` and decompresses to whole tiles.
+  - `ReadExPalette` / `LoadExPalette`: `.mw3` (514 bytes, with the
+    back-area colour), raw `.pal` (768 bytes of RGB) and JASC text.
+  - `DecodeTile` / `EncodeTile` (planar 4bpp/2bpp to 64 indexes and back)
+    and `Rgba` / `SnesColour`, which the remap view's sheet is drawn with
+    (step 4).
+- **Checks:**
+  - `PackCheck --exgfx` (12):
+    - each LZ2 command, the long form included;
+    - a cut stream and a copy from the future refused;
+    - raw, LZ2 and 2bpp files, and a file of neither refused;
+    - the three palette formats;
+    - BGR555 to RGBA;
+    - tiles decoded and encoded back.
+  - `SMASEditor --self-test`: the decoder reads SMB3's eight compressed
+    tilemaps (`SMB3_CompressedTilemaps`, each after `$FF` padding)
+    identically to the game's own decompressor (`Game::DebugDecompress`),
+    71,680 bytes.

@@ -85,6 +85,7 @@ enum class Layer2Handler : uint8_t; // Layer2.cpp: the CODE_058000 object handle
 class Game {
 public:
     Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq);
+    ~Game(); // takes its reskin off the ROM (Options::areaReskin)
 
     // SMB1_InitAndMainLoop_Main -> SMASSMB1Reset (line 23), SMAS arm.
     void Init();
@@ -264,6 +265,9 @@ public:
         // And the music it gives an area in place of its own song
         // (SetLevelMusic). Unset: the cartridge's.
         SmbAreaMusic areaMusic;
+        // And the reskin it gives an area (docs/EDITOR_PLAN.md, E6): laid
+        // over the ROM from LoadLevelHeader until the next area. Unset: none.
+        SmbAreaReskin areaReskin;
         // And its campaign (docs/EDITOR_PLAN.md, E5 step 4; Campaign.cpp):
         // the worlds as the pack plays them. Unset: the cartridge's.
         SmbCampaignPtr campaign;
@@ -1258,6 +1262,7 @@ private:
     std::vector<Guest::PlayerReport> guestPlayerReports_;
 
     // --- port state, not WRAM ---
+    ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
     bool levelIntro_ = false; // TakeLevelIntro
     void LevelPreviewIntro(); // GameModes.cpp: the preview as AP2 2c's intro
     bool exitToShellRequested_ = false;

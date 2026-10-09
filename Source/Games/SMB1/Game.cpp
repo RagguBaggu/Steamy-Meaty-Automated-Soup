@@ -178,7 +178,16 @@ void Game::ClearLayer3Tilemap() {
 // ---------------------------------------------------------------------------
 // Main loop, CODE_0381A9..CODE_0382D4 (line 234).
 // ---------------------------------------------------------------------------
+Game::~Game() {
+    // Not in the cartridge: this module's reskin goes with it (E6).
+    Games::DropAreaReskin(bus_, reskin_);
+}
+
 void Game::RunFrame() {
+    // Not in the cartridge: the loaded area's reskin on the ROM (E6), put
+    // back if another module changed it while this one was frozen (a
+    // detour). With no pack, no layer: nothing happens.
+    Games::ApplyAreaReskin(bus_, reskin_);
     // (LDA $0154 / BEQ: the wait for NMI -- see the class comment.)
     PollJoypadInputs();
     AdvanceRNG();

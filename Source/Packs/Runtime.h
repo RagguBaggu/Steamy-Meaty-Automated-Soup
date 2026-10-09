@@ -51,6 +51,13 @@ public:
     Games::Smb3AreaMusic Smb3Music() const;
     // And an SMB2 area's (Pack::areaMusic; SMB2's own levels are E8's).
     Games::Smb2AreaMusic Smb2Music() const;
+    // The reskin a pack gives an area (E6), found as the music is: a pack
+    // area's own (SmbArea::reskin, Smb3Area::reskin), else Pack::areaReskins
+    // for the cartridge's area (SMB3: the address the area answers as).
+    Games::SmbAreaReskin SmbReskin(Game game) const;
+    Games::Smb3AreaReskin Smb3Reskin() const;
+    // A reskin's patches by name (null: no such reskin).
+    Games::ReskinPatches Reskin(const std::string& name) const;
     // SMB3's maps, in campaign order, each ready to be laid into its slot
     // (Packs/MapOverlay.h); null when the pack has none.
     Games::Smb3Maps Smb3Maps() const { return smb3Maps_; }
@@ -74,6 +81,7 @@ private:
         uint8_t entry = 0;
         std::map<uint8_t, Games::SmbAreaStreams> areas; // by area byte, bits 0-6
         std::map<uint8_t, MusicChoice> music;          // the same, the areas that have their own
+        std::map<uint8_t, std::string> reskin;         // the same, the areas that name a reskin
     };
     struct Smb3Level {
         uint32_t level = 0;
@@ -107,6 +115,9 @@ private:
     MapMode mapMode_ = MapMode::Replace;
     std::map<uint32_t, uint32_t> identity_; // SMB3: a placed area's address -> the address it answers as
     std::map<uint32_t, MusicChoice> smb3Music_; // SMB3: a placed area's address -> its own music
+    std::map<uint32_t, std::string> smb3Reskin_; // SMB3: a placed area's address -> its reskin
+    std::map<std::string, Games::ReskinPatches> reskins_; // Pack::reskins, as patches
+    std::vector<Pack::AreaReskin> areaReskins_;
     mutable int uses_ = 0;
     mutable std::map<uint16_t, int> fellThrough_;
     mutable std::map<uint16_t, int> otherSlots_;

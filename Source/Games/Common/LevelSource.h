@@ -132,6 +132,32 @@ using Smb3AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::So
 // And an SMB2 area's, by its level and sublevel ($0533 << 8 | $0534).
 using Smb2AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint16_t area)>;
 
+// And the reskin a pack gives an area (docs/EDITOR_PLAN.md, E6): the patches
+// laid over the ROM (Soup::RomLayer::Graphics) for as long as the area is
+// loaded, asked as the game picks the area -- SMB1/SMBLL with the level
+// source's query, SMB3 by the area's level address as the game holds it.
+// Null: none. The game keeps the answer while the area is loaded (a pack
+// reinstalled in place outlives it), and its address is the layer's tag
+// (Bus::RomLayerTag). Applied by ApplyAreaReskin.
+using ReskinPatches = std::shared_ptr<const std::vector<Soup::RomPatch>>;
+using SmbAreaReskin = std::function<ReskinPatches(const SmbAreaQuery&)>;
+using Smb3AreaReskin = std::function<ReskinPatches(uint32_t levelAddress)>;
+
+// The graphics layer as `reskin` wants it: set to it (tagged with it), or
+// cleared for null -- only when it is not already so.
+inline void ApplyAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
+    if (bus.RomLayerTag(Soup::RomLayer::Graphics) == reskin.get() && bus.RomLayerSet(Soup::RomLayer::Graphics) == (reskin != nullptr)) return;
+    if (reskin) {
+        bus.SetRomPatchLayer(Soup::RomLayer::Graphics, *reskin, reskin.get());
+    } else {
+        bus.ClearRomPatchLayer(Soup::RomLayer::Graphics);
+    }
+}
+// What a module does as it goes: its reskin off the ROM, if it is still there.
+inline void DropAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
+    if (reskin != nullptr && bus.RomLayerTag(Soup::RomLayer::Graphics) == reskin.get()) bus.ClearRomPatchLayer(Soup::RomLayer::Graphics);
+}
+
 // SMB3: a content pack's map (docs/EDITOR_PLAN.md §3, E2), ready to be laid
 // into a world slot's tables. The map engine reads a world's map through its
 // per-world tables; `rom` is what those tables read for the slot while the

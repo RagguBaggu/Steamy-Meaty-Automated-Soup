@@ -210,7 +210,16 @@ void Game::HideAllSpritesUnconditionally() {
 // Main loop, CODE_0D8062..CODE_0D8186 (line 4234). The shape is SMB1's
 // CODE_0381A9 with SMBLL's own leaves; the differences are marked.
 // ---------------------------------------------------------------------------
+Game::~Game() {
+    // Not in the cartridge: this module's reskin goes with it (E6).
+    Games::DropAreaReskin(bus_, reskin_);
+}
+
 void Game::RunFrame() {
+    // Not in the cartridge: the loaded area's reskin on the ROM (E6), put
+    // back if another module changed it while this one was frozen (a
+    // detour). With no pack, no layer: nothing happens.
+    Games::ApplyAreaReskin(bus_, reskin_);
     // (LDA $0154 / BEQ: the wait for NMI -- one main-loop iteration plus
     // the VBlank routine per RunFrame, so $0154 is never modelled.)
     PollJoypadInputs();

@@ -538,6 +538,9 @@ void Game::InitOverworld_CODE_29A700() {
 // --- CODE_2080E5 ($2080E5; line 124) ---------------------------------------------
 
 bool Game::MapLoad_CODE_2080E5() {
+    // Not in the cartridge: no area's reskin on the map (E6).
+    reskin_ = nullptr;
+    Games::ApplyAreaReskin(bus_, reskin_);
     PackMapMusic(); // not in the cartridge: a pack map's music, or a level's ended
     pipeExit_.reset(); // not in the cartridge: a pack pipe's trip is over (its controller placed the player)
     linkAfterLevel_.reset(); // or a link's through a pipe level, lost to a game over

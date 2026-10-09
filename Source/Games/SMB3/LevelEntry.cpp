@@ -607,6 +607,10 @@ Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
     // so the oracle runs it whole (DebugCallRoutine $208753). Returns
     // whether the iris opens (CODE_208A75).
     W8(Ram::Level_ShakeLayer1YOffset, 0x00);
+    // Not in the cartridge: the area's reskin (docs/EDITOR_PLAN.md, E6), on
+    // the ROM before anything of it is decoded or uploaded.
+    reskin_ = options_.areaReskin ? options_.areaReskin(R24(Ram::Level_LevelDataPtrLo)) : nullptr;
+    Games::ApplyAreaReskin(bus_, reskin_);
     const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
     if (tileset != 0x10 && tileset != 0x11) {
         // Y is 0 from CODE_20873C's loop; X is not read before the

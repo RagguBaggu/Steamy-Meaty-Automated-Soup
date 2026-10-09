@@ -1730,6 +1730,12 @@ void Game::ApplyLevelSource() {
     // this area's streams elsewhere. Only the two pointers move; $DB, $BA and
     // the A-D remap stay the cartridge's, from the area byte, as the
     // hard-coded checks on them (bonus rooms, vine areas, 8-4) expect.
+    // And the area's reskin (docs/EDITOR_PLAN.md, E6), before anything of
+    // it is uploaded: on the ROM until the next area.
+    reskin_ = options_.areaReskin
+                  ? options_.areaReskin({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, QueryPackLevel()})
+                  : nullptr;
+    Games::ApplyAreaReskin(bus_, reskin_);
     if (!options_.levelSource) {
         return;
     }

@@ -78,6 +78,8 @@ add_library(smas_engine STATIC
     Source/Packs/ChunkIO.cpp
     Source/Packs/Pack.cpp
     Source/Packs/Music.cpp
+    Source/Packs/Graphics.cpp
+    Source/Packs/ExGfx.cpp
     Source/Packs/Layout.cpp
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp

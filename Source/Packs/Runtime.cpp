@@ -40,6 +40,12 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
     std::shared_ptr<Installed> installed(new Installed());
     installed->music_.musicFiles = pack.musicFiles;
     installed->music_.areaMusic = pack.areaMusic;
+    for (const Packs::Reskin& reskin : pack.reskins) {
+        auto patches = std::make_shared<std::vector<Soup::RomPatch>>();
+        for (const GfxRun& run : reskin.runs) patches->push_back({run.address, run.bytes});
+        installed->reskins_[reskin.name] = std::move(patches);
+    }
+    installed->areaReskins_ = pack.areaReskins;
     installed->musicAssets_ = assets;
     // Each world's first level-ID entry, for CanonicalSlot. A bus without the
     // cartridge's tables (world 1 must start at entry 0) keys slots as given.
@@ -294,6 +300,7 @@ bool Installed::PlaceSmb(int index, const Level& level, std::string& error) {
         }
         placed.areas[key] = streams;
         if (area.music.kind != MusicChoice::Kind::Original) placed.music[key] = area.music;
+        if (!area.reskin.empty()) placed.reskin[key] = area.reskin;
     }
     smbLevels_[index] = std::move(placed);
     return true;
@@ -364,6 +371,7 @@ bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
         if (!area.sprites.empty()) layout_.Write(spritesAt[i], area.sprites);
         if (area.identity != 0) identity_[at[i]] = area.identity;
         if (area.music.kind != MusicChoice::Kind::Original) smb3Music_[at[i]] = area.music;
+        if (!area.reskin.empty()) smb3Reskin_[at[i]] = area.reskin;
     }
     smb3Levels_[index] = {at[0], spritesAt[0], level.smb3Tileset};
     return true;
@@ -429,6 +437,39 @@ Games::Smb3AreaMusic Installed::Smb3Music() const {
             if (a.game == Game::Smb3 && a.area == as) return self->Music(a.music);
         }
         return std::nullopt;
+    };
+}
+
+Games::ReskinPatches Installed::Reskin(const std::string& name) const {
+    const auto it = reskins_.find(name);
+    return it != reskins_.end() ? it->second : nullptr;
+}
+
+Games::SmbAreaReskin Installed::SmbReskin(Game game) const {
+    const int g = game == Game::Smb1 ? 0 : 1;
+    return [self = shared_from_this(), g, game](const Games::SmbAreaQuery& q) -> Games::ReskinPatches {
+        uint16_t key = 0;
+        if (const SmbLevel* level = self->FindSmb(g, q, key)) {
+            if (const auto own = level->reskin.find(static_cast<uint8_t>(q.area & 0x7F)); own != level->reskin.end()) {
+                return self->Reskin(own->second);
+            }
+        }
+        for (const Pack::AreaReskin& a : self->areaReskins_) {
+            if (a.game == game && (a.area & 0x7F) == (q.area & 0x7F)) return self->Reskin(a.reskin);
+        }
+        return nullptr;
+    };
+}
+
+Games::Smb3AreaReskin Installed::Smb3Reskin() const {
+    return [self = shared_from_this()](uint32_t address) -> Games::ReskinPatches {
+        if (const auto own = self->smb3Reskin_.find(address); own != self->smb3Reskin_.end()) return self->Reskin(own->second);
+        const auto identity = self->identity_.find(address);
+        const uint32_t as = identity != self->identity_.end() ? identity->second : address;
+        for (const Pack::AreaReskin& a : self->areaReskins_) {
+            if (a.game == Game::Smb3 && a.area == as) return self->Reskin(a.reskin);
+        }
+        return nullptr;
     };
 }
 

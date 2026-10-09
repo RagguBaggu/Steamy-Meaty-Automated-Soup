@@ -39,6 +39,8 @@ Game::~Game() {
         ppu_.SetHVCounterSource(nullptr);
     }
     if (romPatched_) bus_.ClearRomPatches(); // the cartridge's maps again
+    // And this module's reskin (E6).
+    Games::DropAreaReskin(bus_, reskin_);
 }
 
 // --- WRAM and registers ------------------------------------------------------
@@ -238,6 +240,10 @@ void Game::RunFrame() {
     }
     ++frameCount_;
     levelFrame_ = false; // not in the cartridge: set again if a level frame runs (DeathLink)
+    // Not in the cartridge: the loaded area's reskin on the ROM (E6), put
+    // back if another module changed it while this one was frozen (a
+    // detour). With no pack, no layer: nothing happens.
+    Games::ApplyAreaReskin(bus_, reskin_);
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

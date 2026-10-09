@@ -173,9 +173,10 @@ void Bus::MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size) {
     }
 }
 
-void Bus::SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches) {
+void Bus::SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches, const void* tag) {
     layers_[static_cast<size_t>(layer)] = patches;
     layerSet_[static_cast<size_t>(layer)] = true;
+    layerTag_[static_cast<size_t>(layer)] = tag;
     RebuildRomView();
 }
 
@@ -183,6 +184,7 @@ void Bus::ClearRomPatchLayer(RomLayer layer) {
     if (!layerSet_[static_cast<size_t>(layer)]) return;
     layers_[static_cast<size_t>(layer)].clear();
     layerSet_[static_cast<size_t>(layer)] = false;
+    layerTag_[static_cast<size_t>(layer)] = nullptr;
     RebuildRomView();
 }
 

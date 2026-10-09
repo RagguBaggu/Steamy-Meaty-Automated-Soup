@@ -100,6 +100,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb1.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = ctx.pack->SmbSource(Packs::Game::Smb1);
         smb1.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smb1);
+        smb1.areaReskin = ctx.pack->SmbReskin(Packs::Game::Smb1); // its reskins (E6)
         smb1.campaign = ctx.pack->SmbCampaign(Packs::Game::Smb1); // its worlds (E5 step 4)
     }
     cart->Smb1().SetOptions(smb1);
@@ -143,6 +144,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smbll.levelEntry = ctx.pack->SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = ctx.pack->SmbSource(Packs::Game::Smbll);
         smbll.areaMusic = ctx.pack->SmbMusic(Packs::Game::Smbll);
+        smbll.areaReskin = ctx.pack->SmbReskin(Packs::Game::Smbll); // its reskins (E6)
         smbll.campaign = ctx.pack->SmbCampaign(Packs::Game::Smbll); // its worlds (E5 step 4)
     }
     cart->Smbll().SetOptions(smbll);
@@ -249,6 +251,7 @@ void ApplyGameOptions(UIContext& ctx) {
         smb3.levelSource = ctx.pack->Smb3Source();
         smb3.levelIdentity = ctx.pack->Smb3Identity();
         smb3.areaMusic = ctx.pack->Smb3Music();
+        smb3.areaReskin = ctx.pack->Smb3Reskin(); // its reskins (E6)
         // And its maps (docs/EDITOR_PLAN.md §3), with where this file left
         // them; each save of them goes to the pack's own file -- not while
         // testing, which writes no saves.

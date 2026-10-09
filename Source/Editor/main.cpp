@@ -122,6 +122,7 @@
 #include "Games/SMB1/Game.h"
 #include "Games/SMB3/Game.h"
 #include "Games/SMBLL/Game.h"
+#include "Packs/ExGfx.h"
 #include "Packs/Pack.h"
 #include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
@@ -686,11 +687,13 @@ int main(int argc, char** argv) {
         ApplyToggles(game, request->start);
         StartFrom(*request, from);
         musicPack.reset();
-        if (pack && !pack->areaMusic.empty()) {
+        if (pack && (!pack->areaMusic.empty() || !pack->areaReskins.empty())) {
             Packs::Pack music;
             music.id = pack->id;
             music.musicFiles = pack->musicFiles;
             music.areaMusic = pack->areaMusic;
+            music.reskins = pack->reskins;
+            music.areaReskins = pack->areaReskins;
             Packs::ClearExpansion(machine.bus);
             musicPack = Packs::Installed::Install(music, machine.bus, error, &assets);
         }
@@ -1061,18 +1064,21 @@ int main(int argc, char** argv) {
         smb1.levelEntry = installed.SmbEntry(Packs::Game::Smb1);
         smb1.levelSource = installed.SmbSource(Packs::Game::Smb1);
         smb1.areaMusic = installed.SmbMusic(Packs::Game::Smb1);
+        smb1.areaReskin = installed.SmbReskin(Packs::Game::Smb1);
         smb1.campaign = installed.SmbCampaign(Packs::Game::Smb1);
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         smbll.levelEntry = installed.SmbEntry(Packs::Game::Smbll);
         smbll.levelSource = installed.SmbSource(Packs::Game::Smbll);
         smbll.areaMusic = installed.SmbMusic(Packs::Game::Smbll);
+        smbll.areaReskin = installed.SmbReskin(Packs::Game::Smbll);
         smbll.campaign = installed.SmbCampaign(Packs::Game::Smbll);
         cart->Smbll().SetOptions(smbll);
         Games::SMB3::Game::Options smb3;
         smb3.levelSource = installed.Smb3Source();
         smb3.levelIdentity = installed.Smb3Identity();
         smb3.areaMusic = installed.Smb3Music();
+        smb3.areaReskin = installed.Smb3Reskin();
         smb3.maps = installed.Smb3Maps();
         smb3.mapStart = playMap;
         smb3.mapsAdd = installed.Smb3MapMode() == Packs::MapMode::Add;
@@ -1160,15 +1166,18 @@ int main(int argc, char** argv) {
         if (playPack) {
             SetPackOptions(*playPack);
         } else if (musicPack) {
-            // A cartridge level in play: the pack's music, nothing else.
+            // A cartridge level in play: the pack's music and reskins, nothing else.
             Games::SMB1::Game::Options smb1;
             smb1.areaMusic = musicPack->SmbMusic(Packs::Game::Smb1);
+            smb1.areaReskin = musicPack->SmbReskin(Packs::Game::Smb1);
             cart->Smb1().SetOptions(smb1);
             Games::SMBLL::Game::Options smbll;
             smbll.areaMusic = musicPack->SmbMusic(Packs::Game::Smbll);
+            smbll.areaReskin = musicPack->SmbReskin(Packs::Game::Smbll);
             cart->Smbll().SetOptions(smbll);
             Games::SMB3::Game::Options smb3;
             smb3.areaMusic = musicPack->Smb3Music();
+            smb3.areaReskin = musicPack->Smb3Reskin();
             cart->Smb3().SetOptions(smb3);
         }
         // Re-armed every frame: a launch builds a fresh module.
@@ -1919,6 +1928,139 @@ int main(int argc, char** argv) {
                       here > elsewhere * 2 && mark.result == Games::ForeignResult::Died && mark.area == 0 &&
                       mark.x == wantX && mark.y == standing->y,
                   what);
+        }
+        // E6 step 2: a reskin reaches the levels that name it, and no other.
+        //  - SMB1: 1-1 (area $25) with its ground's four tiles (FG_Grassland's
+        //    $208/$209/$218/$219) and a colour of its row 6 changed -- in
+        //    VRAM and CGRAM there; 4-1, which loads the same file into the
+        //    same tiles, has the cartridge's.
+        //  - SMB3: 1-1 with a tile of FG_ConstructedPlains changed; 1-3, the
+        //    same graphics setting, has the cartridge's.
+        //  - Nothing is left on the ROM after either.
+        if (cart && !mapsOnly && !startOnly) {
+            auto find = [&](const EditorGame& g, const char* name) -> const Randomizer::LevelEntry* {
+                for (const Randomizer::LevelEntry& e : Randomizer::Levels(g.index)) {
+                    if (LevelName(g.index, e) == name) return &e;
+                }
+                return nullptr;
+            };
+            auto made = [](uint32_t seed) { // a generated 4bpp tile
+                std::vector<uint8_t> t(32);
+                for (size_t k = 0; k < t.size(); ++k) t[k] = static_cast<uint8_t>(seed * 37 + k * 11 + 5);
+                return t;
+            };
+            auto vramTile = [&](uint32_t word) {
+                const uint8_t* v = machine.ppu.DebugVRAM();
+                return std::vector<uint8_t>(v + 2 * word, v + 2 * word + 32);
+            };
+            auto romTile = [&](uint32_t address) {
+                std::vector<uint8_t> t(32);
+                for (size_t k = 0; k < t.size(); ++k) t[k] = machine.bus.Read8(address + static_cast<uint32_t>(k));
+                return t;
+            };
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            constexpr std::array<uint32_t, 4> kGround{0x208, 0x209, 0x218, 0x219};
+            Packs::Reskin grass{"Grass", Packs::Game::Smb1, {}};
+            for (uint32_t n : kGround) grass.runs.push_back({0x09C000 + (n - 0x200) * 32, made(n)});
+            grass.runs.push_back({0x04B603 + 2, {0x1F, 0x7C}}); // 1-1's row 6 (pool row $31), colour 1
+            uint32_t smb3Level = 0;
+            if (const Randomizer::LevelEntry* e = find(kSmb3, "1-1")) {
+                Packs::PanelContent content;
+                content.vanilla = e->id;
+                uint8_t t = 0;
+                uint32_t sprites = 0;
+                std::string error;
+                Packs::VanillaPanels(machine.bus)(content, t, smb3Level, sprites, error);
+            }
+            Packs::Reskin plains{"Plains", Packs::Game::Smb3, {{0x30C000 + 0x10 * 32, made(0x10)}}};
+            pack->reskins = {grass, plains};
+            pack->areaReskins = {{Packs::Game::Smb1, 0x25, "Grass"}, {Packs::Game::Smb3, smb3Level, "Plains"}};
+            // Each level played to normal play; what its VRAM, CGRAM and the
+            // ROM's graphics layer hold then.
+            struct Seen {
+                bool reached = false, layer = false;
+                std::vector<std::vector<uint8_t>> tiles;
+                uint16_t colour = 0;
+            };
+            auto look = [&](const EditorGame& g, const char* name, const std::vector<uint32_t>& words) {
+                Seen seen;
+                const Randomizer::LevelEntry* e = find(g, name);
+                if (!e) return seen;
+                Play(g, *e);
+                seen.reached = inPlay(g);
+                for (int f = 0; f < 10 && playing; ++f) GameFrame(false);
+                seen.layer = machine.bus.RomLayerSet(Soup::RomLayer::Graphics);
+                for (uint32_t w : words) seen.tiles.push_back(vramTile(w));
+                const uint8_t* cg = machine.ppu.DebugCGRAM();
+                seen.colour = static_cast<uint16_t>(cg[(6 * 16 + 1) * 2] | cg[(6 * 16 + 1) * 2 + 1] << 8);
+                StopPlaying();
+                return seen;
+            };
+            std::vector<uint32_t> groundWords;
+            for (uint32_t n : kGround) groundWords.push_back(0x1000 + 16 * n);
+            const Seen in11 = look(kGames[0], "1-1", groundWords), in41 = look(kGames[0], "4-1", groundWords);
+            const Seen in311 = look(kSmb3, "1-1", {0x2000 + 16 * 0x10}), in313 = look(kSmb3, "1-3", {0x2000 + 16 * 0x10});
+            const bool left = !machine.bus.RomLayerSet(Soup::RomLayer::Graphics);
+            size_t made11 = 0, cart41 = 0;
+            for (size_t i = 0; i < kGround.size(); ++i) {
+                made11 += i < in11.tiles.size() && in11.tiles[i] == made(kGround[i]);
+                cart41 += i < in41.tiles.size() && in41.tiles[i] == romTile(0x09C000 + (kGround[i] - 0x200) * 32);
+            }
+            const bool smb3In = !in311.tiles.empty() && in311.tiles[0] == made(0x10);
+            const bool smb3Out = !in313.tiles.empty() && in313.tiles[0] == romTile(0x30C000 + 0x10 * 32);
+            pack = kept;
+            char what[480];
+            std::snprintf(what, sizeof what,
+                          "a reskin reaches only the levels it names: SMB1 1-1 %s, its ground's %zu of 4 tiles and row 6's colour "
+                          "($%04X) the reskin's, the layer %s; 4-1 (the same file) %s, %zu of 4 the cartridge's, the layer %s; "
+                          "SMB3 1-1 %s, the tile %s, 1-3 (the same setting) %s, the tile %s; nothing left on the ROM after: %s",
+                          in11.reached ? "in play" : "NOT in play", made11, in11.colour, in11.layer ? "on" : "OFF",
+                          in41.reached ? "in play" : "NOT in play", cart41, in41.layer ? "ON" : "off", in311.reached ? "in play" : "NOT in play",
+                          smb3In ? "the reskin's" : "NOT the reskin's", in313.reached ? "in play" : "NOT in play",
+                          smb3Out ? "the cartridge's" : "NOT the cartridge's", left ? "yes" : "NO");
+            check(in11.reached && made11 == 4 && in11.colour == 0x7C1F && in11.layer && in41.reached && cart41 == 4 && !in41.layer &&
+                      in311.reached && smb3In && in311.layer && in313.reached && smb3Out && !in313.layer && left,
+                  what);
+        }
+        // E6 step 3: the import's LC_LZ2 decoder (Packs::DecompressLz2) reads
+        // the cartridge's own compressed streams as SMB3's decompressor does:
+        // its eight tilemaps in SMB3_CompressedTilemaps ($3CC600, each after
+        // $FF padding), byte for byte and to the same end.
+        if (cart && !mapsOnly && !startOnly) {
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            const Assets::Entry* region = Assets::FindEntry("SMB3_CompressedTilemaps");
+            int streams = 0, same = 0;
+            size_t bytes = 0;
+            if (region) {
+                std::vector<uint8_t> rom(region->size);
+                for (uint32_t k = 0; k < region->size; ++k) rom[k] = machine.bus.Read8(region->snesStart + k);
+                for (size_t at = 0; at < rom.size();) {
+                    if (rom[at] == 0xFF) {
+                        ++at;
+                        continue;
+                    }
+                    size_t consumed = 0;
+                    const std::optional<std::vector<uint8_t>> mine = Packs::DecompressLz2(rom.data() + at, rom.size() - at, &consumed);
+                    if (!mine) break;
+                    ++streams;
+                    const uint32_t size = cart->Smb3().DebugDecompress(region->snesStart + static_cast<uint32_t>(at));
+                    bool equal = size == mine->size();
+                    for (uint32_t k = 0; equal && k < size; ++k) equal = machine.bus.Read8(0x7FA500 + k) == (*mine)[k];
+                    same += equal;
+                    bytes += mine->size();
+                    at += consumed;
+                }
+            }
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            char what[200];
+            std::snprintf(what, sizeof what,
+                          "the import's LC_LZ2 reads SMB3's compressed tilemaps as the game does: %d of %d streams identical (%zu bytes)",
+                          same, streams, bytes);
+            check(streams == 8 && same == streams, what);
         }
         // E1 step 5: "Open in the port" starts SMASPort beside the editor with
         // the level, and the pack's folder as an absolute path.

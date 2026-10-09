@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Packs/ChunkIO.h"
+#include "Packs/Graphics.h"
 #include "Packs/Vanilla.h"
 
 namespace Packs {
@@ -17,6 +18,8 @@ constexpr uint32_t kTagMap = Tag('M', 'A', 'P', ' ');
 constexpr uint32_t kTagMusicFile = Tag('M', 'U', 'S', 'F');
 constexpr uint32_t kTagAreaMusic = Tag('A', 'M', 'U', 'S');
 constexpr uint32_t kTagCampaign = Tag('S', 'E', 'Q', ' ');
+constexpr uint32_t kTagReskin = Tag('G', 'F', 'X', ' ');
+constexpr uint32_t kTagAreaReskin = Tag('A', 'R', 'S', 'K');
 constexpr const char* kJsonName = "pack.json";
 constexpr const char* kContentName = "content.bin";
 
@@ -69,6 +72,7 @@ void WriteLevel(Writer& w, const Level& level) {
             w.U32(a.identity);
             WriteMusic(w, a.music);
             w.U32(a.chest);
+            w.String(a.reskin);
         }
     } else {
         w.U32(static_cast<uint32_t>(level.smbAreas.size()));
@@ -77,6 +81,7 @@ void WriteLevel(Writer& w, const Level& level) {
             w.Bytes(a.objects);
             w.Bytes(a.sprites);
             WriteMusic(w, a.music);
+            w.String(a.reskin);
         }
     }
 }
@@ -97,6 +102,7 @@ bool ReadLevel(Reader& r, Level& level, uint32_t version) {
             a.identity = r.U32();
             if (version >= 5) a.music = ReadMusic(r);
             if (version >= 7) a.chest = r.U32();
+            if (version >= 8) a.reskin = r.String();
             level.smb3Areas.push_back(std::move(a));
         }
     } else {
@@ -107,6 +113,7 @@ bool ReadLevel(Reader& r, Level& level, uint32_t version) {
             a.objects = r.Bytes();
             a.sprites = r.Bytes();
             if (version >= 5) a.music = ReadMusic(r);
+            if (version >= 8) a.reskin = r.String();
             level.smbAreas.push_back(std::move(a));
         }
     }
@@ -356,6 +363,13 @@ const char* GameName(Game game) {
     return "?";
 }
 
+const Reskin* Pack::FindReskin(const std::string& reskinName) const {
+    for (const Reskin& r : reskins) {
+        if (r.name == reskinName) return &r;
+    }
+    return nullptr;
+}
+
 const MusicFile* Pack::FindMusic(const std::string& musicName) const {
     for (const MusicFile& file : musicFiles) {
         if (file.name == musicName) return &file;
@@ -421,6 +435,15 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
                                   {"mode", c.mode == CampaignMode::Add ? "add" : "replace"},
                                   {"worlds", worlds}});
     }
+    // The reskins, as a person reads them (their bytes are in content.bin).
+    if (!pack.reskins.empty()) {
+        j["reskins"] = nlohmann::ordered_json::array();
+        for (const Reskin& reskin : pack.reskins) {
+            size_t bytes = 0;
+            for (const GfxRun& run : reskin.runs) bytes += run.bytes.size();
+            j["reskins"].push_back({{"name", reskin.name}, {"game", kGameKeys[static_cast<uint8_t>(reskin.game)]}, {"bytes", bytes}});
+        }
+    }
     {
         std::ofstream out(dir / kJsonName, std::ios::binary);
         out << j.dump(2) << '\n';
@@ -462,6 +485,27 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
         Writer body;
         WriteCampaign(body, c);
         w.Chunk(kTagCampaign, body);
+    }
+    for (const Reskin& reskin : pack.reskins) {
+        Writer body;
+        body.String(reskin.name);
+        body.U8(static_cast<uint8_t>(reskin.game));
+        body.U32(static_cast<uint32_t>(reskin.runs.size()));
+        for (const GfxRun& run : reskin.runs) {
+            body.U32(run.address);
+            body.Bytes(run.bytes);
+        }
+        w.Chunk(kTagReskin, body);
+    }
+    if (!pack.areaReskins.empty()) {
+        Writer body;
+        body.U32(static_cast<uint32_t>(pack.areaReskins.size()));
+        for (const Pack::AreaReskin& a : pack.areaReskins) {
+            body.U8(static_cast<uint8_t>(a.game));
+            body.U32(a.area);
+            body.String(a.reskin);
+        }
+        w.Chunk(kTagAreaReskin, body);
     }
     std::ofstream out(dir / kContentName, std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.Data().data()), static_cast<std::streamsize>(w.Data().size()));
@@ -564,6 +608,41 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
             pack.campaigns.push_back(std::move(c));
             continue;
         }
+        if (tag == kTagReskin) {
+            Reskin reskin;
+            reskin.name = body.String();
+            const uint8_t game = body.U8();
+            reskin.game = static_cast<Game>(game > 3 ? 0 : game);
+            const uint32_t n = body.U32();
+            for (uint32_t i = 0; i < n && body.Ok(); ++i) {
+                GfxRun run;
+                run.address = body.U32();
+                run.bytes = body.Bytes();
+                reskin.runs.push_back(std::move(run));
+            }
+            if (!body.Ok() || game > 3) {
+                error = std::string(kContentName) + " is damaged (a reskin ends early)";
+                return std::nullopt;
+            }
+            pack.reskins.push_back(std::move(reskin));
+            continue;
+        }
+        if (tag == kTagAreaReskin) {
+            const uint32_t n = body.U32();
+            for (uint32_t i = 0; i < n && body.Ok(); ++i) {
+                Pack::AreaReskin a;
+                const uint8_t game = body.U8();
+                a.game = static_cast<Game>(game > 3 ? 0 : game);
+                a.area = body.U32();
+                a.reskin = body.String();
+                pack.areaReskins.push_back(std::move(a));
+            }
+            if (!body.Ok()) {
+                error = std::string(kContentName) + " is damaged (the area reskins end early)";
+                return std::nullopt;
+            }
+            continue;
+        }
         if (tag != kTagLevel) continue; // a newer chunk kind: kept out, not an error
         Level level;
         if (!ReadLevel(body, level, version)) {
@@ -575,6 +654,40 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
     if (!r.Ok()) {
         error = std::string(kContentName) + " is damaged";
         return std::nullopt;
+    }
+    // Reskins: each patches only its game's regions (Packs/Graphics.h), and
+    // every area naming one names one of its own game's.
+    for (const Reskin& reskin : pack.reskins) {
+        if (pack.FindReskin(reskin.name) != &reskin) {
+            error = "two reskins are named \"" + reskin.name + "\"";
+            return std::nullopt;
+        }
+        for (const GfxRun& run : reskin.runs) {
+            if (run.bytes.empty() || GfxRegionOf(reskin.game, run.address, run.bytes.size()) == nullptr) {
+                error = "reskin \"" + reskin.name + "\" changes bytes outside " + GameName(reskin.game) + "'s graphics, palettes and Map16";
+                return std::nullopt;
+            }
+        }
+    }
+    auto reskinFor = [&](Game game, const std::string& name, const std::string& where) {
+        if (name.empty()) return true;
+        const Reskin* reskin = pack.FindReskin(name);
+        if (reskin == nullptr || reskin->game != game) {
+            error = where + " names reskin \"" + name + "\", which the pack does not have for " + GameName(game);
+            return false;
+        }
+        return true;
+    };
+    for (const Level& level : pack.levels) {
+        for (const SmbArea& a : level.smbAreas) {
+            if (!reskinFor(level.game, a.reskin, "level \"" + level.name + "\"")) return std::nullopt;
+        }
+        for (const Smb3Area& a : level.smb3Areas) {
+            if (!reskinFor(level.game, a.reskin, "level \"" + level.name + "\"")) return std::nullopt;
+        }
+    }
+    for (const Pack::AreaReskin& a : pack.areaReskins) {
+        if (!reskinFor(a.game, a.reskin, std::string("a cartridge area of ") + GameName(a.game))) return std::nullopt;
     }
     for (const Slot& s : pack.slots) {
         if (pack.Find(s.level) == nullptr) {

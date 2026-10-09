@@ -18,8 +18,9 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 7; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
-                                              // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest
+inline constexpr uint32_t kFormatVersion = 8; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+                                              // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
+                                              // 8: reskins
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -48,6 +49,24 @@ struct MusicFile {
     bool operator==(const MusicFile&) const = default;
 };
 
+// A reskin (docs/EDITOR_PLAN.md, E6): changes to a game's background
+// graphics, palettes and Map16 tables, laid over the ROM (a patch layer,
+// Soup::RomLayer::Graphics) while an area that names it is loaded -- so a
+// file the game shares between levels changes in those levels alone. Only
+// what changes is kept, each run inside one of the game's patchable regions
+// (Packs/Graphics.h): the pack holds the user's art, not the cartridge's.
+struct GfxRun {
+    uint32_t address = 0; // LoROM
+    std::vector<uint8_t> bytes;
+    bool operator==(const GfxRun&) const = default;
+};
+struct Reskin {
+    std::string name; // unique in the pack
+    Game game = Game::Smb1;
+    std::vector<GfxRun> runs;
+    bool operator==(const Reskin&) const = default;
+};
+
 // SMB1 / The Lost Levels: one area, as the cartridge's tables hold one.
 struct SmbArea {
     // The area byte that names it inside its level ($0750: type in bits 5-6,
@@ -60,6 +79,7 @@ struct SmbArea {
     std::vector<uint8_t> objects; // the two header bytes, 2-byte objects, $FD
     std::vector<uint8_t> sprites; // 2-byte entries ($xE: 3), $FF
     MusicChoice music;            // in place of its own song
+    std::string reskin;           // one of Pack::reskins, by name (empty: none)
     bool operator==(const SmbArea&) const = default;
 };
 
@@ -80,6 +100,7 @@ struct Smb3Area {
     // the pointer itself when `sprites` is empty.
     uint32_t chest = 0;
     MusicChoice music; // in place of its own song
+    std::string reskin; // one of Pack::reskins, by name (empty: none)
     bool operator==(const Smb3Area&) const = default;
 };
 
@@ -318,6 +339,18 @@ struct Pack {
         bool operator==(const AreaMusic&) const = default;
     };
     std::vector<AreaMusic> areaMusic;
+    // The reskins (E6), and the cartridge's areas that take one, keyed as
+    // AreaMusic's are (a pack's own areas name theirs: SmbArea::reskin,
+    // Smb3Area::reskin).
+    std::vector<Reskin> reskins;
+    struct AreaReskin {
+        Game game = Game::Smb1;
+        uint32_t area = 0;
+        std::string reskin;
+        bool operator==(const AreaReskin&) const = default;
+    };
+    std::vector<AreaReskin> areaReskins;
+    const Reskin* FindReskin(const std::string& name) const;
     std::vector<Campaign> campaigns; // SMB1's and The Lost Levels', one each at most
     const Campaign* FindCampaign(Game game) const;
     const MusicFile* FindMusic(const std::string& name) const;

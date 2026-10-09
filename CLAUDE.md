@@ -1054,6 +1054,18 @@ here.
   Step 5, the done-when: `Smb3AreaCheck`'s round trip, an edited area the
   same in the editor as in the game, and the template level playing to
   its clear (`SMASEditor --self-test`).
+  **E6 (ExGFX, phase 1) started 2026-10-09**, plan in `docs/EDITOR_PLAN.md`
+  ("E6: what the research found", "E6: the steps"). A pack's reskin
+  (`Packs::Reskin`, pack format 8: runs over a game's graphics, palettes
+  and Map16, only inside `Packs/Graphics.h`'s regions) applies **per level**:
+  it is a ROM patch layer (`Soup::RomLayer::Graphics`; the bus now keeps
+  layers, the SMB3 map overlay being the other) that each game switches on
+  while an area naming it is loaded (`Options::areaReskin`,
+  `Games::ApplyAreaReskin`: SMB1/SMBLL in `ApplyLevelSource`, SMB3 in
+  `LoadLevelScreen`), re-asserted every frame and dropped with the module.
+  Only where pack hooks apply (Custom mode, tests). `Packs/ExGfx.h` imports
+  SMW ExGFX (raw or LC_LZ2, 4bpp/2bpp) and `.pal`/`.mw3`/JASC palettes.
+  Checks: `SMASEditor --self-test`, `PackCheck --exgfx`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

@@ -373,6 +373,10 @@ public:
         // And the music it gives an area in place of its own song. Unset:
         // the cartridge's.
         Smb3AreaMusic areaMusic;
+        // And the reskin it gives an area (docs/EDITOR_PLAN.md, E6): laid
+        // over the ROM from LoadLevelScreen, before the loader, until the
+        // next area or the map. Unset: none.
+        Smb3AreaReskin areaReskin;
         // A content pack's maps (docs/EDITOR_PLAN.md §3, E2), in campaign
         // order, and the one a new game starts on (-1: the cartridge's world
         // 1). Each way into a world lays the active map into its slot's
@@ -897,6 +901,7 @@ private:
     std::vector<std::vector<uint8_t>> packSprites_; // each pack map's $1EED-$1F24 as it was left (empty: never left)
     std::vector<uint8_t> whistleSprites_;          // the map's sprites before the whistle's wind cleared them
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
+    ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;

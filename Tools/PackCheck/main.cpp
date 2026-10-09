@@ -22,6 +22,8 @@
 //   PackCheck --music FILE.spc        a pack's music in SMB2 (E4 step 4c), A/B
 //                                    StartTestLevel) in all four games; with
 //                                    PACK, SMB1's level from a pack
+//   PackCheck --exgfx                importing ExGFX (E6 step 3): LC_LZ2, raw and
+//                                    LZ2 files, palettes, tiles (no cartridge)
 //   PackCheck --make-vanilla DIR     a pack of SMB1's and The Lost Levels'
 //                                    own levels, every slot, read off the
 //                                    cartridge (Packs/Vanilla.h), saved at DIR
@@ -60,6 +62,7 @@
 #include "Core/SpcSongProvider.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
+#include "Packs/ExGfx.h"
 #include "Packs/Layout.h"
 #include "Packs/Library.h"
 #include "Packs/MapOverlay.h"
@@ -190,6 +193,12 @@ Packs::Pack SamplePack() {
     p.areaMusic = {{Packs::Game::Smb1, 0x25, track}, {Packs::Game::Smb3, 0x259789, file}};
     p.maps = {m, node};
     p.mapMode = Packs::MapMode::Add;
+    // Reskins (E6): SMB1 ground tiles and a colour, named by a pack area;
+    // an SMB3 tile and a Map16 word, given to one of the cartridge's areas.
+    p.reskins = {{"Grass", Packs::Game::Smb1, {{0x09C100, Pattern(0x40, 40)}, {0x04B605, {0x1F, 0x7C}}}},
+                 {"Plains", Packs::Game::Smb3, {{0x30C200, Pattern(0x20, 41)}, {0x248010, {0x00, 0x01}}}}};
+    p.levels[0].smbAreas[0].reskin = "Grass";
+    p.areaReskins = {{Packs::Game::Smb3, 0x259789, "Plains"}};
     return p;
 }
 
@@ -205,10 +214,13 @@ void CheckIo() {
     Check(back.has_value(), "and loads back" + (error.empty() ? "" : " (" + error + ")"));
     Check(back && *back == pack, "equal to what was saved, levels over 64 KB, a map and a campaign included");
 
-    // A truncated content.bin is refused, not half-read.
+    // A truncated content.bin is refused, not half-read. (Cut inside the last
+    // chunk: a cut on a chunk boundary leaves a shorter pack the reader
+    // cannot tell from a whole one -- 100 bytes was one, once the reskin
+    // chunks were added.)
     const auto content = dir / "content.bin";
     const auto size = std::filesystem::file_size(content);
-    std::filesystem::resize_file(content, size - 100);
+    std::filesystem::resize_file(content, size - 5);
     error.clear();
     bool refused = !Packs::Load(dir, error) && !error.empty();
     Check(refused, "a truncated content.bin is refused: " + error);
@@ -253,6 +265,22 @@ void CheckIo() {
         refused = !Packs::Load(dir, error);
         Check(refused, "two campaigns for one game are refused: " + error);
     }
+    // A reskin is refused for changing what it may not, or for being named
+    // wrong.
+    auto reskinRefused = [&](const char* what, const std::function<void(Packs::Pack&)>& spoil) {
+        Packs::Pack spoiled = pack;
+        spoil(spoiled);
+        Packs::Save(spoiled, dir, error);
+        error.clear();
+        const bool no = !Packs::Load(dir, error);
+        Check(no, std::string("a reskin ") + what + " is refused: " + error);
+    };
+    reskinRefused("changing code", [](Packs::Pack& q) { q.reskins[0].runs.push_back({0x008000, {0xEA}}); });
+    reskinRefused("running past its region's end", [](Packs::Pack& q) { q.reskins[0].runs.push_back({0x09CFF0, Pattern(0x20, 42)}); });
+    reskinRefused("changing another game's graphics", [](Packs::Pack& q) { q.reskins[0].runs.push_back({0x30C000, {0x00}}); });
+    reskinRefused("named by an area of another game", [](Packs::Pack& q) { q.levels[0].smbAreas[0].reskin = "Plains"; });
+    reskinRefused("that does not exist", [](Packs::Pack& q) { q.areaReskins[0].reskin = "Nowhere"; });
+    reskinRefused("named twice", [](Packs::Pack& q) { q.reskins.push_back(q.reskins[0]); });
     Packs::Save(pack, dir, error);
 
     // A newer format.
@@ -280,6 +308,72 @@ void CheckIo() {
     const bool progressSaved = Packs::SaveMapProgress(dir, progress);
     Check(progressSaved && Packs::LoadMapProgress(dir) == progress, "the maps' progress per save file saves and loads back equal");
     std::filesystem::remove_all(dir);
+}
+
+void CheckExGfx() {
+    std::printf("\n-- importing ExGFX (E6 step 3) --\n");
+    // LC_LZ2, a command of each kind, the long form among them.
+    const std::vector<uint8_t> stream = {
+        0x02, 'A', 'B', 'C',  // copy 3
+        0x23, 0x11,           // the byte 4 times
+        0x43, 0x22, 0x33,     // two bytes alternating, 4
+        0x62, 0x05,           // increasing from 5, 3
+        0x81, 0x00, 0x01,     // 2 copied from offset 1
+        0xE5, 0x2B, 0x44,     // long: the byte, 300 times
+        0xFF};
+    std::vector<uint8_t> want = {'A', 'B', 'C', 0x11, 0x11, 0x11, 0x11, 0x22, 0x33, 0x22, 0x33, 0x05, 0x06, 0x07, 'B', 'C'};
+    want.insert(want.end(), 300, 0x44);
+    size_t consumed = 0;
+    const std::optional<std::vector<uint8_t>> out = Packs::DecompressLz2(stream.data(), stream.size(), &consumed);
+    Check(out && *out == want && consumed == stream.size(), "LC_LZ2: every command, the long form too, to the $FF");
+    const std::vector<uint8_t> cut(stream.begin(), stream.end() - 3);
+    Check(!Packs::DecompressLz2(cut.data(), cut.size()), "a stream cut short is refused");
+    const std::vector<uint8_t> back = {0x01, 'A', 'B', 0x81, 0x00, 0x05, 0xFF};
+    Check(!Packs::DecompressLz2(back.data(), back.size()), "a copy from past what is there is refused");
+
+    // Files: raw tiles, an LC_LZ2 file, and neither.
+    std::string error;
+    const std::vector<uint8_t> raw = Pattern(0x1000, 50);
+    const std::optional<Packs::ExGfx> r = Packs::ReadExGfx(raw, 4, error);
+    Check(r && r->format == Packs::ExGfxFormat::Raw && r->tiles == raw && r->Tiles() == 128, "a raw 4bpp ExGFX file: 128 tiles");
+    // (A long byte fill: $80 zeros.)
+    const std::optional<Packs::ExGfx> l = Packs::ReadExGfx({0xE4, 0x7F, 0x00, 0xFF}, 4, error);
+    Check(l && l->format == Packs::ExGfxFormat::Lz2 && l->tiles.size() == 0x80 && l->Tiles() == 4, "an LC_LZ2 ExGFX file: 4 tiles");
+    const std::optional<Packs::ExGfx> two = Packs::ReadExGfx(Pattern(0x800, 51), 2, error);
+    Check(two && two->Tiles() == 128, "a 2bpp (Layer 3) file: 128 tiles of 16 bytes");
+    error.clear();
+    const bool neither = !Packs::ReadExGfx(Pattern(33, 52), 4, error) && !error.empty();
+    Check(neither, "a file of neither is refused: " + error);
+
+    // Palettes.
+    std::vector<uint8_t> mw3(514);
+    for (size_t i = 0; i < 257; ++i) {
+        const uint16_t c = static_cast<uint16_t>((i * 0x0123) & 0x7FFF);
+        mw3[2 * i] = static_cast<uint8_t>(c), mw3[2 * i + 1] = static_cast<uint8_t>(c >> 8);
+    }
+    const std::optional<Packs::ExPalette> m = Packs::ReadExPalette(mw3, error);
+    Check(m && m->colours[1] == 0x0123 && m->colours[255] == ((255 * 0x0123) & 0x7FFF) && m->backArea == ((256 * 0x0123) & 0x7FFF),
+          "an .mw3 palette: 256 colours and the back-area colour");
+    std::vector<uint8_t> pal(768, 0);
+    pal[3 * 2 + 0] = 0xF8, pal[3 * 2 + 1] = 0x80, pal[3 * 2 + 2] = 0x08; // r 31, g 16, b 1
+    const std::optional<Packs::ExPalette> pp = Packs::ReadExPalette(pal, error);
+    Check(pp && pp->colours[2] == (31 | 16 << 5 | 1 << 10) && !pp->backArea, "a .pal palette: 8-bit RGB to BGR555");
+    const std::string jasc = "JASC-PAL\r\n0100\r\n2\r\n0 0 0\r\n255 255 255\r\n";
+    const std::optional<Packs::ExPalette> j = Packs::ReadExPalette(std::vector<uint8_t>(jasc.begin(), jasc.end()), error);
+    Check(j && j->colours[0] == 0 && j->colours[1] == 0x7FFF, "a JASC palette");
+    Check(Packs::Rgba(0x7FFF) == 0xFFFFFFFFu && Packs::Rgba(0x001F) == 0xFF0000FFu, "BGR555 to RGBA");
+
+    // Tiles: decoded and encoded back, 4bpp and 2bpp.
+    bool same = true;
+    for (int bpp : {4, 2}) {
+        const std::vector<uint8_t> t = Pattern(32, 53 + bpp);
+        std::array<uint8_t, 64> px = Packs::DecodeTile(t.data(), bpp);
+        std::vector<uint8_t> again(32, 0);
+        Packs::EncodeTile(px, bpp, again.data());
+        same &= std::equal(again.begin(), again.begin() + (bpp == 4 ? 32 : 16), t.begin());
+        for (uint8_t v : px) same &= v < (1 << bpp);
+    }
+    Check(same, "a tile decoded and encoded back is the same bytes, 4bpp and 2bpp");
 }
 
 void CheckLayout() {
@@ -1620,7 +1714,7 @@ void CheckContentIds(const std::string& smb3PackDir) {
 
 int main(int argc, char** argv) {
     bool io = false, maps = false, layout = false, testStart = false, library = false, saveSets = false, contentIds = false,
-         campaign = false;
+         campaign = false, exgfx = false;
     std::string testPack, contentIdsSmb3, musicFile;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--io") == 0) io = true;
@@ -1629,6 +1723,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--library") == 0) library = true;
         else if (std::strcmp(argv[i], "--save-sets") == 0) saveSets = true;
         else if (std::strcmp(argv[i], "--campaign") == 0) campaign = true;
+        else if (std::strcmp(argv[i], "--exgfx") == 0) exgfx = true;
         else if (std::strcmp(argv[i], "--content-ids") == 0) {
             contentIds = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') contentIdsSmb3 = argv[++i];
@@ -1649,8 +1744,8 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds && !campaign && musicFile.empty()) {
-        io = maps = layout = library = saveSets = contentIds = campaign = true;
+    if (!io && !maps && !layout && !testStart && !library && !saveSets && !contentIds && !campaign && !exgfx && musicFile.empty()) {
+        io = maps = layout = library = saveSets = contentIds = campaign = exgfx = true;
     }
     if (io) CheckIo();
     if (maps) CheckMaps();
@@ -1659,6 +1754,7 @@ int main(int argc, char** argv) {
     if (saveSets) CheckSaveSets();
     if (contentIds) CheckContentIds(contentIdsSmb3);
     if (campaign) CheckCampaign();
+    if (exgfx) CheckExGfx();
     if (testStart) CheckTestStart(testPack);
     if (!musicFile.empty()) CheckMusic(musicFile);
     std::printf("\nPACKCHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");

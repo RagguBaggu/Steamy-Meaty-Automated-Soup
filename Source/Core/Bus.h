@@ -91,9 +91,12 @@ public:
     // layer is replaced whole by its owner and leaves the others alone;
     // mapping a region keeps the layers over it. No layer set, the default,
     // and reads see the image as mapped.
-    void SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches);
+    // `tag` is the owner's name for what it set (its own pointer, say), read
+    // back by RomLayerTag: whether the layer still holds what it put there.
+    void SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches, const void* tag = nullptr);
     void ClearRomPatchLayer(RomLayer layer);
     bool RomLayerSet(RomLayer layer) const { return layerSet_[static_cast<size_t>(layer)]; }
+    const void* RomLayerTag(RomLayer layer) const { return layerTag_[static_cast<size_t>(layer)]; }
     // The map layer's (the SMB3 map overlay's own calls).
     void SetRomPatches(const std::vector<RomPatch>& patches) { SetRomPatchLayer(RomLayer::Map, patches); }
     void ClearRomPatches() { ClearRomPatchLayer(RomLayer::Map); }
@@ -157,6 +160,7 @@ private:
     const std::vector<uint8_t>* romView_ = &rom_; // what reads see
     std::array<std::vector<RomPatch>, static_cast<size_t>(RomLayer::Count)> layers_;
     std::array<bool, static_cast<size_t>(RomLayer::Count)> layerSet_{};
+    std::array<const void*, static_cast<size_t>(RomLayer::Count)> layerTag_{};
     void RebuildRomView();
     void LayPatches(size_t from, size_t to); // the layers' bytes at ROM indexes [from, to), over romPatched_
     std::vector<uint8_t> sram_;
