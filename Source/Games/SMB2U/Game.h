@@ -791,6 +791,10 @@ private:
     void GuestPlayerRideStep();       // on the sprite he rides, or off it
     int guestRideSlot_ = -1, guestRideX_ = 0;
     bool GuestPlayerCollision_CODE_128565(); // Player.cpp: the tile collision alone, on the proxy
+    void GuestPlayerThrow_CODE_128468();     // Player.cpp: SMB2U's throw of what the proxy carries
+    void GuestPlayerCombineButtons();        // Player.cpp: SMB2U_CombineButtonInputs (X with Y)
+    template <typename Engine>
+    void ReportPlucks(const Engine& engine); // Player.cpp: pulled grass, as checks
     Guest::PlayerEngine* guestPlayer_ = nullptr;
     // Who is the guest player now (R6.4): Options::guestPlayer ("always play
     // as"), else this level's slot's (Options::slotGuests, or a detour's

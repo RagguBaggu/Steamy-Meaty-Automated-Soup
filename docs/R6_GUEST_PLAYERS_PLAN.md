@@ -1100,3 +1100,51 @@ Verified: RandomizerCheck (default run and `--only guestmatrix`, where the
 quicksand case runs for all six guests), `Smb3Probe --check`,
 EnhancementsCheck, `wram_gate.py --probe` 154/154 IDENTICAL, and SMB2's
 frame check against the cartridge 1421/1421 frames identical.
+
+## 20. SMB2's hands for other games' characters (AP2 2b, 2026-10-08)
+
+The user's AP2 decision: other games' characters must be able to finish
+SMB2's levels -- keys, Birdo's eggs, Mouser's bombs, Wart's vegetables -- so
+they get SMB2's pluck, carry, throw and dig in SMB2's levels. This reverses
+§16.5's "other games' characters do not carry SMB2's enemies": SMB2's hands
+lift what SMB2's own player lifts.
+
+How (`SMB2U/GuestPlayerHost.cpp`): SMB2's own code does all of it, on the
+proxy. The host used to clear the run button's pick-up bit (`$F7` bit `$40`)
+before SMB2's collision ran on the proxy and again before its sprites; now it
+does not.
+
+- **The collision** (`CODE_128565`, already run on the proxy for its
+  triggers) lands him through `CODE_12877B`: Y on grass pulls it
+  (`CODE_1287F5`), Y on sand, a mushroom block or a POW pulls that
+  (`CODE_1287CE`), and Up at a locked door with the key in hand opens it.
+- **The sprites** lift what he stands on with Y (`CODE_12E169`): an enemy, a
+  key, an egg, a bomb, a vegetable -- each into SMB2's pick-up state
+  (`PlayerState02`), which, like every state but 0, SMB2 moves him through
+  (`GuestPlayerHostPlace`).
+- **The throw** is SMB2's `CODE_128468`, run for him while he carries
+  something, before the collision as `CODE_128272` runs it. It was the tail
+  of `CODE_128423` (the speed caps, which his own physics replace); it is
+  now its own member, called from there unchanged.
+- **The button** is folded as SMB2's frame folds it
+  (`SMB2U_CombineButtonInputs`: X with Y).
+- **Grass he pulls is a check:** the pull's report (`Game::ReportPlucks`)
+  now runs on the guest's collision too. Before, it ran only in SMB2's own
+  player frame, so a guest's pull would never have been reported.
+
+What is SMB2's and stays so: the pick-up pause, the carried object's place
+(SMB2's 32-pixel player's head, so it floats above a 16-pixel small Mario),
+Phanto chasing the key. His own pose does not change while he carries.
+
+Tests: `RandomizerCheck --only smb2hands` -- for each of the six other
+characters: Y on grass pulls it (SMB2's pick-up state, in his hands, the
+grass check reported) and Y again throws it; Y on sand digs it out (he is put
+at a cell's left edge: `CODE_1287CE` digs only within its first 12 pixels);
+standing on a key, Y lifts it. `--only smb2host`'s Shy Guy now asserts the
+lift and the throw (it asserted neither). Part of `--only guestmatrix`. A/B:
+with the old masks back, every hands case fails.
+
+Not yet seen: a whole SMB2 level, boss included, finished by another game's
+character. The pieces are SMB2's own routines, but a level may still ask for
+something only SMB2's characters have -- the power jump's height, Peach's
+float -- which only a playthrough will show.

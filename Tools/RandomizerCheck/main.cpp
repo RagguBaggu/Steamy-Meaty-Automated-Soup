@@ -10963,10 +10963,23 @@ void CheckGuestPlayerSmb2HostContact() {
                       onTop, maxX - minX);
         Check(onTop > 60, what);
         r.Shot("guest_player_smb2_host_ride");
-        // Its run button never lifts it (the user's call).
-        for (int f = 0; f < 20; ++f) r.Frame(f < 2 ? Input::kY : 0);
-        Check(h8(r, Ram::Player_CarryingSomethingFlag) == 0 && h8(r, Ram::NorSpr_CurrentStatus) == 0x01,
-              "his run button does not lift SMB2's enemy (other games' characters do not carry them)");
+        // His hands are SMB2's (AP2 2b): Y lifts it, and Y again throws it.
+        bool lifted = false;
+        for (int f = 0; f < 40 && !lifted; ++f) {
+            FlattenSmb2(r, feetRow, false);
+            r.Frame(f == 0 ? Input::kY : 0);
+            lifted = h8(r, Ram::Player_CarryingSomethingFlag) != 0 && h8(r, Ram::Player_CurrentState) == 0x00 &&
+                     h8(r, Ram::Player_CarriedSpriteIndex) == 0x00;
+        }
+        bool thrown = false;
+        for (int f = 0; f < 30 && lifted && !thrown; ++f) {
+            FlattenSmb2(r, feetRow, false);
+            r.Frame(f == 10 ? Input::kY : 0);
+            thrown = h8(r, Ram::Player_CarryingSomethingFlag) == 0 && h8(r, Ram::NorSpr_HasBeenTossedTimer) != 0;
+        }
+        std::snprintf(what, sizeof what, "SMB2's hands: Y lifts the Shy Guy he stands on (%s), and Y again throws it (%s)",
+                      lifted ? "yes" : "no", thrown ? "yes" : "no");
+        Check(lifted && thrown, what);
     }
     // Its touch from the side: his own damage (big to small), still playing.
     {
@@ -11034,6 +11047,108 @@ void CheckGuestPlayerSmb2HostContact() {
                           gone ? "yes" : "no");
         }
         Check(got && gone, what);
+    }
+}
+
+// AP2 2b: another game's character has SMB2's hands in SMB2's levels -- Y
+// pulls a patch of grass (the check reported), and throws what he holds; Y on
+// sand digs it; standing on a key, Y lifts it (and the locked door is
+// SMB2's own: CODE_1287F5 with the key in hand).
+void CheckGuestPlayerSmb2Hands() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::printf("\n-- %s%s%s--\n", "AP2 2b: SMB2's hands for ", Randomizer::CharacterName(g_guestWho), " in SMB2's 4-1 ");
+    char what[300];
+    const auto who = g_guestWho;
+    auto h8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
+    // The level buffer's cell (horizontal: $F0 bytes a page, 16 a row).
+    auto cell = [](int column, int row) { return 0x7E2000u + static_cast<uint32_t>((column >> 4) * 0xF0 + row * 16 + (column & 0x0F)); };
+    auto enter = [&](Rig& r, const char* dir, int& feetRow) -> Games::Guest::PlayerEngine* {
+        r.reportChecks = true;
+        if (!EnterSmb2AsGuest(r, who, 1, dir)) return nullptr;
+        auto* g = GuestOf(r);
+        for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        feetRow = ((g->State().y + 0x20) >> 4) & 0x0F;
+        FlattenSmb2(r, feetRow);
+        for (int f = 0; f < 4; ++f) r.Frame(0);
+        return g;
+    };
+    // Grass in the cells he stands in: Y pulls it into his hands.
+    {
+        Rig r;
+        int feetRow = 0;
+        auto* g = enter(r, "smas_randomizer_check_smb2_hands_grass", feetRow);
+        if (g == nullptr) {
+            Check(false, "SMB2's 4-1 with another game's character");
+            return;
+        }
+        const int column = (g->State().x + 8) >> 4;
+        for (int c = column - 1; c <= column + 1; ++c) r.bus.Write8(cell(c, feetRow - 1), 0x45);
+        r.Frame(0);
+        r.checks.clear();
+        bool pulling = false, holding = false;
+        for (int f = 0; f < 40 && !holding; ++f) {
+            r.Frame(f == 0 ? Input::kY : 0);
+            pulling = pulling || h8(r, Ram::Player_CurrentState) == Games::SMB2U::Def::PlayerState02_PickupSomething;
+            holding = h8(r, Ram::Player_CarryingSomethingFlag) != 0 && h8(r, Ram::Player_CurrentState) == 0x00;
+        }
+        bool grass = false;
+        for (uint32_t id : r.checks) grass = grass || Randomizer::LocationKind(id) == Randomizer::CheckKind::Grass;
+        const uint8_t slot = h8(r, Ram::Player_CarriedSpriteIndex);
+        bool thrown = false;
+        for (int f = 0; f < 30 && holding && !thrown; ++f) {
+            r.Frame(f == 10 ? Input::kY : 0);
+            thrown = h8(r, Ram::Player_CarryingSomethingFlag) == 0 && h8(r, Ram::NorSpr_HasBeenTossedTimer + slot) != 0;
+        }
+        std::snprintf(what, sizeof what, "%s: Y on grass pulls it (SMB2's pick-up: %s, in his hands: %s, the check: %s), Y again throws it (%s)",
+                      Randomizer::CharacterName(who), pulling ? "yes" : "no", holding ? "yes" : "no", grass ? "yes" : "no", thrown ? "yes" : "no");
+        Check(pulling && holding && grass && thrown, what);
+        r.Shot("guest_player_smb2_hands_grass");
+    }
+    // Sand under his feet: Y digs it out. (CODE_1287CE digs only with his X
+    // in a cell's first 12 pixels: he is put at a cell's left edge.)
+    {
+        Rig r;
+        int feetRow = 0;
+        auto* g = enter(r, "smas_randomizer_check_smb2_hands_sand", feetRow);
+        if (g == nullptr) return;
+        const int column = (g->State().x + 8) >> 4;
+        g->Place(column * 16, g->State().y, true, Games::Guest::PlayerHostView{Games::Guest::kSmb2u, h8(r, 0x04C1) | (h8(r, 0x04BF) << 8), 0});
+        for (int c = column - 1; c <= column + 1; ++c) r.bus.Write8(cell(c, feetRow), 0x9D);
+        for (int f = 0; f < 4; ++f) r.Frame(0);
+        bool dug = false;
+        for (int f = 0; f < 40 && !dug; ++f) {
+            r.Frame(f == 0 ? Input::kY : 0);
+            for (int c = column - 1; c <= column + 1; ++c) dug = dug || r.bus.Read8(cell(c, feetRow)) == 0x40;
+        }
+        std::snprintf(what, sizeof what, "%s: Y on sand digs it out (%s)", Randomizer::CharacterName(who), dug ? "yes" : "no");
+        Check(dug, what);
+    }
+    // A key: standing on it, Y lifts it.
+    {
+        Rig r;
+        int feetRow = 0;
+        auto* g = enter(r, "smas_randomizer_check_smb2_hands_key", feetRow);
+        if (g == nullptr) return;
+        const int feet = g->State().y + 0x20;
+        r.cart->Smb2u().GuestSpawnSlot(0, Games::SMB2U::Def::SpriteID_NorSpr3D_Key, static_cast<uint16_t>(g->State().x + 0x20),
+                                       static_cast<uint16_t>(feet - 0x10));
+        r.Frame(0);
+        const int kx = h8(r, Ram::NorSpr_XPosLo) | (h8(r, Ram::NorSpr_XPosHi) << 8);
+        g->Place(kx, feet - 0x38, true, Games::Guest::PlayerHostView{Games::Guest::kSmb2u, h8(r, 0x04C1) | (h8(r, 0x04BF) << 8), 0});
+        for (int f = 0; f < 40; ++f) {
+            FlattenSmb2(r, feetRow, false);
+            r.Frame(0);
+        }
+        bool key = false;
+        for (int f = 0; f < 40 && !key; ++f) {
+            FlattenSmb2(r, feetRow, false);
+            r.Frame(f == 0 ? Input::kY : 0);
+            key = h8(r, Ram::Player_CarryingSomethingFlag) != 0 &&
+                  h8(r, Ram::NorSpr_SpriteID + h8(r, Ram::Player_CarriedSpriteIndex)) == Games::SMB2U::Def::SpriteID_NorSpr3D_Key;
+        }
+        std::snprintf(what, sizeof what, "%s: standing on a key, Y lifts it (%s)", Randomizer::CharacterName(who), key ? "yes" : "no");
+        Check(key, what);
     }
 }
 
@@ -11289,6 +11404,7 @@ void CheckGuestPlayerMatrix() {
             CheckGuestPlayerSmb2Host();
             CheckGuestPlayerSmb2HostContact();
             CheckGuestPlayerSmb2HostTransitions();
+            CheckGuestPlayerSmb2Hands();
         }
         std::printf("==== %s: %d failure(s) ====\n", Randomizer::CharacterName(who), g_failures - failures);
     }
@@ -12957,6 +13073,12 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2HostTransitions();
         g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
+    } else if (g_only == "smb2hands") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::Smb1Luigi, Randomizer::Character::SmbllMario,
+                               Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb3Mario, Randomizer::Character::Smb3Luigi}) {
+            g_guestWho = who;
+            CheckGuestPlayerSmb2Hands();
+        }
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {

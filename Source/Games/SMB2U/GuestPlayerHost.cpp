@@ -19,9 +19,17 @@
 // own damage (a death is SMB2U's); standing on one is his ride; his own
 // attacks knock SMB2U's enemies dead; an item's heart or container is one
 // step of his own power-up, a star his star (the pickup table, plan §8).
-// SMB2U's characters lift enemies with the run button: his is his own run,
-// so SMB2U never sees it pressed (the user's call: other games' characters
-// do not carry SMB2's enemies).
+//
+// His hands are SMB2U's (AP2 2b, the user's call of 2026-10-08: other games'
+// characters must be able to finish SMB2U's levels -- keys, Birdo's eggs,
+// Mouser's bombs, Wart's vegetables). Its run button, Y (and X, folded in as
+// its own frame folds it), reaches SMB2U's own code: its collision on the
+// proxy pulls grass, digs sand and lifts a mushroom block or POW
+// (CODE_12877B), and its sprites lift what he stands on (CODE_12E169) --
+// each into SMB2U's pick-up state, which carries him as any of its states
+// does. While he carries something, SMB2U's own throw (CODE_128468) throws
+// it, and the locked door opens to the key he holds. This reverses R6.3's
+// "other games' characters do not carry SMB2U's enemies".
 //
 // SMB2U's player is not drawn (its OAM entries $20-$23 stay hidden); he is
 // drawn instead, at $20's rank.
@@ -133,13 +141,16 @@ bool Game::GuestPlayerHostFrame() {
         }
     }
     GuestPlayerWriteProxy(s);
-    // SMB2U's own collision on the proxy, for its triggers alone.
+    // His hands: the run button as SMB2U's own frame folds it, and the throw
+    // of what he carries (CODE_128272 runs it before the collision).
+    GuestPlayerCombineButtons();
+    if (R8(Ram::Player_CarryingSomethingFlag) != 0) GuestPlayerThrow_CODE_128468();
+    // SMB2U's own collision on the proxy, for its triggers -- and his hands.
     uint8_t saved2[std::size(kProbeRestored)];
     for (size_t i = 0; i < std::size(kProbeRestored); ++i) saved2[i] = R8(kProbeRestored[i]);
     const uint8_t hp = R8(Ram::Player_CurrentHP), door = R8(Ram::Player_DoorTypeBeingEntered),
                   vase = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag), exit = R8(Ram::Level_ExitLevelAction),
                   teleport = R8(Ram::Player_TeleportFlag);
-    W8(Ram::Global_ControllerPress1, static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & ~0x40));
     // Down on the ground is SMB2U's duck, which a vase asks for: to the
     // probe he is ducking then, whether his own game lets him or not (small
     // SMB1 Mario cannot). The flag is put back unless the vase takes him.
@@ -170,8 +181,6 @@ bool Game::GuestPlayerHostFrame() {
     if (!fired || (hurt && R8(Ram::Player_CurrentState) == 0x00)) {
         for (size_t i = 0; i < std::size(kProbeRestored); ++i) W8(kProbeRestored[i], saved2[i]);
     }
-    // SMB2U's sprites lift with the run button: not for him.
-    W8(Ram::Global_ControllerPress1, static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & ~0x40));
     guestPlayerStepped_ = true;
     guestPlayerAirborne_ = !s.onGround;
     cpu_ = saved;

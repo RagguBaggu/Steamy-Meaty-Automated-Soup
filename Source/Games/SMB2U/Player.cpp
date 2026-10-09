@@ -53,6 +53,11 @@ public:
     void WriteTile() { CODE_13FA0D(); }
     void Hurt() { CODE_129A52(); } // (a guest player engine's damage, GuestPlayer.cpp)
     bool Collision() { return CODE_128565(); } // (a guest player's proxy, GuestPlayerHost.cpp)
+    // A guest player's hands in SMB2U's levels (GuestPlayerHost.cpp, AP2 2b):
+    // the throw of what is carried, and the run button as SMB2U's own frame
+    // folds it (X with Y).
+    void Throw() { CODE_128468(); }
+    void CombineButtons() { SMB2U_CombineButtonInputs(); }
     // The routines the ending's part 1 borrows (Ending.cpp).
     void Ending_CODE_1283D1() { CODE_1283D1(); }
     void Ending_CODE_1280D2() { CODE_1280D2(); }
@@ -656,7 +661,13 @@ private:
         }
         // CODE_128462
         if (!Neg(Cmp(a, R8(Ram::Player_XSpeed)))) W8(Ram::Player_XSpeed, a);
-        // CODE_128468
+        CODE_128468();
+    }
+
+    // CODE_128468: throwing what is carried (X/Y pressed) unless something
+    // solid is in the way. (Its own member, not in the listing, for a guest
+    // player's hands: GuestPlayerHost.cpp.)
+    void CODE_128468() {
         if (!(R8(Ram::Global_ControllerPress1) & 0x40)) return;
         if (R8(Ram::Player_CarryingSomethingFlag) == 0) return;
         y = 0x00;
@@ -1956,14 +1967,19 @@ void Game::Player_CODE_128008() {
     for (const char* name : engine.stubs) Stub(name, "M4");
     if (!foreign_) deaths_ += engine.livesTaken; // not in the cartridge: a guest's lives are the host's
     GuestPlayerHostPlace(); // not in the cartridge: a guest player follows SMB2U's own
-    // Not in the cartridge: a pulled patch of grass is a check (Randomizer/
-    // Checks.h), keyed by the level and sublevel it is in and its cell.
-    if (options_.reportChecks) {
-        const uint8_t area = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) * 10 + R8(Ram::Level_CurrentSublevelOfLevel));
-        for (const auto& p : engine.plucks) {
-            checks_.push_back(Randomizer::PickupLocation(2, Randomizer::CheckKind::Grass, area,
-                                                         static_cast<uint16_t>(p.screen << 8 | p.cell), false));
-        }
+    ReportPlucks(engine);
+}
+
+// Not in the cartridge: a pulled patch of grass is a check (Randomizer/
+// Checks.h), keyed by the level and sublevel it is in and its cell -- pulled
+// by SMB2U's player or by a guest player's hands.
+template <typename Engine>
+void Game::ReportPlucks(const Engine& engine) {
+    if (!options_.reportChecks) return;
+    const uint8_t area = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) * 10 + R8(Ram::Level_CurrentSublevelOfLevel));
+    for (const auto& p : engine.plucks) {
+        checks_.push_back(Randomizer::PickupLocation(2, Randomizer::CheckKind::Grass, area,
+                                                     static_cast<uint16_t>(p.screen << 8 | p.cell), false));
     }
 }
 
@@ -1971,7 +1987,19 @@ bool Game::GuestPlayerCollision_CODE_128565() {
     PlayerEngine engine(bus_, &cpu_);
     const bool unwound = engine.Collision();
     for (const char* name : engine.stubs) Stub(name, "R6");
+    ReportPlucks(engine); // his hands pull grass too (AP2 2b)
     return unwound;
+}
+
+void Game::GuestPlayerThrow_CODE_128468() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.Throw();
+    for (const char* name : engine.stubs) Stub(name, "R6");
+}
+
+void Game::GuestPlayerCombineButtons() {
+    PlayerEngine engine(bus_, &cpu_);
+    engine.CombineButtons();
 }
 
 void Game::GuestPlayerHurt_CODE_129A52() {

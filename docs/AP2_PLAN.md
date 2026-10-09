@@ -105,7 +105,7 @@ Units:
 | # | What | State |
 |---|---|---|
 | 2a | Enemies from every game in Archipelago | done 2026-10-08 |
-| 2b | SMB2's abilities for other games' characters (pluck, carry, throw, dig) | to design: R6 plan |
+| 2b | SMB2's abilities for other games' characters (pluck, carry, throw, dig) | done 2026-10-08: R6 plan §20 |
 | 2c | Character items and the picker; AP1 §10.0 lifted | after 2b |
 
 ### 2a. Enemies from every game (done 2026-10-08)
