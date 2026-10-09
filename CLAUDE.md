@@ -1000,8 +1000,8 @@ here.
     other screen the cartridge's decoder never clears its backloading flag
     and loops for good. SMB3 places the player and camera before the first
     screen is drawn (`Game::StartHere`, the pipe exit's recipe) and its first
-    frame keeps his X (`LevelEngine::keepStartX`); vertical levels start as
-    usual.
+    frame keeps his X (`LevelEngine::keepStartX`); a vertical area starts
+    on the spot's screen (E7).
   - **Results on the canvas** (`Editor/TestMarks.h`): each death or clear is
     marked where the player last was in normal play, with its time, until
     the level is edited. Areas are told apart by SMB1/SMBLL's object stream
@@ -1012,7 +1012,7 @@ here.
     runs `SMASPort --pack DIR --play level:NAME` (or `--play SPEC`).
   - Checks: `SMASEditor --self-test` (`--start-only` for these alone) and
     `Tools/EditorScripts/test_marks.txt`.
-  **E7 (the SMB3 level editor) started 2026-10-08**, plan in
+  **E7 (the SMB3 level editor) is complete, 2026-10-09**, plan in
   `docs/EDITOR_PLAN.md` ("E7: what the research found", "E7: the steps").
   Step 1, the format: `Packs/Smb3Area.h` decodes an area (the 13-byte
   header, the alternate-area group, 3/4/5-byte objects -- the size is the
@@ -1051,6 +1051,9 @@ here.
   added or moved is slotted in at its screen (`PlaceSprite`), never the
   whole list re-sorted: `CODE_29A188` never spawns an entry after a later
   screen's, and 4-3 has one. `Tools/EditorScripts/smb3_vertical_edit.txt`.
+  Step 5, the done-when: `Smb3AreaCheck`'s round trip, an edited area the
+  same in the editor as in the game, and the template level playing to
+  its clear (`SMASEditor --self-test`).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

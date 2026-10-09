@@ -2911,3 +2911,26 @@ them; the canvas, the editing and "Play from here" were horizontal-only.
     onto screen 3 with the game's loader drawing it at the editor's cell both
     times, undone back to the bytes it started with, a Goomba added and moved
     across screens and deleted, the level byte-identical again.
+
+### E7, step 5: the done-when -- E7 complete (2026-10-09)
+
+- **Step 1's round trip:** `Smb3AreaCheck` -- all 211 areas decode (11,052
+  objects), encode back byte-identically (levels and sprite lists), and the
+  loader reads every entry where the codec places it, to the same `$FF`.
+- **An edited area renders the same in the editor as in the game:**
+  `SMASEditor --self-test` -- 1-1 with ? blocks added is the game's picture
+  of it in 1-1's slot (0 pixels differ; 531 from the cartridge's 1-1), and
+  4-3's vertical shaft drawn from its own bytes is the game's (0 differ).
+  `smb3_vertical_edit.txt` checks an object moved across a vertical area's
+  screens is drawn by the game's loader at the editor's cell.
+- **A new SMB3 level plays:** the template, as a pack level, loads from the
+  pack, and running and jumping clears it (into the end card).
+- **Unchanged:** the full self-test (42), the seven editor scripts,
+  `Smb3AreaCheck --sweep` / `--catalog`, `PackCheck` and `Smb3Probe
+  --panel-ab 60 --vanilla-pack` (77/77).
+- **E7 is complete.** Left over from its steps:
+  - A size is set in the inspector, not by dragging an edge (as E5's).
+  - "Play from here" is offered in the area a level starts in only.
+  - 17 objects of the cartridge's areas are outlined by the loader's write
+    log but not cross-checked: taking any of them out stops its area
+    loading as itself, so the removal comparison has nothing to compare.
