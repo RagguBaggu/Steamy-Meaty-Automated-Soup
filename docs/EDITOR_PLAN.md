@@ -2853,6 +2853,8 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
     jumping into it).
   - The full self-test (42), the five other editor scripts, `PackCheck`, and
     `Smb3Probe --panel-ab 60 --vanilla-pack` (77/77) are unchanged.
-- **For the cartridge:** a Mario who misses the end card walks off the right
-  edge and the level does not end (seen while writing the template's check).
-  Whether the cartridge does the same is an open question.
+- **The goal, as the cartridge has it:** the stage end's right edge is an
+  invisible wall until Mario collects the end card (the user, on the
+  cartridge). The port does the same: a Mario who passed under the card
+  stood at X 2792, the wall, with the timer running. So the template's check
+  walks under the card and jumps into it.
