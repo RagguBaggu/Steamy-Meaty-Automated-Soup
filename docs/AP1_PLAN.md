@@ -839,11 +839,19 @@ fireball thaws, with a logic need.
   blocks resting on bricks, 3-7, 4-2, 5-1, 5-5, 7-9, World 7 Fortress 1 and
   the World 8 Fortress). `REJECT`/`ACCEPT` are empty: **the user's review of
   the list is still to come**. `--check` fails when `logic_big.py` is stale.
+- **The review sheets:** `APWorld/tools/review_big.py` draws every candidate
+  on its schematic, boxed and numbered (1-63 across the three games), one PNG
+  per game in `build/big-review/`, with `numbers.txt` giving each number's ID;
+  the user answers by number, and the answers go into `REJECT`/`ACCEPT`. In
+  SMB1's and The Lost Levels' schematics `B` is now only a plain brick
+  (`DATA_03AB5E`'s tiles) and `b` any other tile `BumpBlock` would break
+  (ground and the like, never hit from below): the model breaks both, the
+  sheets draw `b` as ground.
 - **The Lost Levels' water blocks.** 9-1's bonus room is a water area with six
   coin ?-blocks, and no head hit bumps anything in a water area (the head
   probe's `currentLevelType_ != 0` test, `CODE_0DE2ED`, as in SMB1). They can
   never be checked, so `logic_big.NEVER` leaves them out as locations, like
-  SMB3's impossible blocks. Worth one look on the cartridge.
+  SMB3's impossible blocks, until the cartridge confirms it (below).
 - **The frozen coins were mis-scanned.** The scanner took tile `$56` as the ice
   tileset's frozen coin. The fireball code (`CODE_27B777`) thaws `$56` into
   kind `$10` and `$55` into kind `$11`, and `DATA_2184E6` makes those `$66`
@@ -859,11 +867,14 @@ fireball thaws, with a logic need.
 - **Fire.** `resolve.py` puts every `ice` location under `logic_smb3.py`'s new
   `fire` need, the second Progressive Power-Up (which a big need is part of).
   A location may now be on two need lists (`SMB3_NEED_OF` keeps a list).
-- **Open (the user's call):** whether "big" or "fire" should also need a
-  mushroom or a flower to be had before the location. Receiving the unlock
-  makes no one grow and a death leaves the player small, so the item alone
-  means "can be big if he finds a mushroom"; `bigreach.py` and the comments in
-  `logic_big.py` say per area whether a power-up block comes first.
+- **Decided (the user, 2026-10-08):** "big" and "fire" are the unlocks alone.
+  The logic never looks for a mushroom or a flower in the level, since the
+  player carries Mario's power-up state between levels; the tools no longer
+  report power-up blocks.
+- **Decided (the user, 2026-10-08):** 9-1's water-area blocks stay excluded
+  until someone confirms on the cartridge that they cannot be hit. **To
+  confirm later.** If they can be, drop them from `NEVER` (`resolve_big.py`'s
+  water tier).
 - Tests: `test_logic.py` (every listed ID in the catalogue; SMB1's world 1 free
   but for its bricks, which open with one Progressive Power-Up; each game's
   brick locations' rule false with none and true with one; each frozen coin

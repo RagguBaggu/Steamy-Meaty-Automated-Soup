@@ -3816,6 +3816,7 @@ struct SmbScanGame {
     int firstHardWorld; // -1: none
     uint32_t levelRelPtrs, levelIds, worldLevelIndex, spriteRel, spriteLo, spriteHi;
     std::vector<uint8_t> coins, blocks;
+    std::vector<uint8_t> bricks; // the plain bricks, per level type (DATA_03AB5E / its SMBLL twin)
 };
 
 // One scanned area, for ScanSmbAreas' caller (the schematics): its area
@@ -3951,7 +3952,8 @@ std::vector<Randomizer::Pickup> ScanSmb1Pickups(const SmbAreaVisitor& visit = {}
                         S::kROM_WorldLevelIndexTable, S::kROM_LevelData_SpriteDataRelativePtrs,
                         S::kROM_LevelData_SpriteDataPtrs_Lo, S::kROM_LevelData_SpriteDataPtrs_Hi,
                         {0xE9, 0xEA},
-                        {0xE8, 0xE7, 0x62, 0x63, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61}};
+                        {0xE8, 0xE7, 0x62, 0x63, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61},
+                        {0x26, 0x51, 0x52, 0x8C}};
     return ScanSmbAreas(r, r.cart->Smb1(), g, visit);
 }
 
@@ -3968,7 +3970,8 @@ std::vector<Randomizer::Pickup> ScanSmbllPickups(const SmbAreaVisitor& visit = {
                         S::kROM_LevelData_SpriteDataPtrs_Lo, S::kROM_LevelData_SpriteDataPtrs_Hi,
                         {0xEA, 0xEB},
                         {0xE8, 0xE9, 0xE7, 0x5C, 0x5D, 0x5E, 0x5F, 0x50, 0x51, 0x52, 0x53,
-                         0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x60, 0x61}};
+                         0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x60, 0x61},
+                        {0x2B, 0x49, 0x4A, 0x86}};
     return ScanSmbAreas(r, r.cart->Smbll(), g, visit);
 }
 
@@ -4826,7 +4829,9 @@ void WriteSmb3Schematics(const std::string& dir) {
 // one file per area, `<dir>/<world>-<level>_<area>.txt`, each cell its
 // metatile as the player's collision takes it (Game::PlayerTileKind) -- '#'
 // solid, 'B' a brick (solid; a big player's head breaks it, BumpBlock; in a
-// water area nothing is bumped, so it is '#'), 'h' an invisible block
+// water area nothing is bumped, so it is '#'), 'b' any other tile BumpBlock
+// breaks the same way (ground and the like, almost never hit from below),
+// 'h' an invisible block
 // (passed through, bumped from below), 'v' a vine, '.' passed through --
 // and the locations, 'o' a coin, '?' a block and 'H' an invisible one. The
 // rows are the $0500 buffer's 13 (row 0 at Y $20: above it is open, below
@@ -4837,7 +4842,7 @@ void WriteSmbSchematics(uint8_t game, const std::string& dir) {
     int written = 0;
     std::map<uint8_t, int> bricks; // what the 'B's were, by tile
     const char* gameName = game == 0 ? "SMB1" : "Lost Levels";
-    const auto visit = [&](const SmbScanGame&, const SmbScannedArea& a) {
+    const auto visit = [&](const SmbScanGame& g, const SmbScannedArea& a) {
         int columns = 1;
         for (const auto& [key, tile] : *a.tiles) {
             if (tile != 0x00) columns = std::max(columns, static_cast<int>(key >> 4) + 1);
@@ -4856,7 +4861,8 @@ void WriteSmbSchematics(uint8_t game, const std::string& dir) {
             } else if (kind == Games::Guest::Tile::Solid || (kind == Games::Guest::Tile::Block && a.water)) {
                 c = '#';
             } else if (kind == Games::Guest::Tile::Block) {
-                c = 'B';
+                const bool brick = std::find(g.bricks.begin(), g.bricks.end(), tile) != g.bricks.end();
+                c = brick ? 'B' : 'b';
                 ++bricks[tile];
             } else if (kind == Games::Guest::Tile::Hidden) {
                 c = 'h';

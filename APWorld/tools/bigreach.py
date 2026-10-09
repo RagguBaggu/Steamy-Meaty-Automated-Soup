@@ -29,9 +29,9 @@ flight, so it reports in three tiers:
   fire       an SMB3 frozen coin ('f', kind "ice"): a fireball's to thaw
              (logic_smb3.py's "fire", from resolve.py), not this model's.
 
-Each area's report also says whether a power-up block is reached small from
-its start: a big need is only met in that area if a mushroom can be had
-before it (the tier unlock alone does not grow anyone).
+A big need is the power-up unlock alone, never a mushroom in the level: the
+player carries Mario's power-up state between levels (the user's call,
+2026-10-08), so the model does not look for power-up blocks.
 """
 import json
 import pathlib
@@ -48,17 +48,16 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 # 0:RY,70:RYB); SMB3's 71 px standing and 86 px after 40 frames' run
 # (Smb3Probe --trace). Five cells up is the running jump in both.
 GAMES = {
-    "smb1": {"dir": "smb1-schematics", "jump": 5, "reach": 6, "coin_on": "B?H"},
-    "smbll": {"dir": "smbll-schematics", "jump": 5, "reach": 6, "coin_on": "B?H"},
+    "smb1": {"dir": "smb1-schematics", "jump": 5, "reach": 6, "coin_on": "Bb?H"},
+    "smbll": {"dir": "smbll-schematics", "jump": 5, "reach": 6, "coin_on": "Bb?H"},
     "smb3": {"dir": "smb3-schematics", "jump": 5, "reach": 6, "coin_on": "B"},
 }
 
 PASSABLE = set(".ovhH=")    # '=' is a floor only: passed from below and the side
-SUPPORT = set("#B?/=fm")    # stood on (SMB3's frozen coins and Munchers are ice blocks)
-BUMPABLE = set("B?H")       # a head hit does something
+SUPPORT = set("#Bb?/=fm")    # stood on (SMB3's frozen coins and Munchers are ice blocks)
+BUMPABLE = set("Bb?H")      # a head hit does something ('b': SMB1's other breakable tiles)
 SKY = 3                     # rows above the area the player may be in (not in water)
 ROOM = 24                   # cells in an open space that the "open" runs start in
-POWERUP = re.compile(r"\((power-up|mushroom or flower|mushroom or leaf)\)")
 
 
 def load(path):
@@ -126,7 +125,7 @@ class Area:
                 c = self.grid[y][x]
                 if c == "H" and (x, y) not in changed:
                     new[x, y] = "="   # stood on; not in the way (he need not have hit it)
-                elif c == "B" and big and (x, y) not in changed:
+                elif c in "Bb" and big and (x, y) not in changed:
                     new[x, y] = "."
             if not new:
                 return visited, bumped, changed
@@ -259,7 +258,7 @@ def analyse(path, game):
         for size in ("small", "big"):
             runs[name, size] = area.run(seeds, size == "big")
     result = {"area": path.stem, "head": data["head"], "big": [], "big-open": [], "unreached": [], "water": [],
-              "fire": [], "powerup_small": False}
+              "fire": []}
     for loc in data["locs"]:
         if loc["kind"] == "ice":
             result["fire"].append(loc)    # (fire is the second tier: a big player too)
@@ -268,8 +267,6 @@ def analyse(path, game):
             result["water"].append(loc)   # CODE_03E360: no head hit bumps in a water area
             continue
         got = {k: area.collects(loc, *v) for k, v in runs.items()}
-        if POWERUP.search(loc["name"]) and got["start", "small"]:
-            result["powerup_small"] = True
         if got["start", "small"]:
             continue
         if got["start", "big"]:
@@ -321,7 +318,6 @@ def main():
         if not any(r[t] for t in totals):
             continue
         print(f"{r['area']}: {r['head']}")
-        print(f"  a power-up reached small from the start: {'yes' if r['powerup_small'] else 'NO'}")
         for tier in totals:
             for loc in r[tier]:
                 totals[tier] += 1

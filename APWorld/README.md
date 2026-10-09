@@ -37,6 +37,7 @@ build/windows-release/Release/RandomizerCheck.exe --smb3-schematics build/smb3-s
 py -3.13 APWorld/tools/resolve.py
 py -3.13 APWorld/tools/resolve_big.py
 py -3.13 APWorld/tools/bigreach.py smb1 --crops     # the candidates, with crops, to review
+py -3.13 APWorld/tools/review_big.py                # the candidates as numbered PNGs (build/big-review)
 ```
 
 To play: put `dist/smas.apworld` in an Archipelago install's
