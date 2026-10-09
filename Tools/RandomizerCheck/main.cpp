@@ -5607,6 +5607,48 @@ void CheckItemClassTints() {
         r.Shot(house ? "tints_smb3_house" : "tints_smb3_11");
         Check(in && total.Ok(), std::string("SMB3: ") + (house ? "world 1's Toad house, its three chests" : "1-1, walked into") +
                                     ", " + total.Text());
+        // Only the 192 rows above the status bar show the level: a pickup
+        // 192-239 rows below the camera is under the bar, and a tint on its
+        // cell's words would colour the bar's own words, the level's map
+        // wrapping onto them. 1-1's camera rests at the bottom, where those
+        // rows are past the level, so it is moved up for one tint pass at a
+        // time (and put back): no pickup in that band may be tinted, and
+        // the ones above it still are.
+        if (house == 0 && in) {
+            auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | (a & 0xFFFF), v); };
+            auto& g = r.cart->Smb3();
+            const uint8_t lo = static_cast<uint8_t>(w8(0x0216)), hi = static_cast<uint8_t>(w8(0x0217));
+            const int cameraX = w8(0x0211) * 256 + w8(0x0210);
+            int band = 0, bandTinted = 0, above = 0, aboveTinted = 0;
+            const int area = Randomizer::Smb3AreaIndex(g.DebugAreaData());
+            for (int cameraY = 0x20; cameraY <= 0xF0 && area >= 0; cameraY += 0x10) {
+                put(0x0216, static_cast<uint8_t>(cameraY));
+                put(0x0217, static_cast<uint8_t>(cameraY >> 8));
+                g.UpdateCheckTints();
+                for (const auto& pk : Randomizer::PickupsInArea(3, static_cast<uint8_t>(area), false)) {
+                    const int k = pk.position;
+                    const int x = (k / 0x1B0) * 256 + ((k % 0x1B0) & 0x0F) * 16, y = ((k % 0x1B0) >> 4) * 16;
+                    if (x - cameraX < 0 || x - cameraX >= 240 || g.DebugLevelTile(x, y) != pk.tile) continue;
+                    const bool tinted = r.ppu.BgTintAt(r.ppu.BgTilemapWordAddress(0, (x & 0x1FF) >> 3, (y & 0x1FF) >> 3)) != 0;
+                    if (y - cameraY >= 192 && y - cameraY < 240) {
+                        ++band;
+                        bandTinted += tinted;
+                    } else if (y - cameraY >= 0 && y - cameraY < 176) {
+                        ++above;
+                        aboveTinted += tinted;
+                    }
+                }
+            }
+            put(0x0216, lo);
+            put(0x0217, hi);
+            g.UpdateCheckTints();
+            char what[200];
+            std::snprintf(what, sizeof what,
+                          "SMB3: 1-1 with the camera moved up, %d of %d pickups under the status bar's rows tinted (none may be), %d of %d "
+                          "above them",
+                          bandTinted, band, aboveTinted, above);
+            Check(band > 0 && bandTinted == 0 && above > 0 && aboveTinted == above, what);
+        }
     }
 
     // SMB3's giant ?-blocks are sprites: one put in a free slot on 1-1's
@@ -13501,6 +13543,18 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2HostTransitions();
         g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
+    } else if (g_only == "tmpdump3") { // TEMP
+        Rig r;
+        if (r.Boot(FreshDir("smas_tmpdump3")) && EnterSmb3OneOne(r)) {
+            for (int f = 0; f < 120; ++f) r.Frame(0);
+            FILE* f = std::fopen("build/smb2u-scratch/p3/lvl_vram.bin", "wb");
+            std::fwrite(r.ppu.DebugVRAM(), 1, 0x10000, f);
+            std::fclose(f);
+            f = std::fopen("build/smb2u-scratch/p3/lvl_cgram.bin", "wb");
+            std::fwrite(r.ppu.DebugCGRAM(), 1, 512, f);
+            std::fclose(f);
+            r.Shot("tmpdump3");
+        }
     } else if (g_only == "guestsurfaces") {
         for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Peach,
                                Randomizer::Character::Smb3Mario}) {

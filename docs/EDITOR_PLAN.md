@@ -3933,9 +3933,11 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
   map wraps below that onto the rows the bar draws from, so its words got
   tagged (464 page pixels in the bar). The tagger now stops at 192
   (`SMB3/ReskinTags.cpp`): 151,756 theirs, 0 not. SMB3's check colours
-  (`Randomizer.cpp`, `UpdateCheckTints`) use the same 240 rows. They were
-  not changed in this step: a check cell in those rows would tint the
-  bar's words.
+  (`Randomizer.cpp`, `UpdateCheckTints`) had the same 240 rows, and with
+  the camera moved up 1-1 tinted 9 of 9 pickups under the bar. They stop
+  at 192 too (2026-10-09; the Toad house chests' scan with them), and
+  `RandomizerCheck --only tints` now moves 1-1's camera up and requires
+  none tinted there (0 of 9) and all above (15 of 15).
 - **Untagged output bit-identical:** `SMASEditor --shot` from a build of
   `fc783d9` (before E9; a worktree in `build/e9base`) and from this one, on
   the 17 levels of step 1: 17 of 17 identical. The whole-state gate

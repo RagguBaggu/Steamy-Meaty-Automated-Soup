@@ -805,8 +805,12 @@ void Game::UpdateCheckTints() {
     if (options_.itemClasses && tintInLevel_) {
         const int cameraX = R8(0x0211) * 256 + R8(0x0210), cameraY = R8(0x0217) * 256 + R8(0x0216);
         const bool vertical = R8(Ram::Level_IsVerticalLevelFlag) != 0;
+        // Only the rows above the status bar (its raster split blanks rows
+        // 192-193 and draws the bar from BG1's own map below them): a cell
+        // further down would tint the bar's words, the level's map wrapping
+        // onto them (as ReskinTags.cpp's tagger).
         auto onScreen = [&](int x, int y) {
-            return x - cameraX >= -16 && x - cameraX < 256 && y - cameraY >= -16 && y - cameraY < 240;
+            return x - cameraX >= -16 && x - cameraX < 256 && y - cameraY >= -16 && y - cameraY < 192;
         };
         auto add = [&](int x, int y, Randomizer::ItemClass c) {
             checkTints_.AddMetatile(ppu_, 0, (x & 0x1FF) >> 3, (y & 0x1FF) >> 3, c);
@@ -832,7 +836,7 @@ void Game::UpdateCheckTints() {
         if (R8(Ram::Global_TilesetFromHeader) == 0x07 && (checkWhiteHouse_ != 0 || checkPanel_ != 0)) {
             for (int y = 0; y < 0x1B0; y += 0x10) {
                 for (int x = 0; x < 0x100; x += 0x10) {
-                    if (GuestLevelTile(x, y) != 0x81) continue;
+                    if (!onScreen(x, y) || GuestLevelTile(x, y) != 0x81) continue;
                     const uint8_t chest = static_cast<uint8_t>(x < 0x60 ? 0 : x < 0x90 ? 1 : 2);
                     const uint32_t id = checkWhiteHouse_ != 0 ? Randomizer::Smb3WhiteHouseLocation(checkWhiteHouse_)
                                                               : Randomizer::Smb3ChestLocation(checkPanel_, chest);
