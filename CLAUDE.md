@@ -1083,7 +1083,14 @@ here.
   `Soup::RomLayer::Level`, its data read in its own bank
   (`Game::LevelDataBank`), entered at the preview and left at a clear as the
   randomizer's shuffle is (`SMB2U/PackLevels.cpp`, `Options::levelSource`);
-  the relocation A/B is 115/115 identical.
+  the relocation A/B is 115/115 identical. Step 3, the canvas:
+  `Editor::ReadSmb2Layout` reads the current sublevel's buffer and
+  `RenderSmb2Layout` draws it through the column builders' Map16 rules;
+  `BuildSmb2AreaCanvas` installs a pack level alone and streams a sublevel
+  in, each object's outline being the cells its object pass wrote
+  (`Game::DebugLogLayoutWrites`, over SMB2U's new
+  `RegisterMachine::SetDebugWriteWatch`). `SMASEditor --self-test
+  --smb2-only`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

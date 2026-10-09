@@ -118,8 +118,9 @@ constexpr uint8_t kDATA_15A230[] = {0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0x70, 0x
 
 class LevelDecoder : RegisterMachine {
 public:
-    explicit LevelDecoder(Soup::Bus& bus, Game::StreamLog* log = nullptr, uint8_t bank = 0x11)
-        : RegisterMachine(bus, "LevelLoad"), streamLog_(log) {
+    explicit LevelDecoder(Soup::Bus& bus, Game::StreamLog* log = nullptr, uint8_t bank = 0x11,
+                          std::vector<Game::LayoutWrite>* layoutLog = nullptr)
+        : RegisterMachine(bus, "LevelLoad"), streamLog_(log), layoutLog_(log ? layoutLog : nullptr) {
         dataBank = bank;
     }
 
@@ -2039,6 +2040,15 @@ private:
     // CODE_12F610 ($12F60C): the same with the screen $E9 already set (a
     // vase interior's stream).
     void CODE_12F610() {
+        // Not in the cartridge: the object pass's writes, by entry
+        // (Game::DebugLogLayoutWrites).
+        struct Watch {
+            LevelDecoder& d;
+            explicit Watch(LevelDecoder& decoder) : d(decoder) {
+                if (d.layoutLog_) d.SetDebugWriteWatch(&LevelDecoder::LogWrite, &d);
+            }
+            ~Watch() { d.SetDebugWriteWatch(nullptr, nullptr); }
+        } watch(*this);
         for (;;) {
             y = R8(0x04);
             for (;;) { // CODE_12F612
@@ -5068,6 +5078,11 @@ private:
     // ROUTINES
 
     Game::StreamLog* streamLog_ = nullptr; // not in the cartridge (Game::DebugLogObjectStream)
+    std::vector<Game::LayoutWrite>* layoutLog_ = nullptr; // nor this (Game::DebugLogLayoutWrites)
+    static void LogWrite(void* context, uint32_t address) {
+        LevelDecoder& d = *static_cast<LevelDecoder*>(context);
+        if (!d.streamLog_->empty()) d.layoutLog_->push_back({static_cast<uint32_t>(d.streamLog_->size() - 1), address});
+    }
 };
 
 } // namespace
@@ -5077,11 +5092,11 @@ void Game::ClearLevelBuffer_CODE_12F240() {
 }
 
 void Game::DecodeAllSublevels_CODE_12F4F1() {
-    LevelDecoder(bus_, debugStreamLog_, LevelDataBank()).DecodeAllSublevels();
+    LevelDecoder(bus_, debugStreamLog_, LevelDataBank(), debugLayoutLog_).DecodeAllSublevels();
 }
 
 void Game::LoadCurrentSublevel_CODE_12FAD5() {
-    LevelDecoder(bus_, debugStreamLog_, LevelDataBank()).LoadCurrentSublevel();
+    LevelDecoder(bus_, debugStreamLog_, LevelDataBank(), debugLayoutLog_).LoadCurrentSublevel();
 }
 
 void Game::GenerateSubspaceLevelData() {
@@ -5089,7 +5104,7 @@ void Game::GenerateSubspaceLevelData() {
 }
 
 void Game::LoadGenericVaseLevelData() {
-    LevelDecoder(bus_, debugStreamLog_, LevelDataBank()).LoadGenericVase();
+    LevelDecoder(bus_, debugStreamLog_, LevelDataBank(), debugLayoutLog_).LoadGenericVase();
 }
 
 void Game::HandleLevelDataHacks() {

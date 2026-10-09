@@ -40,7 +40,7 @@ struct LevelCanvas {
 };
 
 // The canvas of the level `start` names in `gameX2`'s game (2 SMB1, 4 The
-// Lost Levels, 8 SMB3), entered on `machine`'s cartridge by its own test
+// Lost Levels, 6 SMB2, 8 SMB3), entered on `machine`'s cartridge by its own test
 // start (Cartridge::StartTestLevel). Leaves the cartridge mid-level: the
 // caller powers it on again.
 //  - SMB1/SMBLL: the game's own column pipeline builds the level ahead a
@@ -54,7 +54,10 @@ struct LevelCanvas {
 //    DATA_218200, a page flag $2000 on) and turned into its four tiles by
 //    the tileset's Map16 table (DATA_21CE5A/DATA_21CE80), as CODE_209D7A
 //    builds a column (a vertical level's screens from DATA_21823C).
-// Both draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes. A
+//  - SMB2: its decoder, too, leaves every sublevel in RAM; the sublevel the
+//    level starts in is read (ReadSmb2Layout) once the player is in normal
+//    play.
+// All draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes. A
 // vertical SMB3 level is drawn one screen wide and its screens tall
 // (LevelCanvas::vertical).
 // `eachFrame`, when given, runs before each of the start's frames: what sets
@@ -198,6 +201,56 @@ struct Smb3AreaCanvas {
 };
 std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
                                                   uint8_t tileset, std::string& error);
+
+// SMB2 sublevels (E8 step 3). The decoder leaves each sublevel in its own
+// buffer: screen s at DATA_11AAF0/11AAFB/11AB06[s] plus the sublevel's offset
+// DATA_11AB11 in the high byte, 15 rows of 16 metatiles (row << 4 | column),
+// a flag plane $7000 on. A horizontal sublevel's screens lie side by side,
+// a vertical one's stacked.
+struct Smb2Layout {
+    static constexpr int kScreenRows = 15;
+    bool vertical = false;
+    int screens = 0;
+    uint8_t world = 0;      // $0635: world 4 recolours its flagged cells
+    bool pyramid = false;   // $0773: the pyramid's flagged cells use their own tiles
+    std::vector<uint8_t> tiles, flags;  // row * Columns() + column
+    std::vector<uint32_t> addresses;    // each cell's in WRAM
+    int Columns() const { return vertical ? 16 : screens * 16; }
+    int Rows() const { return vertical ? screens * kScreenRows : kScreenRows; }
+    size_t Index(int column, int row) const {
+        return static_cast<size_t>(row) * static_cast<size_t>(Columns()) + static_cast<size_t>(column);
+    }
+};
+// The current sublevel's ($0534) as the decoder left it.
+Smb2Layout ReadSmb2Layout(const Soup::Bus& bus);
+// A cell's four BG1 words (top-left, top-right, bottom-left, bottom-right)
+// as CODE_14F24C / CODE_14EC4C pick them: an unflagged tile from
+// DATA_11AD64's table for its top two bits, a flagged one from DATA_15A4C8's,
+// with world 4's and the pyramid's changes.
+std::array<uint16_t, 4> Smb2CellWords(const Soup::Bus& bus, const Smb2Layout& layout, int column, int row);
+// The cell an address of the layout (or its flag plane) is; false if none.
+bool Smb2CellOfAddress(const Smb2Layout& layout, uint32_t address, int& column, int& row);
+// `layout` drawn with BG1's characters at `chrBase` (words) in `vram` and
+// `cgram`'s palettes, over the backdrop colour.
+LevelCanvas RenderSmb2Layout(const Smb2Layout& layout, const Soup::Bus& bus, const uint8_t* vram, const uint8_t* cgram,
+                             uint32_t chrBase);
+// One SMB2 sublevel as the game builds it from a pack level's own bytes: the
+// game started in 1-1, the level installed alone (Packs::Installed, its
+// rows of the area tables over its host's), and its sublevel `sublevel`
+// streamed in as the loader does (Game::DebugStreamLevel), the object pass's
+// writes logged by entry (DebugLogObjectStream / DebugLogLayoutWrites).
+// Every entry's footprint is the cells it wrote in its sublevel's last pass.
+// Leaves the cartridge mid-level and the level in the free banks: the caller
+// powers on and clears them (Packs::ClearExpansion).
+struct Smb2AreaCanvas {
+    LevelCanvas picture;
+    Smb2Layout layout;
+    std::vector<uint8_t> vram, cgram;
+    uint32_t chrBase = 0;
+    std::vector<Smb3Footprint> entries; // by Packs::Smb2AreaData::entries index
+};
+std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Level& level,
+                                                  int sublevel, std::string& error);
 
 // `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
 // layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from

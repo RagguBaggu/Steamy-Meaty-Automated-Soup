@@ -10,10 +10,14 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/Common/PlayerCheats.h"
 #include "Games/SMB1/Game.h"
+#include "Games/SMB2U/Game.h"
 #include "Games/SMB3/Game.h"
 #include "Games/SMBLL/Game.h"
 #include "Packs/Graphics.h"
+#include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Runtime.h"
+#include "Packs/Smb2Area.h"
 #include "Packs/Smb3Area.h"
 #include "Platform/Machine.h"
 
@@ -309,6 +313,27 @@ std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Mac
     return canvas;
 }
 
+std::optional<LevelCanvas> BuildSmb2(Games::SMAS::Cartridge& cart, Platform::Machine& machine,
+                                     const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
+    bool levelRan = false;
+    const bool in = EnterLevel(cart, machine, 6, start, [&] {
+        const bool ran = levelRan;
+        levelRan = false;
+        cart.Smb2u().SetDebugFrameHook([&levelRan](bool after) {
+            if (after) levelRan = true;
+        });
+        return Games::PlayerInNormalPlay(6, machine.bus.Wram(), ran);
+    }, eachFrame);
+    cart.Smb2u().SetDebugFrameHook(nullptr);
+    if (!in) {
+        error = "the level did not load";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+    return RenderSmb2Layout(ReadSmb2Layout(machine.bus), machine.bus, bg->vram, bg->cgram, bg->chrBase);
+}
+
 } // namespace
 
 namespace {
@@ -447,6 +472,7 @@ std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::M
                                        const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
     if (gameX2 == 2) return BuildSmb(cart.Smb1(), cart, machine, gameX2, start, error, eachFrame);
     if (gameX2 == 4) return BuildSmb(cart.Smbll(), cart, machine, gameX2, start, error, eachFrame);
+    if (gameX2 == 6) return BuildSmb2(cart, machine, start, error, eachFrame);
     if (gameX2 == 8) return BuildSmb3(cart, machine, start, error, eachFrame);
     error = "no canvas for this game yet";
     return std::nullopt;
@@ -590,6 +616,206 @@ std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, 
     canvas.picture.vertical = layout->vertical;
     canvas.stage = std::move(*stage);
     canvas.layout = std::move(*layout);
+    return canvas;
+}
+
+namespace {
+
+constexpr uint32_t kDATA_11AAF0 = 0x11AAF0; // a buffer screen's address, low
+constexpr uint32_t kDATA_11AAFB = 0x11AAFB; // high (plus the sublevel's offset)
+constexpr uint32_t kDATA_11AB06 = 0x11AB06; // bank
+constexpr uint32_t kDATA_11AB11 = 0x11AB11; // each sublevel's offset
+constexpr uint32_t kDATA_11AD64 = 0x11AD64; // an unflagged tile's Map16 table, by its top two bits: low
+constexpr uint32_t kDATA_11AD68 = 0x11AD68; // high (bank $11)
+constexpr uint32_t kDATA_15A4C8 = 0x15A4C8; // the flagged tiles' table (bank $15)
+constexpr int kSmb2MaxScreens = 11;         // DATA_11AAF0's
+
+uint32_t Smb2Map16Entry(const Soup::Bus& bus, uint8_t tile, bool flagged) {
+    if (flagged) {
+        const uint32_t table = 0x150000u | bus.Read8(kDATA_15A4C8) | (static_cast<uint32_t>(bus.Read8(kDATA_15A4C8 + 1)) << 8);
+        return table + tile * 8u;
+    }
+    const uint32_t table = 0x110000u | bus.Read8(kDATA_11AD64 + (tile >> 6u)) |
+                           (static_cast<uint32_t>(bus.Read8(kDATA_11AD68 + (tile >> 6u))) << 8);
+    return table + (tile & 0x3Fu) * 8u;
+}
+
+} // namespace
+
+Smb2Layout ReadSmb2Layout(const Soup::Bus& bus) {
+    Smb2Layout layout;
+    layout.vertical = bus.Read8(0x7E00EB) == 0; // Level_IsHorizontalLevelFlag
+    layout.screens = std::min(bus.Read8(0x7E0541) + 1, kSmb2MaxScreens); // Level_ScreensInLvl
+    layout.world = bus.Read8(0x7E0635);
+    layout.pyramid = (bus.Read8(0x7E0773) & 0x0F) != 0;
+    const uint8_t offset = bus.Read8(kDATA_11AB11 + bus.Read8(0x7E0534));
+    const size_t cells = static_cast<size_t>(layout.Columns()) * static_cast<size_t>(layout.Rows());
+    layout.tiles.resize(cells);
+    layout.flags.resize(cells);
+    layout.addresses.resize(cells);
+    for (int s = 0; s < layout.screens; ++s) {
+        const uint32_t at = static_cast<uint32_t>(s);
+        const uint32_t base = bus.Read8(kDATA_11AAF0 + at) |
+                              (static_cast<uint32_t>(static_cast<uint8_t>(bus.Read8(kDATA_11AAFB + at) + offset)) << 8) |
+                              (static_cast<uint32_t>(bus.Read8(kDATA_11AB06 + at)) << 16);
+        for (int r = 0; r < Smb2Layout::kScreenRows; ++r) {
+            for (int c = 0; c < 16; ++c) {
+                const uint32_t address = base + static_cast<uint8_t>((r << 4) | c);
+                const uint32_t flag = (base & 0xFF0000u) | ((address + 0x7000u) & 0xFFFFu);
+                const size_t i = layout.vertical ? layout.Index(c, s * Smb2Layout::kScreenRows + r) : layout.Index(s * 16 + c, r);
+                layout.tiles[i] = bus.Read8(address);
+                layout.flags[i] = bus.Read8(flag);
+                layout.addresses[i] = address;
+            }
+        }
+    }
+    return layout;
+}
+
+std::array<uint16_t, 4> Smb2CellWords(const Soup::Bus& bus, const Smb2Layout& layout, int column, int row) {
+    const size_t i = layout.Index(column, row);
+    const bool flagged = layout.flags[i] != 0;
+    const uint32_t entry = Smb2Map16Entry(bus, layout.tiles[i], flagged);
+    std::array<uint16_t, 4> w{};
+    for (uint32_t k = 0; k < 4; ++k) w[k] = static_cast<uint16_t>(bus.Read8(entry + k * 2) | (bus.Read8(entry + k * 2 + 1) << 8));
+    for (uint16_t& v : w) {
+        if (flagged && !layout.vertical && layout.world == 0x03) {
+            v = static_cast<uint16_t>((v & 0x00FF) ^ 0x0A00); // CODE_14F370 (horizontal levels only)
+        } else if (flagged && layout.pyramid) {
+            v = static_cast<uint16_t>((v & 0x01FF) | 0x1800); // CODE_14F3A5 / CODE_14ECFE
+        }
+    }
+    return w;
+}
+
+bool Smb2CellOfAddress(const Smb2Layout& layout, uint32_t address, int& column, int& row) {
+    for (size_t i = 0; i < layout.addresses.size(); ++i) {
+        const uint32_t a = layout.addresses[i];
+        const uint32_t flag = (a & 0xFF0000u) | ((a + 0x7000u) & 0xFFFFu);
+        if (address != a && address != flag) continue;
+        column = static_cast<int>(i % static_cast<size_t>(layout.Columns()));
+        row = static_cast<int>(i / static_cast<size_t>(layout.Columns()));
+        return true;
+    }
+    return false;
+}
+
+LevelCanvas RenderSmb2Layout(const Smb2Layout& layout, const Soup::Bus& bus, const uint8_t* vram, const uint8_t* cgram,
+                             uint32_t chrBase) {
+    const Bg1 bg{vram, cgram, chrBase, 0};
+    LevelCanvas canvas;
+    canvas.vertical = layout.vertical;
+    canvas.screens = layout.vertical ? 1 : layout.screens;
+    canvas.height = layout.Rows() * 16;
+    canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(bg, 0));
+    for (int r = 0; r < layout.Rows(); ++r) {
+        for (int c = 0; c < layout.Columns(); ++c) {
+            const std::array<uint16_t, 4> w = Smb2CellWords(bus, layout, c, r);
+            DrawTile(canvas, bg, c * 16, r * 16, w[0]);
+            DrawTile(canvas, bg, c * 16 + 8, r * 16, w[1]);
+            DrawTile(canvas, bg, c * 16, r * 16 + 8, w[2]);
+            DrawTile(canvas, bg, c * 16 + 8, r * 16 + 8, w[3]);
+        }
+    }
+    return canvas;
+}
+
+std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Level& level,
+                                                  int sublevel, std::string& error) {
+    if (sublevel < 0 || static_cast<size_t>(sublevel) >= level.smb2Areas.size()) {
+        error = "no such sublevel";
+        return std::nullopt;
+    }
+    const Packs::Smb2Sublevel& area = level.smb2Areas[static_cast<size_t>(sublevel)];
+    std::string why;
+    const std::optional<Packs::Smb2AreaData> data = Packs::DecodeSmb2Area(area.level, area.enemies, level.smb2World, why);
+    if (!data) {
+        error = "the sublevel does not read: " + why;
+        return std::nullopt;
+    }
+    // In a level to build from: the test start's 1-1, in normal play.
+    const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec("smb2:1-1", error);
+    if (!request) return std::nullopt;
+    bool levelRan = false;
+    const bool in = EnterLevel(cart, machine, 6, request->start, [&] {
+        const bool ran = levelRan;
+        levelRan = false;
+        cart.Smb2u().SetDebugFrameHook([&levelRan](bool after) {
+            if (after) levelRan = true;
+        });
+        return Games::PlayerInNormalPlay(6, machine.bus.Wram(), ran);
+    });
+    if (cart.ActiveGameX2() == 6) cart.Smb2u().SetDebugFrameHook(nullptr);
+    if (!in) {
+        error = "SMB2 did not start";
+        return std::nullopt;
+    }
+    Games::SMB2U::Game& game = cart.Smb2u();
+    // The level alone, installed as a pack's.
+    Packs::Pack pack;
+    pack.id = "editor-canvas";
+    pack.levels.push_back(level);
+    Packs::ClearExpansion(machine.bus);
+    const std::shared_ptr<const Packs::Installed> installed = Packs::Installed::Install(pack, machine.bus, why);
+    const std::optional<Games::Smb2PackLevel> placed = installed ? installed->Smb2Source()(0xFF, 0) : std::nullopt;
+    if (!placed) {
+        error = "the level does not install: " + why;
+        return std::nullopt;
+    }
+    Soup::Bus& bus = machine.bus;
+    bus.Write8(0x7E0533, placed->host);                   // Level_CurrentLevel
+    bus.Write8(0x7E0635, placed->world);                  // Level_CurrentWorld
+    bus.Write8(0x7E0534, static_cast<uint8_t>(sublevel)); // Level_CurrentSublevelOfLevel
+    game.DebugUsePackLevel(placed);
+    const uint16_t stream = static_cast<uint16_t>(Packs::Smb2LevelDataAddress(bus, placed->host, static_cast<uint8_t>(sublevel)));
+    Games::SMB2U::Game::StreamLog log;
+    std::vector<Games::SMB2U::Game::LayoutWrite> writes;
+    game.DebugLogObjectStream(&log);
+    game.DebugLogLayoutWrites(&writes);
+    game.DebugStreamLevel();
+    game.DebugLogLayoutWrites(nullptr);
+    game.DebugLogObjectStream(nullptr);
+    game.DebugVBlank(); // (the palette, into CGRAM)
+    game.DebugUsePackLevel(std::nullopt);
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+
+    Smb2AreaCanvas canvas;
+    canvas.layout = ReadSmb2Layout(bus);
+    canvas.vram.assign(bg->vram, bg->vram + 0x10000);
+    canvas.cgram.assign(bg->cgram, bg->cgram + 512);
+    canvas.chrBase = bg->chrBase;
+    canvas.picture = RenderSmb2Layout(canvas.layout, bus, canvas.vram.data(), canvas.cgram.data(), canvas.chrBase);
+    // The sublevel's last pass: from the last time its first entry starts.
+    const uint8_t first = data->entries.empty() ? uint8_t{4} : data->entries.front().offset;
+    size_t pass = log.size();
+    for (size_t k = log.size(); k-- > 0;) {
+        if (log[k].first == stream && log[k].second == first) {
+            pass = k;
+            break;
+        }
+    }
+    std::map<uint8_t, size_t> byOffset;
+    for (size_t i = 0; i < data->entries.size(); ++i) byOffset[data->entries[i].offset] = i;
+    canvas.entries.resize(data->entries.size());
+    std::vector<std::vector<bool>> seen(data->entries.size());
+    const size_t cells = static_cast<size_t>(canvas.layout.Columns()) * static_cast<size_t>(canvas.layout.Rows());
+    for (const Games::SMB2U::Game::LayoutWrite& w : writes) {
+        if (w.entry < pass || w.entry >= log.size() || log[w.entry].first != stream) continue;
+        const auto it = byOffset.find(log[w.entry].second);
+        if (it == byOffset.end()) continue; // (the $FF)
+        int column = 0, row = 0;
+        if (!Smb2CellOfAddress(canvas.layout, w.address, column, row)) continue;
+        std::vector<bool>& mark = seen[it->second];
+        if (mark.empty()) mark.assign(cells, false);
+        const size_t cell = canvas.layout.Index(column, row);
+        if (mark[cell]) continue;
+        mark[cell] = true;
+        Smb3Footprint& f = canvas.entries[it->second];
+        if (f.Empty()) f.x0 = f.x1 = column, f.y0 = f.y1 = row;
+        f.x0 = std::min(f.x0, column), f.x1 = std::max(f.x1, column), f.y0 = std::min(f.y0, row), f.y1 = std::max(f.y1, row);
+        f.cells.emplace_back(column, row);
+    }
     return canvas;
 }
 

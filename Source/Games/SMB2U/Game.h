@@ -309,6 +309,14 @@ public:
     // pointer ($D9/$DA) and the offset of its first byte. Null stops it.
     using StreamLog = std::vector<std::pair<uint16_t, uint8_t>>;
     void DebugLogObjectStream(StreamLog* log) { debugStreamLog_ = log; }
+    // Debug (E8 step 3, the editor's object outlines): while set with
+    // DebugLogObjectStream, every write the object pass makes, as the index
+    // in the stream log of the entry being drawn and the address written.
+    struct LayoutWrite {
+        uint32_t entry;
+        uint32_t address;
+    };
+    void DebugLogLayoutWrites(std::vector<LayoutWrite>* log) { debugLayoutLog_ = log; }
     // Debug: M2 Unit 2's gate -- the terrain pass, then the level loader
     // CODE_1181A8 from CODE_1181E0 to SMB2U_UploadLayer3Graphics, exactly
     // as oracle_level.py's run_loader runs it in the cartridge's code
@@ -718,6 +726,7 @@ private:
     bool nmiEnabled_ = false;
     bool exitToShellRequested_ = false;
     StreamLog* debugStreamLog_ = nullptr; // DebugLogObjectStream: port state, not WRAM.
+    std::vector<LayoutWrite>* debugLayoutLog_ = nullptr; // DebugLogLayoutWrites: port state, not WRAM.
     // A content pack's level being played (Options::levelSource, Pack.cpp):
     // port state, not WRAM.
     std::optional<Smb2PackLevel> packLevel_;

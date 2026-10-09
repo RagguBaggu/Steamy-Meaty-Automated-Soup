@@ -3457,3 +3457,47 @@ and `ForeignStart` names no sublevel.
   - `Smb3Probe --map-ab` and `--panel-ab` 77/77;
   - `RandomizerCheck`, the editor self-test and scripts, and `PackCheck`
     (whose sample pack now has an SMB2 level and slot).
+
+### E8, step 3: the canvas from a level's own bytes (2026-10-09)
+
+- **The layout** (`Editor::ReadSmb2Layout`). The decoder leaves each
+  sublevel in its own buffer. Screen s of sublevel n is at
+  `DATA_11AAF0/11AAFB/11AB06[s]`, plus `DATA_11AB11[n]` in the high byte:
+  15 rows of 16 metatiles (`row << 4 | column`), with a flag plane `$7000`
+  on. A horizontal sublevel's screens lie side by side, a vertical one's
+  stacked (`LevelCanvas::vertical`, 240 pixels a screen).
+- **The drawing** (`Smb2CellWords`, `RenderSmb2Layout`), as the column and
+  row builders (`CODE_14F24C`, `CODE_14EC4C`) pick a cell's four words:
+  - an unflagged tile from `DATA_11AD64`/`DATA_11AD68`'s table for its top
+    two bits, in bank `$11`;
+  - a flagged one from `DATA_15A4C8`'s, in bank `$15`;
+  - the words in the order top-left, top-right, bottom-left, bottom-right
+    (not SMB1's or SMB3's order);
+  - world 4's flagged cells recoloured (horizontal levels only), and the
+    pyramid's flagged cells given their own tiles (`$0773`).
+  - A vase's flips are not drawn: the editor never shows the inside of a
+    vase.
+- **A pack level's sublevel** (`Editor::BuildSmb2AreaCanvas`):
+  1. 1-1's test start, played to normal play.
+  2. The level installed alone, as a pack's.
+  3. Its host, world and sublevel written.
+  4. `DebugUsePackLevel`, then `DebugStreamLevel`: the decoder, the
+     graphics, the Layer 2 header and the hacks, all from its own bytes.
+  5. One VBlank, for the palette.
+- **The outlines.** SMB2U's `RegisterMachine` has a write watch now
+  (`SetDebugWriteWatch`, null in play). While the object pass
+  (`CODE_12F610`) runs, `Game::DebugLogLayoutWrites` records each write
+  against the entry being drawn. An entry's footprint is the cells it wrote
+  in its sublevel's last pass: the decoder passes over every sublevel
+  first, so earlier passes are not counted.
+- **Checks** (`SMASEditor --self-test`; `--smb2-only` runs these alone):
+  - 1-1 (vertical) and 1-2 (horizontal), read from the layout once in normal
+    play, are what the screen shows at the camera (`$04BF/$04C1`,
+    `$CA/$CB`; the screen's top row is a pixel below it), at that exact
+    offset:
+    - 1-1: 1,560 of its 1,560 drawn pixels there;
+    - 1-2: 26,954 of 27,192 (the rest are under sprites).
+  - 1-1 copied into a pack and drawn from its own bytes has the game's
+    layout, with 0 pixels different. All 9 of its objects have a footprint.
+    The three `$10` objects have none, and that is right: small clouds
+    draw only in 3-1's sky cliff (`CODE_12EACF`).

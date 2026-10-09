@@ -69,7 +69,20 @@ protected:
 
     // --- memory ---------------------------------------------------------
     uint8_t R8(uint32_t address) const { return bus_.Read8(address & 0xFFFFFF); }
-    void W8(uint32_t address, uint8_t value) { bus_.Write8(address & 0xFFFFFF, value); }
+    void W8(uint32_t address, uint8_t value) {
+        if (writeWatch_) writeWatch_(writeWatchContext_, address & 0xFFFFFF);
+        bus_.Write8(address & 0xFFFFFF, value);
+    }
+    // Not in the cartridge (the editor's object outlines, docs/EDITOR_PLAN.md
+    // E8 step 3): told every address W8 writes, before it is written. Null in
+    // play.
+    using WriteWatch = void (*)(void* context, uint32_t address);
+    void SetDebugWriteWatch(WriteWatch watch, void* context) {
+        writeWatch_ = watch;
+        writeWatchContext_ = context;
+    }
+    WriteWatch writeWatch_ = nullptr;
+    void* writeWatchContext_ = nullptr;
     uint16_t R16(uint32_t address) const {
         return static_cast<uint16_t>(R8(address) | (R8(address + 1) << 8));
     }

@@ -127,6 +127,7 @@
 #include "Packs/Pack.h"
 #include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Smb2Area.h"
 #include "Packs/Smb3Area.h"
 #include "Packs/Runtime.h"
 #include "Packs/MapOverlay.h"
@@ -553,6 +554,7 @@ int main(int argc, char** argv) {
     bool mapsOnly = false; // --self-test's map checks alone
     bool startOnly = false; // --self-test's E1 step 4-5 checks alone ("Play from here", the marks, the port)
     bool smb3Only = false;  // --self-test's E7 checks alone (the SMB3 level editor)
+    bool smb2Only = false;  // --self-test's E8 checks alone (SMB2)
     bool randomizerMaps = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
@@ -561,6 +563,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--maps-only") == 0) mapsOnly = true;
         else if (std::strcmp(argv[i], "--start-only") == 0) startOnly = true;
         else if (std::strcmp(argv[i], "--smb3-only") == 0) smb3Only = true;
+        else if (std::strcmp(argv[i], "--smb2-only") == 0) smb2Only = true;
         else if (std::strcmp(argv[i], "--randomizer-maps") == 0) randomizerMaps = true;
         else if (std::strcmp(argv[i], "--ui-shot") == 0 && i + 1 < argc) uiShotFile = argv[++i];
         else if (std::strcmp(argv[i], "--ui-tab") == 0 && i + 1 < argc) uiTab = argv[++i];
@@ -1635,6 +1638,116 @@ int main(int argc, char** argv) {
             if (!ok) ++failures;
         };
         check(assetsReady, "the assets load" + (assetsReady ? std::string() : " (" + assetsError + ")"));
+        // SMB2's canvas (E8 step 3):
+        //  - 1-1 (vertical) and 1-2 (horizontal) drawn from the layout the
+        //    game decoded, once in normal play, are what the screen shows at
+        //    the camera: every drawn pixel there not under a sprite;
+        //  - 1-1 copied into a pack (Packs::Smb2VanillaLevel) and drawn from
+        //    its own bytes has the same layout, and its objects have the
+        //    footprints the game's object pass wrote.
+        if (cart && !mapsOnly && !startOnly && !smb3Only) {
+            std::string error;
+            Editor::Smb2Layout firstLayout;
+            std::optional<Editor::LevelCanvas> firstCanvas;
+            for (const char* name : {"1-1", "1-2"}) {
+                error.clear();
+                const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(std::string("smb2:") + name, error);
+                Platform::PowerOnCartridge(machine, cart, gameAssets);
+                cart->RunFrame();
+                const std::optional<Editor::LevelCanvas> played =
+                    request ? Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error) : std::nullopt;
+                const Editor::Smb2Layout playedLayout = Editor::ReadSmb2Layout(machine.bus);
+                if (played && std::strcmp(name, "1-1") == 0) firstLayout = playedLayout, firstCanvas = played;
+                // 1-1 starts with a fall: played on with nothing held, the camera
+                // shows more of the level.
+                for (int f = 0; played && f < 180; ++f) {
+                    machine.input.DebugSetState(0, 0);
+                    cart->RunFrame();
+                }
+                const uint8_t* wram = machine.bus.Wram();
+                // The camera (Global_CameraXPosHi/Lo $04BF/$04C1, Global_CameraYPosHi/Lo
+                // $CA/$CB), in pixels; the screen's top row is a pixel below it.
+                const int scrollX = wram[0x04BF] << 8 | wram[0x04C1];
+                const int scrollY = wram[0x00CA] << 8 | wram[0x00CB];
+                machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+                // The canvas's drawn pixels in a screen-sized window at the camera
+                // (the best of two pixels around it), and how many of them the
+                // screen shows: all but those under a sprite.
+                size_t here = 0, drawn = 0;
+                int atX = 0, atY = 0;
+                for (int dy = -2; played && dy <= 2; ++dy) {
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        size_t same = 0, of = 0;
+                        for (int y = 0; y < Soup::PPU::kScreenHeight; ++y) {
+                            const int cy = scrollY + 1 + dy + y;
+                            if (cy < 0 || cy >= played->height) continue;
+                            for (int x = 0; x < Soup::PPU::kScreenWidth; ++x) {
+                                const int cx = scrollX + dx + x;
+                                if (cx < 0 || cx >= played->Width()) continue;
+                                const uint32_t px = played->rgba[static_cast<size_t>(cy) * static_cast<size_t>(played->Width()) + static_cast<size_t>(cx)];
+                                if ((px & 0x00FFFFFFu) == 0) continue;
+                                ++of;
+                                same += framebuffer[static_cast<size_t>(y) * Soup::PPU::kScreenWidth + static_cast<size_t>(x)] == px;
+                            }
+                        }
+                        if (same > here) here = same, drawn = of, atX = dx, atY = dy;
+                    }
+                }
+                if (canvasDumpDir && played) {
+                    Editor::LevelCanvas screen;
+                    screen.screens = 1;
+                    screen.height = Soup::PPU::kScreenHeight;
+                    screen.rgba.assign(framebuffer.begin(), framebuffer.end());
+                    WriteBmp(std::string(canvasDumpDir) + ("/smb2_") + name + "_screen.bmp", screen);
+                    WriteBmp(std::string(canvasDumpDir) + ("/smb2_") + name + "_canvas.bmp", *played);
+                }
+                char what[400];
+                std::snprintf(what, sizeof what,
+                              "SMB2 %s's canvas (%s, %d x %d) is what the screen shows at the camera ($%04X, $%04X, best %+d, %+d): %zu of "
+                              "its %zu drawn pixels there%s%s",
+                              name, played ? (played->vertical ? "vertical" : "horizontal") : "none", played ? played->Width() : 0,
+                              played ? played->height : 0, scrollX, scrollY, atX, atY, here, drawn, error.empty() ? "" : ": ", error.c_str());
+                check(played && drawn > 1000 && here * 100 >= drawn * 95 && atX == 0 && atY == 0, what);
+            }
+
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            const std::optional<Packs::Level> copy = Packs::Smb2VanillaLevel(machine.bus, 0, "1-1's copy");
+            std::string why;
+            const std::optional<Packs::Smb2AreaData> data =
+                copy ? Packs::DecodeSmb2Area(copy->smb2Areas[0].level, copy->smb2Areas[0].enemies, copy->smb2World, why) : std::nullopt;
+            error.clear();
+            const std::optional<Editor::Smb2AreaCanvas> built = copy ? Editor::BuildSmb2AreaCanvas(*cart, machine, *copy, 0, error) : std::nullopt;
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            Packs::ClearExpansion(machine.bus);
+            const bool sameLayout = built && built->layout.tiles == firstLayout.tiles && built->layout.flags == firstLayout.flags;
+            size_t differ = 0;
+            if (built && firstCanvas && built->picture.rgba.size() == firstCanvas->rgba.size()) {
+                for (size_t k = 0; k < firstCanvas->rgba.size(); ++k) differ += built->picture.rgba[k] != firstCanvas->rgba[k];
+            }
+            // (Objects $10 and $11, small clouds, draw only in 3-1's sky
+            // cliff: CODE_12EACF / CODE_12EAEF. Elsewhere they write nothing.)
+            int objects = 0, outlined = 0, cliffOnly = 0;
+            for (size_t i = 0; data && built && i < data->entries.size(); ++i) {
+                if (data->entries[i].IsCommand()) continue;
+                if (data->entries[i].Object() == 0x10 || data->entries[i].Object() == 0x11) {
+                    cliffOnly += built->entries[i].Empty();
+                    continue;
+                }
+                ++objects;
+                outlined += !built->entries[i].Empty();
+            }
+            if (canvasDumpDir && built) WriteBmp(std::string(canvasDumpDir) + "/smb2_1-1_copy.bmp", built->picture);
+            char what2[300];
+            std::snprintf(what2, sizeof what2,
+                          "SMB2 1-1 copied into a pack and drawn from its own bytes: its layout is the game's (%s; %zu pixels differ), and "
+                          "%d of its %d objects have a footprint (and %d sky-cliff clouds none)%s%s",
+                          sameLayout ? "the same" : "NOT the same", differ, outlined, objects, cliffOnly, error.empty() ? "" : ": ",
+                          error.c_str());
+            check(sameLayout && differ == 0 && objects > 0 && outlined == objects, what2);
+        }
+        if (smb2Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         for (const EditorGame& game : kGames) {
             if (!cart || mapsOnly || startOnly || smb3Only) break;
             const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(game.index);
