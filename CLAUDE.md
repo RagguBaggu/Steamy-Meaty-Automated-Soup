@@ -1012,6 +1012,18 @@ here.
     runs `SMASPort --pack DIR --play level:NAME` (or `--play SPEC`).
   - Checks: `SMASEditor --self-test` (`--start-only` for these alone) and
     `Tools/EditorScripts/test_marks.txt`.
+  **E7 (the SMB3 level editor) started 2026-10-08**, plan in
+  `docs/EDITOR_PLAN.md` ("E7: what the research found", "E7: the steps").
+  Step 1, the format: `Packs/Smb3Area.h` decodes an area (the 13-byte
+  header, the alternate-area group, 3/4/5-byte objects -- the size is the
+  tileset's handler's, `Smb3ObjectSize` -- screen exits, the sprite list;
+  a Toad house has no list, its sprite pointer being the chest) and
+  encodes it back. `Tools/Smb3AreaCheck` checks it against the loader's
+  own stream log (`Game::DebugLogObjectStream`): the 211 areas round-trip
+  byte-identically with every entry where the game reads it, and
+  `--sweep` measures every object of every tileset (a debug write budget,
+  `RegisterMachine::SetDebugWriteBudget`, stops the ones the game's own
+  code loops on). `Smb3LevelLength` replaced the tools' 8 KB copies.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

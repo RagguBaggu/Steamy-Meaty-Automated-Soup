@@ -1,0 +1,89 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Packs/Pack.h"
+
+namespace Soup {
+class Bus;
+}
+
+// An SMB3 area's level data and sprite list (docs/EDITOR_PLAN.md, E7), read
+// into its parts as SMB3's loader reads them (SMB3_LoadLevelDataAndHeader,
+// CODE_209AA5's loop) and written back. Every entry keeps its own bytes, so
+// an area nobody edits encodes back as it was.
+//
+// The level data:
+//  - a 13-byte header: the second area's level and sprite pointers (0-5),
+//    then the start, the screens, the scroll, the graphics, the time, the
+//    music and the backgrounds (6-12);
+//  - at most one alternate-area group first, three bytes, $C0 | a screen:
+//    entered on that screen, it changes the background colour and the
+//    tileset for the rest of the stream;
+//  - objects, each three bytes (row and bank, screen and column, its ID) --
+//    some four or five, the extra bytes read by the object's own handler,
+//    by tileset and object (Smb3ObjectSize) -- or a screen exit (bank 7);
+//  - $FF at an entry's start.
+// The sprite list: one byte, three-byte entries (ID, X, Y), $FF. A Toad
+// house (tileset 7) has none: its "sprite pointer" is the chest's contents
+// (CODE_208710 keeps its low byte in $0420 and its high byte as the chest's
+// index), so its area's sprite bytes are empty.
+namespace Packs {
+
+struct Smb3Object {
+    std::vector<uint8_t> b; // 3, 4 or 5 bytes
+    uint16_t offset = 0;    // in the level data (Smb3AreaData::Place)
+
+    bool IsExit() const { return (b[0] & 0xE0) == 0xE0; } // a screen's exit: b[0] & $0F the screen
+    uint8_t Bank() const { return static_cast<uint8_t>(b[0] >> 5); }
+    uint8_t Row() const { return static_cast<uint8_t>(b[0] & 0x1F); }
+    uint8_t Screen() const { return static_cast<uint8_t>(b[1] >> 4); }
+    uint8_t Column() const { return static_cast<uint8_t>(b[1] & 0x0F); }
+    uint8_t Id() const { return b[2]; }
+    // A resizable object: ID $x0-$xF with x its type (1-15), the low nibble
+    // its size; a static one has a zero high nibble.
+    bool Resizable() const { return (b[2] & 0xF0) != 0; }
+    // Its slot in the tileset's resizable or static table: 15 * bank +
+    // type - 1, or 16 * bank + ID (SMB3_LoadResizableObjects /
+    // SMB3_LoadStaticObjects).
+    int Index() const { return Resizable() ? 15 * Bank() + (b[2] >> 4) - 1 : 16 * Bank() + b[2]; }
+};
+
+struct Smb3Sprite {
+    uint8_t id = 0, x = 0, y = 0; // horizontal: X = screen | column, Y = row; vertical: X = column, Y = screen | row
+    bool operator==(const Smb3Sprite&) const = default;
+};
+
+struct Smb3AreaData {
+    std::array<uint8_t, 13> header{};
+    std::optional<std::array<uint8_t, 3>> group; // the alternate-area group
+    std::vector<Smb3Object> objects;              // in stream order: later objects draw over earlier ones
+    bool hasSprites = true;                        // false: a Toad house's (no list)
+    uint8_t spriteLead = 0;                        // the list's first byte
+    std::vector<Smb3Sprite> sprites;
+
+    // Every object's offset in the level data, as written.
+    void Place();
+    std::vector<uint8_t> LevelBytes() const;
+    std::vector<uint8_t> SpriteBytes() const;
+};
+
+// How many bytes an entry takes in `tileset`'s stream, from its first and
+// third bytes (b0: the bank in bits 5-7; b2: the ID): three, or four or
+// five where the tileset's handler for it reads on.
+size_t Smb3ObjectSize(uint8_t tileset, uint8_t b0, uint8_t b2);
+
+// `area` read in `tileset` (the one the level is entered in: Level::
+// smb3Tileset for its first area, the header's byte 8 for a second). Nothing
+// (with `why`) when a stream does not end exactly at its $FF.
+std::optional<Smb3AreaData> DecodeSmb3Area(const Smb3Area& area, uint8_t tileset, std::string& why);
+
+// The level data at `address` on the cartridge, read as the loader reads it
+// in `tileset`: its length to its $FF, 0 when there is none in its bank.
+size_t Smb3LevelLength(const Soup::Bus& bus, uint32_t address, uint8_t tileset);
+
+} // namespace Packs

@@ -113,6 +113,9 @@ void Game::RunLevelLoader(uint8_t a, uint8_t x, uint8_t y) {
     LevelLoader loader(bus_);
     loader.SetIoHook(&Game::TraceIo, this);
     loader.SetSkipBgBuffer(debugSkipBg_);
+    loader.SetDebugStreamLog(debugStreamLog_);
+    debugLoaderLeft_ = debugLoaderBudget_;
+    if (debugLoaderBudget_ != 0) loader.SetDebugWriteBudget(&debugLoaderLeft_);
     try {
         loader.Run(a, x, y);
     } catch (const LevelLoader::NotTranslated& e) {

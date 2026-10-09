@@ -2637,3 +2637,103 @@ Nothing wrong was found, and nothing changed in what plays:
 - **Not tried in a window:** "Open in the port" launching a real SMASPort
   (its command line is checked, and the port's `--pack --play` is E0's).
 
+
+### E7: what the research found (2026-10-08)
+
+**An area's level data** (`SMB3_LoadLevelDataAndHeader`, `LevelLoad.cpp`;
+the disassembly's `Notes.txt` 306-467 has the same bit by bit):
+
+- **The header, 13 bytes:**
+  - 0-2 / 3-5: the second area's level and sprite pointers (a pipe or door
+    with `$0414` 1 or 3 swaps them in, `CODE_29E02E`; that area's header
+    points back);
+  - 6: start Y (bits 5-7, ignored on a pipe's arrival), screens - 1 (0-3);
+  - 7: `$073B` (0-1), background colour (2-4), the start X `$0426` (5-6),
+    `$0562` (7);
+  - 8: `$0379` (7, the door's second entrance), vertical scroll (5-6),
+    vertical level (4), the second area's tileset (0-3);
+  - 9: entrance (5-7), graphics and palette (0-4); 10: more of the palette
+    (4-5), time (6-7), music (0-3); 11: Layer 3 and colours 8-15; 12: Layer 2.
+  - The area's own tileset is not in it: a panel's comes from the map's
+    per-world table, a second area's from the first area's byte 8.
+- **The stream:** at most one alternate-area group first (`$C0 | screen`,
+  then `$073B`/background colour, then a tileset: applied only when the
+  area is entered on that screen); then three-byte entries -- byte 0 row
+  (0-4) and bank (5-7), byte 1 screen and column, byte 2 the ID (high
+  nibble 0: a static object 0-15; else a resizable one, type and size) --
+  until `$FF` at an entry's start. Bank 7 is a screen exit (pipe and door
+  destinations, `CODE_23BED4`).
+- **Some objects are 4 or 5 bytes:** their handler reads on and steps the
+  pointer itself, so the size depends on (tileset, object) alone, never a
+  flag. Bank 2 types 6-13 in every tileset (`CODE_23AF2A`, a width), plus
+  each object set's own; three read a fifth byte when their size is 0.
+- **Ten object sets** (`DATA_209C0C` resizable, `DATA_209C4C` static, by
+  `$070A`): 1; 2; 3/`$E`; 4/`$C`; 5/`$B`/`$D`; 6/7/8; 9; `$A`; the
+  minigames; Battle Mode. A resizable object's slot is `15 * bank + type -
+  1`, a static one's `16 * bank + ID`; resizable banks 1-2 and static
+  `$10-$29` are shared by every level tileset.
+- **Order matters:** objects draw over earlier ones, and several read what
+  is already there.
+- **The sprite list:** one byte nothing reads, three-byte entries (ID, then
+  X and Y: screen/column and row, swapped round in a vertical level), `$FF`;
+  sorted by screen, at most 48. A Toad house has none: its sprite pointer is
+  the chest's contents (`CODE_208710`).
+- **Names:** the disassembly names tileset 1's resizable objects only (31 of
+  48), and none of the static ones; the tilesets (`DATA_209BCC`) and nearly
+  every sprite (`Misc_Defines_SMB3.asm`, `Notes.txt` for the rest) are named.
+  The rest of the object catalogue has to be named from what each draws.
+- **Address-keyed behaviour:** `CODE_22E134` (Layer 3 water heights for 14
+  areas) and `CODE_20E742` compare level addresses, which is why a pack's
+  copy carries `Smb3Area::identity`.
+- **What existed:** pack levels and their placement (`Installed::PlaceSmb3`,
+  the `alternate` link), and no reader of a stream's length: every tool
+  copied 8 KB past an area's start.
+
+### E7: the steps
+
+1. **The format and its round trip.** `Packs/Smb3Area`: the header, the
+   group, the objects with their sizes, the sprite list; byte-identical
+   encoding; the stream's real length. Checked against the loader itself.
+2. **The catalogue.** Every slot of every object set named, with what its
+   size and extra bytes mean and a thumbnail the real loader draws; the
+   sprites and the header's fields named.
+3. **The canvas from the area's own bytes**, as E5's: the area fed to the
+   game's loader, every object's footprint read from the cells its handler
+   writes (so the marks are exact), the sprites marked.
+4. **The level editor:** pick, drag, resize, add, delete; the header; the
+   second area and the screen exits; the sprite list; a Toad house's chest;
+   undo; a new level from a vanilla one or a template; meters (48 sprites,
+   15 screens); saved into the pack's levels and slots, F5 and "Play from
+   here". A pack made before step 1 holds 8 KB past each area's `$FF`, which
+   the editor trims when it opens it.
+5. **The done-when:** step 1's round trip, and an edited area that renders
+   the same in the editor as in the game; a new SMB3 level plays.
+
+### E7, step 1: the format and its round trip (2026-10-08)
+
+- **The codec (`Packs/Smb3Area.h`):** `DecodeSmb3Area` reads an area into
+  its header, group, objects (`Smb3Object`: its own 3-5 bytes, bank, row,
+  screen, column, ID, its slot in the set's table) and sprite entries;
+  `LevelBytes`/`SpriteBytes` write them back. `Smb3ObjectSize` is the size
+  table; `Smb3LevelLength` reads a stream's length off the cartridge.
+- **The game's word on it:** a debug log in the loader of `[$2B]` at the top
+  of `CODE_209AA5`'s loop (`Game::DebugLogObjectStream`), so every entry's
+  start is the game's own. And a debug write budget for a register-level
+  unit (`RegisterMachine::SetDebugWriteBudget`, `Game::
+  DebugLoaderWriteBudget`), since some objects fed made-up data loop for
+  good in the game's own code.
+- **Checks -- `Tools/Smb3AreaCheck`:**
+  - **The 211 areas** (`Smb3Probe`'s set: every world's panels and the
+    second areas their headers name): all decode (11,052 objects), encode
+    back byte-identically (levels and sprite lists), and the loader reads
+    every entry where the codec places it, to the same `$FF`.
+  - **`--sweep`:** every object of every bank, type and size in each of the
+    14 level tilesets fed to the loader alone: 2,244 measured, every one the
+    size the codec says. The rest give no answer -- slots past a table's
+    end, null slots, and a few that loop on the sweep's data (the budget
+    stops them); vanilla's own uses of those are in the 211.
+  - **A/B:** tileset 1's `$2E` dropped from the table, the loader check fails
+    on the four areas that use it, one byte off each (the round trip alone
+    still passes: why the loader is the check).
+- **Exact lengths** replace the 8 KB copies: `Smb3Probe`'s vanilla pack and
+  map-games pack, and the editor's self-test.

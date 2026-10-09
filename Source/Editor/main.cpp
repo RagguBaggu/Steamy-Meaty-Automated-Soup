@@ -123,6 +123,7 @@
 #include "Packs/Pack.h"
 #include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Smb3Area.h"
 #include "Packs/Runtime.h"
 #include "Packs/MapOverlay.h"
 #include "Packs/Music.h"
@@ -1378,8 +1379,8 @@ int main(int argc, char** argv) {
                 copy.game = Packs::Game::Smb3;
                 copy.smb3Tileset = tileset;
                 Packs::Smb3Area a;
-                const uint32_t end = std::min(level + 0x2000, (level & 0xFF0000) + 0x10000);
-                for (uint32_t k = level; k < end; ++k) a.level.push_back(machine.bus.Read8(k));
+                const size_t length = Packs::Smb3LevelLength(machine.bus, level, tileset); // to its $FF
+                for (uint32_t k = level; k < level + length; ++k) a.level.push_back(machine.bus.Read8(k));
                 const size_t n = Packs::Smb3SpriteListLength(machine.bus, sprites);
                 for (size_t k = 0; k < n; ++k) a.sprites.push_back(machine.bus.Read8(sprites + static_cast<uint32_t>(k)));
                 a.identity = level;

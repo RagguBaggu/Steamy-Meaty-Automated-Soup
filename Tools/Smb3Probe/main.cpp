@@ -170,6 +170,7 @@
 #include "Packs/MapOverlay.h"
 #include "Packs/Pack.h"
 #include "Packs/Runtime.h"
+#include "Packs/Smb3Area.h"
 #include "Packs/Vanilla.h"
 
 namespace {
@@ -2027,8 +2028,8 @@ std::optional<Packs::Pack> RecordVanillaSmb3Pack(bool tamper) {
         level.game = Packs::Game::Smb3;
         level.smb3Tileset = p.tileset;
         Packs::Smb3Area area;
-        const uint32_t end = std::min(p.level + 0x2000, (p.level & 0xFF0000) + 0x10000);
-        for (uint32_t k = p.level; k < end; ++k) area.level.push_back(r->bus.Read8(k));
+        const size_t length = Packs::Smb3LevelLength(r->bus, p.level, p.tileset); // to its $FF (Packs/Smb3Area.h)
+        for (uint32_t k = p.level; k < p.level + length; ++k) area.level.push_back(r->bus.Read8(k));
         const size_t sprites = Packs::Smb3SpriteListLength(r->bus, p.sprites);
         for (size_t k = 0; k < sprites; ++k) area.sprites.push_back(r->bus.Read8(p.sprites + static_cast<uint32_t>(k)));
         area.identity = p.level; // the address-keyed checks see the original
@@ -2720,8 +2721,8 @@ int RunMapGames() {
             copy.game = Packs::Game::Smb3;
             copy.smb3Tileset = tileset;
             Packs::Smb3Area area;
-            const uint32_t end = std::min<uint32_t>((level | 0xFFFF) + 1, level + 0x2000);
-            for (uint32_t a = level; a < end; ++a) area.level.push_back(scratch.bus.Read8(a));
+            const size_t length = Packs::Smb3LevelLength(scratch.bus, level, tileset); // to its $FF (Packs/Smb3Area.h)
+            for (uint32_t a = level; a < level + length; ++a) area.level.push_back(scratch.bus.Read8(a));
             const size_t n = Packs::Smb3SpriteListLength(scratch.bus, sprites);
             for (uint32_t a = sprites; a < sprites + n; ++a) area.sprites.push_back(scratch.bus.Read8(a));
             area.identity = level;

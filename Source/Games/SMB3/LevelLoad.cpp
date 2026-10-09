@@ -319,6 +319,7 @@ CODE_209A94:
 CODE_209AA5:
     // The object stream: three bytes an object ($0E, $0F, $0706), four
     // for a resizable one; $E0-$FF in $0E is a screen's exit.
+    if (streamLog_) streamLog_->push_back(static_cast<uint32_t>(R8(0x2B) | R8(0x2C) << 8 | R8(0x2D) << 16)); // not in the cartridge
     LdyImm(0x00);
     LdaLongY(0x2B);
     Cmp(0xFF);

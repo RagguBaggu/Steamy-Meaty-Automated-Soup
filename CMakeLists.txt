@@ -82,6 +82,7 @@ add_library(smas_engine STATIC
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp
     Source/Packs/SmbArea.cpp
+    Source/Packs/Smb3Area.cpp
     Source/Packs/PlaySpec.cpp
     Source/Packs/Library.cpp
     Source/Packs/MapOverlay.cpp
@@ -499,6 +500,18 @@ endif()
 # its own sound-effect voice bookkeeping.
 add_executable(MusicCheck Tools/MusicCheck/main.cpp)
 target_link_libraries(MusicCheck PRIVATE smas_engine)
+
+# E7 step 1's checks (docs/EDITOR_PLAN.md): the SMB3 area codec
+# (Packs/Smb3Area.h) against SMB3's own level loader.
+add_executable(Smb3AreaCheck Tools/Smb3AreaCheck/main.cpp)
+target_link_libraries(Smb3AreaCheck PRIVATE smas_platform)
+if(WIN32)
+    add_custom_command(TARGET Smb3AreaCheck POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:Smb3AreaCheck>
+    )
+endif()
 
 # E5 step 1's checks (docs/EDITOR_PLAN.md): the SMB1 / The Lost Levels area
 # codec (Packs/SmbArea.h) against every vanilla area and the game's own

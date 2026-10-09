@@ -220,6 +220,12 @@ public:
     // passes), as SMB2U's is. The app's Dev Tools use it to know a level
     // frame ran (NoClip, the cheats); nothing in the game reads it.
     void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
+    // Debug: every level load's object-stream entries as the loader reaches
+    // them (LevelLoader::SetDebugStreamLog), appended to `log`; null stops.
+    void DebugLogObjectStream(std::vector<uint32_t>* log) { debugStreamLog_ = log; }
+    // Debug: the level loader's writes, at most `budget` per load (null: no
+    // limit) -- RegisterMachine::SetDebugWriteBudget.
+    void DebugLoaderWriteBudget(uint64_t budget) { debugLoaderBudget_ = budget; }
 
     // Opt-in changes from the cartridge's behaviour (the app's Enhancements
     // menu): faithful defaults, set by the app before each frame, never read
@@ -844,6 +850,9 @@ private:
     bool debugHostCall_ = false;
     bool debugSkipBg_ = false;
     std::function<void(bool after)> debugFrameHook_; // SetDebugFrameHook
+    std::vector<uint32_t>* debugStreamLog_ = nullptr; // DebugLogObjectStream
+    uint64_t debugLoaderBudget_ = 0;                  // DebugLoaderWriteBudget (0: none)
+    uint64_t debugLoaderLeft_ = 0;
     Options options_;                                // SetOptions
     // The check catalogue (Randomizer.cpp): the map panel the level being
     // played comes from -- the content's, in a shuffled one; 0 for none (a

@@ -34,6 +34,7 @@
 // LevelLoadBank2A.cpp.
 
 #include <cstdint>
+#include <vector>
 
 #include "Games/SMB3/RegisterMachine.h"
 
@@ -53,6 +54,12 @@ public:
     // Debug: skip the Layer 2 background buffer (the oracle's --hook-bg
     // states, where the cartridge side skips it too).
     void SetSkipBgBuffer(bool skip) { skipBg_ = skip; }
+    // Debug, not in the cartridge (docs/EDITOR_PLAN.md, E7): where each entry
+    // of the object stream starts, as CODE_209AA5's loop finds [$2B] at its
+    // top -- the last is the $FF that ends the stream. A 4- or 5-byte object
+    // is one whose handler stepped the pointer itself, so this is the game's
+    // own word on every object's size (Packs/Smb3Area.h's check).
+    void SetDebugStreamLog(std::vector<uint32_t>* log) { streamLog_ = log; }
 
 private:
 #include "Games/SMB3/LevelLoaderRoutines.inc"
@@ -67,6 +74,7 @@ private:
     void SMB3_BufferBGTilemap_Main();
 
     bool skipBg_ = false;
+    std::vector<uint32_t>* streamLog_ = nullptr;
 };
 
 } // namespace Games::SMB3
