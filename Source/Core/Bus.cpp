@@ -166,23 +166,50 @@ void Bus::MapROMRegion(uint32_t snesAddress, const uint8_t* data, size_t size) {
     }
     size_t copyable = std::min(size, kROMSize - index);
     std::copy(data, data + copyable, rom_.begin() + static_cast<std::ptrdiff_t>(index));
-    if (RomPatched()) ClearRomPatches(); // a stale view would hide the new bytes: whoever patched patches again
+    if (RomPatched()) {
+        // The view gets the new bytes too, with the layers laid back over them.
+        std::copy(data, data + copyable, romPatched_.begin() + static_cast<std::ptrdiff_t>(index));
+        LayPatches(index, index + copyable);
+    }
 }
 
-void Bus::SetRomPatches(const std::vector<RomPatch>& patches) {
+void Bus::SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches) {
+    layers_[static_cast<size_t>(layer)] = patches;
+    layerSet_[static_cast<size_t>(layer)] = true;
+    RebuildRomView();
+}
+
+void Bus::ClearRomPatchLayer(RomLayer layer) {
+    if (!layerSet_[static_cast<size_t>(layer)]) return;
+    layers_[static_cast<size_t>(layer)].clear();
+    layerSet_[static_cast<size_t>(layer)] = false;
+    RebuildRomView();
+}
+
+void Bus::RebuildRomView() {
+    bool any = false;
+    for (bool set : layerSet_) any |= set;
+    if (!any) {
+        romView_ = &rom_;
+        romPatched_.clear();
+        return;
+    }
     if (rom_.empty()) rom_.assign(kROMSize, 0xFF);
     romPatched_ = rom_;
-    for (const RomPatch& patch : patches) {
-        for (size_t i = 0; i < patch.bytes.size(); ++i) {
-            const size_t index = ROMIndex(patch.address + static_cast<uint32_t>(i));
-            if (index < kROMSize) romPatched_[index] = patch.bytes[i];
-        }
-    }
+    LayPatches(0, kROMSize);
     romView_ = &romPatched_;
 }
 
-void Bus::ClearRomPatches() {
-    romView_ = &rom_;
+void Bus::LayPatches(size_t from, size_t to) {
+    for (size_t l = 0; l < layers_.size(); ++l) {
+        if (!layerSet_[l]) continue;
+        for (const RomPatch& patch : layers_[l]) {
+            for (size_t i = 0; i < patch.bytes.size(); ++i) {
+                const size_t index = ROMIndex(patch.address + static_cast<uint32_t>(i));
+                if (index >= from && index < to && index < kROMSize) romPatched_[index] = patch.bytes[i];
+            }
+        }
+    }
 }
 
 void Bus::AllocateSRAM(size_t sizeBytes) {

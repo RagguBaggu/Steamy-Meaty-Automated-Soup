@@ -15,6 +15,14 @@ struct RomPatch {
     std::vector<uint8_t> bytes;
 };
 
+// The ROM-patch layers (Bus::SetRomPatchLayer), each set and cleared by its
+// own owner and laid over the image in this order.
+enum class RomLayer : uint8_t {
+    Map,      // a content pack's active SMB3 map (docs/EDITOR_PLAN.md §3)
+    Graphics, // a content pack's reskin of the level being played (E6)
+    Count
+};
+
 // Emulates the SNES CPU's 24-bit address bus for a LoROM cartridge: WRAM,
 // ROM, cartridge SRAM, and a hook point hardware modules (PPU, APU comm,
 // DMA/HDMA, input) register themselves against instead of the bus knowing
@@ -76,12 +84,20 @@ public:
 
     // A patched view of the ROM, for an enhancement that changes data the
     // cartridge's code reads (a content pack's active map, docs/EDITOR_PLAN.md
-    // §3): reads see the image with `patches` laid over it, while the image
-    // itself -- what MapROMRegion fills and CopyRomFrom copies -- never
-    // changes, so clearing the patches is the whole of putting the cartridge
-    // back. Unset, the default, and reads see the image as mapped.
-    void SetRomPatches(const std::vector<RomPatch>& patches);
-    void ClearRomPatches();
+    // §3; a pack's reskin of a level, E6): reads see the image with every
+    // layer's patches laid over it, while the image itself -- what
+    // MapROMRegion fills and CopyRomFrom copies -- never changes, so
+    // clearing the layers is the whole of putting the cartridge back. A
+    // layer is replaced whole by its owner and leaves the others alone;
+    // mapping a region keeps the layers over it. No layer set, the default,
+    // and reads see the image as mapped.
+    void SetRomPatchLayer(RomLayer layer, const std::vector<RomPatch>& patches);
+    void ClearRomPatchLayer(RomLayer layer);
+    bool RomLayerSet(RomLayer layer) const { return layerSet_[static_cast<size_t>(layer)]; }
+    // The map layer's (the SMB3 map overlay's own calls).
+    void SetRomPatches(const std::vector<RomPatch>& patches) { SetRomPatchLayer(RomLayer::Map, patches); }
+    void ClearRomPatches() { ClearRomPatchLayer(RomLayer::Map); }
+    // Whether any layer is set.
     bool RomPatched() const { return romView_ != &rom_; }
 
     void AllocateSRAM(size_t sizeBytes);
@@ -137,8 +153,12 @@ private:
 
     std::array<uint8_t, kWRAMSize> wram_{};
     std::vector<uint8_t> rom_;
-    std::vector<uint8_t> romPatched_;           // rom_ with the patches over it
+    std::vector<uint8_t> romPatched_;           // rom_ with the layers over it
     const std::vector<uint8_t>* romView_ = &rom_; // what reads see
+    std::array<std::vector<RomPatch>, static_cast<size_t>(RomLayer::Count)> layers_;
+    std::array<bool, static_cast<size_t>(RomLayer::Count)> layerSet_{};
+    void RebuildRomView();
+    void LayPatches(size_t from, size_t to); // the layers' bytes at ROM indexes [from, to), over romPatched_
     std::vector<uint8_t> sram_;
     std::vector<RegisterRange> registers_;
 

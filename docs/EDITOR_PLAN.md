@@ -2934,3 +2934,157 @@ them; the canvas, the editing and "Play from here" were horizontal-only.
   - 17 objects of the cartridge's areas are outlined by the loader's write
     log but not cross-checked: taking any of them out stops its area
     loading as itself, so the removal comparison has nothing to compare.
+
+### E6: what the research found (2026-10-09)
+
+**Every background graphic is raw, and DMAed from ROM through the bus.**
+Neither game compresses character graphics: SMB1's are planar 4bpp (BG1/BG2)
+and 2bpp (BG3), and SMB3's are planar 4bpp. SMB3's LZ decompressor unpacks
+only tilemaps. Both games' DMA reads through `Bus::Read8`, which sees the
+ROM-patch view. Map16 tables and palette tables are read from the bus too. So
+a same-size patch over the ROM reskins tiles, recolours rows and rearranges
+metatiles with **no hook in either game**.
+
+- **SMB1 (1-1, area `$08`):**
+  - BG1 and BG2 share a character base at word `$1000` (tile *n* is at
+    `$1000 + 16n`). BG3 is 2bpp at `$5000`.
+  - The tileset is chosen per area by its Layer 2 stream's command 4, and
+    the upload tables are `SMB1_TilesetUploadTables` at `$05E762`.
+  - 1-1's tiles come from these blobs:
+
+    | Tiles | Blob | Notes |
+    |---|---|---|
+    | `$000-$0BF`, `$0F0-$0FF` | `$068000` GlobalTiles | bricks, ? blocks, coins, pipes, stairs |
+    | `$0C0-$0EF` | `$06C000` | animated: 8 frames of `$800`, re-sent every 8 frames |
+    | `$100-$1FF` | `$06A000` / `$06B000` | BG2 hills and the title logo, `$1C0-$1F6` |
+    | `$200-$27F` | `$09C000` FG_Grassland | the ground (`$208/$209/$218/$219`) and the castle |
+  - Grassland is the companion set of almost every overworld area, and SMBLL
+    uses the same bytes.
+  - Palettes: 1-1's rows are built from `$0497CD` (16 slot bytes per area)
+    through `$04AE3F` into the colour pool at `$04AEC3`. Rows 0-5 and 7 are
+    shared with other areas; row 6 (`$31`) is 1-1's alone. A level can be
+    recoloured alone by repointing its slot bytes to new pool rows rather
+    than editing shared ones.
+  - SMB1's palette cycles (coins, ? blocks) are `constexpr` tables in the
+    port, not ROM. They keep writing CGRAM `$05-$07`, `$13-$1B`, so art
+    there flashes.
+  - Map16: `SMB1_Map16Tables` at `$039438`, 8 bytes a metatile (TL, BL, TR,
+    BR tilemap words).
+- **SMB3 (Plains):**
+  - The graphics files are picked by the header's **graphics setting**
+    (`$1EBF`), not the tileset. 1-1 and 1-3 are setting `$01`; 1-2 is
+    tileset 3 and setting `$13`.
+  - BG1 and BG2 share a character base at word `$2000`.
+  - 1-1's slots:
+
+    | Tiles | Blob | Notes |
+    |---|---|---|
+    | `$000-$07F` | `$30C000` FG_ConstructedPlains | settings `$01 $1C $1F $20 $21 $29` |
+    | `$080-$0FF` | `$368000-$36BFFF` | animated: four `$1000` sets streamed `$200` a frame, plus the ? block and coin `$80`-byte DMAs every VBlank; the P-switch set is `$33F000` |
+    | `$100-$13F` | `$3A9800` FG_GrassPlain2 | |
+    | `$140-$1FF` | | BG2 |
+    | `$200-$23F` | `$3AA800` EndOfLevelDecor | |
+    | `$240-$27F` | `$32B800` StandardTiles | every level |
+  - The status bar is on BG1, from `$35B000`, which only the title uploads.
+  - Palettes are all in bank `$3C`:
+    - row 0 is `$3CA100`;
+    - BG2's rows 1-2 come from `DATA_29C9EB`;
+    - rows 3-5 come from `DATA_29C799[tileset]` (`$3C9000`, shared with
+      tileset `$0B`);
+    - rows 6-7 are `$3C9060`, picked by header byte 7.
+  - Map16 for tileset 1 is at `$248000` (`$918` bytes), in the same format
+    as SMB1's.
+- **A patched file reskins everything that loads it.** In SMB3 that means
+  the other graphics settings sharing the file, some sprite slots (several
+  settings DMA the first `$800` bytes of an FG file into OBJ VRAM) and the
+  ending's roll call. In SMB1 it means every area with the same companion
+  set, the level preview and the title screen.
+- **The bus has one patch slot.** `SetRomPatches` replaces the whole set.
+  SMB3's pack maps set and clear it, and so does SMB3's `Game` destructor.
+  `MapROMRegion` (the pack layout, `ClearExpansion`, the editor canvas's
+  scratch writes) drops it too. Guest machines copy the unpatched ROM, and
+  machine snapshots do not hold the patch view.
+- **Where pack hooks may apply:** only where `packPlays` holds (Custom mode
+  outside demos, or a test) and in the editor's play path, never at
+  `Install`, which runs in every mode (the randomizer rule).
+- **SMW ExGFX:**
+  - Lunar Magic's `ExGFX*.bin` files are 4bpp, usually `$1000` bytes (128
+    tiles), stored either raw or LC_LZ2.
+  - Palettes come as `.pal` (256 x RGB, 768 bytes) or `.mw3` (256 SNES
+    colours + the back colour, 514 bytes).
+  - SMW's layouts line up with no SMAS tileset, as §12 says, hence the
+    remapper.
+
+### E6: the steps
+
+1. **Patch layers on the bus.**
+   - `Soup::Bus` keeps named patch layers (the map overlay and the pack's
+     graphics), merged into one view.
+   - `MapROMRegion` re-applies the layers instead of dropping them.
+   - SMB3's map code sets only its own layer.
+   - Checks: with no layers, `RomPatched()` is false and every gate is
+     unchanged. `Smb3Probe --map-ab` and `--map-e3` are identical.
+2. **The format and the runtime, per level** (the user's choice: a reskin
+   reaches only the levels it names).
+   - `Packs/Graphics.h`: a per-game registry of what a pack may patch. It
+     covers the graphics files, palette tables and Map16 tables, each named
+     and sized from the manifest, and never code.
+   - A `'GFX '` chunk holds a reskin: its game, the levels it applies to
+     (pack levels by name, cartridge levels by spec, or all of the game's),
+     and runs of `{address, bytes}`. Only the tiles, colours and Map16 words
+     that change are stored, so a pack carries no Nintendo bytes. Pack
+     format 8.
+   - **No table is repointed.** A reskin is a patch layer that is on only
+     while one of its levels is loaded. Each game switches it at the point
+     where an area's data is chosen, before its graphics are uploaded:
+     - SMB1/SMBLL: the area's object-stream address (`$FA-$FC`);
+     - SMB3: the level pointer (`$1EBB`) in `LoadLevelScreen`, before the
+       loader runs.
+     - A pack level's areas are found where `Installed` laid them.
+   - So the shared files, the shared palette rows and the shared Map16 table
+     change for that level alone, animated tiles included (they stream from
+     the same view). On the map, on another level or in another game the
+     layer is off. A game re-asserts its layer when a detour hands back to
+     it.
+   - Only in Custom mode and tests (editor and port).
+   - Checks:
+     - a generated reskin of SMB1 1-1 reaches VRAM there and not in 1-2;
+     - an SMB3 1-1 reskin reaches VRAM there and not in 1-3, which shares
+       the setting;
+     - Normal, Randomizer and Archipelago modes see nothing;
+     - `wram_gate.py`, `--panel-ab` and `--map-ab` are unchanged without the
+       pack.
+3. **Importing ExGFX.**
+   - Raw and LC_LZ2 `.bin` (a standalone decompressor, checked against
+     SMB3's on the cartridge's own compressed tilemaps).
+   - `.pal` and `.mw3` palettes.
+   - The tiles shown as a sheet, under any palette row.
+4. **The remap view** (the editor's graphics tab):
+   - The target game and tileset's tiles, labelled by use from Map16 and
+     the catalogues (ground, pipe, ? block...), and which levels load each
+     file.
+   - Drag ExGFX tiles (or 2x2 blocks) onto them. Set a row's colours from
+     the ExGFX palette.
+   - Map16 edits for metatiles the new art lays out differently.
+   - The level canvas as the live preview, since it is the game's own
+     VRAM.
+   - Animated slots take a tile into every frame, or each frame on its own.
+5. **The done-when:** an ExGFX ground set reskins SMB1 1-1 and SMB3's grass
+   levels (the levels it names), and nothing changes without the pack. It is checked with a
+   generated ExGFX file (the repo ships none of SMW's) and, when the user
+   has one, a real SMW Central set.
+
+### E6, step 1: patch layers on the bus (2026-10-09)
+
+- **`Soup::RomLayer`:** `Map` (a pack's SMB3 map) and `Graphics` (a pack's
+  reskin, step 2). Each is set and cleared whole by its owner
+  (`Bus::SetRomPatchLayer` / `ClearRomPatchLayer`) and laid over the image
+  in that order. `SetRomPatches` / `ClearRomPatches` remain the map layer's,
+  so SMB3's map code and the probes are unchanged; `RomPatched()` is "any
+  layer".
+- **Mapping a region keeps the layers.** It used to drop the patched view
+  ("whoever patched patches again"); now the new bytes go into the view too,
+  with the layers laid back over them (`Bus::LayPatches`).
+- **Checks:** unchanged -- `Smb3Probe --map-ab 60` and `--panel-ab 60
+  --vanilla-pack` (77/77 identical), the twelve map probes (`--map-e3`
+  through `--map-styles`), the editor self-test and `PackCheck`.
