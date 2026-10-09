@@ -3250,3 +3250,149 @@ metatiles with **no hook in either game**.
     tables, so art in those colours still flashes.
   - An ExGFX palette is copied a row at a time; there is no colour
     matching.
+
+### E8: what the research found (2026-10-09)
+
+**The format** (checked against all 115 sublevels: every stream ends on its
+`$FF` at the next block's start, every sprite list parses into whole page
+records):
+
+- **Organisation:**
+  - 20 levels (`$00-$13`); world = level / 3, except levels `$12-$13`,
+    which are world 7.
+  - Each level has up to 10 sublevels; `DATA_11CF30` holds each level's
+    highest, 115 sublevels in all.
+  - Every per-area table is indexed by `level * 10 + sublevel`.
+  - The header pointers are `DATA_11D0AD` / `DATA_11D17F` (210 entries),
+    bank `$11` always (`RegisterMachine::LdaInd`).
+  - All of a level's sublevels are decoded at entry, each into its own
+    `$0B00` buffer at `$7E2000`.
+- **A block:**
+  - A block is a 4-byte header, a stream and `$FF`, at most 256 bytes (an
+    8-bit index). The vanilla maximum is 218.
+  - The header holds: horizontal (byte 0 bit 7), the background and sprite
+    palettes, the starting ground set, screens - 1 (at most 9), two tile
+    variants and the ground type. Unread bits must be preserved.
+  - Music, graphics sets, the gradient, the terrain kind (`DATA_15A400`:
+    normal, cave templates, or a vase interior), the Layer 2 background,
+    the Layer 2/3 Map16 sets and boss rooms are side tables by area.
+- **The stream:**
+  - Position bytes `RC` (row advance R, column C), each followed by an
+    object byte `TL`. T = 0 is single objects, 1 special objects, 2 one-tile
+    items, 3-F sized objects of length L.
+  - Commands: `$F0/$F1` (new ground set), `$F2/$F3` (pages), `$F4`
+    (back to page 0), `$F5 LL AA` (the page's exit), `$F6` (ground type).
+  - **A door is 4 bytes in worlds 1-5** (its destination inline) and 2
+    bytes in worlds 6-7, so an entry's size depends on the world.
+  - Three readers walk the same syntax, the terrain pass among them, which
+    reads a door's destination level byte as a row advance (so it must stay
+    below `$10`).
+- **Enemies:**
+  - Per sublevel, through per-level pointer tables at `$11F4BB-$11F4FA`.
+  - Pages of records: a count byte N (counting itself), then (N - 1) / 2
+    `ID, XY` pairs; no terminator. The record count must be kept.
+  - Always 256 bytes copied to `$1B00`.
+  - A vertical area's enemy pages are 256 pixels; its object pages are 15
+    rows.
+- **Links:**
+  - One exit per screen, `$051F + 2 * screen`: `[level, sublevel << 4 |
+    page]`, written by doors' inline bytes and `$F5`, and read by doors,
+    warp vases and vines.
+  - A generic vase plays the level's sublevel 4, which must hold no `$FF`
+    inside. Subspace mirrors the screen and has no data.
+  - The level ends at the Hawkmouth or a type-4 door.
+- **Aliases:** one in-use alias (2-1 sublevel 3 is sublevel 2's block), so
+  the cartridge has 114 distinct blocks and 114 distinct lists.
+
+**Where a level becomes an address:**
+
+- **Four writers of `$D9/$DA`:**
+  - `CODE_12F4F1` (every sublevel at the preview);
+  - `CODE_12FAD5` (the current one at load);
+  - the palette's `CODE_12F5D2`;
+  - the generic vase's `CODE_14E425`.
+  - Bank `$11` is hard-coded in `LdaInd` and two `LevelGraphics.cpp` reads.
+- **The enemy list:** `SMB2U_BufferSpriteListData`, bank `$11`.
+- **Layer 2's stream:** `$139E00...`, its bank one byte, `$139E15`.
+- **About ten side tables by area, and more by world** (graphics,
+  palettes, ground tiles, object variants, quicksand, door format).
+- **Hard-coded level and sublevel checks:** about 90 in code (55 in
+  `LevelLoad.cpp` alone), plus the level-data hacks (`HandleLevelDataHacks`:
+  152 single tiles, fixed columns, per-level lists) and the whole-level
+  passes in `CODE_12F4F1`. Level IDs `$09` (4-1) and `$10` (6-2) are the
+  only ones no code checks.
+- **The flow:** the randomizer's `RandoEnterSlot` / `RandoLeaveToSlot`
+  already swap content into a slot at the preview and back at a clear, a
+  game over and a save. The area-music hook keys on `$0533 << 8 | $0534`.
+
+**The editor:** no SMB2 tab, canvas or Music pane yet. But
+`Game::DebugDecodeLevel` decodes alone, the layout is `$7E2000` (16 x 15
+metatiles a screen, a flag layer at `+$7000`), each metatile is four
+tilemap words through `DATA_11AD64/68` (bank `$11`, flagged cells through
+`DATA_15A4C8`), and `decode_sweep.py` checks the port's decoder against the
+cartridge's on all 115 cases. SMB2U's `RegisterMachine` has no write watch,
+and `ForeignStart` names no sublevel.
+
+### E8: the steps
+
+1. **The format and its round trip.** `Packs/Smb2Area.h`:
+   - A level is its sublevels: header, entries (raw bytes, the world's
+     door size), the enemy page records, and each sublevel's side-table
+     record (song, graphics sets, gradient, terrain kind, Layer 2 and its
+     Map16 sets, Layer 3's set, boss room).
+   - Checked against the ROM: all 114 blocks and lists encode back
+     byte-identically, and every entry is where the decoder reads it.
+2. **Repointing: a pack level plays in a host level ID.**
+   - It plays as a host level ID: a copy of a cartridge level keeps its
+     own (its identity, so it plays as that level: the relocation A/B); a
+     new level plays as `$09`, which no code checks, with the cartridge's
+     per-level hack lists emptied for it.
+   - While it plays, a new ROM patch layer lays its rows of the area tables
+     (header and enemy pointers, the side tables) over the host's.
+   - Its data's bank is the one hook the tables cannot carry: `LdaInd`, the
+     two graphics reads, the enemy copy and Layer 2's bank byte.
+   - The slot's flow is the randomizer's: enter at the preview, the next
+     slot at a clear, restore at a game over and a save.
+   - A link names "this level" by the host's ID, written at install.
+   - **The relocation A/B:** every vanilla level as a pack copy in its own
+     slot decodes and plays with WRAM identical (`decode_sweep`'s 115
+     cases).
+3. **The canvas from a level's own bytes:**
+   - the game's decoder run over them, the layout read through
+     `DATA_11AD64`'s tables with the level's own graphics and palette;
+   - object outlines from a write watch added to SMB2U's `RegisterMachine`.
+4. **The editor:** an SMB2 tab with the catalogue, play, the Music pane and
+   "Copy into the pack", and the SMB2 level editor:
+   - objects, enemies and the header;
+   - the sublevels and their links (each screen's exit);
+   - the side-table fields;
+   - a template, undo, the meters (256 bytes, 10 screens, 10 sublevels).
+5. **Campaign hooks** (§9): extra levels after a world's last, or extra
+   worlds after 7-2, in the E5 manner.
+6. **The done-when:** the relocation A/B and the round trip over all 115
+   cases; a new SMB2 level plays.
+
+### E8, step 1: the format and its round trip (2026-10-09)
+
+- **`Packs/Smb2Area.h`** reads a sublevel as the decoder does:
+  - the 4-byte header;
+  - entries in stream order, each with its own bytes (position and object,
+    four bytes for a door that carries its destination in worlds 1-5, or a
+    `$Fx` command);
+  - the `$FF`;
+  - the enemy list's page records.
+  - It writes them back. `Smb2EntrySize` is the size rule.
+  - `ReadSmb2VanillaArea` takes a sublevel off the cartridge at its real
+    lengths: the level data to its `$FF`, the enemy list to the next
+    list's start (every level's ten pointers, used or not, mark them).
+- **`Game::DebugLogObjectStream`** (SMB2U): every entry the object pass
+  (`CODE_12F610`) starts, as the stream's pointer and its first byte's
+  offset.
+- **`Tools/Smb2AreaCheck`:**
+  - All 115 sublevels decode (4,010 entries, the largest 218 bytes) and
+    encode back byte-identically, level data and enemy lists.
+  - With the game decoding every level, the decoder starts every entry
+    where the codec does, to the same `$FF`, on all 114 distinct streams.
+  - A/B: with every door taken as two bytes, the round trip still passes
+    (the bytes are kept as they were), but 60 streams disagree with the
+    decoder. The log is what checks the size rule.

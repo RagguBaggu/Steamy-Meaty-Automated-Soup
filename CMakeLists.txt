@@ -81,6 +81,7 @@ add_library(smas_engine STATIC
     Source/Packs/Graphics.cpp
     Source/Packs/ExGfx.cpp
     Source/Packs/ReskinDraft.cpp
+    Source/Packs/Smb2Area.cpp
     Source/Packs/Layout.cpp
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp
@@ -514,6 +515,18 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3>
             $<TARGET_FILE_DIR:Smb3AreaCheck>
+    )
+endif()
+
+# E8 step 1's checks (docs/EDITOR_PLAN.md): the SMB2 sublevel codec
+# (Packs/Smb2Area.h) against the cartridge and SMB2's own decoder.
+add_executable(Smb2AreaCheck Tools/Smb2AreaCheck/main.cpp)
+target_link_libraries(Smb2AreaCheck PRIVATE smas_platform)
+if(WIN32)
+    add_custom_command(TARGET Smb2AreaCheck POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3>
+            $<TARGET_FILE_DIR:Smb2AreaCheck>
     )
 endif()
 

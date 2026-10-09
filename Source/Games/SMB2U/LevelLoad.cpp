@@ -118,7 +118,7 @@ constexpr uint8_t kDATA_15A230[] = {0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0x70, 0x
 
 class LevelDecoder : RegisterMachine {
 public:
-    explicit LevelDecoder(Soup::Bus& bus) : RegisterMachine(bus, "LevelLoad") {}
+    explicit LevelDecoder(Soup::Bus& bus, Game::StreamLog* log = nullptr) : RegisterMachine(bus, "LevelLoad"), streamLog_(log) {}
 
     // The three entry points (see the file comment).
     // CODE_12F240 reads the brightness mirror $FE itself.
@@ -2040,6 +2040,7 @@ private:
             y = R8(0x04);
             for (;;) { // CODE_12F612
                 ++y;
+                if (streamLog_) streamLog_->push_back({R16(0xD9), y}); // not in the cartridge (Game::DebugLogObjectStream)
                 a = LdaInd(0xD9);
                 if (Cmp(a, 0xFF) == 0) return; // CODE_12F60D
                 a &= 0x0F;
@@ -5062,6 +5063,8 @@ private:
     }
 
     // ROUTINES
+
+    Game::StreamLog* streamLog_ = nullptr; // not in the cartridge (Game::DebugLogObjectStream)
 };
 
 } // namespace
@@ -5071,11 +5074,11 @@ void Game::ClearLevelBuffer_CODE_12F240() {
 }
 
 void Game::DecodeAllSublevels_CODE_12F4F1() {
-    LevelDecoder(bus_).DecodeAllSublevels();
+    LevelDecoder(bus_, debugStreamLog_).DecodeAllSublevels();
 }
 
 void Game::LoadCurrentSublevel_CODE_12FAD5() {
-    LevelDecoder(bus_).LoadCurrentSublevel();
+    LevelDecoder(bus_, debugStreamLog_).LoadCurrentSublevel();
 }
 
 void Game::GenerateSubspaceLevelData() {
@@ -5083,7 +5086,7 @@ void Game::GenerateSubspaceLevelData() {
 }
 
 void Game::LoadGenericVaseLevelData() {
-    LevelDecoder(bus_).LoadGenericVase();
+    LevelDecoder(bus_, debugStreamLog_).LoadGenericVase();
 }
 
 void Game::HandleLevelDataHacks() {

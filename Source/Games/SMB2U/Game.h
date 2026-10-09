@@ -291,6 +291,11 @@ public:
     // WRAM just before CODE_12FAD5 -- state that only exists on a sublevel
     // load, such as being inside a vase. Host side only.
     void DebugDecodeLevel(const std::vector<std::pair<uint32_t, uint8_t>>& beforeSublevel = {});
+    // Debug (the editor's SMB2 codec, docs/EDITOR_PLAN.md E8): while set,
+    // every entry the object pass (CODE_12F610) starts, as the stream's
+    // pointer ($D9/$DA) and the offset of its first byte. Null stops it.
+    using StreamLog = std::vector<std::pair<uint16_t, uint8_t>>;
+    void DebugLogObjectStream(StreamLog* log) { debugStreamLog_ = log; }
     // Debug: M2 Unit 2's gate -- the terrain pass, then the level loader
     // CODE_1181A8 from CODE_1181E0 to SMB2U_UploadLayer3Graphics, exactly
     // as oracle_level.py's run_loader runs it in the cartridge's code
@@ -699,6 +704,7 @@ private:
     Entry entry_ = Entry::PowerOn;
     bool nmiEnabled_ = false;
     bool exitToShellRequested_ = false;
+    StreamLog* debugStreamLog_ = nullptr; // DebugLogObjectStream: port state, not WRAM.
     // Options::bonusWager: port state, not WRAM.
     uint8_t wager_ = 1;      // coins on this spin
     uint8_t wagerHeld_ = 0;  // frames Up/Down has been held

@@ -1,0 +1,104 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Soup {
+class Bus;
+}
+
+// An SMB2 sublevel's level data and enemy list (docs/EDITOR_PLAN.md, E8),
+// read into their parts as SMB2's decoder reads them and written back. Every
+// entry keeps its own bytes, so a sublevel nobody edits encodes back as it
+// was.
+//
+// The level data (CODE_12F55F, CODE_12F610):
+//  - a 4-byte header: byte 0 bit 7 horizontal, bits 3-5 the background
+//    palette, bits 0-1 the sprite palette; byte 1 bits 0-4 the starting
+//    ground set ($1F: none); byte 2 the screens - 1 (high nibble) and two
+//    tile variants; byte 3 bits 3-5 the ground type. Bits nobody reads are
+//    kept as they are;
+//  - entries: a position byte RC (R rows on, a 15th wrapping to the next
+//    page; C the column) and an object byte -- four bytes for a door in
+//    worlds 1-5, whose destination follows inline -- or a command $Fx:
+//    $F0/$F1 a new ground set (2), $F2/$F3 a page or two on (1), $F4 back to
+//    page 0 (1), $F5 the page's exit (3), $F6 a new ground type (2);
+//  - $FF at an entry's start. At most 256 bytes in all (an 8-bit index).
+// The enemy list (SMB2U_BufferSpriteListData, CODE_14AC56): a record per
+// page, its count byte N (itself included), then (N - 1) / 2 pairs of an ID
+// and a position; no terminator, so a list's length is its records'.
+namespace Packs {
+
+struct Smb2Entry {
+    std::vector<uint8_t> b; // 1-4 bytes
+    uint8_t offset = 0;     // in the level data (Smb2AreaData::Place)
+
+    bool IsCommand() const { return (b[0] & 0xF0) == 0xF0; }
+    uint8_t Command() const { return static_cast<uint8_t>(b[0] & 0x0F); }
+    // An object's: the rows it moves the cursor on, its column, its byte.
+    uint8_t RowAdvance() const { return static_cast<uint8_t>(b[0] >> 4); }
+    uint8_t Column() const { return static_cast<uint8_t>(b[0] & 0x0F); }
+    uint8_t Object() const { return b[1]; }
+    // A door's destination, when it carries one inline (worlds 1-5):
+    // [level, sublevel << 4 | page], as an $F5 command's.
+    bool HasDestination() const { return (IsCommand() && Command() == 5) || (!IsCommand() && b.size() == 4); }
+};
+
+struct Smb2Enemy {
+    uint8_t id = 0, xy = 0; // xy: column (high nibble) and row (low)
+    bool operator==(const Smb2Enemy&) const = default;
+};
+struct Smb2EnemyPage {
+    std::vector<Smb2Enemy> enemies;
+    bool operator==(const Smb2EnemyPage&) const = default;
+};
+
+struct Smb2AreaData {
+    std::array<uint8_t, 4> header{};
+    std::vector<Smb2Entry> entries;
+    std::vector<Smb2EnemyPage> pages;
+
+    bool Horizontal() const { return (header[0] & 0x80) != 0; }
+    int Screens() const { return (header[2] >> 4) + 1; }
+    // Every entry's offset in the level data, as written.
+    void Place();
+    std::vector<uint8_t> LevelBytes() const;
+    std::vector<uint8_t> EnemyBytes() const;
+};
+
+// Whether object byte `object` is a door that carries its destination
+// inline in world `world` (0-based: worlds 1-5, CODE_12F92C's callers).
+bool Smb2DoorCarriesDestination(uint8_t world, uint8_t object);
+// The size of the entry starting with `lead` (and `object`, its next byte),
+// in world `world`; 0 for $FF and for the invalid $F7-$FE.
+size_t Smb2EntrySize(uint8_t world, uint8_t lead, uint8_t object);
+
+// A sublevel's bytes read in world `world` (the level's: it decides a door's
+// size). Nothing (with `why`) when the level data does not end exactly at
+// its $FF, or the enemy bytes are not whole page records.
+std::optional<Smb2AreaData> DecodeSmb2Area(const std::vector<uint8_t>& level, const std::vector<uint8_t>& enemies, uint8_t world,
+                                           std::string& why);
+
+// The cartridge's: its 20 levels (the world a level counts as: level / 3,
+// levels $12-$13 world 7), each level's highest sublevel (DATA_11CF30), and
+// a sublevel's two streams' addresses (DATA_11D0AD / DATA_11D17F; the
+// enemy-list tables at $11F4BB), in bank $11.
+inline constexpr int kSmb2Levels = 20;
+uint8_t Smb2WorldOf(uint8_t level);
+uint8_t Smb2HighestSublevel(const Soup::Bus& bus, uint8_t level);
+uint32_t Smb2LevelDataAddress(const Soup::Bus& bus, uint8_t level, uint8_t sublevel);
+uint32_t Smb2EnemyListAddress(const Soup::Bus& bus, uint8_t level, uint8_t sublevel);
+// A sublevel's two streams off the cartridge at their real lengths: the
+// level data to its $FF; the enemy list to the next list's start (every
+// level's ten sublevel pointers, used or not, mark where lists begin).
+// Nothing when the level data has no end.
+struct Smb2VanillaArea {
+    std::vector<uint8_t> level, enemies;
+    uint32_t levelAddress = 0, enemyAddress = 0;
+};
+std::optional<Smb2VanillaArea> ReadSmb2VanillaArea(const Soup::Bus& bus, uint8_t level, uint8_t sublevel);
+
+} // namespace Packs
