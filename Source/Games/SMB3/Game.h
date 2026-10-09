@@ -867,6 +867,14 @@ private:
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;
     void ForeignEnterLevel();                   // the guest's way in, in place of the title and the map
+    // ForeignStart::startHere: the player and the camera placed at the start's
+    // spot in the level's first load (LoadLevelScreen_CODE_208753), before
+    // the loader (`beforeLoader`: the camera's screen, which picks an
+    // alternate-area group) and before the first screen's columns; the
+    // first frame then keeps his X (LevelEngine::keepStartX).
+    void StartHere(bool beforeLoader);
+    bool startHerePending_ = false;
+    bool startHereFirstFrame_ = false;
     // As a guest: the level ended this way. Parks the fiber: the game does no
     // more of its own, and Cartridge ends the detour after this frame.
     void EndForeignLevel(ForeignResult result);

@@ -502,6 +502,33 @@ void LevelEditor::DrawCanvas(int zoom) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging_ = false;
         }
     }
+    if (host_.overlay) host_.overlay(draw, origin, scale, level->smbAreas[static_cast<size_t>(area_)].areaByte);
+    // A right-click: "Play from here" (E1 step 4), in the area the level
+    // starts in -- a start goes through the level's own entrance.
+    if (hovering && !placingObject_ && !placingSprite_ && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        playFromX_ = std::max(0, mx);
+        playFromY_ = (std::clamp(my, 0, height_ - 1) / 16 + 1) * 16;
+        ImGui::OpenPopup("playfrom");
+    }
+    if (ImGui::BeginPopup("playfrom")) {
+        tooltip.clear();
+        // The game starts a level on a screen where an object is placed
+        // (Packs::SmbStartScreens): the last one at or before the click.
+        const int clicked = playFromX_ / LevelCanvas::kScreenWidth;
+        const int screen = Packs::SmbStartScreenAtOrBefore(Packs::SmbStartScreens(*data_), clicked);
+        char label[96];
+        if (screen == clicked) {
+            std::snprintf(label, sizeof label, "Play from here (screen %d)", screen);
+        } else {
+            std::snprintf(label, sizeof label, "Play from screen %d (the nearest a start can use)", screen);
+        }
+        if (area_ == 0) {
+            if (ImGui::MenuItem(label) && host_.playFrom) host_.playFrom(level_, screen * LevelCanvas::kScreenWidth, playFromY_);
+        } else {
+            ImGui::MenuItem("Play from here: only in the area the level starts in", nullptr, false, false);
+        }
+        ImGui::EndPopup();
+    }
     if (!tooltip.empty()) ImGui::SetTooltip("%s", tooltip.c_str());
     ImGui::EndChild();
 }

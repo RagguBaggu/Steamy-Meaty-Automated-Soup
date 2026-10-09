@@ -46,9 +46,9 @@ struct LevelCanvas {
 //    the tileset's Map16 table (DATA_21CE5A/DATA_21CE80), as CODE_209D7A
 //    builds a column. Horizontal levels; a vertical one is refused for now.
 // Both draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes.
-// `eachFrame`, when given, runs before each of the start's frames (SMB1 and
-// The Lost Levels): what sets a game's options (a pack's level sources) as
-// the editor's play does, since a launch builds a fresh module.
+// `eachFrame`, when given, runs before each of the start's frames: what sets
+// a game's options (a pack's level sources) as the editor's play does, since
+// a launch builds a fresh module.
 std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
                                        const Games::ForeignStart& start, std::string& error,
                                        const std::function<void()>& eachFrame = {});

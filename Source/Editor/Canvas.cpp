@@ -231,7 +231,7 @@ void DrawSmb3Layout(LevelCanvas& canvas, const Bg1& bg, Soup::Bus& bus, uint8_t 
 }
 
 std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine,
-                                     const Games::ForeignStart& start, std::string& error) {
+                                     const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
     // In place once the level engine has run a frame (its debug frame hook).
     bool levelRan = false;
     const bool in = EnterLevel(cart, machine, 8, start, [&] {
@@ -240,7 +240,7 @@ std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Mac
             if (after) levelRan = true;
         });
         return ran;
-    });
+    }, eachFrame);
     cart.Smb3().SetDebugFrameHook(nullptr);
     if (!in) {
         error = "the level did not load";
@@ -399,7 +399,7 @@ std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::M
                                        const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
     if (gameX2 == 2) return BuildSmb(cart.Smb1(), cart, machine, gameX2, start, error, eachFrame);
     if (gameX2 == 4) return BuildSmb(cart.Smbll(), cart, machine, gameX2, start, error, eachFrame);
-    if (gameX2 == 8) return BuildSmb3(cart, machine, start, error);
+    if (gameX2 == 8) return BuildSmb3(cart, machine, start, error, eachFrame);
     error = "no canvas for this game yet";
     return std::nullopt;
 }

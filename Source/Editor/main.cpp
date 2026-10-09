@@ -19,6 +19,19 @@
 // whole, scrolled sideways and zoomed, read-only: SMB1, The Lost Levels and
 // SMB3's horizontal levels (its vertical ones come later).
 //
+// E1, step 4: test from here, and the results on the canvas. A right-click on
+// a level's canvas plays it from there (ForeignStart::startHere: SMB1 and The
+// Lost Levels from that screen, as their own restart past a checkpoint; SMB3
+// standing on that square, the camera beside him). Each end of a test -- a
+// death, a clear -- is left on the canvas where it happened, with its time
+// (Editor/TestMarks.h), until the level is edited.
+//
+// E1, step 5: packs in the editor. Beside the SMB1 / The Lost Levels pack
+// levels of E5, SMB3's tab lists the pack's SMB3 levels (drawn and played
+// through the installed pack; editing them is E7's), and "Open in the port"
+// starts SMASPort in the level (`--play`, and `--pack` for a pack's level,
+// saved first).
+//
 // E2, step 1: the map canvas (Editor/Canvas.h's BuildMapCanvas) -- the
 // "maps" tab lists SMB3's nine world maps; the selected one is drawn whole,
 // read-only, with its level panels outlined (the catalogue's, so a hover
@@ -45,7 +58,8 @@
 // and does not with it (The Lost Levels' 1-1 has no enemy in the way, so
 // there the hurt timer is checked instead). And it builds every level's
 // canvas, and every world's map; `--canvas-dump DIR` writes each as a .bmp
-// to look at (`--maps-only`: the maps alone). Exit 1 on a failure.
+// to look at (`--maps-only`: the maps alone; `--start-only`: E1 step 4-5's
+// checks alone). Exit 1 on a failure.
 //
 // `--ui-shot FILE [--ui-tab TAB] [--ui-select N] [--ui-pack FOLDER]` runs the
 // editor itself with a hidden window -- TAB (a game's spec or "maps") and its
@@ -60,7 +74,7 @@
 // `expect-level-remembered`, `expect-areas N`,
 // `expect-entries OBJECTS SPRITES` / `expect-picked-at X ROW` (the level editor), `click S C R` / `rclick S C R`
 // (the map square at screen S, column C, row R), `key ctrl+z|ctrl+y|delete`,
-// `save`, `play` (the map or the level, as F5), `run-game N` (game frames now), `stop` (Esc), `expect-playing`, `shot FILE`, and the checks `expect-tile S C R HEX`,
+// `save`, `play` (the map or the level, as F5), `run-game N` (game frames now), `stop` (Esc), `expect-playing`, `play-from X Y [SCREEN]` (the canvas's right-click at canvas pixel X, Y, starting on screen SCREEN), `kill` (a death where he stands), `shot FILE`, and the checks `expect-marks N [SCREEN]`, `expect-tile S C R HEX`,
 // `expect-panels N`, `expect-dirty 0|1` and `expect-saved` (the folder loads
 // back equal); it ends with the checks' tally and exit 1 on a failure.
 //
@@ -84,6 +98,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -100,6 +115,7 @@
 #include "Editor/LevelEditor.h"
 #include "Editor/MapEditor.h"
 #include "Editor/MusicPicker.h"
+#include "Editor/TestMarks.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMB1/Game.h"
 #include "Games/SMB3/Game.h"
@@ -263,6 +279,32 @@ struct TestLine {
     double seconds;
 };
 
+// "Open in the port" (E1 step 5): SMASPort beside the editor, playing `spec`
+// (Packs/PlaySpec.h's forms, or level:<name>) -- from the pack in `packFolder`
+// when there is one, as its absolute path, since the port may take another
+// folder as its working directory (Platform/DataRoot.h).
+std::vector<std::string> PortCommand(const std::string& exe, const std::string& packFolder, const std::string& spec) {
+    std::vector<std::string> args{exe};
+    if (!packFolder.empty()) {
+        std::error_code ec;
+        const std::filesystem::path absolute = std::filesystem::absolute(packFolder, ec);
+        const std::u8string u8 = (ec ? std::filesystem::path(packFolder) : absolute).u8string();
+        args.insert(args.end(), {"--pack", std::string(u8.begin(), u8.end())});
+    }
+    args.insert(args.end(), {"--play", spec});
+    return args;
+}
+
+// The port's executable, beside the editor's.
+std::string PortExecutable() {
+    const char* base = SDL_GetBasePath();
+#ifdef _WIN32
+    return std::string(base ? base : "") + "SMASPort.exe";
+#else
+    return std::string(base ? base : "") + "SMASPort";
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -281,12 +323,14 @@ int main(int argc, char** argv) {
     std::string uiScriptShot; // the script's next picture
     bool selfTest = false;
     bool mapsOnly = false; // --self-test's map checks alone
+    bool startOnly = false; // --self-test's E1 step 4-5 checks alone ("Play from here", the marks, the port)
     bool randomizerMaps = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
         else if (std::strcmp(argv[i], "--canvas-dump") == 0 && i + 1 < argc) canvasDumpDir = argv[++i];
         else if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
         else if (std::strcmp(argv[i], "--maps-only") == 0) mapsOnly = true;
+        else if (std::strcmp(argv[i], "--start-only") == 0) startOnly = true;
         else if (std::strcmp(argv[i], "--randomizer-maps") == 0) randomizerMaps = true;
         else if (std::strcmp(argv[i], "--ui-shot") == 0 && i + 1 < argc) uiShotFile = argv[++i];
         else if (std::strcmp(argv[i], "--ui-tab") == 0 && i + 1 < argc) uiTab = argv[++i];
@@ -374,6 +418,48 @@ int main(int argc, char** argv) {
     // pack's music files and choices alone, so no level of it is laid out.
     std::shared_ptr<const Packs::Installed> musicPack;
     int playMap = -1;
+    // The tests' results on the canvas (E1 step 4): each level's marks by its
+    // key (a catalogue level's play spec; "pack:" and a pack level's name),
+    // kept until the level is edited. The player is followed through the test
+    // in play: his last position in normal play is where its end is marked.
+    std::map<std::string, std::vector<Editor::TestMark>> marks;
+    std::string playingKey; // the marks' key of the level under test ("": a map, a campaign)
+    std::optional<Editor::PlayerSpot> lastSpot;
+    // SMB1/SMBLL: the area byte ($0750) as the area now played was loaded --
+    // read when its object stream's address changes, before the sprite list
+    // can write a pipe's destination there -- for a pack level's marks, which
+    // the level editor shows by area byte (the pack's areas are laid out at
+    // other addresses there).
+    uint32_t smbStream = 0;
+    int smbAreaByte = -1;
+    uint32_t canvasArea = 0;          // the area the catalogue canvas shows (Editor::PlayerSpot::area)
+    std::vector<int> canvasStartScreens; // and, an SMB1/SMBLL level's, the screens a start can use (Packs::SmbStartScreens)
+    int playFromX = 0, playFromY = 0; // the canvas's right-click, for its menu
+    auto PackLevelKey = [&](int index) {
+        return pack && index >= 0 && index < static_cast<int>(pack->levels.size())
+                   ? "pack:" + pack->levels[static_cast<size_t>(index)].name
+                   : std::string();
+    };
+    // "Play from here": a start at canvas pixel (x, y), the bottom of the
+    // square clicked (ForeignStart::startHere).
+    using Spot = std::optional<std::pair<int, int>>;
+    auto StartFrom = [](Games::ForeignRequest& request, const Spot& from) {
+        if (!from) return;
+        request.start.startHere = true;
+        request.start.startX = static_cast<uint16_t>(std::max(0, from->first));
+        request.start.startY = static_cast<uint16_t>(std::max(0, Editor::StartYForFeet(request.gameX2, from->second)));
+    };
+    auto FromText = [](const Spot& from) {
+        return from ? " from screen " + std::to_string(from->first / Editor::LevelCanvas::kScreenWidth) : std::string();
+    };
+    // An SMB1/SMBLL start's X moved back to the last screen at or before it
+    // that a start can use (Packs::SmbStartScreens; `screens` empty: any X).
+    auto SnapStartX = [](const std::vector<int>& screens, int x) {
+        if (screens.empty()) return x;
+        const int clicked = x / Editor::LevelCanvas::kScreenWidth;
+        const int screen = Packs::SmbStartScreenAtOrBefore(screens, clicked);
+        return screen == clicked ? x : screen * Editor::LevelCanvas::kScreenWidth;
+    };
 
     // The toggles into a start: who plays, his power-up, the star.
     auto ApplyToggles = [&](const EditorGame& game, Games::ForeignStart& start) {
@@ -383,7 +469,7 @@ int main(int argc, char** argv) {
         start.star = toggles.star;
     };
 
-    auto Play = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) {
+    auto Play = [&](const EditorGame& game, const Randomizer::LevelEntry& entry, const Spot& from = std::nullopt) {
         if (!cart) return;
         std::string error;
         std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
@@ -392,6 +478,7 @@ int main(int argc, char** argv) {
             return;
         }
         ApplyToggles(game, request->start);
+        StartFrom(*request, from);
         musicPack.reset();
         if (pack && !pack->areaMusic.empty()) {
             Packs::Pack music;
@@ -404,7 +491,10 @@ int main(int argc, char** argv) {
         cart->StartTestLevel(request->gameX2, request->start);
         playingRequest = request;
         playingGame = &game;
-        playingName = std::string(game.spec) + " " + LevelName(game.index, entry);
+        playingName = std::string(game.spec) + " " + LevelName(game.index, entry) + FromText(from);
+        playingKey = PlaySpecFor(game, entry);
+        lastSpot.reset();
+        smbStream = 0;
         playing = true;
         status.clear();
     };
@@ -413,12 +503,16 @@ int main(int argc, char** argv) {
         if (!cart || !playingRequest || !playingGame) return;
         ApplyToggles(*playingGame, playingRequest->start);
         cart->StartTestLevel(playingRequest->gameX2, playingRequest->start);
+        lastSpot.reset();
+        smbStream = 0;
     };
     // Back to editing: the test dropped with a fresh power-on, so nothing of
     // it carries into the next.
     auto StopPlaying = [&]() {
         playing = false;
         playingCampaign = false;
+        playingKey.clear();
+        lastSpot.reset();
         if (musicPack) {
             Packs::ClearExpansion(machine.bus);
             musicPack.reset();
@@ -442,6 +536,22 @@ int main(int argc, char** argv) {
         const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
         std::optional<Editor::LevelCanvas> built;
         if (request) built = Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error);
+        // The area it shows, as the marks name theirs (the game is still in it).
+        const std::optional<Editor::PlayerSpot> spot =
+            built ? Editor::PlayerSpotNow(request->gameX2, machine.bus.Wram()) : std::nullopt;
+        canvasArea = spot ? spot->area : 0;
+        // The screens its start area can be started on, from the cartridge's own bytes.
+        canvasStartScreens.clear();
+        if (game.index <= 1) {
+            const Packs::Game g = game.index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1;
+            const std::optional<uint8_t> index = Packs::SmbLevelIndexOfShown(machine.bus, g, entry.world, entry.level);
+            const std::optional<Packs::SmbArea> area =
+                index ? Packs::SmbVanillaArea(machine.bus, g, Packs::SmbEntryArea(machine.bus, g, entry.world, *index) & 0x7F, entry.world)
+                      : std::nullopt;
+            std::string why;
+            const std::optional<Packs::SmbAreaData> data = area ? Packs::DecodeSmbArea(*area, why) : std::nullopt;
+            if (data) canvasStartScreens = Packs::SmbStartScreens(*data);
+        }
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
         canvasNote = built ? std::string() : error;
@@ -485,7 +595,9 @@ int main(int argc, char** argv) {
                                  },
                                  &machine.bus, [&](int m) { selected = kPackMapBase + m; }, musicHost, randomizerMaps});
     // The SMB1 / The Lost Levels level editor (E5 step 2): an area drawn by
-    // the game from its own bytes, the machine put back after.
+    // the game from its own bytes, the machine put back after. An edit clears
+    // the level's test marks; a right-click plays it from there (E1 step 4).
+    std::function<void(int, const Spot&)> playPackLevel; // PlayPackLevel, below
     Editor::LevelEditor levelEditor({[&](Packs::Game game, const Packs::SmbArea& area, uint8_t world,
                                          std::string& error) -> std::optional<Editor::LevelCanvas> {
         if (!cart || playing) {
@@ -498,7 +610,17 @@ int main(int argc, char** argv) {
         Packs::ClearExpansion(machine.bus); // (the area's scratch bytes)
         return built;
     },
-                                     [&] { mapEditor.MarkDirty(); }});
+                                     [&] {
+                                         mapEditor.MarkDirty();
+                                         marks.erase(PackLevelKey(levelEditor.Level()));
+                                     },
+                                     [&](int level, int x, int y) {
+                                         if (playPackLevel) playPackLevel(level, Spot{{x, y}});
+                                     },
+                                     [&](ImDrawList* draw, ImVec2 origin, float scale, uint8_t areaByte) {
+                                         const auto it = marks.find(PackLevelKey(levelEditor.Level()));
+                                         if (it != marks.end()) Editor::DrawTestMarks(draw, origin, scale, it->second, areaByte & 0x7Fu);
+                                     }});
     // The SMB1 / The Lost Levels campaign editor (E5 step 3).
     std::function<void(Packs::Game, int)> playCampaign; // PlayCampaign, below
     Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); },
@@ -675,6 +797,71 @@ int main(int argc, char** argv) {
         cart->Smb3().SetOptions(smb3);
     };
 
+    // Pack level `index`'s canvas, entered through the installed pack as F5
+    // plays it: SMB3's, which has no editor of its own yet (E7).
+    auto BuildPackCanvas = [&](int index) -> std::optional<Editor::LevelCanvas> {
+        if (!cart || !pack) return std::nullopt;
+        std::string error;
+        Packs::ClearExpansion(machine.bus);
+        const std::shared_ptr<const Packs::Installed> installed = Packs::Installed::Install(*pack, machine.bus, error, &assets);
+        const std::optional<Games::ForeignRequest> request =
+            installed ? Packs::RequestForLevel(machine.bus, *pack, index) : std::nullopt;
+        std::optional<Editor::LevelCanvas> built;
+        if (request) {
+            built = Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error, [&] { SetPackOptions(*installed); });
+            const std::optional<Editor::PlayerSpot> spot =
+                built ? Editor::PlayerSpotNow(request->gameX2, machine.bus.Wram()) : std::nullopt;
+            canvasArea = spot ? spot->area : 0;
+        } else if (installed) {
+            error = "no start for it";
+        }
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        Packs::ClearExpansion(machine.bus);
+        canvasNote = built ? std::string() : error;
+        return built;
+    };
+
+    // "Open in the port" (E1 step 5): SMASPort started by itself in a level
+    // -- a pack's level through the pack's folder (saved first when it has
+    // changes), a cartridge level as the cartridge has it.
+    auto OpenInPort = [&](const std::string& spec, bool withPack) {
+        if (withPack) {
+            if (!pack) return;
+            if (mapEditor.Dirty() || !std::filesystem::exists(std::filesystem::path(packFolder) / "pack.json")) {
+                SavePack();
+                if (mapEditor.Dirty()) {
+                    status = "Not opened: the pack did not save (" + packStatus + ").";
+                    return;
+                }
+            }
+        }
+        const std::vector<std::string> args = PortCommand(PortExecutable(), withPack ? packFolder : std::string(), spec);
+        const std::u8string exe(args[0].begin(), args[0].end());
+        if (!std::filesystem::exists(std::filesystem::path(exe))) {
+            status = "Not opened: SMASPort is not beside the editor (" + args[0] + ").";
+            return;
+        }
+        std::vector<const char*> argv;
+        for (const std::string& a : args) argv.push_back(a.c_str());
+        argv.push_back(nullptr);
+        if (SDL_Process* process = SDL_CreateProcess(argv.data(), false)) {
+            SDL_DestroyProcess(process); // (only SDL's record of it: the port goes on running)
+            status = "Opened in the port: " + spec + (withPack ? " (the pack in " + packFolder + ")" : std::string());
+        } else {
+            status = std::string("The port did not start: ") + SDL_GetError();
+        }
+    };
+    auto PortTooltip = [&](const std::string& spec, bool withPack) {
+        if (!ImGui::IsItemHovered()) return;
+        std::string line;
+        for (const std::string& a : PortCommand("SMASPort", withPack ? packFolder : std::string(), spec)) {
+            line += (line.empty() ? "" : " ") + (a.find(' ') != std::string::npos ? "\"" + a + "\"" : a);
+        }
+        ImGui::SetTooltip("Starts the port in this level:\n%s%s", line.c_str(),
+                          withPack && mapEditor.Dirty() ? "\n(The pack is saved first.)" : "");
+    };
+
     // One game frame while playing: the pads (`pads`: the keyboard and
     // gamepads; else `held` on pad 1), the cartridge, invincibility, its
     // audio, and each end of the test into the list. The pause menu's END
@@ -713,8 +900,31 @@ int main(int argc, char** argv) {
             Games::KeepInvulnerable(running, machine.bus.Wram());
         }
         audio.PumpFrame(machine.apu);
+        // The player followed for the test's marks (E1 step 4): his last
+        // position in normal play is where its end is left on the canvas.
+        if (!playingKey.empty() && (running == 2 || running == 4)) {
+            const uint8_t* wram = machine.bus.Wram();
+            const uint32_t stream = static_cast<uint32_t>(wram[0x00FA] | wram[0x00FB] << 8 | wram[0x00FC] << 16);
+            if (stream != smbStream) {
+                smbStream = stream;
+                smbAreaByte = wram[0x0750] & 0x7F;
+            }
+        }
+        if (!playingKey.empty() && Games::PlayerInNormalPlay(running, machine.bus.Wram(), levelFrameRan)) {
+            lastSpot = Editor::PlayerSpotNow(running, machine.bus.Wram());
+            // A pack's SMB1/SMBLL level: its marks by area byte (above).
+            if (lastSpot && (running == 2 || running == 4) && playingKey.rfind("pack:", 0) == 0) {
+                lastSpot->area = static_cast<uint32_t>(smbAreaByte);
+            }
+        }
         for (const auto& test : cart->TakeTestResults()) {
-            results.push_back({playingName, test.result, static_cast<double>(test.frames) / Platform::kSnesFrameHz});
+            const double seconds = static_cast<double>(test.frames) / Platform::kSnesFrameHz;
+            results.push_back({playingName, test.result, seconds});
+            if (!playingKey.empty() && lastSpot && test.result != Games::ForeignResult::Quit) {
+                const int bottom = running == 8 ? 432 : 240; // the canvas's height (a pit's fall ends below it)
+                marks[playingKey].push_back({lastSpot->area, lastSpot->x, std::clamp(lastSpot->y, 16, bottom), test.result, seconds});
+            }
+            lastSpot.reset();
         }
         // A level under test ends with the testing; a map, back at the shell.
         // A map or a campaign plays as a game's own run (no test start): it
@@ -728,7 +938,7 @@ int main(int argc, char** argv) {
     // Play pack level `index` (E5 step 2): the pack laid onto the machine
     // before a fresh power-on, as a map's play does, then its test start --
     // the first slot it plays in, else its game's 1-1 (Packs::RequestForLevel).
-    auto PlayPackLevel = [&](int index) {
+    auto PlayPackLevel = [&](int index, const Spot& from = std::nullopt) {
         if (!cart || !pack || index < 0 || index >= static_cast<int>(pack->levels.size())) return;
         std::string error;
         Packs::ClearExpansion(machine.bus);
@@ -743,16 +953,22 @@ int main(int argc, char** argv) {
         }
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
-        const EditorGame& game = pack->levels[static_cast<size_t>(index)].game == Packs::Game::Smbll ? kGames[1] : kGames[0];
+        const Packs::Game which = pack->levels[static_cast<size_t>(index)].game;
+        const EditorGame& game = which == Packs::Game::Smb3 ? kSmb3 : which == Packs::Game::Smbll ? kGames[1] : kGames[0];
         ApplyToggles(game, request->start);
+        StartFrom(*request, from);
         cart->StartTestLevel(request->gameX2, request->start);
         playMap = -1;
         playingRequest = request;
         playingGame = &game;
-        playingName = "pack level \"" + pack->levels[static_cast<size_t>(index)].name + "\"";
+        playingName = "pack level \"" + pack->levels[static_cast<size_t>(index)].name + "\"" + FromText(from);
+        playingKey = PackLevelKey(index);
+        lastSpot.reset();
+        smbStream = 0;
         playing = true;
         status.clear();
     };
+    playPackLevel = PlayPackLevel;
 
     // A new pack level from the template (Packs::SmbTemplateLevel: an empty
     // 1-1), selected to edit; the pack made if there is none yet.
@@ -883,7 +1099,7 @@ int main(int argc, char** argv) {
         };
         check(assetsReady, "the assets load" + (assetsReady ? std::string() : " (" + assetsError + ")"));
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) break;
+            if (!cart || mapsOnly || startOnly) break;
             const std::span<const Randomizer::LevelEntry> levels = Randomizer::Levels(game.index);
             if (levels.empty()) {
                 check(false, std::string(game.name) + ": the catalogue lists its levels");
@@ -930,7 +1146,7 @@ int main(int argc, char** argv) {
             return false;
         };
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) break;
+            if (!cart || mapsOnly || startOnly) break;
             toggles = TestToggles{1, game.index == 3 ? 3 : 2, game.index != 3, false};
             Play(game, Randomizer::Levels(game.index)[0]);
             const bool reached = inPlay(game);
@@ -965,7 +1181,7 @@ int main(int argc, char** argv) {
         // (SMB1/SMBLL $075F and $075C, SMB3 $0727 the world, and an airship's
         // own tileset).
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) break;
+            if (!cart || mapsOnly || startOnly) break;
             const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
             int right = 0;
             std::string wrong;
@@ -1000,7 +1216,7 @@ int main(int argc, char** argv) {
         // play with it, not without -- the same branch of KeepInvulnerable as
         // SMB1's, whose walk proves what it does.
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) break;
+            if (!cart || mapsOnly || startOnly) break;
             int deaths[2] = {};
             bool timerHeld[2] = {true, true};
             for (int invincible = 0; invincible < 2; ++invincible) {
@@ -1034,10 +1250,176 @@ int main(int argc, char** argv) {
         }
         toggles = TestToggles{};
 
+        // E1 step 4: "Play from here" and the results on the canvas.
+        //  - SMB1 / The Lost Levels: 1-1 from screen 5 is in normal play on
+        //    screen 5 (the player's X page, the camera's $071A); a death there
+        //    is marked on 1-1's canvas, in its area, on screen 5, at the
+        //    ground's height.
+        //  - SMB3: 1-1 from a spot is in normal play there -- his X as asked,
+        //    the camera $80 to his left -- standing on the ground the canvas
+        //    shows, and the screen is the canvas's at the camera (more of it
+        //    than of the level's start).
+        for (const EditorGame& game : kGames) {
+            if (!cart || mapsOnly) break;
+            const Randomizer::LevelEntry& first = Randomizer::Levels(game.index)[0];
+            const std::optional<Editor::LevelCanvas> built = BuildCanvas(game, first);
+            const uint32_t area = canvasArea;
+            const std::string key = PlaySpecFor(game, first);
+            marks.erase(key);
+            const uint8_t* wram = machine.bus.Wram();
+            if (game.index != kSmb3.index) {
+                Play(game, first, Spot{{5 * 256 + 100, 208}});
+                const bool reached = inPlay(game);
+                for (int f = 0; f < 90 && playing; ++f) GameFrame(false);
+                const std::optional<Editor::PlayerSpot> standing = Editor::PlayerSpotNow(GameX2(game), wram);
+                const uint8_t page = wram[0x0078], camera = wram[0x071A];
+                cart->KillForDeathLink();
+                for (int f = 0; f < 600 && playing && marks[key].empty(); ++f) GameFrame(false);
+                StopPlaying();
+                const Editor::TestMark mark = marks[key].empty() ? Editor::TestMark{} : marks[key].back();
+                char what[320];
+                std::snprintf(what, sizeof what,
+                              "%s 1-1 from screen 5: in normal play on screen %u (camera's screen %u), standing at (%d, %d); "
+                              "its death marked on the canvas at (%d, %d), area $%02X (the canvas's $%02X)",
+                              game.name, page, camera, standing ? standing->x : -1, standing ? standing->y : -1, mark.x, mark.y,
+                              mark.area, area);
+                check(built && reached && page == 5 && camera == 5 && standing && standing->y == 208 &&
+                          mark.result == Games::ForeignResult::Died && mark.area == area && (mark.x >> 8) == 5 && mark.y == 208,
+                      what);
+                continue;
+            }
+            // SMB3: where the player stands at the level's own start, then a
+            // start further on at the same height.
+            Play(game, first);
+            inPlay(game);
+            for (int f = 0; f < 60 && playing; ++f) GameFrame(false);
+            const std::optional<Editor::PlayerSpot> home = Editor::PlayerSpotNow(8, wram);
+            StopPlaying();
+            // A spot past the start, its feet on the first thing drawn in its
+            // column (1-1's raised ground there, not the start's height).
+            constexpr int kAskX = 0x2C0;
+            int feet = 0;
+            while (built && feet < built->height &&
+                   (built->rgba[static_cast<size_t>(feet) * built->Width() + kAskX + 8] & 0x00FFFFFFu) == 0) {
+                ++feet;
+            }
+            Play(game, first, Spot{{kAskX, feet}});
+            const bool reached = inPlay(game);
+            const int cameraAtStart = wram[0x12] << 8 | wram[0x0210];
+            for (int f = 0; f < 90 && playing; ++f) GameFrame(false);
+            const std::optional<Editor::PlayerSpot> standing = Editor::PlayerSpotNow(8, wram);
+            const int cameraX = wram[0x12] << 8 | wram[0x0210];
+            machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+            const bool alive = playing && cart->Testing();
+            // The screen's top 160 rows against the canvas at camera X (and,
+            // for contrast, at the level's start), at the best-matching height:
+            // how many of the canvas's drawn pixels there the screen shows (the
+            // canvas has BG1 alone over black; the screen has the sky, the
+            // background and the sprites too).
+            auto matching = [&](int atX) {
+                size_t best = 0;
+                for (int dy = 0; built && dy + 160 <= built->height; ++dy) {
+                    size_t same = 0;
+                    for (int y = 0; y < 160; ++y) {
+                        for (int x = 0; x < 256 && atX + x < built->Width(); ++x) {
+                            const uint32_t px = built->rgba[static_cast<size_t>(dy + y) * built->Width() + atX + x];
+                            same += (px & 0x00FFFFFFu) != 0 && framebuffer[static_cast<size_t>(y) * 256 + x] == px;
+                        }
+                    }
+                    best = std::max(best, same);
+                }
+                return best;
+            };
+            const size_t here = matching(cameraX), atStart = matching(0);
+            if (canvasDumpDir && built) {
+                Editor::LevelCanvas screen;
+                screen.screens = 1;
+                screen.height = Soup::PPU::kScreenHeight;
+                screen.rgba.assign(framebuffer.begin(), framebuffer.end());
+                WriteBmp(std::string(canvasDumpDir) + "/from_here_smb3_screen.bmp", screen);
+                WriteBmp(std::string(canvasDumpDir) + "/from_here_smb3_canvas.bmp", *built);
+            }
+            const size_t before = results.size();
+            for (int f = 0; f < 30 && playing; ++f) GameFrame(false);
+            const bool stillAlive = results.size() == before;
+            cart->KillForDeathLink();
+            for (int f = 0; f < 600 && playing && marks[key].empty(); ++f) GameFrame(false);
+            StopPlaying();
+            const Editor::TestMark mark = marks[key].empty() ? Editor::TestMark{} : marks[key].back();
+            const int wantX = (kAskX & ~0x0F) | 0x08;
+            char what[400];
+            std::snprintf(what, sizeof what,
+                          "%s 1-1 from X $%03X on what the canvas draws there (feet %d): in normal play at (%d, %d), the camera at $%03X "
+                          "(then $%03X), alive; the screen is the canvas's there (%zu of its drawn pixels shown; at the start, %zu); its "
+                          "death marked at (%d, %d), area $%08X (the canvas's $%08X)",
+                          game.name, kAskX, feet, standing ? standing->x : -1, standing ? standing->y : -1, cameraAtStart, cameraX,
+                          here, atStart, mark.x, mark.y, mark.area, area);
+            check(built && home && reached && alive && stillAlive && standing && standing->x == wantX && std::abs(standing->y - feet) <= 2 &&
+                      std::abs(cameraAtStart - (wantX - 0x80)) <= 8 && here > 1000 && here > atStart * 10 &&
+                      mark.result == Games::ForeignResult::Died && mark.area == area && mark.x == wantX && mark.y == standing->y,
+                  what);
+        }
+        // An SMB3 pack level (E1 step 5): 1-1 copied into a pack, played in
+        // no slot, draws the cartridge's 1-1 and plays, and plays from here.
+        if (cart && !mapsOnly) {
+            const Randomizer::LevelEntry& first = Randomizer::Levels(kSmb3.index)[0];
+            const std::optional<Editor::LevelCanvas> vanilla = BuildCanvas(kSmb3, first);
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            Packs::PanelContent content;
+            content.vanilla = first.id;
+            uint8_t tileset = 0;
+            uint32_t level = 0, sprites = 0;
+            std::string error;
+            if (Packs::VanillaPanels(machine.bus)(content, tileset, level, sprites, error)) {
+                Packs::Level copy;
+                copy.name = "1-1's copy";
+                copy.game = Packs::Game::Smb3;
+                copy.smb3Tileset = tileset;
+                Packs::Smb3Area a;
+                const uint32_t end = std::min(level + 0x2000, (level & 0xFF0000) + 0x10000);
+                for (uint32_t k = level; k < end; ++k) a.level.push_back(machine.bus.Read8(k));
+                const size_t n = Packs::Smb3SpriteListLength(machine.bus, sprites);
+                for (size_t k = 0; k < n; ++k) a.sprites.push_back(machine.bus.Read8(sprites + static_cast<uint32_t>(k)));
+                a.identity = level;
+                copy.smb3Areas.push_back(std::move(a));
+                pack->levels.push_back(std::move(copy));
+            }
+            const std::optional<Editor::LevelCanvas> packed = pack->levels.empty() ? std::nullopt : BuildPackCanvas(0);
+            const bool same = vanilla && packed && vanilla->rgba == packed->rgba && vanilla->height == packed->height;
+            PlayPackLevel(0, Spot{{0x2A0, 0}});
+            const bool reached = inPlay(kSmb3);
+            const int x = machine.bus.Wram()[0x43] << 8 | machine.bus.Wram()[0x5E];
+            const int uses = playPack ? playPack->Uses() : 0;
+            StopPlaying();
+            pack = kept;
+            char what[240];
+            std::snprintf(what, sizeof what,
+                          "an SMB3 pack level (1-1's copy) draws as the cartridge's 1-1 (%s) and plays from here (%s, X $%03X, %d area "
+                          "loads from the pack)%s%s",
+                          same ? "the same" : "NOT the same", reached ? "in play" : "NOT in play", x, uses,
+                          canvasNote.empty() ? "" : ": ", canvasNote.c_str());
+            check(same && reached && x == 0x2A8 && uses > 0, what);
+        }
+        // E1 step 5: "Open in the port" starts SMASPort beside the editor with
+        // the level, and the pack's folder as an absolute path.
+        {
+            const std::vector<std::string> plain = PortCommand("SMASPort", "", "smb1:1-2");
+            const std::vector<std::string> packed = PortCommand("SMASPort", "Packs/my maps", "level:New level");
+            const std::u8string folder = std::filesystem::absolute("Packs/my maps").u8string();
+            const bool ok = plain == std::vector<std::string>{"SMASPort", "--play", "smb1:1-2"} &&
+                            packed == std::vector<std::string>{"SMASPort", "--pack", std::string(folder.begin(), folder.end()),
+                                                               "--play", "level:New level"} &&
+                            std::filesystem::path(packed[2]).is_absolute();
+            check(ok, "\"Open in the port\" runs SMASPort --play SPEC, with --pack and the pack's absolute folder for a pack's level (" +
+                          packed[2] + ")");
+        }
+
         // The canvas: 1-1 drawn whole -- SMB1's and The Lost Levels' 8 to 30
         // screens, SMB3's 4 to 16, mostly not the backdrop's colour.
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) continue;
+            if (!cart || mapsOnly || startOnly) continue;
             const std::optional<Editor::LevelCanvas> built = BuildCanvas(game, Randomizer::Levels(game.index)[0]);
             size_t drawn = 0;
             if (built) {
@@ -1054,7 +1436,7 @@ int main(int argc, char** argv) {
         // And every level builds one (with --canvas-dump, each written out to
         // look at) -- SMB3's vertical levels apart, which say so.
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly) continue;
+            if (!cart || mapsOnly || startOnly) continue;
             const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(game.index);
             int built = 0, vertical = 0;
             std::string failed;
@@ -1085,7 +1467,7 @@ int main(int argc, char** argv) {
         // every frame as the editor's play sets them) -- the same pixels. And
         // they are not the cartridge's 1-1: the block is drawn.
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly || game.index > 1) continue;
+            if (!cart || mapsOnly || startOnly || game.index > 1) continue;
             const Packs::Game g = game.index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1;
             const Randomizer::LevelEntry& first = Randomizer::Levels(game.index)[0];
             const std::optional<uint8_t> index = Packs::SmbLevelIndexOfShown(machine.bus, g, first.world, first.level);
@@ -1157,7 +1539,7 @@ int main(int argc, char** argv) {
         // staircase is gone, so the flagpole's block stands on flat ground).
         // The pack is the self-test's own, gone after.
         for (const EditorGame& game : kGames) {
-            if (!cart || mapsOnly || game.index > 1) continue;
+            if (!cart || mapsOnly || startOnly || game.index > 1) continue;
             const Packs::Game g = game.index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1;
             const std::optional<Packs::Pack> kept = pack;
             pack = Packs::Pack{};
@@ -1172,22 +1554,25 @@ int main(int argc, char** argv) {
             const bool cleared = results.size() > before && results.back().result == Games::ForeignResult::Cleared;
             const double seconds = results.size() > before ? results.back().seconds : 0.0;
             const int fromPack = playPack ? playPack->Uses() : 0; // areas the game loaded from the pack
+            // And the clear is marked on its canvas, past the middle of the level (E1 step 4).
+            const std::vector<Editor::TestMark>& ends = marks[PackLevelKey(0)];
+            const int clearX = !ends.empty() && ends.back().result == Games::ForeignResult::Cleared ? ends.back().x : -1;
             StopPlaying();
             pack = kept;
             selected = 0;
             packStatus.clear();
             char what[200];
             std::snprintf(what, sizeof what, "%s: a new level from the template plays (%d area loads from the pack), and running and jumping "
-                          "clears it (%s, %.1f s)",
-                          game.name, fromPack, cleared ? "cleared" : "not cleared", seconds);
-            check(made && started && fromPack > 0 && cleared, what);
+                          "clears it (%s, %.1f s), marked on its canvas at X $%X",
+                          game.name, fromPack, cleared ? "cleared" : "not cleared", seconds, clearX);
+            check(made && started && fromPack > 0 && cleared && clearX > 0x800, what);
         }
 
         // Every world's map builds a canvas: as many screens as its layout has
         // (world 1 one, world 8 four; the warp zone's), mostly drawn, and in
         // worlds 1-8 its start on the map's rows and the king's castle's
         // "Help" in map-sprite slot 0. The warp zone has neither.
-        if (cart) {
+        if (cart && !startOnly) {
             static constexpr int kScreens[kMapWorlds] = {1, 2, 3, 2, 2, 3, 2, 4, 1};
             int built = 0;
             std::string notes;
@@ -1260,7 +1645,7 @@ int main(int argc, char** argv) {
 
         // The music pickers (E4 step 5): the areas a level's panel offers,
         // the import's check, and the preview.
-        if (assetsReady && !mapsOnly) {
+        if (assetsReady && !mapsOnly && !startOnly) {
             // 1-1 reaches its bonus room ($C2, given as $42) and, through it,
             // 1-2's $40 -- the room's world-1 exits -- and nothing else: the
             // unfiltered walk also follows the room's exits to other worlds'
@@ -1401,6 +1786,7 @@ int main(int argc, char** argv) {
     int scriptWait = 0, scriptFailures = 0, scriptChecks = 0;
     auto scriptCheck = [&](bool ok, const std::string& what) {
         std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        std::fflush(stdout); // (a script that stalls still shows how far it got)
         ++scriptChecks;
         if (!ok) ++scriptFailures;
     };
@@ -1463,6 +1849,45 @@ int main(int argc, char** argv) {
             }
         } else if (op == "stop") {
             StopPlaying(); // Esc
+        } else if (op == "play-from") {
+            // The canvas's right-click "Play from here" at canvas pixel X, Y
+            // (the bottom of the square): the level editor's level, else the
+            // selected cartridge level.
+            // play-from X Y [SCREEN]: and the start is on screen SCREEN.
+            int x = 0, y = 0, want = -1;
+            line >> x >> y >> want;
+            // (snapped to a screen a start can use, as the menus do)
+            if (gameTab != kMapsTab && levelEditor.Level() >= 0) {
+                const auto& data = levelEditor.Data();
+                PlayPackLevel(levelEditor.Level(), Spot{{SnapStartX(data ? Packs::SmbStartScreens(*data) : std::vector<int>{0}, x), y}});
+            } else if (gameTab != kMapsTab && selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())) {
+                Play(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)],
+                     Spot{{SnapStartX(canvasStartScreens, x), y}});
+            }
+            const int screen = playingRequest ? playingRequest->start.startX / Editor::LevelCanvas::kScreenWidth : -1;
+            scriptCheck(playing && (want < 0 || screen == want), "play from (" + std::to_string(x) + ", " + std::to_string(y) + "): " + playingName);
+        } else if (op == "kill") {
+            // A death where the player is, once he is in control (DeathLink's).
+            bool killed = false;
+            for (int f = 0; f < 2000 && playing && !(killed = cart->KillForDeathLink()); ++f) GameFrame(false);
+            scriptCheck(killed, "the player is killed where he stands");
+        } else if (op == "expect-marks") {
+            // expect-marks N [SCREEN]: the shown level's marks (the level
+            // editor's level, else the selected cartridge level), the last on
+            // screen SCREEN.
+            size_t n = 0;
+            int screen = -1;
+            line >> n >> screen;
+            const std::string key = gameTab != kMapsTab && levelEditor.Level() >= 0 ? PackLevelKey(levelEditor.Level())
+                                    : gameTab != kMapsTab && selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())
+                                        ? PlaySpecFor(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)])
+                                        : std::string();
+            const auto it = marks.find(key);
+            const size_t have = it == marks.end() ? 0 : it->second.size();
+            const int at = have ? it->second.back().x / Editor::LevelCanvas::kScreenWidth : -1;
+            scriptCheck(have == n && (screen < 0 || at == screen), "the level has " + std::to_string(n) + " marks" +
+                                                                     (screen < 0 ? "" : ", the last on screen " + std::to_string(screen)) +
+                                                                     " (it has " + std::to_string(have) + ", on screen " + std::to_string(at) + ")");
         } else if (op == "campaign") {
             selected = kCampaignSelect;
         } else if (op.rfind("campaign-", 0) == 0) {
@@ -1754,6 +2179,9 @@ int main(int argc, char** argv) {
                     PlayMap(mapEditor.Map());
                 } else if (key == SDLK_F5 && !playing && gameTab == kMapsTab) {
                     if (mapPanel >= 0) Play(kSmb3, Randomizer::Levels(kSmb3.index)[static_cast<size_t>(mapPanel)]);
+                } else if (key == SDLK_F5 && !playing && pack && selected >= kPackLevelBase &&
+                           selected - kPackLevelBase < static_cast<int>(pack->levels.size())) {
+                    PlayPackLevel(selected - kPackLevelBase); // (an SMB3 pack level: no level editor)
                 } else if (key == SDLK_F5 && !playing &&
                            selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())) {
                     Play(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)]);
@@ -1812,6 +2240,9 @@ int main(int argc, char** argv) {
                     pack->name = pack->id;
                 }
                 campaignEditor.Edit(&*pack, kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1);
+            } else if (gameTab != kMapsTab && selected >= kPackLevelBase && kGames[gameTab].index == kSmb3.index) {
+                // An SMB3 pack level: drawn as the game plays it, read-only.
+                ShowCanvas(BuildPackCanvas(selected - kPackLevelBase));
             } else if (gameTab != kMapsTab && selected >= kPackLevelBase) {
                 // A pack level: the level editor draws it.
                 ShowCanvas(std::nullopt);
@@ -1978,6 +2409,33 @@ int main(int argc, char** argv) {
                 ImGui::PopID();
             }
             if (!any) ImGui::TextDisabled("None yet: copy a level into the pack to edit it.");
+        }
+        if (gameTab != kMapsTab && kGames[gameTab].index == kSmb3.index && pack) {
+            // The pack's SMB3 levels (E1 step 5): played and drawn, each with
+            // the panel it takes the place of; editing them is E7's.
+            ImGui::SeparatorText(("The pack's levels (" + pack->name + ")").c_str());
+            bool any = false;
+            for (size_t i = 0; i < pack->levels.size(); ++i) {
+                if (pack->levels[i].game != Packs::Game::Smb3) continue;
+                any = true;
+                const int key = kPackLevelBase + static_cast<int>(i);
+                ImGui::PushID(key);
+                if (ImGui::SmallButton("Play")) {
+                    selected = key;
+                    PlayPackLevel(static_cast<int>(i));
+                }
+                ImGui::SameLine();
+                std::string label = pack->levels[i].name;
+                for (const Packs::Slot& slot : pack->slots) {
+                    if (slot.game != Packs::Game::Smb3 || slot.level != pack->levels[i].name) continue;
+                    for (const Randomizer::LevelEntry& entry : levels) {
+                        if (entry.id == slot.slot) label += "  (in place of " + LevelName(kSmb3.index, entry) + ")";
+                    }
+                }
+                if (ImGui::Selectable(label.c_str(), selected == key)) selected = key;
+                ImGui::PopID();
+            }
+            if (!any) ImGui::TextDisabled("None: SMB3's level editor is still to come (E7).");
         }
         ImGui::EndChild();
         if (smbTab && pack && selected >= kPackLevelBase && selected - kPackLevelBase < static_cast<int>(pack->levels.size())) {
@@ -2154,12 +2612,17 @@ int main(int argc, char** argv) {
         }
 
         ImGui::SeparatorText("Tests");
-        ImGui::BeginChild("results", ImVec2(0, -60.0f), ImGuiChildFlags_Borders);
+        ImGui::BeginChild("results", ImVec2(0, -84.0f), ImGuiChildFlags_Borders);
         for (const TestLine& line : results) {
             ImGui::Text("%s: %s after %.1f s", line.level.c_str(), ResultName(line.result), line.seconds);
         }
         if (!results.empty() && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
         ImGui::EndChild();
+        if (!marks.empty() && !playing) {
+            if (ImGui::SmallButton("Clear the marks")) marks.clear();
+            ImGui::SameLine();
+            ImGui::TextDisabled("(the canvas's; an edit clears its level's)");
+        }
         if (!status.empty()) ImGui::TextWrapped("%s", status.c_str());
         ImGui::TextDisabled(playing && playMap >= 0 ? "Esc: back to editing"
                             : playing           ? "Esc: back to editing   R: start again (with the toggles)"
@@ -2243,13 +2706,28 @@ int main(int argc, char** argv) {
             } else if (editingLevel) {
                 if (ImGui::SmallButton("Play this level (F5)")) PlayPackLevel(levelEditor.Level());
                 ImGui::SameLine();
-                ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Delete: remove   Ctrl+S: save the pack");
+                const std::string spec = "level:" + pack->levels[static_cast<size_t>(levelEditor.Level())].name;
+                if (ImGui::SmallButton("Open in the port")) OpenInPort(spec, true);
+                PortTooltip(spec, true);
+                ImGui::SameLine();
+                ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Delete: remove   Ctrl+S: save the pack   right-click: play from there");
                 levelEditor.DrawCanvas(zoom);
             } else if (canvas && map) {
                 ImGui::TextDisabled("%d screen%s   click a panel to pick it, double-click to play it", canvas->screens,
                                     canvas->screens == 1 ? "" : "s");
             } else if (canvas) {
-                ImGui::TextDisabled("%d screens   F5: play it", canvas->screens);
+                // A cartridge level, or an SMB3 pack level.
+                const bool packLevel = pack && selected >= kPackLevelBase && selected - kPackLevelBase < static_cast<int>(pack->levels.size());
+                const std::string spec = packLevel ? "level:" + pack->levels[static_cast<size_t>(selected - kPackLevelBase)].name
+                                         : selected < static_cast<int>(levels.size())
+                                             ? PlaySpecFor(kGames[gameTab], levels[static_cast<size_t>(selected)])
+                                             : std::string();
+                if (!spec.empty()) {
+                    if (ImGui::SmallButton("Open in the port")) OpenInPort(spec, packLevel);
+                    PortTooltip(spec, packLevel);
+                    ImGui::SameLine();
+                }
+                ImGui::TextDisabled("%d screens   F5: play it   right-click: play from there", canvas->screens);
             } else {
                 ImGui::TextDisabled("%s", canvasNote.c_str());
             }
@@ -2268,6 +2746,38 @@ int main(int argc, char** argv) {
                 for (size_t s = 0; s < canvasScreens.size(); ++s) {
                     if (s > 0) ImGui::SameLine(0.0f, 0.0f);
                     ImGui::Image(static_cast<ImTextureID>(canvasScreens[s]), size);
+                }
+                if (!map && gameTab != kMapsTab) {
+                    // A level's canvas (E1 step 4): its tests' marks, and a
+                    // right-click to play it from there.
+                    const bool packLevel = pack && selected >= kPackLevelBase && selected - kPackLevelBase < static_cast<int>(pack->levels.size());
+                    const std::string key = packLevel ? PackLevelKey(selected - kPackLevelBase)
+                                            : selected < static_cast<int>(levels.size())
+                                                ? PlaySpecFor(kGames[gameTab], levels[static_cast<size_t>(selected)])
+                                                : std::string();
+                    if (const auto it = marks.find(key); it != marks.end()) {
+                        Editor::DrawTestMarks(ImGui::GetWindowDrawList(), origin, scale, it->second, canvasArea);
+                    }
+                    if (!key.empty() && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                        playFromX = std::max(0, static_cast<int>(std::floor((io.MousePos.x - origin.x) / scale)));
+                        const int y = std::clamp(static_cast<int>(std::floor((io.MousePos.y - origin.y) / scale)), 0, canvas->height - 1);
+                        playFromY = (y / 16 + 1) * 16;
+                        ImGui::OpenPopup("playfrom");
+                    }
+                    if (ImGui::BeginPopup("playfrom")) {
+                        const int x = SnapStartX(packLevel ? std::vector<int>() : canvasStartScreens, playFromX);
+                        const int screen = x / Editor::LevelCanvas::kScreenWidth;
+                        const std::string label = x == playFromX ? "Play from here (screen " + std::to_string(screen) + ")"
+                                                                 : "Play from screen " + std::to_string(screen) + " (the nearest a start can use)";
+                        if (ImGui::MenuItem(label.c_str())) {
+                            if (packLevel) {
+                                PlayPackLevel(selected - kPackLevelBase, Spot{{x, playFromY}});
+                            } else {
+                                Play(kGames[gameTab], levels[static_cast<size_t>(selected)], Spot{{x, playFromY}});
+                            }
+                        }
+                        ImGui::EndPopup();
+                    }
                 }
                 if (map) {
                     // The map's marks, at map pixels (x, y): the catalogue's

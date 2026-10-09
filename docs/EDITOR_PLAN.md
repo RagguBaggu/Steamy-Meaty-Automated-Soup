@@ -1116,7 +1116,8 @@ results on the canvas need a level canvas, which is its own step:
   what a test start really plays.
 
 E1 paused here (2026-10-01) with steps 4 and 5 still to do: the user moved
-on to the map editor.
+on to the map editor. They were done on 2026-10-08, after E5 (below, "E1,
+steps 4 and 5").
 
 ### E2: what a map is made of (the research, 2026-10-01)
 
@@ -2569,3 +2570,70 @@ Nothing wrong was found, and nothing changed in what plays:
   runs SMB3's title and a new game at once, and every one of those frames
   queued its audio. `Platform::AudioOut::Flush` drops it once the map is
   reached (the engine still ran every frame, so it stays where the game is).
+
+### E1, steps 4 and 5: test from here, results on the canvas, packs (2026-10-08) -- E1 complete
+
+- **"Play from here"** (`Games::ForeignStart::startHere`, `startX`/`startY`):
+  a right-click on a level's canvas -- a cartridge level's, the level
+  editor's, an SMB3 pack level's -- plays it from there. R takes the same
+  spot again.
+  - **SMB1 / The Lost Levels** take the screen as the level's starting
+    screen (`$075B`, set in `FinishForeignStart`): the game's own restart
+    past a checkpoint builds the columns and places the player, so nothing
+    else is written.
+  - **A start can only use a screen an object starts on**
+    (`Packs::SmbStartScreens`), and the menu offers the last one at or before
+    the click. The restart sets the decoder's backloading flag (`$0728`),
+    and only an object on exactly that page clears it (`CODE_03A769`); from
+    any other screen `DecodeObjectStream` loops for good, as the cartridge's
+    would. Its checkpoints are all on such pages. Found by the script below:
+    the template level (no object between its start and the flagpole) hung
+    on screen 5.
+  - **SMB3** (`Game::StartHere`): in the level's first load, after the
+    loader and before the first screen's columns, the player at the spot (X
+    on a metatile's middle), the camera `$80` to his left (`CODE_29E1A9`'s
+    arithmetic), Layer 2 at half, the loaders' start column from the camera
+    with the pipe exit's step back (`CODE_29E1CD`, `PipeExit_CODE_208E81`),
+    and no header entrance (`$0545`). Before the loader, `$0211` gets the
+    camera's screen, which picks the header's alternate-area groups. His first
+    frame (`CODE_23C0CD`) would write the header's X back: `LevelEngine::
+    keepStartX` keeps his. The camera's Y stays the header's; vertical levels
+    start as usual (their canvas is refused anyway).
+- **Results on the canvas** (`Editor/TestMarks.h`): the editor follows the
+  player through a test, and each death or clear is marked where he last was
+  in normal play -- a skull or a flag, with its time -- in the area it
+  happened in. Marks stay until the level is edited (the level editor's
+  every change), or "Clear the marks".
+  - Areas are told apart by SMB1/SMBLL's object stream address (`$FA-$FC`,
+    which only an area's load sets) and SMB3's kept pointer (`$1EBB-$1EBD`,
+    with the tileset and the bonus room's flag). Not `$0750`: SMB1's sprite
+    list writes a pipe's destination area into it as it passes the pipe, so
+    a death on 1-1's screen 5 read as the bonus room `$42`. A pack level's
+    marks are kept by area byte, read as the area loaded, since the level
+    editor draws its areas at other addresses.
+- **Packs in the editor** (most of step 5 came with E2-E5): SMB3's tab now
+  lists the pack's SMB3 levels with the panel each takes the place of, plays
+  them (F5, Play) and draws them through the installed pack (`BuildCanvas`'s
+  `eachFrame` now reaches SMB3 too). **"Open in the port"** starts
+  `SMASPort` beside the editor: `--pack <absolute folder> --play level:NAME`
+  for a pack's level (the pack saved first), `--play SPEC` for a cartridge
+  level.
+- **Verified:**
+  - `SMASEditor --self-test --start-only`: 1-1 from screen 5 in SMB1 and The
+    Lost Levels (on screen 5, standing on the ground; a death marked there,
+    in 1-1's area); SMB3 1-1 from X `$2C0`, on the ? block the canvas shows
+    there (his X `$2C8`, the camera `$248`, alive, and the screen showing
+    the canvas at the camera: 1911 of its drawn pixels, 33 at the level's
+    start); an SMB3 pack level (1-1's copy) drawing as the cartridge's 1-1
+    and playing from here; "Open in the port"'s command line.
+  - A/B: without the `$075B` write SMB1 starts on screen 0; without
+    `keepStartX` SMB3 starts at `$218`; without the camera, the camera check
+    fails; with the camera but no start column, the screen matches 107 pixels.
+  - `Tools/EditorScripts/test_marks.txt` (14 checks): the template's snap to
+    screen 0, a block on screen 5 making it a start, two deaths marked on
+    their screens, and an edit clearing them.
+  - The full self-test also requires the template level's clear marked past
+    its middle.
+- **Not tried in a window:** "Open in the port" launching a real SMASPort
+  (its command line is checked, and the port's `--pack --play` is E0's).
+

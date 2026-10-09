@@ -212,6 +212,24 @@ std::vector<uint8_t> SmbAreaData::SpriteBytes() const {
     return out;
 }
 
+std::vector<int> SmbStartScreens(const SmbAreaData& data) {
+    std::vector<int> screens{0};
+    for (const SmbObject& o : data.objects) {
+        if (!o.IsPageSkip() && o.page != screens.back()) screens.push_back(o.page);
+    }
+    std::sort(screens.begin(), screens.end());
+    screens.erase(std::unique(screens.begin(), screens.end()), screens.end());
+    return screens;
+}
+
+int SmbStartScreenAtOrBefore(const std::vector<int>& screens, int screen) {
+    int best = 0;
+    for (const int s : screens) {
+        if (s <= screen) best = std::max(best, s);
+    }
+    return best;
+}
+
 std::optional<SmbAreaData> DecodeSmbArea(const SmbArea& area, std::string& why) {
     SmbAreaData d;
     const std::vector<uint8_t>& o = area.objects;

@@ -142,6 +142,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetWaitHook(&Game::EngineWait, this);
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
+    if (startHereFirstFrame_) engine.keepStartX = &startHereFirstFrame_; // not in the cartridge: "Play from here"
     if (!options_.enemyMap.empty() || options_.itemClasses) { // (the giant ?-blocks' check colours)
         engine.SetSlotHook(&Game::EngineSlotHook, this);
     }
@@ -607,6 +608,7 @@ Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
         // Y is 0 from CODE_20873C's loop; X is not read before the
         // initialisers set it.
         pickupAreaData_ = R24(Ram::Level_LevelDataPtrLo); // not in the cartridge: the check catalogue's area
+        if (startHerePending_) StartHere(true); // not in the cartridge: "Play from here" (Foreign.cpp)
         RunLevelLoader(tileset, 0x00, 0x00);
         ResetSpriteOAM();
         SetMap16TileAttributeDataTable();
@@ -692,6 +694,7 @@ Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
     DrawPlayerLetterOnStatusBar();
     DrawWorldNumberOnStatusBar();
     UploadStripeImageIndex_CODE_2095D5(0x00);
+    if (startHerePending_) StartHere(false); // not in the cartridge: "Play from here" (Foreign.cpp)
     W8(0x24, static_cast<uint8_t>(R8(0x24) + 2));
     W8(0x23, static_cast<uint8_t>(R8(0x23) - 2));
     LoadColumns_CODE_209C85();

@@ -126,6 +126,16 @@ struct SmbAreaData {
 // none.
 std::optional<SmbAreaData> DecodeSmbArea(const SmbArea& area, std::string& why);
 
+// The screens the area can be started on mid-way (Games::ForeignStart::
+// startHere, the game's own restart past a checkpoint): screen 0 and every
+// page an object -- not a page skip -- is placed on, in order. A start sets
+// the decoder's backloading flag ($0728), and only an object on exactly the
+// start's page ends it (CODE_03A769): the cartridge's checkpoints are all on
+// such pages, and from any other screen the decoder loops for good.
+std::vector<int> SmbStartScreens(const SmbAreaData& data);
+// The last of `screens` at or before `screen` (0 when none is).
+int SmbStartScreenAtOrBefore(const std::vector<int>& screens, int screen);
+
 // What an object is, in `game` (Smb1 or Smbll): its name, and what its size
 // field is (the width or height it draws, size + 1), if anything.
 struct SmbObjectInfo {

@@ -1,0 +1,40 @@
+# SMASEditor --ui-script: E1 steps 4-5 in the level editor -- "Play from here"
+# on a new level, its deaths left on the canvas, and an edit clearing them.
+# Run from the repo root:
+#   SMASEditor --ui-tab smb1 --ui-script Tools/EditorScripts/test_marks.txt
+# (nothing is saved). Canvas pixels: X from the area's left edge, Y the bottom
+# of the square clicked (208: the ground's top).
+new-level
+wait 8
+# The template has no object between its start and the flagpole, and a start
+# can only use a screen an object is on (Packs::SmbStartScreens): a click on
+# screen 5 starts on screen 0. (From screen 5 the game's decoder would loop.)
+play-from 1300 208 0
+run-game 300
+expect-playing
+stop
+wait 4
+# A block on screen 5 (column 85), and the same click starts there.
+add-object 0 85 3
+wait 8
+expect-marks 0
+play-from 1300 208 5
+run-game 400
+expect-playing
+kill
+run-game 400
+stop
+wait 4
+expect-marks 1 5
+# A second test, from the start: its death is the second mark.
+play-from 40 208 0
+run-game 400
+kill
+run-game 400
+stop
+wait 4
+expect-marks 2 0
+# An edit clears the level's marks.
+move-picked 86 3
+wait 4
+expect-marks 0

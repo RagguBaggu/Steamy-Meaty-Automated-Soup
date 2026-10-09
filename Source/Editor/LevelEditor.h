@@ -36,6 +36,14 @@ public:
         std::function<std::optional<LevelCanvas>(Packs::Game game, const Packs::SmbArea& area, uint8_t world, std::string& error)> build;
         // After every change: the pack is now unsaved.
         std::function<void()> edited;
+        // "Play from here" (E1 step 4), from the canvas's right-click on the
+        // area the level starts in: the level (its index) from canvas pixel
+        // (x, y), the bottom of the square clicked.
+        std::function<void(int level, int x, int y)> playFrom;
+        // Drawn over the canvas after the entries' marks (the tests' results,
+        // Editor/TestMarks.h): canvas pixel (0, 0) at `origin`, `scale`
+        // screen pixels to one, the shown area's byte.
+        std::function<void(ImDrawList* draw, ImVec2 origin, float scale, uint8_t areaByte)> overlay;
     };
     explicit LevelEditor(Host host) : host_(std::move(host)) {}
     ~LevelEditor();
@@ -115,6 +123,7 @@ private:
     std::optional<Packs::SmbObject> placingObject_;
     std::optional<Packs::SmbSprite> placingSprite_;
     std::string placingName_;
+    int playFromX_ = 0, playFromY_ = 0; // the right-click's spot, for its menu
 };
 
 } // namespace Editor

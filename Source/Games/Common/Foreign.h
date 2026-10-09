@@ -52,6 +52,18 @@ struct ForeignStart {
     // levels (Packs::Pack::levels), handed to the game's level sources for
     // as long as the start lasts. -1: the slot's own level.
     int16_t packLevel = -1;
+    // Not in the cartridge: the editor's "Play from here" (docs/EDITOR_PLAN.md
+    // §4), a level pixel (startX, startY) in the area the level starts in.
+    //  - SMB1/SMBLL take its screen, startX >> 8, as the level's starting
+    //    screen ($075B, where the game itself restarts a level after a death
+    //    past its checkpoint), so the game builds its own columns and places
+    //    the player as that restart does. startY is not used.
+    //  - SMB3 puts the player at (startX, startY) with the camera $80 left of
+    //    him, as a pipe exit places both, before the first screen is drawn; a
+    //    vertical level starts as it always does.
+    bool startHere = false;
+    uint16_t startX = 0;
+    uint16_t startY = 0;
 };
 
 // A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s

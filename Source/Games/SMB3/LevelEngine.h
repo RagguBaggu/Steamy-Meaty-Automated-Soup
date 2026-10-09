@@ -49,6 +49,12 @@ public:
     // can be entered again. Game sets it on the engines it runs; every
     // other LevelEngine keeps the cartridge's behaviour.
     bool enhancedSaveReentry = false;
+    // Not in the cartridge: the editor's "Play from here" (ForeignStart::
+    // startHere, Game::StartHere). While it points at true, CODE_23C0CD --
+    // the level's first frame -- keeps the X the start placed the player at,
+    // where it would write the header's, and clears it. Null for every
+    // engine but the ones Game runs for such a start.
+    bool* keepStartX = nullptr;
     // Not in the cartridge: a guest player (Guest/Player.h, GuestPlayer.cpp),
     // SMB3's player in another game's level, whose camera is the host's --
     // CODE_23CFCA, the scroll with its screen-edge clamp and vertical follow,

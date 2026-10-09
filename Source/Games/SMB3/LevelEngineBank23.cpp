@@ -342,6 +342,10 @@ CODE_23C0D2:
     Sta(0xBD);
     Ldy(0x0426);
     Lda(kDATA_21EA01 + y);
+    if (keepStartX && *keepStartX) { // not in the cartridge: "Play from here" placed him (Game::StartHere)
+        *keepStartX = false;
+        Lda(Ram::Level_Player_XPosLo);
+    }
     Sta(Ram::Level_Player_XPosLo);
     Sta(0xB9);
     CODE_23C14C();

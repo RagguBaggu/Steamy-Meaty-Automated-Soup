@@ -30,6 +30,7 @@
 
 #include "Games/SMB3/Game.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "Core/Fiber.h"
@@ -74,9 +75,54 @@ void Game::ForeignEnterLevel() {
     W8(Ram::Overworld_Mario_XPosLo + player, static_cast<uint8_t>(column << 4));
     RunLevelEngine(0x238DD8, 0x00, 0x00, 0x00); // SMB3_GetOverworldTilePlayerIsOn_Main
     W8(Ram::Overworld_OWSprIDBeingEntered, foreignStart_.mapSprite); // 0: the panel; $02: its world's airship
+    startHerePending_ = foreignStart_.startHere;
     // Black already: CODE_208516's fade-out ends at once.
     W8(Ram::Global_ScreenDisplayRegisterMirror, 0x00);
     MainFlow(Next::Level_208516);
+}
+
+// ForeignStart::startHere, the editor's "Play from here" (not in the
+// cartridge), in the level's first load. Before the loader: the camera's
+// screen in $0211, by which the header's alternate-area groups are picked
+// ($C0 | the screen, "used when the player enters on that screen"). After
+// it, before the first screen's columns:
+//  - the player at the spot, X on a metatile's middle as CODE_29E11A puts a
+//    pipe's arrival (so the first frame's $B9 is never 0);
+//  - the camera $80 left of him as CODE_29E1A9 puts it, within the level,
+//    and Layer 2 at half;
+//  - the loaders' start column from the camera as CODE_29E1CD leaves it, with
+//    the pipe exit's step back a screen (PipeExit_CODE_208E81, $25 being 0);
+//  - no entrance ($0545: a pipe, a drop), which belongs to the level's start.
+// The camera's Y is the header's. A vertical level starts as it always does.
+void Game::StartHere(bool beforeLoader) {
+    const int x = foreignStart_.startX;
+    if (beforeLoader) {
+        W8(0x0211, static_cast<uint8_t>(std::max(x - 0x80, 0) >> 8));
+        return;
+    }
+    startHerePending_ = false;
+    if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
+        W8(0x0211, 0x00);
+        return;
+    }
+    const int width = (R8(Ram::Level_ScreensInLvl) + 1) * 0x100;
+    const int px = (std::clamp(x, 0, width - 0x10) & ~0x0F) | 0x08;
+    const int py = std::clamp(static_cast<int>(foreignStart_.startY), 0, 0x1A0);
+    W8(Ram::Level_Player_XPosHi, static_cast<uint8_t>(px >> 8));
+    W8(Ram::Level_Player_XPosLo, static_cast<uint8_t>(px));
+    W8(Ram::Level_Player_YPosHi, static_cast<uint8_t>(py >> 8));
+    W8(Ram::Level_Player_YPosLo, static_cast<uint8_t>(py));
+    const int camera = std::clamp(px - 0x80, 0, width - 0x100);
+    W8(0x0210, static_cast<uint8_t>(camera));
+    W8(0x12, static_cast<uint8_t>(camera >> 8));
+    W8(0x0211, static_cast<uint8_t>(camera >> 8));
+    W8(0x0212, static_cast<uint8_t>(camera >> 1));
+    W8(0x0213, static_cast<uint8_t>(camera >> 9));
+    W8(0xB7, static_cast<uint8_t>(camera));
+    ColumnFromPosition_CODE_2097BA(static_cast<uint8_t>(camera >> 8));
+    W8(0x23, static_cast<uint8_t>(R8(0x23) - 0x10));
+    W8(Ram::Level_EntranceSettings, 0x00);
+    startHereFirstFrame_ = true;
 }
 
 ForeignPlayer Game::ForeignPlayerNow() const {

@@ -932,8 +932,7 @@ here.
   1-1 (fixed 2026-09-30 in `SMBLL/Foreign.cpp`), and SMB3's airship starts
   playing the throne room (`ForeignStart::mapSprite`, set by `ParsePlaySpec`;
   randomizer detours still pass 0). `SMASEditor --shot SPEC FILE` writes
-  what a test start plays. **E2 (the map editor) started 2026-10-01**, with E1's
-  steps 4-5 left for later: the "maps" tab draws each SMB3 world map whole
+  what a test start plays. **E2 (the map editor) started 2026-10-01**: the "maps" tab draws each SMB3 world map whole
   (`Editor::BuildMapCanvas`) with its panels, start and map sprites marked;
   `--self-test --maps-only` checks them. The plan's "E2: what a map is made
   of" has every per-world table the map engine reads. Step 2 is the map
@@ -993,6 +992,26 @@ here.
     section. An Add campaign follows 8-4 (SMB1) or D-4.
   - Checks: `SmbAreaCheck`, `PackCheck --campaign`,
     `Tools/EditorScripts/level_edit.txt` and `campaign_edit.txt`.
+  **E1 is complete, 2026-10-08** (its steps 4-5 had waited since E2):
+  - **"Play from here"**: a right-click on a level's canvas starts it there
+    (`ForeignStart::startHere`). SMB1/SMBLL take the screen as the level's
+    starting screen (`$075B`, the game's own restart past a checkpoint), and
+    only screens an object starts on (`Packs::SmbStartScreens`): from any
+    other screen the cartridge's decoder never clears its backloading flag
+    and loops for good. SMB3 places the player and camera before the first
+    screen is drawn (`Game::StartHere`, the pipe exit's recipe) and its first
+    frame keeps his X (`LevelEngine::keepStartX`); vertical levels start as
+    usual.
+  - **Results on the canvas** (`Editor/TestMarks.h`): each death or clear is
+    marked where the player last was in normal play, with its time, until
+    the level is edited. Areas are told apart by SMB1/SMBLL's object stream
+    address `$FA-$FC` (not `$0750`, which the sprite list overwrites with a
+    pipe's destination) and SMB3's `$1EBB` pointer.
+  - **Packs in the editor**: SMB3's tab lists and plays a pack's SMB3 levels
+    (its canvas drawn through the installed pack), and "Open in the port"
+    runs `SMASPort --pack DIR --play level:NAME` (or `--play SPEC`).
+  - Checks: `SMASEditor --self-test` (`--start-only` for these alone) and
+    `Tools/EditorScripts/test_marks.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

@@ -92,6 +92,9 @@ void Game::FinishForeignStart() {
     timers0788_[0x2A] = 0x01; // TitleScreen_StartGame's own wait, over
     TitleScreen_StartGame();
     playerCurrentLifeCount_ = start.lives;
+    // "Play from here": the screen the level starts on, as a restart past
+    // the checkpoint has it (Level_State00_InitializeLevelPreview reads it).
+    if (start.startHere) currentStartingScreen_ = static_cast<uint8_t>(start.startX >> 8);
     // His power-up: $0756 (0 small, 1 big, 2 fire) and the size it means.
     playerCurrentPowerUp_ = start.player.powerUp > 2 ? 0x02 : start.player.powerUp;
     playerCurrentSize_ = playerCurrentPowerUp_ == 0 ? 0x01 : 0x00;
