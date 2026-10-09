@@ -3716,7 +3716,10 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
    The Lost Levels.
 5. **The editor:** the remap view's pages (place ExGFX tiles past the
    level's VRAM, give a metatile's quadrants a page) and a sprite's tiles.
-6. **The done-when:** a pack past the VRAM budget -- more distinct BG
+6. **SMB2's reskins:** E6 covered SMB1, The Lost Levels and SMB3. SMB2 gets
+   its graphics regions, a reskin per sublevel (pack levels and the
+   cartridge's), and its tagger.
+7. **The done-when:** a pack past the VRAM budget -- more distinct BG
    tiles than VRAM holds -- plays and draws right; untagged PPU output is
    bit-identical.
 
@@ -3741,3 +3744,112 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
     without the change and one with it, on 17 levels of all four games
     (SMB1 1-1, 1-2, 2-2, 4-4, 8-4; The Lost Levels 1-1, 3-2, A-4; SMB2 1-1,
     1-2, 3-1, 4-1, 6-2, 7-2; SMB3 1-1, 1-2, 1-4), 17 of 17 identical.
+
+### E9, steps 2-3: pages, banked metatiles and the taggers (2026-10-09)
+
+- **The format** (pack format 11): a `Reskin` gains `pages` (`GfxPage`: up
+  to 1,024 4bpp tiles and up to 128 colours) and `banked`
+  (`BankedMetatile`: a metatile and, per tilemap word -- top-left,
+  top-right, bottom-left, bottom-right -- the page it draws from, 0 for
+  VRAM). The key is the game's metatile: SMB1 / The Lost Levels the Map16
+  byte, SMB3 `tileset << 16 | metatile` with the page plane as `$100`, SMB2
+  `flag << 8 | tile`. Load refuses more than 64 pages, a page past 1,024
+  tiles, part of a tile or past 128 colours, a page number the reskin does
+  not have, and a metatile its game does not have.
+- **The runtime:** `Games::ReskinPatches` now points at a `GfxPatchSet`,
+  which is still the vector of ROM patches (the bus layer is unchanged) and
+  carries the pages, each a guest bank's VRAM image with its tiles at the
+  game's BG character base (SMB1 / The Lost Levels word `$1000`, SMB2 and
+  SMB3 `$2000`) and its colours as the bank's BG colours, and the banked
+  table. The 4-argument `ApplyAreaReskin` installs the pages as banks
+  `kPackBankFirst` (64) on when the area's reskin changes
+  (`InstallReskinBanks`), at every point a game already applied its reskin.
+  A game switch clears the BG guest tags with the others.
+- **The taggers** (`UpdateReskinTags`, after `UpdateCheckTints` each frame):
+  every cell on screen whose metatile is banked has its BG1 words tagged.
+  SMB1 / The Lost Levels read the Map16 ring as the check tints do
+  (`Guest/SmbReskinTags.inc`); SMB3 reads the layout through the guest
+  host's address arithmetic (`SMB3/ReskinTags.cpp`). With no banked metatile
+  no tag is ever set. A cell whose metatile changes is re-tagged the next
+  frame, when its new words reach VRAM.
+- **Checks:**
+  - PackCheck: the sample pack's reskins carry a page with colours and
+    banked metatiles through the round trip; six spoiled reskins refused.
+  - `SMASEditor --self-test` (`--e9-only`): a page of solid colour-1 tiles
+    in magenta banks every metatile of SMB1 1-1 and of SMB3 1-1's tileset.
+    SMB1 1-1: 832 words tagged, 49,270 of 49,408 tagged pixels the page's
+    (the rest under sprites), none elsewhere. SMB3 1-1: 1,024 words, 48,828
+    page pixels above the status bar and none in it. 4-1 and 1-3 have no
+    tag. A/B: with the taggers off, every count is 0 and the check fails.
+  - SMB3's status bar is a raster split, so at the frame's end BG1's scroll
+    registers are the bar's, and `DebugBgGuestTagAtScreen` cannot name the
+    level rows' words there; its check counts page pixels instead.
+
+### E9, step 4: sprite pages (2026-10-09)
+
+- **The format:** a `Reskin` also has `objPages` (`GfxPage`s of up to 512
+  tiles at the OAM's tile numbers, the name bit as 256, and up to 128 OBJ
+  colours) and `sprites` (`SpriteSkin`: a sprite ID, as the slot holds it,
+  and its page). BG and OBJ pages share the 64 pack banks; Load refuses
+  more, a page past 512 tiles, an ID past `$FF` and a page the reskin does
+  not have.
+- **The runtime:** the sprite pages come after the BG pages
+  (`GfxPatchSet::ObjPageBank`), built for the game's OBSEL when their tags
+  are first sent (`InstallObjPages`: tiles 0-255 at the name base, 256-511
+  at the name select's second table) and again if OBSEL changes.
+- **Which OAM entries:** a slot's, as the enemy shuffle finds them: OAM
+  compared before and after the slot's code, every entry that changed
+  being the slot's (each frame's OAM reset parks every entry first).
+  - SMB1 / The Lost Levels have no bracket of their own, so one goes
+    around `ProcessNormalSprite(slot)` in the level engine's slot loop
+    (`SkinBeforeSlot` / `SkinAfterSlot`, `Guest/SmbReskinTags.inc`), the
+    tags cleared at `ResetSpriteOAM` and sent right after the OAM DMA
+    (`SkinSendTags`). The sprite ID is `$1C`. With no sprite page none of
+    it runs.
+  - SMB3's slot hook (`EngineSlotHook`) is installed for a reskin with
+    sprite pages too, and a normal slot's ID (`$0671`) picks its page when
+    the enemy shuffle has not; `RandoSendGuestTags` sends the pack's tags
+    with its own.
+- **Checks** (`SMASEditor --self-test`, `--e9-only`): SMB1 1-1's Goomba
+  (`$06`) and SMB3 1-1's (`$72`) skinned with a magenta page, each level
+  played holding Right: at most 384 and 256 page pixels on a frame, 6 and
+  4 OAM entries tagged; without the pack, none. A/B: with the bracket and
+  SMB3's pack branch off, both counts are 0 and the check fails.
+  PackCheck: the sample reskin carries a sprite page and a skinned Goomba
+  through the round trip; four spoiled ones refused.
+
+### E9, step 5: the editor (2026-10-09)
+
+- **One builder:** `Packs::BuildReskinPatches(const Reskin&)`
+  (`Packs/Runtime.h`) turns a reskin into what a game applies -- the ROM
+  runs, the BG pages as bank images at the game's character base, the
+  sprite pages, the banked table and the skins. The installed pack and the
+  remap view's preview both use it, so the preview is what the pack plays.
+- **The draft** (`Packs::ReskinDraft`) holds pages, sprite pages, banked
+  metatiles and skins beside its bytes, round-trips them through
+  `Load`/`Save`, and is undone and redone with them. `Empty()` counts all of
+  it: a reskin of pages alone, with no ROM byte changed, is still saved
+  (it was dropped as empty at first).
+- **The remap view** (`Editor/ReskinEditor`):
+  - The left sheet picks the level's tiles or a page ("Add BG page", "Add
+    sprite page"; 64 between them). On a page a click puts the ExGFX
+    selection at those tile numbers (no ROM restriction: a page is not the
+    ROM's), a right-click clears the tile.
+  - "Copy into the page" sets a page's colour row from the ExGFX palette;
+    the page's other rows start as the level's (all 128 apply together,
+    `PageRow`).
+  - Under Map16, each of the metatile's four words gets a page combo
+    (`Bank`): the editor's quadrants are Map16's order (top-left,
+    bottom-left, top-right, bottom-right) and the banked table's are the
+    screen's (top-left, top-right, bottom-left, bottom-right), converted in
+    one table. SMB3's key carries the area's tileset (`$070A`).
+  - "Sprites": a sprite ID (its own game's slot byte) onto a sprite page.
+  - The canvas does not draw banked tiles (it reads BG1's VRAM); the game
+    does, so a page is previewed by playing (F5).
+- **Script verbs:** `reskin-page-add`, `reskin-page-assign`,
+  `reskin-page-row`, `reskin-bank`, `reskin-skin`, `reskin-show` (the
+  window's sheet, metatile and ID, for a shot), `expect-reskin-pages` and
+  `expect-bg-tags`. `Tools/EditorScripts/reskin_pages.txt` builds a page
+  with 1-1's ground (`$56`) banked onto it and a skinned Goomba, saves the
+  pack and plays 1-1: tilemap words drawn from the page. A/B: without the
+  `reskin-bank` lines the play check fails (0 words).

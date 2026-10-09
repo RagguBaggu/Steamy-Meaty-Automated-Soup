@@ -79,6 +79,23 @@ public:
     // Metatile `m`'s quadrant `q` (0 top-left, 1 bottom-left, 2 top-right,
     // 3 bottom-right) as tilemap word `word`.
     bool SetMap16(uint16_t m, int q, uint16_t word);
+    // E9: tiles past VRAM. A page added (its number; 0 when the pack's 64
+    // are taken); the ExGFX tiles from `exTile` (w x h) onto a page's tiles
+    // from `tile` (the tilemap's or OAM's tile numbers, 16 to a sheet row);
+    // a page's colour row `row` (0-7: CGRAM rows 0-7 for a BG page, 8-15
+    // for a sprite page) from the ExGFX palette's row `exRow`, its other
+    // rows the level's as they stand; metatile `m`'s quadrant `q` (Map16's
+    // order, as SetMap16) drawn from BG page `page` (0: VRAM); and every OAM
+    // entry of sprite ID `id` from sprite page `page` (0: VRAM).
+    int AddPage(bool sprites);
+    bool PageAssign(bool sprites, int page, int exTile, int tile, int w = 1, int h = 1);
+    bool PageRow(bool sprites, int page, int row, int exRow);
+    bool Bank(uint16_t m, int q, int page);
+    int BankedPage(uint16_t m, int q) const;
+    bool Skin(uint16_t id, int page);
+    // What the window shows: the left sheet (0 the level's tiles, N BG page
+    // N, -N sprite page N), the Map16 metatile and the sprite ID.
+    void Show(int sheet, int metatile, int spriteId) { sheet_ = sheet, map16_ = metatile, skinId_ = spriteId, dirty_ = true; }
     // The level's tile `n` as the draft has it (its 32 bytes, frame `frame`).
     std::vector<uint8_t> TileBytes(int n, int frame = 0) const;
     bool TileFromRom(int n) const;
@@ -102,6 +119,8 @@ private:
     void Change(); // before an edit: the undo point
     void Rebuild(); // the two sheets' textures
     uint16_t RowColour(int row, int index) const; // CGRAM, as the draft would make it
+    uint16_t PageColour(bool sprites, int page, int row, int index) const; // a page's, or the level's
+    uint32_t MetatileKey(uint16_t m) const; // as Packs::BankedMetatile keys it
     std::vector<uint32_t> SheetRgba(int tiles, int wide, const std::function<std::array<uint8_t, 64>(int)>& pixels,
                                     const std::function<uint32_t(uint8_t)>& colour) const;
 
@@ -124,6 +143,8 @@ private:
     bool allFrames_ = true;
     int rowTarget_ = 1, rowSource_ = 1;
     int map16_ = 0;
+    int sheet_ = 0;  // the left sheet: 0 the level's tiles, N BG page N, -N sprite page N
+    int skinId_ = 0;
     uint64_t levelTexture_ = 0, exTexture_ = 0;
     bool dirty_ = true, exDirty_ = true;
 };

@@ -559,6 +559,7 @@ int main(int argc, char** argv) {
     bool startOnly = false; // --self-test's E1 step 4-5 checks alone ("Play from here", the marks, the port)
     bool smb3Only = false;  // --self-test's E7 checks alone (the SMB3 level editor)
     bool smb2Only = false;  // --self-test's E8 checks alone (SMB2)
+    bool e9Only = false;    // --self-test's E9 checks alone (tiles past VRAM)
     bool randomizerMaps = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) romPathArg = argv[++i];
@@ -568,6 +569,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--start-only") == 0) startOnly = true;
         else if (std::strcmp(argv[i], "--smb3-only") == 0) smb3Only = true;
         else if (std::strcmp(argv[i], "--smb2-only") == 0) smb2Only = true;
+        else if (std::strcmp(argv[i], "--e9-only") == 0) e9Only = true;
         else if (std::strcmp(argv[i], "--randomizer-maps") == 0) randomizerMaps = true;
         else if (std::strcmp(argv[i], "--ui-shot") == 0 && i + 1 < argc) uiShotFile = argv[++i];
         else if (std::strcmp(argv[i], "--ui-tab") == 0 && i + 1 < argc) uiTab = argv[++i];
@@ -1876,6 +1878,184 @@ int main(int argc, char** argv) {
                           cleared ? "Cleared" : results.size() > before ? ResultName(results.back().result) : "no result");
             check(made && reached && host == 0x09 && uses > 0 && cleared, what3);
         }
+        // E9 step 3: a reskin's pages, tagged on screen. One page, every tile
+        // of it solid colour 1 and every colour of it magenta, banks every
+        // metatile of SMB1 1-1 (area $25) and of SMB3 1-1's tileset into
+        // all four words: in play, every BG1 pixel the game tags must be
+        // magenta (bar the ones a sprite covers), no untagged pixel may be,
+        // and 4-1 and 1-3, which the reskin does not name, have no tag.
+        if (cart && !mapsOnly && !startOnly && !smb3Only && !smb2Only) {
+            auto find = [&](const EditorGame& g, const char* name) -> const Randomizer::LevelEntry* {
+                for (const Randomizer::LevelEntry& e : Randomizer::Levels(g.index)) {
+                    if (LevelName(g.index, e) == name) return &e;
+                }
+                return nullptr;
+            };
+            Packs::GfxPage page;
+            for (size_t t = 0; t < Packs::kGfxPageTiles; ++t) {
+                for (int row = 0; row < 8; ++row) page.tiles.insert(page.tiles.end(), {0xFF, 0x00});
+                page.tiles.insert(page.tiles.end(), 16, 0x00);
+            }
+            page.colours.assign(128, 0x7C1F); // magenta
+            uint32_t smb3Level = 0;
+            uint8_t smb3Tileset = 0;
+            if (const Randomizer::LevelEntry* e = find(kSmb3, "1-1")) {
+                Packs::PanelContent content;
+                content.vanilla = e->id;
+                uint32_t sprites = 0;
+                std::string error;
+                Packs::VanillaPanels(machine.bus)(content, smb3Tileset, smb3Level, sprites, error);
+            }
+            Packs::Reskin smb1{"Past VRAM", Packs::Game::Smb1, {}, {page}, {}};
+            for (uint32_t m = 0; m < 0x100; ++m) smb1.banked.push_back({m, {1, 1, 1, 1}});
+            Packs::Reskin smb3{"Past VRAM 3", Packs::Game::Smb3, {}, {page}, {}};
+            for (uint32_t m = 0; m < 0x200; ++m) smb3.banked.push_back({static_cast<uint32_t>(smb3Tileset) << 16 | m, {1, 1, 1, 1}});
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            pack->reskins = {smb1, smb3};
+            pack->areaReskins = {{Packs::Game::Smb1, 0x25, "Past VRAM"}, {Packs::Game::Smb3, smb3Level, "Past VRAM 3"}};
+            struct Seen {
+                bool reached = false;
+                int words = 0;             // tagged tilemap words
+                size_t tagged = 0, magenta = 0, strays = 0;
+                size_t all = 0, statusBar = 0; // magenta pixels on screen, and in SMB3's status bar (rows 193 on)
+            };
+            auto look = [&](const EditorGame& g, const char* name) {
+                Seen seen;
+                const Randomizer::LevelEntry* e = find(g, name);
+                if (!e) return seen;
+                Play(g, *e);
+                for (int f = 0; f < 4000 && playing && !seen.reached; ++f) {
+                    GameFrame(false);
+                    seen.reached = Games::PlayerInNormalPlay(GameX2(g), machine.bus.Wram(), levelFrameRan);
+                }
+                for (int f = 0; f < 30 && playing; ++f) GameFrame(false);
+                machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+                seen.words = machine.ppu.BgGuestTaggedWords();
+                for (int y = 0; y < Soup::PPU::kScreenHeight; ++y) {
+                    for (int x = 0; x < Soup::PPU::kScreenWidth; ++x) {
+                        const bool isMagenta = (framebuffer[static_cast<size_t>(y) * 256 + static_cast<size_t>(x)] & 0x00FFFFFFu) == 0x00FF00FFu;
+                        seen.all += isMagenta;
+                        seen.statusBar += isMagenta && y >= 193;
+                        if (machine.ppu.DebugBgGuestTagAtScreen(0, x, y) != 0) {
+                            ++seen.tagged;
+                            seen.magenta += isMagenta;
+                        } else {
+                            seen.strays += isMagenta;
+                        }
+                    }
+                }
+                if (canvasDumpDir) {
+                    Editor::LevelCanvas shot;
+                    shot.screens = 1;
+                    shot.height = Soup::PPU::kScreenHeight;
+                    shot.rgba.assign(framebuffer.begin(), framebuffer.end());
+                    WriteBmp(std::string(canvasDumpDir) + "/e9_" + g.spec + "_" + name + ".bmp", shot);
+                }
+                StopPlaying();
+                return seen;
+            };
+            const Seen s11 = look(kGames[0], "1-1"), s41 = look(kGames[0], "4-1");
+            const Seen t11 = look(kSmb3, "1-1"), t13 = look(kSmb3, "1-3");
+            pack = kept;
+            const bool left = machine.ppu.BgGuestTaggedWords() == 0;
+            char what[480];
+            // (SMB3's status bar is a raster split: at the frame's end BG1's
+            // scroll registers are the bar's, so the helper cannot name the
+            // level rows' words there. Its check is the whole level area,
+            // every metatile being banked, and none in the bar.)
+            std::snprintf(what, sizeof what,
+                          "a reskin's page draws tiles past VRAM where its metatiles are: SMB1 1-1 %s, %d words tagged, %zu of %zu "
+                          "tagged pixels the page's (%zu elsewhere); 4-1 %d words, %zu page pixels; SMB3 1-1 %s, %d words, %zu page "
+                          "pixels above the status bar, %zu in it; 1-3 %d words, %zu page pixels; none left after: %s",
+                          s11.reached ? "in play" : "NOT in play", s11.words, s11.magenta, s11.tagged, s11.strays, s41.words, s41.all,
+                          t11.reached ? "in play" : "NOT in play", t11.words, t11.all - t11.statusBar, t11.statusBar, t13.words, t13.all,
+                          left ? "yes" : "NO");
+            check(s11.reached && s11.tagged > 20000 && s11.magenta * 100 >= s11.tagged * 90 && s11.strays == 0 && s41.reached &&
+                      s41.words == 0 && s41.all == 0 && t11.reached && t11.words > 0 && t11.all - t11.statusBar > 40000 &&
+                      t11.statusBar == 0 && t13.reached && t13.words == 0 && t13.all == 0 && left,
+                  what);
+        }
+        // E9 step 4: a reskin's sprite page. SMB1 1-1's Goomba ($06) and
+        // SMB3 1-1's ($72) are skinned with a page of solid colour-1 tiles in
+        // magenta; each level played holding Right, the most magenta pixels
+        // on any frame must be a Goomba's worth, with OAM entries tagged; the
+        // same runs without the pack show none.
+        if (cart && !mapsOnly && !startOnly && !smb3Only && !smb2Only) {
+            auto find = [&](const EditorGame& g, const char* name) -> const Randomizer::LevelEntry* {
+                for (const Randomizer::LevelEntry& e : Randomizer::Levels(g.index)) {
+                    if (LevelName(g.index, e) == name) return &e;
+                }
+                return nullptr;
+            };
+            Packs::GfxPage page;
+            for (size_t t = 0; t < Packs::kObjPageTiles; ++t) {
+                for (int row = 0; row < 8; ++row) page.tiles.insert(page.tiles.end(), {0xFF, 0x00});
+                page.tiles.insert(page.tiles.end(), 16, 0x00);
+            }
+            page.colours.assign(128, 0x7C1F); // magenta
+            uint32_t smb3Level = 0;
+            if (const Randomizer::LevelEntry* e = find(kSmb3, "1-1")) {
+                Packs::PanelContent content;
+                content.vanilla = e->id;
+                uint8_t t = 0;
+                uint32_t sprites = 0;
+                std::string error;
+                Packs::VanillaPanels(machine.bus)(content, t, smb3Level, sprites, error);
+            }
+            Packs::Reskin smb1{"Goombas", Packs::Game::Smb1, {}, {}, {}, {page}, {{0x06, 1}}};
+            Packs::Reskin smb3{"Goombas 3", Packs::Game::Smb3, {}, {}, {}, {page}, {{0x72, 1}}};
+            const std::optional<Packs::Pack> kept = pack;
+            struct Seen {
+                bool reached = false;
+                size_t most = 0; // magenta pixels on the frame with the most
+                int tagged = 0;  // OAM entries tagged then
+            };
+            auto look = [&](const EditorGame& g) {
+                Seen seen;
+                const Randomizer::LevelEntry* e = find(g, "1-1");
+                if (!e) return seen;
+                Play(g, *e);
+                for (int f = 0; f < 4000 && playing && !seen.reached; ++f) {
+                    GameFrame(false);
+                    seen.reached = Games::PlayerInNormalPlay(GameX2(g), machine.bus.Wram(), levelFrameRan);
+                }
+                for (int f = 0; f < 300 && playing; ++f) {
+                    GameFrame(false, Soup::Input::kRight);
+                    if (f % 3 != 0) continue;
+                    machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+                    const size_t magenta = static_cast<size_t>(std::count_if(framebuffer.begin(), framebuffer.end(), [](uint32_t px) {
+                        return (px & 0x00FFFFFFu) == 0x00FF00FFu;
+                    }));
+                    if (magenta > seen.most) {
+                        seen.most = magenta;
+                        const std::array<uint8_t, 128>& tags = machine.ppu.ObjGuestTags();
+                        seen.tagged = static_cast<int>(std::count_if(tags.begin(), tags.end(), [](uint8_t t) { return t >= Games::kPackBankFirst; }));
+                    }
+                }
+                StopPlaying();
+                return seen;
+            };
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            pack->reskins = {smb1, smb3};
+            pack->areaReskins = {{Packs::Game::Smb1, 0x25, "Goombas"}, {Packs::Game::Smb3, smb3Level, "Goombas 3"}};
+            const Seen s1 = look(kGames[0]), s3 = look(kSmb3);
+            pack.reset();
+            const Seen c1 = look(kGames[0]), c3 = look(kSmb3);
+            pack = kept;
+            char what[320];
+            std::snprintf(what, sizeof what,
+                          "a reskin's sprite page draws its sprites: SMB1 1-1's Goomba %s, at most %zu page pixels (%d OAM entries "
+                          "tagged), without the pack %zu; SMB3 1-1's %s, %zu (%d), without %zu",
+                          s1.reached ? "in play" : "NOT in play", s1.most, s1.tagged, c1.most, s3.reached ? "in play" : "NOT in play", s3.most,
+                          s3.tagged, c3.most);
+            check(s1.reached && s1.most >= 64 && s1.tagged > 0 && c1.most == 0 && s3.reached && s3.most >= 64 && s3.tagged > 0 &&
+                      c3.most == 0,
+                  what);
+        }
+        if (e9Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         if (smb2Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         for (const EditorGame& game : kGames) {
             if (!cart || mapsOnly || startOnly || smb3Only) break;
@@ -3645,6 +3825,59 @@ int main(int argc, char** argv) {
             } else if (op == "reskin-map16") {
                 const int m = number(), q = number(), word = number();
                 scriptCheck(reskinEditor.SetMap16(static_cast<uint16_t>(m), q, static_cast<uint16_t>(word)), "a Map16 word set");
+            } else if (op == "reskin-page-add") {
+                // reskin-page-add bg|sprite N: a page added, as page N.
+                std::string kind;
+                line >> kind;
+                const int want = number();
+                const int got = reskinEditor.AddPage(kind == "sprite");
+                scriptCheck(got == want, kind + " page " + std::to_string(want) + " added (" + std::to_string(got) + ")");
+            } else if (op == "reskin-page-assign") {
+                // reskin-page-assign bg|sprite PAGE EX TILE [W H]
+                std::string kind;
+                line >> kind;
+                const int page = number(), ex = number(), tile = number();
+                int w = 1, h = 1;
+                if (line.peek() != EOF) w = std::max(1, number());
+                if (line.peek() != EOF) h = std::max(1, number());
+                char what[120];
+                std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put on %s page %d's tile $%03X", ex, w, h, kind.c_str(), page, tile);
+                scriptCheck(reskinEditor.PageAssign(kind == "sprite", page, ex, tile, w, h), what);
+            } else if (op == "reskin-page-row") {
+                std::string kind;
+                line >> kind;
+                const int page = number(), row = number(), ex = number();
+                scriptCheck(reskinEditor.PageRow(kind == "sprite", page, row, ex),
+                            kind + " page " + std::to_string(page) + "'s row " + std::to_string(row) + " from the ExGFX palette's row " + std::to_string(ex));
+            } else if (op == "reskin-bank") {
+                // reskin-bank M Q PAGE: metatile M's quadrant Q (Map16's order) from BG page PAGE.
+                const int m = number(), q = number(), page = number();
+                scriptCheck(reskinEditor.Bank(static_cast<uint16_t>(m), q, page) && reskinEditor.BankedPage(static_cast<uint16_t>(m), q) == page,
+                            "metatile " + std::to_string(m) + "'s quadrant " + std::to_string(q) + " banked onto page " + std::to_string(page));
+            } else if (op == "reskin-skin") {
+                const int id = number(), page = number();
+                scriptCheck(reskinEditor.Skin(static_cast<uint16_t>(id), page), "sprite ID " + std::to_string(id) + " skinned with sprite page " + std::to_string(page));
+            } else if (op == "reskin-show") {
+                // reskin-show SHEET METATILE SPRITE: the window's left sheet, Map16 metatile and sprite ID (for a shot).
+                const int sheet = number(), m = number(), id = number();
+                reskinEditor.Show(sheet, m, id);
+            } else if (op == "expect-reskin-pages") {
+                // expect-reskin-pages BG SPRITE BANKED SKINS: the pack's copy of the open reskin.
+                const size_t bg = static_cast<size_t>(number()), obj = static_cast<size_t>(number());
+                const size_t banked = static_cast<size_t>(number()), skins = static_cast<size_t>(number());
+                const Packs::Reskin* r = nullptr;
+                if (pack) {
+                    for (const Packs::Reskin& x : pack->reskins) r = x.name == reskinEditor.Name() ? &x : r;
+                }
+                char what[160];
+                std::snprintf(what, sizeof what, "the pack's reskin has %zu BG and %zu sprite page(s), %zu banked metatile(s), %zu skin(s) (%zu, %zu, %zu, %zu)", bg, obj,
+                              banked, skins, r ? r->pages.size() : 0, r ? r->objPages.size() : 0, r ? r->banked.size() : 0, r ? r->sprites.size() : 0);
+                scriptCheck(r && r->pages.size() == bg && r->objPages.size() == obj && r->banked.size() == banked && r->sprites.size() == skins, what);
+            } else if (op == "expect-bg-tags") {
+                // expect-bg-tags N: at least N BG1 tilemap words drawn from a pack's page now.
+                const int n = number();
+                const int have = machine.ppu.BgGuestTaggedWords();
+                scriptCheck(have >= n, "at least " + std::to_string(n) + " tilemap words are drawn from a page (" + std::to_string(have) + ")");
             } else if (op == "reskin-save") {
                 std::string name;
                 line >> name;

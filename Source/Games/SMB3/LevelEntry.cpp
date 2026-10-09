@@ -147,7 +147,8 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
     engine.SetHostHook(&Game::EngineHostCall, this);
     engine.enhancedSaveReentry = options_.enhancedSave || options_.levelReentry;
     if (startHereFirstFrame_) engine.keepStartX = &startHereFirstFrame_; // not in the cartridge: "Play from here"
-    if (!options_.enemyMap.empty() || options_.itemClasses) { // (the giant ?-blocks' check colours)
+    if (!options_.enemyMap.empty() || options_.itemClasses || // (the giant ?-blocks' check colours)
+        (reskin_ && !reskin_->objPages.empty())) {           // (a pack's skinned sprites, E9)
         engine.SetSlotHook(&Game::EngineSlotHook, this);
     }
     if (guestEntries_) {
@@ -610,7 +611,7 @@ Game::LevelScreen Game::LoadLevelScreen_CODE_208753() {
     // Not in the cartridge: the area's reskin (docs/EDITOR_PLAN.md, E6), on
     // the ROM before anything of it is decoded or uploaded.
     reskin_ = options_.areaReskin ? options_.areaReskin(R24(Ram::Level_LevelDataPtrLo)) : nullptr;
-    Games::ApplyAreaReskin(bus_, reskin_);
+    Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_);
     const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
     if (tileset != 0x10 && tileset != 0x11) {
         // Y is 0 from CODE_20873C's loop; X is not read before the

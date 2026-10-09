@@ -18,9 +18,9 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 10; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+inline constexpr uint32_t kFormatVersion = 11; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
                                                // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
-                                               // 8: reskins; 9: SMB2 levels; 10: SMB2 campaigns
+                                               // 8: reskins; 9: SMB2 levels; 10: SMB2 campaigns; 11: reskin pages
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -60,10 +60,46 @@ struct GfxRun {
     std::vector<uint8_t> bytes;
     bool operator==(const GfxRun&) const = default;
 };
+// E9: tiles past the level's VRAM. A page is up to 1,024 4bpp tiles (32
+// bytes each, tile n at n * 32), read at the tile numbers the words name
+// (the game's BG character base), and up to 128 colours of its own (BG
+// palette rows 0-7) or none (the level's). A banked metatile names, for each
+// of its four tilemap words, the page it draws from (index + 1; 0: VRAM).
+// Its key is the game's own metatile: SMB1 / The Lost Levels the Map16 byte
+// ($00-$FF); SMB3 its tileset << 16 | the metatile with the page plane as
+// $100 ($000-$1FF); SMB2 its flag << 8 | the tile ($000-$1FF).
+struct GfxPage {
+    std::vector<uint8_t> tiles;    // a multiple of 32 bytes, at most 1,024 tiles
+    std::vector<uint16_t> colours; // BGR555, at most 128
+    bool operator==(const GfxPage&) const = default;
+};
+struct BankedMetatile {
+    uint32_t metatile = 0;
+    std::array<uint8_t, 4> page{}; // top-left, top-right, bottom-left, bottom-right
+    bool operator==(const BankedMetatile&) const = default;
+};
+inline constexpr size_t kGfxPageTiles = 1024;
+inline constexpr size_t kGfxPagesMax = 64; // BG and OBJ pages together (Soup::PPU guest banks 64-127)
+// E9 step 4: a sprite drawn from an OBJ page. An OBJ page is a GfxPage of up
+// to 512 tiles at the OAM's tile numbers (the name bit as 256), and up to
+// 128 colours of its own (OBJ palettes 0-7). Every OAM entry a sprite of
+// `id` draws in a frame takes the page: its own game's sprite ID, the one
+// the slot holds (SMB1 / The Lost Levels $1C, SMB3 $0671).
+struct SpriteSkin {
+    uint16_t id = 0;
+    uint8_t page = 1; // index + 1 in objPages
+    bool operator==(const SpriteSkin&) const = default;
+};
+inline constexpr size_t kObjPageTiles = 512;
+
 struct Reskin {
     std::string name; // unique in the pack
     Game game = Game::Smb1;
     std::vector<GfxRun> runs;
+    std::vector<GfxPage> pages;          // E9 (pack format 11)
+    std::vector<BankedMetatile> banked;  // E9
+    std::vector<GfxPage> objPages;       // E9 step 4
+    std::vector<SpriteSkin> sprites;     // E9 step 4
     bool operator==(const Reskin&) const = default;
 };
 

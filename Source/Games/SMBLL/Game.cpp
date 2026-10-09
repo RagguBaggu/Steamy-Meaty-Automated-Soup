@@ -219,7 +219,7 @@ void Game::RunFrame() {
     // Not in the cartridge: the loaded area's reskin on the ROM (E6), put
     // back if another module changed it while this one was frozen (a
     // detour). With no pack, no layer: nothing happens.
-    Games::ApplyAreaReskin(bus_, reskin_);
+    Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_);
     // (LDA $0154 / BEQ: the wait for NMI -- one main-loop iteration plus
     // the VBlank routine per RunFrame, so $0154 is never modelled.)
     PollJoypadInputs();
@@ -449,6 +449,7 @@ void Game::DecrementTimers() {
 }
 
 void Game::ResetSpriteOAM() {
+    SkinBeginSpriteFrame(); // not in the cartridge: a pack's skinned sprites (E9)
     // CODE_0D83EC: reseed the per-sprite OAM index table's fixed slots,
     // then hide sprites. SMBLL writes the slots as bare direct-page
     // offsets ($62..$68) where SMB1 writes them as $45+$1D..$45+$23; the
@@ -742,6 +743,7 @@ void Game::UploadOAMAndGraphics() {
     bus_.Write8(0x2102, 0x00);
     bus_.Write8(0x2103, 0x00);
     RunDMA(0, 0x00, 0x04, kOAMBuffer, 0x0220);
+    SkinSendTags(); // not in the cartridge: a pack's skinned sprites go with the OAM (E9)
     GuestPlayerPresent(); // not in the cartridge: a guest player (GuestPlayer.cpp)
     GuestPresent(); // not in the cartridge: guest enemies' sprites go with the OAM
     bus_.Write8(0x2103, 0x80);

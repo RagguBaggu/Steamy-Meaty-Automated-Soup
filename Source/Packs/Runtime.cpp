@@ -37,14 +37,50 @@ bool Smb3PlaysPanel(uint8_t mapSprite) {
 
 } // namespace
 
+Games::ReskinPatches BuildReskinPatches(const Reskin& reskin) {
+    auto patches = std::make_shared<Games::GfxPatchSet>();
+    for (const GfxRun& run : reskin.runs) patches->push_back({run.address, run.bytes});
+    // E9: each page as a guest bank's VRAM image, its tiles at the game's
+    // BG character base (SMB1 / The Lost Levels word $1000, SMB2 and SMB3
+    // $2000), and its colours as the bank's BG colours.
+    const uint32_t charBase = reskin.game == Game::Smb1 || reskin.game == Game::Smbll ? 0x2000u : 0x4000u; // bytes
+    for (const GfxPage& page : reskin.pages) {
+        Games::GfxPatchSet::Page out;
+        out.vram.assign(0x10000, 0);
+        for (size_t k = 0; k < page.tiles.size(); ++k) out.vram[(charBase + k) & 0xFFFF] = page.tiles[k];
+        if (!page.colours.empty()) {
+            out.bgColors.assign(256, 0);
+            for (size_t k = 0; k < page.colours.size() && k < 128; ++k) {
+                out.bgColors[k * 2] = static_cast<uint8_t>(page.colours[k]);
+                out.bgColors[k * 2 + 1] = static_cast<uint8_t>(page.colours[k] >> 8);
+            }
+        }
+        patches->pages.push_back(std::move(out));
+    }
+    for (const BankedMetatile& b : reskin.banked) patches->banked[b.metatile] = b.page;
+    for (const GfxPage& page : reskin.objPages) {
+        Games::GfxPatchSet::ObjPage out;
+        out.tiles = page.tiles;
+        if (!page.colours.empty()) {
+            out.objColors.assign(256, 0);
+            for (size_t k = 0; k < page.colours.size() && k < 128; ++k) {
+                out.objColors[k * 2] = static_cast<uint8_t>(page.colours[k]);
+                out.objColors[k * 2 + 1] = static_cast<uint8_t>(page.colours[k] >> 8);
+            }
+        }
+        patches->objPages.push_back(std::move(out));
+    }
+    for (const SpriteSkin& sk : reskin.sprites) patches->spriteSkins[sk.id & 0xFF] = sk.page;
+    return patches;
+}
+
 std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus& bus, std::string& error,
                                                     const Assets::AssetStore* assets) {
     std::shared_ptr<Installed> installed(new Installed());
     installed->music_.musicFiles = pack.musicFiles;
     installed->music_.areaMusic = pack.areaMusic;
     for (const Packs::Reskin& reskin : pack.reskins) {
-        auto patches = std::make_shared<std::vector<Soup::RomPatch>>();
-        for (const GfxRun& run : reskin.runs) patches->push_back({run.address, run.bytes});
+        Games::ReskinPatches patches = BuildReskinPatches(reskin);
         installed->reskins_[reskin.name] = std::move(patches);
     }
     installed->areaReskins_ = pack.areaReskins;
@@ -523,7 +559,7 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
     out.host = level.smb2Identity >= 0 ? static_cast<uint8_t>(level.smb2Identity) : Smb2NewLevelHost(level.smb2World);
     out.world = level.smb2World;
     out.bank = static_cast<uint8_t>(base >> 16);
-    auto patches = std::make_shared<std::vector<Soup::RomPatch>>();
+    auto patches = std::make_shared<Games::GfxPatchSet>();
     auto put = [&](uint32_t address, uint8_t value) { patches->push_back({address, {value}}); };
     const uint32_t first = bus.Read8(kAreaIndex + out.host);
     const uint32_t layer2 = bus.Read8(kLayer2Base + out.host);

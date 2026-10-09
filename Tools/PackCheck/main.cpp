@@ -217,6 +217,15 @@ Packs::Pack SamplePack() {
     // an SMB3 tile and a Map16 word, given to one of the cartridge's areas.
     p.reskins = {{"Grass", Packs::Game::Smb1, {{0x09C100, Pattern(0x40, 40)}, {0x04B605, {0x1F, 0x7C}}}},
                  {"Plains", Packs::Game::Smb3, {{0x30C200, Pattern(0x20, 41)}, {0x248010, {0x00, 0x01}}}}};
+    // E9: a page of tiles past VRAM (with its own colours) and a metatile
+    // whose right half draws from it; and an SMB3 page with no colours.
+    p.reskins[0].pages = {{Pattern(64 * 32, 43), {0x001F, 0x03E0, 0x7C00}}};
+    p.reskins[0].banked = {{0x56, {0, 1, 0, 1}}};
+    p.reskins[1].pages = {{Pattern(32, 44), {}}, {Pattern(1024 * 32, 45), {}}};
+    p.reskins[1].banked = {{0x01 << 16 | 0x105, {2, 2, 1, 0}}};
+    // E9 step 4: a sprite page, and a Goomba drawn from it.
+    p.reskins[0].objPages = {{Pattern(512 * 32, 47), {0x7C1F}}};
+    p.reskins[0].sprites = {{0x06, 1}};
     p.levels[0].smbAreas[0].reskin = "Grass";
     p.areaReskins = {{Packs::Game::Smb3, 0x259789, "Plains"}};
     return p;
@@ -310,6 +319,16 @@ void CheckIo() {
     reskinRefused("named by an area of another game", [](Packs::Pack& q) { q.levels[0].smbAreas[0].reskin = "Plains"; });
     reskinRefused("that does not exist", [](Packs::Pack& q) { q.areaReskins[0].reskin = "Nowhere"; });
     reskinRefused("named twice", [](Packs::Pack& q) { q.reskins.push_back(q.reskins[0]); });
+    reskinRefused("with a page past 1,024 tiles", [](Packs::Pack& q) { q.reskins[0].pages[0].tiles = Pattern(1025 * 32, 46); });
+    reskinRefused("with a page of part of a tile", [](Packs::Pack& q) { q.reskins[0].pages[0].tiles.push_back(0); });
+    reskinRefused("with a page past 128 colours", [](Packs::Pack& q) { q.reskins[0].pages[0].colours.resize(129); });
+    reskinRefused("banking onto a page it does not have", [](Packs::Pack& q) { q.reskins[0].banked[0].page[2] = 2; });
+    reskinRefused("banking a metatile SMB1 does not have", [](Packs::Pack& q) { q.reskins[0].banked[0].metatile = 0x100; });
+    reskinRefused("with a sprite page past 512 tiles", [](Packs::Pack& q) { q.reskins[0].objPages[0].tiles = Pattern(513 * 32, 48); });
+    reskinRefused("skinning a sprite onto a page it does not have", [](Packs::Pack& q) { q.reskins[0].sprites[0].page = 2; });
+    reskinRefused("skinning a sprite ID past $FF", [](Packs::Pack& q) { q.reskins[0].sprites[0].id = 0x100; });
+    reskinRefused("with more than 64 pages", [](Packs::Pack& q) { q.reskins[0].objPages.resize(64); });
+    reskinRefused("banking an SMB3 metatile past the page plane", [](Packs::Pack& q) { q.reskins[1].banked[0].metatile = 0x01 << 16 | 0x200; });
     Packs::Save(pack, dir, error);
 
     // A newer format.

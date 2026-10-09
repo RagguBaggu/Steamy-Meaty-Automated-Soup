@@ -1,12 +1,15 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Core/PPU.h"
 #include "Core/ISongProvider.h"
 #include "Games/Common/Foreign.h"
 #include "Games/Common/MapStyle.h"
@@ -132,6 +135,8 @@ using Smb3AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::So
 // And an SMB2 area's, by its level and sublevel ($0533 << 8 | $0534).
 using Smb2AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint16_t area)>;
 
+inline constexpr int kPackBankFirst = 64, kPackBankCount = 64; // Soup::PPU guest banks 64-127
+
 // And the reskin a pack gives an area (docs/EDITOR_PLAN.md, E6): the patches
 // laid over the ROM (Soup::RomLayer::Graphics) for as long as the area is
 // loaded, asked as the game picks the area -- SMB1/SMBLL with the level
@@ -139,7 +144,49 @@ using Smb2AreaMusic = std::function<std::optional<Soup::Audio::ISongProvider::So
 // Null: none. The game keeps the answer while the area is loaded (a pack
 // reinstalled in place outlives it), and its address is the layer's tag
 // (Bus::RomLayerTag). Applied by ApplyAreaReskin.
-using ReskinPatches = std::shared_ptr<const std::vector<Soup::RomPatch>>;
+//
+// E9 adds tiles past the level's VRAM: the reskin's pages, each a Soup::PPU
+// guest bank (kPackBankFirst + its index: a VRAM image with the page's
+// tiles at the game's BG character base, and maybe its own BG colours),
+// installed with the reskin (InstallReskinBanks), and its banked
+// metatiles, which the game tags each frame (Soup::PPU::SetBgGuestTags) so
+// their tilemap words draw from a page. The patch set is still the vector
+// of ROM patches it always was; the pages and the table ride with it.
+struct GfxPatchSet : std::vector<Soup::RomPatch> {
+    struct Page {
+        std::vector<uint8_t> vram;     // 0x10000 bytes
+        std::vector<uint8_t> bgColors; // 256 bytes (CGRAM $00-$7F), or empty: CGRAM's
+    };
+    std::vector<Page> pages;
+    // A banked metatile's four tilemap words' pages (index + 1; 0: VRAM),
+    // by the game's metatile key (Packs::BankedMetatile).
+    std::unordered_map<uint32_t, std::array<uint8_t, 4>> banked;
+    // E9 step 4: the sprite pages (tiles by OAM tile number, 32 bytes each;
+    // colours as the bank's OBJ colours, 256 bytes, or empty) -- banks
+    // after the BG pages, built for the game's OBSEL (InstallObjPages) --
+    // and each skinned sprite ID's page (index + 1).
+    struct ObjPage {
+        std::vector<uint8_t> tiles;
+        std::vector<uint8_t> objColors;
+    };
+    std::vector<ObjPage> objPages;
+    std::array<uint8_t, 256> spriteSkins{};
+    int ObjPageBank(uint8_t page) const { return kPackBankFirst + static_cast<int>(pages.size()) + page - 1; }
+};
+using ReskinPatches = std::shared_ptr<const GfxPatchSet>;
+
+// The pages of `now` as guest banks, those of `before` past them cleared.
+inline void InstallReskinBanks(Soup::PPU& ppu, const ReskinPatches& now, const ReskinPatches& before) {
+    if (now == before) return;
+    const size_t had = before ? before->pages.size() : 0, has = now ? now->pages.size() : 0;
+    for (size_t i = has; i < had && i < static_cast<size_t>(kPackBankCount); ++i) ppu.ClearGuestBank(kPackBankFirst + static_cast<int>(i));
+    for (size_t i = 0; i < has && i < static_cast<size_t>(kPackBankCount); ++i) {
+        const GfxPatchSet::Page& page = now->pages[i];
+        const int bank = kPackBankFirst + static_cast<int>(i);
+        ppu.SetGuestBank(bank, page.vram.data(), nullptr);
+        if (!page.bgColors.empty()) ppu.SetGuestBankBgColors(bank, page.bgColors.data());
+    }
+}
 using SmbAreaReskin = std::function<ReskinPatches(const SmbAreaQuery&)>;
 using Smb3AreaReskin = std::function<ReskinPatches(uint32_t levelAddress)>;
 
@@ -189,6 +236,32 @@ inline void ApplyRomLayer(Soup::Bus& bus, Soup::RomLayer layer, const ReskinPatc
 }
 
 // What a module does as it goes: its reskin off the ROM, if it is still there.
+// A reskin's sprite pages as guest banks, each a VRAM image with its tiles
+// where OAM reads them under `obsel` ($2101: the name base, and the name
+// select's second table for tiles 256-511), and its OBJ colours.
+inline void InstallObjPages(Soup::PPU& ppu, const GfxPatchSet& reskin, uint8_t obsel) {
+    const uint32_t base = static_cast<uint32_t>(obsel & 0x07) << 13;                         // words
+    const uint32_t second = base + ((static_cast<uint32_t>((obsel >> 3) & 0x03) + 1) << 12); // words
+    std::vector<uint8_t> vram(0x10000);
+    for (size_t i = 0; i < reskin.objPages.size(); ++i) {
+        std::fill(vram.begin(), vram.end(), uint8_t{0});
+        const GfxPatchSet::ObjPage& page = reskin.objPages[i];
+        for (size_t k = 0; k < page.tiles.size(); ++k) {
+            const uint32_t tile = static_cast<uint32_t>(k / 32);
+            const uint32_t word = (tile < 256 ? base + tile * 16 : second + (tile - 256) * 16);
+            vram[(word * 2 + (k % 32)) & 0xFFFF] = page.tiles[k];
+        }
+        ppu.SetGuestBank(reskin.ObjPageBank(static_cast<uint8_t>(i + 1)), vram.data(), page.objColors.empty() ? nullptr : page.objColors.data());
+    }
+}
+
+// And its pages as guest banks (E9), when the reskin changes: `installed`
+// is the game's own record of the reskin whose pages are in.
+inline void ApplyAreaReskin(Soup::Bus& bus, Soup::PPU& ppu, const ReskinPatches& reskin, ReskinPatches& installed) {
+    ApplyAreaReskin(bus, reskin);
+    InstallReskinBanks(ppu, reskin, installed);
+    installed = reskin;
+}
 inline void DropAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
     if (reskin != nullptr && bus.RomLayerTag(Soup::RomLayer::Graphics) == reskin.get()) bus.ClearRomPatchLayer(Soup::RomLayer::Graphics);
 }

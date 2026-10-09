@@ -24,6 +24,7 @@ Cartridge::Cartridge(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input
     ppu_.ClearObjGuestTags();
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
+    ppu_.ClearBgGuestTags(); // nor draws from a pack's page (E9)
     ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
     apu_.SongProvider().SetReplacements({}); // nor another game's pack music (E4): a game's own hook sets its
     guestDirector_.Clear();
@@ -116,6 +117,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB1:
             smb1_->RunFrame();
             smb1_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            smb1_->UpdateReskinTags(); // a pack reskin's tiles past VRAM (E9)
             CollectProfileReports(0, smb1_->TakeProfileReports());
             CollectProfileReports(smb1_->TakeGuestPlayerReports());
             if (GuestEndedDetour() || TestLevelEnded()) break;
@@ -130,6 +132,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMBLL:
             smbll_->RunFrame();
             smbll_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            smbll_->UpdateReskinTags(); // a pack reskin's tiles past VRAM (E9)
             CollectProfileReports(1, smbll_->TakeProfileReports());
             CollectProfileReports(smbll_->TakeGuestPlayerReports());
             if (GuestEndedDetour() || TestLevelEnded()) break;
@@ -158,6 +161,7 @@ void Cartridge::RunFrame() {
         case kGameX2SMB3:
             smb3_->RunFrame();
             smb3_->UpdateCheckTints(); // Archipelago's item-class colours (Randomizer/CheckTints.h)
+            smb3_->UpdateReskinTags(); // a pack reskin's tiles past VRAM (E9)
             CollectProfileReports(3, smb3_->TakeProfileReports());
             CollectProfileReports(smb3_->TakeGuestPlayerReports());
             if (GuestEndedDetour() || TestLevelEnded()) break;
@@ -185,6 +189,7 @@ void Cartridge::LaunchGame(uint8_t gameX2) {
     ppu_.ClearObjGuestTags();
     ppu_.ClearObjTints(); // and no sprite a check tint
     ppu_.ClearBgTints(); // and no BG tile carries another game's check tint
+    ppu_.ClearBgGuestTags(); // nor draws from a pack's page (E9)
     ppu_.ClearOverlayObjs(); // nor a game's overlay (the counted box's numbers)
     apu_.SongProvider().SetReplacements({}); // nor another game's pack music (E4): a game's own hook sets its
     guestDirector_.Clear();
@@ -456,6 +461,7 @@ void Cartridge::ReturnToShell(bool toGameSelect) {
     ppu_.ClearObjGuestTags(); // GuGFX: the shell's sprites are its own
     ppu_.ClearObjTints();
     ppu_.ClearBgTints();
+    ppu_.ClearBgGuestTags();
     ppu_.ClearOverlayObjs();
     guestDirector_.Clear();
     ConstructSubgames();

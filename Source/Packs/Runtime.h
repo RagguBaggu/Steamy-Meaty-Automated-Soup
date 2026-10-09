@@ -24,6 +24,11 @@ class Bus;
 // its options.
 namespace Packs {
 
+// A reskin as a game applies it (Games::GfxPatchSet): its runs as ROM
+// patches, its pages as guest-bank images at its game's BG character base,
+// its sprite pages, and its tables (docs/EDITOR_PLAN.md, E6 and E9).
+Games::ReskinPatches BuildReskinPatches(const Reskin& reskin);
+
 class Installed : public std::enable_shared_from_this<Installed> {
 public:
     // Null, with `error` set, when a level does not fit or a slot is invalid.

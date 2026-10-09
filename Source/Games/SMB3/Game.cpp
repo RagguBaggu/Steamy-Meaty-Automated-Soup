@@ -243,7 +243,7 @@ void Game::RunFrame() {
     // Not in the cartridge: the loaded area's reskin on the ROM (E6), put
     // back if another module changed it while this one was frozen (a
     // detour). With no pack, no layer: nothing happens.
-    Games::ApplyAreaReskin(bus_, reskin_);
+    Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_);
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

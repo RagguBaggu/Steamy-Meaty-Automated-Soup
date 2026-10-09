@@ -45,6 +45,7 @@ constexpr uint8_t kPickupGame = 0;
 } // namespace
 
 #include "Games/Guest/SmbPickups.inc"
+#include "Games/Guest/SmbReskinTags.inc"
 
 void Game::DebugSetHardMode(bool) {} // SMB1's second quest changes enemies, not blocks or coins
 

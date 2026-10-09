@@ -1,0 +1,43 @@
+# SMASEditor --ui-script: tiles past VRAM (E9 step 5) on SMB1's 1-1 -- a BG
+# page with the ground metatile's four words banked onto it, and a sprite
+# page skinning the Goomba. Run from the repo root, with a new pack folder:
+#   SMASEditor --make-exgfx build/ew/exgfx
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-pages --ui-script Tools/EditorScripts/reskin_pages.txt
+wait 10
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+expal-load build/ew/exgfx/ground.mw3
+# A BG page: the file's 2x2 block at the ground's own tile numbers, its
+# colours from the file, and metatile $56's four words drawn from it.
+reskin-page-add bg 1
+reskin-page-assign bg 1 0 0x208 2 2
+reskin-page-row bg 1 1 3
+reskin-bank 0x56 0 1
+reskin-bank 0x56 1 1
+reskin-bank 0x56 2 1
+reskin-bank 0x56 3 1
+# Undo takes the last bank back; redo puts it back.
+reskin-undo
+reskin-redo
+# A sprite page skinning the Goomba ($06).
+reskin-page-add sprite 1
+reskin-page-assign sprite 1 0 0 4 4
+reskin-skin 0x06 1
+# None of it is a ROM byte.
+expect-reskin-bytes 0
+reskin-save Paged_Ground
+expect-pack-reskins 1 3
+expect-reskin-pages 1 1 1 1
+save
+wait 4
+expect-saved
+reskin-close
+wait 6
+# F5: 1-1 plays with the ground drawn from the page.
+play
+run-game 400
+expect-playing
+expect-bg-tags 16
+stop
+wait 4

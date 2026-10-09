@@ -541,6 +541,28 @@ bool Save(const Pack& pack, const std::filesystem::path& dir, std::string& error
             body.U32(run.address);
             body.Bytes(run.bytes);
         }
+        body.U32(static_cast<uint32_t>(reskin.pages.size()));
+        for (const GfxPage& page : reskin.pages) {
+            body.Bytes(page.tiles);
+            body.U32(static_cast<uint32_t>(page.colours.size()));
+            for (const uint16_t c : page.colours) body.U16(c);
+        }
+        body.U32(static_cast<uint32_t>(reskin.banked.size()));
+        for (const BankedMetatile& b : reskin.banked) {
+            body.U32(b.metatile);
+            for (const uint8_t p : b.page) body.U8(p);
+        }
+        body.U32(static_cast<uint32_t>(reskin.objPages.size()));
+        for (const GfxPage& page : reskin.objPages) {
+            body.Bytes(page.tiles);
+            body.U32(static_cast<uint32_t>(page.colours.size()));
+            for (const uint16_t c : page.colours) body.U16(c);
+        }
+        body.U32(static_cast<uint32_t>(reskin.sprites.size()));
+        for (const SpriteSkin& sk : reskin.sprites) {
+            body.U16(sk.id);
+            body.U8(sk.page);
+        }
         w.Chunk(kTagReskin, body);
     }
     if (!pack.areaReskins.empty()) {
@@ -666,6 +688,38 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
                 run.bytes = body.Bytes();
                 reskin.runs.push_back(std::move(run));
             }
+            if (version >= 11) {
+                const uint32_t pages = body.U32();
+                for (uint32_t i = 0; i < pages && body.Ok() && i <= kGfxPagesMax; ++i) {
+                    GfxPage page;
+                    page.tiles = body.Bytes();
+                    const uint32_t colours = body.U32();
+                    for (uint32_t k = 0; k < colours && body.Ok() && k < 0x100; ++k) page.colours.push_back(body.U16());
+                    reskin.pages.push_back(std::move(page));
+                }
+                const uint32_t banked = body.U32();
+                for (uint32_t i = 0; i < banked && body.Ok() && i < 0x10000; ++i) {
+                    BankedMetatile b;
+                    b.metatile = body.U32();
+                    for (uint8_t& p : b.page) p = body.U8();
+                    reskin.banked.push_back(b);
+                }
+                const uint32_t objPages = body.U32();
+                for (uint32_t i = 0; i < objPages && body.Ok() && i <= kGfxPagesMax; ++i) {
+                    GfxPage page;
+                    page.tiles = body.Bytes();
+                    const uint32_t colours = body.U32();
+                    for (uint32_t k = 0; k < colours && body.Ok() && k < 0x100; ++k) page.colours.push_back(body.U16());
+                    reskin.objPages.push_back(std::move(page));
+                }
+                const uint32_t sprites = body.U32();
+                for (uint32_t i = 0; i < sprites && body.Ok() && i < 0x10000; ++i) {
+                    SpriteSkin sk;
+                    sk.id = body.U16();
+                    sk.page = body.U8();
+                    reskin.sprites.push_back(sk);
+                }
+            }
             if (!body.Ok() || game > 3) {
                 error = std::string(kContentName) + " is damaged (a reskin ends early)";
                 return std::nullopt;
@@ -711,6 +765,38 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
         for (const GfxRun& run : reskin.runs) {
             if (run.bytes.empty() || GfxRegionOf(reskin.game, run.address, run.bytes.size()) == nullptr) {
                 error = "reskin \"" + reskin.name + "\" changes bytes outside " + GameName(reskin.game) + "'s graphics, palettes and Map16";
+                return std::nullopt;
+            }
+        }
+        // E9: its pages, and the banked metatiles naming them.
+        if (reskin.pages.size() + reskin.objPages.size() > kGfxPagesMax) {
+            error = "reskin \"" + reskin.name + "\" has more than " + std::to_string(kGfxPagesMax) + " pages";
+            return std::nullopt;
+        }
+        for (const GfxPage& page : reskin.pages) {
+            if (page.tiles.size() % 32 != 0 || page.tiles.size() > kGfxPageTiles * 32 || page.colours.size() > 128) {
+                error = "reskin \"" + reskin.name + "\" has a page past 1,024 tiles or 128 colours";
+                return std::nullopt;
+            }
+        }
+        const uint32_t keyLimit = reskin.game == Game::Smb3 ? 0x0F0200u : reskin.game == Game::Smb2u ? 0x200u : 0x100u;
+        for (const BankedMetatile& b : reskin.banked) {
+            bool bad = b.metatile >= keyLimit || (reskin.game == Game::Smb3 && (b.metatile & 0xFFFF) >= 0x200);
+            for (const uint8_t p : b.page) bad = bad || p > reskin.pages.size();
+            if (bad) {
+                error = "reskin \"" + reskin.name + "\" banks a metatile its game does not have, or onto a page it does not have";
+                return std::nullopt;
+            }
+        }
+        for (const GfxPage& page : reskin.objPages) {
+            if (page.tiles.size() % 32 != 0 || page.tiles.size() > kObjPageTiles * 32 || page.colours.size() > 128) {
+                error = "reskin \"" + reskin.name + "\" has a sprite page past 512 tiles or 128 colours";
+                return std::nullopt;
+            }
+        }
+        for (const SpriteSkin& sk : reskin.sprites) {
+            if (sk.id > 0xFF || sk.page == 0 || sk.page > reskin.objPages.size()) {
+                error = "reskin \"" + reskin.name + "\" skins a sprite ID past $FF, or onto a sprite page it does not have";
                 return std::nullopt;
             }
         }

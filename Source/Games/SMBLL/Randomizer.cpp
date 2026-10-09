@@ -41,6 +41,7 @@ constexpr uint8_t kPickupGame = 1;
 } // namespace
 
 #include "Games/Guest/SmbPickups.inc"
+#include "Games/Guest/SmbReskinTags.inc"
 
 void Game::DebugSetHardMode(bool hard) {
     hardModeActiveFlag_ = hard ? 0x01 : 0x00;

@@ -792,7 +792,7 @@ void Game::ApplyLevelSource() {
     reskin_ = options_.areaReskin
                   ? options_.areaReskin({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, QueryPackLevel()})
                   : nullptr;
-    Games::ApplyAreaReskin(bus_, reskin_);
+    Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_);
     if (!options_.levelSource) {
         return;
     }

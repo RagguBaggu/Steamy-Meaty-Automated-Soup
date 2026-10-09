@@ -192,7 +192,9 @@ void Game::Gameplay() {
             loopWasCutShort = true;
             break;
         }
+        SkinBeforeSlot(); // not in the cartridge: a pack's skinned sprites (E9, SmbReskinTags.inc)
         ProcessNormalSprite(slot);
+        SkinAfterSlot(slot);
         if (unknownRAM0E67_ == 0) {
             DrawScoreSprite(slot);
         }

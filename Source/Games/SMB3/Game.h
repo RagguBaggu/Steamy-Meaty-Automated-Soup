@@ -444,6 +444,9 @@ public:
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
+    // Not in the cartridge: a pack reskin's banked metatiles on screen,
+    // tagged with its pages (docs/EDITOR_PLAN.md, E9).
+    void UpdateReskinTags();
     // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
     // other games' enemies in this game's levels. Cartridge sets it; only
     // an enemy shuffle with "enemies from all games" ever uses it.
@@ -907,6 +910,10 @@ private:
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
     std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
+    ReskinPatches reskinBanks_; // the reskin whose pages are the PPU's pack banks (E9)
+    bool reskinTagsSent_ = false; // UpdateReskinTags: tags are set and must be cleared
+    const GfxPatchSet* skinPagesFor_ = nullptr; // the reskin whose sprite pages are built (E9 step 4)
+    uint8_t skinObsel_ = 0xFF;                  // and the OBSEL they were built for
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};
     ForeignResult foreignResult_ = ForeignResult::None;

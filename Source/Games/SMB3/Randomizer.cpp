@@ -675,6 +675,14 @@ void Game::EngineSlotHook(void* context, uint8_t kind, uint8_t slot, bool after)
     } else if (const uint8_t owner = SpriteHomes::ExtendedSpriteOwner(game.R8(Ram::Level_ExtSpr_SpriteID + slot)); owner != 0) {
         bank = gfx.bankFor[owner];
     }
+    // Not in the cartridge: a pack reskin's skinned sprite (E9 step 4), by
+    // the normal slot's sprite ID.
+    if (bank == 0 && kind == 0 && game.reskin_ && !game.reskin_->objPages.empty() &&
+        game.R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0) {
+        if (const uint8_t page = game.reskin_->spriteSkins[game.R8(Ram::Level_NorSpr_SpriteID + slot)]; page != 0) {
+            bank = static_cast<uint8_t>(game.reskin_->ObjPageBank(page));
+        }
+    }
     // Every OAM entry the slot wrote this frame is its own: ResetSpriteOAM
     // has parked every entry, so a drawn one always changes.
     for (uint32_t e = 0; e < 128; ++e) {
@@ -724,6 +732,22 @@ void Game::RandoSendGuestTags() {
         for (uint8_t t : randoGfx_.tags) {
             if (t != 0 && t < used.size() && randoGfx_.bankHome[t] != 0) {
                 used[t] = true;
+                any = true;
+            }
+        }
+    }
+    if (reskin_ && !reskin_->objPages.empty()) {
+        // A pack reskin's skinned sprites (E9 step 4): their tags, and their
+        // pages built for this OBSEL.
+        const uint8_t obsel = ppu_.DebugBG().obsel;
+        if (skinPagesFor_ != reskin_.get() || skinObsel_ != obsel) {
+            Games::InstallObjPages(ppu_, *reskin_, obsel);
+            skinPagesFor_ = reskin_.get();
+            skinObsel_ = obsel;
+        }
+        for (size_t e = 0; e < tags.size(); ++e) {
+            if (randoGfx_.tags[e] >= Games::kPackBankFirst) {
+                tags[e] = randoGfx_.tags[e];
                 any = true;
             }
         }

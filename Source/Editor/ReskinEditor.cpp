@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include "Packs/Graphics.h"
+#include "Packs/Runtime.h"
 #include "Platform/Host.h"
 
 namespace Editor {
@@ -86,8 +87,8 @@ void ReskinEditor::Close() {
 }
 
 Games::ReskinPatches ReskinEditor::Patches() const {
-    if (!draft_ || draft_->ChangedBytes() == 0) return nullptr;
-    return std::make_shared<std::vector<Soup::RomPatch>>(draft_->Patches());
+    if (!draft_ || draft_->Empty()) return nullptr;
+    return Packs::BuildReskinPatches(draft_->Save(name_)); // (pages and all, as the pack will have it)
 }
 
 void ReskinEditor::Refresh() {
@@ -199,6 +200,85 @@ bool ReskinEditor::Assign(int exTile, int tile, int w, int h, int frame) {
     return true;
 }
 
+int ReskinEditor::AddPage(bool sprites) {
+    if (!draft_) return 0;
+    Change();
+    const int page = draft_->AddPage(sprites);
+    if (page == 0) undo_.pop_back();
+    dirty_ = true;
+    return page;
+}
+
+bool ReskinEditor::PageAssign(bool sprites, int page, int exTile, int tile, int w, int h) {
+    if (!ex_ || !draft_ || w < 1 || h < 1 || page < 1 || page > draft_->Pages(sprites)) return false;
+    const int limit = static_cast<int>(sprites ? Packs::kObjPageTiles : Packs::kGfxPageTiles);
+    for (int dy = 0; dy < h; ++dy) {
+        for (int dx = 0; dx < w; ++dx) {
+            const int e = exTile + dy * kSheetWide + dx, t = tile + dy * kSheetWide + dx;
+            if (e < 0 || e >= static_cast<int>(ex_->Tiles()) || t < 0 || t >= limit) return false;
+        }
+    }
+    Change();
+    for (int dy = 0; dy < h; ++dy) {
+        for (int dx = 0; dx < w; ++dx) {
+            const int e = exTile + dy * kSheetWide + dx, t = tile + dy * kSheetWide + dx;
+            std::vector<uint8_t> bytes(32);
+            const std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
+            Packs::EncodeTile(px, 4, bytes.data());
+            draft_->SetPageTile(sprites, page, t, bytes);
+        }
+    }
+    dirty_ = true;
+    return true;
+}
+
+uint16_t ReskinEditor::PageColour(bool sprites, int page, int row, int index) const {
+    const std::vector<uint16_t> colours = draft_ ? draft_->PageColours(sprites, page) : std::vector<uint16_t>();
+    const size_t at = static_cast<size_t>(row * 16 + index);
+    return at < colours.size() ? colours[at] : RowColour(row + (sprites ? 8 : 0), index);
+}
+
+bool ReskinEditor::PageRow(bool sprites, int page, int row, int exRow) {
+    if (!draft_ || !exPalLoaded_ || page < 1 || page > draft_->Pages(sprites) || row < 0 || row > 7 || exRow < 0 || exRow > 15) return false;
+    // The page's first colours are the level's (all 128 apply together).
+    std::vector<uint16_t> colours(128);
+    for (int i = 0; i < 128; ++i) colours[static_cast<size_t>(i)] = PageColour(sprites, page, i / 16, i % 16);
+    for (int c = 1; c < 16; ++c) colours[static_cast<size_t>(row * 16 + c)] = exPal_.colours[static_cast<size_t>(exRow * 16 + c)];
+    Change();
+    draft_->SetPageColours(sprites, page, colours);
+    dirty_ = true;
+    return true;
+}
+
+uint32_t ReskinEditor::MetatileKey(uint16_t m) const {
+    if (target_.game == Packs::Game::Smb3) return (sources_ ? static_cast<uint32_t>(sources_->tileset) << 16 : 0u) | m;
+    return m;
+}
+
+// Map16's quadrant order (top-left, bottom-left, top-right, bottom-right)
+// to a banked metatile's (top-left, top-right, bottom-left, bottom-right).
+static constexpr int kBankedWord[4] = {0, 2, 1, 3};
+
+bool ReskinEditor::Bank(uint16_t m, int q, int page) {
+    if (!draft_ || q < 0 || q > 3 || m > (target_.game == Packs::Game::Smb3 ? 0x1FF : 0xFF)) return false;
+    if (page < 0 || page > draft_->Pages(false)) return false;
+    Change();
+    draft_->SetBanked(MetatileKey(m), kBankedWord[q], page);
+    return true;
+}
+
+int ReskinEditor::BankedPage(uint16_t m, int q) const {
+    if (!draft_ || q < 0 || q > 3) return 0;
+    return draft_->Banked(MetatileKey(m))[static_cast<size_t>(kBankedWord[q])];
+}
+
+bool ReskinEditor::Skin(uint16_t id, int page) {
+    if (!draft_ || id > 0xFF || page < 0 || page > draft_->Pages(true)) return false;
+    Change();
+    draft_->SetSpriteSkin(id, page);
+    return true;
+}
+
 uint16_t ReskinEditor::RowColour(int row, int index) const {
     const size_t at = static_cast<size_t>(row * 16 + index) * 2;
     if (!sources_ || at + 1 >= 0x200) return 0;
@@ -244,7 +324,7 @@ bool ReskinEditor::SaveToPack(const std::string& name) {
     // The reskin itself: replaced (renamed) or added; an empty one removed.
     auto it = std::find_if(pack_->reskins.begin(), pack_->reskins.end(), [&](const Packs::Reskin& r) { return r.name == old; });
     if (const Packs::Reskin* clash = pack_->FindReskin(name); clash && name != old) return false;
-    const bool empty = draft_->ChangedBytes() == 0;
+    const bool empty = draft_->Empty();
     if (empty) {
         if (it != pack_->reskins.end()) pack_->reskins.erase(it);
     } else if (it != pack_->reskins.end()) {
@@ -321,6 +401,20 @@ std::vector<uint32_t> ReskinEditor::SheetRgba(int tiles, int wide, const std::fu
 }
 
 void ReskinEditor::Rebuild() {
+    if (dirty_ && sources_ && sheet_ != 0 && draft_) {
+        if (levelTexture_) Platform::DestroyTexture(levelTexture_);
+        const bool sprites = sheet_ < 0;
+        const int page = std::abs(sheet_), tiles = static_cast<int>(sprites ? Packs::kObjPageTiles : Packs::kGfxPageTiles);
+        const std::vector<uint32_t> rgba = SheetRgba(
+            tiles, kSheetWide,
+            [&](int n) {
+                const std::vector<uint8_t> b = draft_->PageTile(sprites, page, n);
+                return Packs::DecodeTile(b.data(), 4);
+            },
+            [&](uint8_t v) { return Packs::Rgba(PageColour(sprites, page, viewRow_, v)); });
+        levelTexture_ = Platform::MakeTexture(rgba.data(), kSheetWide * 8, tiles / kSheetWide * 8);
+        dirty_ = false;
+    }
     if (dirty_ && sources_) {
         if (levelTexture_) Platform::DestroyTexture(levelTexture_);
         const std::vector<uint32_t> rgba = SheetRgba(
@@ -407,14 +501,43 @@ void ReskinEditor::Draw(bool* open) {
     ImGui::TextDisabled("The level's tiles as its own load put them (the ROM's only: grey ones are not). Click one to put the\n"
                         "ExGFX selection there; right-click to put the cartridge's back.");
 
-    // The level's tiles.
+    // The level's tiles, or a page's (E9: tiles past VRAM).
     ImGui::BeginGroup();
+    {
+        std::vector<std::string> labels = {"The level's tiles"};
+        std::vector<int> values = {0};
+        for (int p = 1; p <= draft_->Pages(false); ++p) labels.push_back("BG page " + std::to_string(p)), values.push_back(p);
+        for (int p = 1; p <= draft_->Pages(true); ++p) labels.push_back("Sprite page " + std::to_string(p)), values.push_back(-p);
+        int pick = 0;
+        for (size_t i = 0; i < values.size(); ++i) pick = values[i] == sheet_ ? static_cast<int>(i) : pick;
+        ImGui::SetNextItemWidth(170);
+        if (ImGui::BeginCombo("##sheet", labels[static_cast<size_t>(pick)].c_str())) {
+            for (size_t i = 0; i < labels.size(); ++i) {
+                if (ImGui::Selectable(labels[i].c_str(), static_cast<int>(i) == pick)) sheet_ = values[i], dirty_ = true;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Add BG page")) {
+            if (const int p = AddPage(false)) sheet_ = p;
+            else status_ = "No page added: a pack's reskin has 64 pages at most.";
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Add sprite page")) {
+            if (const int p = AddPage(true)) sheet_ = -p;
+            else status_ = "No page added: a pack's reskin has 64 pages at most.";
+        }
+    }
+    if (sheet_ != 0) {
+        ImGui::TextDisabled("A page's tiles at the %s tile numbers: click to put the ExGFX selection there, right-click to clear.\n%s",
+                            sheet_ > 0 ? "tilemap's" : "OAM's", sheet_ > 0 ? "Bank a metatile's words onto it under Map16 below." : "Skin a sprite ID with it under Sprites below.");
+    }
     ImGui::SetNextItemWidth(120);
     ImGui::SliderInt("Row##level", &viewRow_, 0, 7);
     if (ImGui::IsItemEdited()) dirty_ = true;
     int mostFrames = 0;
     for (int n = 0; n < tiles_; ++n) mostFrames = std::max(mostFrames, Frames(n));
-    if (mostFrames > 1) {
+    if (mostFrames > 1 && sheet_ == 0) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(100);
         if (ImGui::SliderInt("Frame", &frame_, 0, mostFrames - 1)) dirty_ = true;
@@ -422,7 +545,27 @@ void ReskinEditor::Draw(bool* open) {
         ImGui::Checkbox("Into every frame", &allFrames_);
     }
     ImGui::BeginChild("level", ImVec2(kSheetWide * 8 * kScale + 20, 520), ImGuiChildFlags_Borders);
-    if (levelTexture_) {
+    if (levelTexture_ && sheet_ != 0) {
+        const bool sprites = sheet_ < 0;
+        const int page = std::abs(sheet_), tiles = static_cast<int>(sprites ? Packs::kObjPageTiles : Packs::kGfxPageTiles);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::Image(static_cast<ImTextureID>(levelTexture_), ImVec2(kSheetWide * 8 * kScale, static_cast<float>(tiles / kSheetWide * 8) * kScale));
+        if (ImGui::IsItemHovered()) {
+            const ImVec2 m = ImGui::GetMousePos();
+            const int n = static_cast<int>((m.y - at.y) / (8 * kScale)) * kSheetWide + static_cast<int>((m.x - at.x) / (8 * kScale));
+            if (n >= 0 && n < tiles) {
+                ImGui::SetTooltip("%s page %d, tile $%03X", sprites ? "Sprite" : "BG", page, n);
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && pickX_ >= 0 && !PageAssign(sprites, page, pickY_ * kSheetWide + pickX_, n, pickW_, pickH_)) {
+                    status_ = "Not there: the block runs past the page.";
+                }
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                    Change();
+                    draft_->SetPageTile(sprites, page, n, std::vector<uint8_t>(32, 0));
+                    dirty_ = true;
+                }
+            }
+        }
+    } else if (levelTexture_) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const ImVec2 size(kSheetWide * 8 * kScale, static_cast<float>(std::max(tiles_ / kSheetWide, 1) * 8) * kScale);
         ImGui::Image(static_cast<ImTextureID>(levelTexture_), size);
@@ -524,6 +667,19 @@ void ReskinEditor::Draw(bool* open) {
             ImGui::PopID();
         }
     }
+    if (sheet_ != 0) {
+        const bool sprites = sheet_ < 0;
+        ImGui::BeginDisabled(!exPalLoaded_);
+        ImGui::SetNextItemWidth(80);
+        ImGui::SliderInt("Page row", &rowTarget_, 0, 7);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(80);
+        ImGui::SliderInt("from ExGFX row##page", &rowSource_, 0, 15);
+        ImGui::SameLine();
+        if (ImGui::Button("Copy into the page")) PageRow(sprites, std::abs(sheet_), rowTarget_, rowSource_);
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("A page's colours replace the level's %s while its tiles draw.", sprites ? "sprite rows 8-15" : "rows 0-7");
+    }
     ImGui::SetNextItemWidth(80);
     ImGui::SliderInt("Level row", &rowTarget_, 0, 7);
     ImGui::SameLine();
@@ -556,7 +712,34 @@ void ReskinEditor::Draw(bool* open) {
             ImGui::SameLine();
             ImGui::TextDisabled("tile $%03X, row %d%s%s", word & 0x3FF, (word >> 10) & 7, (word & 0x4000) ? ", flipped" : "",
                                 (word & 0x8000) ? ", upside down" : "");
+            if (draft_->Pages(false) > 0) {
+                ImGui::SameLine();
+                int page = BankedPage(static_cast<uint16_t>(map16_), q);
+                std::string items = "VRAM";
+                items.push_back('\0');
+                for (int p = 1; p <= draft_->Pages(false); ++p) items += "page " + std::to_string(p), items.push_back('\0');
+                ImGui::SetNextItemWidth(90);
+                ImGui::PushID(100 + q);
+                if (ImGui::Combo("##page", &page, items.c_str())) Bank(static_cast<uint16_t>(map16_), q, page);
+                ImGui::PopID();
+            }
         }
+    }
+
+    // Sprites: an ID drawn from a sprite page.
+    if (draft_->Pages(true) > 0) {
+        ImGui::SeparatorText("Sprites");
+        ImGui::SetNextItemWidth(100);
+        ImGui::InputInt("Sprite ID", &skinId_, 1, 16, ImGuiInputTextFlags_CharsHexadecimal);
+        skinId_ = std::clamp(skinId_, 0, 0xFF);
+        ImGui::SameLine();
+        int page = draft_->SpriteSkin(static_cast<uint16_t>(skinId_));
+        std::string items = "its own tiles";
+        items.push_back('\0');
+        for (int p = 1; p <= draft_->Pages(true); ++p) items += "sprite page " + std::to_string(p), items.push_back('\0');
+        ImGui::SetNextItemWidth(140);
+        if (ImGui::Combo("##skin", &page, items.c_str())) Skin(static_cast<uint16_t>(skinId_), page);
+        ImGui::TextDisabled("The ID its own game keeps in the slot (SMB1 / The Lost Levels $1C, SMB3 $0671).");
     }
     ImGui::EndGroup();
     ImGui::End();

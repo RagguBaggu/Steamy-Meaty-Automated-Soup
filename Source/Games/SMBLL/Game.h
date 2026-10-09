@@ -287,6 +287,15 @@ public:
     // After each frame (Cartridge): tint the tilemap entries of the checks on
     // screen by their item class (Options::itemClasses; Randomizer/CheckTints.h).
     void UpdateCheckTints();
+    // Not in the cartridge: a pack reskin's banked metatiles on screen,
+    // tagged with its pages (docs/EDITOR_PLAN.md, E9).
+    void UpdateReskinTags();
+    // And its skinned sprites' OAM entries (E9 step 4): bracketing each
+    // sprite slot, and sent with the OAM.
+    void SkinBeginSpriteFrame();
+    void SkinBeforeSlot();
+    void SkinAfterSlot(uint8_t slot);
+    void SkinSendTags();
 
     // --- Guest mode (Games/Guest/Guest.h, Games/Guest/SmbGuest.inc) ---
     // This game's enemies in another game's level: a second Game on its own
@@ -1249,6 +1258,14 @@ private:
 
     // --- port state, not WRAM ---
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
+    ReskinPatches reskinBanks_; // the reskin whose pages are the PPU's pack banks (E9)
+    bool reskinTagsSent_ = false; // UpdateReskinTags: tags are set and must be cleared
+    // The skinned sprites (SmbReskinTags.inc): port state, not WRAM.
+    bool skinLive_ = false, skinTagsSent_ = false;
+    std::array<uint8_t, 512> skinOamBefore_{};
+    std::array<uint8_t, 128> skinTags_{};
+    const GfxPatchSet* skinPagesFor_ = nullptr; // the reskin whose sprite pages are built
+    uint8_t skinObsel_ = 0xFF;                  // and the OBSEL they were built for
     std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     bool levelIntro_ = false; // TakeLevelIntro
     bool gpeInWater_ = false; // SmbPlayerGuest.inc: a guest player engine in water last frame (R6.5)
