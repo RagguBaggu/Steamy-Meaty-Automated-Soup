@@ -86,4 +86,21 @@ std::optional<Smb3AreaData> DecodeSmb3Area(const Smb3Area& area, uint8_t tileset
 // in `tileset`: its length to its $FF, 0 when there is none in its bank.
 size_t Smb3LevelLength(const Soup::Bus& bus, uint32_t address, uint8_t tileset);
 
+// The cartridge's areas (Smb3Probe's set, "the 211"): every world's map
+// panels with a level tileset (1-14), and the second areas their headers
+// name, each (level, tileset) once. World 3's panel #41 is left out: a dead
+// table entry pairing 3-1's data with tileset 3, which the game never loads.
+struct Smb3VanillaAreaRef {
+    uint32_t level = 0, sprites = 0;
+    uint8_t tileset = 0, world = 0;
+};
+std::vector<Smb3VanillaAreaRef> Smb3VanillaAreas(const Soup::Bus& bus);
+
+// What a head hitting metatile `tile` gets: CODE_23D567's bumpable ranges
+// into DATA_21EBC3 -- 0 nothing, 1 a leaf (a mushroom when small), 2 a fire
+// flower (the same), 3 a star, 4 a coin, 5 a star (a coin while the star is
+// on), 6 a brick, 7 a vine, 8 ten coins, 9 a 1-up, $A a P-switch, $B a brick
+// with a coin on top -- or -1 for a tile no head bumps.
+int Smb3TileReward(const Soup::Bus& bus, uint8_t tile);
+
 } // namespace Packs

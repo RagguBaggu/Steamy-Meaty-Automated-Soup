@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <tuple>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,6 +34,7 @@
 #include "Games/SMB3/Generated/Defs.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Smb3Area.h"
+#include "Packs/Smb3Catalog.h"
 #include "Packs/Vanilla.h"
 #include "Platform/Machine.h"
 
@@ -49,9 +52,8 @@ void Check(bool ok, const std::string& what) {
 // Where a made-up stream goes for the loader to read (the last free bank).
 constexpr uint32_t kScratch = 0x7D8000;
 
-// The machine in a level, and the loader run alone on a staged area, as
-// Smb3Probe --oracle-levels stages one (the map exit's clears, the area's
-// pointers and tileset), WRAM put back first.
+// The machine in a level, and the loader run alone on an area
+// (Game::DebugRunLoader), WRAM put back first.
 struct Rig {
     Platform::Machine m;
     std::optional<Games::SMAS::Cartridge> cart;
@@ -93,27 +95,10 @@ struct Rig {
     // them, and the routine it stopped in when it could not go on.
     std::vector<uint32_t> Load(uint32_t level, uint32_t sprites, uint8_t tileset, uint8_t world, std::string& untranslated) {
         std::copy(base.begin(), base.end(), m.bus.Wram());
-        auto w = [this](uint32_t a, uint8_t v) { m.bus.Write8(a, v); };
-        for (uint32_t a : {0x12u, 0x0210u, 0x0211u, 0x13u, 0x0216u, 0x0217u, 0x23u, 0x24u, 0x25u, 0x7E3966u, 0x7E3965u, 0x7E3964u})
-            w(a, 0);
-        for (uint32_t a = 0x0500; a <= 0x059D; ++a) w(a, 0);
-        for (uint32_t a = 0; a < 0x80; ++a) w(Ram::Level_ItemMemoryBits + a, 0);
-        for (uint32_t a = 1; a <= 0x80; ++a) w(Ram::Level_Player_XPosHi + a, 0);
-        w(Ram::Level_ShakeLayer1YOffset, 0);
-        w(Ram::Global_CurrentWorld, world);
-        w(Ram::Global_TilesetFromHeader, tileset);
-        w(Ram::Level_LevelDataPtrLo, static_cast<uint8_t>(level));
-        w(Ram::Level_LevelDataPtrHi, static_cast<uint8_t>(level >> 8));
-        w(Ram::Level_LevelDataPtrBank, static_cast<uint8_t>(level >> 16));
-        w(Ram::Level_SpriteDataPtrLo, static_cast<uint8_t>(sprites));
-        w(Ram::Level_SpriteDataPtrHi, static_cast<uint8_t>(sprites >> 8));
-        w(Ram::Level_SpriteDataPtrBank, static_cast<uint8_t>(sprites >> 16));
-        w(0x0414, 0);
-        w(0x073D, 0);
         std::vector<uint32_t> log;
         Games::SMB3::Game& g = cart->Smb3();
         g.DebugLogObjectStream(&log);
-        g.DebugCallRoutine(0x209C00, tileset);
+        g.DebugRunLoader(level, sprites, tileset, world);
         g.DebugLogObjectStream(nullptr);
         const char* u = g.DebugLastUntranslated();
         untranslated = u ? u : "";
@@ -121,40 +106,9 @@ struct Rig {
     }
 };
 
-// Smb3Probe's AllLevels: each world's panels with a level tileset (1-14),
-// and the second areas their headers name, each (level, tileset) once.
-struct AreaRef {
-    uint32_t level, sprites;
-    uint8_t tileset, world;
-};
+using AreaRef = Packs::Smb3VanillaAreaRef;
 std::vector<AreaRef> AllAreas(const Soup::Bus& bus) {
-    auto r8 = [&bus](uint32_t a) { return bus.Read8(a); };
-    auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1) << 8)); };
-    auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(r8(a + 2)) << 16); };
-    auto valid = [](uint32_t p) { return p >= 0x208000 && p < 0x400000 && (p & 0x8000); };
-    const uint32_t kY = 0x21D87D, kX = 0x21D88F, kSpr = 0x21D8A1, kLvl = 0x21D8B3;
-    std::vector<AreaRef> todo, out;
-    for (uint8_t w = 0; w < 8; ++w) {
-        const uint32_t y0 = 0x210000 | r16(kY + 2 * w), x0 = 0x210000 | r16(kX + 2 * w);
-        const uint32_t sp = 0x210000 | r16(kSpr + 2 * w), lv = 0x210000 | r16(kLvl + 2 * w);
-        for (uint32_t i = 0; i < x0 - y0; ++i) {
-            const uint8_t t = r8(y0 + i) & 0x0F;
-            const uint32_t level = r24(lv + 3 * i);
-            if (w == 2 && i == 41) continue; // (a dead entry: 3-1's data with tileset 3; see Smb3Probe)
-            if (t != 0 && t != 0x0F && valid(level)) todo.push_back({level, r24(sp + 3 * i), t, w});
-        }
-    }
-    std::vector<std::pair<uint32_t, uint8_t>> seen;
-    for (size_t k = 0; k < todo.size(); ++k) {
-        const AreaRef e = todo[k];
-        if (std::find(seen.begin(), seen.end(), std::make_pair(e.level, e.tileset)) != seen.end()) continue;
-        seen.emplace_back(e.level, e.tileset);
-        out.push_back(e);
-        const uint32_t sub = r24(e.level);
-        const uint8_t subT = r8(e.level + 8) & 0x0F;
-        if (valid(sub) && subT != 0 && subT <= 0x0E) todo.push_back({sub, r24(e.level + 3), subT, e.world});
-    }
-    return out;
+    return Packs::Smb3VanillaAreas(bus);
 }
 
 // --sweep: one object at a time.
@@ -244,18 +198,97 @@ int Sweep(Rig& r, int onlyTileset) {
     return failures ? 1 : 0;
 }
 
+// --catalog (E7 step 2): the catalogue (Packs/Smb3Catalog.h) against what
+// the cartridge's areas use. Every object of the 211 is a slot the catalogue
+// knows (measured, or named); every sprite they place has a name; every
+// name of its own is a slot the game draws or a vanilla area uses. And how
+// many of the slots vanilla uses are still called by their shape alone.
+int CatalogCheck(Rig& r) {
+    std::map<std::tuple<int, bool, uint8_t>, int> used; // (set, static, slot) -> objects
+    std::map<uint8_t, int> sprites;
+    int objects = 0, exits = 0;
+    for (const AreaRef& a : AllAreas(r.m.bus)) {
+        Packs::Smb3Area area;
+        const size_t length = Packs::Smb3LevelLength(r.m.bus, a.level, a.tileset);
+        for (size_t k = 0; k < length; ++k) area.level.push_back(r.m.bus.Read8(a.level + static_cast<uint32_t>(k)));
+        const size_t spriteLength = a.tileset == 0x07 ? 0 : Packs::Smb3SpriteListLength(r.m.bus, a.sprites);
+        for (size_t k = 0; k < spriteLength; ++k) area.sprites.push_back(r.m.bus.Read8(a.sprites + static_cast<uint32_t>(k)));
+        std::string why;
+        const std::optional<Packs::Smb3AreaData> data = Packs::DecodeSmb3Area(area, a.tileset, why);
+        if (!data) continue;
+        uint8_t tileset = a.tileset;
+        if (data->group && ((*data->group)[0] & 0x0F) == 0) tileset = (*data->group)[2];
+        for (const Packs::Smb3Object& o : data->objects) {
+            if (o.IsExit()) {
+                ++exits;
+                continue;
+            }
+            ++objects;
+            ++used[{static_cast<int>(Packs::Smb3ObjectSetFor(tileset)), !o.Resizable(), static_cast<uint8_t>(o.Index())}];
+        }
+        for (const Packs::Smb3Sprite& s : data->sprites) ++sprites[s.id];
+    }
+    int known = 0, named = 0;
+    std::string unknown, shapeOnly;
+    for (const auto& [key, n] : used) {
+        const auto [set, isStatic, slot] = key;
+        Packs::Smb3Object o;
+        const uint8_t bank = isStatic ? static_cast<uint8_t>(slot / 16) : static_cast<uint8_t>(slot / 15);
+        o.b = {static_cast<uint8_t>(bank << 5), 0, isStatic ? static_cast<uint8_t>(slot % 16) : static_cast<uint8_t>((slot % 15 + 1) << 4)};
+        uint8_t tileset = 0;
+        for (uint8_t t = 1; t <= 0x0E && !tileset; ++t) {
+            if (static_cast<int>(Packs::Smb3ObjectSetFor(t)) == set) tileset = t;
+        }
+        const Packs::Smb3ObjectInfo info = Packs::DescribeSmb3Object(tileset, o);
+        char tag[40];
+        std::snprintf(tag, sizeof tag, " t%X:%c%02X(x%d)", tileset, isStatic ? 's' : 'r', slot, n);
+        if (info.drawn || info.named) ++known;
+        else unknown += tag;
+        if (info.named) ++named;
+        else shapeOnly += tag;
+    }
+    std::string badNames;
+    for (const Packs::Smb3NamedSlot& s : Packs::Smb3NamedSlots()) {
+        if (!Packs::Smb3SlotMeasured(s.set, s.isStatic, s.slot) && !used.count({static_cast<int>(s.set), s.isStatic, s.slot})) {
+            char tag[96];
+            std::snprintf(tag, sizeof tag, " set %d %c%02X \"%s\"", static_cast<int>(s.set), s.isStatic ? 's' : 'r', s.slot, s.name.c_str());
+            badNames += tag;
+        }
+    }
+    std::string unnamedSprites;
+    for (const auto& [id, n] : sprites) {
+        if (Packs::Smb3SpriteName(id).rfind("Sprite $", 0) == 0) {
+            char tag[16];
+            std::snprintf(tag, sizeof tag, " $%02X", id);
+            unnamedSprites += tag;
+        }
+    }
+    const int slots = static_cast<int>(used.size());
+    Check(known == slots, "every slot the 211 areas use is in the catalogue (" + std::to_string(known) + " of " + std::to_string(slots) +
+                              " slots, " + std::to_string(objects) + " objects and " + std::to_string(exits) + " screen exits)" +
+                              (unknown.empty() ? "" : ": not" + unknown));
+    Check(badNames.empty(), "every name of its own is a slot the game draws or a vanilla area uses" + (badNames.empty() ? "" : ":" + badNames));
+    Check(unnamedSprites.empty(), "every sprite the areas place has a name (" + std::to_string(sprites.size()) + " IDs)" +
+                                      (unnamedSprites.empty() ? "" : ":" + unnamedSprites));
+    std::printf("  named %d of the %d slots vanilla uses; by shape alone:%s\n", named, slots, shapeOnly.c_str());
+    std::printf("\nSMB3AREACHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    bool sweep = false;
+    bool sweep = false, catalog = false;
     int onlyTileset = -1;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--sweep") == 0) sweep = true;
+        else if (std::strcmp(argv[i], "--catalog") == 0) catalog = true;
         else if (std::strcmp(argv[i], "--tileset") == 0 && i + 1 < argc) onlyTileset = static_cast<int>(std::strtol(argv[++i], nullptr, 0));
     }
     Rig r;
     if (!r.Boot()) return 1;
     if (sweep) return Sweep(r, onlyTileset);
+    if (catalog) return CatalogCheck(r);
     if (std::getenv("SMB3AREACHECK_SCRATCH")) {
         // 1-1's level data from the scratch bank, as the sweep loads its streams.
         const size_t n = Packs::Smb3LevelLength(r.m.bus, 0x249F2E, 1);

@@ -1024,6 +1024,14 @@ here.
   `--sweep` measures every object of every tileset (a debug write budget,
   `RegisterMachine::SetDebugWriteBudget`, stops the ones the game's own
   code loops on). `Smb3LevelLength` replaced the tools' 8 KB copies.
+  Step 2, the catalogue: `Packs/Smb3Catalog.h` names every slot of the
+  ten object sets (the item blocks by the ROM's own reward table,
+  `Smb3TileReward`), the sprites (from the disassembly's `Notes.txt`) and
+  the header's fields, from what the game itself draws:
+  `SMASEditor --smb3-sheets DIR` loads every object alone and in its levels
+  (`Editor::StageSmb3` / `LoadSmb3Layout` / `RenderSmb3Cells`), and
+  `Tools/Smb3Catalog/make_tables.py` writes the measurements into
+  `Source/Packs/Generated/Smb3Catalog.inc`. `Smb3AreaCheck --catalog`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

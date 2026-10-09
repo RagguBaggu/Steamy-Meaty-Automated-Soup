@@ -173,6 +173,14 @@ public:
     // `a` is the accumulator for the few routines that take one (the low
     // byte; the routines that read it are all 8-bit on entry).
     bool DebugCallRoutine(uint32_t address, uint8_t a = 0);
+    // Debug: the level loader alone ($209C00) on the level data at `level`
+    // in `tileset`, staged as the map's exit leaves a level's load
+    // (CODE_208691's and CODE_20873C's clears, the pointers, the world;
+    // Smb3Probe --oracle-levels stages the same). The layout at $7E2000 is
+    // then the area's. False when the loader stopped short
+    // (DebugLastUntranslated). E7's codec check and the editor's object
+    // pictures use it.
+    bool DebugRunLoader(uint32_t level, uint32_t sprites, uint8_t tileset, uint8_t world);
     bool DebugCallRoutineInner(uint32_t address, uint8_t a);
     // After DebugCallRoutine: the routine a register-level unit reached
     // untranslated (its NotTranslated), or nullptr if it ran to the end.

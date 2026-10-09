@@ -83,6 +83,7 @@ add_library(smas_engine STATIC
     Source/Packs/Vanilla.cpp
     Source/Packs/SmbArea.cpp
     Source/Packs/Smb3Area.cpp
+    Source/Packs/Smb3Catalog.cpp
     Source/Packs/PlaySpec.cpp
     Source/Packs/Library.cpp
     Source/Packs/MapOverlay.cpp

@@ -96,6 +96,28 @@ bool Game::DebugCallRoutine(uint32_t address, uint8_t a) {
     }
 }
 
+bool Game::DebugRunLoader(uint32_t level, uint32_t sprites, uint8_t tileset, uint8_t world) {
+    for (uint32_t a : {0x12u, 0x0210u, 0x0211u, 0x13u, 0x0216u, 0x0217u, 0x23u, 0x24u, 0x25u, 0x7E3966u, 0x7E3965u, 0x7E3964u}) {
+        W8(a, 0x00);
+    }
+    for (uint32_t a = 0x0500; a <= 0x059D; ++a) W8(a, 0x00);
+    for (uint32_t a = 0; a < 0x80; ++a) W8(Ram::Level_ItemMemoryBits + a, 0x00);
+    for (uint32_t a = 1; a <= 0x80; ++a) W8(Ram::Level_Player_XPosHi + a, 0x00);
+    W8(Ram::Level_ShakeLayer1YOffset, 0x00);
+    W8(Ram::Global_CurrentWorld, world);
+    W8(Ram::Global_TilesetFromHeader, tileset);
+    W8(Ram::Level_LevelDataPtrLo, static_cast<uint8_t>(level));
+    W8(Ram::Level_LevelDataPtrHi, static_cast<uint8_t>(level >> 8));
+    W8(Ram::Level_LevelDataPtrBank, static_cast<uint8_t>(level >> 16));
+    W8(Ram::Level_SpriteDataPtrLo, static_cast<uint8_t>(sprites));
+    W8(Ram::Level_SpriteDataPtrHi, static_cast<uint8_t>(sprites >> 8));
+    W8(Ram::Level_SpriteDataPtrBank, static_cast<uint8_t>(sprites >> 16));
+    W8(0x0414, 0x00);
+    W8(0x073D, 0x00);
+    DebugCallRoutine(0x209C00, tileset);
+    return debugUntranslated_ == nullptr;
+}
+
 bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
     switch (address) {
         // M3 Unit 1: the level loader, register level (LevelLoader.h). X = 0

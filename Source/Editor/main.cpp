@@ -101,6 +101,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -306,6 +307,200 @@ std::string PortExecutable() {
 #endif
 }
 
+// `--smb3-sheets DIR` (E7 step 2): every object of every level tileset (1-14)
+// drawn by the game's own loader, alone, for the catalogue to be named from.
+// Each tileset is staged from one of its horizontal levels (Editor::
+// StageSmb3), then every slot -- resizable (15 * bank + type - 1) and static
+// (16 * bank + ID) -- is loaded at screen 0, column 4, row $12, after the
+// level's own header with nothing else in it: at size 2 and 5, and a 4- or
+// 5-byte object with its extra bytes 3 and 6 too. Its footprint is the cells
+// that differ from the empty level's. Written: DIR/tTT_rXX.bmp / _sXX.bmp
+// (the footprint at size 2, a cell around it) and DIR/catalog.json, a line
+// a slot, with each load's footprint box (column, row, width, height).
+int RunSmb3Sheets(std::optional<Games::SMAS::Cartridge>& cart, Platform::Machine& machine, const Platform::GameAssets& gameAssets,
+                  const std::string& dir) {
+    std::filesystem::create_directories(dir);
+    std::ofstream json(dir + "/catalog.json");
+    const std::vector<Packs::Smb3VanillaAreaRef> areas = Packs::Smb3VanillaAreas(machine.bus);
+    int written = 0, failed = 0;
+    for (uint8_t tileset = 1; tileset <= 0x0E; ++tileset) {
+        const Packs::Smb3VanillaAreaRef* rep = nullptr;
+        for (const Packs::Smb3VanillaAreaRef& a : areas) {
+            if (!rep && a.tileset == tileset && (machine.bus.Read8(a.level + 8) & 0x10) == 0) rep = &a;
+        }
+        for (const Packs::Smb3VanillaAreaRef& a : areas) {
+            if (!rep && a.tileset == tileset) rep = &a; // (tileset 8 has vertical levels alone)
+        }
+        if (!rep) {
+            std::printf("tileset $%02X: no horizontal level to stage it from\n", tileset);
+            continue;
+        }
+        Platform::PowerOnCartridge(machine, cart, gameAssets);
+        cart->RunFrame();
+        std::string error;
+        const std::optional<Editor::Smb3Stage> stage = Editor::StageSmb3(*cart, machine, rep->level, rep->sprites, tileset, rep->world, error);
+        if (!stage) {
+            std::printf("tileset $%02X: not staged from $%06X: %s\n", tileset, rep->level, error.c_str());
+            continue;
+        }
+        std::vector<uint8_t> header(stage->header.begin(), stage->header.end());
+        header[6] = static_cast<uint8_t>((header[6] & 0xF0) | 0x01); // two screens
+        header[8] = static_cast<uint8_t>(header[8] & ~0x10);         // horizontal
+        std::vector<uint8_t> emptyLevel = header;
+        emptyLevel.push_back(0xFF);
+        const std::optional<Editor::Smb3Layout> empty = Editor::LoadSmb3Layout(*cart, machine, *stage, emptyLevel, error);
+        if (!empty) {
+            std::printf("tileset $%02X: the empty level does not load: %s\n", tileset, error.c_str());
+            continue;
+        }
+        struct Box {
+            int x = 0, y = 0, w = 0, h = 0, cells = 0;
+        };
+        auto footprint = [&](const Editor::Smb3Layout& l) {
+            int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, n = 0;
+            for (int c = 0; c < l.Columns() && c < empty->Columns(); ++c) {
+                for (int r = 0; r < Editor::Smb3Layout::kRows; ++r) {
+                    if (l.At(c, r) == empty->At(c, r)) continue;
+                    ++n;
+                    x0 = std::min(x0, c), y0 = std::min(y0, r), x1 = std::max(x1, c), y1 = std::max(y1, r);
+                }
+            }
+            return n ? Box{x0, y0, x1 - x0 + 1, y1 - y0 + 1, n} : Box{};
+        };
+        auto load = [&](uint8_t b0, uint8_t id, uint8_t extra, std::optional<Editor::Smb3Layout>& out, std::string& why) {
+            std::vector<uint8_t> bytes = header;
+            bytes.insert(bytes.end(), {b0, 0x04, id});
+            const size_t n = Packs::Smb3ObjectSize(tileset, b0, id);
+            for (size_t k = 3; k < n; ++k) bytes.push_back(extra);
+            bytes.push_back(0xFF);
+            out = Editor::LoadSmb3Layout(*cart, machine, *stage, bytes, why);
+            return n;
+        };
+        auto boxText = [](const Box& b) {
+            char t[48];
+            std::snprintf(t, sizeof t, "[%d,%d,%d,%d,%d]", b.x, b.y, b.w, b.h, b.cells);
+            return std::string(t);
+        };
+        for (int kind = 0; kind < 2; ++kind) {
+            for (uint8_t bank = 0; bank < 7; ++bank) {
+                for (int k = kind == 0 ? 1 : 0; k < (kind == 0 ? 16 : 16); ++k) {
+                    const uint8_t b0 = static_cast<uint8_t>(bank << 5 | 0x12);
+                    const uint8_t idAt2 = kind == 0 ? static_cast<uint8_t>(k << 4 | 2) : static_cast<uint8_t>(k);
+                    const int index = kind == 0 ? 15 * bank + k - 1 : 16 * bank + k;
+                    std::optional<Editor::Smb3Layout> at2, at5, wide;
+                    std::string why;
+                    const size_t n = load(b0, idAt2, 3, at2, why);
+                    char name[32];
+                    std::snprintf(name, sizeof name, "t%02X_%c%02X", tileset, kind == 0 ? 'r' : 's', index);
+                    if (!at2) {
+                        ++failed;
+                        json << "{\"tileset\":" << int(tileset) << ",\"slot\":\"" << name << "\",\"index\":" << index << ",\"kind\":\""
+                             << (kind == 0 ? "resizable" : "static") << "\",\"error\":\"" << why << "\"}\n";
+                        continue;
+                    }
+                    const Box b2 = footprint(*at2);
+                    Box b5{}, bw{};
+                    if (kind == 0) {
+                        std::string w5;
+                        load(b0, static_cast<uint8_t>(k << 4 | 5), 3, at5, w5);
+                        if (at5) b5 = footprint(*at5);
+                    }
+                    if (n > 3) {
+                        std::string ww;
+                        load(b0, idAt2, 6, wide, ww);
+                        if (wide) bw = footprint(*wide);
+                    }
+                    json << "{\"tileset\":" << int(tileset) << ",\"slot\":\"" << name << "\",\"index\":" << index << ",\"kind\":\""
+                         << (kind == 0 ? "resizable" : "static") << "\",\"bytes\":" << n << ",\"size2\":" << boxText(b2)
+                         << ",\"size5\":" << boxText(b5) << ",\"extra6\":" << boxText(bw);
+                    // The metatile at its place, and what a head gets from it.
+                    const uint16_t tile = at2->At(4, 0x12);
+                    json << ",\"tile\":" << tile << ",\"reward\":"
+                         << (tile < 0x100 ? Packs::Smb3TileReward(machine.bus, static_cast<uint8_t>(tile)) : -1) << "}\n";
+                    if (b2.cells == 0) continue;
+                    const int w = std::min(b2.w + 2, 18), h = std::min(b2.h + 2, 16);
+                    const Editor::LevelCanvas picture = Editor::RenderSmb3Cells(*at2, *stage, machine.bus, b2.x - 1, b2.y - 1, w, h);
+                    Editor::LevelCanvas cropped;
+                    cropped.screens = picture.screens;
+                    cropped.height = picture.height;
+                    cropped.rgba = picture.rgba;
+                    WriteBmp(dir + "/" + name + ".bmp", cropped);
+                    ++written;
+                }
+            }
+        }
+        // In context: every object of every horizontal vanilla area in this
+        // tileset, its footprint being what the area loses without it (the
+        // same load with the object's bytes taken out). A slot that loops on
+        // the made-up level above is measured here, and each slot's first
+        // use is pictured in its area (tTT_rXX_ctx.bmp).
+        int contexts = 0;
+        std::set<std::pair<int, int>> pictured;
+        for (const Packs::Smb3VanillaAreaRef& a : areas) {
+            if (a.tileset != tileset) continue;
+            Packs::Smb3Area area;
+            const size_t length = Packs::Smb3LevelLength(machine.bus, a.level, tileset);
+            for (size_t k = 0; k < length; ++k) area.level.push_back(machine.bus.Read8(a.level + static_cast<uint32_t>(k)));
+            area.sprites = {0x00, 0xFF};
+            std::string why;
+            const std::optional<Packs::Smb3AreaData> data = Packs::DecodeSmb3Area(area, tileset, why);
+            if (!data) continue;
+            // A group entered on screen 0 switches the tileset for the stream: its
+            // objects are the switched-to set's. A vertical level (or a picture
+            // past the horizontal reader) is measured on the raw layout alone.
+            const uint8_t setTileset = data->group && ((*data->group)[0] & 0x0F) == 0 ? (*data->group)[2] : tileset;
+            std::vector<uint8_t> wholeRaw;
+            const std::optional<Editor::Smb3Layout> whole = Editor::LoadSmb3Layout(*cart, machine, *stage, area.level, error, &wholeRaw);
+            if (wholeRaw.empty()) continue; // (the loader stopped)
+            for (size_t i = 0; i < data->objects.size(); ++i) {
+                const Packs::Smb3Object& o = data->objects[i];
+                if (o.IsExit()) continue;
+                Packs::Smb3AreaData without = *data;
+                without.objects.erase(without.objects.begin() + static_cast<ptrdiff_t>(i));
+                std::vector<uint8_t> lessRaw;
+                const std::optional<Editor::Smb3Layout> less =
+                    Editor::LoadSmb3Layout(*cart, machine, *stage, without.LevelBytes(), error, &lessRaw);
+                if (lessRaw.empty()) continue;
+                int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, n = 0;
+                if (whole && less && less->screens == whole->screens) {
+                    for (int c = 0; c < whole->Columns(); ++c) {
+                        for (int row = 0; row < Editor::Smb3Layout::kRows; ++row) {
+                            if (whole->At(c, row) == less->At(c, row)) continue;
+                            ++n;
+                            x0 = std::min(x0, c), y0 = std::min(y0, row), x1 = std::max(x1, c), y1 = std::max(y1, row);
+                        }
+                    }
+                } else {
+                    for (size_t k = 0; k < wholeRaw.size(); ++k) n += wholeRaw[k] != lessRaw[k];
+                    x0 = y0 = 0, x1 = y1 = -1; // (no box: the picture needs the horizontal reader)
+                }
+                const bool isStatic = !o.Resizable();
+                const int index = o.Index();
+                const int anchorColumn = o.Screen() * 16 + o.Column(), anchorRow = o.Row() & 0x1F;
+                const uint16_t tile =
+                    whole && anchorColumn < whole->Columns() && anchorRow < Editor::Smb3Layout::kRows ? whole->At(anchorColumn, anchorRow) : 0;
+                char name[32];
+                std::snprintf(name, sizeof name, "t%02X_%c%02X", setTileset, isStatic ? 's' : 'r', index);
+                json << "{\"tileset\":" << int(setTileset) << ",\"slot\":\"" << name << "\",\"index\":" << index << ",\"kind\":\""
+                     << (isStatic ? "static" : "resizable") << "\",\"context\":\"" << std::hex << a.level << std::dec << "\",\"bytes\":"
+                     << o.b.size() << ",\"box\":[" << (n ? x0 : 0) << "," << (n ? y0 : 0) << "," << (n ? x1 - x0 + 1 : 0) << ","
+                     << (n ? y1 - y0 + 1 : 0) << "," << n << "],\"anchor\":[" << anchorColumn << "," << anchorRow << "],\"tile\":" << tile
+                     << "}\n";
+                ++contexts;
+                if (n == 0 || !whole || x1 < 0 || setTileset != tileset || !pictured.insert({isStatic ? 1 : 0, index}).second) continue;
+                const int w = std::min(x1 - x0 + 5, 20), h = std::min(y1 - y0 + 5, 16);
+                const Editor::LevelCanvas picture = Editor::RenderSmb3Cells(*whole, *stage, machine.bus, x0 - 2, y0 - 2, w, h);
+                WriteBmp(dir + "/" + name + "_ctx.bmp", picture);
+            }
+        }
+        std::printf("tileset $%02X: staged from $%06X; %d objects measured in their areas\n", tileset, rep->level, contexts);
+        std::fflush(stdout);
+        Packs::ClearExpansion(machine.bus);
+    }
+    std::printf("--smb3-sheets: %d pictures, %d slots the loader stopped on\n", written, failed);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -315,6 +510,7 @@ int main(int argc, char** argv) {
     const char* canvasDumpDir = nullptr;
     const char* shotSpec = nullptr;
     const char* shotFile = nullptr;
+    const char* smb3SheetsDir = nullptr; // --smb3-sheets DIR (E7 step 2)
     const char* uiShotFile = nullptr;
     std::string uiTab;
     int uiSelect = -1; // (-1: no --ui-select, the selection left as it opens)
@@ -339,18 +535,19 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--ui-pack") == 0 && i + 1 < argc) uiPack = argv[++i];
         else if (std::strcmp(argv[i], "--ui-copy-world") == 0 && i + 1 < argc) uiCopyWorld = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--ui-script") == 0 && i + 1 < argc) uiScript = argv[++i];
+        else if (std::strcmp(argv[i], "--smb3-sheets") == 0 && i + 1 < argc) smb3SheetsDir = argv[++i];
         else if (std::strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
             shotSpec = argv[++i];
             shotFile = argv[++i];
         }
     }
     // A portable build's runtime files go beside the executable.
-    Platform::EnterDataRoot({&romPathArg, &canvasDumpDir, &shotFile, &uiShotFile, &uiPack, &uiScript});
+    Platform::EnterDataRoot({&romPathArg, &canvasDumpDir, &shotFile, &uiShotFile, &uiPack, &uiScript, &smb3SheetsDir});
 
     Platform::HostWindow host;
     const char* title = randomizerMaps ? "SMAS Level Editor v" SMASPORT_VERSION " - the randomizer's maps (internal)"
                                        : "SMAS Level Editor v" SMASPORT_VERSION;
-    if (!host.Open(title, 1440, 840, selfTest || shotSpec || uiShotFile || uiScript)) {
+    if (!host.Open(title, 1440, 840, selfTest || shotSpec || uiShotFile || uiScript || smb3SheetsDir)) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1); // vsync paces the loop; the game keeps its own clock below
@@ -378,7 +575,7 @@ int main(int argc, char** argv) {
     }
 
     Platform::AudioOut audio;
-    if (!selfTest && !shotSpec && !uiShotFile && !uiScript) audio.Open();
+    if (!selfTest && !shotSpec && !uiShotFile && !uiScript && !smb3SheetsDir) audio.Open();
     Platform::PictureTexture picture;
     picture.Create();
     std::array<uint32_t, Soup::PPU::kScreenWidth * Soup::PPU::kScreenHeight> framebuffer{};
@@ -1058,6 +1255,13 @@ int main(int argc, char** argv) {
         audio.Flush();
         status.clear();
     };
+
+    if (smb3SheetsDir && cart) {
+        const int code = RunSmb3Sheets(cart, machine, gameAssets, smb3SheetsDir);
+        picture.Destroy();
+        host.Close();
+        return code;
+    }
 
     if (shotSpec && cart) {
         std::string error;

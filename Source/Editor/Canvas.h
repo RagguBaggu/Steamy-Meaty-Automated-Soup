@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -14,6 +15,9 @@ class Cartridge;
 }
 namespace Platform {
 struct Machine;
+}
+namespace Soup {
+class Bus;
 }
 
 // The level canvas (docs/EDITOR_PLAN.md, E1 step 3): a level drawn whole,
@@ -106,6 +110,50 @@ struct MapGraphics {
 };
 std::optional<MapGraphics> CaptureMapGraphics(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
                                               std::string& error);
+
+// SMB3 areas drawn from their own bytes by the game's own loader (E7 step 2:
+// the object catalogue's pictures and footprints; steps 3-4 build on it).
+//
+// A tileset staged once: a real level of it entered as the editor's play
+// enters one (Cartridge::StartTestLevel, the level forced in through
+// Game::DebugForceLevel), and kept -- WRAM as the level stands (the loader's
+// starting state), BG1's characters and palettes, the level's own header
+// and sprite list. Leaves the cartridge mid-level: the caller powers it on.
+struct Smb3Stage {
+    uint8_t tileset = 0, world = 0;
+    uint32_t sprites = 0;              // the level's own sprite list, staged with any bytes
+    std::array<uint8_t, 13> header{};  // the level's own
+    std::vector<uint8_t> wram, vram, cgram;
+    uint32_t chrBase = 0;              // words
+};
+std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint32_t level, uint32_t sprites,
+                                   uint8_t tileset, uint8_t world, std::string& error);
+// A horizontal layout as the loader leaves it: `screens` screens of 27 rows
+// of 16 metatiles, the page flag ($7E4000) as +$100.
+struct Smb3Layout {
+    static constexpr int kRows = 27;
+    int screens = 0;
+    std::vector<uint16_t> cells; // (screen * kRows + row) * 16 + column
+    int Columns() const { return screens * 16; }
+    uint16_t At(int column, int row) const {
+        return cells[static_cast<size_t>(((column / 16) * kRows + row) * 16 + column % 16)];
+    }
+};
+// `level` (a header, a stream and its $FF) loaded by the loader alone
+// (Game::DebugRunLoader) on `stage`'s WRAM, from the last free bank. Leaves
+// the bytes there: the caller clears them (Packs::ClearExpansion) and powers
+// on. Nothing, with `error`, when the loader stops short (some objects fed
+// data their handler loops on, which a write budget catches) or the level
+// is vertical. `raw`, when given, gets WRAM $2000-$5FFF (the layout and its
+// page plane) as the loader left it, a vertical level's too.
+std::optional<Smb3Layout> LoadSmb3Layout(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Smb3Stage& stage,
+                                         const std::vector<uint8_t>& level, std::string& error,
+                                         std::vector<uint8_t>* raw = nullptr);
+// Cells [column, column + columns) x [row, row + rows) of `layout` drawn with
+// `stage`'s graphics through its tileset's Map16 table, over its backdrop
+// colour: a canvas from its top-left, whole screens wide.
+LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, const Soup::Bus& bus, int column, int row,
+                            int columns, int rows);
 
 // `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
 // layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from

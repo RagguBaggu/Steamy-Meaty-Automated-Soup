@@ -2737,3 +2737,48 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
     still passes: why the loader is the check).
 - **Exact lengths** replace the 8 KB copies: `Smb3Probe`'s vanilla pack and
   map-games pack, and the editor's self-test.
+
+### E7, step 2: the catalogue (2026-10-08)
+
+- **The game draws every object for us.** `Editor::StageSmb3` enters a real
+  level of a tileset once (the test start with `Game::DebugForceLevel`) and
+  keeps its WRAM and BG1 graphics; `Editor::LoadSmb3Layout` runs the loader
+  alone on any bytes (`Game::DebugRunLoader`, the staging `Smb3AreaCheck`
+  and the editor now share) and reads the layout back; `Editor::
+  RenderSmb3Cells` draws any cells of it. Step 3's canvas and step 4's
+  palette pictures are built on these three.
+- **`SMASEditor --smb3-sheets DIR`** measures every slot of the 14 level
+  tilesets two ways:
+  - **alone:** in an empty level made from the tileset's own header, at size
+    2 and 5 and with a fourth byte of 3 and 6 -- what it draws (its
+    footprint: the cells that differ from the empty level's), what its size
+    nibble and fourth byte stretch, its picture;
+  - **in its areas:** every object of the 211 areas, the area loaded with
+    and without it (vertical levels on the raw layout). This catches the
+    slots that loop on the empty level (the grounded screw panels) and those
+    that draw nothing anywhere (they set something else), and pictures each
+    slot as a level uses it (`*_ctx.bmp`).
+  - It writes `catalog.json`; `Tools/Smb3Catalog/make_tables.py` turns it
+    and the disassembly's `Notes.txt` (the sprite names) into
+    `Source/Packs/Generated/Smb3Catalog.inc`. Every tileset of a set measures
+    the same, bar one slot in tileset 8 (staged from a vertical level, where
+    water `$30` draws nothing).
+- **`Packs/Smb3Catalog.h`:** a tileset's object set, every slot's measured
+  facts, names, the palette (every drawn slot as an object to place), the
+  sprites' names and the header's fields (`Smb3HeaderFields`, bytes 6-12 bit
+  by bit with what each means).
+  - **Names:** tileset 1's from the disassembly; the item blocks from what a
+    head gets from the tile each places (`Packs::Smb3TileReward`:
+    CODE_23D567's ranges into DATA_21EBC3), so "? block: mushroom or leaf"
+    is the ROM's word, not a memory; the rest from their pictures, alone and
+    in their levels. A slot nobody named is called by its shape and the
+    metatile it places ("Row of tile $D8"): no object is nameless, and the
+    editor shows each with its picture.
+- **Checks -- `Smb3AreaCheck --catalog`:** every slot the 211 areas use is in
+  the catalogue (511 of 511; 10,860 objects); every name of its own is a
+  slot the game draws or a vanilla area uses; every sprite they place has a
+  name (146 IDs). 327 of the 511 have names of their own, the rest their
+  shape. A/B: a made-up name for a slot that does not exist fails the second.
+- **Left for step 4's palette:** the shape-named slots get better names as
+  they are seen in the editor; the five water-set slots `$03-$07` draw no
+  tiles in their levels and are named for it.

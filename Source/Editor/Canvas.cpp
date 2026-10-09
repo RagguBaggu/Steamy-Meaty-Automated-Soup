@@ -7,6 +7,8 @@
 
 #include "Core/Input.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMB3/Game.h"
+#include "Packs/PlaySpec.h"
 #include "Platform/Machine.h"
 
 namespace Editor {
@@ -402,6 +404,114 @@ std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::M
     if (gameX2 == 8) return BuildSmb3(cart, machine, start, error, eachFrame);
     error = "no canvas for this game yet";
     return std::nullopt;
+}
+
+std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint32_t level, uint32_t sprites,
+                                   uint8_t tileset, uint8_t world, std::string& error) {
+    // 1-1's test start, the level forced in where the map's pick would be.
+    const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec("smb3:1-1", error);
+    if (!request) return std::nullopt;
+    const Games::ForeignStart& start = request->start;
+    bool levelRan = false;
+    bool forced = false;
+    const bool in = EnterLevel(cart, machine, 8, start, [&] {
+        const bool ran = levelRan;
+        cart.Smb3().SetDebugFrameHook([&levelRan](bool after) {
+            if (after) levelRan = true;
+        });
+        return ran;
+    }, [&] {
+        if (!forced && cart.ActiveGameX2() == 8) {
+            cart.Smb3().DebugForceLevel(level, sprites, tileset);
+            forced = true;
+        }
+    });
+    cart.Smb3().SetDebugFrameHook(nullptr);
+    if (!in) {
+        error = "the level did not load";
+        return std::nullopt;
+    }
+    const uint8_t* wram = machine.bus.Wram();
+    if (wram[0x070A] != tileset) {
+        error = "another tileset came in";
+        return std::nullopt;
+    }
+    const std::optional<Bg1> bg = ReadBg1(machine, error);
+    if (!bg) return std::nullopt;
+    Smb3Stage stage;
+    stage.tileset = tileset;
+    stage.world = world;
+    stage.sprites = sprites;
+    for (uint32_t k = 0; k < 13; ++k) stage.header[k] = machine.bus.Read8(level + k);
+    stage.wram.assign(wram, wram + 0x20000);
+    stage.vram.assign(bg->vram, bg->vram + 0x10000);
+    stage.cgram.assign(bg->cgram, bg->cgram + 512);
+    stage.chrBase = bg->chrBase;
+    return stage;
+}
+
+std::optional<Smb3Layout> LoadSmb3Layout(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Smb3Stage& stage,
+                                         const std::vector<uint8_t>& level, std::string& error, std::vector<uint8_t>* raw) {
+    std::copy(stage.wram.begin(), stage.wram.end(), machine.bus.Wram());
+    machine.bus.MapROMRegion(kScratchObjectsAt, level.data(), level.size());
+    Games::SMB3::Game& game = cart.Smb3();
+    game.DebugSkipBgBuffer(true);
+    game.DebugLoaderWriteBudget(4000000); // (a whole level's load writes far fewer)
+    const bool ran = game.DebugRunLoader(kScratchObjectsAt, stage.sprites, stage.tileset, stage.world);
+    game.DebugLoaderWriteBudget(0);
+    game.DebugSkipBgBuffer(false);
+    if (!ran) {
+        const char* where = game.DebugLastUntranslated();
+        error = std::string("the loader stopped: ") + (where ? where : "?");
+        return std::nullopt;
+    }
+    const uint8_t* wram = machine.bus.Wram();
+    if (raw) raw->assign(wram + 0x2000, wram + 0x6000);
+    if (wram[0x0425] != 0) {
+        error = "a vertical level";
+        return std::nullopt;
+    }
+    Smb3Layout layout;
+    layout.screens = std::min((wram[0x0022] & 0x0F) + 1, 15); // Level_ScreensInLvl; DATA_218200 has 15 screens
+    layout.cells.resize(static_cast<size_t>(layout.screens) * Smb3Layout::kRows * 16);
+    Soup::Bus& bus = machine.bus;
+    for (int screen = 0; screen < layout.screens; ++screen) {
+        const uint32_t entry = kDATA_218200 + static_cast<uint32_t>(screen) * 2u;
+        const uint32_t base = bus.Read8(entry) | (static_cast<uint32_t>(bus.Read8(entry + 1)) << 8);
+        for (int row = 0; row < Smb3Layout::kRows; ++row) {
+            for (int column = 0; column < 16; ++column) {
+                const uint32_t at = (base + static_cast<uint32_t>(row) * 16u + static_cast<uint32_t>(column)) & 0xFFFF;
+                uint16_t metatile = wram[at];
+                if (wram[(at + 0x2000) & 0xFFFF] != 0) metatile = static_cast<uint16_t>(metatile + 0x100);
+                layout.cells[static_cast<size_t>((screen * Smb3Layout::kRows + row) * 16 + column)] = metatile;
+            }
+        }
+    }
+    return layout;
+}
+
+LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, const Soup::Bus& bus, int column, int row,
+                            int columns, int rows) {
+    const Bg1 bg{stage.vram.data(), stage.cgram.data(), stage.chrBase, 0};
+    LevelCanvas canvas;
+    canvas.screens = std::max(1, (columns * 16 + LevelCanvas::kScreenWidth - 1) / LevelCanvas::kScreenWidth);
+    canvas.height = rows * 16;
+    canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(bg, 0));
+    auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
+    const uint32_t map16 =
+        (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + stage.tileset)) << 16) | rom16(kDATA_21CE5A + stage.tileset * 2u);
+    for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < columns; ++x) {
+            const int c = column + x, r = row + y;
+            if (c < 0 || c >= layout.Columns() || r < 0 || r >= Smb3Layout::kRows) continue;
+            const uint32_t tiles = map16 + layout.At(c, r) * 8u;
+            DrawTile(canvas, bg, x * 16, y * 16, rom16(tiles));
+            DrawTile(canvas, bg, x * 16, y * 16 + 8, rom16(tiles + 2));
+            DrawTile(canvas, bg, x * 16 + 8, y * 16, rom16(tiles + 4));
+            DrawTile(canvas, bg, x * 16 + 8, y * 16 + 8, rom16(tiles + 6));
+        }
+    }
+    return canvas;
 }
 
 } // namespace Editor

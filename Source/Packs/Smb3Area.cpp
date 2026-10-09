@@ -166,6 +166,45 @@ std::optional<Smb3AreaData> DecodeSmb3Area(const Smb3Area& area, uint8_t tileset
     return data;
 }
 
+std::vector<Smb3VanillaAreaRef> Smb3VanillaAreas(const Soup::Bus& bus) {
+    auto r8 = [&bus](uint32_t a) { return bus.Read8(a); };
+    auto r16 = [&](uint32_t a) { return static_cast<uint32_t>(r8(a) | (r8(a + 1) << 8)); };
+    auto r24 = [&](uint32_t a) { return r16(a) | (static_cast<uint32_t>(r8(a + 2)) << 16); };
+    auto valid = [](uint32_t p) { return p >= 0x208000 && p < 0x400000 && (p & 0x8000); };
+    // The map's per-world panel tables: Y (with the tileset), X, sprites, levels.
+    const uint32_t kY = 0x21D87D, kX = 0x21D88F, kSpr = 0x21D8A1, kLvl = 0x21D8B3;
+    std::vector<Smb3VanillaAreaRef> todo, out;
+    for (uint8_t w = 0; w < 8; ++w) {
+        const uint32_t y0 = 0x210000 | r16(kY + 2 * w), x0 = 0x210000 | r16(kX + 2 * w);
+        const uint32_t sp = 0x210000 | r16(kSpr + 2 * w), lv = 0x210000 | r16(kLvl + 2 * w);
+        for (uint32_t i = 0; i < x0 - y0; ++i) {
+            const uint8_t t = r8(y0 + i) & 0x0F;
+            const uint32_t level = r24(lv + 3 * i);
+            if (w == 2 && i == 41) continue;
+            if (t != 0 && t != 0x0F && valid(level)) todo.push_back({level, r24(sp + 3 * i), t, w});
+        }
+    }
+    for (size_t k = 0; k < todo.size(); ++k) {
+        const Smb3VanillaAreaRef e = todo[k];
+        if (std::any_of(out.begin(), out.end(), [&](const Smb3VanillaAreaRef& o) { return o.level == e.level && o.tileset == e.tileset; })) {
+            continue;
+        }
+        out.push_back(e);
+        const uint32_t sub = r24(e.level);
+        const uint8_t subT = r8(e.level + 8) & 0x0F;
+        if (valid(sub) && subT != 0 && subT <= 0x0E) todo.push_back({sub, r24(e.level + 3), subT, e.world});
+    }
+    return out;
+}
+
+int Smb3TileReward(const Soup::Bus& bus, uint8_t tile) {
+    for (uint32_t y = 0; y < 8; ++y) {
+        const uint8_t base = bus.Read8(0x21EC13 + y), count = bus.Read8(0x21EC03 + y), off = bus.Read8(0x21EC0B + y);
+        if (static_cast<uint8_t>(tile - base) < count) return bus.Read8(0x21EBC3 + static_cast<uint8_t>(tile - base + off));
+    }
+    return -1;
+}
+
 size_t Smb3LevelLength(const Soup::Bus& bus, uint32_t address, uint8_t tileset) {
     const size_t room = 0x10000 - (address & 0xFFFF); // to the bank's end: the loader's pointer never crosses it
     const std::optional<size_t> end =
