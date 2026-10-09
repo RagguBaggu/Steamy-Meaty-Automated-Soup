@@ -1072,6 +1072,18 @@ here.
   `Packs::ReskinDraft`; `--make-exgfx DIR` writes a generated test set.
   Checks: `SMASEditor --self-test`, `PackCheck --exgfx`,
   `Tools/EditorScripts/reskin_edit.txt`.
+  **E8 (SMB2's level editor) started 2026-10-09**, plan in
+  `docs/EDITOR_PLAN.md` ("E8: what the research found", "E8: the steps").
+  Step 1: `Packs/Smb2Area.h`, the sublevel codec (a door carries its
+  destination inline in worlds 1-5, so an entry's size depends on the
+  world), checked by `Tools/Smb2AreaCheck` against the cartridge and the
+  decoder's own entry log (`Game::DebugLogObjectStream`). Step 2: a pack's
+  SMB2 level plays *as* a host level ID (its identity, or 6-2 for a new
+  one): its rows of the area tables laid over the host's as
+  `Soup::RomLayer::Level`, its data read in its own bank
+  (`Game::LevelDataBank`), entered at the preview and left at a clear as the
+  randomizer's shuffle is (`SMB2U/PackLevels.cpp`, `Options::levelSource`);
+  the relocation A/B is 115/115 identical.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

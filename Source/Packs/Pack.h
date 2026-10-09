@@ -18,9 +18,9 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 8; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+inline constexpr uint32_t kFormatVersion = 9; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
                                               // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
-                                              // 8: reskins
+                                              // 8: reskins; 9: SMB2 levels
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -104,12 +104,46 @@ struct Smb3Area {
     bool operator==(const Smb3Area&) const = default;
 };
 
+// SMB2: one sublevel (docs/EDITOR_PLAN.md, E8; Packs/Smb2Area.h).
+struct Smb2Sublevel {
+    std::vector<uint8_t> level;     // the 4-byte header, entries, $FF (at most 256 bytes)
+    std::vector<uint8_t> enemies;   // its page records
+    // What follows the records in the 256 bytes the game copies to $1B00: a
+    // cartridge copy keeps the cartridge's (a short list reads on into
+    // them); empty, and the rest is empty page records.
+    std::vector<uint8_t> enemyTail;
+    MusicChoice music;              // in place of its own song
+    bool operator==(const Smb2Sublevel&) const = default;
+};
+// And a level's row of each area table, one per sublevel 0-9 (the subspace
+// takes row 6's graphics): its song (DATA_11B839), three graphics sets
+// (DATA_13812A..., each a high byte and a bank), sky gradient (DATA_11CF52,
+// $FF none), terrain kind (DATA_15A400), Layer 2 and Layer 3 Map16 sets
+// (DATA_13A61D, DATA_15916B) and Layer 2 background (one of the cartridge's
+// headers, DATA_139E16 / DATA_139EE8).
+struct Smb2Row {
+    uint8_t song = 0;
+    std::array<uint8_t, 3> graphicsHi{}, graphicsBank{};
+    uint8_t gradient = 0xFF, terrain = 0, layer2Map16 = 0, layer3Map16 = 0;
+    uint8_t layer2Lo = 0, layer2Hi = 0;
+    bool operator==(const Smb2Row&) const = default;
+};
+
 struct Level {
     std::string name; // unique in the pack; slots name levels by it
     Game game = Game::Smb1;
     std::vector<SmbArea> smbAreas;   // SMB1/SMBLL: [0] is where it starts
     std::vector<Smb3Area> smb3Areas; // SMB3: [0] is the one the panel enters
     uint8_t smb3Tileset = 0;         // SMB3: $070A for areas[0]
+    // SMB2: its sublevels ([0] is where it starts; a generic vase plays [4]),
+    // their rows of the area tables, the world it counts as (0-6: its look,
+    // its objects, a door's size), and the cartridge level it is a copy of
+    // (its level ID: it plays as that level, Smb2PackLevel::host; -1: a new
+    // level, played as 6-2).
+    std::vector<Smb2Sublevel> smb2Areas;
+    std::array<Smb2Row, 10> smb2Rows{};
+    uint8_t smb2World = 0;
+    int16_t smb2Identity = -1;
     bool operator==(const Level&) const = default;
 };
 

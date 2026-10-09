@@ -124,6 +124,7 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
         ExitToShell();
     }
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
+    PackEnterSlot(); // not in the cartridge: a content pack's level in the slot (PackLevels.cpp)
     HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     if (options_.pendingMushrooms > 0) {
@@ -429,6 +430,7 @@ void Game::LeaveLevel_CODE_118B8D() {
     if (action == 0x02 || action == 0x03) {
         RandoLeaveToSlot();
     }
+    if (action >= 0x02 && action <= 0x04) PackLeaveToSlot(action); // not in the cartridge (PackLevels.cpp)
     W8(Ram::Player_StarPowerTimer, 0x00);
     W8(Ram::Player_BigVeggiePluckedCounter, 0x00);
     W8(Ram::Player_CurrentCherryCount, 0x00);
@@ -1676,7 +1678,7 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     } else {
         // CODE_118E5F: the next level through the exit's entrance; its world
         // and its number in the world ($0629).
-        if (RandoLevelShuffleOn()) {
+        if (RandoLevelShuffleOn() || std::exchange(packCleared_, false)) {
             // Not in the cartridge: the randomizer's next slot. Every exit
             // into a next level leads to its sublevel 0, page 0.
             W8(Ram::Level_CurrentLevel, static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) + 1));

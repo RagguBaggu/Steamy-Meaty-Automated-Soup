@@ -19,6 +19,7 @@ struct RomPatch {
 // own owner and laid over the image in this order.
 enum class RomLayer : uint8_t {
     Map,      // a content pack's active SMB3 map (docs/EDITOR_PLAN.md §3)
+    Level,    // a content pack's SMB2 level: its rows of the area tables (E8)
     Graphics, // a content pack's reskin of the level being played (E6)
     Count
 };

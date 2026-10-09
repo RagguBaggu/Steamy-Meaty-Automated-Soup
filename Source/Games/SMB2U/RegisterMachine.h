@@ -88,8 +88,15 @@ protected:
     uint8_t Ld01() const { return LdaLong(0x01); }
     void St01(uint8_t v) { StaLong(0x01, v); }
     // `LDA (dp),y` with DB = $11: the 16-bit pointer plus Y, in bank $11,
-    // carrying into the next bank as the CPU does.
-    uint8_t LdaInd(uint8_t dp) const { return R8((0x110000 | R16(dp)) + y); }
+    // carrying into the next bank as the CPU does. Not in the cartridge: a
+    // content pack's SMB2 level has its level data in a bank of its own
+    // (`dataBank`, Game::LevelDataBank); a pointer below $8000 is low WRAM
+    // either way (a vase's copy at $1A00).
+    uint8_t LdaInd(uint8_t dp) const {
+        const uint16_t p = R16(dp);
+        return R8(((static_cast<uint32_t>(p < 0x8000 ? 0x11 : dataBank) << 16) | p) + y);
+    }
+    uint8_t dataBank = 0x11;
     // `.w` absolute operand with DB = $11 (only data reads use this).
     static constexpr uint32_t Db(uint32_t label) { return label; }
 

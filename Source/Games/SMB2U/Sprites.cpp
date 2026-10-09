@@ -5782,8 +5782,9 @@ private:
         W8(0x01, a);
         a = LdaLong(0x03);
         W8(0x00, a);
-        // REP #$20: 128 words.
-        const uint32_t src = Long(0x00);
+        // REP #$20: 128 words. (Not in the cartridge: a pack level's lists
+        // are in its own bank, Game::LevelDataBank; $02 keeps the cartridge's.)
+        const uint32_t src = (Long(0x00) & 0xFFFF) | (static_cast<uint32_t>(game_.LevelDataBank()) << 16);
         uint16_t v = 0;
         for (unsigned i = 0; i < 0x100; i += 2) {
             v = R16(src + i);

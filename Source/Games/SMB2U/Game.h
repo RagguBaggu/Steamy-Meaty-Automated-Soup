@@ -215,8 +215,21 @@ public:
         // A content pack's music for an area in place of its own song
         // (docs/EDITOR_PLAN.md §8, E4; SetLevelMusic). Unset: the cartridge's.
         Smb2AreaMusic areaMusic;
+        // A content pack's levels (docs/EDITOR_PLAN.md, E8; LevelSource.h):
+        // asked at the preview for the slot about to play. Unset: the
+        // cartridge's.
+        Smb2LevelSource levelSource;
     };
     void SetOptions(const Options& options) { options_ = options; }
+    // Not in the cartridge: the bank the level data and enemy lists are
+    // read in -- the cartridge's $11, or a pack level's (Options::levelSource).
+    uint8_t LevelDataBank() const { return packLevel_ ? packLevel_->bank : uint8_t{0x11}; }
+    // Debug: play `level` as a pack level from here (its tables on the ROM,
+    // its bank), or the cartridge's again for none -- the relocation A/B.
+    void DebugUsePackLevel(const std::optional<Smb2PackLevel>& level);
+    // Debug: SMB2U_BufferSpriteListData alone (the sublevel's enemy list
+    // into $1B00), for the same A/B.
+    void DebugBufferSpriteListData() { BufferSpriteListData(); }
     // A Randomizer::CharacterIndex as Player_CharacterGFXSet numbers him (its
     // palettes at $11BA9C are Mario's, Peach's, Toad's and Luigi's), and
     // back: the swap is its own inverse.
@@ -705,6 +718,13 @@ private:
     bool nmiEnabled_ = false;
     bool exitToShellRequested_ = false;
     StreamLog* debugStreamLog_ = nullptr; // DebugLogObjectStream: port state, not WRAM.
+    // A content pack's level being played (Options::levelSource, Pack.cpp):
+    // port state, not WRAM.
+    std::optional<Smb2PackLevel> packLevel_;
+    uint8_t packSlot_ = 0;
+    bool packCleared_ = false; // the level just left was a pack level's, cleared: the next slot follows
+    void PackEnterSlot();
+    void PackLeaveToSlot(uint8_t action);
     // Options::bonusWager: port state, not WRAM.
     uint8_t wager_ = 1;      // coins on this spin
     uint8_t wagerHeld_ = 0;  // frames Up/Down has been held

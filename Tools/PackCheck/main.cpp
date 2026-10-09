@@ -116,8 +116,20 @@ Packs::Pack SamplePack() {
     b.smb3Tileset = 2;
     b.smb3Areas.push_back({Pattern(0x7E00, 5), Pattern(7, 6), 1, 0x259789});
     b.smb3Areas.push_back({Pattern(13, 7), Pattern(4, 8), 0, 0});
-    p.levels = {a, b};
-    p.slots = {{Packs::Game::Smb1, Packs::SmbSlot(0, 0), "Grassy Start"}, {Packs::Game::Smb3, 0x0204, "Castle"}};
+    // An SMB2 level (E8): two sublevels, one with a tail to its enemy
+    // window, its rows, a world and no identity (a new level).
+    Packs::Level c;
+    c.name = "Desert Run";
+    c.game = Packs::Game::Smb2u;
+    c.smb2World = 2;
+    c.smb2Areas.push_back({Pattern(40, 50), Pattern(7, 51), Pattern(9, 52), {}});
+    c.smb2Areas.push_back({Pattern(30, 53), Pattern(5, 54), {}, {}});
+    c.smb2Rows[0].song = 3;
+    c.smb2Rows[1].graphicsHi = {1, 2, 3};
+    c.smb2Rows[9].layer2Lo = 0x44;
+    p.levels = {a, b, c};
+    p.slots = {{Packs::Game::Smb1, Packs::SmbSlot(0, 0), "Grassy Start"}, {Packs::Game::Smb3, 0x0204, "Castle"},
+               {Packs::Game::Smb2u, 7, "Desert Run"}};
     // An SMB1 campaign after the cartridge's worlds: a pack level and a
     // cartridge one, then a world labelled Z counting as 8, in hard mode.
     Packs::Campaign campaign;

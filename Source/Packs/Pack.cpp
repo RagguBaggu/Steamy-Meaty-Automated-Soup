@@ -62,6 +62,23 @@ MusicChoice ReadMusic(Reader& r) {
 void WriteLevel(Writer& w, const Level& level) {
     w.U8(static_cast<uint8_t>(level.game));
     w.String(level.name);
+    if (level.game == Game::Smb2u) {
+        w.U8(level.smb2World);
+        w.I16(level.smb2Identity);
+        for (const Smb2Row& r : level.smb2Rows) {
+            w.U8(r.song);
+            for (int k = 0; k < 3; ++k) w.U8(r.graphicsHi[static_cast<size_t>(k)]), w.U8(r.graphicsBank[static_cast<size_t>(k)]);
+            w.U8(r.gradient), w.U8(r.terrain), w.U8(r.layer2Map16), w.U8(r.layer3Map16), w.U8(r.layer2Lo), w.U8(r.layer2Hi);
+        }
+        w.U32(static_cast<uint32_t>(level.smb2Areas.size()));
+        for (const Smb2Sublevel& a : level.smb2Areas) {
+            w.Bytes(a.level);
+            w.Bytes(a.enemies);
+            w.Bytes(a.enemyTail);
+            WriteMusic(w, a.music);
+        }
+        return;
+    }
     if (level.game == Game::Smb3) {
         w.U8(level.smb3Tileset);
         w.U32(static_cast<uint32_t>(level.smb3Areas.size()));
@@ -91,6 +108,26 @@ bool ReadLevel(Reader& r, Level& level, uint32_t version) {
     if (game > 3) return false;
     level.game = static_cast<Game>(game);
     level.name = r.String();
+    if (level.game == Game::Smb2u) {
+        if (version < 9) return false; // (none were written before)
+        level.smb2World = r.U8();
+        level.smb2Identity = r.I16();
+        for (Smb2Row& row : level.smb2Rows) {
+            row.song = r.U8();
+            for (int k = 0; k < 3; ++k) row.graphicsHi[static_cast<size_t>(k)] = r.U8(), row.graphicsBank[static_cast<size_t>(k)] = r.U8();
+            row.gradient = r.U8(), row.terrain = r.U8(), row.layer2Map16 = r.U8(), row.layer3Map16 = r.U8(), row.layer2Lo = r.U8(), row.layer2Hi = r.U8();
+        }
+        const uint32_t n = r.U32();
+        for (uint32_t i = 0; i < n && r.Ok(); ++i) {
+            Smb2Sublevel a;
+            a.level = r.Bytes();
+            a.enemies = r.Bytes();
+            a.enemyTail = r.Bytes();
+            a.music = ReadMusic(r);
+            level.smb2Areas.push_back(std::move(a));
+        }
+        return r.Ok();
+    }
     if (level.game == Game::Smb3) {
         level.smb3Tileset = r.U8();
         const uint32_t n = r.U32();

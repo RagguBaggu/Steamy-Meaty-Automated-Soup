@@ -1163,6 +1163,10 @@ int main(int argc, char** argv) {
         smb3.areaMusic = installed.Smb3Music();
         smb3.areaReskin = installed.Smb3Reskin();
         smb3.maps = installed.Smb3Maps();
+        Games::SMB2U::Game::Options smb2;
+        smb2.levelSource = installed.Smb2Source();
+        smb2.areaMusic = installed.Smb2Music();
+        cart->Smb2u().SetOptions(smb2);
         smb3.mapStart = playMap;
         smb3.mapsAdd = installed.Smb3MapMode() == Packs::MapMode::Add;
         cart->Smb3().SetOptions(smb3);

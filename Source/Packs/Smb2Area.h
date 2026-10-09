@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "Packs/Pack.h"
+
 namespace Soup {
 class Bus;
 }
@@ -100,5 +102,31 @@ struct Smb2VanillaArea {
     uint32_t levelAddress = 0, enemyAddress = 0;
 };
 std::optional<Smb2VanillaArea> ReadSmb2VanillaArea(const Soup::Bus& bus, uint8_t level, uint8_t sublevel);
+
+// The tables a level's rows are in (Smb2Row; Pack::Level::smb2Rows), by
+// area index (DATA_11D098[level] + row) unless said.
+namespace Smb2Tables {
+inline constexpr uint32_t kAreaIndex = 0x11D098;     // a level's first area index
+inline constexpr uint32_t kLevelPtrLo = 0x11D0AD, kLevelPtrHi = 0x11D17F;
+inline constexpr uint32_t kHighestSublevel = 0x11CF30; // by level
+inline constexpr uint32_t kSong = 0x11B839;
+inline constexpr std::array<uint32_t, 3> kGraphicsHi{0x13812A, 0x1381F2, 0x1382BA};
+inline constexpr std::array<uint32_t, 3> kGraphicsBank{0x138382, 0x13844A, 0x138512};
+inline constexpr uint32_t kGradient = 0x11CF52, kTerrain = 0x15A400, kLayer2Map16 = 0x13A61D, kLayer3Map16 = 0x15916B;
+inline constexpr uint32_t kLayer2Base = 0x139E00; // by level: its first Layer 2 index
+inline constexpr uint32_t kLayer2Lo = 0x139E16, kLayer2Hi = 0x139EE8;
+inline constexpr uint32_t kEnemyHi1 = 0x11F4BB, kEnemyLo1 = 0x11F4D0, kEnemyHi2 = 0x11F4E5, kEnemyLo2 = 0x11F4FA; // by level
+inline constexpr uint32_t kFixLists = 0x15B3F8; // by level, a word: CODE_15993E's tile list
+inline constexpr uint16_t kEmptyFixList = 0xB4DC; // level 2's: just $FFFF
+} // namespace Smb2Tables
+
+// A cartridge level as a pack level (E8 step 4's "Copy into the pack"): its
+// sublevels at their real lengths (each enemy list with what follows it to
+// the 256 bytes the game copies, or to the bank's end: past it the game reads
+// low WRAM), its rows of the area tables, its world,
+// and itself as its identity. Nothing when a sublevel does not read.
+std::optional<Level> Smb2VanillaLevel(const Soup::Bus& bus, uint8_t level, const std::string& name);
+// A level's row `row` of the area tables, read off the cartridge.
+Smb2Row ReadSmb2Row(const Soup::Bus& bus, uint8_t level, uint8_t row);
 
 } // namespace Packs

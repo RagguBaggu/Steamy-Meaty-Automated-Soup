@@ -1,5 +1,7 @@
 #include "Packs/Library.h"
 
+#include "Packs/Smb2Area.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -97,8 +99,15 @@ std::optional<Games::ForeignRequest> RequestForSlot(const Soup::Bus& bus, const 
             request.start.world = static_cast<uint8_t>(slot.slot >> 12);
             request.start.id = slot.slot;
             return request;
-        case Game::Smb2u:
-            return std::nullopt; // no SMB2 packs yet (docs/EDITOR_PLAN.md, E8)
+        case Game::Smb2u: {
+            // A level ID ($0533), as the catalogue counts it: three a world,
+            // world 7 two.
+            if (slot.slot >= kSmb2Levels) return std::nullopt;
+            const uint8_t id = static_cast<uint8_t>(slot.slot);
+            request.start.world = Smb2WorldOf(id);
+            request.start.level = static_cast<uint8_t>(id - request.start.world * 3);
+            return request;
+        }
     }
     return std::nullopt;
 }
@@ -122,6 +131,10 @@ std::optional<Games::ForeignRequest> RequestForLevel(const Soup::Bus& bus, const
 }
 
 std::string SlotName(const Soup::Bus& bus, const Slot& slot) {
+    if (slot.game == Game::Smb2u) {
+        const uint8_t world = Smb2WorldOf(static_cast<uint8_t>(slot.slot));
+        return std::to_string(world + 1) + "-" + std::to_string(slot.slot - world * 3 + 1);
+    }
     if (slot.game == Game::Smb3) {
         char text[16];
         std::snprintf(text, sizeof text, "panel $%04X", slot.slot);

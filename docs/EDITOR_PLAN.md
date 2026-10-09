@@ -3396,3 +3396,64 @@ and `ForeignStart` names no sublevel.
   - A/B: with every door taken as two bytes, the round trip still passes
     (the bytes are kept as they were), but 60 streams disagree with the
     decoder. The log is what checks the size rule.
+
+### E8, step 2: repointing -- SMB2 pack levels play (2026-10-09)
+
+- **The format** (pack format 9). An SMB2 `Level` holds:
+  - its sublevels (`Smb2Sublevel`: level data, enemy records, and the tail
+    of the 256-byte window the game copies);
+  - its ten rows of the area tables (`Smb2Row`: song, graphics sets,
+    gradient, terrain kind, Layer 2 / Layer 3 sets, Layer 2 header);
+  - the world it counts as;
+  - its identity: the cartridge level it copies, or -1.
+  - `Packs::Smb2VanillaLevel` copies a cartridge level.
+  - An SMB2 slot is a level ID (`SlotName`: "4-2").
+- **The runtime** (`Installed::PlaceSmb2`, `Smb2Source`):
+  - A level's sublevels and their 256-byte enemy windows go in one
+    reservation, so one bank.
+  - Its rows are laid over its host's as ROM patches: the header and enemy
+    pointers, the highest sublevel, every side table, Layer 2's header.
+  - The host is the identity, or 6-2 (`$10`) for a new level. A new level
+    also gets 6-2's one data hack, its `$15B3F8` tile list, pointed at the
+    empty one.
+- **The game** (`SMB2U/PackLevels.cpp`, `Options::levelSource`):
+  - At the preview the slot becomes the host. The tables go on as
+    `Soup::RomLayer::Level` (a new bus layer), re-asserted every frame, and
+    the data is read in its bank: `RegisterMachine::dataBank` for
+    `LdaInd`, plus the two `LevelGraphics.cpp` reads and the enemy copy.
+    `Game::LevelDataBank`; a pointer below `$8000`, a vase's `$1A00`, is
+    low WRAM either way; `$02` keeps the cartridge's `$11`.
+  - A clear, a death, a game over or a warp jar puts the slot back, and a
+    cleared pack level goes on to the slot's next level, as the
+    randomizer's shuffle does.
+  - A start's pack level (`ForeignStart::packLevel`) plays whatever the
+    slot is.
+- **Checks** (`Tools/Smb2AreaCheck`):
+  - **The relocation A/B:** each cartridge level as a pack copy in the free
+    banks against the cartridge's, every sublevel streamed in
+    (`DebugStreamLevel`) and its enemy list buffered: 115 of 115 identical
+    in WRAM and VRAM.
+    - The only bytes set aside are the two stream pointers (`$00/$01`,
+      `$D9/$DA`) and their copies, which the loader DMAs from WRAM page 0
+      into VRAM. Each is accepted only as a pair: a cartridge pointer of
+      that level on one side, the copy's of the same sublevel on the other.
+    - Seven enemy windows (7-2's last lists) run past bank `$11`'s end, and
+      the game's read wraps into low WRAM there. Those windows are compared
+      to the bank's end.
+    - A/B: with the bank hook off, the decoder hits garbage and stops.
+  - A copy of 1-1 and the same bytes as a new level, started by content ID,
+    reach normal play as `$00` and `$10`.
+  - In a game launched from game select: 1-1's slot plays the pack's new
+    level as `$10`, and its clear goes on to 1-2, the cartridge's, with the
+    layer gone.
+  - "Normal play" is the level loop's frame hook having run
+    (`PlayerInNormalPlay`'s third argument). The player's state alone reads
+    normal while a level still loads, which is how a first version of these
+    checks passed vacuously.
+- **Unchanged:**
+  - `decode_sweep.py` against the cartridge's own decoder: 115/115, and
+    `--stream` 115/115;
+  - `wram_gate.py` 154/154;
+  - `Smb3Probe --map-ab` and `--panel-ab` 77/77;
+  - `RandomizerCheck`, the editor self-test and scripts, and `PackCheck`
+    (whose sample pack now has an SMB2 level and slot).

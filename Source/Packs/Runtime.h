@@ -51,6 +51,10 @@ public:
     Games::Smb3AreaMusic Smb3Music() const;
     // And an SMB2 area's (Pack::areaMusic; SMB2's own levels are E8's).
     Games::Smb2AreaMusic Smb2Music() const;
+    // SMB2's levels (E8): a slot's (its level ID) or a start's pack level,
+    // as Smb2PackLevel -- the host it plays as, its world, the bank its data
+    // is in, and its rows of the area tables over the host's.
+    Games::Smb2LevelSource Smb2Source() const;
     // The reskin a pack gives an area (E6), found as the music is: a pack
     // area's own (SmbArea::reskin, Smb3Area::reskin), else Pack::areaReskins
     // for the cartridge's area (SMB3: the address the area answers as).
@@ -99,6 +103,9 @@ private:
     uint16_t CanonicalSlot(int g, uint8_t world, uint8_t index) const;
     std::vector<uint8_t> levelIdStart_[2]; // per game: each world's first level-ID entry (empty: keys as given)
     bool PlaceSmb3(int index, const Level& level, std::string& error);
+    bool PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, std::string& error);
+    std::map<int, Games::Smb2PackLevel> smb2Levels_; // SMB2's levels, by index in Pack::levels
+    std::map<uint16_t, int> smb2_;                   // slot (level ID) -> level
     bool PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::string& error);
 
     Layout layout_;

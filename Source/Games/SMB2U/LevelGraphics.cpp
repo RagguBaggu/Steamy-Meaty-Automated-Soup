@@ -445,7 +445,7 @@ void Game::BufferLevelPalette() {
     // from the world's DATA_148000 set) and the sprite palette (bits 0-1,
     // $40 bytes from its DATA_148007 set).
     PointAtSublevelHeader_CODE_12F5D2();
-    const uint8_t header = R8(0x110000 | R16(0x00D9)); // LDA ($D9),y with DB = $11, Y = 0
+    const uint8_t header = R8((static_cast<uint32_t>(LevelDataBank()) << 16) | R16(0x00D9)); // LDA ($D9),y with DB = $11, Y = 0 (a pack level's bank: LevelDataBank)
     // CODE_12F2B6: [$07] = the world's background palettes. It also
     // stores the caller's X and Y in $0D/$0E, which CODE_12F2CF below
     // overwrites before anything reads them.
@@ -668,7 +668,7 @@ void Game::CopyVaseLevelData_CODE_14E425() {
     W8(Ram::Global_ScratchRAM01, y);
     for (;; y = static_cast<uint8_t>(y + 1)) { // CODE_14E441
         // (DB = $11: ($05),y reads bank $11, ($01),y writes $11:1A00, low WRAM.)
-        const uint8_t a = R8((0x110000 | R16(Ram::Global_ScratchRAM05)) + y);
+        const uint8_t a = R8(((static_cast<uint32_t>(LevelDataBank()) << 16) | R16(Ram::Global_ScratchRAM05)) + y); // (a pack level's bank: LevelDataBank)
         W8(0x1A00 + y, a);
         if (a == 0xFF) return; // CODE_14E44C
     }

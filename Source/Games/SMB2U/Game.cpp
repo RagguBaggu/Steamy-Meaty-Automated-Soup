@@ -47,7 +47,10 @@ Game::Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, S
 // Out of line: Soup::Fiber is incomplete in the header. Destroying a
 // suspended fiber abandons it without unwinding, which is exactly what a
 // return to the shell needs (see Game.h).
-Game::~Game() = default;
+Game::~Game() {
+    // Not in the cartridge: a pack level's tables go with this module.
+    if (packLevel_ && bus_.RomLayerTag(Soup::RomLayer::Level) == packLevel_->tables.get()) bus_.ClearRomPatchLayer(Soup::RomLayer::Level);
+}
 
 // --- WRAM ------------------------------------------------------------------
 
@@ -88,6 +91,10 @@ void Game::RunFrame() {
     }
     ++frameCount_;
     apLevelFrame_ = false;
+    // Not in the cartridge: a pack level's tables on the ROM (PackLevels.cpp),
+    // put back if another module changed them while this one was frozen.
+    // With no pack, no layer: nothing happens.
+    Games::ApplyRomLayer(bus_, Soup::RomLayer::Level, packLevel_ ? packLevel_->tables : nullptr);
     fiber_->Resume();
     if (exitToShellRequested_) {
         return; // the JML never reached another VBlank

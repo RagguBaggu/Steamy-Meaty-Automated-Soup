@@ -139,6 +139,50 @@ uint32_t Smb2EnemyListAddress(const Soup::Bus& bus, uint8_t level, uint8_t suble
     return 0x110000u | static_cast<uint32_t>(bus.Read8(loTable + sublevel) | (bus.Read8(hiTable + sublevel) << 8));
 }
 
+Smb2Row ReadSmb2Row(const Soup::Bus& bus, uint8_t level, uint8_t row) {
+    using namespace Smb2Tables;
+    Smb2Row r;
+    const uint32_t i = static_cast<uint32_t>(bus.Read8(kAreaIndex + level)) + row;
+    r.song = bus.Read8(kSong + i);
+    for (size_t k = 0; k < 3; ++k) {
+        r.graphicsHi[k] = bus.Read8(kGraphicsHi[k] + i);
+        r.graphicsBank[k] = bus.Read8(kGraphicsBank[k] + i);
+    }
+    r.gradient = bus.Read8(kGradient + i);
+    r.terrain = bus.Read8(kTerrain + i);
+    r.layer2Map16 = bus.Read8(kLayer2Map16 + i);
+    r.layer3Map16 = bus.Read8(kLayer3Map16 + i);
+    const uint32_t l2 = static_cast<uint32_t>(bus.Read8(kLayer2Base + level)) + row;
+    r.layer2Lo = bus.Read8(kLayer2Lo + l2);
+    r.layer2Hi = bus.Read8(kLayer2Hi + l2);
+    return r;
+}
+
+std::optional<Level> Smb2VanillaLevel(const Soup::Bus& bus, uint8_t level, const std::string& name) {
+    Level out;
+    out.name = name;
+    out.game = Game::Smb2u;
+    out.smb2World = Smb2WorldOf(level);
+    out.smb2Identity = level;
+    for (uint8_t row = 0; row < 10; ++row) out.smb2Rows[row] = ReadSmb2Row(bus, level, row);
+    for (uint8_t sub = 0; sub <= Smb2HighestSublevel(bus, level); ++sub) {
+        const std::optional<Smb2VanillaArea> v = ReadSmb2VanillaArea(bus, level, sub);
+        if (!v) return std::nullopt;
+        Smb2Sublevel s;
+        s.level = v->level;
+        s.enemies = v->enemies;
+        // (To the bank's end: 7-2's last lists' windows run past $11FFFF, and
+        // the game's read wraps into low WRAM, whatever it holds then.)
+        for (uint32_t k = static_cast<uint32_t>(v->enemies.size()); k < 0x100 && ((v->enemyAddress + k) & 0xFFFF) >= 0x8000 &&
+                                                                      ((v->enemyAddress + k) >> 16) == (v->enemyAddress >> 16);
+             ++k) {
+            s.enemyTail.push_back(bus.Read8(v->enemyAddress + k));
+        }
+        out.smb2Areas.push_back(std::move(s));
+    }
+    return out;
+}
+
 std::optional<Smb2VanillaArea> ReadSmb2VanillaArea(const Soup::Bus& bus, uint8_t level, uint8_t sublevel) {
     Smb2VanillaArea out;
     out.levelAddress = Smb2LevelDataAddress(bus, level, sublevel);

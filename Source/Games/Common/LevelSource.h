@@ -153,6 +153,38 @@ inline void ApplyAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
         bus.ClearRomPatchLayer(Soup::RomLayer::Graphics);
     }
 }
+// SMB2: a content pack's level (docs/EDITOR_PLAN.md, E8) as a slot plays
+// it -- SMB2's levels are tables indexed by level * 10 + sublevel, read in
+// some 90 places by level ID, so a pack level plays *as* a level ID:
+//  - `host`: the ID it plays as ($0533): a copy of a cartridge level its
+//    own (so it plays as that level), a new one 6-2's ($10, which no code
+//    tests);
+//  - `world`: the world it counts as ($0635: its graphics, palettes, ground
+//    and object variants, and whether a door carries its destination);
+//  - `bank`: where its level data and enemy lists are (the cartridge's: $11);
+//  - `tables`: patches laying its rows of the area tables over the host's
+//    (Soup::RomLayer::Level) for as long as it plays.
+struct Smb2PackLevel {
+    uint8_t host = 0x10;
+    uint8_t world = 0;
+    uint8_t bank = 0x11;
+    ReskinPatches tables;
+};
+// Asked at the level preview for the slot about to play ($0533), and with
+// the start's pack level (ForeignStart::packLevel; -1: none). Nothing: the
+// cartridge's level.
+using Smb2LevelSource = std::function<std::optional<Smb2PackLevel>(uint8_t slot, int16_t packLevel)>;
+// A layer as its owner wants it: set to `patches` (tagged with them), or
+// cleared for null -- only when it is not already so.
+inline void ApplyRomLayer(Soup::Bus& bus, Soup::RomLayer layer, const ReskinPatches& patches) {
+    if (bus.RomLayerTag(layer) == patches.get() && bus.RomLayerSet(layer) == (patches != nullptr)) return;
+    if (patches) {
+        bus.SetRomPatchLayer(layer, *patches, patches.get());
+    } else {
+        bus.ClearRomPatchLayer(layer);
+    }
+}
+
 // What a module does as it goes: its reskin off the ROM, if it is still there.
 inline void DropAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
     if (reskin != nullptr && bus.RomLayerTag(Soup::RomLayer::Graphics) == reskin.get()) bus.ClearRomPatchLayer(Soup::RomLayer::Graphics);

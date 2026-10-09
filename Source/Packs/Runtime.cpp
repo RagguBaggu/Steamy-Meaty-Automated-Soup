@@ -1,5 +1,7 @@
 #include "Packs/Runtime.h"
 
+#include "Packs/Smb2Area.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -63,7 +65,7 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
             case Game::Smb1:
             case Game::Smbll: ok = installed->PlaceSmb(static_cast<int>(i), level, error); break;
             case Game::Smb3: ok = installed->PlaceSmb3(static_cast<int>(i), level, error); break;
-            case Game::Smb2u: break;
+            case Game::Smb2u: ok = installed->PlaceSmb2(static_cast<int>(i), level, bus, error); break;
         }
         if (!ok) return nullptr;
     }
@@ -88,7 +90,13 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
                 break;
             }
             case Game::Smb3: installed->smb3_[slot.slot] = index; break;
-            case Game::Smb2u: error = "SMB2 levels are not supported yet (docs/EDITOR_PLAN.md, E8)"; return nullptr;
+            case Game::Smb2u:
+                if (slot.slot >= kSmb2Levels) {
+                    error = "an SMB2 slot past 7-2";
+                    return nullptr;
+                }
+                installed->smb2_[slot.slot] = index;
+                break;
         }
     }
     // The SMB1 / The Lost Levels campaigns (E5 step 4): what each world
@@ -470,6 +478,98 @@ Games::Smb3AreaReskin Installed::Smb3Reskin() const {
             if (a.game == Game::Smb3 && a.area == as) return self->Reskin(a.reskin);
         }
         return nullptr;
+    };
+}
+
+bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, std::string& error) {
+    // E8 step 2: every sublevel's level data and its 256-byte enemy window
+    // (the list, then what follows it, else empty page records) in one
+    // reservation, so in one bank: the game keeps only the low 16 bits.
+    using namespace Smb2Tables;
+    if (level.smb2Areas.empty() || level.smb2Areas.size() > 10) {
+        error = "SMB2 level \"" + level.name + "\" has " + std::to_string(level.smb2Areas.size()) + " sublevels (1-10)";
+        return false;
+    }
+    size_t total = 0;
+    for (const Smb2Sublevel& a : level.smb2Areas) {
+        if (a.level.empty() || a.level.size() > 0x100 || a.enemies.size() > 0x100) {
+            error = "SMB2 level \"" + level.name + "\" has a sublevel past 256 bytes";
+            return false;
+        }
+        total += a.level.size() + 0x100;
+    }
+    const uint32_t base = layout_.Reserve(total);
+    if (base == 0) {
+        error = "level \"" + level.name + "\" does not fit in the free banks";
+        return false;
+    }
+    std::vector<uint32_t> levelAt, enemiesAt;
+    uint32_t at = base;
+    for (const Smb2Sublevel& a : level.smb2Areas) {
+        layout_.Write(at, a.level);
+        levelAt.push_back(at);
+        at += static_cast<uint32_t>(a.level.size());
+        std::vector<uint8_t> window = a.enemies;
+        window.insert(window.end(), a.enemyTail.begin(), a.enemyTail.end());
+        window.resize(0x100, 0x01); // empty page records
+        layout_.Write(at, window);
+        enemiesAt.push_back(at);
+        at += 0x100;
+    }
+    // Its rows of the area tables, over the host's.
+    Games::Smb2PackLevel out;
+    out.host = level.smb2Identity >= 0 ? static_cast<uint8_t>(level.smb2Identity) : uint8_t{0x10};
+    out.world = level.smb2World;
+    out.bank = static_cast<uint8_t>(base >> 16);
+    auto patches = std::make_shared<std::vector<Soup::RomPatch>>();
+    auto put = [&](uint32_t address, uint8_t value) { patches->push_back({address, {value}}); };
+    const uint32_t first = bus.Read8(kAreaIndex + out.host);
+    const uint32_t layer2 = bus.Read8(kLayer2Base + out.host);
+    const uint32_t hiTable = 0x110000u | static_cast<uint32_t>(bus.Read8(kEnemyLo1 + out.host) | (bus.Read8(kEnemyHi1 + out.host) << 8));
+    const uint32_t loTable = 0x110000u | static_cast<uint32_t>(bus.Read8(kEnemyLo2 + out.host) | (bus.Read8(kEnemyHi2 + out.host) << 8));
+    put(kHighestSublevel + out.host, static_cast<uint8_t>(level.smb2Areas.size() - 1));
+    for (uint32_t row = 0; row < 10; ++row) {
+        const size_t sub = row < level.smb2Areas.size() ? row : 0; // (a row with no sublevel: the first's, as the cartridge's spare rows point at a neighbour)
+        const uint32_t i = first + row;
+        put(kLevelPtrLo + i, static_cast<uint8_t>(levelAt[sub]));
+        put(kLevelPtrHi + i, static_cast<uint8_t>(levelAt[sub] >> 8));
+        put(loTable + row, static_cast<uint8_t>(enemiesAt[sub]));
+        put(hiTable + row, static_cast<uint8_t>(enemiesAt[sub] >> 8));
+        const Smb2Row& r = level.smb2Rows[row];
+        put(kSong + i, r.song);
+        for (size_t k = 0; k < 3; ++k) {
+            put(kGraphicsHi[k] + i, r.graphicsHi[k]);
+            put(kGraphicsBank[k] + i, r.graphicsBank[k]);
+        }
+        put(kGradient + i, r.gradient);
+        put(kTerrain + i, r.terrain);
+        put(kLayer2Map16 + i, r.layer2Map16);
+        put(kLayer3Map16 + i, r.layer3Map16);
+        put(kLayer2Lo + layer2 + row, r.layer2Lo);
+        put(kLayer2Hi + layer2 + row, r.layer2Hi);
+    }
+    // A new level plays as 6-2, which no code tests by ID; its one data
+    // hack, CODE_15993E's tile list, made the empty one.
+    if (level.smb2Identity < 0) {
+        put(kFixLists + 2u * out.host, static_cast<uint8_t>(kEmptyFixList));
+        put(kFixLists + 2u * out.host + 1, static_cast<uint8_t>(kEmptyFixList >> 8));
+    }
+    out.tables = patches;
+    smb2Levels_[index] = out;
+    return true;
+}
+
+Games::Smb2LevelSource Installed::Smb2Source() const {
+    return [self = shared_from_this()](uint8_t slot, int16_t packLevel) -> std::optional<Games::Smb2PackLevel> {
+        int index = -1;
+        if (packLevel >= 0 && self->smb2Levels_.count(packLevel)) {
+            index = packLevel;
+        } else if (const auto it = self->smb2_.find(slot); it != self->smb2_.end()) {
+            index = it->second;
+        }
+        if (index < 0) return std::nullopt;
+        ++self->uses_;
+        return self->smb2Levels_.at(index);
     };
 }
 
