@@ -1065,7 +1065,7 @@ here.
   `LoadLevelScreen`), re-asserted every frame and dropped with the module.
   Only where pack hooks apply (Custom mode, tests). `Packs/ExGfx.h` imports
   SMW ExGFX (raw or LC_LZ2, 4bpp/2bpp) and `.pal`/`.mw3`/JASC palettes.
-  The remap view (`Editor/ReskinEditor`, "Reskin this level...") shows a
+  The remap view (`Editor/ReskinEditor`, the "ExGFX" button) shows a
   level's tiles traced to the ROM bytes behind them (`Editor::GfxSources`:
   libSoup's `DMA::SetDebugByteHook`, each game's `DebugPaletteSources`,
   `Map16EntryAddress`) beside an ExGFX sheet, and edits a

@@ -3185,7 +3185,7 @@ metatiles with **no hook in either game**.
   cartridge's (`Bus::RomImageByte`, the image under any layer). A byte set
   back to the cartridge's is dropped. Writes outside the regions are
   refused. It saves as runs that never cross a region and loads back.
-- **4c, the view** (`Editor/ReskinEditor`, "Reskin this level..." under a
+- **4c, the view** (`Editor/ReskinEditor`, the "ExGFX" button under a
   cartridge level's Music pane):
   - the level's BG1/BG2 tiles as its load put them (tiles not from the ROM
     greyed, a tooltip naming each one's blob and frames, a frame slider);

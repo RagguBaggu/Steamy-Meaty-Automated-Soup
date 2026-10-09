@@ -4152,7 +4152,7 @@ int main(int argc, char** argv) {
         }
         // And its reskin (E6): the remap view, in a window of its own.
         if (gameTab != kMapsTab && kGames[gameTab].index != 2 && selected < static_cast<int>(levels.size()) && !playing &&
-            ImGui::Button("Reskin this level...")) {
+            ImGui::Button("ExGFX")) {
             OpenReskin(kGames[gameTab], levels[static_cast<size_t>(selected)]);
         }
         ImGui::EndDisabled();
