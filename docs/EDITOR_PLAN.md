@@ -2782,3 +2782,34 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
 - **Left for step 4's palette:** the shape-named slots get better names as
   they are seen in the editor; the five water-set slots `$03-$07` draw no
   tiles in their levels and are named for it.
+
+### E7, step 3: the canvas from the area's own bytes (2026-10-08)
+
+- **`Editor::BuildSmb3AreaCanvas`:** the area's bytes in the last free bank,
+  its tileset staged from those bytes (so its own graphics and palette), the
+  loader run on them alone, the layout drawn.
+- **The outlines are the game's own:** a debug write watch for a
+  register-level unit (`RegisterMachine::SetDebugWriteWatch`) lets the loader
+  log every layout and page-plane write with the stream entry it was drawing
+  (`Game::DebugLogLayoutWrites`), so an object's footprint is the cells its
+  handler wrote -- some of which a later object may draw over -- in one load.
+- **`Editor/Smb3LevelEditor`** (view-only until step 4) replaces the SMB3
+  tab's played-through-the-pack picture for a pack's SMB3 levels: the area
+  from its own bytes, every object outlined and named on hover (an object
+  that draws nothing, or a screen exit, tagged at its place), the sprites
+  marked and named, a click picks an entry (the picked object's own cells
+  shaded), the inspector has the area's header fields, the picked entry and
+  every object and sprite. Right-click "Play from here" and the tests' marks
+  work as in the SMB1 editor (a pack SMB3 level's marks keyed by area: the
+  one its test starts in is area 0). A level saved before step 1 is trimmed
+  to its streams' ends when opened (`Packs::TrimSmb3Area`).
+- **Checks -- `SMASEditor --self-test --smb3-only`:**
+  - 1-1 drawn from its own bytes is the game's own picture of it
+    (`BuildCanvas` through 1-1's panel): 0 pixels differ.
+  - The outlines, over 207 horizontal vanilla areas: of 10,399 objects, 9,606
+    lose exactly their visible cells (those no later object writes) when
+    taken out; the other 793 lose only cells a later object writes with them
+    or without them -- an object that reads the tiles already there draws
+    differently once one before it is gone; 0 otherwise.
+  - A/B: every write put one object back, 10,020 are unexplained.
+  - The full self-test is unchanged (39 checks).

@@ -116,6 +116,7 @@ void Game::RunLevelLoader(uint8_t a, uint8_t x, uint8_t y) {
     loader.SetDebugStreamLog(debugStreamLog_);
     debugLoaderLeft_ = debugLoaderBudget_;
     if (debugLoaderBudget_ != 0) loader.SetDebugWriteBudget(&debugLoaderLeft_);
+    if (debugLayoutWrites_ != nullptr) loader.SetDebugWriteWatch(&Game::DebugWatchLayoutWrite, this);
     try {
         loader.Run(a, x, y);
     } catch (const LevelLoader::NotTranslated& e) {

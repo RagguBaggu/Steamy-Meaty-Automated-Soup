@@ -9,6 +9,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMB3/Game.h"
 #include "Packs/PlaySpec.h"
+#include "Packs/Smb3Area.h"
 #include "Platform/Machine.h"
 
 namespace Editor {
@@ -511,6 +512,65 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
             DrawTile(canvas, bg, x * 16 + 8, y * 16 + 8, rom16(tiles + 6));
         }
     }
+    return canvas;
+}
+
+std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
+                                                  uint8_t tileset, std::string& error) {
+    const std::optional<Packs::Smb3AreaData> data = Packs::DecodeSmb3Area(area, tileset, error);
+    if (!data) return std::nullopt;
+    // A Toad house has no list: any list does for the load ($00, $FF).
+    static const std::vector<uint8_t> kNoSprites{0x00, 0xFF};
+    const std::vector<uint8_t>& sprites = area.sprites.empty() ? kNoSprites : area.sprites;
+    if (area.level.size() > kScratchSpritesAt - kScratchObjectsAt || sprites.size() > 0x4000) {
+        error = "the area is too long to draw";
+        return std::nullopt;
+    }
+    machine.bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
+    machine.bus.MapROMRegion(kScratchSpritesAt, sprites.data(), sprites.size());
+    if (machine.bus.Read8(kScratchObjectsAt + 8) & 0x10) {
+        error = "a vertical area: its canvas comes later";
+        return std::nullopt;
+    }
+    std::optional<Smb3Stage> stage = StageSmb3(cart, machine, kScratchObjectsAt, kScratchSpritesAt, tileset, 0, error);
+    if (!stage) return std::nullopt;
+    // (StageSmb3's play may have left the bank as it found it; map it again.)
+    machine.bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
+    std::vector<uint32_t> stream;
+    std::vector<Games::SMB3::Game::LayoutWrite> writes;
+    Games::SMB3::Game& game = cart.Smb3();
+    game.DebugLogObjectStream(&stream);
+    game.DebugLogLayoutWrites(&writes);
+    std::optional<Smb3Layout> layout = LoadSmb3Layout(cart, machine, *stage, area.level, error);
+    game.DebugLogLayoutWrites(nullptr);
+    game.DebugLogObjectStream(nullptr);
+    if (!layout) return std::nullopt;
+    Smb3AreaCanvas canvas;
+    canvas.objects.resize(data->objects.size());
+    // Each stream entry is an object, by its offset.
+    std::map<uint32_t, size_t> byOffset;
+    for (size_t i = 0; i < data->objects.size(); ++i) byOffset[kScratchObjectsAt + data->objects[i].offset] = i;
+    std::vector<std::vector<bool>> seen(data->objects.size());
+    for (const Games::SMB3::Game::LayoutWrite& w : writes) {
+        if (w.entry >= stream.size()) continue;
+        const auto it = byOffset.find(stream[w.entry]);
+        if (it == byOffset.end()) continue; // (the $FF: what follows the stream)
+        const uint32_t at = w.offset >= 0x2000 ? w.offset - 0x2000u : w.offset; // (its page plane: the same cell)
+        const int screen = static_cast<int>(at / 0x1B0), rem = static_cast<int>(at % 0x1B0);
+        const int column = screen * 16 + rem % 16, row = rem / 16;
+        if (screen >= layout->screens || row >= Smb3Layout::kRows) continue;
+        std::vector<bool>& mark = seen[it->second];
+        if (mark.empty()) mark.assign(static_cast<size_t>(layout->Columns()) * Smb3Layout::kRows, false);
+        if (mark[static_cast<size_t>(column) * Smb3Layout::kRows + static_cast<size_t>(row)]) continue;
+        mark[static_cast<size_t>(column) * Smb3Layout::kRows + static_cast<size_t>(row)] = true;
+        Smb3Footprint& f = canvas.objects[it->second];
+        if (f.Empty()) f.x0 = f.x1 = column, f.y0 = f.y1 = row;
+        f.x0 = std::min(f.x0, column), f.x1 = std::max(f.x1, column), f.y0 = std::min(f.y0, row), f.y1 = std::max(f.y1, row);
+        f.cells.emplace_back(column, row);
+    }
+    canvas.picture = RenderSmb3Cells(*layout, *stage, machine.bus, 0, 0, layout->Columns(), Smb3Layout::kRows);
+    canvas.stage = std::move(*stage);
+    canvas.layout = std::move(*layout);
     return canvas;
 }
 

@@ -82,6 +82,11 @@ size_t Smb3ObjectSize(uint8_t tileset, uint8_t b0, uint8_t b2);
 // (with `why`) when a stream does not end exactly at its $FF.
 std::optional<Smb3AreaData> DecodeSmb3Area(const Smb3Area& area, uint8_t tileset, std::string& why);
 
+// `area` cut back to its streams' ends, in `tileset`: the level data to its
+// $FF, the sprite list to its (packs made before E7 step 1 copied 8 KB past
+// each area's start). False when a stream has no end to cut at.
+bool TrimSmb3Area(Smb3Area& area, uint8_t tileset);
+
 // The level data at `address` on the cartridge, read as the loader reads it
 // in `tileset`: its length to its $FF, 0 when there is none in its bank.
 size_t Smb3LevelLength(const Soup::Bus& bus, uint32_t address, uint8_t tileset);

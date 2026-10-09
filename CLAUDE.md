@@ -1032,6 +1032,11 @@ here.
   (`Editor::StageSmb3` / `LoadSmb3Layout` / `RenderSmb3Cells`), and
   `Tools/Smb3Catalog/make_tables.py` writes the measurements into
   `Source/Packs/Generated/Smb3Catalog.inc`. `Smb3AreaCheck --catalog`.
+  Step 3, the canvas: `Editor::BuildSmb3AreaCanvas` draws an area from its
+  own bytes, each object's outline being the cells its handler wrote
+  (`Game::DebugLogLayoutWrites`, over `RegisterMachine::SetDebugWriteWatch`);
+  `Editor/Smb3LevelEditor` shows a pack's SMB3 levels with them, view-only
+  until step 4. `SMASEditor --self-test --smb3-only`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

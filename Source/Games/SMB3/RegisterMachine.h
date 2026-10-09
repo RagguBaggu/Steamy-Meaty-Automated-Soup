@@ -151,6 +151,14 @@ public:
     // tool feeding the loader made-up data, some of which the game's own code
     // loops on for good (Tools/Smb3AreaCheck --sweep). Null: no limit.
     void SetDebugWriteBudget(uint64_t* budget) { writeBudget_ = budget; }
+    // Debug, not in the cartridge: every write this unit makes, its address
+    // (24-bit) and value, before it lands. For a tool that wants to know what
+    // a routine wrote (Game::DebugLogLayoutWrites). Null: none.
+    using WriteWatch = void (*)(void* context, uint32_t address, uint8_t value);
+    void SetDebugWriteWatch(WriteWatch watch, void* context) {
+        writeWatch_ = watch;
+        writeWatchContext_ = context;
+    }
 
 protected:
     IoHook ioHook_ = nullptr;
@@ -160,6 +168,8 @@ protected:
     HostHook hostHook_ = nullptr;
     void* hostContext_ = nullptr;
     uint64_t* writeBudget_ = nullptr;
+    WriteWatch writeWatch_ = nullptr;
+    void* writeWatchContext_ = nullptr;
     void HostCall(uint32_t address) {
         if (hostHook_ == nullptr) Untranslated("a call into Game (no host)");
         hostHook_(hostContext_, address);
@@ -174,6 +184,7 @@ protected:
     void W8(uint32_t address, uint8_t value) {
         if (writeBudget_ != nullptr && (*writeBudget_)-- == 0) Untranslated("the debug write budget");
         address &= 0xFFFFFF;
+        if (writeWatch_ != nullptr) writeWatch_(writeWatchContext_, address, value);
         // The I/O area as the oracle decodes it ($2000-$7FFF of banks
         // $00-$3F and $80-$BF), so a stray store is logged on both sides.
         if (ioHook_ != nullptr && ((address >> 16) & 0x7F) < 0x40) {

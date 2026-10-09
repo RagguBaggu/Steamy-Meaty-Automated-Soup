@@ -205,6 +205,20 @@ int Smb3TileReward(const Soup::Bus& bus, uint8_t tile) {
     return -1;
 }
 
+bool TrimSmb3Area(Smb3Area& area, uint8_t tileset) {
+    const std::optional<size_t> end =
+        Walk([&](size_t k) { return area.level[k]; }, area.level.size(), tileset, nullptr, nullptr);
+    if (!end) return false;
+    area.level.resize(*end + 1);
+    if (!area.sprites.empty()) {
+        size_t k = 1;
+        while (k < area.sprites.size() && area.sprites[k] != 0xFF) k += 3;
+        if (k >= area.sprites.size()) return false;
+        area.sprites.resize(k + 1);
+    }
+    return true;
+}
+
 size_t Smb3LevelLength(const Soup::Bus& bus, uint32_t address, uint8_t tileset) {
     const size_t room = 0x10000 - (address & 0xFFFF); // to the bank's end: the loader's pointer never crosses it
     const std::optional<size_t> end =

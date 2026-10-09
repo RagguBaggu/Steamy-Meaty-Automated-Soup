@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -154,6 +155,30 @@ std::optional<Smb3Layout> LoadSmb3Layout(Games::SMAS::Cartridge& cart, Platform:
 // colour: a canvas from its top-left, whole screens wide.
 LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, const Soup::Bus& bus, int column, int row,
                             int columns, int rows);
+
+// One SMB3 area as the game builds it from the area's own bytes (E7 step 3):
+// the bytes put in the last free bank, the tileset staged from them
+// (StageSmb3: the area's own graphics and palette), and the loader run on
+// them alone with its object stream and its layout writes logged
+// (Game::DebugLogObjectStream / DebugLogLayoutWrites). Every object's
+// footprint is the cells its handler wrote -- a later object may draw over
+// some of them -- so the outlines are the game's own. Horizontal areas; a
+// vertical one is refused for now. Leaves the cartridge mid-level and the
+// bytes in the bank: the caller powers on and clears them
+// (Packs::ClearExpansion).
+struct Smb3Footprint {
+    std::vector<std::pair<int, int>> cells; // (column, row), each once
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;   // their box, in metatiles (x1 < x0: none)
+    bool Empty() const { return x1 < x0; }
+};
+struct Smb3AreaCanvas {
+    LevelCanvas picture;                // the layout's 27 rows, every screen
+    Smb3Stage stage;
+    Smb3Layout layout;
+    std::vector<Smb3Footprint> objects; // by Packs::Smb3AreaData::objects index
+};
+std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
+                                                  uint8_t tileset, std::string& error);
 
 // `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
 // layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from

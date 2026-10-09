@@ -234,6 +234,16 @@ public:
     // Debug: the level loader's writes, at most `budget` per load (null: no
     // limit) -- RegisterMachine::SetDebugWriteBudget.
     void DebugLoaderWriteBudget(uint64_t budget) { debugLoaderBudget_ = budget; }
+    // Debug: every write the level loader makes to the layout and its page
+    // plane ($7E2000-$7E5FFF), with the object-stream entry it was drawing
+    // (its index in DebugLogObjectStream's log, which must be set too; the
+    // tileset's own fill before the first entry is left out). The cells each
+    // object's handler writes: the editor's object outlines (E7 step 3).
+    struct LayoutWrite {
+        uint32_t entry;   // the stream entry
+        uint16_t offset;  // from $7E2000: 0-$1FFF the layout, $2000-$3FFF its page plane
+    };
+    void DebugLogLayoutWrites(std::vector<LayoutWrite>* log) { debugLayoutWrites_ = log; }
 
     // Opt-in changes from the cartridge's behaviour (the app's Enhancements
     // menu): faithful defaults, set by the app before each frame, never read
@@ -865,6 +875,8 @@ private:
     std::function<void(bool after)> debugFrameHook_; // SetDebugFrameHook
     std::vector<uint32_t>* debugStreamLog_ = nullptr; // DebugLogObjectStream
     uint64_t debugLoaderBudget_ = 0;                  // DebugLoaderWriteBudget (0: none)
+    std::vector<LayoutWrite>* debugLayoutWrites_ = nullptr; // DebugLogLayoutWrites
+    static void DebugWatchLayoutWrite(void* context, uint32_t address, uint8_t value);
     uint64_t debugLoaderLeft_ = 0;
     Options options_;                                // SetOptions
     // The check catalogue (Randomizer.cpp): the map panel the level being

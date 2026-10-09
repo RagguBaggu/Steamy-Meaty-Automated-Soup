@@ -96,6 +96,14 @@ bool Game::DebugCallRoutine(uint32_t address, uint8_t a) {
     }
 }
 
+void Game::DebugWatchLayoutWrite(void* context, uint32_t address, uint8_t) {
+    Game* game = static_cast<Game*>(context);
+    if (game->debugStreamLog_ == nullptr || game->debugStreamLog_->empty()) return; // (the tileset's fill)
+    if ((address & 0xFF0000) != 0x7E0000 || (address & 0xFFFF) < 0x2000 || (address & 0xFFFF) >= 0x6000) return;
+    game->debugLayoutWrites_->push_back({static_cast<uint32_t>(game->debugStreamLog_->size() - 1),
+                                         static_cast<uint16_t>((address & 0xFFFF) - 0x2000)});
+}
+
 bool Game::DebugRunLoader(uint32_t level, uint32_t sprites, uint8_t tileset, uint8_t world) {
     for (uint32_t a : {0x12u, 0x0210u, 0x0211u, 0x13u, 0x0216u, 0x0217u, 0x23u, 0x24u, 0x25u, 0x7E3966u, 0x7E3965u, 0x7E3964u}) {
         W8(a, 0x00);
@@ -129,6 +137,7 @@ bool Game::DebugCallRoutineInner(uint32_t address, uint8_t a) {
             loader.SetDebugStreamLog(debugStreamLog_);
             debugLoaderLeft_ = debugLoaderBudget_;
             if (debugLoaderBudget_ != 0) loader.SetDebugWriteBudget(&debugLoaderLeft_);
+            if (debugLayoutWrites_ != nullptr) loader.SetDebugWriteWatch(&Game::DebugWatchLayoutWrite, this);
             try {
                 loader.Run(a, 0x00, R8(0x03));
             } catch (const LevelLoader::NotTranslated& e) {
