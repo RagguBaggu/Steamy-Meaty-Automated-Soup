@@ -1335,7 +1335,10 @@ here.
   which the Director's engines outlive, so their banks now survive it
   (`SetGuestBank(..., outsideSnapshots)`); and guest players have a
   quicksand kind (`Guest::Tile::Quicksand`, SMB2's), SMB3's own quicksand
-  running for SMB3's guests.
+  running for SMB3's guests. **R6.5 (polish, plan §21) has started:** an
+  SMB3 host's water is reported by the cell (`CODE_23C4BA`'s test), and
+  SMB1/SMBLL's and SMB2's characters swim in it (SMB2's with a swim of the
+  host side's making) and hop out of the surface (`--only guestwater`).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

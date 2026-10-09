@@ -287,7 +287,7 @@ as the host has them -- including R4's level ends and the checks.
 | **R6.2** | Transitions and ends: pipes, vines, doors, jars, flagpole, axe, goal, death and restart, through the host's own code. | Every exit of the pairing's host levels reached by the guest in a sweep, R4 detours and checks unchanged. |
 | **R6.3** | The other hosts for the first character, then the other characters (SMB1/SMBLL Mario and Luigi, SMB3 Luigi, SMB2's four), with their terrain tables and hooks. | Each character × host pair passes R6.0-R6.2's scripts. |
 | **R6.4** | The seed panel's "Always play as" enabled; a Mario randomizer "from every game's cast" option. | A run played through with a chosen character. |
-| **R6.5** | Polish: sprite order, HUD gauges, a second SPC if an effect is missing, water and host-only physics. | Play-testing. |
+| **R6.5** | Polish: sprite order, HUD gauges, a second SPC if an effect is missing, water and host-only physics. | Play-testing. In progress: §21. |
 
 ## 12. Verification
 
@@ -1148,3 +1148,59 @@ Not yet seen: a whole SMB2 level, boss included, finished by another game's
 character. The pieces are SMB2's own routines, but a level may still ask for
 something only SMB2's characters have -- the power jump's height, Peach's
 float -- which only a playthrough will show.
+
+## 21. R6.5 polish
+
+What R6.5 listed, and where each stands:
+
+- **Sprite order:** done in R6.2 (`GuestObj::before`, his OAM rank).
+- **A second SPC:** parked. Every guest effect so far plays on the host's
+  free channels, and no missing effect has been reported.
+- **Water:** done (21.1).
+- **Host-only physics:** quicksand was done in §19. Ice and conveyors are
+  next.
+- **HUD gauges** (SMB2's hearts, SMB3's P-meter): not started.
+
+### 21.1 Water (2026-10-09)
+
+Until now only whole-level water reached a guest (SMB1's underwater
+levels, §15). SMB3's levels have water by the cell, and SMB2's characters
+had no swim at all.
+
+- **SMB3 as a host reports its water** (`SMB3/GuestPlayerHost.cpp`). A
+  cell is water by `CODE_23C4BA`'s own test: a tile below its page's floor,
+  other than `$D7`, above `DATA_21AD84`'s threshold for the level's tile
+  group (`$0560`) and page. The `$E0/$E1` currents count too. A whole
+  water level (`$0584 == $FF`) is `PlayerHostView::water`.
+- **SMB1's and The Lost Levels' characters** (`Guest/SmbPlayerGuest.inc`)
+  swim wherever the cell at their body is water, not just in a whole water
+  level. Coming out of the top rising, with the jump button held, they take
+  their own standing jump (`$FC`, `DATA_03B4A4`'s first). SMB1 has no surface
+  to leave, so this is the nearest thing to SMB3's player hopping out.
+  `gpeInWater_` is the last frame's answer.
+- **SMB2's characters** (`SMB2U/GuestPlayer.cpp`, `Swim`) get a swim of the
+  host side's making, because SMB2 has none:
+  - the jump button (A folded onto B, as SMB2 folds it) strokes upward at 2
+    px a frame;
+  - the speed eases back toward a 1 px sinking speed;
+  - it is held in the port's own `swimSpeed_` because SMB2's gravity would
+    eat a stroke;
+  - leaving the water rising, with the button held, is his own standing jump
+    (`$054E`).
+
+  This also applies in SMB1's underwater levels, which SMB2's characters
+  used to walk along the bottom of.
+- SMB3's own characters never play SMB3 as guests, and no other host has
+  water by the cell, so the SMB3 guest's band has no water tile.
+
+Tests:
+
+- `RandomizerCheck --only guestwater`, also part of `--only guestmatrix`
+  for every character from another game in an SMB3 host. On SMB3's
+  flattened 1-1 with six rows of the plains' `$DB` water over the floor,
+  each character swims (by his own game's rules where it has them), his
+  strokes lift him, and stroking up out of the surface lifts his feet clear
+  of it by at least a tile. A stroke alone never does.
+- SMB1's 2-2 check now covers SMB2's characters too.
+- A/B: with the host's water cells off, all four `guestwater` characters
+  fail.

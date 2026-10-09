@@ -1251,6 +1251,7 @@ private:
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
     std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     bool levelIntro_ = false; // TakeLevelIntro
+    bool gpeInWater_ = false; // SmbPlayerGuest.inc: a guest player engine in water last frame (R6.5)
     void LevelPreviewIntro(); // GameModes.cpp: the preview as AP2 2c's intro
     bool exitToShellRequested_ = false;
     DebugPlacementHook debugObjectHook_, debugSpriteHook_; // SetDebugPlacementHooks

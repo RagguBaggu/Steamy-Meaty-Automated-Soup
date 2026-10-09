@@ -95,9 +95,20 @@ void Game::GuestPlayerEngineBand(const Guest::PlayerHostView& view) {
     unknownRAM071B_ = static_cast<uint8_t>(rightEdge >> 8);
     unknownRAM071D_ = static_cast<uint8_t>(rightEdge);
     scratch0042_ = static_cast<uint16_t>(cameraX);
-    // A whole level underwater swims (SetJumpAndGravityValues, the pose).
-    currentLevelType_ = view.water ? 0x00 : 0x01;
-    underwaterLevelFlag_ = view.water ? 0x01 : 0x00;
+    // A whole level underwater swims (SetJumpAndGravityValues, the pose) --
+    // and so does a water cell of the host's, where his body is (R6.5: an
+    // SMB3 host's water). Rising out of it with the jump button held, he
+    // takes his own jump off the surface (SMB1 has no surface to leave; this
+    // is the nearest, as SMB3's player hops out).
+    const int px = (playerXPosHi_ << 8) | playerXPosLo_;
+    const int py = ((playerYPosHi_ << 8) | playerYPosLo_) - 0x100 + gpeBandTop_; // (as State() reports him)
+    const bool water = view.water || (view.tileAt && view.tileAt(px + 8, py + 0x18) == Guest::Tile::Water);
+    if (gpeInWater_ && !water && static_cast<int8_t>(playerYSpeed_) < 0 && ((view.padHi | view.padLo) & 0x80) != 0) { // (B or A)
+        playerYSpeed_ = 0xFC; // a standing jump's (DATA_03B4A4's first)
+    }
+    gpeInWater_ = water;
+    currentLevelType_ = water ? 0x00 : 0x01;
+    underwaterLevelFlag_ = water ? 0x01 : 0x00;
 }
 
 uint8_t Game::GuestPlayerEngineMetatile(Guest::Tile kind) const {

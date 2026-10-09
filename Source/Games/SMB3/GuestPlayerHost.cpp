@@ -45,6 +45,7 @@ constexpr uint32_t kProbeRestored[] = {Ram::Level_Player_XPosLo, Ram::Level_Play
                                        Ram::Level_ConsecutiveEnemiesStompedCounter, Ram::Level_Player_BigInSmallSpaceFlag};
 constexpr uint8_t kTileCoin = 0x40;         // CODE_23D4FC's coin, in every tileset
 constexpr uint32_t kDATA_21EC03 = 0x21EC03; // CODE_23D567's bumpable ranges: lengths,
+constexpr uint32_t kDATA_21AD84 = 0x21AD84; // CODE_23C4BA's water thresholds: per tile group ($0560) * 4 + page
 constexpr uint32_t kDATA_21EC13 = 0x21EC13; // first tiles,
 constexpr uint32_t kDATA_21EC1B = 0x21EC1B; // and the probes each answers
 constexpr uint32_t kDATA_21EC23 = 0x21EC23; // (the probe's bit)
@@ -101,12 +102,19 @@ Guest::PlayerEngine* Game::GuestPlayerAcquire() {
 // A coin is CODE_23D4FC's $40; a block is a solid tile CODE_23D567 would
 // bump from below with the head's probe (X = 1): its ranges from the
 // from-below entry down, and that probe's bit.
+//
+// Water (R6.5) is CODE_23C4BA's: a tile below its page's floor threshold,
+// other than $D7, above DATA_21AD84's threshold for this tile group and page
+// (the $E0/$E1 currents too).
 Guest::Tile Game::GuestPlayerTileAt(int x, int y) const {
     const uint8_t tile = GuestLevelTile(x, y);
     if (tile == kTileCoin) {
         return Guest::Tile::Coin;
     }
     const Guest::Tile t = GuestTileAt(x, y);
+    if (t == Guest::Tile::Empty && tile != 0xD7 && tile > R8(kDATA_21AD84 + R8(0x0560) * 4u + (tile >> 6))) {
+        return Guest::Tile::Water;
+    }
     if (t == Guest::Tile::Top && (y & ~0x0F) < guestPlayerFeet_ - 4) {
         return Guest::Tile::Empty;
     }
@@ -132,7 +140,7 @@ Guest::PlayerHostView Game::GuestPlayerView() const {
     v.tileAt = [this](int x, int y) { return GuestPlayerTileAt(x, y); };
     v.padHi = guestPadHi_;
     v.padLo = guestPadLo_;
-    v.water = false;
+    v.water = R8(0x0584) == 0xFF; // (CODE_23C4BA: every probe in water)
     v.oamOrder = guestPlayerOamFirst_;
     return v;
 }

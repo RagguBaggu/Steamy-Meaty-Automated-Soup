@@ -9717,8 +9717,9 @@ void CheckGuestPlayerHostMotions() {
         std::snprintf(what, sizeof what, "dropped onto SMB1's moving platform he rides it (%d frames on top, carried %d px)", onFrames, maxX - minX);
         Check(onFrames > 150 && maxX - minX > 8, what);
     }
-    // Water: 2-2, swum by SMB3's rules. (SMB2 has no water.)
-    if (!GuestIsSmb2()) {
+    // Water: 2-2, swum by his own game's rules -- or, for SMB2's characters,
+    // whose game has none, by the swim the host side gives them (R6.5).
+    {
         Rig r;
         r.smb1GuestPlayer = static_cast<int8_t>(g_guestWho);
         r.smb1GuestPowerUp = 1;
@@ -9740,9 +9741,9 @@ void CheckGuestPlayerHostMotions() {
             high = std::min(high, g->State().y);
         }
         r.Shot("guest_player_water");
-        std::snprintf(what, sizeof what, "2-2 underwater: he swims by SMB3's rules (swimming: %s), strokes lifting him (%d -> %d) but not out of the water's top",
-                      swimming ? "yes" : "no", low, high);
-        Check(ok && swimming && high < low - 0x10 && high >= 0x00, what);
+        std::snprintf(what, sizeof what, "2-2 underwater: he swims (%s), strokes lifting him (%d -> %d) but not out of the water's top",
+                      GuestIsSmb2() ? "SMB2 has none: the host side's" : swimming ? "his own game's: yes" : "his own game's: NO", low, high);
+        Check(ok && (swimming || GuestIsSmb2()) && high < low - 0x10 && high >= 0x00, what);
     }
 }
 
@@ -11401,6 +11402,75 @@ void CheckGuestPlayerSmb2Hands() {
     }
 }
 
+// R6.5: an SMB3 host's water, a band of it over SMB3's flattened 1-1 (the
+// plains' water tile, CODE_23C4BA's): he swims there by his own game's rules
+// (SMB2's characters by the host side's), strokes lift him, and stroking out
+// of the surface he hops clear of it, as SMB3's player does.
+void CheckGuestPlayerSmb3Water() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- %s%s%s--\n", "R6.5: an SMB3 host's water: ", Randomizer::CharacterName(g_guestWho), " ");
+    char what[300];
+    auto w8 = [](Rig& r, uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    Rig r;
+    if (!EnterSmb3AsGuest(r, g_guestWho, 1, "smas_randomizer_check_smb3_water")) {
+        Check(false, "SMB3's 1-1 with another game's character");
+        return;
+    }
+    auto* g = GuestOf(r);
+    for (int f = 0; f < 60; ++f) r.Frame(0);
+    const int py = static_cast<int16_t>(w8(r, Ram::Level_Player_YPosLo) | (w8(r, Ram::Level_Player_YPosHi) << 8));
+    const int feetRow = (py + 0x20) >> 4;
+    const uint8_t solid = w8(r, Ram::Global_Map16WallTileAttributeTable);
+    // The plains' water tile: page 3, above DATA_21AD84's threshold, below the floor.
+    const uint8_t group = static_cast<uint8_t>(w8(r, 0x0560));
+    uint8_t water = 0;
+    for (int t = r.bus.Read8(0x21AD84 + group * 4u + 3) + 1; t < w8(r, Ram::Global_Map16FloorTileAttributeTable + 3) && water == 0; ++t) {
+        if (t != 0xD7 && t != 0xE0 && t != 0xE1) water = static_cast<uint8_t>(t);
+    }
+    const int surfaceRow = feetRow - 6;
+    auto stage = [&] {
+        FlattenSmb3(r, feetRow, solid);
+        for (uint32_t screen = 0; screen < 4; ++screen) {
+            const uint32_t base = r.bus.Read8(0x218200 + screen * 2) | (r.bus.Read8(0x218201 + screen * 2) << 8);
+            for (int row = surfaceRow; row < feetRow; ++row) {
+                const uint32_t rowBase = (row >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(row) * 16) & 0xF0);
+                for (uint32_t c = 0; c < 16; ++c) r.bus.Write8(0x7E0000u | ((base + rowBase + c) & 0xFFFF), water);
+            }
+        }
+    };
+    for (int f = 0; f < 40; ++f) {
+        stage();
+        r.Frame(0);
+    }
+    // Strokes: the jump button every 12 frames.
+    const int low = g->State().y;
+    int high = low;
+    bool swimming = false;
+    for (int f = 0; f < 60; ++f) {
+        stage();
+        r.Frame((f % 12) < 2 ? Input::kA : 0);
+        swimming = swimming || GuestSwimming(g);
+        high = std::min(high, g->State().y);
+    }
+    const bool stroked = high < low - 0x10;
+    // Out of the surface: stroking up with the button held at the top.
+    int top = g->State().y;
+    for (int f = 0; f < 180; ++f) {
+        stage();
+        r.Frame((f % 10) < 6 ? Input::kA : 0);
+        top = std::min(top, g->State().y);
+    }
+    const int surfaceY = surfaceRow * 16;
+    const bool hopped = top + 0x20 <= surfaceY - 0x10; // (a stroke alone never lifts his feet out)
+    r.Shot("guest_player_smb3_water");
+    std::snprintf(what, sizeof what,
+                  "%s in an SMB3 host's water (tile $%02X): swims (%s), strokes lift him (%d -> %d), and he hops out of the surface "
+                  "(feet %d px above it)",
+                  Randomizer::CharacterName(g_guestWho), water,
+                  GuestIsSmb2() ? "the host side's" : swimming ? "his own game's" : "NO", low, high, surfaceY - (top + 0x20));
+    Check(water != 0 && (swimming || GuestIsSmb2()) && stroked && hopped, what);
+}
+
 // The other guests in SMB2's 4-1: each stands, runs and scrolls it.
 void CheckGuestPlayerSmb2HostOthers() {
     std::printf("\n-- R6.3: SMB2 as the host: the other games' characters in SMB2's 4-1 --\n");
@@ -11648,6 +11718,7 @@ void CheckGuestPlayerMatrix() {
             CheckGuestPlayerSmb3Host();
             CheckGuestPlayerSmb3Contact();
             CheckGuestPlayerSmb3Transitions();
+            CheckGuestPlayerSmb3Water();
         }
         if (game != 2) {
             CheckGuestPlayerSmb2Host();
@@ -13325,6 +13396,14 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2HostTransitions();
         g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
+    } else if (g_only == "guestwater") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Mario,
+                               Randomizer::Character::Smb2Peach}) {
+            g_guestWho = who;
+            CheckGuestPlayerSmb3Water();
+        }
+        g_guestWho = Randomizer::Character::Smb2Mario; // (SMB1's 2-2, and its water's top)
+        CheckGuestPlayerHostMotions();
     } else if (g_only == "smb2hands") {
         for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::Smb1Luigi, Randomizer::Character::SmbllMario,
                                Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb3Mario, Randomizer::Character::Smb3Luigi}) {

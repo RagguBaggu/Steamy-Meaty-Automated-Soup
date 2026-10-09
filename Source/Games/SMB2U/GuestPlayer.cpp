@@ -156,6 +156,7 @@ public:
         liftPressed_ = (press1 & 0x40) != 0;
         hits_ = {};
         game_->GuestPlayerEngineFrame();
+        Swim(view, static_cast<uint8_t>(press1 | (press2 & 0x80))); // (A folded onto B, as SMB2U_CombineButtonInputs folds it)
         // CODE_1284BE threw the stand-in: the host throws its own.
         threw_ = carrying0 && R8(Ram::Player_CarryingSomethingFlag) == 0;
         throwXSpeed_ = static_cast<int8_t>(R8(Ram::NorSpr_XSpeed + kHeldSlot));
@@ -171,6 +172,33 @@ public:
     void PushX(int x, bool stop) override {
         SetX(x);
         if (stop) W8(Ram::Player_XSpeed, 0x00);
+    }
+
+    // Water (R6.5): SMB2 has no swimming, so the host's water is swum as
+    // SMB1's is -- the jump button strokes upward (2 px a frame), the fall is
+    // a slow sink (1 px), a jump off the bottom is no more than a stroke --
+    // and leaving it rising with the button held is his own standing jump,
+    // out onto the bank.
+    void Swim(const Guest::PlayerHostView& view, uint8_t press1) {
+        const bool water = view.water || (view.tileAt && view.tileAt(X() + 8, Y() + 0x18) == Guest::Tile::Water);
+        if (water) {
+            // His own speed, not SMB2's: its gravity would eat a stroke.
+            if (press1 & 0x80) {
+                swimSpeed_ = -0x20;
+                W8(Ram::Player_InAirFlag, 0x01);
+            } else if (R8(Ram::Player_InAirFlag) == 0) {
+                swimSpeed_ = 0; // (on the bottom)
+            } else if (swimSpeed_ < 0x10) {
+                ++swimSpeed_;
+            }
+            if (R8(Ram::Player_InAirFlag) != 0) W8(Ram::Player_YSpeed, static_cast<uint8_t>(swimSpeed_));
+        } else {
+            if (inWater_ && swimSpeed_ < 0 && ((view.padHi | view.padLo) & 0x80) != 0) {
+                W8(Ram::Player_YSpeed, R8(Ram::Player_StandingJumpSpeed));
+            }
+            swimSpeed_ = static_cast<int8_t>(R8(Ram::Player_YSpeed));
+        }
+        inWater_ = water;
     }
 
     // His heart containers (0-2): two hearts and one more each, full.
@@ -456,7 +484,8 @@ private:
     Hits hits_;
     std::array<uint8_t, 3> sound_{};
     int windowLeft_ = 0, windowTop_ = 0, cameraY_ = 0, hostCameraY_ = 0, dx_ = 0, walkTick_ = 0;
-    bool windowSet_ = false, behind_ = false, liftPressed_ = false, threw_ = false;
+    bool windowSet_ = false, behind_ = false, liftPressed_ = false, threw_ = false, inWater_ = false;
+    int8_t swimSpeed_ = 0;
     int throwXSpeed_ = 0, throwYSpeed_ = 0;
     uint8_t lastHi_ = 0, lastLo_ = 0, oamOrder_ = 0xFF;
 };
