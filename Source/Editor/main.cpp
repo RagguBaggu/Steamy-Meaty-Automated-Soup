@@ -2195,6 +2195,220 @@ int main(int argc, char** argv) {
                       s12.reached && s12.words == 0 && s12.all == 0 && s12.objTags == 0 && placed > 100 && misplaced == 0,
                   what);
         }
+        // E9 step 7, the done-when: a pack past the VRAM budget. Four BG pages
+        // of 1,024 tiles, every tile's pixels its own (4,096 distinct tiles;
+        // VRAM holds 2,048 4bpp tiles at most), each page in colours of its
+        // own; every metatile of SMB1 1-1, SMB2 1-1 and SMB3 1-1 banked word
+        // by word across the four. In play, every tagged BG1 pixel the
+        // picture shows must be the page's tile's pixel there (SMB1 and SMB2:
+        // the word's tile and flips, modelled), and all four pages show; SMB3,
+        // whose BG1 scroll at a frame's end is its status bar's, is held to
+        // its pages' colours above the bar. Then where, for SMB1 and SMB3:
+        // only the metatiles whose Map16 words are their own banked, every
+        // tagged word must hold one of them (as SMB2's check above).
+        if (cart && !mapsOnly && !startOnly && !smb3Only) {
+            auto find = [&](const EditorGame& g, const char* name) -> const Randomizer::LevelEntry* {
+                for (const Randomizer::LevelEntry& e : Randomizer::Levels(g.index)) {
+                    if (LevelName(g.index, e) == name) return &e;
+                }
+                return nullptr;
+            };
+            auto pagePixel = [](int k, int n, int p) {
+                uint32_t h = static_cast<uint32_t>((k * 1024 + n) * 64 + p);
+                h ^= h >> 7;
+                h *= 0x9E3779B1u;
+                h ^= h >> 15;
+                return static_cast<uint8_t>(1 + h % 15);
+            };
+            // Page k's colour for index i (every row alike): red 16 + i, green
+            // 4 + 6k, blue 3 -- a blue no level here has (the controls below).
+            auto pageColour = [](int k, int i) { return static_cast<uint16_t>((16 + i) | ((4 + 6 * k) << 5) | (3 << 10)); };
+            std::vector<Packs::GfxPage> pages(4);
+            std::set<std::vector<uint8_t>> distinct;
+            for (int k = 0; k < 4; ++k) {
+                pages[k].tiles.resize(Packs::kGfxPageTiles * 32);
+                for (int n = 0; n < static_cast<int>(Packs::kGfxPageTiles); ++n) {
+                    std::array<uint8_t, 64> px{};
+                    for (int p = 0; p < 64; ++p) px[static_cast<size_t>(p)] = pagePixel(k, n, p);
+                    Packs::EncodeTile(px, 4, pages[k].tiles.data() + n * 32);
+                    distinct.insert(std::vector<uint8_t>(pages[k].tiles.begin() + n * 32, pages[k].tiles.begin() + n * 32 + 32));
+                }
+                for (int i = 0; i < 128; ++i) pages[k].colours.push_back(pageColour(k, i % 16));
+            }
+            // A pixel's page and index, from its colour (none: -1).
+            auto decode = [](uint32_t rgba, int& k, int& i) {
+                const int r = static_cast<int>(rgba & 0xFF) >> 3, g = static_cast<int>((rgba >> 8) & 0xFF) >> 3, b = static_cast<int>((rgba >> 16) & 0xFF) >> 3;
+                if (b != 3 || r < 17 || g < 4 || (g - 4) % 6 != 0 || g > 22) return false;
+                k = (g - 4) / 6, i = r - 16;
+                return true;
+            };
+            uint32_t smb3Level = 0;
+            uint8_t smb3Tileset = 0;
+            if (const Randomizer::LevelEntry* e = find(kSmb3, "1-1")) {
+                Packs::PanelContent content;
+                content.vanilla = e->id;
+                uint32_t sprites = 0;
+                std::string error;
+                Packs::VanillaPanels(machine.bus)(content, smb3Tileset, smb3Level, sprites, error);
+            }
+            auto bankAll = [](Packs::Reskin& r, uint32_t keyBase, uint32_t count) {
+                for (uint32_t m = 0; m < count; ++m) {
+                    std::array<uint8_t, 4> page{};
+                    for (uint32_t q = 0; q < 4; ++q) page[q] = static_cast<uint8_t>((m + q) % 4 + 1);
+                    r.banked.push_back({keyBase | m, page});
+                }
+            };
+            Packs::Reskin smb1{"Budget", Packs::Game::Smb1, {}, pages, {}};
+            bankAll(smb1, 0, 0x100);
+            Packs::Reskin smb2{"Budget 2", Packs::Game::Smb2u, {}, pages, {}};
+            bankAll(smb2, 0, 0x200);
+            Packs::Reskin smb3{"Budget 3", Packs::Game::Smb3, {}, pages, {}};
+            bankAll(smb3, static_cast<uint32_t>(smb3Tileset) << 16, 0x200);
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            pack->reskins = {smb1, smb2, smb3};
+            pack->areaReskins = {{Packs::Game::Smb1, 0x25, "Budget"}, {Packs::Game::Smb3, smb3Level, "Budget 3"}};
+            for (uint32_t s = 0; s < 10; ++s) pack->areaReskins.push_back({Packs::Game::Smb2u, s, "Budget 2"});
+            struct Seen {
+                bool reached = false;
+                size_t tagged = 0, right = 0, wrong = 0, covered = 0, strays = 0, statusBar = 0;
+                std::array<size_t, 4> byPage{};
+            };
+            auto look = [&](const EditorGame& g, bool model) {
+                Seen seen;
+                const Randomizer::LevelEntry* e = find(g, "1-1");
+                if (!e) return seen;
+                Play(g, *e);
+                for (int f = 0; f < 4000 && playing && !seen.reached; ++f) {
+                    GameFrame(false);
+                    seen.reached = Games::PlayerInNormalPlay(GameX2(g), machine.bus.Wram(), levelFrameRan);
+                }
+                for (int f = 0; f < 90 && playing; ++f) GameFrame(false, Soup::Input::kRight);
+                machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+                for (int y = 0; y < Soup::PPU::kScreenHeight; ++y) {
+                    for (int x = 0; x < Soup::PPU::kScreenWidth; ++x) {
+                        int k = -1, i = -1;
+                        const bool family = decode(framebuffer[static_cast<size_t>(y) * 256 + static_cast<size_t>(x)], k, i);
+                        if (family) ++seen.byPage[static_cast<size_t>(k)];
+                        if (!model) {
+                            seen.statusBar += family && y >= 193;
+                            continue;
+                        }
+                        const uint8_t tag = machine.ppu.DebugBgGuestTagAtScreen(0, x, y);
+                        if (tag == 0) {
+                            seen.strays += family;
+                            continue;
+                        }
+                        ++seen.tagged;
+                        if (!family) {
+                            ++seen.covered;
+                            continue;
+                        }
+                        const Soup::PPU::BgPixelSource src = machine.ppu.DebugBgPixelSourceAtScreen(0, x, y);
+                        const uint8_t* v = machine.ppu.DebugVRAM() + static_cast<size_t>(src.word) * 2;
+                        const uint16_t word = static_cast<uint16_t>(v[0] | (v[1] << 8));
+                        int px = src.mapX & 7, py = src.mapY & 7;
+                        if (word & 0x4000) px = 7 - px;
+                        if (word & 0x8000) py = 7 - py;
+                        const int page = tag - Games::kPackBankFirst;
+                        const bool same = k == page && i == pagePixel(page, word & 0x3FF, py * 8 + px);
+                        (same ? seen.right : seen.wrong)++;
+                    }
+                }
+                if (canvasDumpDir) {
+                    Editor::LevelCanvas shot;
+                    shot.screens = 1;
+                    shot.height = Soup::PPU::kScreenHeight;
+                    shot.rgba.assign(framebuffer.begin(), framebuffer.end());
+                    WriteBmp(std::string(canvasDumpDir) + "/e9_budget_" + g.spec + (pack ? "" : "_control") + ".bmp", shot);
+                }
+                StopPlaying();
+                return seen;
+            };
+            const Seen b1 = look(kGames[0], true), b2 = look(kSmb2, true), b3 = look(kSmb3, false);
+            const std::optional<Packs::Pack> budget = pack;
+            pack.reset();
+            const Seen c1 = look(kGames[0], false), c2 = look(kSmb2, false), c3 = look(kSmb3, false);
+            pack = budget;
+            auto none = [](const Seen& s) { return s.byPage[0] + s.byPage[1] + s.byPage[2] + s.byPage[3]; };
+            auto allPages = [](const Seen& s) { return s.byPage[0] > 0 && s.byPage[1] > 0 && s.byPage[2] > 0 && s.byPage[3] > 0; };
+            // Where, for SMB1 and SMB3: the metatiles whose four Map16 words
+            // no other metatile of theirs has.
+            auto placement = [&](const EditorGame& g, Packs::Reskin r, uint8_t gameX2, uint8_t tileset, uint32_t keyBase, uint32_t count,
+                                 const Packs::Pack::AreaReskin& area) {
+                std::map<uint16_t, int> users;
+                std::vector<std::array<uint16_t, 4>> words(count);
+                for (uint32_t m = 0; m < count; ++m) {
+                    const uint32_t entry = Editor::Map16EntryAddress(machine.bus, gameX2, tileset, static_cast<uint16_t>(m));
+                    std::set<uint16_t> own;
+                    for (uint32_t q = 0; q < 4; ++q) {
+                        words[m][q] = static_cast<uint16_t>(machine.bus.Read8(entry + q * 2) | (machine.bus.Read8(entry + q * 2 + 1) << 8));
+                        own.insert(words[m][q]);
+                    }
+                    for (const uint16_t w : own) ++users[w];
+                }
+                std::set<uint16_t> theirs;
+                r.banked.clear();
+                for (uint32_t m = 0; m < count; ++m) {
+                    bool unique = true;
+                    for (const uint16_t w : words[m]) unique = unique && users[w] == 1;
+                    if (!unique) continue;
+                    r.banked.push_back({keyBase | m, {1, 1, 1, 1}});
+                    theirs.insert(words[m].begin(), words[m].end());
+                }
+                pack->reskins = {r};
+                pack->areaReskins = {area};
+                std::pair<int, int> out{0, 0};
+                const Randomizer::LevelEntry* e = find(g, "1-1");
+                if (!e) return out;
+                Play(g, *e);
+                bool reached = false;
+                for (int f = 0; f < 4000 && playing && !reached; ++f) {
+                    GameFrame(false);
+                    reached = Games::PlayerInNormalPlay(GameX2(g), machine.bus.Wram(), levelFrameRan);
+                }
+                // A frame's tags are for the camera its main code moved to, and
+                // the columns that brings in reach VRAM in the next VBlank: the
+                // tags are held to the next frame's VRAM.
+                std::vector<uint16_t> tagged;
+                for (int f = 0; f < 240 && playing; ++f) {
+                    GameFrame(false, Soup::Input::kRight);
+                    for (const uint16_t w : tagged) {
+                        const uint8_t* v = machine.ppu.DebugVRAM() + static_cast<size_t>(w) * 2;
+                        (theirs.count(static_cast<uint16_t>(v[0] | (v[1] << 8))) ? out.first : out.second)++;
+                    }
+                    tagged.clear();
+                    for (uint32_t w = 0; w < 0x8000; ++w) {
+                        if (machine.ppu.BgGuestTagAt(static_cast<uint16_t>(w)) != 0) tagged.push_back(static_cast<uint16_t>(w));
+                    }
+                }
+                StopPlaying();
+                return out;
+            };
+            const auto p1 = placement(kGames[0], smb1, 2, 0, 0, 0x100, {Packs::Game::Smb1, 0x25, "Budget"});
+            const auto p3 = placement(kSmb3, smb3, 8, smb3Tileset, static_cast<uint32_t>(smb3Tileset) << 16, 0x200,
+                                      {Packs::Game::Smb3, smb3Level, "Budget 3"});
+            pack = kept;
+            char what[1000];
+            std::snprintf(what, sizeof what,
+                          "a pack past the VRAM budget (%zu distinct tiles on 4 pages) draws right: SMB1 1-1 %s, %zu of %zu tagged pixels the "
+                          "page tile's own (%zu wrong, %zu covered, %zu page pixels untagged), pages %zu/%zu/%zu/%zu; SMB2 1-1 %s, %zu of %zu "
+                          "(%zu wrong, %zu covered, %zu untagged), pages %zu/%zu/%zu/%zu; SMB3 1-1 %s, pages %zu/%zu/%zu/%zu, %zu in the "
+                          "status bar; without the pack %zu/%zu/%zu page-coloured pixels; where: SMB1 %d tagged words their own "
+                          "metatiles', %d not; SMB3 %d, %d",
+                          distinct.size(), b1.reached ? "in play" : "NOT in play", b1.right, b1.tagged, b1.wrong, b1.covered, b1.strays,
+                          b1.byPage[0], b1.byPage[1], b1.byPage[2], b1.byPage[3], b2.reached ? "in play" : "NOT in play", b2.right, b2.tagged,
+                          b2.wrong, b2.covered, b2.strays, b2.byPage[0], b2.byPage[1], b2.byPage[2], b2.byPage[3],
+                          b3.reached ? "in play" : "NOT in play", b3.byPage[0], b3.byPage[1], b3.byPage[2], b3.byPage[3], b3.statusBar, none(c1),
+                          none(c2), none(c3), p1.first, p1.second, p3.first, p3.second);
+            check(distinct.size() == 4096 && b1.reached && b1.tagged > 20000 && b1.right * 100 >= b1.tagged * 80 && b1.wrong == 0 &&
+                      b1.strays == 0 && allPages(b1) && b2.reached && b2.tagged > 20000 && b2.right * 100 >= b2.tagged * 80 && b2.wrong == 0 &&
+                      b2.strays == 0 && allPages(b2) && b3.reached && allPages(b3) && b3.statusBar == 0 && c1.reached && c2.reached &&
+                      c3.reached && none(c1) == 0 && none(c2) == 0 && none(c3) == 0 && p1.first > 100 && p1.second == 0 &&
+                      p3.first > 100 && p3.second == 0,
+                  what);
+        }
         if (e9Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         if (smb2Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         for (const EditorGame& game : kGames) {

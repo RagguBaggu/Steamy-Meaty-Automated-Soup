@@ -274,6 +274,13 @@ public:
     // For a harness: the bank of the tilemap entry `bg` draws screen pixel
     // (x, y) from (as DebugBgTintAtScreen).
     uint8_t DebugBgGuestTagAtScreen(int bg, int x, int y) const;
+    // And where it reads it: the tilemap word address and the map pixel
+    // (with the end-of-frame scroll, as DebugBgGuestTagAtScreen).
+    struct BgPixelSource {
+        uint16_t word = 0;
+        int mapX = 0, mapY = 0;
+    };
+    BgPixelSource DebugBgPixelSourceAtScreen(int bg, int x, int y) const;
 
     // --- OBJ tints: OAM entries drawn in another colour ------------------
     // BG tints' counterpart for sprites (docs/AP1_PLAN.md §10.2: a check that

@@ -714,6 +714,11 @@ uint8_t PPU::DebugBgGuestTagAtScreen(int bg, int x, int y) const {
     return bgBank_[TilemapWordAddressAt(bg, mapX, mapY)];
 }
 
+PPU::BgPixelSource PPU::DebugBgPixelSourceAtScreen(int bg, int x, int y) const {
+    const int mapX = x + bgHOFSValue_[bg], mapY = y + 1 + bgVOFSValue_[bg];
+    return {TilemapWordAddressAt(bg, mapX, mapY), mapX, mapY};
+}
+
 // Lightness is kept, hue comes from the tint: a luma at or below the tint
 // colour's own scales the tint colour toward black, one above it blends it
 // toward white. Black stays black and white stays white, but the darks in

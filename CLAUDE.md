@@ -1103,6 +1103,32 @@ here.
   world-last level marks the campaign world's last, the place saved in a
   new Enhanced Save section (`kSmb2Section`, `$30`). `Smb2AreaCheck
   --campaign`, `Tools/EditorScripts/smb2_campaign.txt`.
+  **E9 (ExGFX, phase 2: tiles past VRAM) is complete, 2026-10-09**, plan in
+  `docs/EDITOR_PLAN.md` ("E9: what the research found", "E9: the steps").
+  - libSoup: BG guest tags (`PPU::SetBgGuestTags`: a tilemap word's
+    characters from a guest bank, optionally with its own BG colours), 127
+    banks, packs taking 64-127 (`Games::kPackBankFirst`). Untagged, the
+    picture is bit-identical (17 levels against a pre-E9 build).
+  - A reskin (pack format 11) has **pages** (up to 1,024 tiles and 128
+    colours each), **banked metatiles** (each of a metatile's four words'
+    page) and **sprite pages** with per-ID skins; `Packs::BuildReskinPatches`
+    makes the `GfxPatchSet` both the runtime and the remap view use.
+  - Each game tags the visible cells' BG1 words each frame
+    (`UpdateReskinTags`: `Guest/SmbReskinTags.inc`, `SMB2U/ReskinTags.cpp`,
+    `SMB3/ReskinTags.cpp`) and a skinned sprite's OAM entries (a slot
+    bracket: SMB1/SMBLL's own, SMB2's and SMB3's enemy-shuffle ones).
+    Metatile keys: SMB1/SMBLL the Map16 byte, SMB2 the tile with the flag
+    as `$100`, SMB3 tileset << 16 | metatile.
+  - SMB2 has reskins now (pack format 12): its graphics regions, a reskin
+    per sublevel (`Smb2Sublevel::reskin`, the cartridge's keyed `level << 8
+    | sublevel`), and the remap view on its levels (`DebugPaletteSources`).
+  - The remap view edits pages, banked words and skins; the canvas does not
+    draw banked tiles (it reads VRAM), so a page is previewed by playing.
+  - Checks: `SMASEditor --self-test --e9-only` (a pack of 4,096 distinct
+    tiles modelled pixel by pixel; placement checks A/B-proven -- the first
+    form passed a misplaced tagger, and the SMB3 one found its tagger
+    reaching into the status bar), `Tools/BgGuestSmoke`,
+    `Tools/EditorScripts/reskin_pages.txt` and `smb2_reskin.txt`, PackCheck.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

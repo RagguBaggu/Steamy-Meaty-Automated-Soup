@@ -22,7 +22,11 @@ void Game::UpdateReskinTags() {
     if (reskin_ && !reskin_->banked.empty() && tintInLevel_) {
         const int cameraX = R8(0x0211) * 256 + R8(0x0210), cameraY = R8(0x0217) * 256 + R8(0x0216);
         const uint32_t tileset = R8(Ram::Global_TilesetFromHeader);
-        for (int y = cameraY & ~15; y < cameraY + 240; y += 16) {
+        // Only the rows above the status bar (its raster split blanks rows
+        // 192-193 and draws the bar from BG1's own map below them): a cell
+        // further down would tag the bar's words, the level's map wrapping
+        // onto them.
+        for (int y = cameraY & ~15; y < cameraY + 192; y += 16) {
             for (int x = cameraX & ~15; x < cameraX + 256; x += 16) {
                 if (x < 0 || y < 0) continue;
                 uint16_t flags = 0;

@@ -3906,3 +3906,38 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
     set tile, a colour row, a page with the sky banked), saved and played.
   - PackCheck: an SMB2 reskin through the round trip, with three spoiled
     ones refused.
+
+### E9, step 7: the done-when -- E9 complete (2026-10-09)
+
+- **A pack past the VRAM budget** (`SMASEditor --self-test`, `--e9-only`):
+  four BG pages of 1,024 tiles, every tile's pixels its own (4,096
+  distinct tiles; VRAM holds 2,048 4bpp tiles at most), each page in its
+  own colours. Every metatile of SMB1 1-1, SMB2 1-1 and SMB3 1-1 is banked
+  word by word across the four. In play:
+  - SMB1 and SMB2: every tagged BG1 pixel is checked against a model (the
+    word's tile and flips, the page's pixel there, through the new
+    `Soup::PPU::DebugBgPixelSourceAtScreen`). SMB1: 49,234 of 49,408 right,
+    0 wrong, the rest under sprites or the status bar. SMB2: 56,791 of
+    57,344, 0 wrong. No page pixel is untagged, and all four pages show.
+  - SMB3, whose BG1 scroll at a frame's end is its status bar's, is held
+    to its pages' colours: all four show above the bar, none in it.
+  - Controls: the same runs without the pack show no page colour. The page
+    colours' blue of 3 is there because the first scheme, blue 0, matched
+    real colours: 7 of Mario's pixels and SMB3's status bar.
+- **Where, for SMB1 and SMB3:** as SMB2's step 6 check, banking only the
+  metatiles whose Map16 words are their own. A frame's tags are held to the
+  next frame's VRAM, because the columns its camera brings in arrive in the
+  next VBlank. SMB1: 15,976 tagged words theirs, 0 not. SMB3 at first had
+  45,984 not, and **this found a real bug**: SMB3's tagger covered 240
+  rows below the camera, but only 192 show above the status bar. The level
+  map wraps below that onto the rows the bar draws from, so its words got
+  tagged (464 page pixels in the bar). The tagger now stops at 192
+  (`SMB3/ReskinTags.cpp`): 151,756 theirs, 0 not. SMB3's check colours
+  (`Randomizer.cpp`, `UpdateCheckTints`) use the same 240 rows. They were
+  not changed in this step: a check cell in those rows would tint the
+  bar's words.
+- **Untagged output bit-identical:** `SMASEditor --shot` from a build of
+  `fc783d9` (before E9; a worktree in `build/e9base`) and from this one, on
+  the 17 levels of step 1: 17 of 17 identical. The whole-state gate
+  (154/154), map-ab and panel-ab (77/77), RandomizerCheck and every UI
+  script are unchanged.
