@@ -2,8 +2,10 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <map>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,7 +16,9 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
+#include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Generator.h"
 #include "Randomizer/Seeds.h"
@@ -390,6 +394,14 @@ CharacterOptions ActiveCharacters(UIContext& ctx, int game) {
     for (int c = 0; c < Randomizer::kCharacterCount; ++c) {
         out.guestPowerUps[static_cast<size_t>(c)] = ctx.saveData->Records().PowerUp(file, static_cast<Randomizer::Character>(c));
     }
+    // AP2 2c: the pick plays every slot -- natively when he is this game's,
+    // else this game's Mario under him (a guest: ActiveGuestPlayer). SMB2's
+    // select chooses for itself (ActiveSmb2Select), so it gets no slots.
+    if (const std::optional<Randomizer::Character> pick = PickedCharacter(ctx, game)) {
+        const uint8_t native = Randomizer::CharacterGame(*pick) == g ? Randomizer::CharacterIndex(*pick) : uint8_t{0};
+        out.slots.assign(game == 2 ? 0 : Randomizer::Levels(g).size(), native);
+        out.slotGuests.clear();
+    }
     return out;
 }
 
@@ -399,6 +411,14 @@ GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game) {
         return out; // (SRAM_SMAS_Global_RunningDemoFlag: the attract demos are the games' own)
     }
     const int file = ctx.bus->Read8(0x70000E) & 0x03; // SRAM_SMAS_Global_CurrentSaveFile
+    // AP2 2c: the pick, when he is another game's.
+    if (const std::optional<Randomizer::Character> pick = PickedCharacter(ctx, game)) {
+        if (Randomizer::CharacterGame(*pick) != game) {
+            out.character = static_cast<int8_t>(*pick);
+            out.powerUp = ctx.saveData->Records().PowerUp(file, *pick);
+        }
+        return out;
+    }
     for (int g = 0; g < Randomizer::kGameCount; ++g) {
         const Randomizer::Record* record = ctx.saveData->Records().Find(file, g);
         if (!record || !record->DecodedSettings() || record->DecodedSettings()->playAs == 0) continue;
@@ -449,11 +469,87 @@ bool SwitchArchipelagoSlot(UIContext& ctx, const std::string& slot) {
     return true;
 }
 
+// --- AP2 2c: the character picker -------------------------------------------------
+
+namespace {
+
+Randomizer::CharacterPicker g_picker{std::random_device{}()};
+uint16_t g_pickerPad = 0; // both pads last frame, for L and R's presses
+
+struct PickerFile {
+    int file = 0;
+    Randomizer::ArchipelagoLink link;
+    Randomizer::CharacterPicker::File f;
+};
+std::optional<PickerFile> ActivePicker(UIContext& ctx) {
+    const std::optional<int> file = RunningFile(ctx);
+    if (!file || ctx.saveData->Mode() != SaveMode::Archipelago) return std::nullopt;
+    const std::optional<Randomizer::ArchipelagoLink>& link = ctx.saveData->Records().Archipelago(*file);
+    if (!link || link->characterItems == 0) return std::nullopt;
+    return PickerFile{*file, *link,
+                      {link->characterItems, link->playingAs, Randomizer::UnlocksFrom(ctx.saveData->Records().ArchipelagoItems(*file))}};
+}
+
+} // namespace
+
+void ServiceCharacterPicker(UIContext& ctx) {
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    if (!cart) return;
+    const std::optional<uint8_t> intro = cart->TakeLevelIntro(); // taken every frame, so none goes stale
+    const uint16_t pad = ctx.input ? static_cast<uint16_t>(ctx.input->ControllerState(0) | ctx.input->ControllerState(1)) : 0;
+    const uint16_t pressed = static_cast<uint16_t>(pad & ~g_pickerPad);
+    g_pickerPad = pad;
+    const std::optional<PickerFile> p = ActivePicker(ctx);
+    if (!p) {
+        g_picker = Randomizer::CharacterPicker{std::random_device{}()};
+        return;
+    }
+    const int step = (pressed & Soup::Input::kR) ? 1 : (pressed & Soup::Input::kL) ? -1 : 0;
+    int8_t cursor = -1;
+    if (intro == 2) {
+        cursor = static_cast<int8_t>(
+            Games::SMB2U::Game::CharacterGfxSet(ctx.bus->Read8(0x7E0000u | Games::SMB2U::Ram::Player_CharacterGFXSet) & 0x03));
+    }
+    if (const std::optional<int8_t> keep = g_picker.Frame(p->f, intro, step, cursor, ctx.stats.totalGameFrames)) {
+        Randomizer::ArchipelagoLink link = p->link;
+        link.playingAs = *keep;
+        ctx.saveData->Records().SetArchipelago(p->file, link);
+    }
+}
+
+std::optional<Randomizer::Character> PickedCharacter(UIContext& ctx, int game) {
+    const std::optional<PickerFile> p = ActivePicker(ctx);
+    if (!p || game < 0 || game >= Randomizer::kGameCount) return std::nullopt;
+    return static_cast<Randomizer::Character>(g_picker.Picked(p->f, static_cast<uint8_t>(game)));
+}
+
+std::optional<Randomizer::Character> PickForDetour(UIContext& ctx, int game) {
+    const std::optional<PickerFile> p = ActivePicker(ctx);
+    if (!p || game < 0 || game >= Randomizer::kGameCount) return std::nullopt;
+    return static_cast<Randomizer::Character>(g_picker.ForDetour(p->f, static_cast<uint8_t>(game), ctx.stats.totalGameFrames));
+}
+
+std::optional<Randomizer::Character> PickerShowing(UIContext& ctx) {
+    const std::optional<uint8_t> game = g_picker.IntroGame();
+    if (!game) return std::nullopt;
+    return PickedCharacter(ctx, *game);
+}
+
+Smb2SelectControl ActiveSmb2Select(UIContext& ctx) {
+    Smb2SelectControl out;
+    const std::optional<PickerFile> p = ActivePicker(ctx);
+    if (!p) return out;
+    out.selectable = Randomizer::CharacterPicker::Smb2Selectable(p->f);
+    out.wanted = g_picker.Smb2Wanted();
+    return out;
+}
+
 void ServiceShellRequests(UIContext& ctx) {
     Games::SMAS::Cartridge* cart = ctx.Cart();
     if (!cart || !ctx.saveData) {
         return;
     }
+    ServiceCharacterPicker(ctx); // AP2 2c, once a game frame
     Games::SMAS::Boot& shell = cart->Shell();
 
     // The frame's checks (Randomizer/Checks.h), into the running file. The
@@ -489,6 +585,16 @@ void ServiceShellRequests(UIContext& ctx) {
         const std::optional<int> file = RunningFile(ctx);
         const Randomizer::Record* record = file ? ctx.saveData->Records().Find(*file, hostGame) : nullptr;
         if (!record) return player;
+        // AP2 2c: the pick -- the content's game's own character, or its Mario
+        // under another game's.
+        if (const std::optional<Randomizer::Character> pick = PickForDetour(ctx, guestGame)) {
+            const bool native = Randomizer::CharacterGame(*pick) == guestGame;
+            const Randomizer::Character c = native ? *pick : Randomizer::CharacterAt(guestGame, 0);
+            player.character = Randomizer::CharacterIndex(c);
+            player.powerUp = ctx.saveData->Records().PowerUp(*file, c);
+            if (!native) player.guest = static_cast<int8_t>(*pick);
+            return player;
+        }
         const Randomizer::Character c = Randomizer::SlotCharacter(*record, slot, guestGame);
         player.character = Randomizer::CharacterIndex(c);
         player.powerUp = ctx.saveData->Records().PowerUp(*file, c);

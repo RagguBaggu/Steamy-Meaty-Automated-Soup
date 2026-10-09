@@ -186,6 +186,11 @@ public:
     // own levels reports (its TakeProfileReports), taken every frame and
     // before a game is left, since leaving drops its module.
     std::vector<DetourPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }
+    // AP2 2c (UI's character picker): the game whose level intro showed this
+    // frame -- SMB1's and The Lost Levels' level preview, SMB2's character
+    // select, SMB3's map -- as its index (0-3); nullopt for none, and in a
+    // detour, whose player is fixed as it starts. Taken once a frame.
+    std::optional<uint8_t> TakeLevelIntro();
 
     // Every location checked since the last call (Randomizer/Checks.h), from
     // every game: each module's own queue, and what a module had queued when

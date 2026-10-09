@@ -79,7 +79,7 @@ bool ParseSlotData(const std::string& text, Randomizer::ArchipelagoRun& out, std
     }
     if (!Choice(data, "access", {"worlds", "levels", "both"}, 0, out.access, error) ||
         !Choice(data, "goal", {"all_games", "any_count", "chosen_games"}, 0, out.goal, error) ||
-        !Flag(data, "death_link", out.deathLink, error)) {
+        !Flag(data, "death_link", out.deathLink, error) || !Flag(data, "character_items", out.characterItems, error)) {
         return false;
     }
     const auto goalCount = data.find("goal_count");

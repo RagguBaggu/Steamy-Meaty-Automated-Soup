@@ -1,6 +1,7 @@
 #include "Randomizer/ItemSprites.h"
 
 #include "Core/Bus.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/Items.h"
 
 namespace Randomizer {
@@ -39,6 +40,24 @@ struct SpriteRecipe {
 //    map is Sprite_Overworld's upper half at $38E000; palette $29DF0F[item]
 //    of the OBJ rows at $3C8800 + $20 each. The in-level 1-up (sprite $0B):
 //    tiles $50 over $51 from $30A000 (VRAM $6400), mirrored, palette 2.
+//  - The characters (AP2 2c), each standing small:
+//    - SMB1 and The Lost Levels: the page CODE_04D800 uploads to VRAM $6000
+//      for the small player standing (pose $E0: $0A8000 + $E0 >> 3 << 8 =
+//      $0A8E00, Luigi's $4000 on; read off a running 1-1), whose tiles 4-7
+//      are his two rows (CODE_03FB7E's pairs, tiles 0-3 the empty rows
+//      above); the palette CODE_049A88 copies to OBJ row 7, DATA_0499FD
+//      (SMB1) or $0E9838 (The Lost Levels), Luigi's $20 on.
+//    - SMB2: the head CODE_14E57C points CODE_138B2A at for each standing
+//      character (read off the running game: bank $2F, Mario $8000, Luigi
+//      $9400, Toad $BC00, Peach $A800; the top row's two tiles, the bottom
+//      row $200 on), and DATA_11BA9C's palette, $20 per SMB2 number (0
+//      Mario, 1 Peach, 2 Toad, 3 Luigi).
+//    - SMB3: the map's small player (CODE_238C27: DATA_218D0C's bottom
+//      tile, the top one hidden): Mario $2C in Sprite_Overworld's lower half
+//      ($38C000), Luigi $4C (DATA_218D30) in its upper half (ORA #$01), OBJ
+//      palette 7 (DATA_218D54's $2E), the player's own colours: Mario's
+//      $3C88A0, Luigi's $3C88E0 (LevelGraphics.cpp's kRegularMarioPalette
+//      and kRegularLuigiPalette).
 constexpr uint32_t kSmb1Tiles = 0x078000;
 constexpr uint32_t kSmb2Table0 = 0x16C000; // tiles $80-$BF
 constexpr uint32_t kSmb2Table1 = 0x16D000; // second name table, $00-$3F
@@ -72,6 +91,7 @@ enum class Icon : uint8_t {
     SmbCoin,
     SmbFlower,    // SMB1's and The Lost Levels' Fire Flower (variant: which)
     Smb2Mushroom, // SMB2's red mushroom
+    Character,    // AP2 2c: variant the Randomizer::Character
 };
 
 // The icon for `item`, and (for SMB1/The Lost Levels and SMB3's inventory)
@@ -128,6 +148,9 @@ Icon IconOf(uint32_t item, uint32_t& variant) {
             // SMB3's coin items show it too.
             variant = game == 1 ? 1 : 0;
             return Icon::SmbCoin;
+        case ItemKind::Character:
+            variant = static_cast<uint32_t>(CharacterAt(game, static_cast<uint8_t>(ItemArg(item))));
+            return Icon::Character;
     }
     return Icon::None;
 }
@@ -179,6 +202,32 @@ bool RecipeFor(const Soup::Bus& bus, uint32_t item, SpriteRecipe& out) {
             // kSpinningCoinTiles[0], $28, 16x16), OBJ palette 4: the star's row.
             out = Square(kSmb1Tiles, 0x28, lost ? 0x0EAEA7u : 0x04B043u);
             return true;
+        case Icon::Character: {
+            const auto c = static_cast<Character>(variant);
+            const bool luigi = CharacterPersona(c) == Persona::Luigi;
+            switch (CharacterGame(c)) {
+                case 0:
+                case 1: {
+                    const uint32_t page = 0x0A8E00u + (luigi ? 0x4000u : 0u);
+                    const uint32_t palette = (CharacterGame(c) == 0 ? 0x0499FDu : 0x0E9838u) + (luigi ? 0x20u : 0u);
+                    out = {{{page + 4 * 32u}, {page + 5 * 32u}, {page + 6 * 32u}, {page + 7 * 32u}}, palette};
+                    return true;
+                }
+                case 2: {
+                    static constexpr uint16_t kHead[4] = {0x8000, 0x9400, 0xBC00, 0xA800}; // Mario, Luigi, Toad, Peach
+                    static constexpr uint8_t kSmb2Number[4] = {0, 3, 2, 1};
+                    const uint8_t i = CharacterIndex(c);
+                    const uint32_t top = 0x2F0000u | kHead[i], bottom = top + 0x200;
+                    out = {{{top}, {top + 32}, {bottom}, {bottom + 32}}, 0x11BA9Cu + kSmb2Number[i] * 0x20u};
+                    return true;
+                }
+                default: {
+                    const uint32_t table = luigi ? 0x38E000u : 0x38C000u;
+                    out = Square(table, luigi ? 0x4C : 0x2C, luigi ? 0x3C88E0u : 0x3C88A0u);
+                    return true;
+                }
+            }
+        }
         case Icon::Smb3Drawbridge: {
             // World 3's lowered bridge across (map tile $B2: BG tiles $36-$39,
             // left column then right, the second half of the drawbridge

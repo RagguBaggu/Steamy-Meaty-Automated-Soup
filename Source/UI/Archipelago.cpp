@@ -59,6 +59,7 @@ std::string RoomSeed(Archipelago::Client& client) {
 struct Run {
     std::string slotData; // the text these came from
     uint8_t access = 0;   // Randomizer::AccessMode
+    uint8_t characterItems = 0; // ArchipelagoLink::characterItems (AP2 2c)
     std::vector<Randomizer::Record> records;
     std::string error;    // why slot_data cannot be played, or ""
     Randomizer::ArchipelagoRun parsed; // the goal and DeathLink (with records: playable)
@@ -85,6 +86,11 @@ const Run& SlotRun(Archipelago::Client& client) {
         } else {
             g_run.records = Randomizer::RecordsFromArchipelago(run, error);
             g_run.access = run.access;
+            if (run.characterItems) {
+                bool random = false;
+                for (const Randomizer::ArchipelagoGame& g : run.games) random = random || (g.present && g.randomCharacter);
+                g_run.characterItems = random ? 2 : 1;
+            }
             g_run.error = error;
             g_run.parsed = run;
         }
@@ -128,10 +134,13 @@ void WatchRunningFile(UIContext& ctx, Archipelago::Client& client, const std::st
         return; // game select ties a file before it starts; nothing untied runs
     }
     if (link->seed == seed) {
-        if (link->server != client.Server() || link->slot != client.Slot()) {
+        const Run& run = SlotRun(client);
+        const bool items = run.records.empty() || link->characterItems == run.characterItems;
+        if (link->server != client.Server() || link->slot != client.Slot() || !items) {
             Randomizer::ArchipelagoLink moved = *link; // a re-hosted room: same multiworld, new address
             moved.server = client.Server();
             moved.slot = client.Slot();
+            if (!run.records.empty()) moved.characterItems = run.characterItems; // (a file tied before AP2 2c)
             store.SetArchipelago(*file, moved);
         }
         return;
@@ -323,7 +332,8 @@ void DrawStartNotice(UIContext& ctx, Archipelago::Client& client, const std::str
     const Run& run = SlotRun(client);
     const bool slotReady = client.GetState() == Archipelago::State::Connected && !run.records.empty();
     const char letter = static_cast<char>('A' + request->file);
-    const Randomizer::ArchipelagoLink here{client.Server(), client.Slot(), seed, 0, run.access};
+    Randomizer::ArchipelagoLink here{client.Server(), client.Slot(), seed, 0, run.access};
+    here.characterItems = run.characterItems;
 
     // What is wrong -- or nothing, once the file can be tied to this slot's
     // run: a new file, or one of this multiworld without its records.

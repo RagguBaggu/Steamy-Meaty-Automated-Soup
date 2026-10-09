@@ -28,4 +28,9 @@ void PushSampleItemToasts();
 // window: the menu covers it, F1 does not hide it.
 void DrawItemToasts(UIContext& ctx);
 
+// AP2 2c: while a level's intro shows and the running file's characters are
+// items, a banner at the top of the game picture -- the pick's own sprite,
+// his name, and L / R (UI/SaveModes.h, ServiceCharacterPicker).
+void DrawCharacterPicker(UIContext& ctx);
+
 } // namespace UI

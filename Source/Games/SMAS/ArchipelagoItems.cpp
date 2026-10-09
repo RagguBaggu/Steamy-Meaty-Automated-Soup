@@ -46,6 +46,7 @@ void ApplyArchipelagoItems(Cartridge& cart, Randomizer::Store& store, int file) 
             case ItemKind::ProgressivePowerUp: // a cap: the tier may now be picked up, nobody grows (the user, 2026-09-30)
             case ItemKind::ProgressiveStarman:
             case ItemKind::ExtraHeart:
+            case ItemKind::Character: // AP2 2c: the picker offers him from now on
                 store.SetArchipelagoItemApplied(file, i); // counted, nothing to do once
                 continue;
             default:

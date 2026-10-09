@@ -594,6 +594,7 @@ void Game::SetupPlayerGraphicsUpload() {
 }
 
 void Game::DrawLevelPreviewSprites() {
+    if (gameMode_ == 0x01) levelIntro_ = true; // not in the cartridge (AP2 2c): the level's intro
     // CODE_0DF85F.
     HideAllSprites();      // JSR CODE_0D841C
     playerCurrentPose_ = 0xD0;

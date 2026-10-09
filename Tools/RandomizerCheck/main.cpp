@@ -1159,6 +1159,10 @@ struct Rig {
                 smb1.guestPowerUps = GuestPowerUps();
             }
         }
+        if (!smb1Slots.empty()) {
+            smb1.characterProfiles = true;
+            smb1.slotCharacters = smb1Slots;
+        }
         smb1.reportChecks = reportChecks;
         smb1.itemClasses = itemClasses;
         GuestFromRecords(0, smb1GuestPlayer, smb1GuestPowerUp, smb1.guestPlayer, smb1.guestPlayerPowerUp);
@@ -1205,6 +1209,8 @@ struct Rig {
         smb2.reportChecks = reportChecks;
         smb2.itemClasses = itemClasses;
         if (smb2Character >= 0) smb2.slotCharacters.assign(20, static_cast<uint8_t>(smb2Character));
+        smb2.selectable = smb2Selectable;
+        smb2.selectWanted = smb2SelectWanted;
         GuestFromRecords(2, smb2GuestPlayer, smb2GuestPowerUp, smb2.guestPlayer, smb2.guestPlayerPowerUp);
         smb2.pendingStar = pendingStar(2);
         smb2.pendingMushrooms = bus.Read8(0x701FF2) != 0 ? 0 : static_cast<uint8_t>(std::min<int>(255,
@@ -1363,6 +1369,10 @@ struct Rig {
     int8_t smb3GuestPlayer = -1; // and in SMB3's
     uint8_t smb3GuestPowerUp = 0;
     int8_t smb2Character = -1; // SMB2's character select forced (a Randomizer::CharacterIndex)
+    // AP2 2c, as UI::ActiveSmb2Select and UI::ActiveCharacters hand them over.
+    uint8_t smb2Selectable = 0;
+    int8_t smb2SelectWanted = -1;
+    std::vector<uint8_t> smb1Slots; // non-empty: SMB1's slot characters (and its profiles on)
     int8_t smb2GuestPlayer = -1; // R6.3: a guest player in SMB2's levels
     uint8_t smb2GuestPowerUp = 0;
     bool toadHouseAllChests = false;
@@ -1854,7 +1864,10 @@ void CheckApWorldFixtures() {
                 // The APWorld's logic reads no map as every level in its own slot.
                 for (size_t i = 0; i < r->levelMap.size(); ++i) played = played && r->levelMap[i] == i;
             }
-            played = played && (!game.randomCharacter || r->characterMap.size() == levels);
+            // The characters: dealt for the random character -- unless they are
+            // items (AP2 2c), when nothing is (the picker plays every level).
+            played = played && (run.characterItems ? r->characterMap.empty()
+                                                   : (!game.randomCharacter || r->characterMap.size() == levels));
         }
         Check(played && named > 0 && records.size() == named,
               name + ": its slot_data is " + std::to_string(named) + " games' records, on the APWorld's level map (" +
@@ -3811,6 +3824,242 @@ void CheckSmb3Reentry() {
     Check(Smb3ReenterOneOne(true, 0x0A04, map), "6-9 in 1-5's slot, on the map's last row: cleared, A plays it again");
 }
 
+
+// AP2 2c: the characters as Archipelago items -- the catalogue, the
+// picker's rules (Randomizer::CharacterPicker, which UI/SaveModes.cpp runs),
+// slot_data and the file's link, and the games' side: each game's intro, SMB2's
+// select with its locks and the picker's cursor, and SMB1's preview playing
+// the pick.
+void CheckCharacterItems() {
+    using Randomizer::Character;
+    using Randomizer::CharacterPicker;
+    std::printf("\n-- AP2 2c: the characters as items --\n");
+    char what[300];
+    // The catalogue: one item per character, in its own game, useful.
+    int found = 0;
+    bool useful = true;
+    for (uint8_t g = 0; g < Randomizer::kGameCount; ++g) {
+        for (const Randomizer::Item& it : Randomizer::Items(g)) {
+            if (Randomizer::ItemKindOf(it.id) != Randomizer::ItemKind::Character) continue;
+            ++found;
+            const Character c = Randomizer::CharacterAt(g, static_cast<uint8_t>(Randomizer::ItemArg(it.id)));
+            useful = useful && it.classification == Randomizer::ItemClassification::Useful && it.count == 1 &&
+                     it.name == Randomizer::CharacterName(c) && Randomizer::CharacterGame(c) == g;
+        }
+    }
+    std::snprintf(what, sizeof what, "every character is an item of his own game, useful, by his name (%d of 10)", found);
+    Check(found == Randomizer::kCharacterCount && useful, what);
+    auto item = [](Character c) {
+        return Randomizer::MakeItem(Randomizer::CharacterGame(c), Randomizer::ItemKind::Character, Randomizer::CharacterIndex(c));
+    };
+    CharacterPicker::File f;
+    f.characterItems = 1;
+    f.unlocks = Randomizer::UnlocksFrom({item(Character::Smb1Luigi), item(Character::Smb3Mario), item(Character::Smb2Peach)});
+    Check(f.unlocks.characters == ((1u << static_cast<int>(Character::Smb1Luigi)) | (1u << static_cast<int>(Character::Smb3Mario)) |
+                                   (1u << static_cast<int>(Character::Smb2Peach))),
+          "the unlocks hold the characters received");
+    const std::vector<uint8_t> inSmb1 = Randomizer::PickableCharacters(f.unlocks, 0);
+    Check(inSmb1 == std::vector<uint8_t>{static_cast<uint8_t>(Character::Smb1Mario), static_cast<uint8_t>(Character::Smb1Luigi),
+                                         static_cast<uint8_t>(Character::Smb2Peach), static_cast<uint8_t>(Character::Smb3Mario)},
+          "SMB1's levels: its own Mario first, then the received in the roster's order");
+
+    // The rules.
+    {
+        CharacterPicker picker(1);
+        Check(picker.Picked(f, 0) == static_cast<uint8_t>(Character::Smb1Mario) &&
+                  picker.Picked(f, 3) == static_cast<uint8_t>(Character::Smb3Mario),
+              "no intro yet, \"playing as\" each level's own Mario: SMB1's Mario in SMB1, and (not received) SMB3's own Mario in SMB3");
+        CharacterPicker p2(1);
+        CharacterPicker::File kept = f; // the file's "playing as", kept as the UI keeps it
+        auto frame = [&](int step, uint64_t n) {
+            const std::optional<int8_t> k = p2.Frame(kept, uint8_t{0}, step, -1, n);
+            if (k) kept.playingAs = *k;
+            return k;
+        };
+        std::optional<int8_t> keep = frame(0, 10);
+        Check(!keep && p2.Picked(f, 0) == static_cast<uint8_t>(Character::Smb1Mario), "SMB1's preview opens on its own Mario");
+        keep = frame(1, 11);
+        Check(keep && *keep == static_cast<int8_t>(Character::Smb1Luigi) && p2.Picked(f, 0) == static_cast<uint8_t>(Character::Smb1Luigi),
+              "R: SMB1's Luigi, kept as \"playing as\"");
+        keep = frame(1, 12);
+        keep = frame(1, 13);
+        Check(keep && *keep == static_cast<int8_t>(Character::Smb3Mario), "R, R: past SMB2's Peach to SMB3's Mario");
+        keep = frame(1, 14);
+        Check(keep && *keep == -1 && p2.Picked(f, 0) == static_cast<uint8_t>(Character::Smb1Mario),
+              "R again: round to SMB1's own Mario, kept as each level's own");
+        keep = frame(-1, 15);
+        Check(keep && *keep == static_cast<int8_t>(Character::Smb3Mario), "L: back to SMB3's Mario");
+        p2.Frame(f, std::nullopt, 0, -1, 16);
+        Check(p2.Picked(f, 2) == static_cast<uint8_t>(Character::Smb3Mario) && !p2.IntroGame(),
+              "the intro over, the pick holds: SMB3's Mario plays an SMB2 level that follows (a detour)");
+        CharacterPicker::File none = f;
+        none.unlocks = Randomizer::Unlocks{};
+        none.playingAs = static_cast<int8_t>(Character::Smb3Mario);
+        CharacterPicker p3(1);
+        p3.Frame(none, uint8_t{0}, 0, -1, 1);
+        Check(p3.Picked(none, 0) == static_cast<uint8_t>(Character::Smb1Mario),
+              "a \"playing as\" not received plays as the level's own Mario");
+    }
+    {
+        CharacterPicker::File r = f;
+        r.characterItems = 2;
+        CharacterPicker picker(7);
+        std::set<uint8_t> seen;
+        bool kept = false;
+        for (uint64_t i = 0; i < 200; ++i) {
+            kept = kept || picker.Frame(r, uint8_t{0}, 0, -1, i * 2).has_value();
+            seen.insert(picker.Picked(r, 0));
+            picker.Frame(r, std::nullopt, 0, -1, i * 2 + 1);
+        }
+        kept = kept || picker.Frame(r, uint8_t{0}, 1, -1, 1000).has_value();
+        std::snprintf(what, sizeof what, "random: each intro rolls among the allowed (%zu of 4 seen in 200), and an L/R choice is not kept", seen.size());
+        Check(seen.size() == 4 && !kept, what);
+        CharacterPicker d(9);
+        std::set<uint8_t> detours;
+        for (uint64_t i = 0; i < 100; ++i) detours.insert(d.ForDetour(r, 2, 10000 + i * 1000));
+        d.Frame(r, uint8_t{3}, 0, -1, 500000);
+        const uint8_t fromMap = d.Picked(r, 1);
+        d.Frame(r, std::nullopt, 0, -1, 500001);
+        bool held = true;
+        for (int i = 0; i < 20; ++i) held = held && d.ForDetour(r, 1, 500100) == fromMap;
+        std::snprintf(what, sizeof what, "random: a detour long after any intro rolls its own (%zu seen); one just after SMB3's map plays the map's pick",
+                      detours.size());
+        Check(detours.size() > 1 && held, what);
+    }
+    {
+        CharacterPicker picker(1);
+        Check(CharacterPicker::Smb2Selectable(f) == ((1u << 0) | (1u << 3)), "SMB2's select: Mario, and Peach received; Luigi and Toad locked");
+        picker.Frame(f, uint8_t{2}, 0, 0, 1);
+        picker.Frame(f, uint8_t{2}, 0, 3, 2);
+        Check(picker.Picked(f, 2) == static_cast<uint8_t>(Character::Smb2Peach), "SMB2's own d-pad onto Peach picks her");
+        picker.Frame(f, uint8_t{2}, 1, 3, 3);
+        Check(picker.Picked(f, 2) == static_cast<uint8_t>(Character::Smb3Mario) && picker.Smb2Wanted() == -1,
+              "R from Peach: SMB3's Mario, and the select's cursor left where it is");
+        picker.Frame(f, uint8_t{2}, -1, 3, 4);
+        picker.Frame(f, uint8_t{2}, -1, 3, 5);
+        Check(picker.Picked(f, 2) == static_cast<uint8_t>(Character::Smb1Luigi), "L, L: SMB1's Luigi");
+        picker.Frame(f, uint8_t{2}, -1, 3, 6);
+        Check(picker.Picked(f, 2) == static_cast<uint8_t>(Character::Smb2Mario) && picker.Smb2Wanted() == 0,
+              "L: SMB2's Mario, and the picker wants the select's cursor on him");
+    }
+
+    // slot_data's flag, the records and the file's link.
+    {
+        Randomizer::ArchipelagoRun run;
+        std::string error;
+        const bool parsed = Archipelago::ParseSlotData(
+            R"({"format": 1, "seed": "3", "character_items": true, "games": {"0": {"random_character": true}}})", run, error);
+        const std::vector<Randomizer::Record> recs = parsed ? Randomizer::RecordsFromArchipelago(run, error) : std::vector<Randomizer::Record>{};
+        const auto st = recs.empty() ? std::nullopt : recs[0].DecodedSettings();
+        Check(parsed && run.characterItems && st && !st->randomCharacter && recs[0].characterMap.empty(),
+              "slot_data's character_items: read, and nothing dealt (the picker plays every level)");
+        Randomizer::Store store;
+        Randomizer::ArchipelagoLink link{"localhost:38281", "Me", "seed1", 5, 2};
+        link.characterItems = 2;
+        link.playingAs = static_cast<int8_t>(Character::Smb3Luigi);
+        store.SetArchipelago(1, link);
+        Randomizer::Store back;
+        back.LoadFileTail(1, store.SaveFileTail(1));
+        Check(back.Archipelago(1) && *back.Archipelago(1) == link, "the file's link keeps the character items and \"playing as\" (APST layout 3)");
+    }
+
+    // The games: each one's intro, as the Cartridge reports it.
+    {
+        Rig r;
+        if (r.Boot(FreshDir("smas_randomizer_check_intro_smb1"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            int intros = 0;
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) { // Start until the game starts, then hands off
+                r.Frame((f % 40) < 3 ? Input::kStart : 0);
+                if (r.cart->TakeLevelIntro() == uint8_t{0}) ++intros;
+            }
+            for (int f = 0; f < 300; ++f) {
+                r.Frame(0);
+                if (r.cart->TakeLevelIntro() == uint8_t{0}) ++intros;
+            }
+            std::snprintf(what, sizeof what, "SMB1: its level preview is an intro (%d frames)", intros);
+            Check(intros > 60, what);
+        }
+    }
+    {
+        Rig r;
+        if (r.Boot(FreshDir("smas_randomizer_check_intro_smb3")) && Smb3ToMap(r, 0)) {
+            int intros = 0;
+            for (int f = 0; f < 60; ++f) {
+                r.Frame(0);
+                if (r.cart->TakeLevelIntro() == uint8_t{3}) ++intros;
+            }
+            std::snprintf(what, sizeof what, "SMB3: its map is an intro (%d of 60 frames)", intros);
+            Check(intros > 50, what);
+        }
+    }
+    // SMB2's select: locked characters passed over, and the picker's cursor.
+    {
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        r.smb2Selectable = (1u << 0) | (1u << 3); // Mario and Peach
+        if (r.Boot(FreshDir("smas_randomizer_check_intro_smb2"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+            int intros = 0;
+            for (int f = 0; f < 3000 && intros == 0; ++f) { // into the select, then hands off
+                r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+                if (r.cart->TakeLevelIntro() == uint8_t{2}) ++intros;
+            }
+            for (int f = 0; f < 40; ++f) {
+                r.Frame(0);
+                if (r.cart->TakeLevelIntro() == uint8_t{2}) ++intros;
+            }
+            auto cursor = [&] { return Games::SMB2U::Game::CharacterGfxSet(r.bus.Read8(0x7E0000u | Ram::Player_CharacterGFXSet) & 3); };
+            std::set<uint8_t> visited;
+            for (int i = 0; i < 12; ++i) {
+                r.Frame(Input::kRight);
+                r.Frame(0);
+                r.Frame(0);
+                visited.insert(cursor());
+            }
+            for (int i = 0; i < 12; ++i) {
+                r.Frame(Input::kLeft);
+                r.Frame(0);
+                r.Frame(0);
+                visited.insert(cursor());
+            }
+            std::snprintf(what, sizeof what, "SMB2: its select is an intro (%d frames), and its d-pad stops on Mario and Peach alone (%zu seen)",
+                          intros, visited.size());
+            Check(intros >= 30 && visited == std::set<uint8_t>{0, 3}, what);
+            r.smb2SelectWanted = 0;
+            for (int f = 0; f < 4; ++f) r.Frame(0);
+            const uint8_t mario = cursor();
+            r.smb2SelectWanted = 3;
+            for (int f = 0; f < 4; ++f) r.Frame(0);
+            std::snprintf(what, sizeof what, "SMB2: the picker moves the select's cursor (Mario %u, then Peach %u)", mario, cursor());
+            Check(mario == 0 && cursor() == 3, what);
+        }
+    }
+    // SMB1's preview plays the pick: his Luigi chosen there is the level's.
+    {
+        Rig r;
+        r.smb1Slots.assign(Randomizer::Levels(0).size(), 0);
+        if (r.Boot(FreshDir("smas_randomizer_check_intro_luigi"))) {
+            r.bus.Write8(0x70000E, 0x00);
+            r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+            bool preview = false;
+            for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+            for (int f = 0; f < 600 && Wram(r, 0x073C) != 0x07; ++f) {
+                r.Frame(0);
+                preview = preview || r.cart->TakeLevelIntro() == uint8_t{0};
+            }
+            for (int f = 0; f < 20; ++f) r.Frame(0); // into the preview's wait
+            const uint8_t before = Wram(r, 0x0753);
+            r.smb1Slots.assign(Randomizer::Levels(0).size(), 1); // the picker's R: SMB1's Luigi
+            for (int f = 0; f < 4; ++f) r.Frame(0);
+            std::snprintf(what, sizeof what, "SMB1: Luigi picked during the preview is the level's ($0753 %u -> %u, $0EC2 %u)", before,
+                          Wram(r, 0x0753), Wram(r, 0x0EC2));
+            Check(preview && before == 0 && Wram(r, 0x0753) == 1 && Wram(r, 0x0EC2) == 1, what);
+        }
+    }
+}
 
 // --- the check catalogue's pickups: the scanner ------------------------------
 //
@@ -12983,6 +13232,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoSlotData();
         CheckArchipelagoOtherGames();
         CheckApWorldFixtures();
+        CheckCharacterItems();
         CheckArchipelagoGoal();
         CheckArchipelagoItems();
     } else if (g_only == "countedbox") {
@@ -12996,6 +13246,8 @@ int main(int argc, char** argv) {
         CheckArchipelagoOtherGames();
     } else if (g_only == "apworld") {
         CheckApWorldFixtures();
+    } else if (g_only == "characteritems") {
+        CheckCharacterItems();
         CheckArchipelagoGoal();
     } else if (g_only == "deathlink") {
         CheckDeathLink();
@@ -13111,6 +13363,7 @@ int main(int argc, char** argv) {
         CheckArchipelagoSlotData();
         CheckArchipelagoOtherGames();
         CheckApWorldFixtures();
+        CheckCharacterItems();
         CheckArchipelagoGoal();
         CheckArchipelagoItems();
         CheckArchipelagoCaps();

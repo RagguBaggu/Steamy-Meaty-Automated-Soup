@@ -1,5 +1,6 @@
 {
  "access": "levels",
+ "character_items": true,
  "death_link": false,
  "format": 1,
  "games": {
@@ -223,5 +224,5 @@
  "goal_games": [
   "SMB3"
  ],
- "seed": "18321737741550702591"
+ "seed": "14877367725063301693"
 }

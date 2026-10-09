@@ -258,6 +258,9 @@ inventory, the profiles).
    them, and the port enforces it: the records it builds from `slot_data`
    (AP1.2) drop both settings whatever the server sends, and a check says
    so. This can be revisited once the cross-game characters are stable.
+   **Revisited 2026-10-08 (AP2 2c):** other games' characters play in
+   Archipelago mode as items, picked at a level's intro; slot_data's cross-game
+   cast and "always play as" are still refused (docs/AP2_PLAN.md, 2c).
 00. **The client is built into the port**, on the ImGui overlay, as the
     Network tab's Archipelago page, on `apclientpp` (was open question 7).
 

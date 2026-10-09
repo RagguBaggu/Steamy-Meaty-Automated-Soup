@@ -808,6 +808,7 @@ uint8_t Game::ComputeRightEdgeScreen() {
 
 void Game::Level_State00_InitializeLevelPreview() {
     // SMB1_Level_State00_InitializeLevelPreview (line 3793).
+    if (gameMode_ == 0x01) levelIntro_ = true; // not in the cartridge: the level's intro (AP2 2c), even another game's
     if (gameMode_ == 0x01 && HostForeignLevel()) return; // not in the cartridge: another game's level (Foreign.cpp)
     if (gameMode_ == 0x01) RandoCharacterAtLevelStart(); // and the slot's character (Randomizer.cpp)
     if (currentWorld_ >= 8) {
@@ -929,7 +930,10 @@ void Game::LevelLoader() {
         case 0x04: LevelLoader_Sub04_PreviewText(); break;
         case 0x05: LevelLoader_Sub05_Wait(); break;
         case 0x06: LevelLoader_Sub06_LevelPreview(); break;
-        case 0x07: LevelLoader_Sub05_Wait(); break;
+        case 0x07:
+            LevelPreviewIntro(); // not in the cartridge (AP2 2c)
+            LevelLoader_Sub05_Wait();
+            break;
         case 0x08: LevelLoader_Sub08_BufferColumns(); break;
         case 0x09: LevelLoader_Sub09_ScreenSetup(); break;
         case 0x0A: LevelLoader_Sub0A_BackAreaColor(); break;
@@ -939,6 +943,19 @@ void Game::LevelLoader() {
         case 0x0E: LevelLoader_Sub0E_Finish(); break;
         default: break;
     }
+}
+
+// Not in the cartridge (AP2 2c): the preview on screen is the level's intro,
+// where the character picker is open. Its pick is played -- the slot's
+// character again (RandoCharacterAtLevelStart returns at once when he has not
+// changed), a guest player through the options -- and the preview redrawn
+// when the player it shows changed.
+void Game::LevelPreviewIntro() {
+    if (gameMode_ != 0x01) return;
+    levelIntro_ = true;
+    const int before = currentCharacter_ | ((GuestPlayerWho() + 1) << 1);
+    RandoCharacterAtLevelStart();
+    if ((currentCharacter_ | ((GuestPlayerWho() + 1) << 1)) != before) DrawLevelPreviewSprites();
 }
 
 void Game::LevelLoader_Sub00() {

@@ -540,4 +540,15 @@ bool Cartridge::KillForDeathLink() {
     }
 }
 
+std::optional<uint8_t> Cartridge::TakeLevelIntro() {
+    const bool smb1 = smb1_ && smb1_->TakeLevelIntro(), smbll = smbll_ && smbll_->TakeLevelIntro();
+    const bool smb2 = smb2u_ && smb2u_->TakeLevelIntro(), smb3 = smb3_ && smb3_->TakeLevelIntro();
+    if (InDetour()) return std::nullopt;
+    if (smb1) return uint8_t{0};
+    if (smbll) return uint8_t{1};
+    if (smb2) return uint8_t{2};
+    if (smb3) return uint8_t{3};
+    return std::nullopt;
+}
+
 } // namespace Games::SMAS

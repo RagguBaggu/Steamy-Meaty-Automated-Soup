@@ -23,7 +23,7 @@ constexpr uint8_t kCheckedLayout = 1;
 constexpr uint32_t kTagClasses = Tag("SCOU");
 constexpr uint8_t kClassesLayout = 1;
 constexpr uint32_t kTagArchipelago = Tag("APST");
-constexpr uint8_t kArchipelagoLayout = 2; // 2: access (1 reads as worlds)
+constexpr uint8_t kArchipelagoLayout = 3; // 2: access (1 reads as worlds); 3: the character items and the pick
 constexpr uint32_t kTagArchipelagoItems = Tag("APIT");
 constexpr uint8_t kArchipelagoItemsLayout = 1;
 constexpr uint32_t kTagInventory = Tag("INVT");
@@ -635,7 +635,7 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
                 continue;
             }
         }
-        if (tag == kTagArchipelago && !payload.empty() && (payload[0] == 1 || payload[0] == kArchipelagoLayout)) {
+        if (tag == kTagArchipelago && !payload.empty() && payload[0] >= 1 && payload[0] <= kArchipelagoLayout) {
             Reader ar(payload.data() + 1, payload.size() - 1);
             ArchipelagoLink link;
             link.server = ar.String();
@@ -643,6 +643,10 @@ void Store::LoadFileTail(int file, const std::vector<uint8_t>& tail) {
             link.seed = ar.String();
             link.itemIndex = ar.U32();
             if (payload[0] >= 2) link.access = ar.U8();
+            if (payload[0] >= 3) {
+                link.characterItems = ar.U8();
+                link.playingAs = static_cast<int8_t>(ar.U8());
+            }
             if (ar.Ok()) {
                 archipelago = std::move(link);
                 continue;
@@ -730,6 +734,8 @@ std::vector<uint8_t> Store::SaveFileTail(int file) const {
         a.String(link->seed);
         a.U32(link->itemIndex);
         a.U8(link->access);
+        a.U8(link->characterItems);
+        a.U8(static_cast<uint8_t>(link->playingAs));
         w.Chunk(kTagArchipelago, a.out);
     }
     if (const std::vector<uint32_t>& items = apItems_[static_cast<size_t>(file)]; !items.empty()) {

@@ -52,8 +52,18 @@ class EnemyShuffle(Choice):
 
 
 class RandomCharacter(Toggle):
-    """Each level is played by a random one of its own game's characters."""
+    """With Character Items: each level starts as a random one of the characters you have received (L and R still
+    change it at the level's intro). Without them: each level is played by a random one of its own game's
+    characters."""
     display_name = "Random Character"
+
+
+class CharacterItems(DefaultOnToggle):
+    """The characters are items. Each game's own Mario plays its levels from the start; every other character --
+    any game's: SMB1's Luigi, SMB2's Peach, SMB3's Mario in an SMB1 level -- once received. Pick who plays at a
+    level's intro (the level preview, SMB2's character select, SMB3's map) with L and R. Never needed to finish
+    anything: the logic only ever asks for each game's Mario."""
+    display_name = "Character Items"
 
 
 class LostLevelsWorlds(Choice):
@@ -227,6 +237,7 @@ class SMASOptions(PerGameCommonOptions):
     level_shuffle: LevelShuffle
     enemy_shuffle: EnemyShuffle
     random_character: RandomCharacter
+    character_items: CharacterItems
     lost_levels_worlds: LostLevelsWorlds
     everything: Everything
     smb1_all_locations: Smb1AllLocations
@@ -258,7 +269,7 @@ class SMASOptions(PerGameCommonOptions):
 
 option_groups = [
     OptionGroup("Games and Progression", [Games, Access, Goal, GoalCount, GoalGames]),
-    OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, LostLevelsWorlds, Smb3Drawbridges]),
+    OptionGroup("Shuffles", [LevelShuffle, EnemyShuffle, RandomCharacter, CharacterItems, LostLevelsWorlds, Smb3Drawbridges]),
     OptionGroup("Locations", [Everything]),
     OptionGroup("SMB1 Locations", [Smb1AllLocations, Smb1LevelClears, Smb1Coins, Smb1Blocks]),
     OptionGroup("Lost Levels Locations", [LostLevelsAllLocations, LostLevelsLevelClears, LostLevelsCoins,

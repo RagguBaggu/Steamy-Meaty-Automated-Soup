@@ -173,6 +173,32 @@ GuestPlayerOptions ActiveGuestPlayer(UIContext& ctx, int game);
 // whichever game's, or -1.
 int8_t ActivePlayAs(UIContext& ctx);
 
+// AP2 2c, the characters as Archipelago items (ArchipelagoLink::characterItems):
+// each game's own Mario plays its levels freely, every other character once
+// received, picked at a level's intro -- SMB1's and The Lost Levels' level
+// preview, SMB2's character select, SMB3's map -- with L and R. The pick is
+// the file's "playing as" (kept) or, with the random character, a random
+// received one rolled at each intro; it holds for the level that follows, a
+// detour into another game's level included.
+//
+// Once a game frame, after it: the running game's intro, L and R, the roll.
+void ServiceCharacterPicker(UIContext& ctx);
+// Who plays `game`'s levels now; nullopt unless the running file's
+// characters are items.
+std::optional<Randomizer::Character> PickedCharacter(UIContext& ctx, int game);
+// A detour into `game`'s level (no intro of its own): the pick, rolled anew
+// when it is random and no intro showed just before.
+std::optional<Randomizer::Character> PickForDetour(UIContext& ctx, int game);
+// While an intro shows: the pick, for the banner (UI/ItemToasts.cpp).
+std::optional<Randomizer::Character> PickerShowing(UIContext& ctx);
+// SMB2's select under the picker: which of its four may be chosen (bit
+// CharacterIndex; 0: no picker) and where the cursor should go (or -1).
+struct Smb2SelectControl {
+    uint8_t selectable = 0;
+    int8_t wanted = -1;
+};
+Smb2SelectControl ActiveSmb2Select(UIContext& ctx);
+
 // The level table the running file's record gives `game` (Record::levelMap),
 // or empty: outside Randomizer mode, during an attract demo, or when the
 // file has no record. UI::ApplyGameOptions hands it to the game.

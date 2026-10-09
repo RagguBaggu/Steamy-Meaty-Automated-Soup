@@ -1,5 +1,6 @@
 {
  "access": "worlds",
+ "character_items": true,
  "death_link": false,
  "format": 1,
  "games": {
@@ -223,5 +224,5 @@
  "goal_games": [
   "SMB3"
  ],
- "seed": "11127098655847351612"
+ "seed": "17949292734546455156"
 }

@@ -38,6 +38,11 @@
 //   "goal_games": ["SMB1" | "Lost Levels" | "SMB2" | "SMB3", ...] (the
 //           APWorld's option names; none of them in the run means all)
 //   "death_link": bool (§7; the player can still turn it off in the client)
+//   "character_items": bool (AP2 2c; default false): the characters are
+//           items -- each game's own Mario plays its levels freely, every
+//           other character once received, picked at a level's intro; with a
+//           game's "random_character" the pick is a random received one.
+//           Without it a run is as before: each game's own cast, dealt.
 // Unknown keys are ignored, so a later APWorld can add some. Nothing crosses
 // between games (§10.0): the port never reads a cross-game character setting,
 // whatever the server sends.
@@ -71,6 +76,7 @@ struct ArchipelagoRun {
     uint8_t goalCount = 0;
     uint8_t goalGames = 0; // bit g: game g
     bool deathLink = false;
+    bool characterItems = false; // AP2 2c
 };
 
 } // namespace Randomizer

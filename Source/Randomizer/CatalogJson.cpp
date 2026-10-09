@@ -119,7 +119,7 @@ std::string CatalogJson() {
         // many as needed), class Archipelago's classification.
         static const char* const kItemKinds[] = {"?", "world_unlock", "level_unlock", "progressive_power_up", "suit",
                                                  "progressive_starman", "extra_heart", "inventory_item", "one_up",
-                                                 "map_key", "coins"};
+                                                 "map_key", "coins", "character"};
         static const char* const kClasses[] = {"filler", "progression", "useful"};
         j += "      \"items\": [";
         const auto& items = Items(g);

@@ -904,6 +904,7 @@ int main(int argc, char** argv) {
         UI::DrawRandomizerPrompt(ui);
         UI::ServiceArchipelago(ui); // the Archipelago connection's work, menu open or not
         UI::DrawItemToasts(ui);     // its received items, over the game picture (F1 keeps them)
+        UI::DrawCharacterPicker(ui); // and AP2 2c's character picker, while a level's intro shows
         UI::DrawPackReloadNotice(ui); // the pack changed on disk mid-game (live reload)
 
         // The quit prompt, above everything; F1 does not hide it.

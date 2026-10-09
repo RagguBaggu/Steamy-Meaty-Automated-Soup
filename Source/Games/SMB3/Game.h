@@ -385,6 +385,10 @@ public:
     std::vector<Guest::PlayerReport> TakeGuestPlayerReports() { return std::exchange(guestPlayerReports_, {}); }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge (AP2 2c, UI's character picker): whether a level
+    // intro showed since the last take -- the map -- taken once a
+    // frame.
+    bool TakeLevelIntro() { return std::exchange(levelIntro_, false); }
     // The counted box's changes since the last call (Options::countedBox):
     // (kind, +n) for items that went in, (kind, -n) for items used.
     std::vector<std::pair<uint16_t, int>> TakeInventoryChanges() { return std::exchange(inventoryChanges_, {}); }
@@ -652,6 +656,7 @@ private:
     };
     [[noreturn]] void MainFlow(Next at);
     bool onMap_ = false; // not in the cartridge: the map's frame loop is running (ApplyArchipelagoItem)
+    bool levelIntro_ = false; // TakeLevelIntro
     BoxOffer boxOffer_;            // not in the cartridge: Archipelago's box offer (BoxOffer.h)
     // Not in the cartridge: the counted box's mirror (Inventory.cpp) -- what
     // was last written into each player's 28 slots -- and its changes.

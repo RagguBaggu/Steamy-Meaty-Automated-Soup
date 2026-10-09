@@ -278,6 +278,10 @@ public:
     CampaignPlaceInfo DebugCampaignPlace() const;
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge (AP2 2c, UI's character picker): whether a level
+    // intro showed since the last take -- the level preview -- taken once a
+    // frame.
+    bool TakeLevelIntro() { return std::exchange(levelIntro_, false); }
     // The counted box's start effects taken since the last call (their
     // Randomizer::InventoryPendingKind): Options::pendingStar.
     std::vector<uint16_t> TakeStartEffectsUsed() { return std::exchange(startEffectsUsed_, {}); }
@@ -1254,6 +1258,8 @@ private:
     std::vector<Guest::PlayerReport> guestPlayerReports_;
 
     // --- port state, not WRAM ---
+    bool levelIntro_ = false; // TakeLevelIntro
+    void LevelPreviewIntro(); // GameModes.cpp: the preview as AP2 2c's intro
     bool exitToShellRequested_ = false;
     DebugPlacementHook debugObjectHook_, debugSpriteHook_; // SetDebugPlacementHooks
     Options options_;                           // SetOptions

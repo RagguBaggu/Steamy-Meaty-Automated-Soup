@@ -125,6 +125,12 @@ struct ArchipelagoLink {
     std::string seed;   // the room's seed_name: what identifies the multiworld
     uint32_t itemIndex = 0; // ReceivedItems kept so far ('APIT's count): the next index wanted
     uint8_t access = 0;     // Randomizer::AccessMode, from slot_data (0 worlds, 1 levels, 2 both)
+    // AP2 2c: the run's character items (0 none: each game's cast, as dealt;
+    // 1 the characters are items, picked at a level's intro; 2 and the pick
+    // is a random received one), and the file's "playing as" -- a
+    // Randomizer::Character, or -1 for each level's own Mario.
+    uint8_t characterItems = 0;
+    int8_t playingAs = -1;
 
     bool operator==(const ArchipelagoLink&) const = default;
 };

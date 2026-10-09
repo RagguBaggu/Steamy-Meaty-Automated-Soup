@@ -134,6 +134,10 @@ void Game::CharacterSelect_CODE_1189EC() {
 
     for (; !forced;) { // CODE_118A1C
         WaitForVBlank_Global(FBlank::Keep);
+        // Not in the cartridge (AP2 2c): the select is the level's intro, and
+        // the character picker may move its cursor.
+        levelIntro_ = true;
+        SelectPickerCursor();
         const uint8_t press = R8(Ram::Global_ControllerPress1);
         if (press & ((Joy::DPadL >> 8) | (Joy::DPadR >> 8) | (Joy::Select >> 8))) {
             // CODE_118A29. Right and Select move one way, Left the other --
@@ -150,6 +154,7 @@ void Game::CharacterSelect_CODE_1189EC() {
             }
             // CODE_118A49
             W8(Ram::Player_CharacterGFXSet, static_cast<uint8_t>(R8(Ram::Player_CharacterGFXSet) & 0x03));
+            SelectSkipLocked((press & (Joy::DPadL >> 8)) != 0 ? 1 : -1); // not in the cartridge (AP2 2c)
             Arrow_CODE_14D1D3();
             HighlightCurrentlySelectedPlayer();
         }
@@ -199,6 +204,30 @@ void Game::CharacterSelect_CODE_1189EC() {
     W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo, 0x00);
     W8(Ram::TitleScreen_Mode2ScreenScrollVRAMAddressLo + 1, 0x00);
     W8(Ram::Global_BGModeAndTileSizeSetting, static_cast<uint8_t>(Hw::BGModeAndTileSizeSetting_Mode01Enable));
+}
+
+// Not in the cartridge (AP2 2c): with the characters as Archipelago items,
+// a character not yet received is passed over -- the cursor goes on the way
+// it was moving (Options::selectable).
+void Game::SelectSkipLocked(int step) {
+    if (options_.selectable == 0) return;
+    for (int i = 0; i < 4; ++i) {
+        const uint8_t at = R8(Ram::Player_CharacterGFXSet);
+        if ((options_.selectable & (1u << CharacterGfxSet(at))) != 0) return;
+        W8(Ram::Player_CharacterGFXSet, static_cast<uint8_t>((at + step) & 0x03));
+    }
+}
+
+// And where the picker wants the cursor (L/R over every received character):
+// moved there as a press would move it.
+void Game::SelectPickerCursor() {
+    if (options_.selectWanted < 0) return;
+    const uint8_t want = CharacterGfxSet(static_cast<uint8_t>(options_.selectWanted));
+    if (want == R8(Ram::Player_CharacterGFXSet) || (options_.selectable & (1u << options_.selectWanted)) == 0) return;
+    UnhighlightPlayer_CODE_118B07();
+    W8(Ram::Player_CharacterGFXSet, want);
+    Arrow_CODE_14D1D3();
+    HighlightCurrentlySelectedPlayer();
 }
 
 void Game::LoadCharacterData_CODE_12FA39() {

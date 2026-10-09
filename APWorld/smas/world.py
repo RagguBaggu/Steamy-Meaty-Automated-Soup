@@ -326,6 +326,9 @@ class SMASWorld(World):
                     continue
                 if item.kind == "map_key" and not self.options.smb3_drawbridges:
                     continue    # the Controller: only with its option
+                if item.kind == "character" and (not self.options.character_items or
+                                                 (item.arg == 0 and len(self.run) == 1)):
+                    continue    # a game's own Mario is free at home: his item is for the run's other games
                 pool += [item.name] * item.count
         for name in start:
             pool.remove(name)
@@ -641,4 +644,5 @@ class SMASWorld(World):
             "goal_count": self.options.goal_count.value,
             "goal_games": goal_games,
             "death_link": bool(self.options.death_link),
+            "character_items": bool(self.options.character_items),
         }

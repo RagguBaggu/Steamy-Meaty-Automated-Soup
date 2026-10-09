@@ -129,6 +129,36 @@ class TestEnemyShuffleTrueIsOwnGame(SMASTestBase):
         self.assertEqual(self.world.fill_slot_data()["games"]["0"]["enemy_shuffle"], "own_game")
 
 
+CHARACTERS = {"SMB1 Mario", "SMB1 Luigi", "Lost Levels Mario", "Lost Levels Luigi", "SMB2 Mario", "SMB2 Luigi",
+              "SMB2 Toad", "SMB2 Peach", "SMB3 Mario", "SMB3 Luigi"}
+
+
+class TestCharacterItems(SMASTestBase):
+    def test_every_character_is_a_useful_item(self) -> None:
+        pool = [i for i in self.multiworld.itempool if i.player == self.player and i.name in CHARACTERS]
+        self.assertEqual({i.name for i in pool}, CHARACTERS)
+        self.assertEqual(len(pool), len(CHARACTERS))
+        self.assertFalse(any(i.advancement for i in pool))     # never needed: the logic asks for each game's Mario
+        self.assertTrue(self.world.fill_slot_data()["character_items"])
+
+
+class TestCharacterItemsOneGame(SMASTestBase):
+    options = {"games": ["SMB1"]}
+
+    def test_a_games_own_mario_is_free_at_home(self) -> None:
+        names = {i.name for i in self.multiworld.itempool if i.player == self.player and i.name in CHARACTERS}
+        self.assertEqual(names, {"SMB1 Luigi"})
+
+
+class TestCharacterItemsOff(SMASTestBase):
+    options = {"character_items": False}
+
+    def test_no_character_items(self) -> None:
+        names = {i.name for i in self.multiworld.itempool if i.player == self.player}
+        self.assertFalse(names & CHARACTERS)
+        self.assertFalse(self.world.fill_slot_data()["character_items"])
+
+
 class TestLevelsFromOtherGames(SMASTestBase):
     """AP2: the run's games share one pool (the port's GenerateRun / ValidSharedLevelMaps)."""
     options = {"access": "both", "level_shuffle": "other_games", "everything": True,

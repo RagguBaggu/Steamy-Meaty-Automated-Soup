@@ -1,5 +1,6 @@
 {
  "access": "levels",
+ "character_items": true,
  "death_link": false,
  "format": 1,
  "games": {
@@ -108,5 +109,5 @@
  "goal_games": [
   "Lost Levels"
  ],
- "seed": "13880957603024374420"
+ "seed": "10660149081045028889"
 }

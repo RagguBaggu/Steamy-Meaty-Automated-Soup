@@ -206,6 +206,12 @@ public:
         // and every character's profile power-up to begin one with.
         std::vector<int8_t> slotGuests;
         std::array<uint8_t, 10> guestPowerUps{};
+        // The characters as Archipelago items (AP2 2c): which of the select's
+        // four may be chosen (bit Randomizer::CharacterIndex; 0: every one,
+        // as ever), and where the picker wants its cursor (a CharacterIndex;
+        // -1: wherever it is).
+        uint8_t selectable = 0;
+        int8_t selectWanted = -1;
         // A content pack's music for an area in place of its own song
         // (docs/EDITOR_PLAN.md §8, E4; SetLevelMusic). Unset: the cartridge's.
         Smb2AreaMusic areaMusic;
@@ -220,6 +226,10 @@ public:
     }
     // The locations checked since the last call (Options::reportChecks).
     std::vector<uint32_t> TakeChecks() { return std::exchange(checks_, {}); }
+    // Not in the cartridge (AP2 2c, UI's character picker): whether a level
+    // intro showed since the last take -- the character select -- taken once a
+    // frame.
+    bool TakeLevelIntro() { return std::exchange(levelIntro_, false); }
     // The counted box's start effects taken since the last call (their
     // Randomizer::InventoryPendingKind): Options::pendingStar.
     std::vector<uint16_t> TakeStartEffectsUsed() { return std::exchange(startEffectsUsed_, {}); }
@@ -801,6 +811,9 @@ private:
     // ForeignPlayer::guest), else nobody (-1).
     int8_t GuestPlayerWho() const { return options_.guestPlayer >= 0 ? options_.guestPlayer : slotGuest_; }
     int8_t slotGuest_ = -1, guestPlayerBegunAs_ = -1;
+    bool levelIntro_ = false; // TakeLevelIntro
+    void SelectSkipLocked(int step); // CharacterSelect.cpp: AP2 2c's locked characters passed over
+    void SelectPickerCursor();       // and the picker's cursor
     bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false, guestPlayerAirborne_ = false,
          guestShown_ = false;
     uint8_t guestPlayerReported_ = 0, guestPlayerHP_ = 0, guestPlayerUpgrades_ = 0, guestPlayerStarTimer_ = 0;

@@ -153,6 +153,9 @@ void ApplyGameOptions(UIContext& ctx) {
     smb2.levelMap = ActiveLevelMap(ctx, 2); // the randomizer's level shuffle (UI/SaveModes.h)
     if (const Randomizer::Record* record = ActiveRecord(ctx, 2)) {
         smb2.enemyMap = record->enemyMap; // and its enemy shuffle (GuGFX for other worlds' enemies)
+        const Smb2SelectControl select = ActiveSmb2Select(ctx); // AP2 2c: the characters as items
+        smb2.selectable = select.selectable;
+        smb2.selectWanted = select.wanted;
     }
     smb2.reportChecks = ChecksActive(ctx, 2);
     smb2.itemClasses = itemClasses;

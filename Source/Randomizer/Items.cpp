@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include "Randomizer/Catalog.h"
+#include "Randomizer/Characters.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Settings.h"
 
@@ -62,6 +63,12 @@ std::vector<Item> Build(uint8_t game) {
                    game == 3 ? ItemClassification::Progression : ItemClassification::Useful});
     if (game == 2) {
         out.push_back({MakeItem(2, ItemKind::ExtraHeart), "SMB2 Extra Heart", kExtraHearts, ItemClassification::Useful});
+    }
+    // The characters (AP2 2c, the user's call of 2026-10-08): each one
+    // received may be picked to play any level; a game's own Mario plays its
+    // own levels without his. Never needed by the logic: useful.
+    for (Character c : CharactersOf(game)) {
+        out.push_back({MakeItem(game, ItemKind::Character, CharacterIndex(c)), CharacterName(c), 1, ItemClassification::Useful});
     }
     // Filler: as many as the pool needs (count 0). A 1-up, a coin or ten (each
     // game counting them its own way), and SMB3's box items.
@@ -176,9 +183,99 @@ Unlocks UnlocksFrom(const std::vector<uint32_t>& items) {
                 break;
             case ItemKind::Coins:
                 break; // given once, in the game (its ApplyArchipelagoItem)
+            case ItemKind::Character:
+                u.characters = static_cast<uint16_t>(u.characters | (1u << static_cast<int>(CharacterAt(g, static_cast<uint8_t>(arg)))));
+                break;
         }
     }
     return u;
+}
+
+std::vector<uint8_t> PickableCharacters(const Unlocks& u, uint8_t game) {
+    const auto own = static_cast<uint8_t>(CharacterAt(game, 0));
+    std::vector<uint8_t> out{own};
+    for (int c = 0; c < kCharacterCount; ++c) {
+        if (c != own && (u.characters & (1u << c)) != 0) out.push_back(static_cast<uint8_t>(c));
+    }
+    return out;
+}
+
+int8_t CharacterPicker::Allowed(const File& f, uint8_t game, int8_t pick) const {
+    const std::vector<uint8_t> allowed = PickableCharacters(f.unlocks, game);
+    if (pick >= 0 && std::find(allowed.begin(), allowed.end(), static_cast<uint8_t>(pick)) != allowed.end()) return pick;
+    return static_cast<int8_t>(allowed.front());
+}
+
+int8_t CharacterPicker::First(const File& f, uint8_t game) {
+    const std::vector<uint8_t> allowed = PickableCharacters(f.unlocks, game);
+    if (f.characterItems == 2) return static_cast<int8_t>(allowed[rng_.Below(static_cast<uint32_t>(allowed.size()))]);
+    return Allowed(f, game, f.playingAs);
+}
+
+void CharacterPicker::WantSmb2() {
+    const auto c = static_cast<Character>(pick_);
+    smb2Wanted_ = pick_ >= 0 && CharacterGame(c) == 2 ? static_cast<int8_t>(CharacterIndex(c)) : int8_t{-1};
+}
+
+std::optional<int8_t> CharacterPicker::Frame(const File& f, std::optional<uint8_t> intro, int step, int8_t smb2Cursor,
+                                             uint64_t frame) {
+    if (!intro) {
+        intro_ = false;
+        smb2Cursor_ = smb2Wanted_ = -1;
+        return std::nullopt;
+    }
+    const uint8_t game = *intro;
+    if (!intro_ || introGame_ != game) {
+        pick_ = First(f, game);
+        WantSmb2();
+    }
+    intro_ = true;
+    introGame_ = game;
+    introFrame_ = frame;
+    introSeen_ = true;
+    bool changed = false;
+    // SMB2's select: its own d-pad's move picks the character under its cursor.
+    if (game == 2 && smb2Cursor >= 0) {
+        if (smb2Cursor_ >= 0 && smb2Cursor != smb2Cursor_ && smb2Cursor != smb2Wanted_) {
+            pick_ = static_cast<int8_t>(CharacterAt(2, static_cast<uint8_t>(smb2Cursor)));
+            smb2Wanted_ = -1;
+            changed = true;
+        }
+        smb2Cursor_ = smb2Cursor;
+    }
+    // L and R: the previous or next of the allowed.
+    if (step != 0) {
+        const std::vector<uint8_t> allowed = PickableCharacters(f.unlocks, game);
+        const auto at = std::find(allowed.begin(), allowed.end(), static_cast<uint8_t>(Allowed(f, game, pick_)));
+        const size_t n = allowed.size(), i = static_cast<size_t>(at - allowed.begin());
+        pick_ = static_cast<int8_t>(allowed[step > 0 ? (i + 1) % n : (i + n - 1) % n]);
+        if (game == 2) WantSmb2();
+        changed = true;
+    }
+    if (!changed || f.characterItems == 2) return std::nullopt; // a random pick is the level's alone
+    // Kept as "playing as": this game's own Mario is each level's own Mario.
+    const int8_t keep = pick_ == static_cast<int8_t>(CharacterAt(game, 0)) ? int8_t{-1} : pick_;
+    if (keep == f.playingAs) return std::nullopt;
+    return keep;
+}
+
+uint8_t CharacterPicker::Picked(const File& f, uint8_t game) {
+    if (pick_ < 0) pick_ = First(f, game); // no intro yet (a file's first level)
+    return static_cast<uint8_t>(Allowed(f, game, pick_));
+}
+
+uint8_t CharacterPicker::ForDetour(const File& f, uint8_t game, uint64_t frame) {
+    if (f.characterItems == 2 && (!introSeen_ || frame - introFrame_ > kIntroJustShown)) pick_ = First(f, game); // its own roll
+    return Picked(f, game);
+}
+
+uint8_t CharacterPicker::Smb2Selectable(const File& f) {
+    uint8_t mask = 0;
+    for (uint8_t c : PickableCharacters(f.unlocks, 2)) {
+        const auto ch = static_cast<Character>(c);
+        if (CharacterGame(ch) == 2) mask = static_cast<uint8_t>(mask | (1u << CharacterIndex(ch)));
+    }
+    return mask;
 }
 
 uint16_t StarmanTime(uint8_t tier, uint16_t normal) {

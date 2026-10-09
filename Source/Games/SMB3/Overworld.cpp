@@ -884,6 +884,7 @@ Game::Next Game::MapLoop_CODE_20843B(bool fromHead) {
         }
         // CODE_208452.
         onMap_ = true; // not in the cartridge: a clean point for Archipelago's items
+        levelIntro_ = true; // and the levels' intro (AP2 2c: the character picker)
         RestockBoxItems(); // and its reusable box items back, the box closed
         SyncCountedBox();  // or the counted box's view of the file's inventory
         DrawCountedBoxNumbers();

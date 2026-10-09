@@ -267,6 +267,7 @@ void Game::InitializeLevelIntroPosition() {
 // SMB1_DrawLevelPreviewSprites (line 17763): the "WORLD 1-1" screen's
 // standing player and the five sprites listed for the level.
 void Game::DrawLevelPreviewSprites() {
+    if (gameMode_ == 0x01) levelIntro_ = true; // not in the cartridge (AP2 2c): the level's intro
     HideAllSprites();
     playerCurrentPose_ = 0xD0;
     SetupPlayerGraphicsUpload(); // CODE_04D800

@@ -419,6 +419,7 @@ uint8_t Game::ComputeRightEdgeScreen() {
 }
 
 void Game::Level_State00_InitializeLevelPreview() {
+    if (gameMode_ == 0x01) levelIntro_ = true; // not in the cartridge: the level's intro (AP2 2c), even another game's
     if (gameMode_ == 0x01 && HostForeignLevel()) return; // not in the cartridge: another game's level (Foreign.cpp)
     if (gameMode_ == 0x01) RandoCharacterAtLevelStart(); // and the slot's character (Randomizer.cpp)
     // CODE_0D9D90. Four real deltas from SMB1's counterpart, all of them
@@ -826,8 +827,14 @@ void Game::LevelLoader() {
         case 0x04: Loader04_PreviewText(); break;      // CODE_0D8ABF  (new)
         case 0x05: Loader_Wait(); break;               // CODE_0D8ED6
         case 0x06: Loader06_LevelPreview(); break;     // CODE_0D8AE0
-        case 0x07: Loader07_PreviewStripe(); break;    // CODE_0D9A4C  (new)
-        case 0x08: Loader_Wait(); break;               // CODE_0D8ED6
+        case 0x07:
+            LevelPreviewIntro(); // not in the cartridge (AP2 2c)
+            Loader07_PreviewStripe(); // CODE_0D9A4C  (new)
+            break;
+        case 0x08:
+            LevelPreviewIntro(); // not in the cartridge (AP2 2c)
+            Loader_Wait(); // CODE_0D8ED6
+            break;
         case 0x09: Loader09_BufferColumns(); break;    // CODE_0D8B6F
         case 0x0A: Loader0A_ScreenSetup(); break;      // CODE_0D8A0D
         case 0x0B: Loader0B_BackAreaColor(); break;    // CODE_0D8A23
@@ -837,6 +844,19 @@ void Game::LevelLoader() {
         case 0x0F: Loader0F_Finish(); break;           // CODE_0D8BCB
         default: break;
     }
+}
+
+// Not in the cartridge (AP2 2c): the preview on screen is the level's intro,
+// where the character picker is open. Its pick is played -- the slot's
+// character again (RandoCharacterAtLevelStart returns at once when he has not
+// changed), a guest player through the options -- and the preview redrawn
+// when the player it shows changed.
+void Game::LevelPreviewIntro() {
+    if (gameMode_ != 0x01) return;
+    levelIntro_ = true;
+    const int before = currentCharacter_ | ((GuestPlayerWho() + 1) << 1);
+    RandoCharacterAtLevelStart();
+    if ((currentCharacter_ | ((GuestPlayerWho() + 1) << 1)) != before) DrawLevelPreviewSprites();
 }
 
 void Game::Loader00_Begin() {

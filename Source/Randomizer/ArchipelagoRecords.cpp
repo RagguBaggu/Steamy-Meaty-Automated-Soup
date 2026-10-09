@@ -80,6 +80,9 @@ std::vector<Record> RecordsFromArchipelago(const ArchipelagoRun& run, std::strin
         const ArchipelagoGame& game = run.games[g];
         if (!game.present) continue;
         settings[g] = ArchipelagoSettings(game);
+        // AP2 2c: with the characters as items nothing is dealt -- the pick
+        // at each level's intro plays it (UI/CharacterPicker.h).
+        if (run.characterItems) settings[g].randomCharacter = false;
         if (!SettingsAvailable(g, settings[g])) {
             error = std::string("this version cannot do those options for ") + kGameNames[g];
             return {};

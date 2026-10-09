@@ -1349,7 +1349,14 @@ here.
   (`ValidSharedLevelMaps`, `DealRunCharacters` on the port's side); SMB3's
   P-Wing spots and 1-3's secret house only where SMB3 plays them. Filler is a
   mix now (1-ups, coins, SMB3 box items), and a reusable box item no longer
-  arrives twice. **The counted item box** (`docs/ITEM_BOX_PLAN.md`, an
+  arrives twice. Since 2026-10-08: `enemy_shuffle: all_games` (2a); other
+  games' characters get SMB2's pluck, carry, throw and dig in SMB2's levels
+  (2b, `SMB2U/GuestPlayerHost.cpp`, R6 plan §20); and **the characters are
+  items** (2c, `character_items`): each game's Mario is free in its own
+  levels, every other character once received, picked with L/R at a level's
+  intro (`Randomizer::CharacterPicker`, `UI::ServiceCharacterPicker`,
+  `Game::TakeLevelIntro`; the file's "playing as" in APST layout 3). **The
+  counted item box** (`docs/ITEM_BOX_PLAN.md`, an
   enhancement, always on in Archipelago mode): the file's inventory
   (`Randomizer/Inventory.h`, the store's `'INVT'` chunk, kept in every mode),
   SMB3's map box as its view (`SMB3/Inventory.cpp`: one slot per kind, the

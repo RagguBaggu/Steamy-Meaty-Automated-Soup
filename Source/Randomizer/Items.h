@@ -2,8 +2,11 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "Randomizer/Rng.h"
 
 // The Archipelago items this world's slot can receive (docs/AP1_PLAN.md §6,
 // §10.1 and §10.7-12), named and numbered here once so the port and the
@@ -31,6 +34,7 @@ enum class ItemKind : uint8_t {
     OneUp = 8,              // every game: an extra life (filler)
     MapKey = 9,             // SMB3: something that changes the map for good (Smb3MapKey)
     Coins = 10,             // every game: coins, as many as the argument (filler)
+    Character = 11,         // a character may be played (AP2 2c): the argument his CharacterIndex
 };
 
 // Archipelago's classification, as the catalogue suggests it to the APWorld.
@@ -100,8 +104,60 @@ struct Unlocks {
     std::vector<uint16_t> inventory;          // SMB3 items received, in order
     uint8_t smb3MapKeys = 0;                  // SMB3: bit Smb3MapKey
     std::array<uint16_t, 4> oneUps{};         // lives received, per game
+    uint16_t characters = 0;                  // AP2 2c: bit Randomizer::Character, each received
 };
 Unlocks UnlocksFrom(const std::vector<uint32_t>& items);
+
+// AP2 2c: who may play a level of `game` when the characters are items --
+// its own Mario, and every character received -- in the roster's order, its
+// own Mario first.
+std::vector<uint8_t> PickableCharacters(const Unlocks& unlocks, uint8_t game);
+
+// AP2 2c: the character picker's rules, which UI/SaveModes.h runs once a game
+// frame. The pick is chosen at a level's intro -- the file's "playing as", or
+// with the random character a random allowed one, rolled as the intro starts
+// -- changed there with L and R (and in SMB2's select by its own cursor), and
+// held for the level that follows. A pick a game's level does not allow
+// plays as that game's own Mario.
+class CharacterPicker {
+public:
+    struct File {
+        uint8_t characterItems = 0; // ArchipelagoLink::characterItems: 1 picked, 2 picked at random
+        int8_t playingAs = -1;      // a Randomizer::Character, or -1: each level's own Mario
+        Unlocks unlocks;
+    };
+    // A detour started within this many frames of an intro is its level.
+    static constexpr uint64_t kIntroJustShown = 600;
+
+    explicit CharacterPicker(uint64_t seed = 0x5EED) : rng_(seed) {}
+    // One game frame: the game whose intro showed (or none), L/R (-1, +1, 0)
+    // and SMB2's select cursor (a CharacterIndex, -1 outside it). Returns the
+    // "playing as" the file should keep from now on, when it changed.
+    std::optional<int8_t> Frame(const File& f, std::optional<uint8_t> intro, int step, int8_t smb2Cursor, uint64_t frame);
+    // Who plays `game`'s levels now.
+    uint8_t Picked(const File& f, uint8_t game);
+    // A detour into `game`'s level: a new roll when random and no intro just showed.
+    uint8_t ForDetour(const File& f, uint8_t game, uint64_t frame);
+    // While an intro shows: its game.
+    std::optional<uint8_t> IntroGame() const { return intro_ ? std::optional<uint8_t>(introGame_) : std::nullopt; }
+    // SMB2's select: which of its four may be chosen (bit CharacterIndex) and
+    // where the picker wants its cursor (a CharacterIndex, or -1).
+    static uint8_t Smb2Selectable(const File& f);
+    int8_t Smb2Wanted() const { return intro_ && introGame_ == 2 ? smb2Wanted_ : int8_t{-1}; }
+
+private:
+    int8_t Allowed(const File& f, uint8_t game, int8_t pick) const;
+    int8_t First(const File& f, uint8_t game);
+    void WantSmb2();
+
+    Rng rng_;
+    bool intro_ = false;
+    uint8_t introGame_ = 0;
+    int8_t pick_ = -1;
+    uint64_t introFrame_ = 0;
+    int8_t smb2Cursor_ = -1, smb2Wanted_ = -1;
+    bool introSeen_ = false;
+};
 
 // The Starman's time at `tier` (0-3) as a fraction of its own: 0, 1/2, 1,
 // 3/2 -- `normal` scaled and rounded down, at least 1 once held.

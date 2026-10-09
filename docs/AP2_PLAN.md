@@ -106,7 +106,7 @@ Units:
 |---|---|---|
 | 2a | Enemies from every game in Archipelago | done 2026-10-08 |
 | 2b | SMB2's abilities for other games' characters (pluck, carry, throw, dig) | done 2026-10-08: R6 plan §20 |
-| 2c | Character items and the picker; AP1 §10.0 lifted | after 2b |
+| 2c | Character items and the picker; AP1 §10.0 lifted | done 2026-10-08 |
 
 ### 2a. Enemies from every game (done 2026-10-08)
 
@@ -132,6 +132,69 @@ only Archipelago refused. Now:
   refused list), `--only apworld` (fixture "Fifth" has all four games on
   `all_games`), the APWorld's `TestEnemiesFromAllGames` and
   `TestEnemyShuffleTrueIsOwnGame`.
+
+### 2c. The characters as items (done 2026-10-08)
+
+The user's calls (2026-10-08): a stored default plus L/R at each level's
+intro; SMB2's Luigi, Toad and Peach locked until received like everyone else;
+and with the random character, a random received one at each level start.
+
+- **Items** (`Randomizer/Items.h`, `ItemKind::Character`, the argument the
+  character's `CharacterIndex`): one per character, in his own game's list,
+  named as `CharacterName` ("SMB1 Luigi", "SMB2 Peach", "SMB3 Mario"), useful.
+  `Unlocks::characters` holds them. Each has a notice sprite from the ROM
+  (`Randomizer/ItemSprites.cpp`): SMB1's and The Lost Levels' small standing
+  pose, SMB2's head, SMB3's map figure -- each source read off the running
+  game where the tables were not enough.
+- **Who may play** (`PickableCharacters`): a level of game G allows G's own
+  Mario and every character received, any game's.
+- **The picker's rules** (`Randomizer::CharacterPicker`, in the engine so the
+  checks can drive it): at an intro's first frame the pick is the file's
+  "playing as", or with the random character a random allowed one; L and R
+  step through the allowed; the pick then holds for the level that follows,
+  a detour included (a pick not allowed there plays as its game's Mario). A
+  choice is kept as the file's "playing as" -- its own Mario as "each level's
+  own" -- except under the random character. A detour long after any intro
+  (SMB1's foreign slot, which shows no preview) rolls its own.
+- **Intros** (`Game::TakeLevelIntro`, `Cartridge::TakeLevelIntro`, nothing in
+  a detour): SMB1's and The Lost Levels' level preview (`Level_State00` and
+  the preview's wait, where `LevelPreviewIntro` plays the pick and redraws
+  the preview's player when he changed), SMB2's character select, SMB3's map.
+- **SMB2's select** (`Options::selectable`, `selectWanted`): its d-pad
+  passes over locked characters, the picker can move its cursor, and its own
+  move picks the character under it. It is never forced to a character.
+- **The file** (APST layout 3): `ArchipelagoLink::characterItems` (0 none, 1
+  picked, 2 picked at random, from slot_data's `character_items` and the
+  games' `random_character`) and `playingAs`. A file tied before this takes
+  the mode when it next connects.
+- **Who plays** (`UI/SaveModes.cpp`): `ActiveCharacters` (the pick's game:
+  every slot his; another game's: its Mario), `ActiveGuestPlayer` (another
+  game's pick as the guest player) and the detour's `ForeignPlayerSource`
+  read the pick. `ServiceCharacterPicker` runs it once a game frame;
+  `DrawCharacterPicker` (`UI/ItemToasts.cpp`) shows "Playing as ..." with the
+  pick's sprite at the top of the picture during an intro.
+- **slot_data:** `character_items` (format 1, an added key: an older APWorld
+  sends none, which plays as before). With it the records deal no
+  characters (`RecordsFromArchipelago` turns the random character off in
+  their settings).
+- **APWorld:** `character_items` (on by default), the characters in the pool
+  -- a game's own Mario only in a run of more than one game, where his item
+  lets him into the others' levels -- never progression. `random_character`
+  means a random received character when the items are on.
+- **AP1 §10.0 lifted:** other games' characters play in Archipelago mode,
+  but only through the picker; slot_data's cross-game cast and "always play
+  as" are still refused.
+
+Tests: `RandomizerCheck --only characteritems` -- the catalogue and the
+unlocks, the picker's rules (first pick, L/R round both ways and what is
+kept, a not-received "playing as", the random roll over 200 intros and never
+kept, a detour's roll and the map's pick held, SMB2's cursor both ways),
+slot_data and APST, and the games: SMB1's preview and SMB3's map as intros,
+SMB2's select passing over locked characters and following the picker, and
+Luigi picked during SMB1's preview being the level's. The APWorld's
+`TestCharacterItems`, `TestCharacterItemsOneGame` and
+`TestCharacterItemsOff`. Not yet seen in the app: the banner and the L/R
+feel at each intro, and a run played through with the picker.
 
 ## Filler (2026-10-01)
 

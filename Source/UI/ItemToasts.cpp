@@ -5,14 +5,18 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <optional>
 #include <cstdlib>
 #include <deque>
 #include <string>
 #include <vector>
 
+#include "Randomizer/Characters.h"
 #include "Randomizer/Items.h"
 #include "UI/ItemIcons.h"
+#include "UI/SaveModes.h"
 #include "UI/UIContext.h"
 
 namespace UI {
@@ -138,6 +142,36 @@ void DrawItemToasts(UIContext& ctx) {
         dl->PopClipRect();
         bottom -= height + 3.0f * px;
     }
+}
+
+void DrawCharacterPicker(UIContext& ctx) {
+    const std::optional<Randomizer::Character> pick = PickerShowing(ctx);
+    if (!pick || ctx.pictureMaxX <= ctx.pictureMinX) {
+        return;
+    }
+    const float px = (ctx.pictureMaxX - ctx.pictureMinX) / 256.0f;
+    const float icon = 16.0f * px, pad = 4.0f * px;
+    const std::string name = std::string("Playing as ") + Randomizer::CharacterName(*pick);
+    const char* const hint = "L  /  R";
+    ImFont* font = ImGui::GetFont();
+    const float fontSize = std::max(13.0f, 7.0f * px);
+    const float nameW = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, name.c_str()).x;
+    const float hintW = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, hint).x;
+    const float width = pad * 4 + icon + nameW + hintW + 4.0f * px;
+    const float centre = (ctx.pictureMinX + ctx.pictureMaxX) / 2.0f;
+    const ImVec2 lo(centre - width / 2.0f, ctx.pictureMinY + 6.0f * px), hi(centre + width / 2.0f, lo.y + icon + 2.0f * pad);
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(lo, hi, IM_COL32(16, 18, 30, 215), 4.0f * px);
+    dl->AddRect(lo, hi, IM_COL32(120, 180, 255, 220), 4.0f * px, 0, std::max(1.0f, 0.75f * px));
+    const uint32_t item =
+        Randomizer::MakeItem(Randomizer::CharacterGame(*pick), Randomizer::ItemKind::Character, Randomizer::CharacterIndex(*pick));
+    const ImVec2 iconLo(lo.x + pad, lo.y + pad);
+    if (const uint64_t texture = ItemIconTexture(ctx, item); texture != 0) {
+        dl->AddImage(static_cast<ImTextureID>(texture), iconLo, ImVec2(iconLo.x + icon, iconLo.y + icon));
+    }
+    const float textY = lo.y + (hi.y - lo.y - fontSize) / 2.0f;
+    dl->AddText(font, fontSize, ImVec2(iconLo.x + icon + pad, textY), IM_COL32(255, 255, 255, 240), name.c_str());
+    dl->AddText(font, fontSize, ImVec2(hi.x - pad - hintW, textY), IM_COL32(170, 200, 255, 230), hint);
 }
 
 } // namespace UI
