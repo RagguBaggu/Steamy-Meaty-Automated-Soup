@@ -922,12 +922,14 @@ void Game::BuildLevelPalette() {
             bus_.Write16(kPaletteMirror + 0x10 + x + i * 2,
                          bus_.Read16(kROM_PaletteColorPool + poolOffset + 0x10 + i * 2));
         }
+        for (uint32_t k = 0; k < 0x20; ++k) paletteSource_[x + k] = kROM_PaletteColorPool + poolOffset + k; // not in the cartridge
         x += 0x20;
     } while (x != 0x01E0);
     if ((unknownRAM02F8_ != 0 || ReadRam(0x02F9) != 0) && currentCharacter_ != 0) {
         for (uint32_t i = 0; i < 16; ++i) { // CODE_0E9253
             bus_.Write16(kPaletteMirror + 0xE0 + i * 2, kLuigiBonusRoomPalette[i]);
         }
+        for (uint32_t k = 0; k < 0x20; ++k) paletteSource_[0xE0 + k] = 0; // (the port's table, not the ROM's)
     }
     // CODE_0E9284: Layer 3 starts at a quarter of the Layer 1 position.
     // The 16-bit `STA $0EEE` writes both halves.

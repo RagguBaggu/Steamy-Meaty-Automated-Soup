@@ -206,4 +206,40 @@ LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look);
 // The 256 map tiles, 16 to a row (a 256 x 256 picture).
 LevelCanvas RenderMapTiles(const MapGraphics& look);
 
+// Where a level's background bytes come from (docs/EDITOR_PLAN.md, E6 step
+// 4: the remap view patches the ROM bytes behind what is on screen).
+//  - Tiles: every ROM byte the game's own DMAs put in VRAM while the level
+//    loads and plays on for a while (Soup::DMA's debug byte hook), each VRAM
+//    byte with every address that reached it -- an animated tile's frames
+//    all -- and the last; only addresses a reskin may patch
+//    (Packs::GfxRegions).
+//  - Palettes: each CGRAM byte's ROM source, as the game's palette load
+//    copied it (the games' DebugPaletteSources).
+//  - Map16: Map16EntryAddress.
+struct GfxSources {
+    uint8_t gameX2 = 0;   // 2 SMB1, 4 The Lost Levels, 8 SMB3
+    uint32_t charBase = 0; // BG1's character base, a VRAM word address
+    uint8_t tileset = 0;  // SMB3: $070A
+    std::vector<std::vector<uint32_t>> vram; // per VRAM byte (0x10000)
+    std::vector<uint32_t> lastVram;          // per VRAM byte: the last address (0: none)
+    std::array<uint32_t, 0x200> palette{};   // per CGRAM byte (0: not from the ROM)
+    std::vector<uint8_t> vramBytes, cgramBytes; // VRAM and CGRAM as the capture ended
+    // BG1 tile `n`'s 32 bytes' sources (`frame`: which address of each
+    // byte's list; past a list's end, its last).
+    uint32_t TileByte(int n, int k, size_t frame = 0) const;
+    int Frames(int n) const; // how many addresses tile n's bytes had at most
+};
+// `start` entered in game `gameX2` (Cartridge::StartTestLevel), played to
+// normal play and `frames` frames more with nothing held, and its sources
+// recorded. `eachFrame`, when given, runs before each frame (a pack's
+// options). Leaves the cartridge mid-level.
+std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
+                                            const Games::ForeignStart& start, int frames, std::string& error,
+                                            const std::function<void()>& eachFrame = {});
+// The ROM address of metatile `m`'s 8 bytes (its top-left, bottom-left,
+// top-right and bottom-right tilemap words) in game `gameX2`'s Map16 (SMB3:
+// tileset `tileset`'s, `m` counting the page plane as $100), as each game's
+// column builder finds it.
+uint32_t Map16EntryAddress(const Soup::Bus& bus, uint8_t gameX2, uint8_t tileset, uint16_t m);
+
 } // namespace Editor

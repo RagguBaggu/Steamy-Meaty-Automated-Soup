@@ -112,6 +112,7 @@
 #include "Core/Input.h"
 #include "Games/Common/PlayerCheats.h"
 #include "Editor/Canvas.h"
+#include "Editor/ReskinEditor.h"
 #include "Editor/CampaignEditor.h"
 #include "Editor/LevelEditor.h"
 #include "Editor/MapEditor.h"
@@ -504,6 +505,33 @@ int RunSmb3Sheets(std::optional<Games::SMAS::Cartridge>& cart, Platform::Machine
     return 0;
 }
 
+// A generated stand-in for an SMW Central ExGFX ground set (E6): 128 4bpp
+// tiles of the editor's own making and a 256-colour .mw3 palette, for the
+// checks and `--make-exgfx` (the repo ships none of SMW's).
+std::vector<uint8_t> SampleExGfx() {
+    std::vector<uint8_t> tiles(128 * 32);
+    for (int t = 0; t < 128; ++t) {
+        std::array<uint8_t, 64> px{};
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                const int edge = (y == 0 || x == 0) ? 8 : 0;
+                px[static_cast<size_t>(y * 8 + x)] = static_cast<uint8_t>(std::min(15, 1 + ((x ^ y ^ t) & 7) + edge));
+            }
+        }
+        Packs::EncodeTile(px, 4, tiles.data() + t * 32);
+    }
+    return tiles;
+}
+std::vector<uint8_t> SamplePaletteMw3() {
+    std::vector<uint8_t> mw3(514, 0);
+    for (int i = 0; i < 257; ++i) {
+        const int r = i / 16, c = i % 16;
+        const uint16_t colour = static_cast<uint16_t>((c * 2 & 31) | (r * 2 & 31) << 5 | ((31 - c * 2) & 31) << 10);
+        mw3[static_cast<size_t>(2 * i)] = static_cast<uint8_t>(colour), mw3[static_cast<size_t>(2 * i + 1)] = static_cast<uint8_t>(colour >> 8);
+    }
+    return mw3;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -541,6 +569,18 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--ui-copy-world") == 0 && i + 1 < argc) uiCopyWorld = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--ui-script") == 0 && i + 1 < argc) uiScript = argv[++i];
         else if (std::strcmp(argv[i], "--smb3-sheets") == 0 && i + 1 < argc) smb3SheetsDir = argv[++i];
+        else if (std::strcmp(argv[i], "--make-exgfx") == 0 && i + 1 < argc) {
+            // The generated ground set (SampleExGfx) as files: raw, LC_LZ2 and
+            // its .mw3 palette.
+            const std::filesystem::path dir = argv[++i];
+            std::filesystem::create_directories(dir);
+            const std::vector<uint8_t> raw = SampleExGfx(), lz = Packs::EncodeLz2Literal(raw), pal = SamplePaletteMw3();
+            std::ofstream(dir / "ground.bin", std::ios::binary).write(reinterpret_cast<const char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
+            std::ofstream(dir / "ground_lz2.bin", std::ios::binary).write(reinterpret_cast<const char*>(lz.data()), static_cast<std::streamsize>(lz.size()));
+            std::ofstream(dir / "ground.mw3", std::ios::binary).write(reinterpret_cast<const char*>(pal.data()), static_cast<std::streamsize>(pal.size()));
+            std::printf("wrote %s: ground.bin, ground_lz2.bin, ground.mw3\n", dir.string().c_str());
+            return 0;
+        }
         else if (std::strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
             shotSpec = argv[++i];
             shotFile = argv[++i];
@@ -740,13 +780,55 @@ int main(int argc, char** argv) {
         }
     };
 
+    // E6: the reskin a cartridge level's canvas is drawn with -- the remap
+    // view's draft while it is open on that level (`reskinSpec`), else the
+    // pack's own for the level's areas.
+    std::string reskinSpec;
+    Games::ReskinPatches reskinDraft;
+    // Every game's areas given `smb` / `smb3` as their reskin, before each
+    // frame of a canvas or a capture.
+    auto SetReskinOptions = [&](const Games::SmbAreaReskin& smb1, const Games::SmbAreaReskin& smbll, const Games::Smb3AreaReskin& smb3) {
+        Games::SMB1::Game::Options o1;
+        o1.areaReskin = smb1;
+        cart->Smb1().SetOptions(o1);
+        Games::SMBLL::Game::Options o2;
+        o2.areaReskin = smbll;
+        cart->Smbll().SetOptions(o2);
+        Games::SMB3::Game::Options o3;
+        o3.areaReskin = smb3;
+        cart->Smb3().SetOptions(o3);
+    };
+    auto OneReskin = [&](const Games::ReskinPatches& reskin) {
+        SetReskinOptions([reskin](const Games::SmbAreaQuery&) { return reskin; }, [reskin](const Games::SmbAreaQuery&) { return reskin; },
+                         [reskin](uint32_t) { return reskin; });
+    };
+
     // The canvas of `game`'s level `entry`, on the machine (a power-on after).
     auto BuildCanvas = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) -> std::optional<Editor::LevelCanvas> {
         if (!cart) return std::nullopt;
         std::string error;
         const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, entry), error);
         std::optional<Editor::LevelCanvas> built;
-        if (request) built = Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error);
+        std::function<void()> eachFrame;
+        std::shared_ptr<const Packs::Installed> skins;
+        if (!reskinSpec.empty() && reskinSpec == PlaySpecFor(game, entry)) {
+            const Games::ReskinPatches draft = reskinDraft;
+            eachFrame = [&, draft] { OneReskin(draft); };
+        } else if (pack && !pack->areaReskins.empty()) {
+            Packs::Pack skinsOnly;
+            skinsOnly.id = pack->id;
+            skinsOnly.reskins = pack->reskins;
+            skinsOnly.areaReskins = pack->areaReskins;
+            std::string why;
+            Packs::ClearExpansion(machine.bus);
+            skins = Packs::Installed::Install(skinsOnly, machine.bus, why, &assets);
+            if (skins) {
+                eachFrame = [&, skins] {
+                    SetReskinOptions(skins->SmbReskin(Packs::Game::Smb1), skins->SmbReskin(Packs::Game::Smbll), skins->Smb3Reskin());
+                };
+            }
+        }
+        if (request) built = Editor::BuildCanvas(*cart, machine, request->gameX2, request->start, error, eachFrame);
         // The area it shows, as the marks name theirs (the game is still in it).
         const std::optional<Editor::PlayerSpot> spot =
             built ? Editor::PlayerSpotNow(request->gameX2, machine.bus.Wram()) : std::nullopt;
@@ -765,6 +847,7 @@ int main(int argc, char** argv) {
         }
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
+        if (skins) Packs::ClearExpansion(machine.bus);
         canvasNote = built ? std::string() : error;
         return built;
     };
@@ -1108,6 +1191,67 @@ int main(int argc, char** argv) {
         Packs::ClearExpansion(machine.bus);
         canvasNote = built ? std::string() : error;
         return built;
+    };
+
+    // The remap view (E6 step 4): a cartridge level entered with the draft as
+    // its reskin, or a pack level through the pack with the draft in place
+    // of its areas' reskin; the canvas drawn the same way as the preview.
+    Editor::ReskinEditor reskinEditor({
+        [&](const Editor::ReskinEditor::Target& target, const Games::ReskinPatches& reskin, std::string& error) -> std::optional<Editor::GfxSources> {
+            if (!cart) return std::nullopt;
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            std::optional<Editor::GfxSources> got;
+            if (target.packLevel < 0) {
+                const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(target.spec, error);
+                if (request) got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] { OneReskin(reskin); });
+            } else if (pack) {
+                Packs::Pack copy = *pack;
+                if (target.packLevel < static_cast<int>(copy.levels.size())) {
+                    const std::string draftName = "\x01draft";
+                    Packs::Reskin r{draftName, target.game, {}};
+                    if (reskin) {
+                        for (const Soup::RomPatch& patch : *reskin) r.runs.push_back({patch.address, patch.bytes});
+                    }
+                    copy.reskins.push_back(r);
+                    Packs::Level& level = copy.levels[static_cast<size_t>(target.packLevel)];
+                    for (const Editor::ReskinEditor::Target::Area& a : target.areas) {
+                        if (a.key < level.smbAreas.size()) level.smbAreas[a.key].reskin = reskin ? draftName : std::string();
+                        if (a.key < level.smb3Areas.size()) level.smb3Areas[a.key].reskin = reskin ? draftName : std::string();
+                    }
+                }
+                Packs::ClearExpansion(machine.bus);
+                const std::shared_ptr<const Packs::Installed> installed = Packs::Installed::Install(copy, machine.bus, error, &assets);
+                const std::optional<Games::ForeignRequest> request =
+                    installed ? Packs::RequestForLevel(machine.bus, copy, target.packLevel) : std::nullopt;
+                if (request) got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] { SetPackOptions(*installed); });
+            }
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            Packs::ClearExpansion(machine.bus);
+            return got;
+        },
+        [&](const Editor::ReskinEditor::Target& target, const Games::ReskinPatches& reskin) {
+            if (target.packLevel >= 0) return; // a pack level's canvas is its own editor's
+            reskinSpec = target.spec;
+            reskinDraft = reskin;
+            canvasKey = -1;
+        },
+        [&] { mapEditor.MarkDirty(); }});
+    // The selected cartridge level opened in it.
+    auto OpenReskin = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) {
+        if (!pack) {
+            pack = Packs::Pack{};
+            pack->id = std::filesystem::path(packFolder).filename().string();
+            pack->name = pack->id;
+        }
+        Editor::ReskinEditor::Target target;
+        target.game = static_cast<Packs::Game>(game.index);
+        target.label = LevelName(game.index, entry);
+        target.spec = PlaySpecFor(game, entry);
+        for (const MusicArea& a : LevelMusicAreas(game, entry)) target.areas.push_back({a.label, a.area});
+        std::string error;
+        if (!reskinEditor.Open(&*pack, target, machine.bus, error)) status = "Can't reskin it: " + error;
     };
 
     // "Open in the port" (E1 step 5): SMASPort started by itself in a level
@@ -2024,6 +2168,180 @@ int main(int argc, char** argv) {
                       in311.reached && smb3In && in311.layer && in313.reached && smb3Out && !in313.layer && left,
                   what);
         }
+        // E6 step 5, the done-when: an ExGFX ground set -- the generated one,
+        // read through its LC_LZ2 file -- reskins SMB1 1-1 and SMB3's grass
+        // levels (1-1, and 1-3 sharing its reskin), made in the remap view;
+        // played, the named levels show it and 4-1 / 5-1, which load the same
+        // files, do not; and without the pack nothing changes.
+        if (cart && !mapsOnly && !startOnly) {
+            auto find = [&](const EditorGame& g, const char* name) -> const Randomizer::LevelEntry* {
+                for (const Randomizer::LevelEntry& e : Randomizer::Levels(g.index)) {
+                    if (LevelName(g.index, e) == name) return &e;
+                }
+                return nullptr;
+            };
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            std::string error;
+            const std::vector<uint8_t> raw = SampleExGfx();
+            const std::optional<Packs::ExGfx> gfx = Packs::ReadExGfx(Packs::EncodeLz2Literal(raw), 4, error);
+            const std::optional<Packs::ExPalette> pal = Packs::ReadExPalette(SamplePaletteMw3(), error);
+            auto exTile = [&](int e) { return std::vector<uint8_t>(raw.begin() + e * 32, raw.begin() + e * 32 + 32); };
+            bool made = gfx && gfx->format == Packs::ExGfxFormat::Lz2 && pal;
+            // SMB1 1-1's ground.
+            const Randomizer::LevelEntry* smb11 = find(kGames[0], "1-1");
+            if (made && smb11) {
+                OpenReskin(kGames[0], *smb11);
+                reskinEditor.SetExGfx(*gfx);
+                reskinEditor.SetPalette(*pal);
+                made &= reskinEditor.IsOpen() && reskinEditor.Assign(0, 0x208, 2, 2) && reskinEditor.SetRow(2, 3) &&
+                        reskinEditor.SaveToPack("SMB1 ground");
+                reskinEditor.Close();
+            }
+            // SMB3 1-1's plains: the first four of its tiles from FG_ConstructedPlains ($30C000).
+            std::vector<int> plains;
+            const Randomizer::LevelEntry* smb311 = find(kSmb3, "1-1");
+            if (made && smb311) {
+                OpenReskin(kSmb3, *smb311);
+                reskinEditor.SetExGfx(*gfx);
+                for (int n = 0; n < 0x80 && plains.size() < 4 && reskinEditor.Sources(); ++n) {
+                    const uint32_t a = reskinEditor.Sources()->TileByte(n, 0);
+                    if (a >= 0x30C000 && a < 0x30D000 && reskinEditor.Frames(n) == 1 && reskinEditor.TileFromRom(n)) plains.push_back(n);
+                }
+                for (size_t i = 0; i < plains.size(); ++i) made &= reskinEditor.Assign(32 + static_cast<int>(i), plains[i]);
+                made &= plains.size() == 4 && reskinEditor.SaveToPack("SMB3 plains");
+                reskinEditor.Close();
+            }
+            // 1-3 shares it.
+            if (const Randomizer::LevelEntry* smb313 = find(kSmb3, "1-3"); made && smb313) {
+                OpenReskin(kSmb3, *smb313);
+                made &= reskinEditor.UseReskin("SMB3 plains") && reskinEditor.SaveToPack("SMB3 plains");
+                reskinEditor.Close();
+            }
+            reskinSpec.clear();
+            reskinDraft.reset();
+            // Each level played to normal play: its BG1 tile `n` in VRAM.
+            auto vramTile = [&](const EditorGame& g, const char* name, int n) {
+                std::vector<uint8_t> t;
+                const Randomizer::LevelEntry* e = find(g, name);
+                if (!e) return t;
+                Play(g, *e);
+                if (inPlay(g)) {
+                    for (int f = 0; f < 10 && playing; ++f) GameFrame(false);
+                    const auto regs = machine.ppu.DebugLayerRegisters();
+                    const uint8_t* v = machine.ppu.DebugVRAM() + (((regs[13] & 0x0Fu) * 0x2000u + static_cast<uint32_t>(n) * 32) & 0xFFFF);
+                    t.assign(v, v + 32);
+                }
+                StopPlaying();
+                return t;
+            };
+            auto romTile = [&](uint32_t a) {
+                std::vector<uint8_t> t(32);
+                for (size_t k = 0; k < 32; ++k) t[k] = machine.bus.RomImageByte(a + static_cast<uint32_t>(k));
+                return t;
+            };
+            const int p0 = plains.empty() ? 0 : plains[0];
+            const uint32_t plainsRom = 0x30C000 + static_cast<uint32_t>(p0) * 32; // (ConstructedPlains is tiles $000-$07F)
+            const bool smb1In = vramTile(kGames[0], "1-1", 0x208) == exTile(0);
+            const bool smb1Out = vramTile(kGames[0], "4-1", 0x208) == romTile(0x09C000 + 8 * 32);
+            const bool smb3In11 = vramTile(kSmb3, "1-1", p0) == exTile(32);
+            const bool smb3In13 = vramTile(kSmb3, "1-3", p0) == exTile(32);
+            // The control: another level with 1-1's graphics setting ($01:
+            // header bytes 9-10, LevelLoad.cpp), so the same file at the same tiles.
+            std::string control;
+            for (const Randomizer::LevelEntry& e : Randomizer::Levels(kSmb3.index)) {
+                const std::string name = LevelName(kSmb3.index, e);
+                if (name == "1-1" || name == "1-3") continue;
+                Packs::PanelContent content;
+                content.vanilla = e.id;
+                uint8_t t = 0;
+                uint32_t level = 0, sprites = 0;
+                std::string why;
+                if (!Packs::VanillaPanels(machine.bus)(content, t, level, sprites, why) || t != 1) continue;
+                const uint8_t setting = static_cast<uint8_t>((machine.bus.Read8(level + 9) & 0x1F) | ((machine.bus.Read8(level + 10) & 0x30) << 1));
+                if (setting == 0x01) {
+                    control = name;
+                    break;
+                }
+            }
+            const bool smb3Out = !control.empty() && vramTile(kSmb3, control.c_str(), p0) == romTile(plainsRom);
+            const size_t reskins = pack->reskins.size(), areas = pack->areaReskins.size();
+            pack.reset(); // without the pack
+            const bool plain1 = vramTile(kGames[0], "1-1", 0x208) == romTile(0x09C000 + 8 * 32);
+            const bool plain3 = vramTile(kSmb3, "1-1", p0) == romTile(plainsRom);
+            pack = kept;
+            char what[520];
+            std::snprintf(what, sizeof what,
+                          "E6's done-when: the generated ground set (its LC_LZ2 file) made into %zu reskins given to %zu areas in the remap view%s; "
+                          "played: SMB1 1-1 %s, 4-1 (the same file) %s; SMB3 1-1 %s and 1-3 %s (tile $%03X), %s (the same setting) %s; "
+                          "without the pack, SMB1 1-1 %s and SMB3 1-1 %s",
+                          reskins, areas, made ? "" : " (NOT all made)", smb1In ? "reskinned" : "NOT reskinned", smb1Out ? "not" : "REskinned",
+                          smb3In11 ? "reskinned" : "NOT reskinned", smb3In13 ? "reskinned" : "NOT reskinned", p0, control.empty() ? "(no level)" : control.c_str(), smb3Out ? "not" : "REskinned",
+                          plain1 ? "the cartridge's" : "NOT the cartridge's", plain3 ? "the cartridge's" : "NOT the cartridge's");
+            check(made && reskins == 2 && smb1In && smb1Out && smb3In11 && smb3In13 && smb3Out && plain1 && plain3, what);
+        }
+        // E6 step 4a: where a level's background bytes come from. For SMB1,
+        // The Lost Levels and SMB3 1-1, played on for 80 frames: every VRAM
+        // byte the capture traced to the ROM holds what its last source
+        // holds; BG1's tiles are covered; animated tiles have their frames
+        // (SMB1's eight, SMB3's four sets); the CGRAM bytes from the ROM
+        // match it but for the colours the games cycle; and the Map16 entry
+        // of SMB1's ground ($56) is its four Grassland tiles.
+        if (cart && !mapsOnly && !startOnly) {
+            std::string report;
+            bool ok = true;
+            for (const EditorGame& game : kGames) {
+                if (game.index == 2) continue;
+                std::string error;
+                const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(PlaySpecFor(game, Randomizer::Levels(game.index)[0]), error);
+                Platform::PowerOnCartridge(machine, cart, gameAssets);
+                cart->RunFrame();
+                const std::optional<Editor::GfxSources> src =
+                    request ? Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error) : std::nullopt;
+                if (!src) {
+                    ok = false;
+                    report += std::string(" ") + game.name + ": " + error + ";";
+                    continue;
+                }
+                const uint8_t* vram = machine.ppu.DebugVRAM();
+                const uint8_t* cgram = machine.ppu.DebugCGRAM();
+                size_t traced = 0, wrong = 0, tiles = 0, animated = 0, mostFrames = 0, colours = 0, cycled = 0;
+                for (size_t b = 0; b < 0x10000; ++b) {
+                    if (!src->lastVram[b]) continue;
+                    ++traced;
+                    wrong += vram[b] != machine.bus.Read8(src->lastVram[b]);
+                }
+                for (int n = 0; n < 0x400; ++n) {
+                    const int frames = src->Frames(n);
+                    tiles += frames > 0;
+                    animated += frames > 1;
+                    mostFrames = std::max(mostFrames, static_cast<size_t>(frames));
+                }
+                for (size_t i = 0; i < 0x200; i += 2) {
+                    if (!src->palette[i]) continue;
+                    ++colours;
+                    cycled += cgram[i] != machine.bus.Read8(src->palette[i]) || cgram[i + 1] != machine.bus.Read8(src->palette[i + 1]);
+                }
+                char line[260];
+                std::snprintf(line, sizeof line, " %s: %zu VRAM bytes traced (%zu wrong), %zu BG1 tiles, %zu animated (up to %zu frames), "
+                              "%zu colours from the ROM (%zu since cycled);", game.name, traced, wrong, tiles, animated, mostFrames, colours, cycled);
+                report += line;
+                const size_t wantFrames = game.index == 3 ? 4 : 8;
+                ok &= wrong == 0 && tiles >= 256 && animated >= 32 && mostFrames >= wantFrames && colours >= 100 && cycled <= 16;
+                if (game.index == 0) {
+                    const uint32_t ground = Editor::Map16EntryAddress(machine.bus, 2, 0, 0x56);
+                    uint16_t w[4];
+                    for (int q = 0; q < 4; ++q) w[q] = static_cast<uint16_t>((machine.bus.Read8(ground + 2 * q) | machine.bus.Read8(ground + 2 * q + 1) << 8) & 0x3FF);
+                    const bool groundOk = w[0] == 0x208 && w[1] == 0x218 && w[2] == 0x209 && w[3] == 0x219;
+                    report += groundOk ? " SMB1's ground is $208/$218/$209/$219;" : " SMB1's ground is NOT its Grassland tiles;";
+                    ok &= groundOk;
+                }
+            }
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            check(ok, "where 1-1's background bytes come from:" + report);
+        }
         // E6 step 3: the import's LC_LZ2 decoder (Packs::DecompressLz2) reads
         // the cartridge's own compressed streams as SMB3's decompressor does:
         // its eight tilemaps in SMB3_CompressedTilemaps ($3CC600, each after
@@ -2879,6 +3197,120 @@ int main(int argc, char** argv) {
             }
             if (handled) return;
         }
+        // The remap view's (E6 step 4): reskin-open (the selected cartridge
+        // level), exgfx-load PATH [BPP], expal-load PATH, reskin-assign EX
+        // TILE [W H [FRAME]] (numbers in C notation: 0x208), reskin-row ROW
+        // EXROW, reskin-colour ROW INDEX COLOUR, reskin-map16 M Q WORD,
+        // reskin-save NAME (_ for spaces), reskin-undo, reskin-redo,
+        // reskin-preview, reskin-close; and the checks expect-reskin-bytes N,
+        // expect-reskin-tile TILE EX (the level's tile, every frame, is the
+        // ExGFX tile), expect-pack-reskins N M (N reskins, M cartridge areas
+        // given one), expect-canvas-reskinned (the canvas differs from the
+        // one shown at reskin-open).
+        {
+            static std::vector<uint32_t> canvasBefore;
+            auto number = [&]() {
+                std::string t;
+                line >> t;
+                return static_cast<int>(std::strtol(t.c_str(), nullptr, 0));
+            };
+            bool handled = true;
+            if (op == "reskin-open") {
+                const std::span<const Randomizer::LevelEntry> list = gameTab == kMapsTab ? std::span<const Randomizer::LevelEntry>()
+                                                                                        : Randomizer::Levels(kGames[gameTab].index);
+                canvasBefore = canvas ? canvas->rgba : std::vector<uint32_t>();
+                if (selected < static_cast<int>(list.size())) OpenReskin(kGames[gameTab], list[static_cast<size_t>(selected)]);
+                scriptCheck(reskinEditor.IsOpen(), "the remap view opens on the selected level" + (status.empty() ? "" : " (" + status + ")"));
+            } else if (op == "exgfx-load" || op == "expal-load") {
+                std::string path;
+                line >> path;
+                int bpp = 4;
+                if (op == "exgfx-load") line >> bpp;
+                std::string error;
+                const bool ok = op == "exgfx-load" ? reskinEditor.LoadExGfx(path, bpp == 2 ? 2 : 4, error) : reskinEditor.LoadPalette(path, error);
+                scriptCheck(ok, op + " " + path + (ok ? "" : ": " + error));
+            } else if (op == "reskin-assign") {
+                const int ex = number(), tile = number();
+                int w = 1, h = 1, frame = -1;
+                if (line.peek() != EOF) w = std::max(1, number());
+                if (line.peek() != EOF) h = std::max(1, number());
+                if (line.peek() != EOF) frame = number();
+                char what[120];
+                std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put over the level's tile $%03X", ex, w, h, tile);
+                scriptCheck(reskinEditor.Assign(ex, tile, w, h, frame), what);
+            } else if (op == "reskin-row") {
+                const int row = number(), ex = number();
+                scriptCheck(reskinEditor.SetRow(row, ex), "row " + std::to_string(row) + "'s colours from the ExGFX palette's row " + std::to_string(ex));
+            } else if (op == "reskin-colour") {
+                const int row = number(), index = number(), colour = number();
+                scriptCheck(reskinEditor.SetColour(row, index, static_cast<uint16_t>(colour)), "a colour of row " + std::to_string(row) + " set");
+            } else if (op == "reskin-map16") {
+                const int m = number(), q = number(), word = number();
+                scriptCheck(reskinEditor.SetMap16(static_cast<uint16_t>(m), q, static_cast<uint16_t>(word)), "a Map16 word set");
+            } else if (op == "reskin-save") {
+                std::string name;
+                line >> name;
+                std::replace(name.begin(), name.end(), '_', ' ');
+                scriptCheck(reskinEditor.SaveToPack(name), "the reskin \"" + name + "\" is in the pack");
+            } else if (op == "reskin-use") {
+                std::string name;
+                line >> name;
+                std::replace(name.begin(), name.end(), '_', ' ');
+                scriptCheck(reskinEditor.UseReskin(name), "the level takes up the reskin \"" + name + "\"");
+            } else if (op == "select") {
+                // select N: the list's entry N (a level, a map), as a click.
+                selected = number();
+            } else if (op == "reskin-undo") {
+                reskinEditor.Undo();
+            } else if (op == "reskin-redo") {
+                reskinEditor.Redo();
+            } else if (op == "reskin-preview") {
+                reskinEditor.Refresh();
+            } else if (op == "reskin-close") {
+                reskinEditor.Close();
+                reskinSpec.clear();
+                reskinDraft.reset();
+                canvasKey = -1;
+            } else if (op == "expect-reskin-bytes") {
+                const int n = number();
+                scriptCheck(static_cast<int>(reskinEditor.ChangedBytes()) == n,
+                            "the reskin changes " + std::to_string(n) + " bytes (" + std::to_string(reskinEditor.ChangedBytes()) + ")");
+            } else if (op == "expect-reskin-tile") {
+                const int tile = number(), ex = number();
+                const std::vector<uint8_t> raw = SampleExGfx();
+                const std::vector<uint8_t> want(raw.begin() + ex * 32, raw.begin() + ex * 32 + 32);
+                bool same = reskinEditor.Frames(tile) > 0;
+                for (int f = 0; same && f < reskinEditor.Frames(tile); ++f) same = reskinEditor.TileBytes(tile, f) == want;
+                char what[120];
+                std::snprintf(what, sizeof what, "the level's tile $%03X is the generated ExGFX tile %d in its %d frame(s)", tile, ex, reskinEditor.Frames(tile));
+                scriptCheck(same, what);
+            } else if (op == "expect-pack-reskins") {
+                const size_t n = static_cast<size_t>(number()), m = static_cast<size_t>(number());
+                const size_t have = pack ? pack->reskins.size() : 0, areas = pack ? pack->areaReskins.size() : 0;
+                scriptCheck(have == n && areas == m, "the pack has " + std::to_string(n) + " reskin(s) given to " + std::to_string(m) +
+                                                         " area(s) (" + std::to_string(have) + ", " + std::to_string(areas) + ")");
+            } else if (op == "expect-vram-tile") {
+                // expect-vram-tile TILE EX: BG1's tile in VRAM now is the
+                // generated ExGFX tile (a reskin the game itself applied).
+                const int tile = number(), ex = number();
+                const auto regs = machine.ppu.DebugLayerRegisters();
+                const size_t at = ((regs[13] & 0x0Fu) * 0x1000u * 2 + static_cast<size_t>(tile) * 32) & 0xFFFF;
+                const std::vector<uint8_t> raw = SampleExGfx();
+                const bool same = std::equal(raw.begin() + ex * 32, raw.begin() + ex * 32 + 32, machine.ppu.DebugVRAM() + at);
+                char what[120];
+                std::snprintf(what, sizeof what, "VRAM's BG1 tile $%03X is the generated ExGFX tile %d", tile, ex);
+                scriptCheck(same, what);
+            } else if (op == "expect-canvas-reskinned") {
+                size_t differ = 0;
+                if (canvas && canvas->rgba.size() == canvasBefore.size()) {
+                    for (size_t i = 0; i < canvasBefore.size(); ++i) differ += canvas->rgba[i] != canvasBefore[i];
+                }
+                scriptCheck(differ > 0, "the canvas, drawn by the game with the reskin, differs from before it (" + std::to_string(differ) + " pixels)");
+            } else {
+                handled = false;
+            }
+            if (handled) return;
+        }
         // The SMB3 tab's own: copy-level (the selected cartridge level into
         // the pack) and new-level.
         if (gameTab != kMapsTab && kGames[gameTab].index == kSmb3.index && (op == "copy-level" || op == "new-level")) {
@@ -3197,6 +3629,10 @@ int main(int argc, char** argv) {
                 PlayPackLevel(levelEditor.Level());
             } else if (gameTab != kMapsTab && smb3Editor.Level() >= 0) {
                 PlayPackLevel(smb3Editor.Level());
+            } else if (const std::span<const Randomizer::LevelEntry> list =
+                           gameTab != kMapsTab ? Randomizer::Levels(kGames[gameTab].index) : std::span<const Randomizer::LevelEntry>();
+                       selected < static_cast<int>(list.size())) {
+                Play(kGames[gameTab], list[static_cast<size_t>(selected)]); // a cartridge level
             } else {
                 PlayMap(mapEditor.Map());
             }
@@ -3714,6 +4150,11 @@ int main(int argc, char** argv) {
             DrawLevelMusic(kGames[gameTab], levels[static_cast<size_t>(selected)], gameTab << 16 | selected);
             ImGui::EndChild();
         }
+        // And its reskin (E6): the remap view, in a window of its own.
+        if (gameTab != kMapsTab && kGames[gameTab].index != 2 && selected < static_cast<int>(levels.size()) && !playing &&
+            ImGui::Button("Reskin this level...")) {
+            OpenReskin(kGames[gameTab], levels[static_cast<size_t>(selected)]);
+        }
         ImGui::EndDisabled();
 
         // The test toggles: who plays, his power-up and the star go into the
@@ -3975,6 +4416,18 @@ int main(int argc, char** argv) {
                 ImGui::EndChild();
             }
             ImGui::End();
+        }
+
+        // The remap view (E6), while it is open; closed with its pack.
+        if (reskinEditor.IsOpen()) {
+            bool open = pack.has_value();
+            if (open) reskinEditor.Draw(&open);
+            if (!open) {
+                reskinEditor.Close();
+                reskinSpec.clear();
+                reskinDraft.reset();
+                canvasKey = -1;
+            }
         }
 
         ImGui::Render();

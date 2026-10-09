@@ -105,6 +105,8 @@ public:
     const uint8_t* DebugVRAM() const { return vram_.data(); }    // 0x10000, byte-addressed
     const uint8_t* DebugCGRAM() const { return cgram_.data(); }  // 512
     const uint8_t* DebugOAM() const { return oam_.data(); }      // 544
+    // The VRAM word the data port writes next (VMAIN's rotation applied).
+    uint16_t DebugVramWriteAddress() const { return TranslatedVRAMAddress(); }
     // The layer and window registers, for the tools: BGMODE, BG1-4SC, TM, TS,
     // W12SEL-WOBJSEL, CGWSEL, CGADSUB, INIDISP.
     std::array<uint8_t, 14> DebugLayerRegisters() const {

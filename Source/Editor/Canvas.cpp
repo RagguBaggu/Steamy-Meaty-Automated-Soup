@@ -5,9 +5,14 @@
 #include <functional>
 #include <map>
 
+#include "Core/DMA.h"
 #include "Core/Input.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/Common/PlayerCheats.h"
+#include "Games/SMB1/Game.h"
 #include "Games/SMB3/Game.h"
+#include "Games/SMBLL/Game.h"
+#include "Packs/Graphics.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Smb3Area.h"
 #include "Platform/Machine.h"
@@ -586,6 +591,105 @@ std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, 
     canvas.stage = std::move(*stage);
     canvas.layout = std::move(*layout);
     return canvas;
+}
+
+uint32_t GfxSources::TileByte(int n, int k, size_t frame) const {
+    const size_t at = (static_cast<size_t>(charBase) * 2 + static_cast<size_t>(n) * 32 + static_cast<size_t>(k)) & 0xFFFF;
+    const std::vector<uint32_t>& list = vram[at];
+    if (list.empty()) return 0;
+    return list[std::min(frame, list.size() - 1)];
+}
+
+int GfxSources::Frames(int n) const {
+    size_t most = 0;
+    for (int k = 0; k < 32; ++k) {
+        most = std::max(most, vram[(static_cast<size_t>(charBase) * 2 + static_cast<size_t>(n) * 32 + static_cast<size_t>(k)) & 0xFFFF].size());
+    }
+    return static_cast<int>(most);
+}
+
+std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
+                                            const Games::ForeignStart& start, int frames, std::string& error,
+                                            const std::function<void()>& eachFrame) {
+    const Packs::Game game = gameX2 == 2 ? Packs::Game::Smb1 : gameX2 == 4 ? Packs::Game::Smbll : Packs::Game::Smb3;
+    GfxSources out;
+    out.gameX2 = gameX2;
+    out.vram.assign(0x10000, {});
+    out.lastVram.assign(0x10000, 0);
+    // Until the level is in normal play a byte keeps only its latest source
+    // (the title's graphics, a loading screen's, come and go); from then on
+    // every source is kept (an animated tile's frames). A byte written from
+    // anywhere else (WRAM, a fill) has none.
+    bool playing = false;
+    machine.dma.SetDebugByteHook([&](uint32_t a, uint16_t b) {
+        const uint16_t reg = static_cast<uint16_t>(b & 0x00FF);
+        if (reg != 0x18 && reg != 0x19) return;
+        const size_t at = (static_cast<size_t>(machine.ppu.DebugVramWriteAddress()) * 2 + (reg == 0x19 ? 1 : 0)) & 0xFFFF;
+        std::vector<uint32_t>& list = out.vram[at];
+        a &= 0xFFFFFF;
+        if (!(a & 0x8000) || (a >> 16) >= 0x7E || !Packs::GfxRegionOf(game, a, 1)) {
+            out.lastVram[at] = 0;
+            if (!playing) list.clear();
+            return;
+        }
+        if (!playing) list.clear();
+        if (std::find(list.begin(), list.end(), a) == list.end()) list.push_back(a);
+        out.lastVram[at] = a;
+    });
+    bool levelRan = false;
+    auto armed = [&] {
+        if (gameX2 == 8) {
+            cart.Smb3().SetDebugFrameHook([&levelRan](bool after) {
+                if (after) levelRan = true;
+            });
+        }
+    };
+    const bool in = EnterLevel(cart, machine, gameX2, start, [&] {
+        armed();
+        return Games::PlayerInNormalPlay(gameX2, machine.bus.Wram(), levelRan);
+    }, eachFrame);
+    playing = true;
+    for (int f = 0; in && f < frames; ++f) {
+        machine.input.DebugSetState(0, 0);
+        machine.input.DebugSetState(1, 0);
+        if (eachFrame) eachFrame();
+        armed();
+        cart.RunFrame();
+    }
+    machine.dma.SetDebugByteHook(nullptr);
+    if (gameX2 == 8) cart.Smb3().SetDebugFrameHook(nullptr);
+    if (!in) {
+        error = "the level did not reach normal play";
+        return std::nullopt;
+    }
+    const auto regs = machine.ppu.DebugLayerRegisters();
+    out.charBase = (regs[13] & 0x0Fu) * 0x1000u; // BG12NBA's BG1 nibble
+    out.vramBytes.assign(machine.ppu.DebugVRAM(), machine.ppu.DebugVRAM() + 0x10000);
+    out.cgramBytes.assign(machine.ppu.DebugCGRAM(), machine.ppu.DebugCGRAM() + 0x200);
+    if (gameX2 == 2) out.palette = cart.Smb1().DebugPaletteSources();
+    if (gameX2 == 4) out.palette = cart.Smbll().DebugPaletteSources();
+    if (gameX2 == 8) {
+        out.palette = cart.Smb3().DebugPaletteSources();
+        out.tileset = machine.bus.Wram()[0x070A];
+    }
+    return out;
+}
+
+uint32_t Map16EntryAddress(const Soup::Bus& bus, uint8_t gameX2, uint8_t tileset, uint16_t m) {
+    if (gameX2 == 2 || gameX2 == 4) {
+        // CODE_03927E / CODE_0D8F34: a pointer per class (m >> 6), in bank
+        // $03 / $0D.
+        const uint32_t lo = gameX2 == 2 ? 0x039438 : 0x0D910B, hi = lo + 4, bank = gameX2 == 2 ? 0x030000 : 0x0D0000;
+        const uint8_t cls = static_cast<uint8_t>((m & 0xFF) >> 6);
+        const uint16_t table = static_cast<uint16_t>(bus.Read8(lo + cls) | (bus.Read8(hi + cls) << 8));
+        return bank | static_cast<uint16_t>(table + ((m & 0x3F) << 3));
+    }
+    if (gameX2 == 8) {
+        const uint32_t base = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + tileset)) << 16) |
+                              static_cast<uint32_t>(bus.Read8(kDATA_21CE5A + tileset * 2u) | (bus.Read8(kDATA_21CE5A + tileset * 2u + 1) << 8));
+        return base + static_cast<uint32_t>(m) * 8u;
+    }
+    return 0;
 }
 
 } // namespace Editor

@@ -500,6 +500,13 @@ void Game::UploadCurtainTilemap() {
 void Game::BlockMove(uint32_t source, uint32_t destination, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) {
         W8(destination + i, R8(source + i));
+        // Not in the cartridge: where each palette-mirror byte came from
+        // (DebugPaletteSources) -- every palette arm copies its rows so.
+        const uint32_t d = (destination + i) & 0xFFFFFF;
+        if (d >= PaletteMirror::Base && d < PaletteMirror::Base + 0x200) {
+            const uint32_t s = (source + i) & 0xFFFFFF;
+            paletteSource_[d - PaletteMirror::Base] = (s & 0x8000) && (s >> 16) < 0x7E ? s : 0;
+        }
     }
 }
 

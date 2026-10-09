@@ -53,6 +53,7 @@ constexpr uint16_t kDATA_3C9780 = 0x9780;
 
 void Game::LoadPalettes_CODE_29C82B() {
     // CODE_29C82B ($29C82B; line 85068).
+    paletteSource_.fill(0); // not in the cartridge (DebugPaletteSources)
     auto mvn = [this](uint16_t source, uint32_t destination, uint32_t count) {
         BlockMove(kPalettesBank | source, destination, count);
     };

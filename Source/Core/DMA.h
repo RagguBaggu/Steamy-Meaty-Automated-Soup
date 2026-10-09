@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 namespace Soup {
 
@@ -36,7 +37,15 @@ public:
     // Maps $43n5/$43n6 for all eight channels and $420B.
     void AttachToBus(Bus& bus);
 
+    // Not the SNES's: a debugger's view of each byte a general DMA moves
+    // from the A bus to the B bus, before it is written (the editor reads
+    // which ROM bytes reach VRAM, docs/EDITOR_PLAN.md E6). Unset, the
+    // default, and nothing is called.
+    using ByteHook = std::function<void(uint32_t aAddress, uint16_t bAddress)>;
+    void SetDebugByteHook(ByteHook hook) { byteHook_ = std::move(hook); }
+
 private:
+    ByteHook byteHook_;
     void RunChannel(Bus& bus, int channel);
 
     HDMA& hdma_;

@@ -80,6 +80,7 @@ add_library(smas_engine STATIC
     Source/Packs/Music.cpp
     Source/Packs/Graphics.cpp
     Source/Packs/ExGfx.cpp
+    Source/Packs/ReskinDraft.cpp
     Source/Packs/Layout.cpp
     Source/Packs/Runtime.cpp
     Source/Packs/Vanilla.cpp
@@ -377,7 +378,7 @@ endif()
 
 # The level and overworld editor (docs/EDITOR_PLAN.md), its own program on
 # the same platform layer and Assets/ folder as the port.
-add_executable(SMASEditor Source/Editor/main.cpp Source/Editor/Canvas.cpp Source/Editor/TestMarks.cpp Source/Editor/Smb3LevelEditor.cpp Source/Editor/MapEditor.cpp Source/Editor/MusicPicker.cpp Source/Editor/LevelEditor.cpp Source/Editor/CampaignEditor.cpp)
+add_executable(SMASEditor Source/Editor/main.cpp Source/Editor/Canvas.cpp Source/Editor/TestMarks.cpp Source/Editor/Smb3LevelEditor.cpp Source/Editor/MapEditor.cpp Source/Editor/MusicPicker.cpp Source/Editor/LevelEditor.cpp Source/Editor/CampaignEditor.cpp Source/Editor/ReskinEditor.cpp)
 target_compile_definitions(SMASEditor PRIVATE SMASPORT_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 target_link_libraries(SMASEditor PRIVATE
     $<IF:$<TARGET_EXISTS:SDL3::SDL3main>,SDL3::SDL3main,>

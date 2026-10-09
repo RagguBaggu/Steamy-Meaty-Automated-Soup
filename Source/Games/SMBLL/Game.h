@@ -80,6 +80,10 @@ class Game {
 public:
     Game(Soup::Bus& bus, Soup::PPU& ppu, Soup::APU& apu, Soup::Input& input, Soup::IRQ& irq);
     ~Game(); // takes its reskin off the ROM (Options::areaReskin)
+    // Not in the cartridge (the editor's reskins, docs/EDITOR_PLAN.md E6):
+    // the ROM address each byte of the palette mirror was last copied from
+    // by the level's palette load, 0 for one that was not.
+    const std::array<uint32_t, 0x200>& DebugPaletteSources() const { return paletteSource_; }
 
     // SMBLL_InitAndMainLoop_Main -> SMASSMBLLReset (line 4151), SMAS arm.
     void Init();
@@ -1245,6 +1249,7 @@ private:
 
     // --- port state, not WRAM ---
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
+    std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     bool levelIntro_ = false; // TakeLevelIntro
     void LevelPreviewIntro(); // GameModes.cpp: the preview as AP2 2c's intro
     bool exitToShellRequested_ = false;

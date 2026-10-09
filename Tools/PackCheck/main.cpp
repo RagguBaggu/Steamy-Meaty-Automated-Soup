@@ -63,6 +63,7 @@
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
 #include "Packs/ExGfx.h"
+#include "Packs/ReskinDraft.h"
 #include "Packs/Layout.h"
 #include "Packs/Library.h"
 #include "Packs/MapOverlay.h"
@@ -374,6 +375,44 @@ void CheckExGfx() {
         for (uint8_t v : px) same &= v < (1 << bpp);
     }
     Check(same, "a tile decoded and encoded back is the same bytes, 4bpp and 2bpp");
+
+    // A reskin being edited (E6 step 4b), over a bus holding three of SMB1's
+    // blobs: GlobalTiles and HillsAndTrees (one after the other) and
+    // Grassland.
+    Soup::Bus bus;
+    const std::vector<uint8_t> global = Pattern(0x2000, 60), hills = Pattern(0x1000, 61), grass = Pattern(0x1000, 62);
+    bus.MapROMRegion(0x068000, global.data(), global.size());
+    bus.MapROMRegion(0x06A000, hills.data(), hills.size());
+    bus.MapROMRegion(0x09C000, grass.data(), grass.size());
+    Packs::ReskinDraft draft(Packs::Game::Smb1, bus);
+    std::vector<uint8_t> tile(32);
+    for (size_t k = 0; k < 32; ++k) tile[k] = static_cast<uint8_t>(grass[0x100 + k] ^ 0xFF);
+    const bool put = draft.SetTile(0x09C100, tile);
+    Packs::Reskin saved = draft.Save("Grass");
+    Check(put && saved.runs.size() == 1 && saved.runs[0].address == 0x09C100 && saved.runs[0].bytes == tile && draft.Byte(0x09C105) == tile[5],
+          "a tile set is one run of its 32 bytes, read back through the draft");
+    draft.SetByte(0x09C101, grass[0x101]);
+    saved = draft.Save("Grass");
+    Check(saved.runs.size() == 2 && draft.ChangedBytes() == 31 && draft.Byte(0x09C101) == grass[0x101],
+          "a byte set back to the cartridge's is no change (the run splits around it)");
+    Check(!draft.SetByte(0x008000, 0xEA) && !draft.SetTile(0x09CFF0, tile) && !draft.SetByte(0x0A8000, 0x00),
+          "outside the game's regions (code, past a blob's end, the player's tiles) is refused");
+    draft.SetByte(0x069FFF, static_cast<uint8_t>(global[0x1FFF] ^ 0xFF));
+    draft.SetByte(0x06A000, static_cast<uint8_t>(hills[0] ^ 0xFF));
+    saved = draft.Save("Grass");
+    bool split = false;
+    for (const Packs::GfxRun& run : saved.runs) split |= run.address == 0x06A000 && run.bytes.size() == 1;
+    Check(split, "bytes either side of two regions' boundary are two runs (a run stays in one region)");
+    Packs::ReskinDraft again(Packs::Game::Smb1, bus);
+    again.Load(saved);
+    Check(again == draft && again.Save("Grass") == saved, "a draft saved and loaded back is the same");
+    std::vector<Soup::RomPatch> patches = draft.Patches();
+    Check(patches.size() == saved.runs.size() && patches[0].address == saved.runs[0].address, "its patches are its runs");
+    draft.Revert(0x09C100, 32);
+    Check(draft.ChangedBytes() == 2 && draft.Byte(0x09C100) == grass[0x100], "reverting a tile puts its bytes back");
+    const bool colour = draft.SetColour(0x04AEC3 + 2, 0x7C1F) && draft.Word(0x04AEC3 + 2) == 0x7C1F;
+    const bool word = draft.SetWord(0x039440, 0x2208) && draft.Word(0x039440) == 0x2208;
+    Check(colour && word, "a colour in the palette pool and a Map16 word are set and read back");
 }
 
 void CheckLayout() {

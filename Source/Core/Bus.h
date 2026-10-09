@@ -102,6 +102,12 @@ public:
     void ClearRomPatches() { ClearRomPatchLayer(RomLayer::Map); }
     // Whether any layer is set.
     bool RomPatched() const { return romView_ != &rom_; }
+    // The image's own byte at a LoROM address, whatever the layers say ($FF
+    // where nothing is mapped).
+    uint8_t RomImageByte(uint32_t snesAddress) const {
+        const size_t index = ROMIndex(snesAddress);
+        return index < rom_.size() ? rom_[index] : 0xFF;
+    }
 
     void AllocateSRAM(size_t sizeBytes);
 

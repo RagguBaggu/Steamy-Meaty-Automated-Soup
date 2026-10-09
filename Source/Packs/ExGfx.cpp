@@ -1,5 +1,6 @@
 #include "Packs/ExGfx.h"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -62,6 +63,23 @@ std::optional<std::vector<uint8_t>> DecompressLz2(const uint8_t* data, size_t si
         }
     }
     if (consumed) *consumed = at;
+    return out;
+}
+
+std::vector<uint8_t> EncodeLz2Literal(const std::vector<uint8_t>& bytes) {
+    std::vector<uint8_t> out;
+    for (size_t at = 0; at < bytes.size();) {
+        const size_t n = std::min<size_t>(bytes.size() - at, 0x400);
+        if (n <= 32) {
+            out.push_back(static_cast<uint8_t>(n - 1)); // 000, the short form
+        } else {
+            out.push_back(static_cast<uint8_t>(0xE0 | ((n - 1) >> 8))); // 111 000, the long form
+            out.push_back(static_cast<uint8_t>(n - 1));
+        }
+        out.insert(out.end(), bytes.begin() + static_cast<ptrdiff_t>(at), bytes.begin() + static_cast<ptrdiff_t>(at + n));
+        at += n;
+    }
+    out.push_back(0xFF);
     return out;
 }
 

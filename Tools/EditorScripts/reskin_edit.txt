@@ -1,0 +1,42 @@
+# SMASEditor --ui-script: the remap view (E6 step 4) on SMB1's 1-1, with the
+# generated ground set. Run from the repo root, with a new pack folder:
+#   SMASEditor --make-exgfx build/ew/exgfx
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-reskin --ui-script Tools/EditorScripts/reskin_edit.txt
+# (1-1 is the tab's first level.) Tile numbers are BG1's, 16 to a sheet row.
+wait 10
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+expal-load build/ew/exgfx/ground.mw3
+# The ground (FG_Grassland's $208/$209/$218/$219): a 2x2 block of the file.
+reskin-assign 0 0x208 2 2
+expect-reskin-tile 0x208 0
+expect-reskin-tile 0x219 17
+expect-reskin-bytes 128
+# An animated tile: into every one of its frames.
+reskin-assign 5 0xC0
+expect-reskin-tile 0xC0 5
+# A row of colours, a colour, and a Map16 word, then the last undone.
+reskin-row 2 3
+reskin-colour 3 1 0x7C1F
+reskin-map16 0x56 0 0x0A09
+reskin-undo
+expect-reskin-tile 0x208 0
+# Into the pack, given to 1-1's areas.
+reskin-save Grassy_Ground
+expect-pack-reskins 1 3
+reskin-preview
+wait 12
+expect-canvas-reskinned
+save
+wait 4
+expect-saved
+reskin-close
+wait 6
+# F5: 1-1 plays with it.
+play
+run-game 400
+expect-playing
+expect-vram-tile 0x208 0
+stop
+wait 4

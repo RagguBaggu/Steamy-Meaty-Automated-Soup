@@ -3165,3 +3165,88 @@ metatiles with **no hook in either game**.
     tilemaps (`SMB3_CompressedTilemaps`, each after `$FF` padding)
     identically to the game's own decompressor (`Game::DebugDecompress`),
     71,680 bytes.
+
+### E6, step 4: the remap view (2026-10-09)
+
+- **4a, where the bytes come from** (`Editor::GfxSources`,
+  `CaptureGfxSources`):
+  - The level is entered and played on for 80 frames while a new libSoup
+    debug hook, `Soup::DMA::SetDebugByteHook`, sees every byte DMAed to the
+    VRAM port. `PPU::DebugVramWriteAddress` says where each one lands.
+  - Until normal play each VRAM byte keeps only its latest ROM source (the
+    title's graphics come and go). From then on every source is kept: an
+    animated tile's frames. A byte from WRAM or a fill has none.
+  - Palettes: each game records each palette-mirror byte's ROM source as
+    its palette load copies it (`DebugPaletteSources`: SMB1/SMBLL in the
+    pool loop, SMB3 in `BlockMove`, which every palette arm uses).
+  - Map16: `Map16EntryAddress`, per game as its column builder finds an
+    entry.
+- **4b, the draft** (`Packs::ReskinDraft`): a map of changed bytes over the
+  cartridge's (`Bus::RomImageByte`, the image under any layer). A byte set
+  back to the cartridge's is dropped. Writes outside the regions are
+  refused. It saves as runs that never cross a region and loads back.
+- **4c, the view** (`Editor/ReskinEditor`, "Reskin this level..." under a
+  cartridge level's Music pane):
+  - the level's BG1/BG2 tiles as its load put them (tiles not from the ROM
+    greyed, a tooltip naming each one's blob and frames, a frame slider);
+  - the ExGFX sheet (raw or LZ2, 4bpp or 2bpp, under any palette row);
+  - click and shift-click a block, click a level tile to put it there (into
+    every frame of an animated tile, or one), right-click to put the
+    cartridge's back;
+  - the level's rows 0-7 (each ROM colour editable), copy a row from the
+    ExGFX palette;
+  - a metatile's four Map16 words;
+  - the areas to give it to, ticked; "Use this reskin here" shares one of
+    the pack's;
+  - Undo and Redo, Save to the pack.
+  - Preview: the catalogue canvas is the game loading the level with the
+    draft as its reskin, and a cartridge level's canvas otherwise shows the
+    pack's own reskin.
+- `SMASEditor --make-exgfx DIR` writes a generated stand-in for a ground
+  set (`ground.bin`, `ground_lz2.bin`, `ground.mw3`): the repo ships none
+  of SMW's.
+- **Checks:**
+  - The self-test, for SMB1, The Lost Levels and SMB3 1-1:
+    - every traced VRAM byte holds its last source's byte (0 wrong);
+    - 640 / 640 / 896 BG tiles traced;
+    - the animated tiles' frames (48 x 8 / 48 x 8 / 128 x 4);
+    - CGRAM from the ROM but for the cycled colours (13 / 13 / 0);
+    - SMB1's ground metatile `$56` is its Grassland tiles.
+  - `PackCheck --exgfx`: the draft (8 more checks).
+  - `Tools/EditorScripts/reskin_edit.txt` (19), on SMB1 1-1:
+    - the ground's 2x2 block and an animated tile in its 8 frames;
+    - a row, a colour and a Map16 word, then an undo;
+    - saved and given to 1-1's three areas;
+    - the canvas reskinned, the pack loading back equal;
+    - F5 playing 1-1 with VRAM's tile `$208` the ExGFX tile.
+  - The script's `play` now plays a selected cartridge level (it fell
+    through to the map).
+
+### E6, step 5: the done-when -- E6 complete (2026-10-09)
+
+- **`SMASEditor --self-test`:**
+  - The generated ground set, read through its LC_LZ2 file, is made into
+    two reskins in the remap view: SMB1 1-1's ground and a row, and SMB3
+    1-1's first four plains tiles (FG_ConstructedPlains), which 1-3 takes up
+    too.
+  - Played: SMB1 1-1 is reskinned and 4-1 (the same file) is not. SMB3 1-1
+    and 1-3 are reskinned, and 3-1 (found by its header: the same graphics
+    setting, `$01`) is not.
+  - Without the pack, SMB1 1-1 and SMB3 1-1 are the cartridge's.
+- **Unchanged:**
+  - `wram_gate.py --probe` 154/154 IDENTICAL;
+  - `Smb3Probe --map-ab` and `--panel-ab` 77/77, `--map-e3`, `--map-games`;
+  - the self-test, the eight editor scripts and `PackCheck`.
+- **E6 is complete.** Left over:
+  - The view shows the level's start area. Its other areas take the reskin
+    when ticked, but are not shown.
+  - Pack levels: the format and the runtime give each of their areas a
+    reskin (`SmbArea::reskin`, `Smb3Area::reskin`), and the view's host
+    captures them, but only cartridge levels have a button that opens it.
+  - Tiles are labelled by their file and frames, not yet by use (ground,
+    pipe...) as §7 planned.
+  - Layer 3 (2bpp) and sprite tiles are not in the view; sprites are E9.
+  - SMB1's and The Lost Levels' palette cycles are the port's `constexpr`
+    tables, so art in those colours still flashes.
+  - An ExGFX palette is copied a row at a time; there is no colour
+    matching.

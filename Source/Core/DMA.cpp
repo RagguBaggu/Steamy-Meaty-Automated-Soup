@@ -47,6 +47,7 @@ void DMA::RunChannel(Bus& bus, int channel) {
         if (bToA) {
             bus.Write8(aAddress, bus.Read8(bAddress));
         } else {
+            if (byteHook_) byteHook_(aAddress, static_cast<uint16_t>(bAddress));
             bus.Write8(bAddress, bus.Read8(aAddress));
         }
         ch.sourceAddress = static_cast<uint16_t>(ch.sourceAddress + aStep); // wraps within the bank, as hardware does

@@ -102,6 +102,10 @@ namespace Games::SMB3 {
 // running.
 class Game {
 public:
+    // Not in the cartridge (the editor's reskins, docs/EDITOR_PLAN.md E6):
+    // the ROM address each byte of the palette mirror was last copied from
+    // by the level's palette load, 0 for one that was not.
+    const std::array<uint32_t, 0x200>& DebugPaletteSources() const { return paletteSource_; }
     // Where the fiber starts. PowerOn is the cartridge's own path.
     // AfterTitleScreen runs the same init and then skips
     // SMB3_ProcessTitleScreen, continuing at CODE_2080B9 with the menu
@@ -901,6 +905,7 @@ private:
     std::vector<std::vector<uint8_t>> packSprites_; // each pack map's $1EED-$1F24 as it was left (empty: never left)
     std::vector<uint8_t> whistleSprites_;          // the map's sprites before the whistle's wind cleared them
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
+    std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
     std::vector<ForeignPlayer> profileReports_; // TakeProfileReports
     ForeignStart foreignStart_{};

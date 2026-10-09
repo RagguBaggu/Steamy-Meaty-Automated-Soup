@@ -27,6 +27,10 @@ namespace Packs {
 std::optional<std::vector<uint8_t>> DecompressLz2(const uint8_t* data, size_t size, size_t* consumed = nullptr,
                                                   size_t limit = 0x10000);
 
+// `bytes` as an LC_LZ2 stream of copies alone (a valid stream any decoder
+// reads, if no smaller): for test files and for writing one back out.
+std::vector<uint8_t> EncodeLz2Literal(const std::vector<uint8_t>& bytes);
+
 enum class ExGfxFormat : uint8_t { Raw, Lz2 };
 
 struct ExGfx {

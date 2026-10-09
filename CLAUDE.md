@@ -1054,7 +1054,7 @@ here.
   Step 5, the done-when: `Smb3AreaCheck`'s round trip, an edited area the
   same in the editor as in the game, and the template level playing to
   its clear (`SMASEditor --self-test`).
-  **E6 (ExGFX, phase 1) started 2026-10-09**, plan in `docs/EDITOR_PLAN.md`
+  **E6 (ExGFX, phase 1) is complete, 2026-10-09**, plan in `docs/EDITOR_PLAN.md`
   ("E6: what the research found", "E6: the steps"). A pack's reskin
   (`Packs::Reskin`, pack format 8: runs over a game's graphics, palettes
   and Map16, only inside `Packs/Graphics.h`'s regions) applies **per level**:
@@ -1065,7 +1065,13 @@ here.
   `LoadLevelScreen`), re-asserted every frame and dropped with the module.
   Only where pack hooks apply (Custom mode, tests). `Packs/ExGfx.h` imports
   SMW ExGFX (raw or LC_LZ2, 4bpp/2bpp) and `.pal`/`.mw3`/JASC palettes.
-  Checks: `SMASEditor --self-test`, `PackCheck --exgfx`.
+  The remap view (`Editor/ReskinEditor`, "Reskin this level...") shows a
+  level's tiles traced to the ROM bytes behind them (`Editor::GfxSources`:
+  libSoup's `DMA::SetDebugByteHook`, each game's `DebugPaletteSources`,
+  `Map16EntryAddress`) beside an ExGFX sheet, and edits a
+  `Packs::ReskinDraft`; `--make-exgfx DIR` writes a generated test set.
+  Checks: `SMASEditor --self-test`, `PackCheck --exgfx`,
+  `Tools/EditorScripts/reskin_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of
