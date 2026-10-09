@@ -99,8 +99,8 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
                 break;
         }
     }
-    // The SMB1 / The Lost Levels campaigns (E5 step 4): what each world
-    // shows, what it counts as, and its levels by content ID.
+    // The campaigns (E5 step 4; SMB2's, E8 step 5): what each world shows,
+    // what it counts as, and its levels by content ID.
     for (const Campaign& campaign : pack.campaigns) {
         auto playable = std::make_shared<Games::SmbCampaign>();
         playable->add = campaign.mode == CampaignMode::Add;
@@ -129,7 +129,9 @@ std::shared_ptr<const Installed> Installed::Install(const Pack& pack, Soup::Bus&
             }
             playable->worlds.push_back(std::move(out));
         }
-        if (!playable->worlds.empty()) installed->smbCampaigns_[campaign.game == Game::Smbll ? 1 : 0] = playable;
+        if (!playable->worlds.empty()) {
+            installed->smbCampaigns_[campaign.game == Game::Smbll ? 1 : campaign.game == Game::Smb2u ? 2 : 0] = playable;
+        }
     }
     if (!pack.maps.empty() && !installed->PlaceSmb3Maps(pack, bus, error)) return nullptr;
     installed->layout_.MapOnto(bus);
@@ -563,6 +565,7 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
 
 Games::Smb2LevelSource Installed::Smb2Source() const {
     return [self = shared_from_this()](uint8_t slot, int16_t packLevel) -> std::optional<Games::Smb2PackLevel> {
+        if (packLevel == Games::kCartridgeLevelOnly) return std::nullopt; // (a campaign's cartridge level)
         int index = -1;
         if (packLevel >= 0 && self->smb2Levels_.count(packLevel)) {
             index = packLevel;

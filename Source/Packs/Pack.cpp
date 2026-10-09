@@ -305,7 +305,7 @@ void WriteCampaign(Writer& w, const Campaign& c) {
 
 bool ReadCampaign(Reader& r, Campaign& c) {
     const uint8_t game = r.U8(), mode = r.U8();
-    if (game > 1 || mode > 1) return false;
+    if (game > 2 || mode > 1) return false; // SMB1, The Lost Levels, SMB2 (from format 10)
     c.game = static_cast<Game>(game);
     c.mode = static_cast<CampaignMode>(mode);
     const uint32_t worlds = r.U32();
@@ -338,6 +338,15 @@ std::string CartridgeLevelName(Game game, uint8_t world, uint8_t level) {
            std::to_string(level + 1);
 }
 
+int CampaignWorlds(Game game) {
+    return game == Game::Smb2u ? 7 : SmbWorlds(game);
+}
+
+int CampaignWorldLevels(Game game, int world) {
+    if (game == Game::Smb2u) return world == 6 ? 2 : 3;
+    return 4;
+}
+
 std::optional<uint8_t> CampaignLabelTile(const std::string& label) {
     if (label.size() != 1) return std::nullopt;
     const char c = label[0];
@@ -348,7 +357,7 @@ std::optional<uint8_t> CampaignLabelTile(const std::string& label) {
 
 std::string CampaignShownLabel(const Campaign& campaign, size_t index) {
     if (index < campaign.worlds.size() && !campaign.worlds[index].label.empty()) return campaign.worlds[index].label;
-    const size_t place = index + 1 + (campaign.mode == CampaignMode::Add ? static_cast<size_t>(SmbWorlds(campaign.game)) : 0);
+    const size_t place = index + 1 + (campaign.mode == CampaignMode::Add ? static_cast<size_t>(CampaignWorlds(campaign.game)) : 0);
     if (place <= 9) return std::string(1, static_cast<char>('0' + place));
     if (place <= 35) return std::string(1, static_cast<char>('A' + place - 10));
     return {};
@@ -357,11 +366,11 @@ std::string CampaignShownLabel(const Campaign& campaign, size_t index) {
 Campaign CartridgeCampaign(Game game) {
     Campaign c;
     c.game = game;
-    for (int w = 0; w < SmbWorlds(game); ++w) {
+    for (int w = 0; w < CampaignWorlds(game); ++w) {
         CampaignWorld world;
         world.countsAs = static_cast<uint8_t>(w);
         world.hard = game == Game::Smbll && w >= 9;
-        for (uint8_t level = 0; level < 4; ++level) {
+        for (uint8_t level = 0; level < CampaignWorldLevels(game, w); ++level) {
             world.levels.push_back({CampaignLevel::Kind::Cartridge, static_cast<uint8_t>(w), level, ""});
         }
         c.worlds.push_back(std::move(world));
@@ -741,7 +750,7 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
         for (size_t w = 0; w < c.worlds.size(); ++w) {
             const CampaignWorld& world = c.worlds[w];
             const std::string where = game + "'s campaign, world " + std::to_string(w + 1);
-            if (world.countsAs >= SmbWorlds(c.game)) {
+            if (world.countsAs >= CampaignWorlds(c.game)) {
                 error = where + " counts as a world the game does not have";
                 return std::nullopt;
             }
@@ -756,7 +765,7 @@ std::optional<Pack> Load(const std::filesystem::path& dir, std::string& error) {
                         error = where + " names level \"" + level.name + "\", which the pack does not have for that game";
                         return std::nullopt;
                     }
-                } else if (level.world >= SmbWorlds(c.game) || level.level > 3) {
+                } else if (level.world >= CampaignWorlds(c.game) || level.level >= CampaignWorldLevels(c.game, level.world)) {
                     error = where + " names a cartridge level the game does not have";
                     return std::nullopt;
                 }

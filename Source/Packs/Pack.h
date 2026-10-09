@@ -18,9 +18,9 @@
 // vanilla one is the user's edit of it (plan §5).
 namespace Packs {
 
-inline constexpr uint32_t kFormatVersion = 9; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
-                                              // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
-                                              // 8: reskins; 9: SMB2 levels
+inline constexpr uint32_t kFormatVersion = 10; // 2: SMB3 maps; 3: map pipes; 4: nodes, arrivals, Add mode; 5: music;
+                                               // 6: SMB1 / The Lost Levels campaigns; 7: an SMB3 Toad house's chest;
+                                               // 8: reskins; 9: SMB2 levels; 10: SMB2 campaigns
 
 // The Randomizer's game numbering.
 enum class Game : uint8_t { Smb1 = 0, Smbll = 1, Smb2u = 2, Smb3 = 3 };
@@ -335,7 +335,7 @@ struct CampaignWorld {
 enum class CampaignMode : uint8_t { Replace, Add };
 
 struct Campaign {
-    Game game = Game::Smb1; // Smb1 or Smbll
+    Game game = Game::Smb1; // Smb1, Smbll or Smb2u (E8 step 5)
     CampaignMode mode = CampaignMode::Replace;
     std::vector<CampaignWorld> worlds;
     bool operator==(const Campaign&) const = default;
@@ -345,6 +345,11 @@ struct Campaign {
 std::optional<uint8_t> CampaignLabelTile(const std::string& label);
 // "1-2", "A-1": a cartridge level as people say it.
 std::string CartridgeLevelName(Game game, uint8_t world, uint8_t level);
+// A campaign's game's own worlds (SMB1 8, The Lost Levels 13, SMB2 7) and
+// the levels of each (SMB1 / The Lost Levels 4 entries, intros included;
+// SMB2 3, its world 7 2).
+int CampaignWorlds(Game game);
+int CampaignWorldLevels(Game game, int world);
 // What world `index` of `campaign` shows: its label, else its place (after
 // the cartridge's worlds in Add mode) as 1-9 then A-Z; empty past Z.
 std::string CampaignShownLabel(const Campaign& campaign, size_t index);

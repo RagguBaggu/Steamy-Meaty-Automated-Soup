@@ -16,6 +16,8 @@
 //                   cleared on into the slot's next level.
 //                   E8 step 4: the A/B again with every sublevel's positions
 //                   re-encoded (Smb2AreaData::Reposition), and a control.
+//                   E8 step 5: a pack's campaign played from game select.
+//   Smb2AreaCheck --campaign   all but the relocation A/B
 //                   SMB2_AB_DEBUG=1 lists every byte an A/B case differs in.
 // Run from the repo root (Assets/).
 
@@ -30,6 +32,7 @@
 #include "Core/Input.h"
 #include "Games/Common/PlayerCheats.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMAS/EnhancedSave.h"
 #include "Games/SMB2U/Game.h"
 #include "Packs/Library.h"
 #include "Packs/PlaySpec.h"
@@ -62,7 +65,9 @@ bool LevelFrame(Games::SMAS::Cartridge& cart, Platform::Machine& m, uint16_t pad
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // --campaign: the relocation A/B left out (the campaign checks alone, quickly).
+    const bool skipAB = argc > 1 && std::string(argv[1]) == "--campaign";
     Platform::Machine m;
     std::optional<Games::SMAS::Cartridge> cart;
     Platform::GameAssets assets;
@@ -165,6 +170,7 @@ int main() {
     // which must not come out the same.
     int reencoded = 0, restreamed = 0;
     for (const int mode : {0, 1, 2}) {
+        if (skipAB) break;
         const std::vector<uint8_t> vram0(m.ppu.DebugVRAM(), m.ppu.DebugVRAM() + 0x10000);
         auto restore = [&] {
             std::copy(wram.begin(), wram.end(), m.bus.Wram());
@@ -442,6 +448,143 @@ int main() {
                       inPack ? "in play" : "NOT in play", first, layerIn ? "laid over" : "NOT laid over", inNext ? "in play" : "NOT in play",
                       next, layerNext ? "STILL laid over" : "gone", why.empty() ? "" : ": ", why.c_str());
         Check(inPack && first == 0x09 && layerIn && inNext && next == 0x01 && !layerNext, what);
+    }
+    // E8 step 5: a pack's SMB2 campaign, in a game from game select. A
+    // Replace campaign: world 1 is the pack's level A (1-2's bytes as a new
+    // level) then the cartridge's 2-1, world 2 the pack's level B (1-1's
+    // bytes). Staged clears ($04ED = 3) must play them in that order -- A as
+    // its host ($09) with its tables laid over, 2-1 as itself with nothing
+    // laid over, B as world 2 on the preview -- and the last clear must start
+    // the ending. A game over's continue replays the place's world. SaveGame
+    // records the place, and a new game from the file's world resumes there.
+    // The control: no campaign, the cartridge's 1-1.
+    {
+        Platform::PowerOnCartridge(m, cart, assets);
+        cart->RunFrame();
+        Packs::Pack pack;
+        pack.id = "smb2-campaign";
+        std::optional<Packs::Level> a = Packs::Smb2VanillaLevel(m.bus, 1, "A"), b = Packs::Smb2VanillaLevel(m.bus, 0, "B");
+        if (a && b) {
+            a->smb2Identity = b->smb2Identity = -1;
+            pack.levels = {*a, *b};
+            Packs::Campaign c;
+            c.game = Packs::Game::Smb2u;
+            const Packs::CampaignLevel levelA{Packs::CampaignLevel::Kind::Pack, 0, 0, "A"}, levelB{Packs::CampaignLevel::Kind::Pack, 0, 0, "B"};
+            const Packs::CampaignLevel twoOne{Packs::CampaignLevel::Kind::Cartridge, 1, 0, ""};
+            c.worlds.push_back({"", 0, false, {levelA, twoOne}});
+            c.worlds.push_back({"", 1, false, {levelB}});
+            pack.campaigns = {c};
+        }
+        std::string why;
+        std::shared_ptr<const Packs::Installed> installed;
+        bool campaignOn = true, ran = false;
+        uint8_t digit = 0; // the preview's world tile, as last built (a stripe that is reused once it is drawn)
+        auto inPlay = [&] { return cart->ActiveGameX2() == 6 && Games::PlayerInNormalPlay(6, m.bus.Wram(), ran); };
+        auto frame = [&](uint16_t pad) {
+            Games::SMB2U::Game::Options o;
+            if (installed) {
+                o.levelSource = installed->Smb2Source();
+                if (campaignOn) o.campaign = installed->SmbCampaign(Packs::Game::Smb2u);
+            }
+            cart->Smb2u().SetOptions(o);
+            ran = LevelFrame(*cart, m, pad);
+            const uint8_t tile = m.bus.Read8(0x7E117A + 0x14); // LevelPreview_WorldNumberStripeImage: the world's tile
+            if (!inPlay() && tile >= 0x81 && tile <= 0x89) digit = tile;
+        };
+        // A new game on a fresh machine (SRAM kept), at the world and level
+        // picked in game select: Start through the shell and SMB2's title, A
+        // for the character select.
+        auto launch = [&](uint8_t world, uint8_t level) {
+            Platform::PowerOnCartridge(m, cart, assets);
+            cart->RunFrame();
+            Packs::ClearExpansion(m.bus);
+            installed = Packs::Installed::Install(pack, m.bus, why);
+            m.bus.Write8(0x70000E, 0x00); // file 1
+            cart->DebugLaunchFromGameSelect(6, world, level);
+            digit = 0;
+            for (int f = 0; f < 6000 && !inPlay(); ++f) {
+                frame((f % 40) < 3 ? (cart->ActiveGameX2() == 6 && f > 600 ? Soup::Input::kA : Soup::Input::kStart) : 0);
+            }
+            return inPlay();
+        };
+        // The level left with `action` (3 cleared, 2 game over), then on to
+        // the next level in play (A for the bonus chance, the menus and the
+        // character select), or the ending.
+        auto stage = [&](uint8_t action) {
+            for (int f = 0; f < 120; ++f) frame(0); // (well into the level: its entry clears the action)
+            m.bus.Write8(0x7E04ED, action);
+            digit = 0;
+            bool left = false;
+            for (int f = 0; f < 8000; ++f) {
+                // (A, and Start now and then: the game over's menu takes either.)
+                frame((f % 40) < 3 ? ((f / 40) % 4 == 3 ? Soup::Input::kStart : Soup::Input::kA) : 0);
+                left = left || !inPlay();
+                if ((left && inPlay()) || cart->Smb2u().DebugEndingStarted()) break;
+            }
+            return inPlay();
+        };
+        // Where the game is: in play, the place, the level ID and world, the
+        // pack's tables laid over, and the preview's world digit.
+        struct Seen {
+            bool play = false;
+            Games::SMB2U::Game::CampaignPlaceInfo place;
+            uint8_t level = 0xFF, world = 0xFF, digit = 0;
+            bool layer = false;
+        };
+        auto seen = [&](bool play) {
+            Seen out;
+            out.play = play;
+            out.place = cart->Smb2u().DebugCampaignPlace();
+            out.level = m.bus.Read8(0x7E0533);
+            out.world = m.bus.Read8(0x7E0635);
+            out.digit = digit;
+            out.layer = m.bus.RomLayerSet(Soup::RomLayer::Level);
+            return out;
+        };
+        auto describe = [](const Seen& s) {
+            char text[160];
+            std::snprintf(text, sizeof text, "%s, place %s%d-%d%s, level $%02X, world %u, the preview's world tile $%02X, tables %s",
+                          s.play ? "in play" : "NOT in play", s.place.in ? "" : "(not in) ", s.place.world + 1, s.place.level + 1,
+                          s.place.inContent ? "" : " (not entered)", s.level, s.world, s.digit, s.layer ? "laid over" : "not laid over");
+            return std::string(text);
+        };
+        const Seen first = seen(launch(0, 0));
+        Check(first.play && first.place.in && first.place.world == 0 && first.place.level == 0 && first.place.inContent &&
+                  first.level == 0x09 && first.layer && first.digit == 0x81,
+              "campaign: a new game starts at its 1-1, the pack's level A as $09 (" + describe(first) + ")" +
+                  (why.empty() ? "" : ": " + why));
+        const Seen second = seen(stage(0x03));
+        Check(second.play && second.place.world == 0 && second.place.level == 1 && second.level == 0x03 && !second.layer &&
+                  second.digit == 0x81,
+              "campaign: cleared, its 1-2 is the cartridge's 2-1, as itself (" + describe(second) + ")");
+        cart->Smb2u().DebugSaveGame();
+        const uint32_t block = Games::SMAS::EnhancedSave::Block(0) + Games::SMAS::EnhancedSave::kSmb2Section;
+        const uint8_t savedValid = m.bus.Read8(block + Games::SMAS::EnhancedSave::kCampaignValid);
+        const uint8_t savedIn = m.bus.Read8(block + Games::SMAS::EnhancedSave::kCampaignIn);
+        const uint8_t savedWorld = m.bus.Read8(block + Games::SMAS::EnhancedSave::kCampaignWorld);
+        const uint8_t savedLevel = m.bus.Read8(block + Games::SMAS::EnhancedSave::kCampaignLevel);
+        char saved[120];
+        std::snprintf(saved, sizeof saved, "campaign: SaveGame records the place (valid %u, in %u, world %u, level %u)", savedValid, savedIn,
+                      savedWorld, savedLevel);
+        Check(savedValid == 1 && savedIn == 1 && savedWorld == 0 && savedLevel == 1, saved);
+        const Seen third = seen(stage(0x03));
+        Check(third.play && third.place.world == 1 && third.place.level == 0 && third.level == 0x09 && third.world == 0 && third.layer &&
+                  third.digit == 0x82,
+              "campaign: a world's last level cleared, its world 2 follows, the pack's level B (" + describe(third) + ")");
+        const Seen again = seen(stage(0x02));
+        Check(again.play && again.place.world == 1 && again.place.level == 0 && again.level == 0x09 && again.layer,
+              "campaign: a game over's continue replays the place's world (" + describe(again) + ")");
+        stage(0x03);
+        const bool ending = cart->Smb2u().DebugEndingStarted();
+        Check(ending, std::string("campaign: its last level cleared, the ending starts (") + (ending ? "it does" : "it does NOT") + ")");
+        const Seen resumed = seen(launch(0, 0));
+        Check(resumed.play && resumed.place.world == 0 && resumed.place.level == 1 && resumed.level == 0x03,
+              "campaign: a new game from the file's world resumes the saved place, its 1-2 (" + describe(resumed) + ")");
+        campaignOn = false;
+        const Seen control = seen(launch(0, 0));
+        Check(control.play && !control.place.in && control.level == 0x00 && !control.layer,
+              "campaign: the control, without it the same start plays the cartridge's 1-1 (" + describe(control) + ")");
+        Packs::ClearExpansion(m.bus);
     }
     std::printf("\nSMB2AREACHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

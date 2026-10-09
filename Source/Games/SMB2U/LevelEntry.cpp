@@ -124,6 +124,7 @@ void Game::LevelPreviewHoldAndExit_CODE_118921() {
         ExitToShell();
     }
     RandoEnterSlot(); // not in the cartridge: the randomizer's slot -> its level (Randomizer.cpp)
+    CampaignEnter(); // not in the cartridge: a pack campaign's place -> its level (Campaign.cpp)
     PackEnterSlot(); // not in the cartridge: a content pack's level in the slot (PackLevels.cpp)
     HostNoteForeignSlot(); // not in the cartridge: a slot holding another game's level (Foreign.cpp)
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
@@ -430,6 +431,7 @@ void Game::LeaveLevel_CODE_118B8D() {
     if (action == 0x02 || action == 0x03) {
         RandoLeaveToSlot();
     }
+    CampaignLeave(action); // not in the cartridge (Campaign.cpp)
     if (action >= 0x02 && action <= 0x04) PackLeaveToSlot(action); // not in the cartridge (PackLevels.cpp)
     W8(Ram::Player_StarPowerTimer, 0x00);
     W8(Ram::Player_BigVeggiePluckedCounter, 0x00);
@@ -504,8 +506,9 @@ void Game::LeaveLevel_CODE_118B8D() {
     if (action != 0x03) {
         WarpZone_CODE_118D1A(); // JMP CODE_118192
         // Not in the cartridge: the warp found its world from the content's,
-        // as at home, and that world is a randomizer slot.
+        // as at home, and that world is a randomizer slot -- or a campaign's.
         rando_.inContent = false;
+        CampaignWarp();
     } else {
         next = LevelCleared_CODE_118DF9();
     }
@@ -855,10 +858,13 @@ void Game::SaveGame() {
         ~RestoreCheckpoint() {
             if (active) game->W8(Ram::Player_CheckpointLevel, level);
         }
-    } restoreCheckpoint{this, rando_.inContent, R8(Ram::Player_CheckpointLevel)};
+    } restoreCheckpoint{this, rando_.inContent || (CampaignOn() && campaign_.in), R8(Ram::Player_CheckpointLevel)};
     if (rando_.inContent) {
         W8(Ram::Player_CheckpointLevel, rando_.slot);
+    } else if (CampaignOn() && campaign_.in) {
+        W8(Ram::Player_CheckpointLevel, CampaignShownSlot(campaign_)); // (and the place, below)
     }
+    CampaignSave(); // not in the cartridge (Campaign.cpp)
     // SMB2U_SaveGame_Main ($009152): the file's world and level, unless it
     // is already further on (from 7-2 always, saved as 7-1), the lives (5
     // for none) and the four contribution counts, then the 16-bit
@@ -887,7 +893,9 @@ void Game::SaveGame() {
     };
     bool keep = false; // CODE_009162: the file is already further on
     const uint8_t savedWorld = R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x);
-    if (R8(Ram::Global_ScratchRAM0F) == 0 && !(savedWorld & 0x80)) {
+    // (Not in the cartridge: a pack campaign's file records its place, back
+    // as well as on: Campaign.cpp.)
+    if (R8(Ram::Global_ScratchRAM0F) == 0 && !(savedWorld & 0x80) && !(CampaignOn() && campaign_.in)) {
         if (savedWorld == R8(Ram::Global_ScratchRAM02)) {
             keep = R8(Smas::SRAM_SMAS_Global_SaveFileBaseOffset + x + 1) >= R8(Ram::Global_ScratchRAM03); // CODE_00915A
         } else {
@@ -1110,8 +1118,14 @@ void Game::DrawPauseMenuSprites_CODE_14D269() {
     // The randomizer's slot, not the level played in it (Randomizer.cpp).
     const uint8_t shownLevel = RandoShownLevel();
     const uint8_t world = rando_.inContent ? RandoWorldOfLevel(shownLevel) : R8(Ram::Level_CurrentWorld);
-    W8(OAMBuffer::Tile(0x08), static_cast<uint8_t>(world + 0x04));
-    W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(shownLevel - R8(kDATA_11C9B4 + world) + 0x04));
+    if (const std::optional<CampaignShown> shown = CampaignDisplay()) {
+        // Not in the cartridge: a pack campaign's place (Campaign.cpp).
+        W8(OAMBuffer::Tile(0x08), static_cast<uint8_t>(shown->world + 0x04));
+        W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(shown->inWorld + 0x04));
+    } else {
+        W8(OAMBuffer::Tile(0x08), static_cast<uint8_t>(world + 0x04));
+        W8(OAMBuffer::Tile(0x09), static_cast<uint8_t>(shownLevel - R8(kDATA_11C9B4 + world) + 0x04));
+    }
     // CODE_14D2E6: the lives in tens ($0712) and ones.
     W8(0x0712, 0x00);
     uint8_t ones = R8(Ram::Player_CurrentLifeCount);
@@ -1650,6 +1664,7 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_MusicFade));
     const uint8_t who = R8(Ram::Player_CharacterGFXSet);
     if (R8(Ram::Player_MariosContributionCount + who) != 0x63) Inc8(Ram::Player_MariosContributionCount + who);
+    CampaignCleared(); // not in the cartridge: a pack campaign's next place (Campaign.cpp)
     if (R8(Ram::Level_CurrentLevel) == Def::LevelID_7_2) { // CODE_118E0A
         ProcessTheEnding(); // JMP: its menu resets the game, it never comes back
         std::fprintf(stderr, "SMB2U: SMB2U_ProcessTheEnding returned\n");
@@ -1678,7 +1693,13 @@ Game::AfterLevel Game::LevelCleared_CODE_118DF9() {
     } else {
         // CODE_118E5F: the next level through the exit's entrance; its world
         // and its number in the world ($0629).
-        if (RandoLevelShuffleOn() || std::exchange(packCleared_, false)) {
+        if (const std::optional<uint8_t> next = std::exchange(campaignNextSlot_, std::nullopt)) {
+            // Not in the cartridge: the campaign's next place, shown as its slot.
+            packCleared_ = false;
+            W8(Ram::Level_CurrentLevel, *next);
+            W8(Ram::Level_CurrentSublevelOfLevel, 0x00);
+            W8(0x0535, 0x00);
+        } else if (RandoLevelShuffleOn() || std::exchange(packCleared_, false)) {
             // Not in the cartridge: the randomizer's next slot. Every exit
             // into a next level leads to its sublevel 0, page 0.
             W8(Ram::Level_CurrentLevel, static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) + 1));

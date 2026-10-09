@@ -44,6 +44,9 @@ inline constexpr uint32_t kCampaignWorld = 6;
 inline constexpr uint32_t kCampaignLevel = 7;
 inline constexpr uint32_t kSmbllSection = 0x20;
 inline constexpr uint32_t kSmbllSectionSize = 0x10;
+// SMB2's: so far only a pack's campaign, at the same offsets (E8 step 5).
+inline constexpr uint32_t kSmb2Section = 0x30;
+inline constexpr uint32_t kSmb2SectionSize = 0x10;
 
 inline constexpr uint32_t kSmb3Section = 0x40;       // to the end of the block
 inline constexpr uint32_t kSmb3Valid = kSmb3Section + 0;   // $01 once SMB3 saved with the option on

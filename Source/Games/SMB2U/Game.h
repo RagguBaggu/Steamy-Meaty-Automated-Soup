@@ -219,6 +219,10 @@ public:
         // asked at the preview for the slot about to play. Unset: the
         // cartridge's.
         Smb2LevelSource levelSource;
+        // A content pack's campaign (E8 step 5; Campaign.cpp): its worlds in
+        // place of the cartridge's (Replace) or after 7-2 (Add). Unset: the
+        // cartridge's.
+        SmbCampaignPtr campaign;
     };
     void SetOptions(const Options& options) { options_ = options; }
     // Not in the cartridge: the bank the level data and enemy lists are
@@ -227,6 +231,17 @@ public:
     // Debug: play `level` as a pack level from here (its tables on the ROM,
     // its bank), or the cartridge's again for none -- the relocation A/B.
     void DebugUsePackLevel(const std::optional<Smb2PackLevel>& level);
+    // Debug: where the file is in Options::campaign (Campaign.cpp).
+    struct CampaignPlaceInfo {
+        bool in = false;
+        int world = 0, level = 0;
+        bool inContent = false;
+    };
+    CampaignPlaceInfo DebugCampaignPlace() const;
+    // Debug: SMB2U_SaveGame_Main now (the pause menu's SAVE), and whether
+    // the ending has started since the module was made.
+    void DebugSaveGame() { SaveGame(); }
+    bool DebugEndingStarted() const { return endingStarted_; }
     // Debug: SMB2U_BufferSpriteListData alone (the sublevel's enemy list
     // into $1B00), for the same A/B.
     void DebugBufferSpriteListData() { BufferSpriteListData(); }
@@ -734,6 +749,31 @@ private:
     bool packCleared_ = false; // the level just left was a pack level's, cleared: the next slot follows
     void PackEnterSlot();
     void PackLeaveToSlot(uint8_t action);
+    // A content pack's campaign (Options::campaign, Campaign.cpp): the
+    // file's place in it, port state, not WRAM.
+    struct CampaignSlot {
+        bool in = false;        // in the campaign's worlds (an Add campaign: not until the cartridge's 7-2)
+        bool inContent = false; // its level entered (the preview has swapped it in)
+        uint8_t world = 0, level = 0;
+    };
+    CampaignSlot campaign_;
+    bool endingStarted_ = false; // DebugEndingStarted
+    int16_t campaignPackLevel_ = -1;           // the place's pack level (content ID), or kCartridgeLevelOnly
+    std::optional<uint8_t> campaignNextSlot_;  // a clear's next level, the campaign's (LevelCleared)
+    struct CampaignShown {
+        uint8_t world = 0, inWorld = 0, levels = 1; // the preview's world number - 1, its squares
+    };
+    bool CampaignOn() const;
+    int16_t QueryPackLevel() const;            // the pack level the preview asks for: a start's, or the campaign's
+    uint8_t CampaignShownSlot(const CampaignSlot& slot) const;
+    void CampaignWriteSlot(uint8_t slot);
+    void CampaignStart();
+    void CampaignEnter();
+    void CampaignLeave(uint8_t action);
+    void CampaignCleared();
+    void CampaignWarp();
+    void CampaignSave();
+    std::optional<CampaignShown> CampaignDisplay() const;
     // Options::bonusWager: port state, not WRAM.
     uint8_t wager_ = 1;      // coins on this spin
     uint8_t wagerHeld_ = 0;  // frames Up/Down has been held

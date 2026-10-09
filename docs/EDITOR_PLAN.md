@@ -3566,3 +3566,92 @@ and `ForeignStart` names no sublevel.
     toggle, every level starting where it says (`$0533`), and 1-1's and all
     20 levels' canvases. The invincibility walk and "play from here" skip
     SMB2.
+
+### E8, step 5: campaigns (2026-10-09)
+
+- **The format** (pack format 10): `Pack::campaigns` takes an SMB2 one.
+  `CampaignWorlds` / `CampaignWorldLevels` give each game's own worlds and
+  their levels (SMB2: 7, three each, world 7 two), for Load's checks,
+  `CartridgeCampaign` and the editor. An SMB2 world's label, "counts as" and
+  hard mode are kept but not used: SMB2 shows a world's place, and a pack
+  level brings its own world (`Level::smb2World`).
+- **The runtime** (`SMB2U/Campaign.cpp`, `Options::campaign`, set wherever
+  the pack's levels play): SMB1's scheme on SMB2's flow.
+  - The file has a place in the campaign: a world, a level, and whether
+    the campaign's worlds are reached (an Add campaign starts in the
+    cartridge's own).
+  - Beside it the counters hold a **shown slot**, a cartridge level the
+    game's own logic and the file see: the place's world (capped at 7; an
+    Add campaign's, 7-1) and its level. The shown level is the world's last
+    only for the campaign world's last level, so the Hawkmouth (`$0629`)
+    and the clear's "next world?" test act on what the campaign means.
+  - **In:** at the preview, before the pack's slot. A pack level plays
+    through the pack's source by its content ID (`QueryPackLevel`), as its
+    host. A cartridge level is written in as itself, and
+    `kCartridgeLevelOnly` keeps any slot from replacing it.
+  - **A clear** (`CampaignCleared`, at the top of `LevelCleared`): the next
+    level, or the next world (the cartridge's world clear), or the ending
+    after the campaign's last level (by putting 7-2 in the counter). An
+    Add campaign is entered at the cartridge's 7-2, in place of the ending.
+  - **A game over:** the continue replays the place's world.
+  - **A warp jar:** the world the cartridge works out is the campaign's
+    Nth.
+  - **Shown:** the preview's world number and squares, and the pause
+    screen's, are the place's. At most 9; at most four squares, the
+    stripe's room.
+  - **Saved:** the place in a new Enhanced Save section, `kSmb2Section`
+    (`$30`, cleared with the file), whatever the option, as SMB1's. The
+    file's own bytes get the shown slot, back as well as on. A new game
+    from the file's own world resumes the place; another world picked in
+    game select starts that world of the campaign.
+- **The editor:** the SMB2 tab's "Campaign" button; `CampaignEditor` uses
+  each game's own counts ("Add after 7-2"; no label, counts-as or hard mode
+  for SMB2), and "Play the campaign from here" launches SMB2 as game select
+  would.
+- **Checks:**
+  - `Smb2AreaCheck` (`--campaign` skips the relocation A/B). A Replace
+    campaign, world 1 the pack's A then the cartridge's 2-1, world 2 the
+    pack's B, played from game select with staged clears:
+    - A plays as `$09` with its tables laid over, and the preview shows
+      world 1;
+    - 2-1 plays as itself with nothing laid over;
+    - `SaveGame` records the place;
+    - B follows as world 2;
+    - a game over's continue replays it;
+    - the last clear starts the ending;
+    - a new game from the file's world resumes at 2-1;
+    - the control, without the campaign, plays the cartridge's 1-1.
+    - A/B: with the clear's move-on and the resume off, six of the eight
+      fail.
+  - `Tools/EditorScripts/smb2_campaign.txt` (16 checks): a campaign built in
+    the editor (Add shows world 8), saved, and played from world 1 into
+    the cartridge's 2-1.
+  - PackCheck: the sample pack carries an SMB2 campaign through the round
+    trip, and one naming 7-3 is refused.
+
+### E8, step 6: the done-when -- E8 complete (2026-10-09)
+
+- **The relocation A/B:** every cartridge level as a pack copy plays its
+  sublevels as the cartridge's, 115 of 115 identical in WRAM and VRAM; and
+  again with every position re-encoded (step 4).
+- **The round trip:** all 115 sublevel cases decode and encode back
+  byte-identically, every entry where the game's decoder starts it.
+- **A new SMB2 level plays:** the template made as the tab's "New level"
+  makes it plays as F5 plays it (as 4-1, from the pack), and its clear ends
+  the test as Cleared (`SMASEditor --self-test`). In a game, a new level in
+  1-1's slot plays and its clear goes on to 1-2 (`Smb2AreaCheck`).
+- **Unchanged against the cartridge's own code** (SMB2's oracle gates, for
+  the paths E8 touched): a level's exit with a warp, a game over with save
+  and continue (SRAM included), the pause menu's save, and a whole level
+  change into the next level's play -- all identical. The full
+  `Smb2AreaCheck`, the editor self-test and scripts, PackCheck and
+  RandomizerCheck pass.
+- **A fix on the way:** the SMB3 template check set `gameTab = 2` for "the
+  SMB3 tab", which SMB2's tab now is; it is the tab's own index now.
+- **E8 is complete.** Left over from its steps:
+  - the palette is names, not pictures the decoder draws;
+  - no "play from here" in SMB2 (`ForeignStart` names no sublevel or
+    screen);
+  - a level's world (`smb2World`) is not editable, as it decides a door's
+    size;
+  - an SMB2 campaign shows at most world 9 and four level squares.

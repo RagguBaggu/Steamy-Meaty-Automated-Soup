@@ -118,7 +118,7 @@ bool CampaignEditor::AddWorld() {
     Packs::CampaignWorld world;
     // It counts as the world before it, or the last the game has.
     world.countsAs = at > 0 ? c->worlds[static_cast<size_t>(at - 1)].countsAs
-                            : static_cast<uint8_t>(c->mode == Packs::CampaignMode::Add ? Packs::SmbWorlds(game_) - 1 : 0);
+                            : static_cast<uint8_t>(c->mode == Packs::CampaignMode::Add ? Packs::CampaignWorlds(game_) - 1 : 0);
     world.hard = at > 0 && c->worlds[static_cast<size_t>(at - 1)].hard;
     c->worlds.insert(c->worlds.begin() + at, std::move(world));
     world_ = at;
@@ -152,7 +152,7 @@ bool CampaignEditor::MoveWorld(int by) {
 bool CampaignEditor::SetWorld(const std::string& label, int countsAs, bool hard) {
     Packs::CampaignWorld* world = World();
     if (!world || (!label.empty() && !Packs::CampaignLabelTile(label)) || countsAs < 0 ||
-        countsAs >= Packs::SmbWorlds(game_)) {
+        countsAs >= Packs::CampaignWorlds(game_)) {
         return false;
     }
     if (world->label == label && world->countsAs == countsAs && world->hard == hard) return false;
@@ -170,7 +170,7 @@ bool CampaignEditor::AddLevel(const Packs::CampaignLevel& level) {
     if (level.kind == Packs::CampaignLevel::Kind::Pack) {
         const Packs::Level* found = pack_->Find(level.name);
         if (!found || found->game != game_) return false;
-    } else if (level.world >= Packs::SmbWorlds(game_) || level.level > 3) {
+    } else if (level.world >= Packs::CampaignWorlds(game_) || level.level >= Packs::CampaignWorldLevels(game_, level.world)) {
         return false;
     }
     Change();
@@ -255,8 +255,12 @@ void CampaignEditor::DrawOverview() {
         const Packs::CampaignWorld& world = c->worlds[w];
         ImGui::PushID(static_cast<int>(w));
         char head[96];
-        std::snprintf(head, sizeof head, "World %s  (counts as %s%s)", Packs::CampaignShownLabel(*c, w).c_str(),
-                      WorldName(game_, world.countsAs).c_str(), world.hard ? ", hard" : "");
+        if (game_ == Packs::Game::Smb2u) {
+            std::snprintf(head, sizeof head, "World %s", Packs::CampaignShownLabel(*c, w).c_str()); // (SMB2: no counts-as, no hard)
+        } else {
+            std::snprintf(head, sizeof head, "World %s  (counts as %s%s)", Packs::CampaignShownLabel(*c, w).c_str(),
+                          WorldName(game_, world.countsAs).c_str(), world.hard ? ", hard" : "");
+        }
         if (ImGui::Selectable(head, world_ == static_cast<int>(w) && level_ < 0, 0, ImVec2(230.0f, 0.0f))) {
             PickWorld(static_cast<int>(w));
         }
@@ -304,7 +308,11 @@ void CampaignEditor::DrawInspector() {
     int mode = c->mode == Packs::CampaignMode::Add ? 1 : 0;
     bool changed = ImGui::RadioButton("Replace the game", &mode, 0);
     ImGui::SameLine();
-    changed = ImGui::RadioButton(game_ == Packs::Game::Smbll ? "Add after D-4" : "Add after 8-4", &mode, 1) || changed;
+    changed = ImGui::RadioButton(game_ == Packs::Game::Smbll   ? "Add after D-4"
+                                 : game_ == Packs::Game::Smb2u ? "Add after 7-2"
+                                                               : "Add after 8-4",
+                                 &mode, 1) ||
+              changed;
     if (changed) SetMode(mode == 1 ? Packs::CampaignMode::Add : Packs::CampaignMode::Replace);
 
     ImGui::SeparatorText("Worlds");
@@ -326,7 +334,7 @@ void CampaignEditor::DrawInspector() {
     // A new game picked at this world in game select (the file's world byte
     // goes to 8 / D, so a Replace campaign's later worlds start from there).
     if (host_.play) {
-        const int most = game_ == Packs::Game::Smbll ? 13 : 8;
+        const int most = game_ == Packs::Game::Smbll ? 13 : game_ == Packs::Game::Smb2u ? 7 : 8;
         ImGui::BeginDisabled(c->mode == Packs::CampaignMode::Add ? world_ != 0 : world_ >= most);
         if (ImGui::SmallButton("Play the campaign from here")) host_.play(game_, c->mode == Packs::CampaignMode::Add ? -1 : world_);
         ImGui::EndDisabled();
@@ -337,30 +345,37 @@ void CampaignEditor::DrawInspector() {
                                   : "As a new game picked at this world in game select. Esc stops.");
         }
     }
-    char label[2] = {world->label.empty() ? '\0' : world->label[0], '\0'};
-    ImGui::SetNextItemWidth(40.0f);
-    if (ImGui::InputText("Label", label, sizeof label, ImGuiInputTextFlags_CharsUppercase)) {
-        const std::string text = label;
-        if (text.empty() || Packs::CampaignLabelTile(text)) SetWorld(text, world->countsAs, world->hard);
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("1-9 or A-Z; empty: its place");
-    world = World();
-    if (ImGui::BeginCombo("Counts as", ("world " + WorldName(game_, world->countsAs)).c_str())) {
-        for (int w = 0; w < Packs::SmbWorlds(game_); ++w) {
-            if (ImGui::Selectable(("world " + WorldName(game_, w)).c_str(), w == world->countsAs)) {
-                SetWorld(world->label, w, game_ == Packs::Game::Smbll ? w >= 9 || world->hard : world->hard);
-                world = World();
-            }
+    if (game_ == Packs::Game::Smb2u) {
+        // SMB2 shows a world's place (1-9: the preview's digits), and a pack
+        // level brings its own world (Pack::Level::smb2World); a cartridge
+        // level plays as itself. Nothing else to set.
+        ImGui::TextDisabled("SMB2 shows each world's place, and its levels\nbring their own worlds.");
+    } else {
+        char label[2] = {world->label.empty() ? '\0' : world->label[0], '\0'};
+        ImGui::SetNextItemWidth(40.0f);
+        if (ImGui::InputText("Label", label, sizeof label, ImGuiInputTextFlags_CharsUppercase)) {
+            const std::string text = label;
+            if (text.empty() || Packs::CampaignLabelTile(text)) SetWorld(text, world->countsAs, world->hard);
         }
-        ImGui::EndCombo();
+        ImGui::SameLine();
+        ImGui::TextDisabled("1-9 or A-Z; empty: its place");
+        world = World();
+        if (ImGui::BeginCombo("Counts as", ("world " + WorldName(game_, world->countsAs)).c_str())) {
+            for (int w = 0; w < Packs::CampaignWorlds(game_); ++w) {
+                if (ImGui::Selectable(("world " + WorldName(game_, w)).c_str(), w == world->countsAs)) {
+                    SetWorld(world->label, w, game_ == Packs::Game::Smbll ? w >= 9 || world->hard : world->hard);
+                    world = World();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("What the game does by the world: Bowser's fire and hammers, the fake Bowsers,\n"
+                              "the castle loops, the hidden 1-up, Toad or Peach at its end.");
+        }
+        bool hard = world->hard;
+        if (ImGui::Checkbox(game_ == Packs::Game::Smbll ? "Hard mode" : "Second quest", &hard)) SetWorld(world->label, world->countsAs, hard);
     }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("What the game does by the world: Bowser's fire and hammers, the fake Bowsers,\n"
-                          "the castle loops, the hidden 1-up, Toad or Peach at its end.");
-    }
-    bool hard = world->hard;
-    if (ImGui::Checkbox(game_ == Packs::Game::Smbll ? "Hard mode" : "Second quest", &hard)) SetWorld(world->label, world->countsAs, hard);
 
     ImGui::SeparatorText("Its levels, in order");
     world = World();
@@ -393,8 +408,8 @@ void CampaignEditor::DrawInspector() {
                 AddLevel({Packs::CampaignLevel::Kind::Pack, 0, 0, level.name});
             }
         }
-        for (int w = 0; w < Packs::SmbWorlds(game_); ++w) {
-            for (uint8_t k = 0; k < 4; ++k) {
+        for (int w = 0; w < Packs::CampaignWorlds(game_); ++w) {
+            for (uint8_t k = 0; k < Packs::CampaignWorldLevels(game_, w); ++k) {
                 const std::string name = Packs::CartridgeLevelName(game_, static_cast<uint8_t>(w), k);
                 if (ImGui::Selectable(name.c_str())) {
                     AddLevel({Packs::CampaignLevel::Kind::Cartridge, static_cast<uint8_t>(w), k, ""});

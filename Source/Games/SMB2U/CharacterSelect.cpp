@@ -306,13 +306,20 @@ void Game::WorldAndLifeStripes_CODE_118812(uint8_t x, uint8_t y) {
     const uint8_t w = R8(Ram::Level_CurrentWorld);
     const uint8_t levelInWorld = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) - R8(kDATA_11C9B4 + w));
     W8(0x0629, levelInWorld);
-    const uint8_t shownWorld = rando_.inContent ? x : w;
-    const uint8_t shownInWorld =
+    uint8_t shownWorld = rando_.inContent ? x : w;
+    uint8_t shownInWorld =
         rando_.inContent ? static_cast<uint8_t>(rando_.slot - R8(kDATA_11C9B4 + shownWorld)) : levelInWorld;
+    uint8_t shownLevels = static_cast<uint8_t>(R8(kDATA_11C9B4 + shownWorld + 1) - R8(kDATA_11C9B4 + shownWorld));
+    if (const std::optional<CampaignShown> shown = CampaignDisplay()) {
+        // Not in the cartridge: a pack campaign's place, its world's number
+        // and as many squares as its levels (Campaign.cpp).
+        W8(world + 0x14, static_cast<uint8_t>((shown->world + 1) | 0x80));
+        shownInWorld = shown->inWorld;
+        shownLevels = shown->levels;
+    }
     W8(world + 0x18, static_cast<uint8_t>(shownInWorld + 0x81));
     W8(world + 0x19, 0x0C);
-    W8(Ram::Global_ScratchRAM00 + 0x03,
-       static_cast<uint8_t>(R8(kDATA_11C9B4 + shownWorld + 1) - R8(kDATA_11C9B4 + shownWorld)));
+    W8(Ram::Global_ScratchRAM00 + 0x03, shownLevels);
     uint8_t out = 0;
     for (uint8_t i = 0; i < R8(Ram::Global_ScratchRAM00 + 0x03); ++i, out = static_cast<uint8_t>(out + 4)) {
         // CODE_118871: a filled square for the current level, empty ones

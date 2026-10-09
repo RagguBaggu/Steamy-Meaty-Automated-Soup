@@ -243,6 +243,7 @@ void Game::Reset_CODE_11803C() {
     // its first level on (Randomizer.cpp).
     rando_.armed = true;
     rando_.inContent = false;
+    CampaignStart(); // not in the cartridge: a pack's campaign, from the file's place (Campaign.cpp)
 
     CheckWhichControllersArePluggedIn(); // line 211, "Call to SMAS function"
 }

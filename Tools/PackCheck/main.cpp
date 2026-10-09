@@ -143,7 +143,14 @@ Packs::Pack SamplePack() {
     second.hard = true;
     second.levels.push_back({Packs::CampaignLevel::Kind::Cartridge, 7, 3, ""});
     campaign.worlds = {first, second};
-    p.campaigns = {campaign};
+    // And an SMB2 one (E8 step 5): the pack's level, then the cartridge's 7-2.
+    Packs::Campaign smb2Campaign;
+    smb2Campaign.game = Packs::Game::Smb2u;
+    Packs::CampaignWorld smb2World;
+    smb2World.levels.push_back({Packs::CampaignLevel::Kind::Pack, 0, 0, "Desert Run"});
+    smb2World.levels.push_back({Packs::CampaignLevel::Kind::Cartridge, 6, 1, ""});
+    smb2Campaign.worlds = {smb2World};
+    p.campaigns = {campaign, smb2Campaign};
     // A map with one of each kind of panel and everything else set.
     Packs::Map m;
     m.name = "Mushroom Heights";
@@ -270,6 +277,15 @@ void CheckIo() {
     campaignRefused("naming a cartridge world past 8", [](Packs::Campaign& c) { c.worlds[1].levels[0].world = 8; });
     campaignRefused("counting as a world past 8", [](Packs::Campaign& c) { c.worlds[1].countsAs = 8; });
     campaignRefused("with a label that is not one tile", [](Packs::Campaign& c) { c.worlds[1].label = "10"; });
+    {
+        // SMB2's: a cartridge level it lacks (world 7 has two).
+        Packs::Pack spoiled = pack;
+        spoiled.campaigns[1].worlds[0].levels[1].level = 2;
+        Packs::Save(spoiled, dir, error);
+        error.clear();
+        refused = !Packs::Load(dir, error);
+        Check(refused, "an SMB2 campaign naming 7-3 is refused: " + error);
+    }
     {
         Packs::Pack twice = pack;
         twice.campaigns.push_back(pack.campaigns[0]);

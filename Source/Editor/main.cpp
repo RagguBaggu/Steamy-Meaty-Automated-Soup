@@ -1204,6 +1204,7 @@ int main(int argc, char** argv) {
         Games::SMB2U::Game::Options smb2;
         smb2.levelSource = installed.Smb2Source();
         smb2.areaMusic = installed.Smb2Music();
+        smb2.campaign = installed.SmbCampaign(Packs::Game::Smb2u); // (a test start never plays it)
         cart->Smb2u().SetOptions(smb2);
         smb3.mapStart = playMap;
         smb3.mapsAdd = installed.Smb3MapMode() == Packs::MapMode::Add;
@@ -1627,7 +1628,7 @@ int main(int argc, char** argv) {
             status = "Can't play it: " + error;
             return;
         }
-        const EditorGame& game = which == Packs::Game::Smbll ? kGames[1] : kGames[0];
+        const EditorGame& game = which == Packs::Game::Smb2u ? kSmb2 : which == Packs::Game::Smbll ? kGames[1] : kGames[0];
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
         machine.bus.Write8(0x70000E, 0x00); // the save file the launch reads
@@ -1639,10 +1640,15 @@ int main(int argc, char** argv) {
         playingRequest.reset();
         playingGame = &game;
         const uint8_t* wram = machine.bus.Wram();
-        for (int f = 0; f < 3000 && playing; ++f) {
+        for (int f = 0; f < 3000 && playing && which != Packs::Game::Smb2u; ++f) {
             const bool title = wram[0x0770] == 0x00; // the title, until a game starts
             GameFrame(false, title && (f % 40) < 3 ? Soup::Input::kStart : 0);
             if (wram[0x0770] == 0x01 && wram[0x0772] == 0x03 && wram[0x000F] == 0x08) break; // in control
+        }
+        // SMB2: Start through its title, then A for the character select.
+        for (int f = 0; f < 6000 && playing && which == Packs::Game::Smb2u; ++f) {
+            GameFrame(false, (f % 40) < 3 ? (cart->ActiveGameX2() == 6 && f > 600 ? Soup::Input::kA : Soup::Input::kStart) : 0);
+            if (cart->ActiveGameX2() == 6 && Games::PlayerInNormalPlay(6, wram, levelFrameRan)) break; // in control
         }
         audio.Flush();
         status.clear();
@@ -1835,6 +1841,40 @@ int main(int argc, char** argv) {
                           sameLayout ? "the same" : "NOT the same", differ, outlined, objects, cliffOnly, error.empty() ? "" : ": ",
                           error.c_str());
             check(sameLayout && differ == 0 && objects > 0 && outlined == objects, what2);
+
+            // E8's done-when: a new SMB2 level, the template made as the tab's
+            // New level makes it, plays as F5 plays it (as 4-1, from the
+            // pack), and its clear (staged: $04ED = 3) ends the test as
+            // Cleared.
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            const bool made = NewSmb2Level();
+            const int index = static_cast<int>(pack->levels.size()) - 1;
+            PlayPackLevel(index);
+            bool reached = false;
+            for (int f = 0; f < 4000 && playing && !reached; ++f) {
+                GameFrame(false);
+                reached = cart->ActiveGameX2() == 6 && Games::PlayerInNormalPlay(6, machine.bus.Wram(), levelFrameRan);
+            }
+            const uint8_t host = machine.bus.Read8(0x7E0533);
+            const int uses = playPack ? playPack->Uses() : 0;
+            for (int f = 0; f < 120 && playing; ++f) GameFrame(false); // (well into the level: its entry clears the action)
+            const size_t before = results.size();
+            machine.bus.Write8(0x7E04ED, 0x03);
+            for (int f = 0; f < 600 && playing && results.size() == before; ++f) GameFrame(false);
+            const bool cleared = results.size() > before && results.back().result == Games::ForeignResult::Cleared;
+            StopPlaying();
+            pack = kept;
+            selected = 0;
+            packStatus.clear();
+            char what3[200];
+            std::snprintf(what3, sizeof what3,
+                          "a new SMB2 level from the template plays (%s, as $%02X, %d level loads from the pack), and its clear ends the "
+                          "test (%s)",
+                          reached ? "in play" : "NOT in play", host, uses,
+                          cleared ? "Cleared" : results.size() > before ? ResultName(results.back().result) : "no result");
+            check(made && reached && host == 0x09 && uses > 0 && cleared, what3);
         }
         if (smb2Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
         for (const EditorGame& game : kGames) {
@@ -3182,7 +3222,7 @@ int main(int argc, char** argv) {
                 // and jumping.
                 pack = Packs::Pack{};
                 pack->id = pack->name = "self-test";
-                gameTab = 2; // (the SMB3 tab's New level)
+                gameTab = static_cast<int>(&kSmb3 - kGames.data()); // (the SMB3 tab's New level)
                 const bool made = NewSmb3Level();
                 const int index = static_cast<int>(pack->levels.size()) - 1;
                 PlayPackLevel(index);
@@ -3813,19 +3853,25 @@ int main(int argc, char** argv) {
                 ok = campaignEditor.MoveLevel(std::atoi(a.c_str()), by);
             } else if (op == "campaign-play") {
                 // From world A (1-based), as the inspector's button.
-                PlayCampaign(kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1, std::atoi(a.c_str()) - 1);
+                PlayCampaign(kGames[gameTab].index == kSmb2.index ? Packs::Game::Smb2u
+                             : kGames[gameTab].index == 1        ? Packs::Game::Smbll
+                                                                 : Packs::Game::Smb1,
+                             std::atoi(a.c_str()) - 1);
                 ok = playing;
             } else if (op == "campaign-place") {
                 // expect: the running game's place is world A, level B (1-based), with the
                 // level counters ($075F, $075C) C and D (1-based)
                 int level = 0, w = 0, l = 0;
                 line >> level >> w >> l;
-                const bool smbll = playingGame == &kGames[1];
+                const bool smbll = playingGame == &kGames[1], smb2 = playingGame == &kSmb2;
                 struct {
                     bool in;
                     int world, level;
                 } place{};
-                if (smbll) {
+                if (smb2) {
+                    const auto p = cart->Smb2u().DebugCampaignPlace();
+                    place = {p.in, p.world, p.level};
+                } else if (smbll) {
                     const auto p = cart->Smbll().DebugCampaignPlace();
                     place = {p.in, p.world, p.level};
                 } else {
@@ -3833,11 +3879,19 @@ int main(int argc, char** argv) {
                     place = {p.in, p.world, p.level};
                 }
                 const uint8_t* wram = machine.bus.Wram();
+                // The counters: SMB1/SMBLL $075F and $075C; SMB2 its level ID ($0533) as world-level.
+                int haveW = wram[0x075F] + 1, haveL = wram[0x075C] + 1;
+                if (smb2) {
+                    const std::span<const Randomizer::LevelEntry> list = Randomizer::Levels(kSmb2.index);
+                    const uint8_t id = wram[0x0533];
+                    haveW = id < list.size() ? list[id].world + 1 : 0;
+                    haveL = id < list.size() ? list[id].level + 1 : 0;
+                }
                 char what[160];
                 std::snprintf(what, sizeof what, "the campaign plays world %s level %d, the counters %d-%d (it is %d-%d, %d-%d)", a.c_str(),
-                              level, w, l, place.world + 1, place.level + 1, wram[0x075F] + 1, wram[0x075C] + 1);
-                scriptCheck(playing && place.in && place.world + 1 == std::atoi(a.c_str()) && place.level + 1 == level &&
-                                wram[0x075F] + 1 == w && wram[0x075C] + 1 == l,
+                              level, w, l, place.world + 1, place.level + 1, haveW, haveL);
+                scriptCheck(playing && place.in && place.world + 1 == std::atoi(a.c_str()) && place.level + 1 == level && haveW == w &&
+                                haveL == l,
                             what);
                 return;
             } else if (op == "campaign-undo") {
@@ -4123,7 +4177,9 @@ int main(int argc, char** argv) {
                     pack->id = std::filesystem::path(packFolder).filename().string();
                     pack->name = pack->id;
                 }
-                campaignEditor.Edit(&*pack, kGames[gameTab].index == 1 ? Packs::Game::Smbll : Packs::Game::Smb1);
+                campaignEditor.Edit(&*pack, kGames[gameTab].index == kSmb2.index ? Packs::Game::Smb2u
+                                            : kGames[gameTab].index == 1        ? Packs::Game::Smbll
+                                                                                : Packs::Game::Smb1);
             } else if (gameTab != kMapsTab && selected >= kPackLevelBase && kGames[gameTab].index == kSmb2.index) {
                 // An SMB2 pack level: the SMB2 level editor draws it.
                 ShowCanvas(std::nullopt);
@@ -4388,6 +4444,17 @@ int main(int argc, char** argv) {
         if (smb2Tab) {
             if (ImGui::Button("New level")) NewSmb2Level();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("1-1, as a level of its own (it plays as 4-1, which no code tests).");
+            // The pack's worlds for SMB2 (E8 step 5).
+            ImGui::SameLine();
+            const Packs::Campaign* campaign = pack ? pack->FindCampaign(Packs::Game::Smb2u) : nullptr;
+            ImGui::BeginDisabled(selected == kCampaignSelect);
+            if (ImGui::Button("Campaign")) selected = kCampaignSelect;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", campaign ? (std::to_string(campaign->worlds.size()) + " worlds, " +
+                                                  (campaign->mode == Packs::CampaignMode::Add ? "added" : "replacing"))
+                                                     .c_str()
+                                               : "none");
         }
         const bool smb3Tab = gameTab != kMapsTab && kGames[gameTab].index == kSmb3.index;
         if (smb3Tab && pack && selected >= kPackLevelBase && selected - kPackLevelBase < static_cast<int>(pack->levels.size())) {

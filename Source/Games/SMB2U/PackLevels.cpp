@@ -34,7 +34,7 @@ void Game::PackEnterSlot() {
     if (slot >= kLevelCount) {
         return;
     }
-    const std::optional<Smb2PackLevel> level = options_.levelSource(slot, foreign_ ? foreignStart_.packLevel : int16_t{-1});
+    const std::optional<Smb2PackLevel> level = options_.levelSource(slot, QueryPackLevel());
     if (!level) {
         return;
     }

@@ -1072,7 +1072,7 @@ here.
   `Packs::ReskinDraft`; `--make-exgfx DIR` writes a generated test set.
   Checks: `SMASEditor --self-test`, `PackCheck --exgfx`,
   `Tools/EditorScripts/reskin_edit.txt`.
-  **E8 (SMB2's level editor) started 2026-10-09**, plan in
+  **E8 (SMB2's level editor) is complete, 2026-10-09**, plan in
   `docs/EDITOR_PLAN.md` ("E8: what the research found", "E8: the steps").
   Step 1: `Packs/Smb2Area.h`, the sublevel codec (a door carries its
   destination inline in worlds 1-5, so an entry's size depends on the
@@ -1097,7 +1097,12 @@ here.
   page skip from each entry's absolute row (`Smb2AreaData::Reposition`,
   115/115 identical re-encoded). A new level plays as 4-1 (`$09`) in worlds
   1-5 (`Packs::Smb2NewLevelHost`): a door's inline level byte of `$10`+
-  would shift the terrain. `Tools/EditorScripts/smb2_edit.txt`.
+  would shift the terrain. `Tools/EditorScripts/smb2_edit.txt`. Step 5,
+  campaigns (pack format 10): `SMB2U/Campaign.cpp` plays a pack's SMB2
+  campaign on SMB1's scheme, the counters holding a "shown slot" whose
+  world-last level marks the campaign world's last, the place saved in a
+  new Enhanced Save section (`kSmb2Section`, `$30`). `Smb2AreaCheck
+  --campaign`, `Tools/EditorScripts/smb2_campaign.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

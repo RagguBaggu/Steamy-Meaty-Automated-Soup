@@ -113,6 +113,7 @@ add_library(smas_engine STATIC
     Source/Games/SMB2U/Ending.cpp
     Source/Games/SMB2U/Randomizer.cpp
     Source/Games/SMB2U/PackLevels.cpp
+    Source/Games/SMB2U/Campaign.cpp
     Source/Games/SMB2U/Foreign.cpp
     Source/Games/SMB2U/GuestHost.cpp
     Source/Games/SMB2U/Guest.cpp

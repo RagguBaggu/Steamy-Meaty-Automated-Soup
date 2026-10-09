@@ -1721,6 +1721,7 @@ private:
 };
 
 void Game::ProcessTheEnding() {
+    endingStarted_ = true; // not in the cartridge (DebugEndingStarted)
     EndingEngine(*this, bus_, &cpu_).Run();
 }
 

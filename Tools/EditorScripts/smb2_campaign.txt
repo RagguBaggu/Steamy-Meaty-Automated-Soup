@@ -1,0 +1,34 @@
+# SMASEditor --ui-script: the SMB2 campaign (E8 step 5) on a new pack.
+# Run from the repo root, with a folder that does not exist yet:
+#   SMASEditor --ui-tab smb2 --ui-pack build/ew/ui-smb2c --ui-script Tools/EditorScripts/smb2_campaign.txt
+# A world's levels are checked as names ("2-1"; the pack's copy of 1-1 is
+# named "1-1" too).
+copy-level
+wait 10
+campaign
+wait 4
+campaign-expect none
+# One empty world: the cartridge's 2-1, then the pack's 1-1. Add mode shows
+# it as world 8, after 7-2.
+campaign-new empty
+wait 2
+campaign-expect 1 [1]
+campaign-add-level cart 2-1
+campaign-add-level pack 1-1
+campaign-expect 1 [1] 2-1 1-1
+campaign-mode add
+campaign-expect 1 [8] 2-1 1-1
+campaign-mode replace
+# A second world: the cartridge's 7-2 (world 7 has two levels).
+campaign-add-world
+campaign-add-level cart 7-2
+campaign-expect 2 [2] 7-2
+save
+wait 4
+expect-saved
+# Played as a new game from world 1: the campaign's 1-1, the cartridge's 2-1.
+campaign-play 1
+wait 4
+campaign-place 1 1 2 1
+stop
+wait 4
