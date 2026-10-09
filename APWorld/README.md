@@ -23,5 +23,21 @@ cd build/Archipelago && ../ap-venv/Scripts/python.exe -m pytest worlds/smas/test
 py -3.13 APWorld/make_fixtures.py --archipelago build/Archipelago --python build/ap-venv/Scripts/python.exe
 ```
 
+The location logic beyond the unlocks is generated from area schematics
+(`docs/AP1_PLAN.md`, "The location logic" and "Bricks and frozen coins"):
+`logic_smb3.py` from `tools/resolve.py`'s picks, and `logic_big.py` (the
+locations behind bricks) from `tools/bigreach.py`'s model through
+`tools/resolve_big.py`'s review lists. Rerun them whenever the pickup scan
+changes:
+
+```
+build/windows-release/Release/RandomizerCheck.exe --smb1-schematics build/smb1-schematics
+build/windows-release/Release/RandomizerCheck.exe --smbll-schematics build/smbll-schematics
+build/windows-release/Release/RandomizerCheck.exe --smb3-schematics build/smb3-schematics
+py -3.13 APWorld/tools/resolve.py
+py -3.13 APWorld/tools/resolve_big.py
+py -3.13 APWorld/tools/bigreach.py smb1 --crops     # the candidates, with crops, to review
+```
+
 To play: put `dist/smas.apworld` in an Archipelago install's
 `custom_worlds/`, and use a YAML like those in `fixtures/players/`.

@@ -1296,10 +1296,15 @@ here.
   received death is carried out at the running game's clean point
   (`Cartridge::KillForDeathLink`), which then cancels the life it costs so it
   is not sent back. `RandomizerCheck --only deathlink`, `ApClientCheck`.
-  **The location logic (2026-09-30):** SMB1, The Lost Levels and SMB2 need no
-  power-up anywhere; SMB3's needs (flight, tail, P-Wing, two Starmen, and the
-  never-reachable) are per location in `APWorld/smas/logic_smb3.py`, made
-  from `RandomizerCheck --smb3-schematics` maps with `APWorld/tools/`. The
+  **The location logic (2026-09-30):** SMB2 needs no power-up anywhere;
+  SMB3's needs (flight, tail, fire for its frozen coins, P-Wing, two
+  Starmen, and the never-reachable) are per location in
+  `APWorld/smas/logic_smb3.py`, made from `RandomizerCheck --smb3-schematics`
+  maps with `APWorld/tools/`. Since 2026-10-08 a location behind bricks in
+  SMB1, The Lost Levels or SMB3 needs its game's first Progressive Power-Up
+  (`logic_big.py`, from `--smb1-/--smbll-/--smb3-schematics` through
+  `APWorld/tools/bigreach.py` and `resolve_big.py`; see AP1 plan "Bricks and
+  frozen coins"), and The Lost Levels' water-area blocks are no locations. The
   P-Wing restocks in Archipelago mode, and SMB3's giant ? blocks are checks
   (scanned from sprite lists). A power-up tier only unlocks (nobody grows);
   each received item gets a notice over the game picture (`UI/ItemToasts`)

@@ -3818,8 +3818,22 @@ struct SmbScanGame {
     std::vector<uint8_t> coins, blocks;
 };
 
+// One scanned area, for ScanSmbAreas' caller (the schematics): its area
+// byte, the level that reaches it, whether it is a water area, where the
+// player stood when it loaded (column, buffer row; negative above the
+// level), its metatiles (column << 4 | buffer row, row 0 at Y $20) and its
+// pickups.
+struct SmbScannedArea {
+    uint8_t area = 0, world = 0, display = 0;
+    bool hard = false, bonus = false, water = false;
+    int startColumn = 0, startRow = 0;
+    const std::map<uint32_t, uint8_t>* tiles = nullptr;
+    std::vector<Randomizer::Pickup> pickups;
+};
+using SmbAreaVisitor = std::function<void(const SmbScanGame&, const SmbScannedArea&)>;
+
 template <typename GameT>
-std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanGame& g) {
+std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanGame& g, const SmbAreaVisitor& visit = {}) {
     struct Visit {
         uint8_t area, world, level, display, catalogue;
         bool hard, bonus;
@@ -3857,6 +3871,9 @@ std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanG
             std::printf("  scan: game %u area $%02X did not load\n", g.game, v.area);
             continue;
         }
+        const int startX = (game.DebugPeekRam(0x0078) << 8) | game.DebugPeekRam(0x0219);
+        const int startY = game.DebugPeekRam(0x00BB) == 0x01 ? game.DebugPeekRam(0x0237) : -0x20;
+        const bool water = game.DebugPeekRam(0x005C) == 0x00; // CurrentLevelType 0
         if (std::getenv("SCAN_PROGRESS")) {
             std::printf("  scan: game %u area $%02X (world %u, level %u%s)\n", g.game, v.area, v.world + 1u,
                         v.display + 1u, v.bonus ? ", bonus" : "");
@@ -3881,6 +3898,8 @@ std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanG
             game.DebugScrollOneMetatile();
             game.DebugRunVBlank(); // the stripes and layer queues drained, as between frames
         }
+        SmbScannedArea scanned{static_cast<uint8_t>(v.area & 0x7F), v.world, v.display, v.hard, v.bonus, water,
+                               (startX + 8) >> 4, (startY + 0x18 - 0x20) >> 4, &tiles, {}}; // (his Y: a 32-pixel box's top)
         for (const auto& [key, tile] : tiles) {
             const bool coin = std::find(g.coins.begin(), g.coins.end(), tile) != g.coins.end();
             const bool block = std::find(g.blocks.begin(), g.blocks.end(), tile) != g.blocks.end();
@@ -3889,7 +3908,9 @@ std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanG
                                  static_cast<uint8_t>(v.area & 0x7F),
                                  static_cast<uint16_t>(key), v.hard, tile, v.catalogue, v.bonus};
             found.emplace(p.Id(), p);
+            scanned.pickups.push_back(p);
         }
+        if (visit) visit(g, scanned);
         // The areas its sprite list's $xE entries lead to, in this world.
         const uint8_t type = static_cast<uint8_t>((v.area & 0x60) >> 5);
         const uint8_t index = static_cast<uint8_t>(read8(g.spriteRel + type) + (v.area & 0x1F));
@@ -3918,7 +3939,7 @@ std::vector<Randomizer::Pickup> ScanSmbAreas(Rig& r, GameT& game, const SmbScanG
     return out;
 }
 
-std::vector<Randomizer::Pickup> ScanSmb1Pickups() {
+std::vector<Randomizer::Pickup> ScanSmb1Pickups(const SmbAreaVisitor& visit = {}) {
     Rig r;
     if (!r.Boot(FreshDir("smas_randomizer_scan_smb1"))) return {};
     r.bus.Write8(0x70000E, 0x00);
@@ -3931,10 +3952,10 @@ std::vector<Randomizer::Pickup> ScanSmb1Pickups() {
                         S::kROM_LevelData_SpriteDataPtrs_Lo, S::kROM_LevelData_SpriteDataPtrs_Hi,
                         {0xE9, 0xEA},
                         {0xE8, 0xE7, 0x62, 0x63, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61}};
-    return ScanSmbAreas(r, r.cart->Smb1(), g);
+    return ScanSmbAreas(r, r.cart->Smb1(), g, visit);
 }
 
-std::vector<Randomizer::Pickup> ScanSmbllPickups() {
+std::vector<Randomizer::Pickup> ScanSmbllPickups(const SmbAreaVisitor& visit = {}) {
     Rig r;
     if (!r.Boot(FreshDir("smas_randomizer_scan_smbll"))) return {};
     r.bus.Write8(0x70000E, 0x00);
@@ -3948,7 +3969,7 @@ std::vector<Randomizer::Pickup> ScanSmbllPickups() {
                         {0xEA, 0xEB},
                         {0xE8, 0xE9, 0xE7, 0x5C, 0x5D, 0x5E, 0x5F, 0x50, 0x51, 0x52, 0x53,
                          0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x60, 0x61}};
-    return ScanSmbAreas(r, r.cart->Smbll(), g);
+    return ScanSmbAreas(r, r.cart->Smbll(), g, visit);
 }
 
 
@@ -3974,6 +3995,28 @@ struct Smb3ScannedArea {
     std::vector<Randomizer::Pickup> pickups;
 };
 using Smb3AreaVisitor = std::function<void(Rig&, Games::SMB3::Game&, const Smb3ScannedArea&)>;
+
+// A tile's reward when a head hits it, for the tileset loaded: CODE_23D567's
+// bumpable ranges into DATA_21EBC3 (0 nothing, 6 a plain brick, $0B a brick
+// with a coin on top -- the two CODE_23D6D2 breaks when big), or -1 for a
+// tile no head hit bumps.
+int Smb3BlockReward(Soup::Bus& bus, uint8_t tile) {
+    for (uint32_t y = 0; y < 8; ++y) {
+        const uint8_t base = bus.Read8(0x21EC13 + y), count = bus.Read8(0x21EC03 + y), off = bus.Read8(0x21EC0B + y);
+        if (static_cast<uint8_t>(tile - base) < count) return bus.Read8(0x21EBC3 + static_cast<uint8_t>(tile - base + off));
+    }
+    return -1;
+}
+bool Smb3Brick(int reward) { return reward == 0x06 || reward == 0x0B; }
+// The ice tileset's frozen tiles (CODE_27B777, for $0560's group $0B, which
+// DATA_21E945 gives tileset $0C): a fireball thaws $55 into kind $11 and $56
+// into kind $10, and DATA_2184E6 makes those tiles $40, a coin, and $66, a
+// Muncher. So $55 is the frozen coin (a block until then) and $56 a frozen
+// Muncher; the scan takes $55 as a coin only in that tileset.
+constexpr uint8_t kSmb3FrozenCoinTile = 0x55, kSmb3FrozenMuncherTile = 0x56;
+bool Smb3FrozenCoin(const Randomizer::Pickup& p) {
+    return p.kind == Randomizer::CheckKind::Coin && p.tile == kSmb3FrozenCoinTile;
+}
 
 Smb3ScanResult ScanSmb3Pickups(const Smb3AreaVisitor& visit = {}) {
     Smb3ScanResult result;
@@ -4040,17 +4083,10 @@ Smb3ScanResult ScanSmb3Pickups(const Smb3AreaVisitor& visit = {}) {
         room(0x21D7DD, 0, 0, static_cast<uint8_t>(0xF8 + w));        // fleeing airship
     }
 
-    // The tile classes: a coin ($40, and the ice tileset's frozen coin $56,
+    // The tile classes: a coin ($40, and the ice tileset's frozen coin $55,
     // which a fireball melts into one in the same cell), or a block that
-    // gives something (CODE_23D567's ranges into DATA_21EBC3's rewards:
-    // not 0, nothing; 6, a plain brick; $0B, a brick with a coin on top).
-    auto blockReward = [&](uint8_t tile) -> int {
-        for (uint32_t y = 0; y < 8; ++y) {
-            const uint8_t base = r8(0x21EC13 + y), count = r8(0x21EC03 + y), off = r8(0x21EC0B + y);
-            if (static_cast<uint8_t>(tile - base) < count) return r8(0x21EBC3 + static_cast<uint8_t>(tile - base + off));
-        }
-        return -1;
-    };
+    // gives something (Smb3BlockReward: not 0, nothing; not a brick).
+    auto blockReward = [&](uint8_t tile) { return Smb3BlockReward(r.bus, tile); };
 
     std::set<uint32_t> seen;
     std::map<uint32_t, Randomizer::Pickup> found;
@@ -4092,9 +4128,9 @@ Smb3ScanResult ScanSmb3Pickups(const Smb3AreaVisitor& visit = {}) {
         for (int y = 0; y < height; y += 16) {
             for (int x = 0; x < width; x += 16) {
                 const uint8_t tile = g.DebugLevelTile(x, y);
-                const bool coin = tile == 0x40 || (a.tileset == 0x0C && tile == 0x56);
+                const bool coin = tile == 0x40 || (a.tileset == 0x0C && tile == kSmb3FrozenCoinTile);
                 int reward = coin ? -1 : blockReward(tile);
-                const bool block = reward > 0 && reward != 0x06 && reward != 0x0B;
+                const bool block = reward > 0 && !Smb3Brick(reward);
                 if (!coin && !block) continue;
                 Randomizer::Pickup p{3, coin ? Randomizer::CheckKind::Coin : Randomizer::CheckKind::Block, index,
                                      g.DebugLevelTilePosition(x, y), false, tile, a.place, a.bonus};
@@ -4688,10 +4724,15 @@ void CheckSmb3Drawbridges() {
 
 // SMB3's areas as text schematics, for placing the APWorld's logic
 // (docs/AP1_PLAN.md): one file per area, `<dir>/<level>_<index>.txt`, each
-// cell a character -- '#' solid, '=' a floor only (stood on from above), '/'
-// a slope, '.' empty, 'o' a coin and '?' a block that is a location -- then
-// every location in it with its cell, kind and ID. The columns are 16-pixel
-// cells; rows count down from the top.
+// cell a character -- '#' solid, 'B' a brick (solid; broken by a big
+// player's head, a tail or a shell: Smb3Brick), '=' a floor only (stood on
+// from above), '/' a slope, '.' empty, 'o' a coin, 'f' a frozen coin (solid
+// until a fireball melts it: Smb3FrozenCoin; kind "ice"), 'm' a frozen Muncher
+// (solid; a fireball thaws it into a Muncher) and '?' a block that is a
+// location -- then every location in it with its cell, kind and ID. The
+// columns are 16-pixel cells; rows count down from the top. The header names
+// the cell the player is in once the area has loaded, where
+// APWorld/tools/bigreach.py starts.
 void WriteSmb3Schematics(const std::string& dir) {
     fs::create_directories(dir);
     // A level's name by its place (the level-clear index), rooms by world.
@@ -4721,7 +4762,11 @@ void WriteSmb3Schematics(const std::string& dir) {
                 const uint8_t page = static_cast<uint8_t>(tile >> 6);
                 char c = '.';
                 if (at.count({x, y})) {
-                    c = at[{x, y}]->kind == Randomizer::CheckKind::Coin ? 'o' : '?';
+                    c = at[{x, y}]->kind != Randomizer::CheckKind::Coin ? '?' : Smb3FrozenCoin(*at[{x, y}]) ? 'f' : 'o';
+                } else if (Smb3Brick(Smb3BlockReward(r.bus, tile))) {
+                    c = 'B';
+                } else if (a.tileset == 0x0C && tile == kSmb3FrozenMuncherTile) {
+                    c = 'm'; // solid; a fireball thaws it into a Muncher
                 } else if (tile >= r8(Ram::Global_Map16WallTileAttributeTable + page)) {
                     c = '#';
                 } else if (tile >= r8(Ram::Global_Map16FloorTileAttributeTable + page)) {
@@ -4741,9 +4786,14 @@ void WriteSmb3Schematics(const std::string& dir) {
                                                                                 : "fleeing airship") +
                                                    " w" + std::to_string((a.place & 7) + 1)
                                                  : "?";
-        char head[160];
-        std::snprintf(head, sizeof head, "SMB3 %s -- area %u ($%06X), tileset %u, %s%s\n", name.c_str(), a.index, a.level,
-                      a.tileset, vertical ? "vertical" : "horizontal", a.bonus ? ", a sublevel" : "");
+        // The player's cell at his feet (his Y is the top of a 32-pixel box,
+        // small or big).
+        const int px = (r8(Ram::Level_Player_XPosHi) << 8) | r8(Ram::Level_Player_XPosLo);
+        const int py = (r8(Ram::Level_Player_YPosHi) << 8) | r8(Ram::Level_Player_YPosLo);
+        char head[200];
+        std::snprintf(head, sizeof head, "SMB3 %s -- area %u ($%06X), tileset %u, %s%s, start %d,%d\n", name.c_str(),
+                      a.index, a.level, a.tileset, vertical ? "vertical" : "horizontal", a.bonus ? ", a sublevel" : "",
+                      (px + 8) >> 4, (py + 24) >> 4);
         std::string text = head;
         // A ruler every screen (16 columns): the screen's number.
         std::string ruler;
@@ -4758,7 +4808,7 @@ void WriteSmb3Schematics(const std::string& dir) {
         for (const auto& [cell, p] : at) {
             char line[160];
             std::snprintf(line, sizeof line, "  %3d,%3d  %-5s  %u  %s\n", cell.first, cell.second,
-                          p->kind == Randomizer::CheckKind::Coin ? "coin" : "block", p->Id(),
+                          p->kind != Randomizer::CheckKind::Coin ? "block" : Smb3FrozenCoin(*p) ? "ice" : "coin", p->Id(),
                           Randomizer::LocationName(p->Id()).c_str());
             text += line;
         }
@@ -4769,6 +4819,87 @@ void WriteSmb3Schematics(const std::string& dir) {
         std::ofstream{fs::path(dir) / file, std::ios::binary} << text;
         ++written;
     });
+    std::printf("  schematics: %d areas into %s\n", written, dir.c_str());
+}
+
+// SMB1's (game 0) or The Lost Levels' (game 1) areas as the same schematics:
+// one file per area, `<dir>/<world>-<level>_<area>.txt`, each cell its
+// metatile as the player's collision takes it (Game::PlayerTileKind) -- '#'
+// solid, 'B' a brick (solid; a big player's head breaks it, BumpBlock; in a
+// water area nothing is bumped, so it is '#'), 'h' an invisible block
+// (passed through, bumped from below), 'v' a vine, '.' passed through --
+// and the locations, 'o' a coin, '?' a block and 'H' an invisible one. The
+// rows are the $0500 buffer's 13 (row 0 at Y $20: above it is open, below
+// the last a pit). The header says whether the area is swum and the cell the
+// player is in once it has loaded (a row above the level is negative).
+void WriteSmbSchematics(uint8_t game, const std::string& dir) {
+    fs::create_directories(dir);
+    int written = 0;
+    std::map<uint8_t, int> bricks; // what the 'B's were, by tile
+    const char* gameName = game == 0 ? "SMB1" : "Lost Levels";
+    const auto visit = [&](const SmbScanGame&, const SmbScannedArea& a) {
+        int columns = 1;
+        for (const auto& [key, tile] : *a.tiles) {
+            if (tile != 0x00) columns = std::max(columns, static_cast<int>(key >> 4) + 1);
+        }
+        std::map<std::pair<int, int>, const Randomizer::Pickup*> at;
+        for (const Randomizer::Pickup& p : a.pickups) at[{p.position >> 4, p.position & 0x0F}] = &p;
+        std::vector<std::string> grid(13, std::string(static_cast<size_t>(columns), '.'));
+        for (const auto& [key, tile] : *a.tiles) {
+            const int x = static_cast<int>(key >> 4), y = static_cast<int>(key & 0x0F);
+            if (x >= columns || y >= 13) continue;
+            const Games::Guest::Tile kind = game == 0 ? Games::SMB1::Game::PlayerTileKind(tile, a.water)
+                                                     : Games::SMBLL::Game::PlayerTileKind(tile, a.water);
+            char c = '.';
+            if (at.count({x, y})) {
+                c = at[{x, y}]->kind == Randomizer::CheckKind::Coin ? 'o' : kind == Games::Guest::Tile::Hidden ? 'H' : '?';
+            } else if (kind == Games::Guest::Tile::Solid || (kind == Games::Guest::Tile::Block && a.water)) {
+                c = '#';
+            } else if (kind == Games::Guest::Tile::Block) {
+                c = 'B';
+                ++bricks[tile];
+            } else if (kind == Games::Guest::Tile::Hidden) {
+                c = 'h';
+            } else if (kind == Games::Guest::Tile::Climb) {
+                c = 'v';
+            }
+            grid[static_cast<size_t>(y)][static_cast<size_t>(x)] = c;
+        }
+        const uint8_t world = static_cast<uint8_t>(a.world + 1);
+        const std::string level = std::string(1, world <= 9 ? static_cast<char>('0' + world) : static_cast<char>('A' + world - 10)) +
+                                  "-" + std::to_string(a.display + 1);
+        char head[200];
+        std::snprintf(head, sizeof head, "%s %s -- area $%02X%s%s, %s, start %d,%d\n", gameName, level.c_str(), a.area,
+                      a.bonus ? ", a sublevel" : "", a.hard ? ", hard" : "", a.water ? "water" : "land",
+                      a.startColumn, a.startRow);
+        std::string text = head;
+        std::string ruler;
+        for (int x = 0; x < columns; ++x) ruler += x % 16 == 0 ? static_cast<char>('0' + (x / 16) % 10) : ' ';
+        text += "     " + ruler + "\n";
+        for (int y = 0; y < 13; ++y) {
+            char label[8];
+            std::snprintf(label, sizeof label, "%3d  ", y);
+            text += label + grid[static_cast<size_t>(y)] + "\n";
+        }
+        text += "\nlocations (column, row):\n";
+        for (const auto& [cell, p] : at) {
+            char line[160];
+            std::snprintf(line, sizeof line, "  %3d,%3d  %-5s  %u  %s\n", cell.first, cell.second,
+                          p->kind == Randomizer::CheckKind::Coin ? "coin" : "block", p->Id(),
+                          Randomizer::LocationName(p->Id()).c_str());
+            text += line;
+        }
+        char file[32];
+        std::snprintf(file, sizeof file, "%s_%02X.txt", level.c_str(), a.area);
+        std::ofstream{fs::path(dir) / file, std::ios::binary} << text;
+        ++written;
+    };
+    if (game == 0) {
+        ScanSmb1Pickups(visit);
+    } else {
+        ScanSmbllPickups(visit);
+    }
+    for (const auto& [tile, count] : bricks) std::printf("  bricks: tile $%02X, %d cells\n", tile, count);
     std::printf("  schematics: %d areas into %s\n", written, dir.c_str());
 }
 
@@ -5517,6 +5648,70 @@ void CheckSmb3PickupReports() {
     Check(coin != nullptr && collected, "SMB3: Mario on a coin the scan lists reports it: " +
                                             (coin ? Randomizer::LocationName(coin->Id()) : std::string("(none found)")) +
                                             (collected ? "" : " -- got" + names(r.checks)));
+
+    // A frozen coin (Smb3FrozenCoin): Fire Mario standing just left of one,
+    // facing it, throws a fireball; it thaws into a coin ($40) and touching
+    // that reports the scan's ID. (The scan once took the frozen Muncher,
+    // $56, for the coin: no fireball ever made one of those a coin.)
+    const Randomizer::Pickup* ice = nullptr;
+    bool thawed = false, iceCollected = false;
+    for (const auto& pk : pickups) {
+        uint32_t sprites = 0;
+        uint8_t tileset = 0;
+        const uint32_t level = Randomizer::Smb3AreaPointers()[pk.area];
+        if (!Smb3FrozenCoin(pk) || pk.bonus || !panelOf(level, sprites, tileset)) continue;
+        if (ice == nullptr) {
+            Smb3StageExit(r, true);
+            r.cart->Smb3().DebugForceLevel(level, sprites, tileset);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+            r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+            r.Frame(0);
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 900 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+        }
+        // One with open air on its left over something to stand on (the
+        // level's tile memory, as the schematics read it).
+        Games::SMB3::Game& g = r.cart->Smb3();
+        const int k = pk.position, x = (k / 0x1B0) * 256 + ((k % 0x1B0) & 0x0F) * 16, y = ((k % 0x1B0) >> 4) * 16;
+        const uint8_t left = g.DebugLevelTile(x - 16, y), under = g.DebugLevelTile(x - 16, y + 16);
+        if (left >= w8(Ram::Global_Map16FloorTileAttributeTable + (left >> 6)) ||
+            under < w8(Ram::Global_Map16FloorTileAttributeTable + (under >> 6))) {
+            ice = &pk; // (tried, so the level is loaded; look on)
+            continue;
+        }
+        ice = &pk;
+        put(Ram::Level_Player_CurrentPowerUp, 0x02); // fire
+        r.checks.clear();
+        // The camera ($0210/$0211) put over him too: SMB3 scrolls by his
+        // movement, and a fireball off the screen is gone at once.
+        const int camera = std::max(0, x - 16 - 0x70);
+        for (int f = 0; f < 250 && !thawed; ++f) {
+            put(0x0210, static_cast<uint8_t>(camera));
+            put(0x0211, static_cast<uint8_t>(camera >> 8));
+            put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(x - 16));
+            put(Ram::Level_Player_XPosHi, static_cast<uint8_t>((x - 16) >> 8));
+            put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(y - 16));
+            put(Ram::Level_Player_YPosHi, static_cast<uint8_t>((y - 16) >> 8));
+            put(Ram::Level_Player_FacingDirection, 0x40); // right
+            r.Frame(f >= 10 && (f % 16) < 2 ? Input::kY : 0);
+            thawed = g.DebugLevelTile(x, y) == 0x40;
+        }
+        for (int f = 0; f < 20 && thawed && !iceCollected; ++f) {
+            put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(x));
+            put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(x >> 8));
+            put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(y - 16));
+            put(Ram::Level_Player_YPosHi, static_cast<uint8_t>((y - 16) >> 8));
+            r.Frame(0);
+            iceCollected = std::find(r.checks.begin(), r.checks.end(), pk.Id()) != r.checks.end();
+        }
+        break;
+    }
+    Check(ice != nullptr && thawed && iceCollected,
+          "SMB3: Fire Mario's fireball thaws a frozen coin the scan lists, and touching it reports it: " +
+              (ice ? Randomizer::LocationName(ice->Id()) : std::string("(none found)")) +
+              (thawed ? "" : " -- NOT thawed") + (iceCollected ? "" : " -- got" + names(r.checks)));
 
     // A giant ?-block: a sprite, which the scan reads from its area's sprite
     // list. World 6's bonus rooms hold 6-3's Tanooki suit block; the rooms'
@@ -12592,6 +12787,10 @@ int main(int argc, char** argv) {
             g_only = "smb3-schematics";
             g_shotDir = argv[++i]; // (the schematics' directory)
         }
+        if ((arg == "--smb1-schematics" || arg == "--smbll-schematics") && i + 1 < argc) {
+            g_only = arg.substr(2);
+            g_shotDir = argv[++i];
+        }
     }
     CheckSeeds();
     CheckStore();
@@ -12620,6 +12819,8 @@ int main(int argc, char** argv) {
         CheckSmb3Drawbridges();
     } else if (g_only == "smb3-schematics") {
         WriteSmb3Schematics(g_shotDir);
+    } else if (g_only == "smb1-schematics" || g_only == "smbll-schematics") {
+        WriteSmbSchematics(g_only == "smb1-schematics" ? 0 : 1, g_shotDir);
     } else if (g_only == "pickups") {
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);

@@ -775,7 +775,8 @@ void Game::RandoForgetGuestBanks() {
 // VRAM $0000 (BG1SC $03) that holds level pixel (x, y) at map pixel
 // (x mod 512, y mod 512) in horizontal and vertical levels alike. A pickup
 // is tinted while it is on screen and its cell still holds the tile the
-// scan found (a coin taken or a block hit changes it).
+// scan found (a coin taken or a block hit changes it), or, for a coin, the
+// coin a frozen one thaws into ($40).
 void Game::UpdateCheckTints() {
     if (options_.itemClasses && tintInLevel_) {
         const int cameraX = R8(0x0211) * 256 + R8(0x0210), cameraY = R8(0x0217) * 256 + R8(0x0216);
@@ -791,7 +792,11 @@ void Game::UpdateCheckTints() {
                 const int k = pk.position;
                 const int x = vertical ? (k & 0x0F) * 16 : (k / 0x1B0) * 256 + ((k % 0x1B0) & 0x0F) * 16;
                 const int y = vertical ? (k >> 4) * 16 : ((k % 0x1B0) >> 4) * 16;
-                if (!onScreen(x, y) || GuestLevelTile(x, y) != pk.tile) {
+                if (!onScreen(x, y)) {
+                    continue;
+                }
+                const uint8_t tile = GuestLevelTile(x, y);
+                if (tile != pk.tile && !(pk.kind == Randomizer::CheckKind::Coin && tile == 0x40)) {
                     continue;
                 }
                 add(x, y, options_.itemClasses(pk.Id()));

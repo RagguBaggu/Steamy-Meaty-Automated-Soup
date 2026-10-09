@@ -673,6 +673,8 @@ client, `apclientpp`.
 **The location logic (2026-09-30).** The user read every level of all four
 games: SMB1, The Lost Levels and SMB2 need no power-up anywhere, and SMB3's
 list of what does was turned into locations and reviewed on the level maps.
+(Corrected 2026-10-08: some SMB1, Lost Levels and SMB3 locations are behind
+bricks only a big player breaks -- "Bricks and frozen coins" below.)
 
 - **The APWorld:** the flat "coins and blocks need power-ups" rule is gone.
   `APWorld/smas/logic_smb3.py` lists SMB3's locations by need -- flight and a
@@ -792,6 +794,84 @@ opt-in item, one for all of them, the **Water Land Drawbridge Controller**.
   VRAM halves); the fixture "Third" has the controller on. A/B: without the
   Hammer or lock rule, without the bridge rule, and without the engine hook
   or the upload, their tests fail.
+
+**Bricks and frozen coins (2026-10-08).** The user found checks in SMB3,
+SMB1 and likely The Lost Levels that need at least a Super Mushroom: with the
+power-up cap a player without the first Progressive Power-Up stays small, and
+a small player bumps a brick but never breaks it (SMB1's `BumpBlock`, SMB3's
+`CODE_23D6D2`). They also asked for World 6's frozen coins, which only a
+fireball thaws, with a logic need.
+
+- **Schematics for all three games.** `RandomizerCheck --smb1-schematics DIR`
+  and `--smbll-schematics DIR` (new; the pickup scanner's area visitor) write
+  SMB1's and The Lost Levels' areas in SMB3's format, each metatile as the
+  player's collision takes it -- `Game::PlayerTileKind`, factored out of the
+  guest-player host so there is one classifier: `#` solid, `B` breakable, `h`
+  an invisible block, `v` a vine, and the locations `o`, `?` and `H` (an
+  invisible one). `B` is every head-bumped tile that holds nothing, which is
+  what `BumpBlock` breaks when big, so floor and castle tiles below the bump
+  limit count too (they are almost never hit from below). The header gives
+  the area's kind (water) and the cell the player is in once it loads.
+  `--smb3-schematics` now marks SMB3's bricks (`B`: rewards 6 and `$0B`), the
+  frozen coins (`f`, kind `ice`) and frozen Munchers (`m`), and the start cell.
+- **The model, `APWorld/tools/bigreach.py`:** a one-cell player on the
+  16-pixel grid who walks, falls, jumps and swims, run twice per area, small
+  (a brick is a wall) and big (a brick hit from below breaks; again and again,
+  as each opens a way). An invisible block he hits becomes a floor to stand
+  on, and a coin on a bumped block is collected (any block in SMB1/The Lost
+  Levels, a brick in SMB3: `CODE_23D7ED`). The jump was measured on the port:
+  SMB1's small Mario rises 66 px standing and 83 px at full speed (about
+  96 px forward on the way up); SMB3's 71 px standing and 86 px running -- 5
+  cells up, 6 across, for all three. It knows no sprites (lifts, springs,
+  shells, coin-heaven clouds) and no flight, so it reports tiers: `big`
+  (only the big run reaches it from the area's start), `big-open` (the same
+  once every cell open to the sky and every large open space is a start too:
+  beyond a lift or a pipe inside the area), `unreached`, `water` and `fire`.
+  Each area also says whether a power-up block is reached small before.
+- **`APWorld/tools/resolve_big.py`** writes `APWorld/smas/logic_big.py`:
+  every `big` and `big-open` candidate, less a reviewed `REJECT` list, plus
+  an `ACCEPT` list for ones the model cannot see. Taking all of them keeps the
+  logic conservative -- a location wrongly needing a mushroom only narrows
+  where items go. `BIG` needs the game's first Progressive Power-Up (its own
+  game's, wherever the level plays: the caps reach a detour). First run: SMB1
+  4 (1-2's three bricks sealed in by bricks, 4-2's ceiling brick), The Lost
+  Levels 13, SMB3 46 (2-1's sealed chambers, 1-4's 1-up brick on bricks, 2-3's
+  blocks resting on bricks, 3-7, 4-2, 5-1, 5-5, 7-9, World 7 Fortress 1 and
+  the World 8 Fortress). `REJECT`/`ACCEPT` are empty: **the user's review of
+  the list is still to come**. `--check` fails when `logic_big.py` is stale.
+- **The Lost Levels' water blocks.** 9-1's bonus room is a water area with six
+  coin ?-blocks, and no head hit bumps anything in a water area (the head
+  probe's `currentLevelType_ != 0` test, `CODE_0DE2ED`, as in SMB1). They can
+  never be checked, so `logic_big.NEVER` leaves them out as locations, like
+  SMB3's impossible blocks. Worth one look on the cartridge.
+- **The frozen coins were mis-scanned.** The scanner took tile `$56` as the ice
+  tileset's frozen coin. The fireball code (`CODE_27B777`) thaws `$56` into
+  kind `$10` and `$55` into kind `$11`, and `DATA_2184E6` makes those `$66`
+  (a Muncher) and `$40` (a coin): the frozen coin is `$55`. So the 24 "6-10
+  Coin" locations were frozen Munchers, which never become coins (an item
+  placed there was lost), and the real ones were not in the catalogue. Now
+  there are 94: 61 in 6-10 and 33 in 6-7's bonus area (SMB3's pickups 2589 to
+  2659; `Pickups.inc` and `Catalog.json` regenerated, the fixtures too --
+  only their seeds moved). `$0560`'s group `$0B` is tileset 12
+  (`DATA_21E945` is tileset - 1), the only one where they thaw.
+  `Game::UpdateCheckTints` keeps a coin location tinted once it has thawed to
+  `$40`.
+- **Fire.** `resolve.py` puts every `ice` location under `logic_smb3.py`'s new
+  `fire` need, the second Progressive Power-Up (which a big need is part of).
+  A location may now be on two need lists (`SMB3_NEED_OF` keeps a list).
+- **Open (the user's call):** whether "big" or "fire" should also need a
+  mushroom or a flower to be had before the location. Receiving the unlock
+  makes no one grow and a death leaves the player small, so the item alone
+  means "can be big if he finds a mushroom"; `bigreach.py` and the comments in
+  `logic_big.py` say per area whether a power-up block comes first.
+- Tests: `test_logic.py` (every listed ID in the catalogue; SMB1's world 1 free
+  but for its bricks, which open with one Progressive Power-Up; each game's
+  brick locations' rule false with none and true with one; each frozen coin
+  false with one and true with two; the water blocks gone with world 9 in the
+  run); `RandomizerCheck --only pickups` adds Fire Mario's fireball thawing a
+  scanned frozen coin in 6-10 and the coin reporting its ID. A/B: with the
+  big, fire and never rules removed from the installed world, all four logic
+  tests fail.
 
 ## 11. Order of work
 

@@ -1,13 +1,17 @@
-"""SMB3's location logic (logic_smb3.py) and the other games' lack of any."""
+"""The location logic beyond the unlocks: SMB3's (logic_smb3.py), and the bricks only a big player breaks
+(logic_big.py)."""
 
 from BaseClasses import LocationProgressType
 
 from ..catalog import GAMES
+from ..logic_big import BIG, NEVER
 from ..logic_smb3 import NEEDS
 from . import SMASTestBase
 
 POWER = "SMB3 Progressive Power-Up"
 STAR = "SMB3 Progressive Starman"
+GAME_PREFIX = {"SMB1": "SMB1", "SMBLL": "Lost Levels", "SMB3": "SMB3"}
+BIG_ITEM = {"SMB1": "SMB1 Progressive Power-Up", "SMBLL": "Lost Levels Progressive Power-Up", "SMB3": POWER}
 
 
 CONTROLLER = "SMB3 Water Land Drawbridge Controller"
@@ -26,6 +30,16 @@ def free_bridges(test: SMASTestBase) -> list:
     return out
 
 
+def rule_with(test: SMASTestBase, location: str, item: str, count: int) -> bool:
+    """A location's own rule with every progression item of the pool held, but `count` of `item`."""
+    state = test.multiworld.state.copy()
+    for it in test.multiworld.itempool:
+        if it.player == test.player and it.advancement:
+            state.prog_items[test.player][it.name] += 1
+    state.prog_items[test.player][item] = count
+    return test.multiworld.get_location(location, test.player).access_rule(state)
+
+
 def take(test: SMASTestBase, name: str, count: int = 1) -> None:
     """`count` copies of an item (collect_by_name takes every copy in the pool)."""
     items = test.get_items_by_name(name)
@@ -39,18 +53,51 @@ class TestLogicData(SMASTestBase):
         for need, listed in NEEDS.items():
             for ident, name in listed.items():
                 self.assertIn(ident, ids, f"{need}: {name}")
+        for table in (BIG, NEVER):
+            for key, listed in table.items():
+                ids = {loc.id for loc in GAMES[key].locations}
+                for ident, name in listed.items():
+                    self.assertIn(ident, ids, f"{key}: {name}")
+
+    def test_bricks_are_found_in_each_game_and_frozen_coins_are_coins(self) -> None:
+        for key in ("SMB1", "SMBLL", "SMB3"):
+            self.assertTrue(BIG[key], key)
+        self.assertTrue(NEVER["SMBLL"])
+        self.assertTrue(NEEDS["fire"])
+        tiles = {loc.id: loc for loc in GAMES["SMB3"].locations}
+        for ident in NEEDS["fire"]:
+            self.assertEqual(tiles[ident].kind, "coin")
 
 
 class TestEverything(SMASTestBase):
     options = {"everything": True, "access": "worlds"}
 
-    def test_smb1_lost_levels_smb2_need_no_power_up(self) -> None:
-        for name in ("SMB1 1-1 ? Block (mushroom or flower) (1105)", "Lost Levels 1-1 Clear", "SMB2 1-1 Clear"):
-            if name in self.multiworld.regions.location_cache[self.player]:
-                self.assertTrue(self.can_reach_location(name), name)
+    def test_only_bricks_need_a_power_up_in_smb1_lost_levels_smb2(self) -> None:
+        for name in ("Lost Levels 1-1 Clear", "SMB2 1-1 Clear"):
+            self.assertTrue(self.can_reach_location(name), name)
         smb1 = [loc for loc in self.multiworld.get_locations(self.player)
                 if loc.name.startswith("SMB1 1-") and loc.address]
-        self.assertTrue(smb1 and all(loc.can_reach(self.multiworld.state) for loc in smb1))
+        behind = [loc for loc in smb1 if loc.address in BIG["SMB1"]]
+        self.assertTrue(behind and len(behind) < len(smb1))
+        self.assertTrue(all(loc.can_reach(self.multiworld.state) for loc in smb1 if loc not in behind))
+        self.assertFalse(any(loc.can_reach(self.multiworld.state) for loc in behind))
+        take(self, BIG_ITEM["SMB1"])
+        self.assertTrue(all(loc.can_reach(self.multiworld.state) for loc in behind))
+
+    def test_bricks_need_a_big_player(self) -> None:
+        names = {loc.name for loc in self.multiworld.get_locations(self.player)}
+        for key, listed in BIG.items():
+            present = [f"{GAME_PREFIX[key]} {name}" for name in listed.values()
+                       if f"{GAME_PREFIX[key]} {name}" in names]
+            self.assertTrue(present, key)
+            for name in present:
+                self.assertFalse(rule_with(self, name, BIG_ITEM[key], 0), name)
+                self.assertTrue(rule_with(self, name, BIG_ITEM[key], 1), name)
+
+    def test_frozen_coins_need_fire(self) -> None:
+        for name in NEEDS["fire"].values():
+            self.assertFalse(rule_with(self, f"SMB3 {name}", POWER, 1), name)
+            self.assertTrue(rule_with(self, f"SMB3 {name}", POWER, 2), name)
 
     def test_flight(self) -> None:
         name = "SMB3 1-1 Brick (1-up) (2298)"       # above 1-1's hills
@@ -128,6 +175,16 @@ class TestEverything(SMASTestBase):
         ident = next(iter(NEEDS["tail_if_enemy_shuffle"]))
         loc = next(l for l in GAMES["SMB3"].locations if l.id == ident)
         self.assertEqual(self.world._smb3_needs(loc, loc.in_level), [])
+
+
+class TestLostLevelsWorldNine(SMASTestBase):
+    options = {"everything": True, "access": "worlds", "lost_levels_worlds": "all_together"}
+
+    def test_water_blocks_are_no_locations(self) -> None:
+        names = {loc.name for loc in self.multiworld.get_locations(self.player)}
+        self.assertIn("Lost Levels 9-1 Clear", names)     # world 9 is in the run: the test can fail
+        for name in NEVER["SMBLL"].values():
+            self.assertNotIn(f"Lost Levels {name}", names)
 
 
 class TestEnemyShuffleAndNormalTower(SMASTestBase):

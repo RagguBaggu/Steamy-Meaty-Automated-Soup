@@ -76,7 +76,16 @@ Guest::Tile Game::GuestPlayerTileAt(int x, int y) {
         return Guest::Tile::Solid;
     }
     uint8_t tile = 0;
-    if (!GuestPlayerProbe(x, y, tile) || tile == 0x00) {
+    if (!GuestPlayerProbe(x, y, tile)) {
+        return Guest::Tile::Empty;
+    }
+    return PlayerTileKind(tile, currentLevelType_ == 0x00);
+}
+
+// One metatile as GuestPlayerTileAt takes it, wherever it is: also the
+// randomizer's schematics' (RandomizerCheck --smb-schematics).
+Guest::Tile Game::PlayerTileKind(uint8_t tile, bool water) {
+    if (tile == 0x00) {
         return Guest::Tile::Empty;
     }
     if (tile == kGuestCoinA || tile == kGuestCoinB) {
@@ -84,7 +93,7 @@ Guest::Tile Game::GuestPlayerTileAt(int x, int y) {
     }
     // A vine: the $2A column a vine sprite writes (its top is GrabFlagpole's
     // screen exit).
-    if (tile == kGuestVineTile && (kGuestVineInWater || currentLevelType_ != 0x00)) {
+    if (tile == kGuestVineTile && (kGuestVineInWater || !water)) {
         return Guest::Tile::Climb;
     }
     // The invisible blocks, $62/$63 (IsClimbableTile, which is CODE_03E5FA's

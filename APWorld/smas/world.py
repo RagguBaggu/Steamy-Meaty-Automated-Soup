@@ -17,10 +17,13 @@ The logic is conservative, so a seed is never unbeatable:
     order is not the paths' (world 2 lists 2-2 before 2-1), so with level
     unlocks anything in an SMB3 world -- a panel, a Toad house, a Hammer Bro,
     a world room's pickup -- needs every level unlock of that world;
-  - SMB1, The Lost Levels and SMB2 need no power-up anywhere (the user's
-    reading of every level, 2026-09-30); SMB3's locations that do -- flight,
-    a tail, the P-Wing, two Starmen, and the few never reachable -- are listed
-    in logic_smb3.py, by location;
+  - a location behind bricks needs its game's first Progressive Power-Up (a
+    big player breaks them): logic_big.py, SMB1's, The Lost Levels' and
+    SMB3's, from a model of each area (APWorld/tools/bigreach.py); SMB2 needs
+    no power-up anywhere. SMB3's other needs -- flight, a tail, fire for a
+    frozen coin, the P-Wing, two Starmen, and the few never reachable -- are
+    listed in logic_smb3.py, by location; the blocks in The Lost Levels' water
+    areas, which no head hit bumps, are no locations (logic_big.NEVER);
   - SMB3's maps are modelled (smb3_map.json, checked step by step against the
     port's map engine): each cell a region, each step an entrance -- a
     boulder needs the Hammer, a lock its fortress's clear, and leaving a level
@@ -42,20 +45,30 @@ from Options import OptionError
 from worlds.AutoWorld import World
 
 from .catalog import GAME_KEYS, GAME_NAMES, GAMES, SMB3_MAP, CatalogLocation, Game, Level
+from .logic_big import BIG, NEVER
 from .logic_smb3 import CLEARS as SMB3_CLEARS, LEVELS as SMB3_LEVELS, NEEDS as SMB3_NEEDS
 from .options import SMASOptions
 
 # SMB3's logic needs (logic_smb3.py) as items: flight and a tail are the
-# Raccoon unlock, the third Progressive Power-Up.
+# Raccoon unlock, the third Progressive Power-Up; fire the Fire Flower, the
+# second.
 SMB3_RACCOON = {"SMB3 Progressive Power-Up": 3}
 SMB3_NEED_ITEMS = {
     "flight": SMB3_RACCOON,
     "tail": SMB3_RACCOON,
+    "fire": {"SMB3 Progressive Power-Up": 2},
     "pwing": {"SMB3 P-Wing": 1},
     "star2": {"SMB3 Progressive Starman": 2},
 }
-# Each location's need, by ID.
-SMB3_NEED_OF = {ident: need for need, ids in SMB3_NEEDS.items() for ident in ids}
+# Each location's needs, by ID (one may be on two lists).
+SMB3_NEED_OF: dict[int, list[str]] = {}
+for _need, _ids in SMB3_NEEDS.items():
+    for _ident in _ids:
+        SMB3_NEED_OF.setdefault(_ident, []).append(_need)
+# A big player (logic_big.BIG): each game's first Progressive Power-Up. It is
+# the content's game's, wherever the level plays: its caps reach a detour.
+BIG_ITEM = {"SMB1": "SMB1 Progressive Power-Up", "SMBLL": "Lost Levels Progressive Power-Up",
+            "SMB3": "SMB3 Progressive Power-Up"}
 
 GAME_NAME = "Super Mario All-Stars"
 
@@ -507,11 +520,13 @@ class SMASWorld(World):
                 for need in needs:
                     for item, count in SMB3_NEED_ITEMS[need].items():
                         counts[item] = max(counts[item], count)
+            if loc.id in BIG.get(key, {}):
+                counts[BIG_ITEM[key]] = max(counts[BIG_ITEM[key]], 1)
             return counts
 
         player = self.player
         for loc in game.locations:
-            if loc.kind not in kinds or SMB3_NEED_OF.get(loc.id) == "impossible":
+            if loc.kind not in kinds or "impossible" in SMB3_NEED_OF.get(loc.id, ()) or loc.id in NEVER.get(key, {}):
                 continue
             where = place(loc)
             if where is None:
@@ -545,15 +560,15 @@ class SMASWorld(World):
         """What an SMB3 location needs of its own: its listed need, its level's (every location of 7-7), and a
         clear's."""
         needs: list[str] = []
-        need = SMB3_NEED_OF.get(loc.id)
-        if need in SMB3_NEED_ITEMS:
-            needs.append(need)
-        elif need == "tail_if_enemy_shuffle" and self.options.enemy_shuffle:
-            needs.append("tail")   # no shell may be left to throw at it
-        elif need == "tower_pwing":
-            needs.append("pwing")
-        elif need == "tower_descent":
-            needs.append("tail")
+        for need in SMB3_NEED_OF.get(loc.id, ()):
+            if need in SMB3_NEED_ITEMS:
+                needs.append(need)
+            elif need == "tail_if_enemy_shuffle" and self.options.enemy_shuffle:
+                needs.append("tail")   # no shell may be left to throw at it
+            elif need == "tower_pwing":
+                needs.append("pwing")
+            elif need == "tower_descent":
+                needs.append("tail")
         levels = GAMES["SMB3"].levels
         for lv in levels:
             if lv.clear == clear:

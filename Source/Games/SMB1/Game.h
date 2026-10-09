@@ -145,6 +145,9 @@ public:
     // mode the level that reaches it has; then the column pipeline's next
     // column and its slot in the two-screen ring.
     void DebugEnterArea(uint8_t area, uint8_t world, uint8_t level, uint8_t display, bool hard);
+    // A metatile as the player's collision takes it (Guest/SmbPlayerHost.inc),
+    // for the schematics (RandomizerCheck --smb1-/--smbll-schematics) too.
+    static Guest::Tile PlayerTileKind(uint8_t tile, bool water);
     // The VBlank routine on its own (the scanner's queues drained as a frame's would be).
     void DebugRunVBlank() { VBlankRoutine(); }
     // Not in the cartridge: the editor's area checks (Packs/SmbArea.h, E5).
