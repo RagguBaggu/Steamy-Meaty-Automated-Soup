@@ -3501,3 +3501,68 @@ and `ForeignStart` names no sublevel.
     layout, with 0 pixels different. All 9 of its objects have a footprint.
     The three `$10` objects have none, and that is right: small clouds
     draw only in 3-1's sky cliff (`CODE_12EACF`).
+
+### E8, step 4: the editor (2026-10-09)
+
+- **Positions** (`Smb2AreaData::Locate` / `Reposition` / `InsertionIndex`).
+  A stream's positions are relative: an object's row advance moves a cursor
+  on (15 rows a page, wrapping), and `$F2` / `$F3` move it to the start of
+  the next page or the one after. The terrain pass counts pages the same
+  way. So every entry gets an absolute place (`Smb2Entry::at`), and an edit
+  writes every position byte and page skip again from those places:
+  - an object's advance is at most 14 (15 would make the position byte
+    `$Fx`, a command);
+  - a moved object leaves the stream and goes back in before the first
+    entry past its row (the object pass draws in stream order);
+  - a command is read at the start of its page.
+  - **Checked** (`Smb2AreaCheck`): every cartridge sublevel re-encoded plays
+    as the cartridge's, 115/115 identical in WRAM and VRAM, with 12 streams'
+    bytes changed by it. The control, 1-1 with its first object a row lower,
+    differs in all 6 of its cases (the game decodes every sublevel).
+- **New levels play as 4-1 (`$09`) in worlds 1-5** (`Smb2NewLevelHost`), 6-2
+  (`$10`) after. In worlds 1-5 a door carries its destination inline, and the
+  terrain pass reads those two bytes as an entry, so a level byte of `$10`
+  or more would move the ground after a door a row on. A door linking "this
+  level" in a new level names the host, which must stay below `$10`. 4-1 is
+  the other ID no code tests (the research above); its fix list is emptied
+  as 6-2's was.
+- **The catalogue** (`Smb2ObjectName`, `Smb2SpriteName`,
+  `Smb2CommandName`): the object handlers' names from `LevelLoad.cpp`, the
+  one-tile items from `DATA_11B69F`'s notes, the sprites from `Notes.txt`.
+  The palette lists names; it has no pictures yet.
+- **`Editor/Smb2LevelEditor`:**
+  - the canvas of the chosen sublevel (`BuildSmb2AreaCanvas`), with objects
+    outlined by their footprints, commands tagged on their pages, and
+    enemies marked;
+  - pick, drag, add (objects, `$F5` / `$F0` / `$F1` / `$F6` commands,
+    enemies) and delete;
+  - a sized object's length, a ground command's column and set;
+  - a door's or exit's destination: "this level" (the host), any cartridge
+    level, sublevel and page. It warns when a door names a level past 6-1;
+  - the header's fields, the sublevel's row of the area tables, its music;
+  - sublevels added (the shown one's header, its row) and removed (links
+    into the level renumbered);
+  - undo / redo; meters for the level data's and enemies' 256 bytes, 10
+    screens and 10 sublevels.
+- **The SMB2 tab** (`kGames` now has all four games): the catalogue with
+  Play, the canvas, the Music pane (a level's sublevels, keyed
+  `level << 8 | sublevel`), "Copy this level into the pack", "New level"
+  (1-1 as a level of its own), the pack's SMB2 levels, and "Plays" (a level
+  ID, whose place it takes). SMB2 has no "play from here": `ForeignStart`
+  names no sublevel or screen.
+- **A pack level's sublevel music** plays: `Smb2PackLevel::music`, filled by
+  `Installed::Smb2Source`, which `PackAreaMusic` asks in place of the host's
+  areas.
+- **Fixes on the way:** the editor's `PlayPackLevel` took an SMB2 level for
+  SMB1's (so a test never saw normal play), and SMB2's level loop now feeds
+  the editor's `levelFrameRan`.
+- **Checks:**
+  - `Tools/EditorScripts/smb2_edit.txt` (27 checks): copy 1-2, add and move
+    a mushroom block across pages (the game draws it at the editor's cell
+    each time), undo to the copy byte for byte, a sized ground run, an enemy
+    moved and deleted, a page exit into sublevel 1, a sublevel added and
+    removed, save, and F5 into normal play.
+  - The self-test runs its per-game checks on SMB2 too: the character
+    toggle, every level starting where it says (`$0533`), and 1-1's and all
+    20 levels' canvases. The invincibility walk and "play from here" skip
+    SMB2.

@@ -2914,6 +2914,15 @@ void Game::PackAreaMusic() {
     // Not in the cartridge: a pack's music for the sublevel's own song
     // ($0546, as SMB2U_SetLevelMusic picks it), set before the VBlank's port
     // write sends it. (Setting the same again changes nothing.)
+    // A pack level's own sublevels: their music, not the host's areas'.
+    if (packLevel_) {
+        std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement> replacements;
+        if (packLevel_->music) {
+            if (const auto r = packLevel_->music(R8(Ram::Level_CurrentSublevelOfLevel))) replacements[R8(0x0546)] = *r;
+        }
+        apu_.SongProvider().SetReplacements(std::move(replacements));
+        return;
+    }
     if (!options_.areaMusic) return;
     const uint16_t area = static_cast<uint16_t>((R8(Ram::Level_CurrentLevel) << 8) | R8(Ram::Level_CurrentSublevelOfLevel));
     std::map<uint8_t, Soup::Audio::ISongProvider::SongReplacement> replacements;

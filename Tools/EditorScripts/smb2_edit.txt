@@ -1,0 +1,68 @@
+# SMASEditor --ui-script: the SMB2 level editor (E8 step 4) on a copy of 1-2.
+# Run from the repo root, with a new pack folder:
+#   SMASEditor --ui-tab smb2 --ui-select 1 --ui-pack build/ew/ui-smb2 --ui-script Tools/EditorScripts/smb2_edit.txt
+# (1-2 is the tab's second level, horizontal from its start; the pack is
+# saved into the folder). Columns count across the screens (page * 16 +
+# column); rows are 0-14 (an enemy's 0-15). Byte arguments are hex.
+copy-level
+wait 10
+expect-sublevels 5
+expect-entries 49 8 12
+remember-level
+# A mushroom block: added (picked), drawn by the game where the editor has
+# it, moved a few pages on (out of the stream and back in at its row), drawn
+# there; undone back to the copy, and redone.
+add-object 00 20 8
+wait 6
+expect-picked-at 20 8
+expect-picked-drawn
+move-picked 52 5
+wait 6
+expect-picked-at 52 5
+expect-picked-drawn
+level-undo
+wait 6
+level-undo
+wait 6
+expect-level-remembered
+level-redo
+wait 6
+expect-picked-at -1 -1
+# Ground across, sized: drawn.
+add-object 32 24 10
+wait 6
+set-size 6
+wait 6
+expect-picked-drawn
+# A Shy Guy: added, moved to another page, deleted.
+add-enemy 01 30 9
+wait 6
+expect-picked-at 30 9
+move-picked 70 9
+wait 6
+expect-picked-at 70 9
+delete-picked
+wait 6
+# A page exit on page 3, into this level's sublevel 1.
+add-command F5 50 0
+wait 6
+set-destination this 1 0
+wait 6
+# A sublevel added (the shown one's header, nothing in it) and removed.
+add-sublevel
+wait 10
+expect-sublevels 6
+remove-sublevel
+wait 10
+expect-sublevels 5
+smb2-sublevel 0
+wait 10
+save
+wait 4
+expect-saved
+# F5: it plays.
+play
+run-game 1500
+expect-playing
+stop
+wait 4

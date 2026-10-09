@@ -34,9 +34,19 @@ class Bus;
 // and a position; no terminator, so a list's length is its records'.
 namespace Packs {
 
+// A page of the stream is 15 rows (CODE_12F67C): a screen across in a
+// horizontal level, a screen down in a vertical one.
+inline constexpr int kSmb2PageRows = 15;
+
 struct Smb2Entry {
     std::vector<uint8_t> b; // 1-4 bytes
     uint8_t offset = 0;     // in the level data (Smb2AreaData::Place)
+    // Where it is (Smb2AreaData::Locate): an object's row counted down the
+    // pages (page * 15 + row), a command's the cursor it is read at.
+    int at = 0;
+    int Page() const { return at / kSmb2PageRows; }
+    int PageRow() const { return at % kSmb2PageRows; }
+    bool IsPageSkip() const { return IsCommand() && (Command() == 2 || Command() == 3); }
 
     bool IsCommand() const { return (b[0] & 0xF0) == 0xF0; }
     uint8_t Command() const { return static_cast<uint8_t>(b[0] & 0x0F); }
@@ -67,9 +77,41 @@ struct Smb2AreaData {
     int Screens() const { return (header[2] >> 4) + 1; }
     // Every entry's offset in the level data, as written.
     void Place();
+    // Every entry's `at` from its bytes. An object's row advance R moves the
+    // cursor R rows on, wrapping to the next page past row 14 (CODE_12F67C);
+    // $F2 / $F3 move it to the start of the next page or the one after;
+    // $F4 back to page 0. The terrain pass counts pages the same way.
+    void Locate();
+    // The reverse: every object's position byte, and the page skips between
+    // entries, written again from the entries' `at` in their order: an
+    // object at its row, a command on its page. $F2 / $F3 are dropped and
+    // put back where a gap needs them. Every entry stays where the game puts
+    // it (Smb2AreaCheck's re-encoding check). False, with `why`, when an
+    // entry is before the cursor (an object before its predecessor).
+    bool Reposition(std::string& why);
+    // Where an object at `at` goes in the stream: before the first entry the
+    // cursor passes it at. (The object pass draws in stream order, so later
+    // objects draw over earlier ones.)
+    size_t InsertionIndex(int at) const;
     std::vector<uint8_t> LevelBytes() const;
     std::vector<uint8_t> EnemyBytes() const;
 };
+
+// The catalogue (E8 step 4): an object byte's name (LevelLoad.cpp's
+// handlers; the one-tile items from DATA_11B69F's notes), a sprite ID's
+// (Notes.txt) and a command's. An object of types $3-$F has its size in
+// the low nibble (its length less one).
+std::string Smb2ObjectName(uint8_t object);
+std::string Smb2SpriteName(uint8_t id);
+const char* Smb2CommandName(uint8_t command);
+inline bool Smb2ObjectSized(uint8_t object) { return object >= 0x30; }
+// The level ID a new level plays as (Smb2PackLevel::host): one no code
+// tests, 4-1 ($09) in worlds 1-5 and 6-2 ($10) after. Not $10 in worlds 1-5:
+// a door there carries its destination inline, and the terrain pass reads
+// those two bytes as an entry of their own, so a level byte of $10 or more
+// would move the ground after the door a row on.
+inline uint8_t Smb2NewLevelHost(uint8_t world) { return world <= 4 ? 0x09 : 0x10; }
+inline constexpr int kSmb2SpriteIds = 0x4B; // $4B on crash (Notes.txt)
 
 // Whether object byte `object` is a door that carries its destination
 // inline in world `world` (0-based: worlds 1-5, CODE_12F92C's callers).

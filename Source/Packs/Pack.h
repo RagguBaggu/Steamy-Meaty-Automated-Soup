@@ -139,7 +139,7 @@ struct Level {
     // their rows of the area tables, the world it counts as (0-6: its look,
     // its objects, a door's size), and the cartridge level it is a copy of
     // (its level ID: it plays as that level, Smb2PackLevel::host; -1: a new
-    // level, played as 6-2).
+    // level, played as 4-1 or 6-2, Smb2NewLevelHost).
     std::vector<Smb2Sublevel> smb2Areas;
     std::array<Smb2Row, 10> smb2Rows{};
     uint8_t smb2World = 0;

@@ -518,7 +518,7 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
     }
     // Its rows of the area tables, over the host's.
     Games::Smb2PackLevel out;
-    out.host = level.smb2Identity >= 0 ? static_cast<uint8_t>(level.smb2Identity) : uint8_t{0x10};
+    out.host = level.smb2Identity >= 0 ? static_cast<uint8_t>(level.smb2Identity) : Smb2NewLevelHost(level.smb2World);
     out.world = level.smb2World;
     out.bank = static_cast<uint8_t>(base >> 16);
     auto patches = std::make_shared<std::vector<Soup::RomPatch>>();
@@ -548,7 +548,7 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
         put(kLayer2Lo + layer2 + row, r.layer2Lo);
         put(kLayer2Hi + layer2 + row, r.layer2Hi);
     }
-    // A new level plays as 6-2, which no code tests by ID; its one data
+    // A new level plays as 4-1 or 6-2, which no code tests by ID; its data
     // hack, CODE_15993E's tile list, made the empty one.
     if (level.smb2Identity < 0) {
         put(kFixLists + 2u * out.host, static_cast<uint8_t>(kEmptyFixList));
@@ -556,6 +556,8 @@ bool Installed::PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, s
     }
     out.tables = patches;
     smb2Levels_[index] = out;
+    std::vector<MusicChoice>& music = smb2Music_[index];
+    for (const Smb2Sublevel& a : level.smb2Areas) music.push_back(a.music);
     return true;
 }
 
@@ -569,7 +571,14 @@ Games::Smb2LevelSource Installed::Smb2Source() const {
         }
         if (index < 0) return std::nullopt;
         ++self->uses_;
-        return self->smb2Levels_.at(index);
+        Games::Smb2PackLevel out = self->smb2Levels_.at(index);
+        // Its sublevels' music (Smb2Sublevel::music).
+        out.music = [self, index](uint8_t sublevel) -> std::optional<Soup::Audio::ISongProvider::SongReplacement> {
+            const std::vector<MusicChoice>& music = self->smb2Music_.at(index);
+            if (sublevel >= music.size() || music[sublevel].kind == MusicChoice::Kind::Original) return std::nullopt;
+            return self->Music(music[sublevel]);
+        };
+        return out;
     };
 }
 

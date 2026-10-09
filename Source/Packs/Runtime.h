@@ -105,6 +105,7 @@ private:
     bool PlaceSmb3(int index, const Level& level, std::string& error);
     bool PlaceSmb2(int index, const Level& level, const Soup::Bus& bus, std::string& error);
     std::map<int, Games::Smb2PackLevel> smb2Levels_; // SMB2's levels, by index in Pack::levels
+    std::map<int, std::vector<MusicChoice>> smb2Music_; // and their sublevels' music
     std::map<uint16_t, int> smb2_;                   // slot (level ID) -> level
     bool PlaceSmb3Maps(const Pack& pack, const Soup::Bus& bus, std::string& error);
 

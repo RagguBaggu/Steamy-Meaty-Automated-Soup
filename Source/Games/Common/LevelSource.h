@@ -157,18 +157,21 @@ inline void ApplyAreaReskin(Soup::Bus& bus, const ReskinPatches& reskin) {
 // it -- SMB2's levels are tables indexed by level * 10 + sublevel, read in
 // some 90 places by level ID, so a pack level plays *as* a level ID:
 //  - `host`: the ID it plays as ($0533): a copy of a cartridge level its
-//    own (so it plays as that level), a new one 6-2's ($10, which no code
-//    tests);
+//    own (so it plays as that level), a new one 4-1's or 6-2's ($09 / $10,
+//    which no code tests: Packs::Smb2NewLevelHost);
 //  - `world`: the world it counts as ($0635: its graphics, palettes, ground
 //    and object variants, and whether a door carries its destination);
 //  - `bank`: where its level data and enemy lists are (the cartridge's: $11);
 //  - `tables`: patches laying its rows of the area tables over the host's
-//    (Soup::RomLayer::Level) for as long as it plays.
+//    (Soup::RomLayer::Level) for as long as it plays;
+//  - `music`: a sublevel's own music (the pack's choice), in place of its
+//    song; null or nothing: its song.
 struct Smb2PackLevel {
     uint8_t host = 0x10;
     uint8_t world = 0;
     uint8_t bank = 0x11;
     ReskinPatches tables;
+    std::function<std::optional<Soup::Audio::ISongProvider::SongReplacement>(uint8_t sublevel)> music;
 };
 // Asked at the level preview for the slot about to play ($0533), and with
 // the start's pack level (ForeignStart::packLevel; -1: none). Nothing: the

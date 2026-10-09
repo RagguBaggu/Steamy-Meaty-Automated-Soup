@@ -1,6 +1,7 @@
 #include "Packs/Smb2Area.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "Core/Bus.h"
 
@@ -41,6 +42,157 @@ size_t Smb2EntrySize(uint8_t world, uint8_t lead, uint8_t object) {
         }
     }
     return Smb2DoorCarriesDestination(world, object) ? 4 : 2;
+}
+
+void Smb2AreaData::Locate() {
+    int cursor = 0;
+    for (Smb2Entry& e : entries) {
+        if (!e.IsCommand()) {
+            cursor += e.RowAdvance();
+        } else if (e.Command() == 2) {
+            cursor = (cursor / kSmb2PageRows + 1) * kSmb2PageRows;
+        } else if (e.Command() == 3) {
+            cursor = (cursor / kSmb2PageRows + 2) * kSmb2PageRows;
+        } else if (e.Command() == 4) {
+            cursor = 0;
+        }
+        e.at = cursor;
+    }
+}
+
+bool Smb2AreaData::Reposition(std::string& why) {
+    std::vector<Smb2Entry> out;
+    int cursor = 0;
+    // To the start of `page`: $F3 while two or more pages off, then $F2.
+    auto skipTo = [&](int page) {
+        while (cursor / kSmb2PageRows < page) {
+            const int from = cursor / kSmb2PageRows;
+            const bool two = page - from >= 2;
+            Smb2Entry skip;
+            skip.b = {static_cast<uint8_t>(two ? 0xF3 : 0xF2)};
+            cursor = (from + (two ? 2 : 1)) * kSmb2PageRows;
+            skip.at = cursor;
+            out.push_back(std::move(skip));
+        }
+    };
+    for (const Smb2Entry& e : entries) {
+        if (e.IsPageSkip()) continue;
+        Smb2Entry n = e;
+        if (e.IsCommand() && e.Command() == 4) {
+            cursor = 0;
+            n.at = 0;
+        } else if (e.IsCommand()) {
+            if (e.Page() < cursor / kSmb2PageRows) {
+                why = "a command on page " + std::to_string(e.Page()) + " after an object on page " + std::to_string(cursor / kSmb2PageRows);
+                return false;
+            }
+            skipTo(e.Page());
+            n.at = cursor;
+        } else {
+            if (e.at < cursor) {
+                why = "an object above the one before it in the stream";
+                return false;
+            }
+            // An advance of 15 or more would make the position byte $Fx, a
+            // command: the page skips go first, then it is that page's row.
+            if (e.at - cursor > 14) skipTo(e.Page());
+            n.b[0] = static_cast<uint8_t>(((e.at - cursor) << 4) | e.Column());
+            cursor = e.at;
+        }
+        out.push_back(std::move(n));
+    }
+    entries = std::move(out);
+    Place();
+    return true;
+}
+
+size_t Smb2AreaData::InsertionIndex(int at) const {
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].at > at) return i;
+    }
+    return entries.size();
+}
+
+std::string Smb2ObjectName(uint8_t object) {
+    const uint8_t type = object >> 4, n = object & 0x0F;
+    char text[64];
+    switch (type) {
+        case 0: {
+            // CODE_12E47F: DATA_12E484.
+            static const char* const kNames[16] = {
+                "Mushroom block", "POW block", "Breakable rock", "Vine or chain (standable)", "Mini vase", "Ladder (standable)",
+                "Vase, to the ground", "Vase, to the ground (2)", "Vase, to the ground (3)", "Door ($09)", "Door ($0A)", "Door ($0B)",
+                "Vine, from its top", "Vine, from its top (2)", "Unused", "Logs, to the ground"};
+            return kNames[n];
+        }
+        case 1: {
+            // CODE_12E4A4: DATA_12E4AC.
+            static const char* const kNames[16] = {
+                "Small clouds (3-1's sky cliff only)", "Small cloud (3-1's sky cliff only)", "Vine, from its bottom", "Door",
+                "Light door", "Palm tree", "Palm tree (2)", "Pyramid", "Bricks or waterfall tops", "Bricks or waterfall tops (2)",
+                "Wart's vegetable machine", "7-2's diagonal chain", "Door ($1C)", "Door ($1D)", "6-3's dirt wall", "5-3's large trees"};
+            return kNames[n];
+        }
+        case 2: {
+            // CODE_12EBA8: one tile from DATA_11B69F.
+            static const char* const kNames[16] = {
+                "Red grass (coin)", "Red grass (large vegetable)", "Red grass (small vegetable)", "Red grass (rocket)",
+                "Red grass (Koopa shell)", "Red grass (bomb)", "Red grass (potion)", "Red grass (1-up)", "Red grass (POW block)",
+                "Cherry", "Red grass (Bob-omb)", "Hidden mushroom 1", "Phanto (still)", "Hidden mushroom 2", "Whale eye",
+                "One tile (past the table)"};
+            return kNames[n];
+        }
+        default: break;
+    }
+    // CODE_12E460: DATA_12E465, by type - 3; the low nibble is the size.
+    const int length = n + 1;
+    switch (type) {
+        case 3: case 4: case 5: case 6: case 7:
+            std::snprintf(text, sizeof text, "Ground, across (kind %d), %d long", type - 2, length);
+            break;
+        case 8: case 9: case 0xA:
+            std::snprintf(text, sizeof text, "Ground, down (kind %d), %d long", type - 7, length);
+            break;
+        case 0xB: std::snprintf(text, sizeof text, "Whale or world 7's chain, %d long", length); break;
+        case 0xC: std::snprintf(text, sizeof text, "Wavy hill ledge, %d long", length); break;
+        case 0xD: std::snprintf(text, sizeof text, "Cloud or log platform, %d long", length); break;
+        case 0xE: std::snprintf(text, sizeof text, "Cloud or log platform (2), %d long", length); break;
+        default: std::snprintf(text, sizeof text, "Waterfall, %d long", length); break;
+    }
+    return text;
+}
+
+std::string Smb2SpriteName(uint8_t id) {
+    static const char* const kNames[kSmb2SpriteIds] = {
+        "Recovery heart", "Red Shy Guy", "Tweeter", "Blue Shy Guy", "Porcupo", "Red Snifit", "Grey Snifit", "Blue Snifit",
+        "Ostro", "Bob-omb", "Albatoss (carrying a Bob-omb)", "Albatoss (flying right)", "Albatoss (flying left)",
+        "Ninji (following)", "Ninji (jumping in place)", "Yellow Beezo", "Red Beezo", "Wart's bubble", "Pidgit", "Trouter",
+        "Hoopster", "Vase spawner (Red Shy Guy)", "Vase spawner (Bob-omb)", "Phanto", "Cobrat (in a vase)",
+        "Cobrat (in the ground)", "Pokey", "Round bullet", "Birdo", "Mouser", "Birdo's egg", "Tryclyde", "Fireball",
+        "Clawgrip", "Clawgrip's rock", "Red Panser", "Blue Panser", "Green Panser", "Autobomb", "Autobomb's fireball",
+        "Water spout", "Flurry", "Fryguy", "Mini Fryguy", "Wart", "Hawkmouth (boss)", "Spark (slow, anticlockwise)",
+        "Spark (fast, anticlockwise)", "Spark (slow, clockwise)", "Spark (fast, clockwise)", "Small vegetable",
+        "Large vegetable", "Vegetable (odd)", "Koopa shell", "Coin", "Bomb", "Rocket", "Mushroom block", "POW block",
+        "Falling log", "Door", "Key", "Potion", "Mushroom", "1-up", "Magic carpet", "Hawkmouth (facing right)",
+        "Hawkmouth (facing left)", "Crystal", "Starman", "Stopwatch", "Albatoss generator", "Yellow Beezo generator",
+        "Generators off", "Vegetable generator"};
+    if (id < kSmb2SpriteIds) return kNames[id];
+    char text[32];
+    std::snprintf(text, sizeof text, "Sprite $%02X (crashes)", id);
+    return text;
+}
+
+const char* Smb2CommandName(uint8_t command) {
+    switch (command & 0x0F) {
+        case 0x0: return "New ground set";
+        case 0x1: return "New ground set (from column 8)";
+        case 0x2: return "Next page";
+        case 0x3: return "Two pages on";
+        case 0x4: return "Back to page 0";
+        case 0x5: return "This page's exit";
+        case 0x6: return "New ground type";
+        default: return "Invalid command";
+    }
 }
 
 void Smb2AreaData::Place() {
@@ -102,6 +254,7 @@ std::optional<Smb2AreaData> DecodeSmb2Area(const std::vector<uint8_t>& level, co
         why = "bytes after the $FF";
         return std::nullopt;
     }
+    data.Locate();
     for (size_t k = 0; k < enemies.size();) {
         const uint8_t n = enemies[k];
         if (n == 0 || (n % 2) == 0 || k + n > enemies.size()) {

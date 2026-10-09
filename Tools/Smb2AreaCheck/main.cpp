@@ -14,6 +14,8 @@
 //                   VRAM, 115 cases), a pack level started by its content ID
 //                   as a copy and as a new level, and one in a game's slot,
 //                   cleared on into the slot's next level.
+//                   E8 step 4: the A/B again with every sublevel's positions
+//                   re-encoded (Smb2AreaData::Reposition), and a control.
 //                   SMB2_AB_DEBUG=1 lists every byte an A/B case differs in.
 // Run from the repo root (Assets/).
 
@@ -157,7 +159,12 @@ int main() {
     // decode, the graphics, the Layer 2 header, the hacks, the columns into
     // VRAM) and its enemy list buffered, from the same WRAM and VRAM -- all
     // WRAM but the stack and the two stream pointers, and VRAM, identical.
-    {
+    // E8 step 4: the same with every sublevel's positions re-encoded
+    // (Smb2AreaData::Reposition, which the editor's moves go through), and,
+    // as the A/B's control, 1-1 with its first object moved down a row,
+    // which must not come out the same.
+    int reencoded = 0, restreamed = 0;
+    for (const int mode : {0, 1, 2}) {
         const std::vector<uint8_t> vram0(m.ppu.DebugVRAM(), m.ppu.DebugVRAM() + 0x10000);
         auto restore = [&] {
             std::copy(wram.begin(), wram.end(), m.bus.Wram());
@@ -178,10 +185,46 @@ int main() {
             cart->Smb2u().DebugStreamLevel();
         }
         for (uint8_t level = 0; in && level < Packs::kSmb2Levels; ++level) {
+            if (mode == 2 && level != 0) break;
             Packs::Pack pack;
             pack.id = "smb2-relocation";
-            const std::optional<Packs::Level> copy = Packs::Smb2VanillaLevel(m.bus, level, "copy");
+            std::optional<Packs::Level> copy = Packs::Smb2VanillaLevel(m.bus, level, "copy");
             if (!copy) continue;
+            for (size_t sub = 0; mode > 0 && sub < copy->smb2Areas.size(); ++sub) {
+                Packs::Smb2Sublevel& area = copy->smb2Areas[sub];
+                std::string why;
+                std::optional<Packs::Smb2AreaData> data = Packs::DecodeSmb2Area(area.level, area.enemies, copy->smb2World, why);
+                if (!data) continue;
+                std::vector<int> before;
+                for (const Packs::Smb2Entry& e : data->entries) {
+                    if (!e.IsPageSkip()) before.push_back(e.at);
+                }
+                if (mode == 2 && sub == 0) {
+                    for (Packs::Smb2Entry& e : data->entries) {
+                        if (!e.IsCommand()) {
+                            ++e.at; // (the first object: a row further down)
+                            break;
+                        }
+                    }
+                }
+                if (!data->Reposition(why)) {
+                    differ2 += " " + std::to_string(level) + ":" + std::to_string(sub) + " does not re-encode (" + why + ")";
+                    continue;
+                }
+                const std::vector<uint8_t> bytes = data->LevelBytes();
+                if (mode == 1) {
+                    // The codec's own view: every entry where it was.
+                    std::optional<Packs::Smb2AreaData> again = Packs::DecodeSmb2Area(bytes, area.enemies, copy->smb2World, why);
+                    std::vector<int> after;
+                    for (size_t k = 0; again && k < again->entries.size(); ++k) {
+                        if (!again->entries[k].IsPageSkip()) after.push_back(again->entries[k].at);
+                    }
+                    if (after != before) differ2 += " " + std::to_string(level) + ":" + std::to_string(sub) + " moves entries";
+                    reencoded += bytes != area.level;
+                    ++restreamed;
+                }
+                area.level = bytes;
+            }
             pack.levels.push_back(*copy);
             std::string why;
             Packs::ClearExpansion(m.bus);
@@ -272,15 +315,30 @@ int main() {
             }
         }
         Packs::ClearExpansion(m.bus);
-        Check(levelsPlaced == Packs::kSmb2Levels && abCases == 115 && sameCases == abCases,
-              "relocation A/B: each level copied into the free banks plays its sublevels as the cartridge's (" + std::to_string(sameCases) +
-                  " of " + std::to_string(abCases) + " identical, WRAM and VRAM; " + std::to_string(levelsPlaced) + " levels placed; " +
-                  std::to_string(wrapped) + " enemy windows past bank $11's end compared to it)" + differ2);
+        if (mode == 0) {
+            Check(levelsPlaced == Packs::kSmb2Levels && abCases == 115 && sameCases == abCases,
+                  "relocation A/B: each level copied into the free banks plays its sublevels as the cartridge's (" +
+                      std::to_string(sameCases) + " of " + std::to_string(abCases) + " identical, WRAM and VRAM; " +
+                      std::to_string(levelsPlaced) + " levels placed; " + std::to_string(wrapped) +
+                      " enemy windows past bank $11's end compared to it)" + differ2);
+        } else if (mode == 1) {
+            Check(levelsPlaced == Packs::kSmb2Levels && abCases == 115 && sameCases == abCases && restreamed == 115,
+                  "re-encoded positions (Smb2AreaData::Reposition) play as the cartridge's (" + std::to_string(sameCases) + " of " +
+                      std::to_string(abCases) + " identical; " + std::to_string(reencoded) + " of " + std::to_string(restreamed) +
+                      " streams' bytes changed)" + differ2);
+        } else {
+            // (Every case differs: the game decodes all of a level's
+            // sublevels, so the moved object is in WRAM in each.)
+            Check(abCases > 0 && sameCases == 0,
+                  "and the control: 1-1 with its first object a row lower does not play as the cartridge's (" +
+                      std::to_string(abCases - sameCases) + " of " + std::to_string(abCases) + " cases differ)");
+        }
     }
     // E8 step 2, played: a pack's SMB2 level started by its content ID
     // (ForeignStart::packLevel, as the editor's F5 and --play do) reaches
     // normal play from the pack -- a copy of 1-1 as 1-1, and the same bytes as
-    // a new level, played as 6-2 ($10) in 1-1's slot.
+    // a new level, played as 4-1 ($09, Smb2NewLevelHost: 1-1 is world 1) in
+    // 1-1's slot.
     for (const bool identity : {true, false}) {
         // (A fresh machine first: the last case's pack level goes with its
         // module, and the cartridge's tables are read as they are.)
@@ -315,7 +373,7 @@ int main() {
             level = m.bus.Read8(0x7E0533);
             layer = m.bus.RomLayerSet(Soup::RomLayer::Level);
         }
-        const uint8_t want = identity ? 0x00 : 0x10;
+        const uint8_t want = identity ? 0x00 : 0x09;
         char what[200];
         std::snprintf(what, sizeof what, "1-1's %s from the pack: %s, as level $%02X (want $%02X), its tables %s, %d area loads from the pack%s%s",
                       identity ? "copy" : "bytes as a new level", playing ? "in normal play" : "NOT in normal play", level, want,
@@ -324,7 +382,7 @@ int main() {
         Packs::ClearExpansion(m.bus);
     }
     // And in a game, not a test: launched from game select with a pack's new
-    // level in 1-1's slot, it plays as $10 with its tables laid over; its
+    // level in 1-1's slot, it plays as $09 with its tables laid over; its
     // clear (the exit action 3, staged) puts the slot back and goes on to the
     // slot's next level, 1-2, the cartridge's, with nothing laid over.
     {
@@ -383,7 +441,7 @@ int main() {
                       "played (%s, level $%02X, want $01; the tables %s)%s%s",
                       inPack ? "in play" : "NOT in play", first, layerIn ? "laid over" : "NOT laid over", inNext ? "in play" : "NOT in play",
                       next, layerNext ? "STILL laid over" : "gone", why.empty() ? "" : ": ", why.c_str());
-        Check(inPack && first == 0x10 && layerIn && inNext && next == 0x01 && !layerNext, what);
+        Check(inPack && first == 0x09 && layerIn && inNext && next == 0x01 && !layerNext, what);
     }
     std::printf("\nSMB2AREACHECK: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

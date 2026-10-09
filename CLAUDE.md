@@ -1090,7 +1090,14 @@ here.
   in, each object's outline being the cells its object pass wrote
   (`Game::DebugLogLayoutWrites`, over SMB2U's new
   `RegisterMachine::SetDebugWriteWatch`). `SMASEditor --self-test
-  --smb2-only`.
+  --smb2-only`. Step 4, the editor: an SMB2 tab and
+  `Editor/Smb2LevelEditor` (objects, commands, enemies, destinations,
+  header, area-table rows, music, sublevels, undo, meters). Positions in
+  the stream are relative, so an edit rewrites every position byte and
+  page skip from each entry's absolute row (`Smb2AreaData::Reposition`,
+  115/115 identical re-encoded). A new level plays as 4-1 (`$09`) in worlds
+  1-5 (`Packs::Smb2NewLevelHost`): a door's inline level byte of `$10`+
+  would shift the terrain. `Tools/EditorScripts/smb2_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of
