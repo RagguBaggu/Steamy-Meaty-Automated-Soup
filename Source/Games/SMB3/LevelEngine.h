@@ -52,8 +52,10 @@ public:
     // Not in the cartridge: the editor's "Play from here" (ForeignStart::
     // startHere, Game::StartHere). While it points at true, CODE_23C0CD --
     // the level's first frame -- keeps the X the start placed the player at,
-    // where it would write the header's, and clears it. Null for every
-    // engine but the ones Game runs for such a start.
+    // where it would write the header's, and clears it; in a vertical level
+    // CODE_23C10B then brings the camera to the screen he starts on as the
+    // scroll would (CODE_23D28C). Null for every engine but the ones Game
+    // runs for such a start.
     bool* keepStartX = nullptr;
     // Not in the cartridge: a guest player (Guest/Player.h, GuestPlayer.cpp),
     // SMB3's player in another game's level, whose camera is the host's --
@@ -253,6 +255,7 @@ public:
     static constexpr uint32_t kPickupGiantBlock = 14;
 
 private:
+    bool placedStart_ = false; // keepStartX was taken this frame: CODE_23C10B's camera (not in the cartridge)
     std::vector<uint32_t>* pickupHits_ = nullptr;
     // The tile at world ($0E:$0F, $0C:$0D) with `dy` added to Y.
     void PickupHit(uint32_t kind, int dy) {

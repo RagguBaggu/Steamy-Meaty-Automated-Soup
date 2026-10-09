@@ -93,7 +93,13 @@ void Game::ForeignEnterLevel() {
 //  - the loaders' start column from the camera as CODE_29E1CD leaves it, with
 //    the pipe exit's step back a screen (PipeExit_CODE_208E81, $25 being 0);
 //  - no entrance ($0545: a pipe, a drop), which belongs to the level's start.
-// The camera's Y is the header's. A vertical level starts as it always does.
+// The camera's Y is the header's.
+// A vertical level (the cartridge enters one only on its top or bottom
+// screen, CODE_2099A0) starts on the spot's screen the way it starts on its
+// bottom one: $0376 and $13 the screen (CODE_209CC1's rows, the iris), the
+// player's Y as that screen and his offset in it, which CODE_23C10B turns
+// into his Y and the camera's ($0542/$0543, that screen's). The spot's Y is
+// the canvas's, 240 pixels to a screen.
 void Game::StartHere(bool beforeLoader) {
     const int x = foreignStart_.startX;
     if (beforeLoader) {
@@ -102,7 +108,19 @@ void Game::StartHere(bool beforeLoader) {
     }
     startHerePending_ = false;
     if (R8(Ram::Level_IsVerticalLevelFlag) != 0) {
-        W8(0x0211, 0x00);
+        constexpr int kScreenHeight = 15 * 16;
+        const int screens = R8(Ram::Level_ScreensInLvl) + 1;
+        const int py = std::clamp(static_cast<int>(foreignStart_.startY), 0, screens * kScreenHeight - 0x20);
+        const int screen = py / kScreenHeight;
+        const int px = (std::clamp(x, 0, 0xF0) & ~0x0F) | 0x08;
+        W8(0x0376, static_cast<uint8_t>(screen));
+        W8(0x13, static_cast<uint8_t>(screen));
+        W8(Ram::Level_Player_YPosHi, static_cast<uint8_t>(screen));
+        W8(Ram::Level_Player_YPosLo, static_cast<uint8_t>(py % kScreenHeight));
+        W8(Ram::Level_Player_XPosHi, 0x00);
+        W8(Ram::Level_Player_XPosLo, static_cast<uint8_t>(px));
+        W8(Ram::Level_EntranceSettings, 0x00);
+        startHereFirstFrame_ = true;
         return;
     }
     const int width = (R8(Ram::Level_ScreensInLvl) + 1) * 0x100;

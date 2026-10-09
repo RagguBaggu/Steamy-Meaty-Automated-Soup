@@ -48,11 +48,6 @@ std::vector<uint8_t> SpritePalette() {
     return ids;
 }
 
-void Place(Packs::Smb3Object& o, int column, int row) {
-    o.b[0] = static_cast<uint8_t>((o.b[0] & 0xE0) | (row & 0x1F));
-    o.b[1] = static_cast<uint8_t>(((column / 16) & 0x0F) << 4 | (column % 16));
-}
-
 } // namespace
 
 Smb3LevelEditor::~Smb3LevelEditor() {
@@ -136,6 +131,16 @@ void Smb3LevelEditor::Rebuild() {
         return;
     }
     const LevelCanvas& picture = canvas_->picture;
+    if (canvas_->layout.vertical) {
+        // A texture a screen, top to bottom (15 rows of 16 pixels each).
+        constexpr int kScreenHeight = Smb3Layout::kVerticalScreenRows * 16;
+        for (int y0 = 0; y0 < picture.height; y0 += kScreenHeight) {
+            const int h = std::min(kScreenHeight, picture.height - y0);
+            screens_.push_back(Platform::MakeTexture(picture.rgba.data() + static_cast<ptrdiff_t>(y0) * picture.Width(),
+                                                     picture.Width(), h));
+        }
+        return;
+    }
     std::vector<uint32_t> screen(static_cast<size_t>(LevelCanvas::kScreenWidth) * static_cast<size_t>(picture.height));
     for (int s = 0; s < picture.screens; ++s) {
         for (int y = 0; y < picture.height; ++y) {
@@ -155,21 +160,26 @@ void Smb3LevelEditor::Change() {
     }
 }
 
-void Smb3LevelEditor::SortSprites() {
-    // By screen, then column: CODE_29A188's per-screen index walks the list
-    // in order. Stable, so entries on one cell keep theirs.
-    std::stable_sort(data_->sprites.begin(), data_->sprites.end(),
-                     [](const Packs::Smb3Sprite& a, const Packs::Smb3Sprite& b) { return a.x < b.x; });
+int Smb3LevelEditor::PlaceSprite(size_t index) {
+    // CODE_29A188's per-screen index walks the list in order, counting each
+    // screen's entries ($1B41's screen; a vertical area's $1B42, its Y's
+    // page) until one is on another screen: an entry after a later screen's
+    // is never spawned. So the sprite goes before the first entry on a later
+    // screen than its own. Only it moves: a cartridge list out of that order
+    // keeps its own (4-3's pipe shaft has a Goomba it never spawns).
+    const bool vertical = Vertical();
+    auto screen = [vertical](const Packs::Smb3Sprite& s) { return (vertical ? s.y : s.x) >> 4; };
+    const Packs::Smb3Sprite moved = data_->sprites[index];
+    data_->sprites.erase(data_->sprites.begin() + static_cast<ptrdiff_t>(index));
+    size_t at = 0;
+    while (at < data_->sprites.size() && screen(data_->sprites[at]) <= screen(moved)) ++at;
+    data_->sprites.insert(data_->sprites.begin() + static_cast<ptrdiff_t>(at), moved);
+    return static_cast<int>(at);
 }
 
 void Smb3LevelEditor::Commit(bool keepPick) {
     Packs::Level* level = Current();
     if (!level || !data_ || area_ >= static_cast<int>(level->smb3Areas.size())) return;
-    std::optional<Packs::Smb3Sprite> pickedSprite;
-    if (keepPick && pickKind_ == PickKind::Sprite && pick_ >= 0 && pick_ < static_cast<int>(data_->sprites.size())) {
-        pickedSprite = data_->sprites[static_cast<size_t>(pick_)];
-    }
-    SortSprites();
     data_->Place();
     Packs::Smb3Area& area = level->smb3Areas[static_cast<size_t>(area_)];
     area.level = data_->LevelBytes();
@@ -177,30 +187,22 @@ void Smb3LevelEditor::Commit(bool keepPick) {
     if (!keepPick) {
         pickKind_ = PickKind::None;
         pick_ = -1;
-    } else if (pickedSprite) {
-        for (size_t i = 0; i < data_->sprites.size(); ++i) {
-            if (data_->sprites[i] == *pickedSprite) {
-                pick_ = static_cast<int>(i);
-                break;
-            }
-        }
     }
     stale_ = true;
     if (host_.edited) host_.edited();
 }
 
 bool Smb3LevelEditor::MovePicked(int column, int row) {
-    if (!data_ || column < 0 || column >= kMaxScreens * 16 || row < 0 || row >= Smb3Layout::kRows) return false;
+    if (!data_ || column < 0 || column >= MaxColumns() || row < 0 || row >= MaxRows()) return false;
     if (pickKind_ == PickKind::Object && pick_ >= 0 && pick_ < static_cast<int>(data_->objects.size())) {
         Packs::Smb3Object& o = data_->objects[static_cast<size_t>(pick_)];
         if (o.IsExit()) return false; // (an exit belongs to a screen, not a place)
         Change();
-        Place(o, column, row);
+        o.PlaceAt(Vertical(), column, row);
     } else if (pickKind_ == PickKind::Sprite && pick_ >= 0 && pick_ < static_cast<int>(data_->sprites.size())) {
         Change();
-        Packs::Smb3Sprite& s = data_->sprites[static_cast<size_t>(pick_)];
-        s.x = static_cast<uint8_t>(((column / 16) & 0x0F) << 4 | (column % 16));
-        s.y = static_cast<uint8_t>(row); // a horizontal level's Y: page in the high nibble, row in the low
+        data_->sprites[static_cast<size_t>(pick_)].PlaceAt(Vertical(), column, row);
+        pick_ = PlaceSprite(static_cast<size_t>(pick_));
     } else {
         return false;
     }
@@ -224,13 +226,15 @@ bool Smb3LevelEditor::DeletePicked() {
 }
 
 bool Smb3LevelEditor::AddObject(const Packs::Smb3Object& kind, int column, int row) {
-    if (!data_ || column < 0 || column >= kMaxScreens * 16 || row < 0 || row >= Smb3Layout::kRows) return false;
+    if (!data_ || column < 0 || column >= MaxColumns() || row < 0 || row >= MaxRows()) return false;
     Change();
     Packs::Smb3Object o = kind;
     if (o.IsExit()) {
-        o.b[0] = static_cast<uint8_t>(0xE0 | ((column / 16) & 0x0F));
+        // An exit is its screen's: the one across, or down a vertical area.
+        const int screen = Vertical() ? row / Smb3Layout::kVerticalScreenRows : column / 16;
+        o.b[0] = static_cast<uint8_t>(0xE0 | (screen & 0x0F));
     } else {
-        Place(o, column, row);
+        o.PlaceAt(Vertical(), column, row);
     }
     data_->objects.push_back(o); // last: drawn over what is there
     Pick(PickKind::Object, static_cast<int>(data_->objects.size()) - 1);
@@ -239,14 +243,15 @@ bool Smb3LevelEditor::AddObject(const Packs::Smb3Object& kind, int column, int r
 }
 
 bool Smb3LevelEditor::AddSprite(uint8_t id, int column, int row) {
-    if (!data_ || !data_->hasSprites || data_->sprites.size() >= kMaxSprites || column < 0 || column >= kMaxScreens * 16 || row < 0 ||
-        row >= Smb3Layout::kRows) {
+    if (!data_ || !data_->hasSprites || data_->sprites.size() >= kMaxSprites || column < 0 || column >= MaxColumns() || row < 0 ||
+        row >= MaxRows()) {
         return false;
     }
     Change();
-    const Packs::Smb3Sprite s{id, static_cast<uint8_t>(((column / 16) & 0x0F) << 4 | (column % 16)), static_cast<uint8_t>(row)};
+    Packs::Smb3Sprite s{id, 0, 0};
+    s.PlaceAt(Vertical(), column, row);
     data_->sprites.push_back(s);
-    Pick(PickKind::Sprite, static_cast<int>(data_->sprites.size()) - 1);
+    Pick(PickKind::Sprite, PlaceSprite(data_->sprites.size() - 1));
     Commit(true);
     return true;
 }
@@ -379,18 +384,24 @@ Smb3LevelEditor::Box Smb3LevelEditor::ObjectBox(size_t index) const {
     }
     if (data_ && index < data_->objects.size()) {
         const Packs::Smb3Object& o = data_->objects[index];
+        const bool vertical = Vertical();
         box.tag = true;
-        box.x = o.IsExit() ? (o.b[0] & 0x0F) * 256 : (o.Screen() * 16 + o.Column()) * 16;
-        box.y = o.IsExit() ? 0 : std::min<int>(o.Row(), Smb3Layout::kRows - 1) * 16;
+        if (o.IsExit()) { // at its screen's top-left
+            box.x = vertical ? 0 : (o.b[0] & 0x0F) * 256;
+            box.y = vertical ? (o.b[0] & 0x0F) * Smb3Layout::kVerticalScreenRows * 16 : 0;
+        } else {
+            box.x = o.CellColumn(vertical) * 16;
+            box.y = std::min(o.CellRow(vertical), MaxRows() - 1) * 16;
+        }
         box.h = kTagHeight;
     }
     return box;
 }
 
-Smb3LevelEditor::Box Smb3LevelEditor::SpriteBox(const Packs::Smb3Sprite& s) {
+Smb3LevelEditor::Box Smb3LevelEditor::SpriteBox(const Packs::Smb3Sprite& s) const {
     Box box;
-    box.x = (s.x >> 4) * 256 + (s.x & 0x0F) * 16;
-    box.y = (s.y >> 4) * 256 + (s.y & 0x0F) * 16;
+    box.x = s.CellColumn(Vertical()) * 16;
+    box.y = s.CellRow() * 16;
     return box;
 }
 
@@ -410,29 +421,57 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
         return;
     }
     const int height = canvas_->picture.height;
-    const float available = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ScrollbarSize - 4.0f;
-    const float scale = zoom == 0 ? std::max(1.0f, std::floor(available / static_cast<float>(height))) : static_cast<float>(zoom);
+    const bool vertical = canvas_->layout.vertical;
+    // Fit: a horizontal area's height in the pane, a vertical one's width.
+    const ImVec2 room = ImGui::GetContentRegionAvail();
+    const float fit = vertical ? std::floor((room.x - ImGui::GetStyle().ScrollbarSize - 4.0f) / LevelCanvas::kScreenWidth)
+                               : std::floor((room.y - ImGui::GetStyle().ScrollbarSize - 4.0f) / static_cast<float>(height));
+    const float scale = zoom == 0 ? std::max(1.0f, fit) : static_cast<float>(zoom);
     ImGui::BeginChild("smb3scroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     const ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsWindowHovered()) {
-        if (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f) {
+        // The wheel scrolls along the area: sideways, or (ImGui's own) down.
+        if (!vertical && (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f)) {
             ImGui::SetScrollX(ImGui::GetScrollX() - (io.MouseWheel + io.MouseWheelH) * 64.0f * scale);
         }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+            if (vertical) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+            else ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+        }
     }
-    const ImVec2 size(LevelCanvas::kScreenWidth * scale, static_cast<float>(height) * scale);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    for (size_t s = 0; s < screens_.size(); ++s) {
-        if (s > 0) ImGui::SameLine(0.0f, 0.0f);
-        ImGui::Image(static_cast<ImTextureID>(screens_[s]), size);
+    if (vertical) {
+        constexpr int kScreenHeight = Smb3Layout::kVerticalScreenRows * 16;
+        for (size_t s = 0; s < screens_.size(); ++s) {
+            const int h = std::min(kScreenHeight, height - static_cast<int>(s) * kScreenHeight);
+            ImGui::Image(static_cast<ImTextureID>(screens_[s]), ImVec2(LevelCanvas::kScreenWidth * scale, static_cast<float>(h) * scale));
+        }
+    } else {
+        const ImVec2 size(LevelCanvas::kScreenWidth * scale, static_cast<float>(height) * scale);
+        for (size_t s = 0; s < screens_.size(); ++s) {
+            if (s > 0) ImGui::SameLine(0.0f, 0.0f);
+            ImGui::Image(static_cast<ImTextureID>(screens_[s]), size);
+        }
     }
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    DrawScreenEdges(draw, origin, scale, static_cast<int>(screens_.size()), height);
+    if (vertical) {
+        // Where its screens meet: a line across at every 15 rows, and each
+        // screen's number.
+        for (size_t s = 0; s < screens_.size(); ++s) {
+            const float y = origin.y + static_cast<float>(s) * Smb3Layout::kVerticalScreenRows * 16.0f * scale;
+            if (s > 0) {
+                draw->AddLine(ImVec2(origin.x, y), ImVec2(origin.x + LevelCanvas::kScreenWidth * scale, y), IM_COL32(255, 200, 0, 200), 1.5f);
+            }
+            draw->AddText(ImVec2(origin.x + 4.0f, y + 2.0f), IM_COL32(255, 200, 0, 230), ("screen " + std::to_string(s)).c_str());
+        }
+    } else {
+        DrawScreenEdges(draw, origin, scale, static_cast<int>(screens_.size()), height);
+    }
     auto at = [&](int x, int y) { return ImVec2(origin.x + static_cast<float>(x) * scale, origin.y + static_cast<float>(y) * scale); };
     const int mx = static_cast<int>(std::floor((io.MousePos.x - origin.x) / scale));
     const int my = static_cast<int>(std::floor((io.MousePos.y - origin.y) / scale));
     const bool hovering = ImGui::IsWindowHovered();
-    const int cellX = std::clamp(mx / 16, 0, kMaxScreens * 16 - 1), cellRow = std::clamp(my / 16, 0, Smb3Layout::kRows - 1);
+    const int cellX = std::clamp(mx / 16, 0, MaxColumns() - 1), cellRow = std::clamp(my / 16, 0, MaxRows() - 1);
     auto inside = [&](const Box& b) { return hovering && mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h; };
     std::string tooltip;
     const uint8_t tileset = TilesetOf(area_);
@@ -448,13 +487,13 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
         }
         if (inside(box)) tooltip = name + "\n" + where;
     };
-    auto objectWhere = [](const Packs::Smb3Object& o) {
+    auto objectWhere = [vertical](const Packs::Smb3Object& o) {
         char text[96];
         if (o.IsExit()) {
             std::snprintf(text, sizeof text, "screen %d's exit", o.b[0] & 0x0F);
         } else {
-            std::snprintf(text, sizeof text, "screen %d, column %d, row %d -- %s slot $%02X", o.Screen(), o.Column(), o.Row(),
-                          o.Resizable() ? "resizable" : "static", o.Index());
+            std::snprintf(text, sizeof text, "screen %d, column %d, row %d -- %s slot $%02X", o.Screen(), o.Column(),
+                          vertical ? o.Row() & 0x0F : o.Row(), o.Resizable() ? "resizable" : "static", o.Index());
         }
         return std::string(text);
     };
@@ -474,8 +513,7 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
     for (size_t i = 0; i < data_->sprites.size(); ++i) {
         const Packs::Smb3Sprite& s = data_->sprites[i];
         char where[64];
-        std::snprintf(where, sizeof where, "screen %d, column %d, row %d -- sprite $%02X", s.x >> 4, s.x & 0x0F,
-                      (s.y >> 4) * 16 + (s.y & 0x0F), s.id);
+        std::snprintf(where, sizeof where, "column %d, row %d -- sprite $%02X", s.CellColumn(vertical), s.CellRow(), s.id);
         mark(SpriteBox(s), IM_COL32(255, 90, 90, 255), pickKind_ == PickKind::Sprite && pick_ == static_cast<int>(i),
              Packs::Smb3SpriteName(s.id), where);
     }
@@ -517,10 +555,10 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
             int column = 0, row = 0;
             if (pickKind_ == PickKind::Object && pick_ < static_cast<int>(data_->objects.size())) {
                 const Packs::Smb3Object& o = data_->objects[static_cast<size_t>(pick_)];
-                column = o.Screen() * 16 + o.Column(), row = o.Row();
+                column = o.CellColumn(vertical), row = o.CellRow(vertical);
             } else if (pickKind_ == PickKind::Sprite && pick_ < static_cast<int>(data_->sprites.size())) {
                 const Packs::Smb3Sprite& s = data_->sprites[static_cast<size_t>(pick_)];
-                column = (s.x >> 4) * 16 + (s.x & 0x0F), row = (s.y >> 4) * 16 + (s.y & 0x0F);
+                column = s.CellColumn(vertical), row = s.CellRow();
             }
             const int toColumn = column + static_cast<int>(std::lround(dx / (16.0f * scale)));
             const int toRow = row + static_cast<int>(std::lround(dy / (16.0f * scale)));
@@ -547,7 +585,8 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
     if (ImGui::BeginPopup("playfrom")) {
         tooltip.clear();
         char label[64];
-        std::snprintf(label, sizeof label, "Play from here (screen %d)", playFromX_ / LevelCanvas::kScreenWidth);
+        std::snprintf(label, sizeof label, "Play from here (screen %d)",
+                      Vertical() ? (playFromY_ - 1) / LevelCanvas::kVerticalScreenHeight : playFromX_ / LevelCanvas::kScreenWidth);
         if (area_ == 0) {
             if (ImGui::MenuItem(label) && host_.playFrom) host_.playFrom(level_, playFromX_, playFromY_);
         } else {
@@ -584,7 +623,7 @@ void Smb3LevelEditor::DrawPickedFields(uint8_t tileset) {
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Screen in the low nibble, column in the high nibble");
         } else {
-            ImGui::Text("Screen %d, column %d, row %d", o.Screen(), o.Column(), o.Row());
+            ImGui::Text("Screen %d, column %d, row %d", o.Screen(), o.Column(), Vertical() ? o.Row() & 0x0F : o.Row());
             ImGui::TextDisabled("%s slot $%02X", o.Resizable() ? "Resizable" : "Static", o.Index());
             if (o.Resizable()) {
                 int size = o.b[2] & 0x0F;
@@ -612,7 +651,7 @@ void Smb3LevelEditor::DrawPickedFields(uint8_t tileset) {
     } else if (pickKind_ == PickKind::Sprite && pick_ >= 0 && pick_ < static_cast<int>(data_->sprites.size())) {
         const Packs::Smb3Sprite s = data_->sprites[static_cast<size_t>(pick_)];
         ImGui::TextWrapped("Sprite %d: %s", pick_ + 1, Packs::Smb3SpriteName(s.id).c_str());
-        ImGui::Text("Screen %d, column %d, row %d", s.x >> 4, s.x & 0x0F, (s.y >> 4) * 16 + (s.y & 0x0F));
+        ImGui::Text("Column %d, row %d", s.CellColumn(Vertical()), s.CellRow());
         ImGui::TextDisabled("Bytes: %02X %02X %02X", s.id, s.x, s.y);
         if (ImGui::Button("Delete")) DeletePicked();
     } else {
@@ -747,8 +786,9 @@ void Smb3LevelEditor::DrawInspector() {
         ImGui::ProgressBar(static_cast<float>(data_->sprites.size()) / static_cast<float>(kMaxSprites), ImVec2(200.0f, 0), text);
         ImGui::SameLine();
         ImGui::TextDisabled("Sprites");
-        std::snprintf(text, sizeof text, "%d of %d screens", screens, kMaxScreens);
-        ImGui::ProgressBar(static_cast<float>(screens) / static_cast<float>(kMaxScreens), ImVec2(200.0f, 0), text);
+        const int maxScreens = Vertical() ? kMaxVerticalScreens : kMaxScreens;
+        std::snprintf(text, sizeof text, "%d of %d screens%s", screens, maxScreens, Vertical() ? " (vertical)" : "");
+        ImGui::ProgressBar(static_cast<float>(screens) / static_cast<float>(maxScreens), ImVec2(200.0f, 0), text);
         ImGui::SameLine();
         ImGui::TextDisabled("Screens");
         if (beyond > 0) {

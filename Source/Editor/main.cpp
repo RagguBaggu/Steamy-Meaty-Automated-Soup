@@ -360,7 +360,7 @@ int RunSmb3Sheets(std::optional<Games::SMAS::Cartridge>& cart, Platform::Machine
         auto footprint = [&](const Editor::Smb3Layout& l) {
             int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, n = 0;
             for (int c = 0; c < l.Columns() && c < empty->Columns(); ++c) {
-                for (int r = 0; r < Editor::Smb3Layout::kRows; ++r) {
+                for (int r = 0; r < l.Rows() && r < empty->Rows(); ++r) {
                     if (l.At(c, r) == empty->At(c, r)) continue;
                     ++n;
                     x0 = std::min(x0, c), y0 = std::min(y0, r), x1 = std::max(x1, c), y1 = std::max(y1, r);
@@ -465,7 +465,7 @@ int RunSmb3Sheets(std::optional<Games::SMAS::Cartridge>& cart, Platform::Machine
                 int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1, n = 0;
                 if (whole && less && less->screens == whole->screens) {
                     for (int c = 0; c < whole->Columns(); ++c) {
-                        for (int row = 0; row < Editor::Smb3Layout::kRows; ++row) {
+                        for (int row = 0; row < whole->Rows(); ++row) {
                             if (whole->At(c, row) == less->At(c, row)) continue;
                             ++n;
                             x0 = std::min(x0, c), y0 = std::min(y0, row), x1 = std::max(x1, c), y1 = std::max(y1, row);
@@ -477,9 +477,10 @@ int RunSmb3Sheets(std::optional<Games::SMAS::Cartridge>& cart, Platform::Machine
                 }
                 const bool isStatic = !o.Resizable();
                 const int index = o.Index();
-                const int anchorColumn = o.Screen() * 16 + o.Column(), anchorRow = o.Row() & 0x1F;
+                const bool vertical = data->Vertical();
+                const int anchorColumn = o.CellColumn(vertical), anchorRow = o.CellRow(vertical);
                 const uint16_t tile =
-                    whole && anchorColumn < whole->Columns() && anchorRow < Editor::Smb3Layout::kRows ? whole->At(anchorColumn, anchorRow) : 0;
+                    whole && anchorColumn < whole->Columns() && anchorRow < whole->Rows() ? whole->At(anchorColumn, anchorRow) : 0;
                 char name[32];
                 std::snprintf(name, sizeof name, "t%02X_%c%02X", setTileset, isStatic ? 's' : 'r', index);
                 json << "{\"tileset\":" << int(setTileset) << ",\"slot\":\"" << name << "\",\"index\":" << index << ",\"kind\":\""
@@ -626,6 +627,7 @@ int main(int argc, char** argv) {
     std::map<std::string, std::vector<Editor::TestMark>> marks;
     std::string playingKey; // the marks' key of the level under test ("": a map, a campaign)
     std::optional<Editor::PlayerSpot> lastSpot;
+    int lastSpotBottom = 240; // the height of the canvas lastSpot is on (a pit's fall ends below it)
     // SMB1/SMBLL: the area byte ($0750) as the area now played was loaded --
     // read when its object stream's address changes, before the sprite list
     // can write a pipe's destination there -- for a pack level's marks, which
@@ -651,8 +653,10 @@ int main(int argc, char** argv) {
         request.start.startX = static_cast<uint16_t>(std::max(0, from->first));
         request.start.startY = static_cast<uint16_t>(std::max(0, Editor::StartYForFeet(request.gameX2, from->second)));
     };
-    auto FromText = [](const Spot& from) {
-        return from ? " from screen " + std::to_string(from->first / Editor::LevelCanvas::kScreenWidth) : std::string();
+    auto FromText = [](const Spot& from, bool vertical) {
+        return from ? " from screen " + std::to_string(vertical ? from->second / Editor::LevelCanvas::kVerticalScreenHeight
+                                                                 : from->first / Editor::LevelCanvas::kScreenWidth)
+                    : std::string();
     };
     // An SMB1/SMBLL start's X moved back to the last screen at or before it
     // that a start can use (Packs::SmbStartScreens; `screens` empty: any X).
@@ -693,7 +697,7 @@ int main(int argc, char** argv) {
         cart->StartTestLevel(request->gameX2, request->start);
         playingRequest = request;
         playingGame = &game;
-        playingName = std::string(game.spec) + " " + LevelName(game.index, entry) + FromText(from);
+        playingName = std::string(game.spec) + " " + LevelName(game.index, entry) + FromText(from, canvas && canvas->vertical);
         playingKey = PlaySpecFor(game, entry);
         lastSpot.reset();
         smbStream = 0;
@@ -852,7 +856,7 @@ int main(int argc, char** argv) {
             if (!l) continue;
             int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
             for (int c = 0; c < l->Columns() && c < empty->Columns(); ++c) {
-                for (int r = 0; r < Editor::Smb3Layout::kRows; ++r) {
+                for (int r = 0; r < l->Rows() && r < empty->Rows(); ++r) {
                     if (l->At(c, r) == empty->At(c, r)) continue;
                     x0 = std::min(x0, c), y0 = std::min(y0, r), x1 = std::max(x1, c), y1 = std::max(y1, r);
                 }
@@ -1190,6 +1194,10 @@ int main(int argc, char** argv) {
         }
         if (!playingKey.empty() && Games::PlayerInNormalPlay(running, machine.bus.Wram(), levelFrameRan)) {
             lastSpot = Editor::PlayerSpotNow(running, machine.bus.Wram());
+            // SMB3's canvas: 27 rows, or a vertical level's screens of 15
+            // (Level_IsVerticalLevelFlag, Level_ScreensInLvl; ReadSmb3Layout).
+            const uint8_t* wram = machine.bus.Wram();
+            lastSpotBottom = running != 8 ? 240 : wram[0x0425] != 0 ? std::min((wram[0x0022] & 0x0F) + 1, 16) * 240 : 432;
             // A pack's SMB1/SMBLL level: its marks by area byte (above).
             if (lastSpot && (running == 2 || running == 4) && playingKey.rfind("pack:", 0) == 0) {
                 lastSpot->area = static_cast<uint32_t>(smbAreaByte);
@@ -1205,8 +1213,7 @@ int main(int argc, char** argv) {
             const double seconds = static_cast<double>(test.frames) / Platform::kSnesFrameHz;
             results.push_back({playingName, test.result, seconds});
             if (!playingKey.empty() && lastSpot && test.result != Games::ForeignResult::Quit) {
-                const int bottom = running == 8 ? 432 : 240; // the canvas's height (a pit's fall ends below it)
-                marks[playingKey].push_back({lastSpot->area, lastSpot->x, std::clamp(lastSpot->y, 16, bottom), test.result, seconds});
+                marks[playingKey].push_back({lastSpot->area, lastSpot->x, std::clamp(lastSpot->y, 16, lastSpotBottom), test.result, seconds});
             }
             lastSpot.reset();
         }
@@ -1245,7 +1252,9 @@ int main(int argc, char** argv) {
         playMap = -1;
         playingRequest = request;
         playingGame = &game;
-        playingName = "pack level \"" + pack->levels[static_cast<size_t>(index)].name + "\"" + FromText(from);
+        const Packs::Level& played = pack->levels[static_cast<size_t>(index)];
+        const bool vertical = !played.smb3Areas.empty() && played.smb3Areas[0].level.size() > 8 && (played.smb3Areas[0].level[8] & 0x10) != 0;
+        playingName = "pack level \"" + played.name + "\"" + FromText(from, vertical);
         playingKey = PackLevelKey(index);
         lastSpot.reset();
         smbStream = 0;
@@ -1773,6 +1782,144 @@ int main(int argc, char** argv) {
                           canvasNote.empty() ? "" : ": ", canvasNote.c_str());
             check(same && reached && x == 0x2A8 && uses > 0, what);
         }
+        // A vertical SMB3 level. The cartridge's four vertical areas are all
+        // second areas (a pipe's), so a pack level made of the first of them
+        // is the test:
+        //  - the game draws it one screen wide and its screens tall, and its
+        //    bytes drawn by Editor::BuildSmb3AreaCanvas are that picture;
+        //  - "Play from here" on a screen halfway up it is in normal play
+        //    there, standing on what the canvas draws, the screen the canvas's
+        //    at the camera's Y, and a death is marked where he stood.
+        if (cart && !mapsOnly) {
+            const std::optional<Packs::Pack> kept = pack;
+            pack = Packs::Pack{};
+            pack->id = pack->name = "self-test";
+            uint8_t tileset = 0;
+            uint32_t where = 0;
+            for (const Packs::Smb3VanillaAreaRef& a : Packs::Smb3VanillaAreas(machine.bus)) {
+                if (!(machine.bus.Read8(a.level + 8) & 0x10)) continue;
+                if (std::optional<Packs::Level> copy = Packs::Smb3VanillaLevel(machine.bus, a.level, a.sprites, a.tileset, "vertical")) {
+                    pack->levels.push_back(std::move(*copy));
+                    tileset = a.tileset, where = a.level;
+                    break;
+                }
+            }
+            // The cartridge level it is the second area of (a pipe leads there).
+            std::string owner = "no level's";
+            for (size_t i = 0; where != 0 && i < Randomizer::Levels(kSmb3.index).size(); ++i) {
+                const Randomizer::LevelEntry& entry = Randomizer::Levels(kSmb3.index)[i];
+                Packs::PanelContent content;
+                content.vanilla = entry.id;
+                uint8_t t = 0;
+                uint32_t level = 0, sprites = 0;
+                std::string error;
+                if (Packs::VanillaPanels(machine.bus)(content, t, level, sprites, error) &&
+                    (machine.bus.Read8(level) | machine.bus.Read8(level + 1) << 8 | machine.bus.Read8(level + 2) << 16) == where) {
+                    owner = LevelName(kSmb3.index, entry) + "'s (catalogue entry " + std::to_string(i) + ")";
+                    break;
+                }
+            }
+            const std::optional<Editor::LevelCanvas> built = pack->levels.empty() ? std::nullopt : BuildPackCanvas(0);
+            if (built && canvasDumpDir) WriteBmp(std::string(canvasDumpDir) + "/from_here_smb3_vertical_canvas.bmp", *built);
+            size_t differ = 0;
+            bool sameSize = false;
+            if (built) {
+                std::string error;
+                const std::optional<Editor::Smb3AreaCanvas> own =
+                    Editor::BuildSmb3AreaCanvas(*cart, machine, pack->levels[0].smb3Areas[0], tileset, error);
+                Platform::PowerOnCartridge(machine, cart, gameAssets);
+                cart->RunFrame();
+                Packs::ClearExpansion(machine.bus);
+                sameSize = own && own->picture.rgba.size() == built->rgba.size() && own->picture.vertical;
+                for (size_t i = 0; sameSize && i < built->rgba.size(); ++i) differ += own->picture.rgba[i] != built->rgba[i];
+            }
+            const int screens = built ? built->height / Editor::LevelCanvas::kVerticalScreenHeight : 0;
+            const int screen = screens / 2;
+            // A spot on that screen: the first column (from the left) with
+            // three empty metatiles above something drawn, its feet there.
+            int askX = -1, feet = -1;
+            for (int column = 1; built && column < 15 && askX < 0; ++column) {
+                int empty = 0;
+                for (int y = screen * Editor::LevelCanvas::kVerticalScreenHeight; y < (screen + 1) * Editor::LevelCanvas::kVerticalScreenHeight - 16; ++y) {
+                    const bool drawn = (built->rgba[static_cast<size_t>(y) * built->Width() + column * 16 + 8] & 0x00FFFFFFu) != 0;
+                    if (!drawn) {
+                        ++empty;
+                    } else if (empty >= 48) {
+                        askX = column * 16, feet = y & ~0x0F; // (a pipe's top row is its black outline)
+                        break;
+                    } else {
+                        empty = 0;
+                    }
+                }
+            }
+            const std::string key = PackLevelKey(0);
+            marks.erase(key);
+            const uint8_t* wram = machine.bus.Wram();
+            bool reached = false, alive = false;
+            std::optional<Editor::PlayerSpot> standing;
+            int cameraY = -1, spriteCameraY = -1;
+            size_t here = 0, elsewhere = 0;
+            Editor::TestMark mark;
+            if (askX >= 0) {
+                const size_t before = results.size();
+                PlayPackLevel(0, Spot{{askX, feet}});
+                reached = inPlay(kSmb3);
+                for (int f = 0; f < 90 && playing; ++f) GameFrame(false);
+                standing = Editor::PlayerSpotNow(8, wram);
+                cameraY = wram[0x0217] << 8 | wram[0x0216];       // Layer 1's (BG1VOFS)
+                spriteCameraY = wram[0x0542] << 8 | wram[0x0543]; // the sprites' and the player's
+                machine.ppu.RenderFrame(framebuffer.data(), machine.bus, machine.hdma, machine.irq);
+                alive = playing && cart->Testing() && results.size() == before;
+                // The screen's top 160 rows against the canvas at the
+                // camera's Y (Layer 1 is drawn a row lower) and, for contrast,
+                // at the level's own start (its bottom screen).
+                auto matching = [&](int atY) {
+                    size_t best = 0;
+                    for (int dy = std::max(0, atY - 2); dy <= atY + 2 && dy + 160 <= built->height; ++dy) {
+                        size_t same = 0;
+                        for (int y = 0; y < 160; ++y) {
+                            for (int x = 0; x < 256; ++x) {
+                                const uint32_t px = built->rgba[static_cast<size_t>(dy + y) * built->Width() + x];
+                                same += (px & 0x00FFFFFFu) != 0 && framebuffer[static_cast<size_t>(y) * 256 + x] == px;
+                            }
+                        }
+                        best = std::max(best, same);
+                    }
+                    return best;
+                };
+                here = matching(cameraY);
+                elsewhere = matching(built->height - Editor::LevelCanvas::kVerticalScreenHeight);
+                if (canvasDumpDir) {
+                    Editor::LevelCanvas shot;
+                    shot.screens = 1;
+                    shot.height = Soup::PPU::kScreenHeight;
+                    shot.rgba.assign(framebuffer.begin(), framebuffer.end());
+                    WriteBmp(std::string(canvasDumpDir) + "/from_here_smb3_vertical_screen.bmp", shot);
+                }
+                cart->KillForDeathLink();
+                for (int f = 0; f < 600 && playing && marks[key].empty(); ++f) GameFrame(false);
+                StopPlaying();
+                if (!marks[key].empty()) mark = marks[key].back();
+            }
+            marks.erase(key);
+            pack = kept;
+            const int wantX = (askX & ~0x0F) | 0x08;
+            char what[480];
+            std::snprintf(what, sizeof what,
+                          "SMB3's vertical area $%06X (%s second area) as a pack level: drawn %d screens tall (%s; from its own bytes, %zu pixels differ); from (%d, %d) on screen %d it is in normal play at (%d, %d), "
+                          "alive, the camera's Y $%03X (the sprites' $%03X); the screen is the canvas's there (%zu of its drawn pixels shown; at the start, %zu); "
+                          "its death marked at (%d, %d), area %u (a pack level's start area is 0)",
+                          where, owner.c_str(), screens, built && built->vertical && built->Width() == 256 ? "one screen wide" : "NOT one screen wide",
+                          sameSize ? differ : built ? built->rgba.size() : 0, askX, feet, screen,
+                          standing ? standing->x : -1, standing ? standing->y : -1, cameraY, spriteCameraY, here, elsewhere, mark.x, mark.y, mark.area);
+            check(built && built->vertical && built->Width() == 256 && screens >= 3 && sameSize && differ == 0 && askX >= 0 && reached &&
+                      alive && standing &&
+                      standing->x == wantX && std::abs(standing->y - feet) <= 2 && standing->y / Editor::LevelCanvas::kVerticalScreenHeight == screen &&
+                      cameraY == screen * Editor::LevelCanvas::kVerticalScreenHeight && spriteCameraY == cameraY && here > 1000 &&
+                      here > elsewhere * 2 && mark.result == Games::ForeignResult::Died && mark.area == 0 &&
+                      mark.x == wantX && mark.y == standing->y,
+                  what);
+        }
         // E1 step 5: "Open in the port" starts SMASPort beside the editor with
         // the level, and the pack's folder as an absolute path.
         {
@@ -2169,11 +2316,11 @@ int main(int argc, char** argv) {
                   "SMB3 1-1 drawn from its own bytes is the game's own picture of it (" + std::to_string(differ) + " pixels differ" +
                       (own ? "" : "; " + error) + ")");
 
-            // The outlines, over every horizontal vanilla area.
-            int areasDone = 0, objectsDone = 0, exact = 0, explained = 0, inside = 0;
-            std::string worst;
+            // The outlines, over every vanilla area, the four vertical ones
+            // included.
+            int areasDone = 0, verticalDone = 0, objectsDone = 0, exact = 0, explained = 0, inside = 0, unlike = 0;
+            std::string worst, unlikeList;
             for (const Packs::Smb3VanillaAreaRef& a : Packs::Smb3VanillaAreas(machine.bus)) {
-                if (machine.bus.Read8(a.level + 8) & 0x10) continue;
                 Packs::Smb3Area v;
                 for (size_t k = 0; k < Packs::Smb3LevelLength(machine.bus, a.level, a.tileset); ++k) {
                     v.level.push_back(machine.bus.Read8(a.level + static_cast<uint32_t>(k)));
@@ -2190,10 +2337,11 @@ int main(int argc, char** argv) {
                 const std::optional<Editor::Smb3AreaCanvas> c = data ? Editor::BuildSmb3AreaCanvas(*cart, machine, v, a.tileset, why) : std::nullopt;
                 if (!c) continue;
                 ++areasDone;
-                const int columns = c->layout.Columns();
-                auto cellIndex = [&](int column, int row) { return static_cast<size_t>(column) * Editor::Smb3Layout::kRows + static_cast<size_t>(row); };
+                verticalDone += c->layout.vertical ? 1 : 0;
+                const int columns = c->layout.Columns(), rows = c->layout.Rows();
+                auto cellIndex = [&](int column, int row) { return static_cast<size_t>(row) * static_cast<size_t>(columns) + static_cast<size_t>(column); };
                 // Which object wrote each cell last.
-                std::vector<int> last(static_cast<size_t>(columns) * Editor::Smb3Layout::kRows, -1);
+                std::vector<int> last(static_cast<size_t>(columns) * static_cast<size_t>(rows), -1);
                 for (size_t i = 0; i < c->objects.size(); ++i) {
                     for (const auto& [col, row] : c->objects[i].cells) last[cellIndex(col, row)] = static_cast<int>(i);
                 }
@@ -2210,20 +2358,29 @@ int main(int argc, char** argv) {
                     const std::optional<Editor::Smb3Layout> less = Editor::LoadSmb3Layout(*cart, machine, c->stage, without.LevelBytes(), why);
                     cart->Smb3().DebugLogLayoutWrites(nullptr);
                     cart->Smb3().DebugLogObjectStream(nullptr);
-                    if (!less || less->screens != c->layout.screens) continue;
+                    // Without it, the area may no longer load as itself: taking out a
+                    // floor can leave a later object running on past it (writing
+                    // over the level's settings), or the loader stopping. Counted
+                    // apart: there is nothing of it to compare.
+                    if (!less || less->screens != c->layout.screens || less->vertical != c->layout.vertical) {
+                        ++unlike;
+                        if (unlikeList.size() < 120) {
+                            char tag[32];
+                            std::snprintf(tag, sizeof tag, " $%06X#%zu", a.level, i);
+                            unlikeList += tag;
+                        }
+                        continue;
+                    }
                     ++objectsDone;
                     std::vector<bool> laterWithout(last.size(), false);
                     for (const Games::SMB3::Game::LayoutWrite& w : writes) {
                         if (w.entry < i) continue; // (entries from i on are the later objects, and the $FF)
-                        const uint32_t at = w.offset >= 0x2000 ? w.offset - 0x2000u : w.offset;
-                        const int screen = static_cast<int>(at / 0x1B0), rem = static_cast<int>(at % 0x1B0);
-                        if (screen < c->layout.screens && rem / 16 < Editor::Smb3Layout::kRows) {
-                            laterWithout[cellIndex(screen * 16 + rem % 16, rem / 16)] = true;
-                        }
+                        int col = 0, row = 0;
+                        if (Editor::Smb3CellOfOffset(c->layout, w.offset, col, row)) laterWithout[cellIndex(col, row)] = true;
                     }
                     std::vector<bool> lost(last.size(), false), visible(last.size(), false);
                     for (int col = 0; col < columns; ++col) {
-                        for (int row = 0; row < Editor::Smb3Layout::kRows; ++row) {
+                        for (int row = 0; row < rows; ++row) {
                             lost[cellIndex(col, row)] = c->layout.At(col, row) != less->At(col, row);
                         }
                     }
@@ -2247,12 +2404,13 @@ int main(int argc, char** argv) {
             Platform::PowerOnCartridge(machine, cart, gameAssets);
             cart->RunFrame();
             Packs::ClearExpansion(machine.bus);
-            char what[400];
+            char what[700];
             std::snprintf(what, sizeof what,
-                          "the outlines are the cells each object's handler writes: in %d areas, of %d objects %d lose exactly their "
-                          "visible cells when taken out, %d more only cells a later object drew, with it or without it (reading what was there), %d otherwise%s",
-                          areasDone, objectsDone, exact, explained, objectsDone - exact - explained, worst.c_str());
-            check(areasDone > 150 && objectsDone > 8000 && exact + explained == objectsDone, what);
+                          "the outlines are the cells each object's handler writes: in %d areas (%d vertical), of %d objects %d lose exactly their "
+                          "visible cells when taken out, %d more only cells a later object drew, with it or without it (reading what was there), %d otherwise%s; "
+                          "%d without which the area no longer loads as itself:%s",
+                          areasDone, verticalDone, objectsDone, exact, explained, objectsDone - exact - explained, worst.c_str(), unlike, unlikeList.c_str());
+            check(areasDone == 211 && verticalDone == 4 && objectsDone > 8000 && exact + explained == objectsDone && unlike <= 20, what);
 
             // E7 step 4. An edited area draws the same in the editor as in the
             // game: 1-1 copied into a pack (Packs::Smb3VanillaLevel), a row of
@@ -2516,10 +2674,44 @@ int main(int argc, char** argv) {
                 line >> n;
                 scriptCheck(now && now->smb3Areas.size() == n,
                             "the level has " + std::to_string(n) + " areas (" + std::to_string(now ? now->smb3Areas.size() : 0) + ")");
+            } else if (op == "expect-vertical") {
+                // expect-vertical N: the shown area is vertical, N screens tall.
+                int n = 0;
+                line >> n;
+                const auto& c = smb3Editor.Canvas();
+                const int have = c && c->layout.vertical ? c->layout.screens : 0;
+                scriptCheck(smb3Editor.Vertical() && have == n && c->picture.vertical && c->picture.Width() == 256 &&
+                                c->picture.height == n * Editor::LevelCanvas::kVerticalScreenHeight,
+                            "the shown area is vertical, " + std::to_string(n) + " screens tall (" + std::to_string(have) + ")");
+            } else if (op == "expect-picked-drawn") {
+                // The game's own loader drew the picked object, and at the
+                // cell the editor has it at (its footprint holds its anchor).
+                const auto& c = smb3Editor.Canvas();
+                bool ok = false;
+                int column = -1, row = -1;
+                if (d && c && smb3Editor.Picked() == Kind::Object && smb3Editor.PickedIndex() >= 0 &&
+                    smb3Editor.PickedIndex() < static_cast<int>(d->objects.size()) && smb3Editor.PickedIndex() < static_cast<int>(c->objects.size())) {
+                    const Packs::Smb3Object& o = d->objects[static_cast<size_t>(smb3Editor.PickedIndex())];
+                    column = o.CellColumn(d->Vertical()), row = o.CellRow(d->Vertical());
+                    for (const auto& [cc, cr] : c->objects[static_cast<size_t>(smb3Editor.PickedIndex())].cells) ok |= cc == column && cr == row;
+                }
+                scriptCheck(ok, "the game draws the picked object at its cell (" + std::to_string(column) + ", " + std::to_string(row) + ")");
             } else if (op == "remember-level") {
                 remembered = now ? std::optional<Packs::Level>(*now) : std::nullopt;
             } else if (op == "expect-level-remembered") {
-                scriptCheck(now && remembered && *now == *remembered, "the level is as it was remembered, byte for byte");
+                // (where it differs first: an area's level or sprite bytes)
+                std::string where;
+                for (size_t a = 0; now && remembered && where.empty() && a < std::min(now->smb3Areas.size(), remembered->smb3Areas.size()); ++a) {
+                    for (const auto& [name, have, had] : {std::tuple{"level", &now->smb3Areas[a].level, &remembered->smb3Areas[a].level},
+                                                          std::tuple{"sprite", &now->smb3Areas[a].sprites, &remembered->smb3Areas[a].sprites}}) {
+                        if (!where.empty() || *have == *had) continue;
+                        size_t k = 0;
+                        while (k < have->size() && k < had->size() && (*have)[k] == (*had)[k]) ++k;
+                        where = "; area " + std::to_string(a) + "'s " + name + " bytes differ from byte " + std::to_string(k) + " (" +
+                                std::to_string(have->size()) + " bytes, were " + std::to_string(had->size()) + ")";
+                    }
+                }
+                scriptCheck(now && remembered && *now == *remembered, "the level is as it was remembered, byte for byte" + where);
             } else if (op == "expect-entries") {
                 size_t objects = 0, sprites = 0;
                 line >> objects >> sprites;
@@ -2532,10 +2724,10 @@ int main(int argc, char** argv) {
                 if (d && smb3Editor.PickedIndex() >= 0) {
                     if (smb3Editor.Picked() == Kind::Object && smb3Editor.PickedIndex() < static_cast<int>(d->objects.size())) {
                         const Packs::Smb3Object& o = d->objects[static_cast<size_t>(smb3Editor.PickedIndex())];
-                        haveX = o.Screen() * 16 + o.Column(), haveRow = o.Row();
+                        haveX = o.CellColumn(d->Vertical()), haveRow = o.CellRow(d->Vertical());
                     } else if (smb3Editor.Picked() == Kind::Sprite && smb3Editor.PickedIndex() < static_cast<int>(d->sprites.size())) {
                         const Packs::Smb3Sprite& sp = d->sprites[static_cast<size_t>(smb3Editor.PickedIndex())];
-                        haveX = (sp.x >> 4) * 16 + (sp.x & 0x0F), haveRow = (sp.y >> 4) * 16 + (sp.y & 0x0F);
+                        haveX = sp.CellColumn(d->Vertical()), haveRow = sp.CellRow();
                     }
                 }
                 scriptCheck(haveX == x && haveRow == row, "the picked entry is at column " + std::to_string(x) + ", row " + std::to_string(row) +
@@ -3533,7 +3725,8 @@ int main(int argc, char** argv) {
                     PortTooltip(spec, packLevel);
                     ImGui::SameLine();
                 }
-                ImGui::TextDisabled("%d screens   F5: play it   right-click: play from there", canvas->screens);
+                const int screens = canvas->vertical ? canvas->height / Editor::LevelCanvas::kVerticalScreenHeight : canvas->screens;
+                ImGui::TextDisabled("%d screens%s   F5: play it   right-click: play from there", screens, canvas->vertical ? " (vertical)" : "");
             } else {
                 ImGui::TextDisabled("%s", canvasNote.c_str());
             }
@@ -3543,9 +3736,15 @@ int main(int argc, char** argv) {
                                               : static_cast<float>(zoom);
                 ImGui::BeginChild("scroll", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
                 if (ImGui::IsWindowHovered()) {
+                    // Along the level: across, or down a vertical SMB3 level.
                     const float wheel = io.MouseWheel + io.MouseWheelH;
-                    if (wheel != 0.0f) ImGui::SetScrollX(ImGui::GetScrollX() - wheel * 64.0f * scale);
-                    if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+                    if (canvas->vertical) {
+                        if (wheel != 0.0f) ImGui::SetScrollY(ImGui::GetScrollY() - wheel * 64.0f * scale);
+                        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+                    } else {
+                        if (wheel != 0.0f) ImGui::SetScrollX(ImGui::GetScrollX() - wheel * 64.0f * scale);
+                        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+                    }
                 }
                 const ImVec2 size(Editor::LevelCanvas::kScreenWidth * scale, static_cast<float>(canvas->height) * scale);
                 const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -3572,7 +3771,7 @@ int main(int argc, char** argv) {
                     }
                     if (ImGui::BeginPopup("playfrom")) {
                         const int x = SnapStartX(packLevel ? std::vector<int>() : canvasStartScreens, playFromX);
-                        const int screen = x / Editor::LevelCanvas::kScreenWidth;
+                        const int screen = canvas->ScreenAt(x, playFromY - 1);
                         const std::string label = x == playFromX ? "Play from here (screen " + std::to_string(screen) + ")"
                                                                  : "Play from screen " + std::to_string(screen) + " (the nearest a start can use)";
                         if (ImGui::MenuItem(label.c_str())) {

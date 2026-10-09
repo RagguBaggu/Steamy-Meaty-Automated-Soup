@@ -344,6 +344,7 @@ CODE_23C0D2:
     Lda(kDATA_21EA01 + y);
     if (keepStartX && *keepStartX) { // not in the cartridge: "Play from here" placed him (Game::StartHere)
         *keepStartX = false;
+        placedStart_ = true;
         Lda(Ram::Level_Player_XPosLo);
     }
     Sta(Ram::Level_Player_XPosLo);
@@ -378,6 +379,16 @@ void LevelEngine::CODE_23C10B() {
     Sta(Ram::Level_Player_YPosLo);
     LdaImm(0x01);
     Sta(0x0562);
+    // Not in the cartridge: "Play from here" on a vertical level's middle
+    // screen (Game::StartHere). The cartridge enters one only on its top
+    // screen, where the camera is already 0, or its bottom, where the
+    // scroll's clamp copies this one into Layer 1's (CODE_23D27D); here
+    // nothing would, and the sprites would be drawn against this camera
+    // over a background left at the loader's.
+    if (placedStart_) {
+        placedStart_ = false;
+        CODE_23D28C();
+    }
     return;
 CODE_23C130:
     Lda(0x0216);

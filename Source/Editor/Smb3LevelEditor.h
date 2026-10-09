@@ -26,8 +26,9 @@
 //    entry (its size and extra bytes, an exit's destination), the header's
 //    fields, the level's areas and their link, a Toad house's chest, and
 //    shows the meters (48 sprites, 15 screens). Objects keep their stream
-//    order (later ones draw over earlier ones; a new one goes last); the
-//    sprite list stays sorted by screen, as the spawner needs.
+//    order (later ones draw over earlier ones; a new one goes last); a sprite
+//    added or moved goes in at its screen's place in the list, as the
+//    spawner needs (the others keep theirs: PlaceSprite).
 // Undo and redo cover every change, each level its own. The pack itself
 // (opening, saving) is the caller's.
 namespace Editor {
@@ -84,7 +85,9 @@ public:
     PickKind Picked() const { return pickKind_; }
     int PickedIndex() const { return pick_; }
     void Pick(PickKind kind, int index) { pickKind_ = kind, pick_ = index; }
-    // Columns count across the screens (screen * 16 + column); rows 0-26.
+    // Cells of the area's grid (Packs::Smb3Object::CellColumn/CellRow):
+    // horizontal, columns across the screens and rows 0-26; vertical,
+    // columns 0-15 and rows down the screens.
     bool MovePicked(int column, int row);
     bool DeletePicked();
     bool AddObject(const Packs::Smb3Object& kind, int column, int row);
@@ -115,17 +118,26 @@ public:
         bool tag = false; // nothing drawn for it (a screen exit, an object that sets something else): a tag at its place
     };
     Box ObjectBox(size_t index) const;
-    static Box SpriteBox(const Packs::Smb3Sprite& sprite);
+    Box SpriteBox(const Packs::Smb3Sprite& sprite) const;
+    // The shown area is vertical (its header's byte 8, bit 4): its screens
+    // stacked, 16 columns wide.
+    bool Vertical() const { return data_ && data_->Vertical(); }
+    // How far an entry may go, in cells: 15 screens of 16 columns by 27 rows,
+    // or 16 columns by 16 screens of 15 rows (DATA_21823C).
+    int MaxColumns() const { return Vertical() ? 16 : kMaxScreens * 16; }
+    int MaxRows() const { return Vertical() ? kMaxVerticalScreens * Smb3Layout::kVerticalScreenRows : Smb3Layout::kRows; }
 
-    static constexpr size_t kMaxSprites = 48; // $1B10's spawned flags (CODE_29A162)
-    static constexpr int kMaxScreens = 15;    // DATA_218200's screens
+    static constexpr size_t kMaxSprites = 48;        // $1B10's spawned flags (CODE_29A162)
+    static constexpr int kMaxScreens = 15;           // DATA_218200's screens
+    static constexpr int kMaxVerticalScreens = 16;   // DATA_21823C's
 
 private:
     Packs::Level* Current();
     void Rebuild();
     void Change();                // before an edit: the undo point
     void Commit(bool keepPick);   // after one: the area's bytes written, drawn again
-    void SortSprites();
+    // The sprite at `index` moved to its screen's place in the list; its new index.
+    int PlaceSprite(size_t index);
     void DrawPalette(uint8_t tileset);
     void DrawPickedFields(uint8_t tileset);
 

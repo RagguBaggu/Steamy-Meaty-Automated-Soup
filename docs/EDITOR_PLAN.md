@@ -2829,8 +2829,9 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
     areas (add, remove) and where an area's pipes and doors lead
     (`Smb3Area::alternate`), a Toad house's chest, the meters (48 sprites,
     15 screens, objects past the last screen);
-  - the sprite list stays sorted by screen, as the spawner walks it; undo and
-    redo cover every change.
+  - the sprite list stays sorted by screen, as the spawner walks it (since
+    "E7: vertical areas", only the sprite added or moved is slotted in);
+    undo and redo cover every change.
 - **The SMB3 tab:** "Copy this level into the pack" (`Packs::Smb3VanillaLevel`:
   the panel's area and the second area its header names, each at its real
   length and answering as its original address, linked both ways), "New
@@ -2858,3 +2859,55 @@ the disassembly's `Notes.txt` 306-467 has the same bit by bit):
   cartridge). The port does the same: a Mario who passed under the card
   stood at X 2792, the wall, with the timer running. So the template's check
   walks under the card and jumps into it.
+
+### E7: vertical areas (2026-10-09)
+
+The cartridge has four vertical areas, all tileset 8 and all second areas (a
+pipe leads in: 4-3's shaft is one). The format and the catalogue already read
+them; the canvas, the editing and "Play from here" were horizontal-only.
+
+- **A vertical area's grid** (`Editor::Smb3Layout`): 16 columns, its screens
+  of 15 rows stacked (`DATA_21823C`: screen *s* at `$7E2000 + s * $F0`),
+  rows counted down the screens. `Packs::Smb3Object::CellColumn/CellRow/PlaceAt`
+  and the sprite's put an entry on it either way: a vertical object's row is
+  `screen * 15 + row`, a sprite's `page * 16 + row` -- the game's Y is the
+  canvas pixel (`CODE_209F86` turns it into screen and offset). The canvas is
+  one screen wide (`LevelCanvas::vertical`, its screens 240 pixels tall), the
+  editor stacks a texture a screen and scrolls down, and the catalogue's
+  canvas scrolls down too.
+- **"Play from here" on a vertical area** (`Game::StartHere`): the cartridge
+  enters one only on its top or bottom screen (`CODE_2099A0`). The start
+  sets `$0376`, `$13` and the player's Y to the spot's screen and his Y
+  offset in it, as the bottom start does, and `CODE_23C10B` turns them into
+  his Y and the sprites' camera (`$0542/$0543`). The bottom start's camera
+  for Layer 1 (`$0216/$0217`) is then copied from it by the scroll's clamp
+  (`CODE_23D27D`); a middle screen never reaches the clamp, so the start
+  runs `CODE_23D28C` there itself (`LevelEngine`'s `placedStart_`, set only
+  when `keepStartX` was taken). Without it the sprites are drawn 32 pixels
+  off the background.
+- **The sprite list:** `CODE_29A188` counts each screen's entries walking the
+  list, so an entry after a later screen's is never spawned. 4-3's shaft has
+  one (a Goomba at page 2 after one at page 3), so re-sorting the whole list
+  would change the level: a sprite added or moved now goes in before the
+  first entry on a later screen (`Smb3LevelEditor::PlaceSprite`) and every
+  other entry keeps its place, where step 4 sorted them all.
+- **Marks** on a vertical area stop at its bottom, not row 27.
+- **Checks:**
+  - `SMASEditor --self-test` (`--smb3-only` / `--start-only`): the shaft as
+    a pack level is drawn 5 screens tall and one wide, the same from its own
+    bytes as the game draws it (0 pixels differ); from a pipe top on screen 2
+    he is in normal play there, standing, both cameras at `$1E0`, the screen
+    the canvas's there (17,035 pixels against 0 at the level's start), and
+    his death marked where he stood. A/B: without the `CODE_23D28C` call the
+    Layer 1 camera is `$000` and the check fails.
+  - The outlines now cover all 211 areas, the four vertical ones included: of
+    10,843 objects, 10,043 lose exactly their visible cells and 800 only cells
+    a later object draws, 0 otherwise. 17 more are counted apart: without
+    them the area no longer loads as itself (a later object runs on past
+    where a floor was, over the level's settings), so there is nothing to
+    compare.
+  - `Tools/EditorScripts/smb3_vertical_edit.txt` (17): 4-3 copied, its second
+    area vertical and 5 screens tall, an object added on screen 2 and moved
+    onto screen 3 with the game's loader drawing it at the editor's cell both
+    times, undone back to the bytes it started with, a Goomba added and moved
+    across screens and deleted, the level byte-identical again.

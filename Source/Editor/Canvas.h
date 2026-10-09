@@ -29,10 +29,14 @@ namespace Editor {
 
 struct LevelCanvas {
     static constexpr int kScreenWidth = 256;
+    static constexpr int kVerticalScreenHeight = 240; // an SMB3 vertical level's screen: 15 metatile rows
     int screens = 0;
     int height = 0;             // SMB1/SMBLL 240 (30 tile rows), SMB3 432 (27 metatile rows)
+    bool vertical = false;      // an SMB3 vertical level: one screen wide, its screens kVerticalScreenHeight tall
     std::vector<uint32_t> rgba; // Width() x height, row-major, as Soup::PPU's framebuffer
     int Width() const { return screens * kScreenWidth; }
+    // The screen a canvas pixel is on: across, or down a vertical level.
+    int ScreenAt(int x, int y) const { return vertical ? y / kVerticalScreenHeight : x / kScreenWidth; }
 };
 
 // The canvas of the level `start` names in `gameX2`'s game (2 SMB1, 4 The
@@ -49,8 +53,10 @@ struct LevelCanvas {
 //    every metatile is read from the layout at $7E2000 (a screen's rows from
 //    DATA_218200, a page flag $2000 on) and turned into its four tiles by
 //    the tileset's Map16 table (DATA_21CE5A/DATA_21CE80), as CODE_209D7A
-//    builds a column. Horizontal levels; a vertical one is refused for now.
-// Both draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes.
+//    builds a column (a vertical level's screens from DATA_21823C).
+// Both draw BG1's tiles with VRAM's 4bpp characters and CGRAM's palettes. A
+// vertical SMB3 level is drawn one screen wide and its screens tall
+// (LevelCanvas::vertical).
 // `eachFrame`, when given, runs before each of the start's frames: what sets
 // a game's options (a pack's level sources) as the editor's play does, since
 // a launch builds a fresh module.
@@ -129,30 +135,43 @@ struct Smb3Stage {
 };
 std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint32_t level, uint32_t sprites,
                                    uint8_t tileset, uint8_t world, std::string& error);
-// A horizontal layout as the loader leaves it: `screens` screens of 27 rows
-// of 16 metatiles, the page flag ($7E4000) as +$100.
+// A layout as the loader leaves it, as a grid of metatiles (the page flag,
+// $7E4000, as +$100):
+//  - horizontal: `screens` screens side by side, each 16 columns of 27 rows
+//    (DATA_218200: a screen at $7E2000 + screen * $1B0, its rows 16 apart);
+//  - vertical: `screens` screens stacked, each 15 rows of 16 columns, one
+//    unbroken run of rows (DATA_21823C: a screen at $7E2000 + screen * $F0).
+//    A game Y in such a level is its canvas pixel: DATA_21CEB2 adds 16 a
+//    screen to its 256-pixel pages.
 struct Smb3Layout {
-    static constexpr int kRows = 27;
+    static constexpr int kRows = 27;               // a horizontal level's
+    static constexpr int kVerticalScreenRows = 15; // a vertical level's screen
+    bool vertical = false;
     int screens = 0;
-    std::vector<uint16_t> cells; // (screen * kRows + row) * 16 + column
-    int Columns() const { return screens * 16; }
+    int columns = 0, rows = 0;
+    std::vector<uint16_t> cells; // row * columns + column
+    int Columns() const { return columns; }
+    int Rows() const { return rows; }
     uint16_t At(int column, int row) const {
-        return cells[static_cast<size_t>(((column / 16) * kRows + row) * 16 + column % 16)];
+        return cells[static_cast<size_t>(row) * static_cast<size_t>(columns) + static_cast<size_t>(column)];
     }
 };
+// The cell a layout byte at `offset` from $7E2000 belongs to (its page plane,
+// $2000 on, folds onto the same cell); false past the layout.
+bool Smb3CellOfOffset(const Smb3Layout& layout, uint32_t offset, int& column, int& row);
 // `level` (a header, a stream and its $FF) loaded by the loader alone
 // (Game::DebugRunLoader) on `stage`'s WRAM, from the last free bank. Leaves
 // the bytes there: the caller clears them (Packs::ClearExpansion) and powers
 // on. Nothing, with `error`, when the loader stops short (some objects fed
-// data their handler loops on, which a write budget catches) or the level
-// is vertical. `raw`, when given, gets WRAM $2000-$5FFF (the layout and its
-// page plane) as the loader left it, a vertical level's too.
+// data their handler loops on, which a write budget catches). `raw`, when
+// given, gets WRAM $2000-$5FFF (the layout and its page plane) as the loader
+// left it.
 std::optional<Smb3Layout> LoadSmb3Layout(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Smb3Stage& stage,
                                          const std::vector<uint8_t>& level, std::string& error,
                                          std::vector<uint8_t>* raw = nullptr);
 // Cells [column, column + columns) x [row, row + rows) of `layout` drawn with
 // `stage`'s graphics through its tileset's Map16 table, over its backdrop
-// colour: a canvas from its top-left, whole screens wide.
+// colour: a canvas from its top-left, whole screens (256 pixels) wide.
 LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, const Soup::Bus& bus, int column, int row,
                             int columns, int rows);
 
@@ -162,9 +181,9 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
 // them alone with its object stream and its layout writes logged
 // (Game::DebugLogObjectStream / DebugLogLayoutWrites). Every object's
 // footprint is the cells its handler wrote -- a later object may draw over
-// some of them -- so the outlines are the game's own. Horizontal areas; a
-// vertical one is refused for now. Leaves the cartridge mid-level and the
-// bytes in the bank: the caller powers on and clears them
+// some of them -- so the outlines are the game's own. A vertical area's
+// picture is one screen wide and its screens tall. Leaves the cartridge
+// mid-level and the bytes in the bank: the caller powers on and clears them
 // (Packs::ClearExpansion).
 struct Smb3Footprint {
     std::vector<std::pair<int, int>> cells; // (column, row), each once
@@ -172,7 +191,7 @@ struct Smb3Footprint {
     bool Empty() const { return x1 < x0; }
 };
 struct Smb3AreaCanvas {
-    LevelCanvas picture;                // the layout's 27 rows, every screen
+    LevelCanvas picture;                // the whole layout
     Smb3Stage stage;
     Smb3Layout layout;
     std::vector<Smb3Footprint> objects; // by Packs::Smb3AreaData::objects index

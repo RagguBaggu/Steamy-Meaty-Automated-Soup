@@ -26,7 +26,6 @@ constexpr int kMarginColumns = 16;  // a screen past the stream's end, for its l
 constexpr uint32_t kScratchObjectsAt = 0x7D8000;
 constexpr uint32_t kScratchSpritesAt = 0x7DC000;
 
-constexpr int kSmb3Rows = 27;              // metatile rows of a horizontal level (CODE_209D7A's $1A + 1)
 constexpr uint32_t kDATA_218200 = 0x218200; // a horizontal level's layout per screen
 constexpr uint32_t kDATA_21CE5A = 0x21CE5A; // the Map16 tiles per tileset
 constexpr uint32_t kDATA_21CE80 = 0x21CE80; // and their banks
@@ -208,8 +207,9 @@ std::optional<LevelCanvas> BuildSmbArea(GameT& game, Games::SMAS::Cartridge& car
     return CollectSmb(game, machine, error);
 }
 
-// Every metatile of rows [firstRow, firstRow + rows) of an SMB3 layout's
-// first `canvas.screens` screens, through `tileset`'s Map16 table.
+// Every metatile of rows [firstRow, firstRow + rows) of an SMB3 horizontal
+// layout's first `canvas.screens` screens, through `tileset`'s Map16 table
+// (the world maps' canvas).
 void DrawSmb3Layout(LevelCanvas& canvas, const Bg1& bg, Soup::Bus& bus, uint8_t tileset, int firstRow, int rows) {
     const uint8_t* wram = bus.Wram();
     auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
@@ -233,6 +233,48 @@ void DrawSmb3Layout(LevelCanvas& canvas, const Bg1& bg, Soup::Bus& bus, uint8_t 
     }
 }
 
+// The layout as the loader left it in WRAM (Smb3Layout).
+Smb3Layout ReadSmb3Layout(const Soup::Bus& bus) {
+    const uint8_t* wram = const_cast<Soup::Bus&>(bus).Wram();
+    Smb3Layout layout;
+    layout.vertical = wram[0x0425] != 0; // Level_IsVerticalLevelFlag
+    layout.screens = std::min((wram[0x0022] & 0x0F) + 1, layout.vertical ? 16 : 15); // Level_ScreensInLvl; DATA_218200 has 15
+    layout.columns = layout.vertical ? 16 : layout.screens * 16;
+    layout.rows = layout.vertical ? layout.screens * Smb3Layout::kVerticalScreenRows : Smb3Layout::kRows;
+    layout.cells.resize(static_cast<size_t>(layout.columns) * static_cast<size_t>(layout.rows));
+    auto rom16 = [&](uint32_t address) { return static_cast<uint32_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
+    for (int row = 0; row < layout.rows; ++row) {
+        for (int column = 0; column < layout.columns; ++column) {
+            const uint32_t at = layout.vertical ? 0x2000u + static_cast<uint32_t>(row) * 16u + static_cast<uint32_t>(column)
+                                                : rom16(kDATA_218200 + static_cast<uint32_t>(column / 16) * 2u) +
+                                                      static_cast<uint32_t>(row) * 16u + static_cast<uint32_t>(column % 16);
+            uint16_t metatile = wram[at & 0xFFFF];
+            if (wram[(at + 0x2000) & 0xFFFF] != 0) metatile = static_cast<uint16_t>(metatile + 0x100);
+            layout.cells[static_cast<size_t>(row) * static_cast<size_t>(layout.columns) + static_cast<size_t>(column)] = metatile;
+        }
+    }
+    return layout;
+}
+
+// Cells of `layout` drawn into `canvas` from its top-left, through `tileset`'s
+// Map16 table with `bg`'s characters and palettes.
+void DrawSmb3Cells(LevelCanvas& canvas, const Bg1& bg, const Soup::Bus& bus, uint8_t tileset, const Smb3Layout& layout, int column,
+                   int row, int columns, int rows) {
+    auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
+    const uint32_t map16 = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + tileset)) << 16) | rom16(kDATA_21CE5A + tileset * 2u);
+    for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < columns; ++x) {
+            const int c = column + x, r = row + y;
+            if (c < 0 || c >= layout.Columns() || r < 0 || r >= layout.Rows()) continue;
+            const uint32_t tiles = map16 + layout.At(c, r) * 8u; // top-left, bottom-left, top-right, bottom-right
+            DrawTile(canvas, bg, x * 16, y * 16, rom16(tiles));
+            DrawTile(canvas, bg, x * 16, y * 16 + 8, rom16(tiles + 2));
+            DrawTile(canvas, bg, x * 16 + 8, y * 16, rom16(tiles + 4));
+            DrawTile(canvas, bg, x * 16 + 8, y * 16 + 8, rom16(tiles + 6));
+        }
+    }
+}
+
 std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine,
                                      const Games::ForeignStart& start, std::string& error, const std::function<void()>& eachFrame) {
     // In place once the level engine has run a frame (its debug frame hook).
@@ -249,18 +291,16 @@ std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Mac
         error = "the level did not load";
         return std::nullopt;
     }
-    const uint8_t* wram = machine.bus.Wram();
-    if (wram[0x0425] != 0) { // Level_IsVerticalLevelFlag
-        error = "a vertical level: its canvas comes later";
-        return std::nullopt;
-    }
     const std::optional<Bg1> bg = ReadBg1(machine, error);
     if (!bg) return std::nullopt;
+    const Smb3Layout layout = ReadSmb3Layout(machine.bus);
     LevelCanvas canvas;
-    canvas.screens = std::min((wram[0x0022] & 0x0F) + 1, 16); // Level_ScreensInLvl: the last screen's number
-    canvas.height = kSmb3Rows * 16;
+    canvas.screens = layout.vertical ? 1 : layout.screens;
+    canvas.height = layout.Rows() * 16;
+    canvas.vertical = layout.vertical;
     canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(*bg, 0));
-    DrawSmb3Layout(canvas, *bg, machine.bus, wram[0x070A] /* Global_TilesetFromHeader */, 0, kSmb3Rows);
+    DrawSmb3Cells(canvas, *bg, machine.bus, machine.bus.Wram()[0x070A] /* Global_TilesetFromHeader */, layout, 0, 0, layout.Columns(),
+                  layout.Rows());
     return canvas;
 }
 
@@ -468,27 +508,18 @@ std::optional<Smb3Layout> LoadSmb3Layout(Games::SMAS::Cartridge& cart, Platform:
     }
     const uint8_t* wram = machine.bus.Wram();
     if (raw) raw->assign(wram + 0x2000, wram + 0x6000);
-    if (wram[0x0425] != 0) {
-        error = "a vertical level";
-        return std::nullopt;
+    return ReadSmb3Layout(machine.bus);
+}
+
+bool Smb3CellOfOffset(const Smb3Layout& layout, uint32_t offset, int& column, int& row) {
+    const uint32_t at = offset >= 0x2000 ? offset - 0x2000u : offset; // (the page plane: the same cell)
+    if (layout.vertical) {
+        column = static_cast<int>(at % 16), row = static_cast<int>(at / 16);
+    } else {
+        const int screen = static_cast<int>(at / 0x1B0), rem = static_cast<int>(at % 0x1B0);
+        column = screen * 16 + rem % 16, row = rem / 16;
     }
-    Smb3Layout layout;
-    layout.screens = std::min((wram[0x0022] & 0x0F) + 1, 15); // Level_ScreensInLvl; DATA_218200 has 15 screens
-    layout.cells.resize(static_cast<size_t>(layout.screens) * Smb3Layout::kRows * 16);
-    Soup::Bus& bus = machine.bus;
-    for (int screen = 0; screen < layout.screens; ++screen) {
-        const uint32_t entry = kDATA_218200 + static_cast<uint32_t>(screen) * 2u;
-        const uint32_t base = bus.Read8(entry) | (static_cast<uint32_t>(bus.Read8(entry + 1)) << 8);
-        for (int row = 0; row < Smb3Layout::kRows; ++row) {
-            for (int column = 0; column < 16; ++column) {
-                const uint32_t at = (base + static_cast<uint32_t>(row) * 16u + static_cast<uint32_t>(column)) & 0xFFFF;
-                uint16_t metatile = wram[at];
-                if (wram[(at + 0x2000) & 0xFFFF] != 0) metatile = static_cast<uint16_t>(metatile + 0x100);
-                layout.cells[static_cast<size_t>((screen * Smb3Layout::kRows + row) * 16 + column)] = metatile;
-            }
-        }
-    }
-    return layout;
+    return column < layout.Columns() && row < layout.Rows();
 }
 
 LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, const Soup::Bus& bus, int column, int row,
@@ -498,20 +529,7 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
     canvas.screens = std::max(1, (columns * 16 + LevelCanvas::kScreenWidth - 1) / LevelCanvas::kScreenWidth);
     canvas.height = rows * 16;
     canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(bg, 0));
-    auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
-    const uint32_t map16 =
-        (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + stage.tileset)) << 16) | rom16(kDATA_21CE5A + stage.tileset * 2u);
-    for (int y = 0; y < rows; ++y) {
-        for (int x = 0; x < columns; ++x) {
-            const int c = column + x, r = row + y;
-            if (c < 0 || c >= layout.Columns() || r < 0 || r >= Smb3Layout::kRows) continue;
-            const uint32_t tiles = map16 + layout.At(c, r) * 8u;
-            DrawTile(canvas, bg, x * 16, y * 16, rom16(tiles));
-            DrawTile(canvas, bg, x * 16, y * 16 + 8, rom16(tiles + 2));
-            DrawTile(canvas, bg, x * 16 + 8, y * 16, rom16(tiles + 4));
-            DrawTile(canvas, bg, x * 16 + 8, y * 16 + 8, rom16(tiles + 6));
-        }
-    }
+    DrawSmb3Cells(canvas, bg, bus, stage.tileset, layout, column, row, columns, rows);
     return canvas;
 }
 
@@ -528,10 +546,6 @@ std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, 
     }
     machine.bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
     machine.bus.MapROMRegion(kScratchSpritesAt, sprites.data(), sprites.size());
-    if (machine.bus.Read8(kScratchObjectsAt + 8) & 0x10) {
-        error = "a vertical area: its canvas comes later";
-        return std::nullopt;
-    }
     std::optional<Smb3Stage> stage = StageSmb3(cart, machine, kScratchObjectsAt, kScratchSpritesAt, tileset, 0, error);
     if (!stage) return std::nullopt;
     // (StageSmb3's play may have left the bank as it found it; map it again.)
@@ -555,20 +569,20 @@ std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, 
         if (w.entry >= stream.size()) continue;
         const auto it = byOffset.find(stream[w.entry]);
         if (it == byOffset.end()) continue; // (the $FF: what follows the stream)
-        const uint32_t at = w.offset >= 0x2000 ? w.offset - 0x2000u : w.offset; // (its page plane: the same cell)
-        const int screen = static_cast<int>(at / 0x1B0), rem = static_cast<int>(at % 0x1B0);
-        const int column = screen * 16 + rem % 16, row = rem / 16;
-        if (screen >= layout->screens || row >= Smb3Layout::kRows) continue;
+        int column = 0, row = 0;
+        if (!Smb3CellOfOffset(*layout, w.offset, column, row)) continue;
         std::vector<bool>& mark = seen[it->second];
-        if (mark.empty()) mark.assign(static_cast<size_t>(layout->Columns()) * Smb3Layout::kRows, false);
-        if (mark[static_cast<size_t>(column) * Smb3Layout::kRows + static_cast<size_t>(row)]) continue;
-        mark[static_cast<size_t>(column) * Smb3Layout::kRows + static_cast<size_t>(row)] = true;
+        const size_t cell = static_cast<size_t>(row) * static_cast<size_t>(layout->Columns()) + static_cast<size_t>(column);
+        if (mark.empty()) mark.assign(static_cast<size_t>(layout->Columns()) * static_cast<size_t>(layout->Rows()), false);
+        if (mark[cell]) continue;
+        mark[cell] = true;
         Smb3Footprint& f = canvas.objects[it->second];
         if (f.Empty()) f.x0 = f.x1 = column, f.y0 = f.y1 = row;
         f.x0 = std::min(f.x0, column), f.x1 = std::max(f.x1, column), f.y0 = std::min(f.y0, row), f.y1 = std::max(f.y1, row);
         f.cells.emplace_back(column, row);
     }
-    canvas.picture = RenderSmb3Cells(*layout, *stage, machine.bus, 0, 0, layout->Columns(), Smb3Layout::kRows);
+    canvas.picture = RenderSmb3Cells(*layout, *stage, machine.bus, 0, 0, layout->Columns(), layout->Rows());
+    canvas.picture.vertical = layout->vertical;
     canvas.stage = std::move(*stage);
     canvas.layout = std::move(*layout);
     return canvas;

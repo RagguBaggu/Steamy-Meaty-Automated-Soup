@@ -51,11 +51,39 @@ struct Smb3Object {
     // type - 1, or 16 * bank + ID (SMB3_LoadResizableObjects /
     // SMB3_LoadStaticObjects).
     int Index() const { return Resizable() ? 15 * Bank() + (b[2] >> 4) - 1 : 16 * Bank() + b[2]; }
+
+    // Its place as a cell of the area's grid (Editor::Smb3Layout), as
+    // CODE_209B2A finds it:
+    //  - horizontal: column = screen * 16 + column, row = byte 0's bits 0-4;
+    //  - vertical: column = column, row = screen * 15 + byte 0's bits 0-3
+    //    (bit 4 is not read there; row 15 is the next screen's row 0).
+    int CellColumn(bool vertical) const { return vertical ? Column() : Screen() * 16 + Column(); }
+    int CellRow(bool vertical) const { return vertical ? Screen() * 15 + (b[0] & 0x0F) : Row(); }
+    void PlaceAt(bool vertical, int column, int row) {
+        if (vertical) {
+            b[0] = static_cast<uint8_t>((b[0] & 0xE0) | (row % 15));
+            b[1] = static_cast<uint8_t>(((row / 15) & 0x0F) << 4 | (column & 0x0F));
+        } else {
+            b[0] = static_cast<uint8_t>((b[0] & 0xE0) | (row & 0x1F));
+            b[1] = static_cast<uint8_t>(((column / 16) & 0x0F) << 4 | (column % 16));
+        }
+    }
 };
 
 struct Smb3Sprite {
     uint8_t id = 0, x = 0, y = 0; // horizontal: X = screen | column, Y = row; vertical: X = column, Y = screen | row
     bool operator==(const Smb3Sprite&) const = default;
+
+    // Its cell (CODE_299BCC; CODE_299DCD for a vertical level): its row is
+    // Y's page * 16 + row either way -- a vertical level's game Y counts
+    // 256-pixel pages straight down its rows -- and its column X's screen *
+    // 16 + column, or X's column alone in a vertical level.
+    int CellColumn(bool vertical) const { return vertical ? (x & 0x0F) : (x >> 4) * 16 + (x & 0x0F); }
+    int CellRow() const { return (y >> 4) * 16 + (y & 0x0F); }
+    void PlaceAt(bool vertical, int column, int row) {
+        x = static_cast<uint8_t>(vertical ? (column & 0x0F) : ((column / 16) & 0x0F) << 4 | (column % 16));
+        y = static_cast<uint8_t>(row);
+    }
 };
 
 struct Smb3AreaData {
@@ -66,6 +94,8 @@ struct Smb3AreaData {
     uint8_t spriteLead = 0;                        // the list's first byte
     std::vector<Smb3Sprite> sprites;
 
+    // Header byte 8's bit 4: a vertical area.
+    bool Vertical() const { return (header[8] & 0x10) != 0; }
     // Every object's offset in the level data, as written.
     void Place();
     std::vector<uint8_t> LevelBytes() const;

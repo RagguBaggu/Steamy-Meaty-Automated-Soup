@@ -1,0 +1,43 @@
+# SMASEditor --ui-script: the SMB3 level editor on a vertical area -- 4-3's
+# second, the pipe shaft (the cartridge's four vertical areas are all second
+# areas). Run from the repo root, with a new pack folder:
+#   SMASEditor --ui-tab smb3 --ui-select 31 --ui-pack build/ew/ui-smb3v --ui-script Tools/EditorScripts/smb3_vertical_edit.txt
+# (4-3 is the tab's entry 31). A vertical area's columns are 0-15 and its
+# rows count down the screens, 15 to a screen.
+copy-level
+wait 10
+expect-areas 2
+level-area 1
+wait 10
+expect-vertical 5
+remember-level
+# An object, added on screen 2 and moved down onto screen 3: each time the
+# game's own loader draws it where the editor has it.
+add-object 10 5 40
+wait 6
+expect-picked-at 5 40
+expect-picked-drawn
+move-picked 7 50
+wait 6
+expect-picked-at 7 50
+expect-picked-drawn
+level-undo
+wait 6
+level-undo
+wait 6
+expect-level-remembered
+# A sprite: its row is the canvas's, 16 to a 256-pixel page of the game's Y.
+add-sprite 72 4 33
+wait 6
+expect-picked-at 4 33
+move-picked 9 61
+wait 6
+expect-picked-at 9 61
+delete-picked
+wait 6
+expect-level-remembered
+level-area 0
+wait 10
+save
+wait 4
+expect-saved

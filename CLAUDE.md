@@ -1043,6 +1043,14 @@ here.
   (`Smb3Area::chest`, pack format 7), with undo; the SMB3 tab copies a
   cartridge level into the pack (`Packs::Smb3VanillaLevel`) or starts one
   from a template, and slots it. `Tools/EditorScripts/smb3_edit.txt`.
+  Vertical areas (2026-10-09; the cartridge's four are second areas): drawn
+  one screen wide and their screens tall (`LevelCanvas::vertical`), edited
+  on a 16-column grid counted down the screens (`Smb3Object::CellColumn/
+  CellRow/PlaceAt`), and "Play from here" on any screen (`Game::StartHere`,
+  with `CODE_23D28C` bringing Layer 1's camera to the sprites'). A sprite
+  added or moved is slotted in at its screen (`PlaceSprite`), never the
+  whole list re-sorted: `CODE_29A188` never spawns an entry after a later
+  screen's, and 4-3 has one. `Tools/EditorScripts/smb3_vertical_edit.txt`.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of
