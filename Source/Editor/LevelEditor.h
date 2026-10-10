@@ -74,6 +74,10 @@ public:
     void Pick(PickKind kind, int index) { pickKind_ = kind, pick_ = index; }
     const std::optional<Packs::SmbAreaData>& Data() const { return data_; }
     bool MovePicked(int x, int row);    // to absolute metatile column `x`, metatile row `row`
+    // The picked object's far edge dragged to canvas pixel (x, y): its width
+    // or height (Packs::SmbObjectInfo::extent) set to reach it, as an edit.
+    // False when it has no size or it does not change.
+    bool ResizePickedTo(int x, int y);
     bool DeletePicked();
     bool AddObject(const Packs::SmbObject& kind, int x, int row);
     bool AddSprite(const Packs::SmbSprite& kind, int x, int row);
@@ -123,6 +127,7 @@ private:
     // A drag of the picked entry under way, and the palette's kind waiting
     // for the click that places it.
     bool dragging_ = false;
+    bool resizing_ = false; // a drag of the picked object's edge (its handle)
     ImVec2 dragFrom_{0, 0};
     std::optional<Packs::SmbObject> placingObject_;
     std::optional<Packs::SmbSprite> placingSprite_;

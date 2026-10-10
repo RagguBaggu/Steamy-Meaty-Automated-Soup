@@ -4073,7 +4073,22 @@ What E5, E7 and E8 left over, taken in turn, a commit each:
      sublevel 1's page 1 and horizontal sublevel 2's page 1. The other
      play-from checks (`test_marks.txt`, `--self-test --start-only`) and
      RandomizerCheck pass.
-3. **A size by dragging an edge** (SMB1 / The Lost Levels and SMB3).
+3. **A size by dragging an edge.** The picked object shows a handle on the
+   edge its size grows (a small cyan square, the cursor turning to a
+   resize arrow), and dragging it shows the new box before letting go.
+   - SMB1 / The Lost Levels: the length (`SmbObjectInfo::extent`, width or
+     height, 1-16 or 1-8) is set to reach where the edge is let go
+     (`LevelEditor::ResizePickedTo`).
+   - SMB3: its size nibble moves a step for each cell the edge moved
+     (`Smb3LevelEditor::ResizePickedTo`), on the edge the catalogue
+     measured the nibble growing (`Smb3ObjectInfo::size`: the right edge,
+     the bottom or the corner). A nibble's step is not always one cell, so
+     the drag counts cells rather than aiming at a length; the area is
+     drawn again from the game when it is let go.
+   - Scripts: `resize-picked-to X Y`, `resize-picked-by DX DY` (SMB3), and
+     `expect-picked-length`. `resize_edges_smb1.txt` drags a brick row's
+     width (5 to 8) and a pipe's height (3 to 5, undone);
+     `resize_edges_smb3.txt` moves an object's nibble 2 to 4 and undoes it.
 4. **The palettes as pictures** (SMB1 / The Lost Levels and SMB2).
 5. **Game select past world 8 / D, and SMB2's past world 9.**
 6. **The campaign editor's warning** for a world counting as 8 without an

@@ -1,0 +1,17 @@
+# SMASEditor --ui-script: a size set by dragging an edge (the editors'
+# leftover 3) in the SMB3 level editor, on a copy of 1-1: an object's handle
+# let go two cells past its far edges moves its size nibble two steps (each
+# cell a step), and the area is drawn again.
+#   SMASEditor --ui-tab smb3 --ui-pack build/ew/ui-rz3 --ui-script Tools/EditorScripts/resize_edges_smb3.txt
+copy-level
+wait 10
+pick-object 4
+expect-picked-length 2
+resize-picked-by 2 2
+wait 8
+pick-object 4
+expect-picked-length 4
+level-undo
+wait 8
+pick-object 4
+expect-picked-length 2

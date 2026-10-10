@@ -99,6 +99,15 @@ public:
     // The picked object's size nibble, and its 4th/5th bytes (k = 3, 4); its
     // length follows what the size now needs (Packs::Smb3ObjectSize).
     bool SetPickedSize(int size);
+    // The picked resizable object's edge dragged to canvas pixel (x, y): its
+    // size nibble moved one step for each cell the edge moved (what the
+    // nibble grows, Packs::Smb3ObjectInfo::size: its right edge for a width,
+    // its bottom for a height, its corner for both). False when it does not
+    // change.
+    bool ResizePickedTo(int x, int y);
+    // The picked object's box on the canvas (x, y, w, h in pixels), as its
+    // marks and handle are drawn; zeros when none is picked.
+    std::array<int, 4> PickedBox() const;
     bool SetPickedByte(int k, uint8_t value);
     bool SetHeaderField(size_t field, uint8_t value);
     // A new area (its header the shown one's, no objects or sprites), shown;
@@ -160,6 +169,7 @@ private:
     std::map<int, std::vector<Packs::Level>> undo_, redo_; // by level
     // A drag under way, and the palette's entry waiting for its click.
     bool dragging_ = false;
+    bool resizing_ = false; // a drag of the picked object's size handle
     ImVec2 dragFrom_{0, 0};
     std::optional<Packs::Smb3Object> placingObject_;
     std::optional<uint8_t> placingSprite_;

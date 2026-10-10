@@ -1,0 +1,24 @@
+# SMASEditor --ui-script: a size set by dragging an edge (the editors'
+# leftover 3) in the SMB1 level editor, on a pack copy of 1-1: the brick row
+# at column 20 (5 wide) dragged to 8 by its right edge, the pipe at column
+# 38 (3 tall) to 5 by its bottom, and the pipe's undone. Run with a pack of
+# the cartridge's levels:
+#   PackCheck --make-vanilla build/ew/vp7
+#   SMASEditor --ui-tab smb1 --ui-select 1000 --ui-pack build/ew/vp7 --ui-script Tools/EditorScripts/resize_edges_smb1.txt
+wait 8
+pick-object 1
+expect-picked-length 5
+resize-picked-to 440 120
+wait 6
+pick-object 1
+expect-picked-length 8
+pick-object 6
+expect-picked-length 3
+resize-picked-to 615 240
+wait 6
+pick-object 6
+expect-picked-length 5
+level-undo
+wait 6
+pick-object 6
+expect-picked-length 3

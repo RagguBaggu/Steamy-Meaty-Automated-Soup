@@ -340,6 +340,24 @@ LevelEditor::Box LevelEditor::SpriteBox(const Packs::SmbSprite& s) {
     return box;
 }
 
+bool LevelEditor::ResizePickedTo(int x, int y) {
+    Packs::Level* level = Current();
+    if (!level || !data_ || pickKind_ != PickKind::Object || pick_ < 0 || pick_ >= static_cast<int>(data_->objects.size())) return false;
+    Packs::SmbObject& o = data_->objects[static_cast<size_t>(pick_)];
+    const Packs::SmbObjectInfo info = Packs::DescribeSmbObject(level->game, o);
+    if (info.extent == Packs::SmbObjectInfo::Extent::None) return false;
+    const Box box = ObjectBox(level->game, o);
+    const bool width = info.extent == Packs::SmbObjectInfo::Extent::Width;
+    // The cells from the box's near edge to the point, rounded.
+    const int most = o.Row() <= 0x0B && o.Type() == 7 ? 8 : 16;
+    const int length = std::clamp(((width ? x - box.x : y - box.y) + 8) / 16, 1, most);
+    if (length == info.length) return false;
+    Change();
+    Packs::SmbSetLength(o, length);
+    Commit(false, true);
+    return true;
+}
+
 void LevelEditor::DrawCanvas(int zoom) {
     Packs::Level* level = Current();
     if (!level) {
@@ -452,10 +470,39 @@ void LevelEditor::DrawCanvas(int zoom) {
             }
         }
     } else {
-        // A click picks what is under it (a sprite before an object, the last
-        // drawn first) and starts a drag of it; letting go somewhere else
-        // moves it there.
-        if (hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        // The picked object's size handle: its right edge (a width) or its
+        // bottom (a height), dragged to resize it.
+        bool onHandle = false;
+        if (pickKind_ == PickKind::Object && pick_ >= 0 && pick_ < static_cast<int>(data_->objects.size()) && !dragging_) {
+            const Packs::SmbObject& o = data_->objects[static_cast<size_t>(pick_)];
+            const Packs::SmbObjectInfo info = Packs::DescribeSmbObject(game, o);
+            if (info.extent != Packs::SmbObjectInfo::Extent::None) {
+                const Box box = ObjectBox(game, o);
+                const bool width = info.extent == Packs::SmbObjectInfo::Extent::Width;
+                const int hx = width ? box.x + box.w : box.x + box.w / 2, hy = width ? box.y + box.h / 2 : box.y + box.h;
+                draw->AddRectFilled(at(hx - 3, hy - 3), at(hx + 3, hy + 3), IM_COL32(0, 220, 255, 255));
+                onHandle = hovering && std::abs(mx - hx) <= 4 && std::abs(my - hy) <= 4;
+                if (onHandle || resizing_) {
+                    ImGui::SetMouseCursor(width ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+                    tooltip = width ? "Drag to set its width" : "Drag to set its height";
+                }
+                if (resizing_) {
+                    // Where letting go puts the edge: the box at that length.
+                    Packs::SmbObject ghostObject = o;
+                    const int most = o.Row() <= 0x0B && o.Type() == 7 ? 8 : 16;
+                    Packs::SmbSetLength(ghostObject, std::clamp(((width ? mx - box.x : my - box.y) + 8) / 16, 1, most));
+                    ghost(ObjectBox(game, ghostObject));
+                    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                        resizing_ = false;
+                        ResizePickedTo(mx, my);
+                    }
+                    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) resizing_ = false;
+                }
+            }
+        }
+        if (onHandle && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            resizing_ = true;
+        } else if (!resizing_ && hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             pickKind_ = PickKind::None;
             pick_ = -1;
             for (int i = static_cast<int>(data_->sprites.size()) - 1; i >= 0 && pick_ < 0; --i) {

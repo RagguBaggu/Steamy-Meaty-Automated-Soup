@@ -4212,6 +4212,27 @@ int main(int argc, char** argv) {
                 int x = 0, row = 0;
                 line >> x >> row;
                 scriptCheck(smb3Editor.MovePicked(x, row), "the picked entry moves to column " + std::to_string(x) + ", row " + std::to_string(row));
+            } else if (op == "resize-picked-to") {
+                // resize-picked-to X Y: the size handle let go at canvas pixel (X, Y).
+                int x = 0, y = 0;
+                line >> x >> y;
+                scriptCheck(smb3Editor.ResizePickedTo(x, y), "the picked object resized by its edge to (" + std::to_string(x) + ", " + std::to_string(y) + ")");
+            } else if (op == "resize-picked-by") {
+                // resize-picked-by DX DY: the size handle let go DX / DY cells past the picked object's far edges.
+                int dx = 0, dy = 0;
+                line >> dx >> dy;
+                const std::array<int, 4> b = smb3Editor.PickedBox();
+                scriptCheck(smb3Editor.ResizePickedTo(b[0] + b[2] + dx * 16, b[1] + b[3] + dy * 16),
+                            "the picked object resized by its edge, " + std::to_string(dx) + " / " + std::to_string(dy) + " cells");
+            } else if (op == "expect-picked-length") {
+                // expect-picked-length N: the picked object's size nibble.
+                int n = 0;
+                line >> n;
+                const auto& d = smb3Editor.Data();
+                const int have = d && smb3Editor.PickedIndex() >= 0 && smb3Editor.Picked() == Kind::Object
+                                     ? d->objects[static_cast<size_t>(smb3Editor.PickedIndex())].b[2] & 0x0F
+                                     : -1;
+                scriptCheck(have == n, "the picked object's size is " + std::to_string(n) + " (" + std::to_string(have) + ")");
             } else if (op == "delete-picked") {
                 scriptCheck(smb3Editor.DeletePicked(), "the picked entry is deleted");
             } else if (op == "add-object") {
@@ -4635,6 +4656,23 @@ int main(int argc, char** argv) {
             int x = 0, row = 0;
             line >> x >> row;
             scriptCheck(levelEditor.MovePicked(x, row), "the picked entry moves to column " + std::to_string(x) + ", row " + std::to_string(row));
+        } else if (op == "resize-picked-to") {
+            // resize-picked-to X Y: the size handle let go at canvas pixel (X, Y).
+            int x = 0, y = 0;
+            line >> x >> y;
+            scriptCheck(levelEditor.ResizePickedTo(x, y), "the picked object resized by its edge to (" + std::to_string(x) + ", " + std::to_string(y) + ")");
+        } else if (op == "expect-picked-length") {
+            // expect-picked-length N: the picked object's width or height, in metatiles.
+            int n = 0;
+            line >> n;
+            const auto& d = levelEditor.Data();
+            int have = -1;
+            if (d && pack && levelEditor.Level() >= 0 && levelEditor.PickedIndex() >= 0 && levelEditor.Picked() == Editor::LevelEditor::PickKind::Object) {
+                have = Packs::DescribeSmbObject(pack->levels[static_cast<size_t>(levelEditor.Level())].game,
+                                                d->objects[static_cast<size_t>(levelEditor.PickedIndex())])
+                           .length;
+            }
+            scriptCheck(have == n, "the picked object's length is " + std::to_string(n) + " (" + std::to_string(have) + ")");
         } else if (op == "delete-picked") {
             scriptCheck(levelEditor.DeletePicked(), "the picked entry is deleted");
         } else if (op == "add-object" || op == "add-sprite") {

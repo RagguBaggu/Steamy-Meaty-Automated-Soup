@@ -256,6 +256,26 @@ bool Smb3LevelEditor::AddSprite(uint8_t id, int column, int row) {
     return true;
 }
 
+std::array<int, 4> Smb3LevelEditor::PickedBox() const {
+    if (!data_ || pickKind_ != PickKind::Object || pick_ < 0 || pick_ >= static_cast<int>(data_->objects.size())) return {};
+    const Box box = ObjectBox(static_cast<size_t>(pick_));
+    return {box.x, box.y, box.w, box.h};
+}
+
+bool Smb3LevelEditor::ResizePickedTo(int x, int y) {
+    if (!data_ || pickKind_ != PickKind::Object || pick_ < 0 || pick_ >= static_cast<int>(data_->objects.size())) return false;
+    const Packs::Smb3Object& o = data_->objects[static_cast<size_t>(pick_)];
+    if (!o.Resizable()) return false;
+    const Packs::Smb3Extent extent = Packs::DescribeSmb3Object(TilesetOf(area_), o).size;
+    const Box box = ObjectBox(static_cast<size_t>(pick_));
+    const int dx = static_cast<int>(std::lround(static_cast<float>(x - (box.x + box.w)) / 16.0f));
+    const int dy = static_cast<int>(std::lround(static_cast<float>(y - (box.y + box.h)) / 16.0f));
+    const int delta = extent == Packs::Smb3Extent::Height ? dy : extent == Packs::Smb3Extent::Both ? (std::abs(dx) >= std::abs(dy) ? dx : dy) : dx;
+    const int size = std::clamp((o.b[2] & 0x0F) + delta, 0, 15);
+    if (size == (o.b[2] & 0x0F)) return false;
+    return SetPickedSize(size);
+}
+
 bool Smb3LevelEditor::SetPickedSize(int size) {
     if (!data_ || pickKind_ != PickKind::Object || pick_ < 0 || pick_ >= static_cast<int>(data_->objects.size())) return false;
     Packs::Smb3Object& o = data_->objects[static_cast<size_t>(pick_)];
@@ -534,9 +554,40 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
             }
         }
     } else {
-        // A click picks what is under it (a sprite before an object, the last
-        // drawn first) and starts a drag; letting go elsewhere moves it.
-        if (hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        // The picked resizable object's size handle: its right edge, its
+        // bottom or its corner (what its size nibble grows), dragged to
+        // resize it -- a step of the nibble for each cell.
+        bool onHandle = false;
+        if (pickKind_ == PickKind::Object && pick_ >= 0 && pick_ < static_cast<int>(data_->objects.size()) && !dragging_ &&
+            data_->objects[static_cast<size_t>(pick_)].Resizable()) {
+            const Packs::Smb3Object& o = data_->objects[static_cast<size_t>(pick_)];
+            const Packs::Smb3Extent extent = Packs::DescribeSmb3Object(TilesetOf(area_), o).size;
+            if (extent != Packs::Smb3Extent::None) {
+                const Box box = ObjectBox(static_cast<size_t>(pick_));
+                const bool right = extent != Packs::Smb3Extent::Height, down = extent != Packs::Smb3Extent::Width;
+                const int hx = right ? box.x + box.w : box.x + box.w / 2, hy = down ? box.y + box.h : box.y + box.h / 2;
+                draw->AddRectFilled(at(hx - 3, hy - 3), at(hx + 3, hy + 3), IM_COL32(0, 220, 255, 255));
+                onHandle = hovering && std::abs(mx - hx) <= 4 && std::abs(my - hy) <= 4;
+                if (onHandle || resizing_) {
+                    ImGui::SetMouseCursor(right && down ? ImGuiMouseCursor_ResizeNWSE : right ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+                    tooltip = "Drag to resize (its size: a step a cell)";
+                }
+                if (resizing_) {
+                    Box g = box;
+                    if (right) g.w = std::max(16, (mx - box.x + 8) / 16 * 16);
+                    if (down) g.h = std::max(16, (my - box.y + 8) / 16 * 16);
+                    ghost(g);
+                    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                        resizing_ = false;
+                        ResizePickedTo(mx, my);
+                    }
+                    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) resizing_ = false;
+                }
+            }
+        }
+        if (onHandle && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            resizing_ = true;
+        } else if (!resizing_ && hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             pickKind_ = PickKind::None;
             pick_ = -1;
             for (int i = static_cast<int>(data_->sprites.size()) - 1; i >= 0 && pick_ < 0; --i) {
