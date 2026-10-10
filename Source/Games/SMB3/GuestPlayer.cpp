@@ -68,6 +68,17 @@ constexpr uint8_t kTileClimb = 0x85;        // CODE_23C704's climbable tile (bel
 constexpr uint8_t kTileHidden = 0x03;       // below page 0's floor, in CODE_23D567's head-bump range ($03, probe 1)
 constexpr uint8_t kTileQuicksand = 0x49;    // CODE_23DD34's quicksand (below page 1's floor: sunk into)
 constexpr uint32_t kDATA_21E958 = 0x21E958; // the walking poses, power-up * 4 + frame (2 is standing)
+// His P-meter (R6.5), as CODE_29E86A puts it in the status bar: six arrows
+// (BG tiles $29E filled, $29F empty) and the P ($28C/$28D, lit $28E/$28F),
+// 4bpp in the status bar's palette (CODE_29C82B's row 0). The host has no
+// status bar for it, so they are drawn as sprites from their ROM bytes, in
+// the gauge bank, along the bottom of the screen.
+constexpr uint32_t kGaugeArrowFull = 0x35B3C0, kGaugeArrowEmpty = 0x35B3E0;
+constexpr uint32_t kGaugeP = 0x35B180, kGaugePLit = 0x35B1C0; // two tiles each, left then right
+constexpr uint32_t kStatusBarPalette = 0x3CA100;               // UnknownPaletteData01_Row00
+constexpr uint16_t kGaugeTileArrowFull = 0, kGaugeTileArrowEmpty = 1, kGaugeTileP = 2, kGaugeTilePLit = 4;
+constexpr int kGaugeX = 16, kGaugeY = 0xCE;                    // the screen's bottom-left, in OAM terms
+constexpr uint8_t kGaugeAttr = 0x30;                           // priority 3, palette 0
 constexpr uint32_t kDATA_21E9DE = 0x21E9DE; // the climbing pose per power-up
 constexpr int kWalkFrameLength = 6;         // frames per step of a host-owned walk
 constexpr uint8_t kSpring = 0xC8;           // the note block's bounce
@@ -99,6 +110,15 @@ public:
         // without it they drew blank. (His own machine's setting is never
         // set: it loads no level.)
         SpriteHomes::Overlay([this](uint32_t a) { return R8(a); }, kPlainsSpriteSetting, vram_.data(), colors_.data());
+        // The P-meter's bank: its six tiles at OBJ tiles 0-5 (OBSEL $03's
+        // base, $6000), the status bar's palette as OBJ row 0.
+        gaugeVram_.assign(0x10000, 0x00);
+        gaugeColors_.assign(0x100, 0x00);
+        const uint32_t tiles[6] = {kGaugeArrowFull, kGaugeArrowEmpty, kGaugeP, kGaugeP + 0x20, kGaugePLit, kGaugePLit + 0x20};
+        for (uint32_t t = 0; t < 6; ++t) {
+            for (uint32_t b = 0; b < 0x20; ++b) gaugeVram_[0xC000 + t * 0x20 + b] = R8(tiles[t] + b);
+        }
+        for (uint32_t b = 0; b < 0x20; ++b) gaugeColors_[b] = R8(kStatusBarPalette + b);
     }
 
     void Begin(uint8_t powerUp, uint8_t frameCounter) override {
@@ -383,9 +403,37 @@ public:
             o.before = oamOrder_;
             out.push_back(o);
         }
+        DrawPMeter(out);
     }
 
 private:
+    // CODE_29E86A: an arrow per lit segment of $0413's six, then the P,
+    // flashing every 8 frames by $0714 once the seventh is lit -- in front
+    // of everything.
+    void DrawPMeter(std::vector<Soup::PPU::GuestObj>& out) {
+        ppu_.SetGuestBank(Guest::kPlayerGaugeBank, gaugeVram_.data(), gaugeColors_.data(), true);
+        const uint8_t filled = R8(Ram::Global_FilledInPMeterSegments);
+        auto put = [&](int column, uint16_t tile) {
+            Soup::PPU::GuestObj o;
+            o.x = static_cast<int16_t>(kGaugeX + column * 8);
+            o.y = static_cast<uint8_t>(kGaugeY);
+            o.tile = tile;
+            o.attr = kGaugeAttr;
+            o.bank = Guest::kPlayerGaugeBank;
+            o.obsel = kObsel;
+            o.before = 0x00;
+            out.push_back(o);
+        };
+        for (int i = 0; i < 6; ++i) put(i, (filled & (1 << i)) != 0 ? kGaugeTileArrowFull : kGaugeTileArrowEmpty);
+        uint16_t p = kGaugeTileP;
+        if ((filled & 0x40) != 0) {
+            W8(Ram::Global_FullPMeterFrameCounter, static_cast<uint8_t>(R8(Ram::Global_FullPMeterFrameCounter) - 1));
+            if ((R8(Ram::Global_FullPMeterFrameCounter) & 0x08) == 0) p = kGaugeTilePLit;
+        }
+        put(6, p);
+        put(7, static_cast<uint16_t>(p + 1));
+    }
+
     uint8_t R8(uint32_t a) const { return bus_->Read8(a & 0xFFFFFF); }
     uint16_t R16(uint32_t a) const { return static_cast<uint16_t>(R8(a) | (R8(a + 1) << 8)); }
     void W8(uint32_t a, uint8_t v) { bus_->Write8(a & 0xFFFFFF, v); }
@@ -569,6 +617,7 @@ private:
     std::unique_ptr<Soup::Bus> bus_;
     Soup::PPU& ppu_;
     std::vector<uint8_t> vram_, colors_;
+    std::vector<uint8_t> gaugeVram_, gaugeColors_; // the P-meter's bank (kPlayerGaugeBank)
     int bandTop_ = -kScreenTopRow * 16, hostCameraY_ = 0, cameraY_ = 0, dx_ = 0;
     uint8_t lastHi_ = 0, lastLo_ = 0;
     std::array<uint8_t, 3> sound_{};

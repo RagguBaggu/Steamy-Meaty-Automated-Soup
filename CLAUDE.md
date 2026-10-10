@@ -1366,7 +1366,10 @@ here.
   SMB1/SMBLL's and SMB2's characters swim in it (SMB2's with a swim of the
   host side's making) and hop out of the surface (`--only guestwater`);
   SMB2's and SMB3's ice and conveyors reach every other game's characters
-  (`PlayerHostView::surfaceAt`, `--only guestsurfaces`).
+  (`PlayerHostView::surfaceAt`, `--only guestsurfaces`); and each guest
+  shows his own gauge -- SMB2's hearts, SMB3's P-meter (guest bank 55,
+  `Guest::kPlayerGaugeBank`) -- with SMB2's own hearts hidden as a host
+  (`--only guestgauges`).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

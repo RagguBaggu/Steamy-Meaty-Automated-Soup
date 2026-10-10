@@ -1159,7 +1159,7 @@ What R6.5 listed, and where each stands:
 - **Water:** done (21.1).
 - **Host-only physics:** quicksand was done in §19, and ice and conveyors
   are done (21.2).
-- **HUD gauges** (SMB2's hearts, SMB3's P-meter): not started.
+- **HUD gauges** (SMB2's hearts, SMB3's P-meter): done (21.3).
 
 ### 21.1 Water (2026-10-09)
 
@@ -1261,3 +1261,52 @@ Tests:
   - conveyors: each carries him 60 px in 60 frames, either way, and plain
     ground carries him nothing.
 - A/B: with no surface reported, all twelve cases fail.
+
+### 21.3 Gauges (2026-10-09)
+
+A guest player brings the gauge his own game shows. His engine draws it in
+`Draw` with the rest of him, in front of everything (`GuestObj::before =
+0`), so every host shows it without host changes. SMB1's and The Lost
+Levels' characters have no gauge (their power-up is their size).
+
+- **SMB2's hearts** (`SMB2U/GuestPlayer.cpp`):
+  - `SMB2U_DrawHealthCounter` runs on his own machine after his pose, as
+    SMB2's level frame runs it. This gives `NumberOfHealthUpgrades + 2`
+    16x16 hearts in OAM entries 0 and up, at X 8 and Y `$28` down the left
+    edge, `$82` full and `$80` empty, with its hurt flash on his palette.
+  - His bank now also holds the second global sprite set (`$16C000`, VRAM
+    word `$6800`), where the hearts' tiles are.
+  - His machine's palette mirror holds `DATA_11BB1C`'s sprite rows, the
+    hearts' palettes 1 and 2, as the enemy engine's banks take them.
+- **SMB3's P-meter** (`SMB3/GuestPlayer.cpp`, `DrawPMeter`), from
+  `CODE_29E86A`'s rules:
+  - six arrows by `$0413`'s six low bits (BG tiles `$29E` lit, `$29F`
+    unlit), then the two-tile P (`$28C`/`$28D`, lit `$28E`/`$28F`), which
+    flashes every 8 frames on `$0714` once the seventh bit is set;
+  - the host has no status bar for it, so it is drawn as sprites along the
+    bottom-left (X 16, OAM Y `$CE`);
+  - the tiles' ROM bytes (`$35B3C0`/`$35B3E0`, `$35B180`, `$35B1C0`: the
+    status bar's 4bpp tiles, as BG1 uses them under SMB3's IRQ split) and
+    the status bar's palette (`$3CA100`, `CODE_29C82B`'s row 0) are in
+    their own bank, `Guest::kPlayerGaugeBank` (55, the one free bank
+    between SMB2's enemy banks and the players'), because SMB3's player
+    bank has no free OBJ tiles.
+- **SMB2 as the host** hides its own hearts while a guest plays: they are
+  its proxy's, not his (`GuestPlayerHostHidesHearts`, after
+  `DrawHealthCounter` and `CODE_13FB47`). The rest of that routine, the
+  hurt flash and the POW's shake, still runs.
+- SMB3's own status bar, as a host, still shows the proxy's P-meter. It is
+  part of SMB3's status bar, which stays as it is.
+
+Tests: `RandomizerCheck --only guestgauges`, also the end of `--only
+guestmatrix`:
+
+- Peach in SMB3's 1-1 shows `$82 $82`, drawn from her bank's tiles, and a
+  hit makes them `$82 $80`;
+- SMB3 Mario on SMB2's flattened 4-1 shows eight meter tiles with no arrow
+  lit while standing; running fills all six, and the P lights (50 of 200
+  frames);
+- SMB2's own hearts are hidden.
+
+A/B: with the hearts, the meter or the hiding off, each of the three fails.
+Rendered shots show all three.

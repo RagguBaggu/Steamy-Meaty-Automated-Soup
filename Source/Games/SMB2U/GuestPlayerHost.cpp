@@ -300,6 +300,15 @@ bool Game::GuestPlayerHostHides() {
     return true;
 }
 
+// R6.5: SMB2U's hearts are its own player's, which a guest player is not --
+// his damage is his own game's, and his gauge his engine's to draw. The
+// counter's entries (0 up, CODE_13FB47) are hidden; the rest of
+// SMB2U_DrawHealthCounter (the hurt flash, the POW's shake) still runs.
+void Game::GuestPlayerHostHidesHearts() {
+    if (guestPlayer_ == nullptr) return;
+    for (uint32_t e = 0; e < 4u; ++e) W8(0x0800 + e * 4 + 1, 0xF0);
+}
+
 // The level loop, after the frame: what SMB2U's sprites did to the proxy,
 // his attacks on them, his profile, and his drawing.
 void Game::GuestPlayerHostAfterFrame() {

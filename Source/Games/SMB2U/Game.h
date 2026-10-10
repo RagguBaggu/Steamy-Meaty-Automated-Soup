@@ -890,6 +890,7 @@ private:
     void GuestPlayerHostPlace();      // Player_CODE_128008, after: he is put where SMB2U put its player
     bool GuestPlayerHostHurt();       // SMB2U_DamagePlayer: his own damage; false: SMB2U's own (his death)
     bool GuestPlayerHostHides();      // SMB2U_DrawPlayerSprite: its player hidden
+    void GuestPlayerHostHidesHearts(); // (R6.5)
     void GuestPlayerHostAfterFrame(); // the level loop, after the frame
     void GuestPlayerWriteProxy(const Guest::PlayerState& s);
     void GuestPlayerSounds(const Guest::PlayerState& s);

@@ -9887,7 +9887,7 @@ void CheckGuestPlayerLeftovers() {
         for (int f = 0; f < 10; ++f) r.Frame(0);
         const uint8_t entry = static_cast<uint8_t>(Wram(r, 0x0B45) >> 2);
         bool ranked = !r.ppu.GuestObjs().empty();
-        for (const auto& o : r.ppu.GuestObjs()) ranked = ranked && o.before == entry;
+        for (const auto& o : r.ppu.GuestObjs()) ranked = ranked && (o.before == entry || o.bank == Games::Guest::kPlayerGaugeBank); // (his gauge: in front of all)
         std::snprintf(what, sizeof what, "he is drawn at SMB1's player's rank (OAM entry $%02X), not behind every sprite", entry);
         Check(ranked, what);
     }
@@ -11181,7 +11181,7 @@ void CheckGuestPlayerSmb2Host() {
         const auto s0 = g->State();
         const int px = peekHost(r, 0x0028) | (peekHost(r, 0x0014) << 8);
         bool ranked = !r.ppu.GuestObjs().empty();
-        for (const auto& o : r.ppu.GuestObjs()) ranked = ranked && o.before == 0x20;
+        for (const auto& o : r.ppu.GuestObjs()) ranked = ranked && (o.before == 0x20 || o.bank == Games::Guest::kPlayerGaugeBank); // (his gauge: in front of all)
         std::snprintf(what, sizeof what, "he stands on SMB2's ground (on it: %s, y %d), the proxy with him (x %d / %d), drawn at SMB2's player's rank (%s)",
                       s0.onGround ? "yes" : "no", s0.y, px, s0.x, ranked ? "yes" : "no");
         Check(s0.onGround && px == s0.x && ranked, what);
@@ -11616,6 +11616,102 @@ void CheckGuestPlayerSurfaces(bool smb3Host) {
     Check(toRight >= 50 && toRight <= 70 && toLeft <= -50 && toLeft >= -70 && still == 0, what);
 }
 
+// R6.5: a guest player's own gauge. SMB2's characters bring their hearts
+// (SMB2U_DrawHealthCounter run on their own machine: X 8, Y $28 down, $82
+// full and $80 empty), here in SMB3's 1-1, and a hit empties one; SMB3's
+// bring their P-meter (CODE_29E86A's arrows and P, at the bottom-left from
+// the gauge bank), here in SMB2's flattened 4-1, filling as he runs; and
+// SMB2 as the host hides its own hearts, which are not his.
+void CheckGuestPlayerGauges() {
+    using Randomizer::Character;
+    namespace G = Games::Guest;
+    std::printf("\n-- R6.5: guest players' gauges --\n");
+    char what[300];
+    const auto saved = g_guestWho;
+    {
+        g_guestWho = Character::Smb2Peach;
+        Rig r;
+        if (!EnterSmb3AsGuest(r, g_guestWho, 0, "smas_randomizer_check_gauge_hearts")) {
+            Check(false, "SMB3's 1-1 with SMB2's Peach");
+        } else {
+            auto* g = GuestOf(r);
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            auto hearts = [&] {
+                std::vector<uint16_t> tiles;
+                for (const auto& o : r.ppu.GuestObjs()) {
+                    if (o.bank == G::PlayerBankFor(G::kSmb2u) && o.before == 0x00 && o.x == 8 && o.large) tiles.push_back(o.tile);
+                }
+                return tiles;
+            };
+            const auto before = hearts();
+            const uint8_t* vram = r.ppu.DebugGuestBankVram(G::PlayerBankFor(G::kSmb2u));
+            int ink = 0;
+            for (uint32_t b = 0; vram && b < 0x40; ++b) ink += vram[0xC000 + 0x82 * 0x20 + b] != 0;
+            g->Hurt();
+            for (int f = 0; f < 4; ++f) r.Frame(0);
+            const auto after = hearts();
+            r.Shot("guest_player_gauge_hearts");
+            auto list = [](const std::vector<uint16_t>& v) {
+                std::string t;
+                for (uint16_t x : v) {
+                    char b[8];
+                    std::snprintf(b, sizeof b, "%s$%02X", t.empty() ? "" : " ", x);
+                    t += b;
+                }
+                return t;
+            };
+            std::snprintf(what, sizeof what, "SMB2's Peach in SMB3's 1-1 shows her own hearts (%s), drawn from her bank (%d bytes of the full heart), and a hit empties one (%s)",
+                          list(before).c_str(), ink, list(after).c_str());
+            Check(before == std::vector<uint16_t>{0x82, 0x82} && ink > 8 && after == std::vector<uint16_t>{0x82, 0x80}, what);
+        }
+    }
+    {
+        g_guestWho = Character::Smb3Mario;
+        Rig r;
+        if (!EnterSmb2AsGuest(r, g_guestWho, 0, "smas_randomizer_check_gauge_pmeter")) {
+            Check(false, "SMB2's 4-1 with SMB3's Mario");
+        } else {
+            auto* g = GuestOf(r);
+            for (int f = 0; f < 120 && !g->State().onGround; ++f) r.Frame(0);
+            const int feetRow = ((g->State().y + 0x20) >> 4) & 0x0F;
+            for (int f = 0; f < 20; ++f) {
+                FlattenSmb2(r, feetRow);
+                r.Frame(0);
+            }
+            auto meter = [&](int& full, int& pLit, int& count) {
+                full = pLit = count = 0;
+                for (const auto& o : r.ppu.GuestObjs()) {
+                    if (o.bank != G::kPlayerGaugeBank || o.before != 0x00) continue;
+                    ++count;
+                    full += o.tile == 0;
+                    pLit += o.tile == 4;
+                }
+            };
+            int full0 = 0, lit0 = 0, count0 = 0;
+            meter(full0, lit0, count0);
+            int fullMax = 0, litSeen = 0, count = 0;
+            for (int f = 0; f < 200; ++f) {
+                FlattenSmb2(r, feetRow);
+                r.Frame(static_cast<uint16_t>(Input::kRight | Input::kY));
+                int full = 0, lit = 0;
+                meter(full, lit, count);
+                fullMax = std::max(fullMax, full);
+                litSeen += lit != 0;
+            }
+            r.Shot("guest_player_gauge_pmeter");
+            bool hostHearts = false;
+            for (uint32_t e = 0; e < 4; ++e) hostHearts = hostHearts || r.bus.Read8(0x7E0801 + e * 4) != 0xF0;
+            std::snprintf(what, sizeof what,
+                          "SMB3's Mario in SMB2's 4-1 shows his P-meter (%d tiles; standing: %d arrows lit), filling as he runs (%d arrows, the P lit on %d frames)",
+                          count0, full0, fullMax, litSeen);
+            Check(count0 == 8 && full0 == 0 && fullMax == 6 && litSeen > 10, what);
+            std::snprintf(what, sizeof what, "and SMB2's own hearts, its proxy's, are hidden (%s)", hostHearts ? "NO" : "yes");
+            Check(!hostHearts, what);
+        }
+    }
+    g_guestWho = saved;
+}
+
 // The other guests in SMB2's 4-1: each stands, runs and scrolls it.
 void CheckGuestPlayerSmb2HostOthers() {
     std::printf("\n-- R6.3: SMB2 as the host: the other games' characters in SMB2's 4-1 --\n");
@@ -11875,6 +11971,7 @@ void CheckGuestPlayerMatrix() {
         }
         std::printf("==== %s: %d failure(s) ====\n", Randomizer::CharacterName(who), g_failures - failures);
     }
+    CheckGuestPlayerGauges();
     g_guestWho = saved;
 }
 
@@ -13543,18 +13640,6 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2HostTransitions();
         g_guestWho = Randomizer::Character::Smb3Mario;
         CheckGuestPlayerSmb2HostOthers();
-    } else if (g_only == "tmpdump3") { // TEMP
-        Rig r;
-        if (r.Boot(FreshDir("smas_tmpdump3")) && EnterSmb3OneOne(r)) {
-            for (int f = 0; f < 120; ++f) r.Frame(0);
-            FILE* f = std::fopen("build/smb2u-scratch/p3/lvl_vram.bin", "wb");
-            std::fwrite(r.ppu.DebugVRAM(), 1, 0x10000, f);
-            std::fclose(f);
-            f = std::fopen("build/smb2u-scratch/p3/lvl_cgram.bin", "wb");
-            std::fwrite(r.ppu.DebugCGRAM(), 1, 512, f);
-            std::fclose(f);
-            r.Shot("tmpdump3");
-        }
     } else if (g_only == "guestsurfaces") {
         for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Peach,
                                Randomizer::Character::Smb3Mario}) {
@@ -13562,6 +13647,8 @@ int main(int argc, char** argv) {
             if (Randomizer::CharacterGame(who) != 3) CheckGuestPlayerSurfaces(true);
             if (Randomizer::CharacterGame(who) != 2) CheckGuestPlayerSurfaces(false);
         }
+    } else if (g_only == "guestgauges") {
+        CheckGuestPlayerGauges();
     } else if (g_only == "guestwater") {
         for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Mario,
                                Randomizer::Character::Smb2Peach}) {

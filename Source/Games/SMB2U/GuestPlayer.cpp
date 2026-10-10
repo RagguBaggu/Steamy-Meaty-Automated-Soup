@@ -65,6 +65,12 @@ constexpr int kRows = 15;             // 240 lines
 constexpr uint8_t kObsel = 0x03;      // Game.cpp's OBSEL: base $6000
 constexpr uint32_t kPlayerGfxBank = 0x2F; // SMB2U_UncompressedGFX_Player
 constexpr uint32_t kPaletteMirror = 0x0B00;
+// The hearts (R6.5): SMB2U_DrawHealthCounter's tiles $80/$82 are in the
+// second global sprite set (VRAM word $6800, as Guest.cpp's banks load it),
+// in sprite rows 9 and 10 of DATA_11BB1C.
+constexpr uint32_t kSpriteGlobal2 = 0x16C000, kSpriteGlobal2Size = 0x1800;
+constexpr uint32_t kDATA_11BB1C = 0x11BB1C;
+constexpr uint32_t kHeartEntries = 4; // OAM entries 0-3: two hearts and two upgrades at most
 constexpr uint32_t kDATA_119B79 = 0x119B79; // the walk's bobbing poses
 constexpr uint8_t kPoseClimb = 0x0A, kPoseDead = 0x07;
 constexpr int kWalkFrameLength = 6;
@@ -92,6 +98,7 @@ public:
         game_->GuestPlayerEngineInit(Game::CharacterGfxSet(character));
         for (uint32_t i = 0; i < kPages * 0xF0; ++i) W8(0x7E2000 + i, kTileEmpty);
         vram_.assign(0x10000, 0x00);
+        for (uint32_t i = 0; i < kSpriteGlobal2Size; ++i) vram_[0xD000 + i] = R8(kSpriteGlobal2 + i);
         colors_.assign(0x100, 0x00);
     }
 
@@ -368,6 +375,22 @@ public:
             o.before = oamOrder_;
             out.push_back(o);
         }
+        // His hearts, where SMB2U draws them (down the screen's left edge),
+        // in front of everything: NumberOfHealthUpgrades + 2 entries.
+        const uint32_t hearts = std::min<uint32_t>(R8(Ram::Player_NumberOfHealthUpgrades) + 2u, kHeartEntries);
+        for (uint32_t e = 0; e < hearts; ++e) {
+            const uint32_t entry = 0x0800 + e * 4;
+            Soup::PPU::GuestObj o;
+            o.x = static_cast<int16_t>(R8(entry));
+            o.y = R8(entry + 1);
+            o.tile = static_cast<uint16_t>(R8(entry + 2) | ((R8(entry + 3) & 0x01) << 8));
+            o.attr = R8(entry + 3);
+            o.large = (R8(0x0A20 + e) & 0x02) != 0;
+            o.bank = bank;
+            o.obsel = kObsel;
+            o.before = 0x00;
+            out.push_back(o);
+        }
     }
 
 private:
@@ -513,6 +536,9 @@ void Game::GuestPlayerEngineInit(uint8_t gfxSet) {
     W8(Ram::Player_CharacterGFXSet, gfxSet);
     LoadCharacterPaletteAndData_CODE_12FA14();
     for (uint32_t i = 0; i < 0x20; ++i) W8(0x0B00 + 0x100 + i, R8(Ram::Player_CurrentCharactersPalette + i));
+    // Rows 9-12, the level's sprite rows (DATA_11BB1C, as the enemy engine's
+    // banks take them): the hearts' two (R6.5).
+    for (uint32_t i = 0; i < 0x80; ++i) W8(0x0B00 + 0x120 + i, R8(kDATA_11BB1C + i));
     W8(Ram::Player_CurrentState, 0x00);
     W8(Ram::Player_CurrentHP, 0x1F);
     W8(Ram::Player_FacingDirection, 0x01);
@@ -530,6 +556,9 @@ void Game::GuestPlayerEngineFrame() {
 void Game::GuestPlayerEngineDraw() {
     for (uint32_t e = 0x20; e <= 0x21; ++e) W8(0x0800 + e * 4 + 1, 0xF0);
     DrawPlayerSprite();
+    // His hearts (R6.5): SMB2U_DrawHealthCounter, as the level's frame runs
+    // it -- OAM entries 0 up, and the hurt flash on his palette.
+    DrawHealthCounter();
 }
 
 void Game::GuestPlayerEngineHurt() { GuestPlayerHurt_CODE_129A52(); }

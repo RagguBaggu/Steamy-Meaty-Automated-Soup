@@ -547,8 +547,14 @@ void Game::DrawPlayerSprite() {
     if (GuestPlayerHostHides()) return; // not in the cartridge: a guest player is drawn instead (GuestPlayerHost.cpp)
     GraphicsEngine(bus_, &cpu_).DrawPlayerSprite();
 }
-void Game::DrawHealthCounter() { GraphicsEngine(bus_, &cpu_).DrawHealthCounter(); }
-void Game::DrawHearts_CODE_13FB47() { GraphicsEngine(bus_, &cpu_).DrawHearts(); }
+void Game::DrawHealthCounter() {
+    GraphicsEngine(bus_, &cpu_).DrawHealthCounter();
+    GuestPlayerHostHidesHearts(); // not in the cartridge: a guest player's own gauge is drawn instead (GuestPlayerHost.cpp)
+}
+void Game::DrawHearts_CODE_13FB47() {
+    GraphicsEngine(bus_, &cpu_).DrawHearts();
+    GuestPlayerHostHidesHearts();
+}
 void Game::BufferCandleFlamePaletteAnimationData() { GraphicsEngine(bus_, &cpu_).CandleFlame(); }
 void Game::BufferGiantPhantoBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).GiantPhanto(); }
 void Game::BufferIceCrystalBGPaletteAnimationData() { GraphicsEngine(bus_, &cpu_).IceCrystal(); }

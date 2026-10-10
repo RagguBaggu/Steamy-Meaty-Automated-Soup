@@ -174,6 +174,10 @@ public:
 
 // The GuGFX bank a guest player's graphics go in: one per character's game.
 constexpr uint8_t PlayerBankFor(uint8_t game) { return static_cast<uint8_t>(56 + game); }
+// The GuGFX bank a guest player's gauge goes in when his own bank has no
+// room for it (R6.5: SMB3's P-meter): 55, between SMB2U's enemy banks
+// (48-54) and the players'.
+constexpr uint8_t kPlayerGaugeBank = 55;
 
 // SMB3's (SMB3/GuestPlayer.cpp): `character` 0 Mario, 1 Luigi.
 std::unique_ptr<PlayerEngine> MakeSmb3PlayerEngine(Soup::Bus& hostBus, Soup::PPU& ppu, uint8_t character);
