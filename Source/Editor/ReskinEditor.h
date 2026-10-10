@@ -35,6 +35,7 @@ public:
         Packs::Game game = Packs::Game::Smb1;
         std::string label;   // as the list shows it ("1-1", a pack level's name)
         std::string spec;    // a cartridge level's play spec ("smb1:1-1")
+        int view = 0;        // the area the capture enters (an index in `areas`; 0: the start)
         int packLevel = -1;  // or a pack level
         struct Area {
             std::string label;
@@ -118,10 +119,15 @@ public:
     void Undo();
     void Redo();
     void Refresh(); // capture again (the draft as its reskin) and preview
+    // Show area `index` of the target's (its tiles and colours, captured in
+    // it). False when there is no such area or it does not load.
+    bool ShowArea(int index);
+    int ShownArea() const { return target_.view; }
     size_t ChangedBytes() const { return draft_ ? draft_->ChangedBytes() : 0; }
     const std::optional<Packs::ReskinDraft>& Draft() const { return draft_; }
     const std::optional<GfxSources>& Sources() const { return sources_; }
     std::string Name() const { return name_; }
+    const std::string& Status() const { return status_; }
 
 private:
     Games::ReskinPatches Patches() const;

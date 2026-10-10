@@ -1,0 +1,13 @@
+# SMASEditor --ui-script: the remap view's area picker ("Showing") on SMB1's
+# 1-1, whose areas are its start ($25), the underground bonus room ($42) and
+# 1-2's start ($40, past the flagpole's pipe). Each is captured in the area
+# itself: entered as a pipe enters it (SMB1 / The Lost Levels), forced in
+# where the map's pick would be (SMB3), or teleported to (SMB2).
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-areas --ui-script Tools/EditorScripts/reskin_areas.txt
+# The same script runs on any tab's first level, and with copy-level first
+# on a pack copy (--ui-tab smb3 / smb2 --ui-select 1).
+wait 10
+reskin-open
+wait 4
+reskin-area 1
+reskin-area 0

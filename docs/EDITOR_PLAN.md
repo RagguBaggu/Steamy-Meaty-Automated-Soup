@@ -3964,7 +3964,24 @@ them, a step and a commit each:
    per channel, index 0 kept). PackCheck `--exgfx` tests the map (a row to
    itself, to itself reversed, near colours). `reskin_edit.txt` matches the
    ExGFX row 3 onto 1-1's row 1, where 14 of 15 colour numbers move.
-3. **Any area:** an area picker in the view.
+3. **Any area.** The view's "Showing" picker captures the sheets and
+   palettes in any of the target's areas (`ReskinEditor::ShowArea`,
+   `Target::view`); the draft is one for all of them. `CaptureGfxSources`
+   gained an `enterArea` step, run once the start is in normal play, after
+   which it waits for normal play in the new area:
+   - SMB1 / The Lost Levels: the area byte entered as a pipe enters it
+     (`DebugEnterArea`; a pack level's areas answer through the pack's
+     level sources).
+   - SMB2: a real teleport. Entrance 0 of the level's table (`$051F`) is
+     made the sublevel's page 0 and the teleport flag (`$0627`) raised, so
+     the game's own sublevel load (`LoadSublevel_CODE_1181B5`) runs,
+     graphics and palette included.
+   - SMB3: the area forced in where the map's pick would be
+     (`DebugForceLevel`), the cartridge's from `Packs::Smb3VanillaAreas`, a
+     pack area's mapped at the scratch place (`Editor::MapSmb3Scratch`).
+   `reskin-area N` checks the view switched and its VRAM is the new
+   area's: on every game's cartridge 1-1 and a pack copy of each, area 1
+   and back to 0 (`Tools/EditorScripts/reskin_areas.txt`).
 4. **Layer 3 and sprite tiles** in the view.
 5. **SMB1's and The Lost Levels' palette cycles** read from ROM, and
    editable.

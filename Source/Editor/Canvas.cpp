@@ -564,6 +564,17 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
     return canvas;
 }
 
+bool MapSmb3Scratch(Soup::Bus& bus, const Packs::Smb3Area& area, uint32_t& level, uint32_t& sprites) {
+    // A Toad house has no list: any list does for the load ($00, $FF).
+    static const std::vector<uint8_t> kNoSprites{0x00, 0xFF};
+    const std::vector<uint8_t>& list = area.sprites.empty() ? kNoSprites : area.sprites;
+    if (area.level.size() > kScratchSpritesAt - kScratchObjectsAt || list.size() > 0x4000) return false;
+    bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
+    bus.MapROMRegion(kScratchSpritesAt, list.data(), list.size());
+    level = kScratchObjectsAt, sprites = kScratchSpritesAt;
+    return true;
+}
+
 std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
                                                   uint8_t tileset, std::string& error) {
     const std::optional<Packs::Smb3AreaData> data = Packs::DecodeSmb3Area(area, tileset, error);
@@ -836,7 +847,7 @@ int GfxSources::Frames(int n) const {
 
 std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
                                             const Games::ForeignStart& start, int frames, std::string& error,
-                                            const std::function<void()>& eachFrame) {
+                                            const std::function<void()>& eachFrame, const std::function<void()>& enterArea) {
     const Packs::Game game = gameX2 == 2   ? Packs::Game::Smb1
                              : gameX2 == 4 ? Packs::Game::Smbll
                              : gameX2 == 6 ? Packs::Game::Smb2u
@@ -878,10 +889,25 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
             });
         }
     };
-    const bool in = EnterLevel(cart, machine, gameX2, start, [&] {
+    bool in = EnterLevel(cart, machine, gameX2, start, [&] {
         armed();
         return Games::PlayerInNormalPlay(gameX2, machine.bus.Wram(), levelRan);
     }, eachFrame);
+    if (in && enterArea) {
+        // Into the area, and normal play there (after a few frames: the way
+        // in -- a fade, a teleport -- starts on the next one).
+        enterArea();
+        in = false;
+        for (int f = 0; f < 1500 && !in; ++f) {
+            machine.input.DebugSetState(0, 0);
+            machine.input.DebugSetState(1, 0);
+            if (eachFrame) eachFrame();
+            levelRan = false;
+            armed();
+            cart.RunFrame();
+            in = f >= 10 && Games::PlayerInNormalPlay(gameX2, machine.bus.Wram(), levelRan);
+        }
+    }
     playing = true;
     for (int f = 0; in && f < frames; ++f) {
         machine.input.DebugSetState(0, 0);

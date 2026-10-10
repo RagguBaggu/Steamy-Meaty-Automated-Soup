@@ -285,10 +285,17 @@ struct GfxSources {
 // `start` entered in game `gameX2` (Cartridge::StartTestLevel), played to
 // normal play and `frames` frames more with nothing held, and its sources
 // recorded. `eachFrame`, when given, runs before each frame (a pack's
-// options). Leaves the cartridge mid-level.
+// options). `enterArea`, when given, runs once the start is in normal play
+// and takes the game into another area (a pipe's way in, a teleport); the
+// capture then waits for normal play there. Leaves the cartridge mid-level.
 std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
                                             const Games::ForeignStart& start, int frames, std::string& error,
-                                            const std::function<void()>& eachFrame = {});
+                                            const std::function<void()>& eachFrame = {},
+                                            const std::function<void()>& enterArea = {});
+// An SMB3 area's level data and sprite list mapped at the editor's scratch
+// place in ROM (as BuildSmb3AreaCanvas draws one), for DebugForceLevel:
+// `level` and `sprites` are where. False when it is too long.
+bool MapSmb3Scratch(Soup::Bus& bus, const Packs::Smb3Area& area, uint32_t& level, uint32_t& sprites);
 // The ROM address of metatile `m`'s 8 bytes (its top-left, bottom-left,
 // top-right and bottom-right tilemap words) in game `gameX2`'s Map16 (SMB3:
 // tileset `tileset`'s, `m` counting the page plane as $100), as each game's

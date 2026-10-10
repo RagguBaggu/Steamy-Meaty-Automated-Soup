@@ -111,6 +111,21 @@ void ReskinEditor::Refresh() {
     dirty_ = true;
 }
 
+bool ReskinEditor::ShowArea(int index) {
+    if (!draft_ || index < 0 || index >= static_cast<int>(target_.areas.size())) return false;
+    const int was = target_.view;
+    target_.view = index;
+    Refresh();
+    if (!status_.empty()) {
+        target_.view = was; // (it did not load: the area shown before, again)
+        const std::string why = status_;
+        Refresh();
+        status_ = why;
+        return false;
+    }
+    return true;
+}
+
 bool ReskinEditor::LoadExGfx(const std::string& path, int bpp, std::string& error) {
     std::optional<Packs::ExGfx> gfx = Packs::LoadExGfx(path, bpp, error);
     if (!gfx) return false;
@@ -526,6 +541,17 @@ void ReskinEditor::Draw(bool* open) {
             }
         }
     }
+    if (target_.areas.size() > 1) {
+        // Which area the sheets and palettes are of (the draft is one for all).
+        ImGui::SetNextItemWidth(260);
+        if (ImGui::BeginCombo("Showing", target_.areas[static_cast<size_t>(target_.view)].label.c_str())) {
+            for (size_t i = 0; i < target_.areas.size(); ++i) {
+                if (ImGui::Selectable(target_.areas[i].label.c_str(), static_cast<int>(i) == target_.view)) ShowArea(static_cast<int>(i));
+            }
+            ImGui::EndCombo();
+        }
+    }
+    ImGui::TextDisabled("Given the reskin when saved:");
     for (size_t i = 0; i < target_.areas.size(); ++i) {
         bool on = i < bound_.size() && bound_[i];
         if (ImGui::Checkbox(target_.areas[i].label.c_str(), &on) && i < bound_.size()) bound_[i] = on;

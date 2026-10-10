@@ -1252,9 +1252,74 @@ int main(int argc, char** argv) {
             Platform::PowerOnCartridge(machine, cart, gameAssets);
             cart->RunFrame();
             std::optional<Editor::GfxSources> got;
+            const bool other = target.view > 0 && target.view < static_cast<int>(target.areas.size());
+            const uint32_t key = other ? target.areas[static_cast<size_t>(target.view)].key : 0;
+            // SMB2: a teleport to sublevel `sub` of the level being played --
+            // entrance 0 of its entrance table ($051F) made the sublevel's
+            // page 0 (CODE_14E30F), and the teleport flag raised.
+            auto teleport = [&](uint8_t sub) {
+                return [&machine, sub] {
+                    machine.bus.Write8(0x7E0537, 0x00);
+                    machine.bus.Write8(0x7E051F, machine.bus.Read8(0x7E0533));
+                    machine.bus.Write8(0x7E0520, static_cast<uint8_t>(sub << 4));
+                    machine.bus.Write8(0x7E0627, 0x01); // Player_TeleportFlag
+                };
+            };
+            // SMB1 / The Lost Levels: area byte `area` entered as a pipe enters one.
+            auto pipe = [&](uint8_t gameX2, uint8_t area, const Games::ForeignStart& s) {
+                return [&, gameX2, area, s] {
+                    const bool hard = gameX2 == 4 && s.world >= 9; // (worlds A-D are hard mode's)
+                    if (gameX2 == 2) cart->Smb1().DebugEnterArea(area, s.world, s.level, 0, hard);
+                    if (gameX2 == 4) cart->Smbll().DebugEnterArea(area, s.world, s.level, 0, hard);
+                };
+            };
             if (target.packLevel < 0) {
                 const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec(target.spec, error);
-                if (request) got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] { OneReskin(reskin); });
+                std::function<void()> enter;
+                uint32_t level3 = 0, sprites3 = 0;
+                uint8_t tileset3 = 0;
+                if (request && other) {
+                    if (request->gameX2 == 2 || request->gameX2 == 4) enter = pipe(request->gameX2, static_cast<uint8_t>(key), request->start);
+                    if (request->gameX2 == 6) enter = teleport(static_cast<uint8_t>(key & 0xFF));
+                    if (request->gameX2 == 8) {
+                        // SMB3: the second area forced in where the map's pick would be.
+                        for (const Packs::Smb3VanillaAreaRef& a : Packs::Smb3VanillaAreas(machine.bus)) {
+                            if (a.level == key) level3 = a.level, sprites3 = a.sprites, tileset3 = a.tileset;
+                        }
+                        if (level3 == 0) {
+                            error = "its second area is not one of the cartridge's";
+                            return std::nullopt;
+                        }
+                    }
+                }
+                bool forced = false;
+                if (request) {
+                    got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] {
+                        OneReskin(reskin);
+                        if (level3 != 0 && !forced && cart->ActiveGameX2() == 8) {
+                            cart->Smb3().DebugForceLevel(level3, sprites3, tileset3);
+                            forced = true;
+                        }
+                    }, enter);
+                }
+            } else if (pack && other && pack->levels[static_cast<size_t>(target.packLevel)].game == Packs::Game::Smb3) {
+                // An SMB3 pack level's other area: its bytes at the scratch
+                // place, forced in from 1-1's start, with the draft.
+                const Packs::Level& level = pack->levels[static_cast<size_t>(target.packLevel)];
+                const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec("smb3:1-1", error);
+                uint32_t level3 = 0, sprites3 = 0;
+                if (request && key < level.smb3Areas.size() && Editor::MapSmb3Scratch(machine.bus, level.smb3Areas[key], level3, sprites3)) {
+                    bool forced = false;
+                    got = Editor::CaptureGfxSources(*cart, machine, 8, request->start, 80, error, [&] {
+                        OneReskin(reskin);
+                        if (!forced && cart->ActiveGameX2() == 8) {
+                            cart->Smb3().DebugForceLevel(level3, sprites3, level.smb3Tileset);
+                            forced = true;
+                        }
+                    });
+                } else if (request) {
+                    error = "the area is too long to load";
+                }
             } else if (pack) {
                 Packs::Pack copy = *pack;
                 if (target.packLevel < static_cast<int>(copy.levels.size())) {
@@ -1275,7 +1340,16 @@ int main(int argc, char** argv) {
                 const std::shared_ptr<const Packs::Installed> installed = Packs::Installed::Install(copy, machine.bus, error, &assets);
                 const std::optional<Games::ForeignRequest> request =
                     installed ? Packs::RequestForLevel(machine.bus, copy, target.packLevel) : std::nullopt;
-                if (request) got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] { SetPackOptions(*installed); });
+                // Another area: SMB1 / The Lost Levels' by its area byte, as a
+                // pipe enters it (the pack's level sources answer for it), and
+                // SMB2's sublevel by a teleport.
+                std::function<void()> enter;
+                if (request && other) {
+                    const Packs::Level& level = copy.levels[static_cast<size_t>(target.packLevel)];
+                    if (key < level.smbAreas.size()) enter = pipe(request->gameX2, level.smbAreas[key].areaByte, request->start);
+                    if (key < level.smb2Areas.size()) enter = teleport(static_cast<uint8_t>(key));
+                }
+                if (request) got = Editor::CaptureGfxSources(*cart, machine, request->gameX2, request->start, 80, error, [&] { SetPackOptions(*installed); }, enter);
             }
             Platform::PowerOnCartridge(machine, cart, gameAssets);
             cart->RunFrame();
@@ -4198,6 +4272,17 @@ int main(int argc, char** argv) {
                 char what[120];
                 std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put over the level's tile $%03X", ex, w, h, tile);
                 scriptCheck(reskinEditor.Assign(ex, tile, w, h, frame), what);
+            } else if (op == "reskin-area") {
+                // reskin-area N: the view shows the target's area N, captured in it (its VRAM not the area's before).
+                const int n = number();
+                const std::vector<uint8_t> before = reskinEditor.Sources() ? reskinEditor.Sources()->vramBytes : std::vector<uint8_t>();
+                const bool ok = reskinEditor.ShowArea(n);
+                const std::vector<uint8_t> after = reskinEditor.Sources() ? reskinEditor.Sources()->vramBytes : std::vector<uint8_t>();
+                size_t differ = 0;
+                for (size_t i = 0; i < before.size() && i < after.size(); ++i) differ += before[i] != after[i];
+                scriptCheck(ok && reskinEditor.ShownArea() == n && differ > 0,
+                            "the view shows area " + std::to_string(n) + " (" + std::to_string(differ) + " VRAM bytes not the last area's)" +
+                                (ok ? "" : ": " + reskinEditor.Status()));
             } else if (op == "reskin-match") {
                 // reskin-match ROW EXROW: assigns matched to the sheet's row ROW from the ExGFX row EXROW; reskin-match off.
                 std::string first;
