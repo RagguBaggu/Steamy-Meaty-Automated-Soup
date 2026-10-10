@@ -103,6 +103,11 @@ public:
     // see what the game actually uploaded rather than inferring it from
     // the screen.
     const uint8_t* DebugVRAM() const { return vram_.data(); }    // 0x10000, byte-addressed
+    // For a host, not a game: bytes written into VRAM directly, at a byte
+    // address (wrapping at 64 KB), touching no port or register.
+    void WriteVramBytes(uint32_t byteAddress, const uint8_t* bytes, size_t count) {
+        for (size_t i = 0; i < count; ++i) vram_[(byteAddress + i) & 0xFFFF] = bytes[i];
+    }
     const uint8_t* DebugCGRAM() const { return cgram_.data(); }  // 512
     const uint8_t* DebugOAM() const { return oam_.data(); }      // 544
     // The VRAM word the data port writes next (VMAIN's rotation applied).

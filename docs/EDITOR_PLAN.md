@@ -3982,8 +3982,34 @@ them, a step and a commit each:
    `reskin-area N` checks the view switched and its VRAM is the new
    area's: on every game's cartridge 1-1 and a pack copy of each, area 1
    and back to 0 (`Tools/EditorScripts/reskin_areas.txt`).
-4. **Layer 3 and sprite tiles** in the view.
-5. **SMB1's and The Lost Levels' palette cycles** read from ROM, and
-   editable.
+4. **Layer 3 and sprite tiles.** The left sheet picks the level's BG,
+   Layer 3 (2bpp, BG3's character base) or sprite tiles (OAM's numbers,
+   512, at OBSEL's two tables); `GfxSources` knows each layer's bases
+   (`ByteAt`, `TileByte(layer, ...)`), and Assign, TileBytes, the sheet and
+   the matching follow the layer (a Layer 3 row is four colours; the
+   sprites' palettes are rows 8-15). SMB1's and The Lost Levels' sprite and
+   player graphics are patchable regions now (the ending's still are not).
+   **A real gap came out of it:** SMB1 and The Lost Levels upload three
+   blobs only at boot -- the FG global tiles at VRAM `$1000`, the sprite
+   global tiles at `$6000`, Layer 3 at `$5000` -- before any area's reskin
+   is applied, so a reskin of them never reached the screen (E6's tests
+   only ever used per-level tiles; the sprite tiles happen to be re-sent at
+   each reset). `ReskinBootGraphics` (`Guest/SmbReskinTags.inc`) copies the
+   three again from the ROM as the reskin has it whenever the area's
+   reskin changes (`ApplyLevelSource`), through `Soup::PPU::WriteVramBytes`
+   (a host write: no port, no register). With no pack the reskin never
+   changes, so it never runs. `reskin_layers.txt` reskins a global sprite
+   tile and a Layer 3 tile and plays 1-1: both in VRAM (the Layer 3 one
+   failed before the fix).
+5. **Palette cycles.** SMB1's and The Lost Levels' palette engine reads its
+   tables from ROM now, not from the port's transcription: two new
+   manifest entries per game (`SMB1_PaletteCycleTables` / `...B`,
+   `SMBLL_...`; **re-import the ROM once**), byte-checked against the
+   transcription they replace, and the whole-state gate is IDENTICAL
+   (154/154). They are palette regions, and the view's "Palette cycles"
+   section edits every step's colours (`Packs::PaletteCycles`: coins, the
+   ? block, the cave, the bonus room, the storm). `reskin_cycles.txt`
+   makes the coin's colour `$13` magenta in its three steps and sees CGRAM
+   cycle to it in 1-1.
 6. **The canvas draws banked tiles.**
 7. **Tiles by use.**

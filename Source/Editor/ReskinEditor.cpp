@@ -100,11 +100,7 @@ void ReskinEditor::Refresh() {
         status_ = "The level did not load: " + error;
     } else {
         sources_ = std::move(captured);
-        tiles_ = 0;
-        for (int n = 0; n < 0x400; ++n) {
-            if (sources_->Frames(n) > 0) tiles_ = n + 1;
-        }
-        tiles_ = (tiles_ + kSheetWide - 1) / kSheetWide * kSheetWide;
+        tiles_ = LayerTiles();
         status_.clear();
     }
     if (host_.preview) host_.preview(target_, Patches());
@@ -170,20 +166,38 @@ void ReskinEditor::Redo() {
     dirty_ = true;
 }
 
+int ReskinEditor::LayerTiles() const {
+    if (!sources_) return 0;
+    const int most = layer_ == GfxLayer::Sprites ? 0x200 : 0x400;
+    int tiles = 0;
+    for (int n = 0; n < most; ++n) {
+        if (sources_->Frames(layer_, n) > 0) tiles = n + 1;
+    }
+    return (tiles + kSheetWide - 1) / kSheetWide * kSheetWide;
+}
+
+uint16_t ReskinEditor::LayerColour(int index) const {
+    if (layer_ == GfxLayer::Layer3) {
+        const int c = viewRow_ * 4 + (index & 3); // (a 2bpp row: four colours)
+        return RowColour(c / 16, c % 16);
+    }
+    return RowColour(PaletteBase() + viewRow_, index);
+}
+
 bool ReskinEditor::TileFromRom(int n) const {
     if (!sources_) return false;
-    for (int k = 0; k < 32; ++k) {
-        if (!sources_->TileByte(n, k)) return false;
+    for (int k = 0; k < GfxSources::TileSize(layer_); ++k) {
+        if (!sources_->TileByte(layer_, n, k)) return false;
     }
     return true;
 }
 
 std::vector<uint8_t> ReskinEditor::TileBytes(int n, int frame) const {
-    std::vector<uint8_t> out(32, 0);
+    std::vector<uint8_t> out(static_cast<size_t>(GfxSources::TileSize(layer_)), 0);
     if (!sources_ || !draft_) return out;
-    for (int k = 0; k < 32; ++k) {
-        const uint32_t at = sources_->TileByte(n, k, static_cast<size_t>(std::max(frame, 0)));
-        const size_t v = (static_cast<size_t>(sources_->charBase) * 2 + static_cast<size_t>(n) * 32 + static_cast<size_t>(k)) & 0xFFFF;
+    for (int k = 0; k < GfxSources::TileSize(layer_); ++k) {
+        const uint32_t at = sources_->TileByte(layer_, n, k, static_cast<size_t>(std::max(frame, 0)));
+        const size_t v = sources_->ByteAt(layer_, n, k);
         out[static_cast<size_t>(k)] = at ? draft_->Byte(at) : (v < sources_->vramBytes.size() ? sources_->vramBytes[v] : 0);
     }
     return out;
@@ -203,14 +217,16 @@ bool ReskinEditor::Assign(int exTile, int tile, int w, int h, int frame) {
     for (int dy = 0; dy < h; ++dy) {
         for (int dx = 0; dx < w; ++dx) {
             const int e = exTile + dy * kSheetWide + dx, t = tile + dy * kSheetWide + dx;
-            // The ExGFX tile as 4bpp (a 2bpp file's indexes 0-3), matched.
+            // The ExGFX tile in the layer's depth (a 2bpp file's indexes 0-3;
+            // a 4bpp tile into Layer 3 keeps its indexes' low two bits), matched.
+            const int size = GfxSources::TileSize(layer_);
             std::vector<uint8_t> bytes(32);
             std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
             for (uint8_t& v : px) v = map[v & 15];
-            Packs::EncodeTile(px, 4, bytes.data());
-            const int frames = sources_->Frames(t);
+            Packs::EncodeTile(px, LayerBpp(), bytes.data());
+            const int frames = sources_->Frames(layer_, t);
             for (int f = frame < 0 ? 0 : frame; f < (frame < 0 ? frames : frame + 1); ++f) {
-                for (int k = 0; k < 32; ++k) draft_->SetByte(sources_->TileByte(t, k, static_cast<size_t>(f)), bytes[static_cast<size_t>(k)]);
+                for (int k = 0; k < size; ++k) draft_->SetByte(sources_->TileByte(layer_, t, k, static_cast<size_t>(f)), bytes[static_cast<size_t>(k)]);
             }
         }
     }
@@ -225,9 +241,9 @@ std::array<uint8_t, 16> ReskinEditor::MatchMap() const {
     std::array<uint16_t, 16> from{}, to{};
     for (int i = 0; i < 16; ++i) {
         from[static_cast<size_t>(i)] = exPal_.colours[static_cast<size_t>(exViewRow_ * 16 + i)];
-        to[static_cast<size_t>(i)] = RowColour(viewRow_, i);
+        to[static_cast<size_t>(i)] = LayerColour(i);
     }
-    return Packs::NearestColourMap(from, to);
+    return Packs::NearestColourMap(from, to, layer_ == GfxLayer::Layer3 ? 4 : 16);
 }
 
 int ReskinEditor::AddPage(bool sprites) {
@@ -322,6 +338,23 @@ bool ReskinEditor::Skin(uint16_t id, int page) {
     Change();
     draft_->SetSpriteSkin(id, page);
     return true;
+}
+
+uint16_t ReskinEditor::CycleColour(int cycle, int row, int column) const {
+    const std::vector<Packs::PaletteCycle>& cycles = Packs::PaletteCycles(target_.game);
+    if (!draft_ || cycle < 0 || cycle >= static_cast<int>(cycles.size())) return 0;
+    return draft_->Word(cycles[static_cast<size_t>(cycle)].At(row, column));
+}
+
+bool ReskinEditor::SetCycleColour(int cycle, int row, int column, uint16_t colour) {
+    const std::vector<Packs::PaletteCycle>& cycles = Packs::PaletteCycles(target_.game);
+    if (!draft_ || cycle < 0 || cycle >= static_cast<int>(cycles.size())) return false;
+    const Packs::PaletteCycle& c = cycles[static_cast<size_t>(cycle)];
+    if (row < 0 || row >= c.rows || column < 0 || column >= c.columns) return false;
+    Change();
+    const bool ok = draft_->SetColour(c.At(row, column), colour);
+    dirty_ = true;
+    return ok;
 }
 
 uint16_t ReskinEditor::RowColour(int row, int index) const {
@@ -469,13 +502,13 @@ void ReskinEditor::Rebuild() {
             tiles_, kSheetWide,
             [&](int n) {
                 const std::vector<uint8_t> b = TileBytes(n, frame_);
-                std::array<uint8_t, 64> px = Packs::DecodeTile(b.data(), 4);
+                std::array<uint8_t, 64> px = Packs::DecodeTile(b.data(), LayerBpp());
                 if (!TileFromRom(n)) {
                     for (uint8_t& v : px) v = v ? 0xFF : 0; // not the ROM's: drawn dim below
                 }
                 return px;
             },
-            [&](uint8_t v) { return v == 0xFF ? 0xFF505050u : Packs::Rgba(RowColour(viewRow_, v)); });
+            [&](uint8_t v) { return v == 0xFF ? 0xFF505050u : Packs::Rgba(LayerColour(v)); });
         levelTexture_ = Platform::MakeTexture(rgba.data(), kSheetWide * 8, std::max(tiles_ / kSheetWide, 1) * 8);
         dirty_ = false;
     }
@@ -563,16 +596,25 @@ void ReskinEditor::Draw(bool* open) {
     // The level's tiles, or a page's (E9: tiles past VRAM).
     ImGui::BeginGroup();
     {
-        std::vector<std::string> labels = {"The level's tiles"};
-        std::vector<int> values = {0};
+        // (The level's three layers are sheet 0 with layer_ set; a page is
+        // its sheet number.)
+        constexpr int kLayer3 = 0x10000, kSprites = 0x10001;
+        std::vector<std::string> labels = {"The level's BG tiles", "Its Layer 3 tiles", "Its sprite tiles"};
+        std::vector<int> values = {0, kLayer3, kSprites};
         for (int p = 1; p <= draft_->Pages(false); ++p) labels.push_back("BG page " + std::to_string(p)), values.push_back(p);
         for (int p = 1; p <= draft_->Pages(true); ++p) labels.push_back("Sprite page " + std::to_string(p)), values.push_back(-p);
+        const int now = sheet_ != 0 ? sheet_ : layer_ == GfxLayer::Layer3 ? kLayer3 : layer_ == GfxLayer::Sprites ? kSprites : 0;
         int pick = 0;
-        for (size_t i = 0; i < values.size(); ++i) pick = values[i] == sheet_ ? static_cast<int>(i) : pick;
+        for (size_t i = 0; i < values.size(); ++i) pick = values[i] == now ? static_cast<int>(i) : pick;
         ImGui::SetNextItemWidth(170);
         if (ImGui::BeginCombo("##sheet", labels[static_cast<size_t>(pick)].c_str())) {
             for (size_t i = 0; i < labels.size(); ++i) {
-                if (ImGui::Selectable(labels[i].c_str(), static_cast<int>(i) == pick)) sheet_ = values[i], dirty_ = true;
+                if (!ImGui::Selectable(labels[i].c_str(), static_cast<int>(i) == pick)) continue;
+                if (values[i] == 0 || values[i] == kLayer3 || values[i] == kSprites) {
+                    SetLayer(values[i] == kLayer3 ? GfxLayer::Layer3 : values[i] == kSprites ? GfxLayer::Sprites : GfxLayer::Bg);
+                } else {
+                    sheet_ = values[i], dirty_ = true;
+                }
             }
             ImGui::EndCombo();
         }
@@ -632,7 +674,7 @@ void ReskinEditor::Draw(bool* open) {
             const ImVec2 m = ImGui::GetMousePos();
             const int n = static_cast<int>((m.y - at.y) / (8 * kScale)) * kSheetWide + static_cast<int>((m.x - at.x) / (8 * kScale));
             if (n >= 0 && n < tiles_) {
-                const uint32_t src = sources_ ? sources_->TileByte(n, 0, static_cast<size_t>(frame_)) : 0;
+                const uint32_t src = sources_ ? sources_->TileByte(layer_, n, 0, static_cast<size_t>(frame_)) : 0;
                 const Packs::GfxRegion* region = src ? Packs::GfxRegionOf(target_.game, src, 1) : nullptr;
                 ImGui::SetTooltip("Tile $%03X%s%s\n%s", n, region ? "  from " : "  not the ROM's", region ? region->name.c_str() : "",
                                   Frames(n) > 1 ? (std::to_string(Frames(n)) + " frames").c_str() : "");
@@ -642,7 +684,7 @@ void ReskinEditor::Draw(bool* open) {
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && TileFromRom(n)) {
                     Change();
                     for (int f = 0; f < Frames(n); ++f) {
-                        for (int k = 0; k < 32; ++k) draft_->Revert(sources_->TileByte(n, k, static_cast<size_t>(f)), 1);
+                        for (int k = 0; k < GfxSources::TileSize(layer_); ++k) draft_->Revert(sources_->TileByte(layer_, n, k, static_cast<size_t>(f)), 1);
                     }
                     dirty_ = true;
                 }
@@ -709,11 +751,12 @@ void ReskinEditor::Draw(bool* open) {
     }
     ImGui::EndChild();
 
-    // Palettes: the level's rows 0-7 (the ROM's colours are editable) and
-    // the ExGFX palette's.
-    ImGui::SeparatorText("Palettes");
-    for (int r = 0; r < 8; ++r) {
-        ImGui::Text("%d", r);
+    // Palettes: the level's rows 0-7, or the sprites' 8-15 (the ROM's
+    // colours are editable), and the ExGFX palette's.
+    ImGui::SeparatorText(layer_ == GfxLayer::Sprites && sheet_ == 0 ? "Palettes (the sprites' rows 8-15)" : "Palettes");
+    const int base = sheet_ == 0 ? PaletteBase() : 0;
+    for (int r = base; r < base + 8; ++r) {
+        ImGui::Text("%2d", r);
         for (int c = 0; c < 16; ++c) {
             ImGui::SameLine(0, 1);
             const uint32_t rgba = Packs::Rgba(RowColour(r, c));
@@ -755,9 +798,43 @@ void ReskinEditor::Draw(bool* open) {
     ImGui::SameLine();
     ImGui::BeginDisabled(!exPalLoaded_);
     if (ImGui::Button("Copy colours 1-15")) {
-        if (!SetRow(rowTarget_, rowSource_)) status_ = "Not that row: some of its colours are not the ROM's.";
+        if (!SetRow(base + rowTarget_, rowSource_)) status_ = "Not that row: some of its colours are not the ROM's.";
     }
     ImGui::EndDisabled();
+
+    // The palette engine's cycles (SMB1 / The Lost Levels): each step's
+    // colours, editable as the rows are.
+    const std::vector<Packs::PaletteCycle>& cycles = Packs::PaletteCycles(target_.game);
+    if (!cycles.empty() && ImGui::CollapsingHeader("Palette cycles")) {
+        ImGui::TextDisabled("The colours the game cycles through, step by step, in place of the rows' own.");
+        for (size_t i = 0; i < cycles.size(); ++i) {
+            const Packs::PaletteCycle& c = cycles[i];
+            ImGui::PushID(static_cast<int>(1000 + i));
+            ImGui::TextUnformatted(c.name.c_str());
+            for (int r = 0; r < c.rows; ++r) {
+                ImGui::Text("  %d", r + 1);
+                for (int k = 0; k < c.columns; ++k) {
+                    ImGui::SameLine(0, 1);
+                    const uint32_t rgba = Packs::Rgba(CycleColour(static_cast<int>(i), r, k));
+                    const ImVec4 col(static_cast<float>(rgba & 0xFF) / 255.f, static_cast<float>((rgba >> 8) & 0xFF) / 255.f,
+                                     static_cast<float>((rgba >> 16) & 0xFF) / 255.f, 1.0f);
+                    ImGui::PushID(r * 16 + k);
+                    if (ImGui::ColorButton("##c", col, ImGuiColorEditFlags_NoTooltip, ImVec2(12, 12))) ImGui::OpenPopup("edit");
+                    if (ImGui::BeginPopup("edit")) {
+                        float f[3] = {col.x, col.y, col.z};
+                        if (ImGui::ColorPicker3("##p", f)) {
+                            SetCycleColour(static_cast<int>(i), r, k,
+                                           Packs::SnesColour(static_cast<uint8_t>(f[0] * 255), static_cast<uint8_t>(f[1] * 255),
+                                                             static_cast<uint8_t>(f[2] * 255)));
+                        }
+                        ImGui::EndPopup();
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::PopID();
+        }
+    }
 
     // Map16: a metatile's four tilemap words.
     ImGui::SeparatorText("Map16");

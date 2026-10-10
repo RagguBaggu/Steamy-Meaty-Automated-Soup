@@ -269,9 +269,14 @@ LevelCanvas RenderMapTiles(const MapGraphics& look);
 //  - Palettes: each CGRAM byte's ROM source, as the game's palette load
 //    copied it (the games' DebugPaletteSources).
 //  - Map16: Map16EntryAddress.
+// Which of a level's tiles: BG1/BG2's (4bpp), Layer 3's (2bpp) or the
+// sprites' (4bpp, 512 by OAM tile number).
+enum class GfxLayer : uint8_t { Bg, Layer3, Sprites };
 struct GfxSources {
-    uint8_t gameX2 = 0;   // 2 SMB1, 4 The Lost Levels, 8 SMB3
+    uint8_t gameX2 = 0;   // 2 SMB1, 4 The Lost Levels, 6 SMB2, 8 SMB3
     uint32_t charBase = 0; // BG1's character base, a VRAM word address
+    uint32_t layer3Base = 0;             // BG3's (words)
+    uint32_t objBase = 0, objSecond = 0; // the OBJ name base and its second table, OBSEL's (words)
     uint8_t tileset = 0;  // SMB3: $070A
     std::vector<std::vector<uint32_t>> vram; // per VRAM byte (0x10000)
     std::vector<uint32_t> lastVram;          // per VRAM byte: the last address (0: none)
@@ -281,6 +286,11 @@ struct GfxSources {
     // byte's list; past a list's end, its last).
     uint32_t TileByte(int n, int k, size_t frame = 0) const;
     int Frames(int n) const; // how many addresses tile n's bytes had at most
+    // The same for any layer's tile `n`, byte `k` (of TileSize).
+    static int TileSize(GfxLayer layer) { return layer == GfxLayer::Layer3 ? 16 : 32; }
+    size_t ByteAt(GfxLayer layer, int n, int k) const; // its VRAM byte address
+    uint32_t TileByte(GfxLayer layer, int n, int k, size_t frame = 0) const;
+    int Frames(GfxLayer layer, int n) const;
 };
 // `start` entered in game `gameX2` (Cartridge::StartTestLevel), played to
 // normal play and `frames` frames more with nothing held, and its sources

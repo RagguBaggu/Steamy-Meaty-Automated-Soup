@@ -1,0 +1,27 @@
+# SMASEditor --ui-script: the remap view's Layer 3 and sprite tiles on SMB1's
+# 1-1 -- a sprite tile of the global set (VRAM $6000 on, uploaded at a
+# reset) and a Layer 3 tile (2bpp), then 1-1 played with them.
+#   SMASEditor --make-exgfx build/ew/exgfx
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-layers --ui-script Tools/EditorScripts/reskin_layers.txt
+wait 10
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+reskin-layer sprites
+reskin-assign 0 0x40
+expect-reskin-tile 0x40 0
+reskin-layer layer3
+reskin-assign 1 0x10
+expect-reskin-tile 0x10 1
+reskin-save Layers
+save
+wait 4
+reskin-close
+wait 6
+play
+run-game 400
+expect-playing
+expect-vram-layer-tile sprites 0x40 0
+expect-vram-layer-tile layer3 0x10 1
+stop
+wait 4

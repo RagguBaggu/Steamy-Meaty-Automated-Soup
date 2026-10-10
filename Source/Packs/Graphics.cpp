@@ -26,8 +26,9 @@ std::vector<GfxRegion> SmbRegions(bool smbll) {
         const std::string_view name = e.name;
         const bool smb1Gfx = name.rfind("SMB1_GFX_", 0) == 0, smbllGfx = name.rfind("SMBLL_GFX_", 0) == 0;
         if (!smb1Gfx && !smbllGfx) continue;
-        // Not the player's, the sprites' or the ending's (E6 is backgrounds).
-        if (Has(name, "_Player_") || Has(name, "_Sprite_") || Has(name, "_Ending")) continue;
+        // Not the ending's. (The player's and the sprites' are since the remap
+        // view's sprite sheet: DMAed raw from ROM like the backgrounds.)
+        if (Has(name, "_Ending")) continue;
         // The other game's own blobs (SMB1_GFX_FG_SMBLL_GlobalTiles is The
         // Lost Levels'); the shared ones are either's.
         if (smbll ? Has(name, "_SMB1_") : (smbllGfx || Has(name, "_SMBLL_"))) continue;
@@ -36,6 +37,8 @@ std::vector<GfxRegion> SmbRegions(bool smbll) {
     const char* game = smbll ? "SMBLL_" : "SMB1_";
     AddEntry(out, std::string(game) + "PaletteColorPool", GfxKind::Palette);
     AddEntry(out, std::string(game) + (smbll ? "BackAreaColors" : "BackAreaFlashColors"), GfxKind::Palette);
+    AddEntry(out, std::string(game) + "PaletteCycleTables", GfxKind::Palette);
+    AddEntry(out, std::string(game) + "PaletteCycleTablesB", GfxKind::Palette);
     AddEntry(out, std::string(game) + "Map16Tables", GfxKind::Map16);
     return out;
 }
@@ -101,6 +104,25 @@ const std::vector<GfxRegion>& GfxRegions(Game game) {
         case Game::Smb2u: return smb2;
         default: return none;
     }
+}
+
+const std::vector<PaletteCycle>& PaletteCycles(Game game) {
+    // SMB1's addresses (bank $05's -$51 region); The Lost Levels' are the
+    // same tables in bank $0F (its own -$51 region), two runs as SMB1's.
+    auto make = [](uint32_t first, uint32_t second) {
+        return std::vector<PaletteCycle>{
+            {"Coin, colours $13-$15 (a step each 8 frames)", first + 0x00, 3, 3, 4},
+            {"Coin, colours $16-$18", first + 0x18, 3, 3, 4},
+            {"? block, colours $19-$1B (each 4 frames)", first + 0x30, 3, 3, 4},
+            {"Coin, colours $05-$07", first + 0x48, 3, 3, 4},
+            {"Cave, colours $73-$78 (8 steps)", first + 0x60, 8, 6, 8},
+            {"Bonus room, colours $73 $74 $7D $7E $7F (a row each, 8 steps)", second + 0x00, 5, 8, 8},
+            {"Storm sky, colours $71-$74 (8 steps)", second + 0x50, 8, 4, 4},
+            {"Storm flash, colours $7E $7F (8 steps)", second + 0x90, 8, 2, 2},
+        };
+    };
+    static const std::vector<PaletteCycle> smb1 = make(0x05E2DF, 0x05E4D7), smbll = make(0x0FEC55, 0x0FEE52), none;
+    return game == Game::Smb1 ? smb1 : game == Game::Smbll ? smbll : none;
 }
 
 const GfxRegion* GfxRegionOf(Game game, uint32_t address, size_t size) {

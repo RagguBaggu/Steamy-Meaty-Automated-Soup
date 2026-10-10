@@ -320,6 +320,12 @@ public:
     // Not in the cartridge: a pack reskin's banked metatiles on screen,
     // tagged with its pages (docs/EDITOR_PLAN.md, E9).
     void UpdateReskinTags();
+    // The graphics the game uploads only at boot -- the FG global tiles at
+    // VRAM $1000, the sprite global tiles at $6000, Layer 3 at $5000 --
+    // copied again from the ROM as the area's reskin has it, when that
+    // reskin changes (ApplyLevelSource). Not in the cartridge: with no pack
+    // the reskin never changes.
+    void ReskinBootGraphics();
     // And its skinned sprites' OAM entries (E9 step 4): bracketing each
     // sprite slot, and sent with the OAM.
     void SkinBeginSpriteFrame();
@@ -1278,6 +1284,7 @@ private:
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
     ReskinPatches reskinBanks_; // the reskin whose pages are the PPU's pack banks (E9)
     bool reskinTagsSent_ = false; // UpdateReskinTags: tags are set and must be cleared
+    const void* reskinBoot_ = nullptr; // the reskin the boot graphics in VRAM are of (ReskinBootGraphics)
     // The skinned sprites (SmbReskinTags.inc): port state, not WRAM.
     bool skinLive_ = false, skinTagsSent_ = false;
     std::array<uint8_t, 512> skinOamBefore_{};

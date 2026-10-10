@@ -110,6 +110,12 @@ constexpr std::array kManifest = {
     Entry{Game::SMB1, "SMB1_PaletteOffsetTable", 0x04AE3F, 0x84, R},   // 66 word offsets into the pool
     Entry{Game::SMB1, "SMB1_PaletteColorPool", 0x04AEC3, 0x7C0, R},    // DATA_04AEC3 + DATA_04B623 (the last three rows), up to DATA_04B683
     Entry{Game::SMB1, "SMB1_BackAreaFlashColors", 0x0499ED, 0x10, R},  // DATA_0499ED, 8 colors
+    // The palette engine's cycles (SMB1_HandlePaletteAnimations), bank $05's
+    // -$51 region: DATA_05E330-DATA_05E378 (coins, ? block) and DATA_05E390
+    // (the cave) up to its code; DATA_05E528-DATA_05E568 (the bonus room),
+    // DATA_05E578 (8-4's sky) and DATA_05E5B8 (its flash).
+    Entry{Game::SMB1, "SMB1_PaletteCycleTables", 0x05E2DF, 0xE0, R},
+    Entry{Game::SMB1, "SMB1_PaletteCycleTablesB", 0x05E4D7, 0xB0, R},
     Entry{Game::SMB1, "SMB1_PlayerPalettes", 0x0499FD, 0x80, R},       // DATA_0499FD, 4 palettes x 16 colors
     // Static tilemaps: the ending screen (incbin Tilemap_1AE800.bin) and
     // the Layer 3 cloud background (SMB1_Layer3CloudBGTilemap, 192 words).
@@ -334,6 +340,10 @@ constexpr std::array kManifest = {
     Entry{Game::SMBLL, "SMBLL_LevelPaletteIndexes", 0x0E93B8, 0x470, R},
     Entry{Game::SMBLL, "SMBLL_PaletteOffsetTable", 0x0EACA3, 0x84, R},
     Entry{Game::SMBLL, "SMBLL_PaletteColorPool", 0x0EAD27, 0x760, R},
+    // The palette engine's cycles (CODE_0FED86), bank $0F's -$51 region:
+    // DATA_0FECA6-DATA_0FED06, and DATA_0FEEA3-DATA_0FEF33 -- SMB1's bytes.
+    Entry{Game::SMBLL, "SMBLL_PaletteCycleTables", 0x0FEC55, 0xE0, R},
+    Entry{Game::SMBLL, "SMBLL_PaletteCycleTablesB", 0x0FEE52, 0xB0, R},
     Entry{Game::SMBLL, "SMBLL_BackAreaColors", 0x0E9828, 0x10, R},
     Entry{Game::SMBLL, "SMBLL_PlayerPalettes", 0x0E9838, 0x80, R},
     // DATA_0DC19C (line 13492), unshifted: the five 16-colour star-power

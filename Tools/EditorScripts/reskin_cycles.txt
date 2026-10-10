@@ -1,0 +1,20 @@
+# SMASEditor --ui-script: SMB1's palette cycles in the remap view -- the
+# coin's colour $13 made magenta in all three of its steps, then 1-1 played:
+# the palette engine, reading its tables from the ROM, cycles it in.
+#   SMASEditor --ui-tab smb1 --ui-pack build/ew/ui-cycles --ui-script Tools/EditorScripts/reskin_cycles.txt
+wait 10
+reskin-open
+wait 4
+reskin-cycle 0 0 0 0x7C1F
+reskin-cycle 0 1 0 0x7C1F
+reskin-cycle 0 2 0 0x7C1F
+expect-reskin-bytes 6
+reskin-save Magenta_Coins
+reskin-close
+wait 6
+play
+run-game 400
+expect-playing
+expect-cgram-colour 0x13 0x7C1F 60
+stop
+wait 4

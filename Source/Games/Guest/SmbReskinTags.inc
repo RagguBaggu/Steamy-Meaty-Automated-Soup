@@ -11,6 +11,23 @@
 // column is on screen. Not in the cartridge: with no banked metatile no tag
 // is ever set.
 
+void Game::ReskinBootGraphics() {
+    // (As the boot's three DMAs: $4000, $4000 and $800 bytes.)
+    const std::array<std::pair<uint32_t, uint32_t>, 3> uploads{{
+        {kROM_GFX_FG_GlobalTiles, 0x1000},
+        {kROM_GFX_Sprite_GlobalTiles, 0x6000},
+        {kROM_GFX_Layer3, 0x5000},
+    }};
+    const std::array<size_t, 3> sizes{0x4000, 0x4000, 0x0800};
+    std::vector<uint8_t> bytes;
+    for (size_t i = 0; i < uploads.size(); ++i) {
+        bytes.resize(sizes[i]);
+        for (size_t k = 0; k < sizes[i]; ++k) bytes[k] = bus_.Read8(uploads[i].first + static_cast<uint32_t>(k));
+        ppu_.WriteVramBytes(uploads[i].second * 2, bytes.data(), bytes.size());
+    }
+    reskinBoot_ = reskin_.get();
+}
+
 void Game::UpdateReskinTags() {
     std::vector<Soup::PPU::BgGuestTag> tags;
     if (reskin_ && !reskin_->banked.empty() && gameMode_ == 0x01 && currentState_ >= 0x02) {

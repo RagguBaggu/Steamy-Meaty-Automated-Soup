@@ -84,6 +84,10 @@ public:
     // Row `row`'s colours 1-15 from the ExGFX palette's row `exRow`.
     bool SetRow(int row, int exRow);
     bool SetColour(int row, int index, uint16_t colour);
+    // A palette cycle's colour (Packs::PaletteCycles: cycle `cycle`, its row
+    // and column), as the draft has it, and set.
+    uint16_t CycleColour(int cycle, int row, int column) const;
+    bool SetCycleColour(int cycle, int row, int column, uint16_t colour);
     // Metatile `m`'s quadrant `q` (0 top-left, 1 bottom-left, 2 top-right,
     // 3 bottom-right; SMB2's in the screen's order: 1 top-right, 2
     // bottom-left) as tilemap word `word`. SMB2's `m` is its tile, a flagged
@@ -109,7 +113,13 @@ public:
     // The level's tile `n` as the draft has it (its 32 bytes, frame `frame`).
     std::vector<uint8_t> TileBytes(int n, int frame = 0) const;
     bool TileFromRom(int n) const;
-    int Frames(int n) const { return sources_ ? sources_->Frames(n) : 0; }
+    int Frames(int n) const { return sources_ ? sources_->Frames(layer_, n) : 0; }
+    // Which of the level's tiles the left sheet shows, Assign changes and
+    // TileBytes / TileFromRom / Frames read: BG (BG1's tile numbers), Layer 3
+    // (2bpp, BG3's) or the sprites' (OAM's, 512). The palettes follow it:
+    // rows 0-7, or 8-15 for the sprites (a Layer 3 row is four colours).
+    void SetLayer(GfxLayer layer) { layer_ = layer, sheet_ = 0, dirty_ = true, tiles_ = LayerTiles(); }
+    GfxLayer Layer() const { return layer_; }
     // Into the pack: the reskin named `name` (the draft as it stands), given
     // to the areas ticked (all of them by default).
     bool SaveToPack(const std::string& name);
@@ -135,6 +145,10 @@ private:
     void Rebuild(); // the two sheets' textures
     uint16_t RowColour(int row, int index) const; // CGRAM, as the draft would make it
     uint16_t PageColour(bool sprites, int page, int row, int index) const; // a page's, or the level's
+    int LayerTiles() const;                    // how many of the layer's tiles the sheet shows
+    int LayerBpp() const { return layer_ == GfxLayer::Layer3 ? 2 : 4; }
+    uint16_t LayerColour(int index) const;     // the sheet row's colour `index`, for the layer
+    int PaletteBase() const { return layer_ == GfxLayer::Sprites ? 8 : 0; }
     uint32_t MetatileKey(uint16_t m) const; // as Packs::BankedMetatile keys it
     std::vector<uint32_t> SheetRgba(int tiles, int wide, const std::function<std::array<uint8_t, 64>(int)>& pixels,
                                     const std::function<uint32_t(uint8_t)>& colour) const;
@@ -160,6 +174,7 @@ private:
     int rowTarget_ = 1, rowSource_ = 1;
     int map16_ = 0;
     int sheet_ = 0;  // the left sheet: 0 the level's tiles, N BG page N, -N sprite page N
+    GfxLayer layer_ = GfxLayer::Bg; // which of the level's tiles (sheet_ 0)
     int skinId_ = 0;
     uint64_t levelTexture_ = 0, exTexture_ = 0;
     bool dirty_ = true, exDirty_ = true;

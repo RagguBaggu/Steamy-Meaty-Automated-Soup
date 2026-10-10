@@ -469,8 +469,8 @@ void CheckExGfx() {
     saved = draft.Save("Grass");
     Check(saved.runs.size() == 2 && draft.ChangedBytes() == 31 && draft.Byte(0x09C101) == grass[0x101],
           "a byte set back to the cartridge's is no change (the run splits around it)");
-    Check(!draft.SetByte(0x008000, 0xEA) && !draft.SetTile(0x09CFF0, tile) && !draft.SetByte(0x0A8000, 0x00),
-          "outside the game's regions (code, past a blob's end, the player's tiles) is refused");
+    Check(!draft.SetByte(0x008000, 0xEA) && !draft.SetTile(0x09CFF0, tile) && !draft.SetByte(0x2FD000, 0x00),
+          "outside the game's regions (code, past a blob's end, the ending's tiles) is refused");
     draft.SetByte(0x069FFF, static_cast<uint8_t>(global[0x1FFF] ^ 0xFF));
     draft.SetByte(0x06A000, static_cast<uint8_t>(hills[0] ^ 0xFF));
     saved = draft.Save("Grass");

@@ -1738,6 +1738,7 @@ void Game::ApplyLevelSource() {
                   ? options_.areaReskin({sublevelIDAndTileset_, currentWorld_, currentLevel_, hardModeActiveFlag_ != 0, QueryPackLevel()})
                   : nullptr;
     Games::ApplyAreaReskin(bus_, ppu_, reskin_, reskinBanks_);
+    if (reskin_.get() != reskinBoot_) ReskinBootGraphics();
     if (!options_.levelSource) {
         return;
     }

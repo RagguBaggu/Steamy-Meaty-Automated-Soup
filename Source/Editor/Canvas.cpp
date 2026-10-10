@@ -831,17 +831,30 @@ std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, 
 }
 
 uint32_t GfxSources::TileByte(int n, int k, size_t frame) const {
-    const size_t at = (static_cast<size_t>(charBase) * 2 + static_cast<size_t>(n) * 32 + static_cast<size_t>(k)) & 0xFFFF;
-    const std::vector<uint32_t>& list = vram[at];
+    return TileByte(GfxLayer::Bg, n, k, frame);
+}
+
+int GfxSources::Frames(int n) const {
+    return Frames(GfxLayer::Bg, n);
+}
+
+size_t GfxSources::ByteAt(GfxLayer layer, int n, int k) const {
+    size_t words = charBase;
+    if (layer == GfxLayer::Layer3) words = layer3Base;
+    if (layer == GfxLayer::Sprites) words = n < 256 ? objBase : objSecond;
+    const size_t tile = static_cast<size_t>(layer == GfxLayer::Sprites ? (n & 0xFF) : n);
+    return (words * 2 + tile * static_cast<size_t>(TileSize(layer)) + static_cast<size_t>(k)) & 0xFFFF;
+}
+
+uint32_t GfxSources::TileByte(GfxLayer layer, int n, int k, size_t frame) const {
+    const std::vector<uint32_t>& list = vram[ByteAt(layer, n, k)];
     if (list.empty()) return 0;
     return list[std::min(frame, list.size() - 1)];
 }
 
-int GfxSources::Frames(int n) const {
+int GfxSources::Frames(GfxLayer layer, int n) const {
     size_t most = 0;
-    for (int k = 0; k < 32; ++k) {
-        most = std::max(most, vram[(static_cast<size_t>(charBase) * 2 + static_cast<size_t>(n) * 32 + static_cast<size_t>(k)) & 0xFFFF].size());
-    }
+    for (int k = 0; k < TileSize(layer); ++k) most = std::max(most, vram[ByteAt(layer, n, k)].size());
     return static_cast<int>(most);
 }
 
@@ -925,6 +938,10 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
     }
     const auto regs = machine.ppu.DebugLayerRegisters();
     out.charBase = (regs[13] & 0x0Fu) * 0x1000u; // BG12NBA's BG1 nibble
+    const Soup::PPU::DebugBGConfig config = machine.ppu.DebugBG();
+    out.layer3Base = (config.nba[1] & 0x0Fu) * 0x1000u; // BG34NBA's BG3 nibble
+    out.objBase = static_cast<uint32_t>(config.obsel & 0x07) << 13;
+    out.objSecond = out.objBase + ((static_cast<uint32_t>((config.obsel >> 3) & 0x03) + 1) << 12);
     out.vramBytes.assign(machine.ppu.DebugVRAM(), machine.ppu.DebugVRAM() + 0x10000);
     out.cgramBytes.assign(machine.ppu.DebugCGRAM(), machine.ppu.DebugCGRAM() + 0x200);
     if (gameX2 == 2) out.palette = cart.Smb1().DebugPaletteSources();

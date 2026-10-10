@@ -1007,53 +1007,25 @@ void Game::LevelTileAnimations() {
 
 namespace {
 
-// DATA_0FECA6 / DATA_0FECBE / DATA_0FECD6 / DATA_0FECEE: three colours per
-// step, three steps. DATA_0FECA6 is the coin's entries $13-$15,
-// DATA_0FECBE its $16-$18 and DATA_0FECEE its $05-$07; DATA_0FECD6 is the
-// question block's $19-$1B.
-constexpr uint16_t kCoinPalette[12] = {
-    0x1BDF, 0x027F, 0x0139, 0x0000, 0x4BFF, 0x1F5F, 0x0D9C, 0x0000, 0x7FFF, 0x4BFF, 0x19FF, 0x0000,
-};
-constexpr uint16_t kCoinPaletteB[12] = {
-    0x1ADA, 0x0DF3, 0x050D, 0x0000, 0x2B5E, 0x1E77, 0x1170, 0x0000, 0x3BDF, 0x2EFB, 0x1DD3, 0x0000,
-};
-constexpr uint16_t kQuestionBlockPalette[12] = {
-    0x477F, 0x3298, 0x15B1, 0x0000, 0x671B, 0x4A34, 0x2D4D, 0x0000, 0x7E97, 0x6DB0, 0x54EA, 0x0000,
-};
-constexpr uint16_t kCoinPaletteC[12] = {
-    0x035F, 0x0259, 0x3800, 0x0000, 0x03FF, 0x02BC, 0x0016, 0x0000, 0x7FFF, 0x47FF, 0x00DF, 0x0000,
-};
-// DATA_0FED06: the cave's rolling gradient, eight steps of eight words.
-constexpr uint16_t kCavePalette[64] = {
-    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
-    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
-    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
-    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
-    0x2062, 0x2CC6, 0x3927, 0x418B, 0x3250, 0x21AB, 0x1C41, 0x28A3,
-    0x2483, 0x3107, 0x3949, 0x45CD, 0x3293, 0x1DEE, 0x1C41, 0x28A3,
-    0x28A4, 0x3548, 0x3D8B, 0x4A0F, 0x32D6, 0x1E31, 0x1C41, 0x28A3,
-    0x2CC5, 0x3D89, 0x3DCD, 0x4E51, 0x2EF8, 0x1E74, 0x1C41, 0x28A3,
-};
-// DATA_0FEEA3-DATA_0FEEE3: the bonus room's five cycling colours.
-constexpr uint16_t kBonusRoomPalette[5][8] = {
-    {0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230},
-    {0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF},
-    {0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38},
-    {0x69C9, 0x6187, 0x5945, 0x5103, 0x69C9, 0x69C9, 0x69C9, 0x5946},
-    {0x7230, 0x7FBF, 0x7F38, 0x76B4, 0x7230, 0x7FBF, 0x7F38, 0x76B4},
-};
-// DATA_0FEEF3 / DATA_0FEF33: the storm's sky, and the two colours the
-// flash leaves behind it.
-constexpr uint16_t kThunderSky[32] = {
-    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
-    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
-    0x0C63, 0x1CE5, 0x2927, 0x2506, 0x0C63, 0x1D07, 0x252A, 0x2109,
-    0x0C63, 0x1929, 0x212C, 0x1D2B, 0x0C63, 0x1D07, 0x252A, 0x2109,
-};
-constexpr uint16_t kThunderPair[16] = {
-    0x0077, 0x017A, 0x0098, 0x019B, 0x00B9, 0x01BC, 0x00FB, 0x01FE,
-    0x00DA, 0x01DD, 0x00B9, 0x01BC, 0x0098, 0x019B, 0x0077, 0x017A,
-};
+// The tables, read from the ROM through the bus (Assets: SMBLL_PaletteCycleTables
+// and ...B; SMB1's bytes), so a content pack's reskin can recolour them
+// (Packs/Graphics.h). DATA_0FECA6 / DATA_0FECBE / DATA_0FECD6 / DATA_0FECEE:
+// three colours per step, three steps -- the coin's $13-$15, its $16-$18,
+// the question block's $19-$1B and the coin's $05-$07. DATA_0FED06: the
+// cave's rolling gradient. DATA_0FEEA3-DATA_0FEEE3: the bonus room's five
+// cycling colours. DATA_0FEEF3 / DATA_0FEF33: the storm's sky, and the two
+// colours the flash leaves behind it.
+constexpr uint32_t kROM_CoinPalette = 0x0FEC55;          // DATA_0FECA6
+constexpr uint32_t kROM_CoinPaletteB = 0x0FEC6D;         // DATA_0FECBE
+constexpr uint32_t kROM_QuestionBlockPalette = 0x0FEC85; // DATA_0FECD6
+constexpr uint32_t kROM_CoinPaletteC = 0x0FEC9D;         // DATA_0FECEE
+constexpr uint32_t kROM_CavePalette = 0x0FECB5;          // DATA_0FED06
+constexpr uint32_t kROM_BonusRoomPalette = 0x0FEE52;     // DATA_0FEEA3
+constexpr uint32_t kROM_ThunderSky = 0x0FEEA2;           // DATA_0FEEF3
+constexpr uint32_t kROM_ThunderPair = 0x0FEEE2;          // DATA_0FEF33
+uint16_t CycleWord(const Soup::Bus& bus, uint32_t table, uint32_t index) {
+    return bus.Read16(table + index * 2);
+}
 
 constexpr uint16_t kRAM_PaletteEngineDisable = 0x0200;
 constexpr uint16_t kRAM_PaletteAnimationFrameCounter = 0x0E74;
@@ -1091,9 +1063,9 @@ void Game::HandlePaletteAnimations() {
     WriteRam(kRAM_CoinPaletteAnimationFrameCounter, step);
     const uint32_t x = static_cast<uint32_t>(step) * 4;
     for (uint32_t i = 0; i < 3; ++i) {
-        bus_.Write16(kPaletteMirror + (0x13 + i) * 2, kCoinPalette[x + i]);
-        bus_.Write16(kPaletteMirror + (0x05 + i) * 2, kCoinPaletteC[x + i]);
-        bus_.Write16(kPaletteMirror + (0x16 + i) * 2, kCoinPaletteB[x + i]);
+        bus_.Write16(kPaletteMirror + (0x13 + i) * 2, CycleWord(bus_, kROM_CoinPalette, x + i));
+        bus_.Write16(kPaletteMirror + (0x05 + i) * 2, CycleWord(bus_, kROM_CoinPaletteC, x + i));
+        bus_.Write16(kPaletteMirror + (0x16 + i) * 2, CycleWord(bus_, kROM_CoinPaletteB, x + i));
     }
     const uint8_t variant = unknownRAM0F26_;
     if (variant == 0) {
@@ -1128,7 +1100,7 @@ void Game::QuestionBlockPaletteAnimation() {
     WriteRam(kRAM_QuestionBlockPaletteFrameCounter, step);
     const uint32_t x = static_cast<uint32_t>(step) * 4;
     for (uint32_t i = 0; i < 3; ++i) {
-        bus_.Write16(kPaletteMirror + (0x19 + i) * 2, kQuestionBlockPalette[x + i]);
+        bus_.Write16(kPaletteMirror + (0x19 + i) * 2, CycleWord(bus_, kROM_QuestionBlockPalette, x + i));
     }
     updateEntirePaletteFlag_ = 0x01;
 }
@@ -1139,7 +1111,7 @@ void Game::BonusRoomPaletteAnimation() {
     const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) >> 2;
     static constexpr uint32_t kEntry[5] = {0x73, 0x74, 0x7D, 0x7E, 0x7F};
     for (uint32_t i = 0; i < 5; ++i) {
-        bus_.Write16(kPaletteMirror + kEntry[i] * 2, kBonusRoomPalette[i][x / 2]);
+        bus_.Write16(kPaletteMirror + kEntry[i] * 2, CycleWord(bus_, kROM_BonusRoomPalette, i * 8 + x / 2));
     }
     updateEntirePaletteFlag_ = 0x01;
     QuestionBlockPaletteAnimation();
@@ -1149,7 +1121,7 @@ void Game::BonusRoomPaletteAnimation() {
 void Game::CavePaletteAnimation() {
     const uint32_t x = (ReadRam(kRAM_PaletteAnimationFrameCounter) & 0x38) * 2;
     for (uint32_t i = 0; i < 6; ++i) {
-        bus_.Write16(kPaletteMirror + (0x73 + i) * 2, kCavePalette[x / 2 + i]);
+        bus_.Write16(kPaletteMirror + (0x73 + i) * 2, CycleWord(bus_, kROM_CavePalette, x / 2 + i));
     }
     updateEntirePaletteFlag_ = 0x01;
     QuestionBlockPaletteAnimation();
@@ -1162,10 +1134,10 @@ void Game::ThunderEffect() {
     const uint32_t x = counter & 0x38;
     const uint32_t y = x >> 1;
     for (uint32_t i = 0; i < 4; ++i) {
-        bus_.Write16(kPaletteMirror + (0x71 + i) * 2, kThunderSky[x / 2 + i]);
+        bus_.Write16(kPaletteMirror + (0x71 + i) * 2, CycleWord(bus_, kROM_ThunderSky, x / 2 + i));
     }
-    bus_.Write16(kPaletteMirror + 0x7E * 2, kThunderPair[y / 2]);
-    bus_.Write16(kPaletteMirror + 0x7F * 2, kThunderPair[y / 2 + 1]);
+    bus_.Write16(kPaletteMirror + 0x7E * 2, CycleWord(bus_, kROM_ThunderPair, y / 2));
+    bus_.Write16(kPaletteMirror + 0x7F * 2, CycleWord(bus_, kROM_ThunderPair, y / 2 + 1));
 
     // Peach and Toad standing there means the level is over: no flash.
     if (SlotRead(kRAM_NorSpr_SpriteID, 0x00) != kSpriteID_PeachAndToad) {

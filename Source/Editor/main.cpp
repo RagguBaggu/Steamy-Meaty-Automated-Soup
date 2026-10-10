@@ -4272,6 +4272,52 @@ int main(int argc, char** argv) {
                 char what[120];
                 std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put over the level's tile $%03X", ex, w, h, tile);
                 scriptCheck(reskinEditor.Assign(ex, tile, w, h, frame), what);
+            } else if (op == "reskin-cycle") {
+                // reskin-cycle CYCLE ROW COLUMN COLOUR: a palette cycle's colour (Packs::PaletteCycles).
+                const int cycle = number(), row = number(), column = number(), colour = number();
+                scriptCheck(reskinEditor.SetCycleColour(cycle, row, column, static_cast<uint16_t>(colour)) &&
+                                reskinEditor.CycleColour(cycle, row, column) == colour,
+                            "palette cycle " + std::to_string(cycle) + "'s colour set");
+            } else if (op == "expect-cgram-colour") {
+                // expect-cgram-colour INDEX COLOUR FRAMES: within FRAMES game frames, CGRAM colour INDEX is COLOUR.
+                const int index = number(), colour = number(), frames = number();
+                bool seen = false;
+                for (int f = 0; f < frames && !seen; ++f) {
+                    GameFrame(false);
+                    const uint8_t* c = machine.ppu.DebugCGRAM() + index * 2;
+                    seen = (c[0] | (c[1] << 8)) == colour;
+                }
+                char what[120];
+                std::snprintf(what, sizeof what, "CGRAM colour $%02X is $%04X within %d frames", index, colour, frames);
+                scriptCheck(seen, what);
+            } else if (op == "reskin-layer") {
+                // reskin-layer bg|layer3|sprites: which of the level's tiles the view shows and Assign changes.
+                std::string which;
+                line >> which;
+                reskinEditor.SetLayer(which == "layer3" ? Editor::GfxLayer::Layer3 : which == "sprites" ? Editor::GfxLayer::Sprites : Editor::GfxLayer::Bg);
+            } else if (op == "expect-vram-layer-tile") {
+                // expect-vram-layer-tile layer3|sprites TILE EX: that layer's tile in VRAM now is the generated ExGFX tile
+                // (in its depth), a reskin the game itself applied.
+                std::string which;
+                line >> which;
+                const int tile = number(), ex = number();
+                const Soup::PPU::DebugBGConfig config = machine.ppu.DebugBG();
+                const bool l3 = which == "layer3";
+                size_t at = 0;
+                if (l3) {
+                    at = ((config.nba[1] & 0x0Fu) * 0x1000u * 2 + static_cast<size_t>(tile) * 16) & 0xFFFF;
+                } else {
+                    const size_t base = static_cast<size_t>(config.obsel & 0x07) << 13;
+                    const size_t second = base + ((static_cast<size_t>((config.obsel >> 3) & 0x03) + 1) << 12);
+                    at = (((tile < 256 ? base : second) * 2) + static_cast<size_t>(tile & 0xFF) * 32) & 0xFFFF;
+                }
+                const std::vector<uint8_t> raw = SampleExGfx();
+                std::vector<uint8_t> want(32, 0);
+                Packs::EncodeTile(Packs::DecodeTile(raw.data() + ex * 32, 4), l3 ? 2 : 4, want.data());
+                const bool same = std::equal(want.begin(), want.begin() + (l3 ? 16 : 32), machine.ppu.DebugVRAM() + at);
+                char what[120];
+                std::snprintf(what, sizeof what, "VRAM's %s tile $%03X is the generated ExGFX tile %d", which.c_str(), tile, ex);
+                scriptCheck(same, what);
             } else if (op == "reskin-area") {
                 // reskin-area N: the view shows the target's area N, captured in it (its VRAM not the area's before).
                 const int n = number();
@@ -4401,9 +4447,13 @@ int main(int argc, char** argv) {
                 scriptCheck(static_cast<int>(reskinEditor.ChangedBytes()) == n,
                             "the reskin changes " + std::to_string(n) + " bytes (" + std::to_string(reskinEditor.ChangedBytes()) + ")");
             } else if (op == "expect-reskin-tile") {
+                // (in the view's layer's depth: a Layer 3 tile keeps the indexes' low two bits)
                 const int tile = number(), ex = number();
                 const std::vector<uint8_t> raw = SampleExGfx();
-                const std::vector<uint8_t> want(raw.begin() + ex * 32, raw.begin() + ex * 32 + 32);
+                const int bpp = reskinEditor.Layer() == Editor::GfxLayer::Layer3 ? 2 : 4;
+                std::vector<uint8_t> want(32, 0);
+                Packs::EncodeTile(Packs::DecodeTile(raw.data() + ex * 32, 4), bpp, want.data());
+                want.resize(bpp == 2 ? 16 : 32);
                 bool same = reskinEditor.Frames(tile) > 0;
                 for (int f = 0; same && f < reskinEditor.Frames(tile); ++f) same = reskinEditor.TileBytes(tile, f) == want;
                 char what[120];

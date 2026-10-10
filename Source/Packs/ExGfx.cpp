@@ -127,11 +127,11 @@ uint16_t SnesColour(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
 }
 
-std::array<uint8_t, 16> NearestColourMap(const std::array<uint16_t, 16>& from, const std::array<uint16_t, 16>& to) {
+std::array<uint8_t, 16> NearestColourMap(const std::array<uint16_t, 16>& from, const std::array<uint16_t, 16>& to, int count) {
     std::array<uint8_t, 16> map{};
     for (size_t i = 1; i < 16; ++i) {
         int best = -1;
-        for (size_t j = 1; j < 16; ++j) {
+        for (size_t j = 1; j < static_cast<size_t>(std::clamp(count, 2, 16)); ++j) {
             const int dr = static_cast<int>(from[i] & 0x1F) - static_cast<int>(to[j] & 0x1F);
             const int dg = static_cast<int>((from[i] >> 5) & 0x1F) - static_cast<int>((to[j] >> 5) & 0x1F);
             const int db = static_cast<int>((from[i] >> 10) & 0x1F) - static_cast<int>((to[j] >> 10) & 0x1F);

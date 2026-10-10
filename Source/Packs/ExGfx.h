@@ -64,7 +64,8 @@ uint32_t Rgba(uint16_t snes); // 0xAABBGGRR, opaque
 // Colour matching: for each index 1-15 of an ExGFX row (`from`), the index
 // 1-15 of `to` whose colour is nearest (BGR555, squared distance per
 // channel; the lowest index on a tie). Index 0 -- transparent -- stays 0.
-std::array<uint8_t, 16> NearestColourMap(const std::array<uint16_t, 16>& from, const std::array<uint16_t, 16>& to);
+// Only `to`'s indexes 1 to count - 1 are taken (4 for a 2bpp tile).
+std::array<uint8_t, 16> NearestColourMap(const std::array<uint16_t, 16>& from, const std::array<uint16_t, 16>& to, int count = 16);
 
 // One tile's pixels (8x8 colour indexes 0-15, row by row) from SNES planar
 // bytes, and back; a 2bpp tile reads as indexes 0-3.
