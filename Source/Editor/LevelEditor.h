@@ -51,6 +51,10 @@ public:
     // The pack being edited and the level in it (an index in Pack::levels;
     // -1: none). The pack must outlive the editor's use of it.
     void Edit(Packs::Pack* pack, int level);
+    // The canvas drawn again (the pack changed under it: a reskin saved).
+    void Redraw() {
+        if (Level() >= 0) Rebuild();
+    }
     // Edit(nullptr, -1) and the undo history gone (the pack's levels moved).
     void Forget();
     int Level() const { return level_; }

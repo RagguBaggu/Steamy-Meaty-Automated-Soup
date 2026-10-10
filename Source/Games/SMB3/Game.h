@@ -910,6 +910,9 @@ private:
     bool romPatched_ = false;                   // this module laid a pack map over the ROM (cleared with it)
     std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
+public:
+    const ReskinPatches& DebugReskin() const { return reskin_; } // (the editor's canvas: its banked tiles)
+private:
     ReskinPatches reskinBanks_; // the reskin whose pages are the PPU's pack banks (E9)
     bool reskinTagsSent_ = false; // UpdateReskinTags: tags are set and must be cleared
     const GfxPatchSet* skinPagesFor_ = nullptr; // the reskin whose sprite pages are built (E9 step 4)

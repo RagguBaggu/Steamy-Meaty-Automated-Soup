@@ -4011,5 +4011,27 @@ them, a step and a commit each:
    ? block, the cave, the bonus room, the storm). `reskin_cycles.txt`
    makes the coin's colour `$13` magenta in its three steps and sees CGRAM
    cycle to it in 1-1.
-6. **The canvas draws banked tiles.**
-7. **Tiles by use.**
+6. **The canvas draws banked tiles.** Every level canvas draws a banked
+   cell's words from its reskin's pages, on the backdrop, as the game's
+   guest tags draw them (`DrawBanked` in `Editor/Canvas.cpp`): SMB1 / The
+   Lost Levels' builder records each column's metatiles (`$0500`) beside
+   its words; SMB3's cells and SMB2's layout know theirs. The reskin is the
+   one the game applied (`Game::DebugReskin` in all four games), carried
+   in `Smb3Stage` and `Smb2AreaCanvas` for later redraws. **And the pack
+   levels' canvases now apply their area's reskin at all**: the level
+   editors load an area at the scratch place, where the pack's lookup by
+   address never matched, so a pack area was always drawn bare. Their
+   builders take the area's reskin (`BuildSmbAreaCanvas` /
+   `BuildSmb3AreaCanvas` / `BuildSmb2AreaCanvas`, from `Smb*Area::reskin`
+   through `Packs::BuildReskinPatches`), and the view's save redraws them
+   (`Redraw`). (SMB2's pack canvas keeps 1-1's tiles, its graphics not
+   reloaded: the reskin's palette, Map16 and pages show.) Checks:
+   `reskin_pages.txt` previews a reskin of pages alone (no ROM byte) and
+   the cartridge canvas changes (53,353 pixels); the E9 self-test builds
+   SMB1's, SMB3's and SMB2's 1-1 as pack areas with a page banking every
+   metatile: 772,096 / 1,216,512 / 245,760 page pixels, none without.
+7. **Tiles by use.** A BG tile's tooltip names the metatiles whose Map16
+   words (the draft's) draw it (`ReskinEditor::TileUsers`); ctrl-click
+   steps the Map16 section through them, and the section's metatile has
+   its four tiles outlined on the sheet. `reskin_edit.txt`: tile `$208` is
+   drawn by the ground, `$56`.

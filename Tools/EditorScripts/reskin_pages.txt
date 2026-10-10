@@ -24,8 +24,12 @@ reskin-redo
 reskin-page-add sprite 1
 reskin-page-assign sprite 1 0 0 4 4
 reskin-skin 0x06 1
-# None of it is a ROM byte.
+# None of it is a ROM byte -- yet the canvas, drawn with the draft as the
+# game applies it, shows the ground from the page (E9's canvas follow-up).
 expect-reskin-bytes 0
+reskin-preview
+wait 12
+expect-canvas-reskinned
 reskin-save Paged_Ground
 expect-pack-reskins 1 3
 expect-reskin-pages 1 1 1 1

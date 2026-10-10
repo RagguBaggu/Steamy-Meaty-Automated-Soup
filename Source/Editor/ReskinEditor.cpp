@@ -386,6 +386,23 @@ bool ReskinEditor::SetRow(int row, int exRow) {
     return true;
 }
 
+std::vector<uint16_t> ReskinEditor::TileUsers(int n) const {
+    std::vector<uint16_t> users;
+    if (!sources_ || !draft_ || !rom_) return users;
+    const int count = target_.game == Packs::Game::Smb3 || target_.game == Packs::Game::Smb2u ? 0x200 : 0x100;
+    for (int m = 0; m < count; ++m) {
+        const uint32_t at = Map16EntryAddress(*rom_, GameX2(target_.game), sources_->tileset, static_cast<uint16_t>(m));
+        if (!at) continue;
+        for (uint32_t q = 0; q < 4; ++q) {
+            if ((draft_->Word(at + q * 2) & 0x3FF) == static_cast<uint16_t>(n)) {
+                users.push_back(static_cast<uint16_t>(m));
+                break;
+            }
+        }
+    }
+    return users;
+}
+
 bool ReskinEditor::SetMap16(uint16_t m, int q, uint16_t word) {
     if (!sources_ || !draft_ || !rom_ || q < 0 || q > 3) return false;
     const uint32_t at = Map16EntryAddress(*rom_, GameX2(target_.game), sources_->tileset, m);
@@ -670,15 +687,42 @@ void ReskinEditor::Draw(bool* open) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const ImVec2 size(kSheetWide * 8 * kScale, static_cast<float>(std::max(tiles_ / kSheetWide, 1) * 8) * kScale);
         ImGui::Image(static_cast<ImTextureID>(levelTexture_), size);
+        if (layer_ == GfxLayer::Bg && sources_ && rom_) {
+            // The Map16 section's metatile: its four tiles outlined.
+            const uint32_t entry = Map16EntryAddress(*rom_, GameX2(target_.game), sources_->tileset, static_cast<uint16_t>(map16_));
+            for (uint32_t q = 0; q < 4 && entry; ++q) {
+                const int t = draft_->Word(entry + q * 2) & 0x3FF;
+                if (t >= tiles_) continue;
+                const ImVec2 a(at.x + static_cast<float>(t % kSheetWide) * 8 * kScale, at.y + static_cast<float>(t / kSheetWide) * 8 * kScale);
+                ImGui::GetWindowDrawList()->AddRect(a, ImVec2(a.x + 8 * kScale, a.y + 8 * kScale), IM_COL32(0, 220, 255, 255), 0, 0, 2.0f);
+            }
+        }
         if (ImGui::IsItemHovered()) {
             const ImVec2 m = ImGui::GetMousePos();
             const int n = static_cast<int>((m.y - at.y) / (8 * kScale)) * kSheetWide + static_cast<int>((m.x - at.x) / (8 * kScale));
             if (n >= 0 && n < tiles_) {
                 const uint32_t src = sources_ ? sources_->TileByte(layer_, n, 0, static_cast<size_t>(frame_)) : 0;
                 const Packs::GfxRegion* region = src ? Packs::GfxRegionOf(target_.game, src, 1) : nullptr;
-                ImGui::SetTooltip("Tile $%03X%s%s\n%s", n, region ? "  from " : "  not the ROM's", region ? region->name.c_str() : "",
-                                  Frames(n) > 1 ? (std::to_string(Frames(n)) + " frames").c_str() : "");
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && pickX_ >= 0) {
+                // By use: the metatiles drawing it (BG tiles only: Map16 is BG1's).
+                std::string uses;
+                const std::vector<uint16_t> users = layer_ == GfxLayer::Bg ? TileUsers(n) : std::vector<uint16_t>();
+                for (size_t i = 0; i < users.size() && i < 24; ++i) {
+                    char m[8];
+                    std::snprintf(m, sizeof m, " $%02X", users[i]);
+                    uses += m;
+                }
+                if (users.size() > 24) uses += " ...";
+                ImGui::SetTooltip("Tile $%03X%s%s\n%s%s%s", n, region ? "  from " : "  not the ROM's", region ? region->name.c_str() : "",
+                                  Frames(n) > 1 ? (std::to_string(Frames(n)) + " frames\n").c_str() : "",
+                                  users.empty() ? (layer_ == GfxLayer::Bg ? "No metatile draws it." : "") : "Drawn by metatiles",
+                                  users.empty() ? "" : (uses + "\n(Ctrl-click: the next one under Map16)").c_str());
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::GetIO().KeyCtrl) {
+                    // The next metatile using it, in the Map16 section.
+                    if (!users.empty()) {
+                        const auto next = std::upper_bound(users.begin(), users.end(), static_cast<uint16_t>(map16_));
+                        map16_ = next != users.end() ? *next : users.front();
+                    }
+                } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && pickX_ >= 0) {
                     if (!Assign(pickY_ * kSheetWide + pickX_, n, pickW_, pickH_, allFrames_ ? -1 : frame_)) status_ = "Not there: a tile there is not the ROM's.";
                 }
                 if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && TileFromRom(n)) {

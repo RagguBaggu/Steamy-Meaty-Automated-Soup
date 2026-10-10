@@ -48,6 +48,10 @@ public:
     ~Smb2LevelEditor();
 
     void Edit(Packs::Pack* pack, int level);
+    // The canvas drawn again (the pack changed under it: a reskin saved).
+    void Redraw() {
+        if (Level() >= 0) Rebuild();
+    }
     void Forget();
     int Level() const { return level_; }
 

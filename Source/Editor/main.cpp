@@ -905,13 +905,18 @@ int main(int argc, char** argv) {
     // the game from its own bytes, the machine put back after. An edit clears
     // the level's test marks; a right-click plays it from there (E1 step 4).
     std::function<void(int, const Spot&)> playPackLevel; // PlayPackLevel, below
+    // A pack area's reskin, by the name it gives (the canvases draw it).
+    auto PackReskin = [&](const std::string& name) -> Games::ReskinPatches {
+        const Packs::Reskin* r = pack && !name.empty() ? pack->FindReskin(name) : nullptr;
+        return r ? Packs::BuildReskinPatches(*r) : nullptr;
+    };
     Editor::LevelEditor levelEditor({[&](Packs::Game game, const Packs::SmbArea& area, uint8_t world,
                                          std::string& error) -> std::optional<Editor::LevelCanvas> {
         if (!cart || playing) {
             error = "the game is busy";
             return std::nullopt;
         }
-        std::optional<Editor::LevelCanvas> built = Editor::BuildSmbAreaCanvas(*cart, machine, game, area, world, error);
+        std::optional<Editor::LevelCanvas> built = Editor::BuildSmbAreaCanvas(*cart, machine, game, area, world, error, PackReskin(area.reskin));
         Platform::PowerOnCartridge(machine, cart, gameAssets);
         cart->RunFrame();
         Packs::ClearExpansion(machine.bus); // (the area's scratch bytes)
@@ -985,7 +990,7 @@ int main(int argc, char** argv) {
                                             Platform::PowerOnCartridge(machine, cart, gameAssets);
                                             cart->RunFrame();
                                             std::optional<Editor::Smb3AreaCanvas> built =
-                                                Editor::BuildSmb3AreaCanvas(*cart, machine, area, tileset, error);
+                                                Editor::BuildSmb3AreaCanvas(*cart, machine, area, tileset, error, PackReskin(area.reskin));
                                             Platform::PowerOnCartridge(machine, cart, gameAssets);
                                             cart->RunFrame();
                                             Packs::ClearExpansion(machine.bus); // (the area's scratch bytes)
@@ -1013,8 +1018,11 @@ int main(int argc, char** argv) {
                                             }
                                             Platform::PowerOnCartridge(machine, cart, gameAssets);
                                             cart->RunFrame();
+                                            const std::string reskin = sublevel >= 0 && sublevel < static_cast<int>(level.smb2Areas.size())
+                                                                           ? level.smb2Areas[static_cast<size_t>(sublevel)].reskin
+                                                                           : std::string();
                                             std::optional<Editor::Smb2AreaCanvas> built =
-                                                Editor::BuildSmb2AreaCanvas(*cart, machine, level, sublevel, error);
+                                                Editor::BuildSmb2AreaCanvas(*cart, machine, level, sublevel, error, PackReskin(reskin));
                                             Platform::PowerOnCartridge(machine, cart, gameAssets);
                                             cart->RunFrame();
                                             Packs::ClearExpansion(machine.bus); // (the level's bytes)
@@ -1362,7 +1370,13 @@ int main(int argc, char** argv) {
             reskinDraft = reskin;
             canvasKey = -1;
         },
-        [&] { mapEditor.MarkDirty(); }});
+        [&] {
+            mapEditor.MarkDirty();
+            // A pack level's canvas drawn again with the reskin as it now is.
+            levelEditor.Redraw();
+            smb3Editor.Redraw();
+            smb2Editor.Redraw();
+        }});
     // The selected cartridge level opened in it.
     auto OpenReskin = [&](const EditorGame& game, const Randomizer::LevelEntry& entry) {
         if (!pack) {
@@ -2508,6 +2522,81 @@ int main(int argc, char** argv) {
                       b2.strays == 0 && allPages(b2) && b3.reached && allPages(b3) && b3.statusBar == 0 && c1.reached && c2.reached &&
                       c3.reached && none(c1) == 0 && none(c2) == 0 && none(c3) == 0 && p1.first > 100 && p1.second == 0 &&
                       p3.first > 100 && p3.second == 0,
+                  what);
+        }
+        // The remap view's canvases (its step 6): a pack area's canvas, drawn
+        // by the level editors' builders, with a reskin whose one magenta page
+        // banks every metatile, against the same canvas with none -- SMB1's
+        // 1-1, SMB3's 1-1 and SMB2's 1-1 sublevel 0, copied from the
+        // cartridge. The banked cells come from the page; without, nothing does.
+        if (cart && !mapsOnly && !startOnly && !smb3Only) {
+            Packs::GfxPage page;
+            for (size_t t = 0; t < Packs::kGfxPageTiles; ++t) {
+                for (int row = 0; row < 8; ++row) page.tiles.insert(page.tiles.end(), {0xFF, 0x00});
+                page.tiles.insert(page.tiles.end(), 16, 0x00);
+            }
+            page.colours.assign(128, 0x7C1F); // magenta
+            auto magenta = [](const Editor::LevelCanvas& c) {
+                return static_cast<size_t>(std::count_if(c.rgba.begin(), c.rgba.end(), [](uint32_t px) { return (px & 0x00FFFFFFu) == 0x00FF00FFu; }));
+            };
+            auto banked = [&](Packs::Game game, uint32_t keyBase, uint32_t count) {
+                Packs::Reskin r{"Canvas", game, {}, {page}, {}};
+                for (uint32_t m = 0; m < count; ++m) r.banked.push_back({keyBase | m, {1, 1, 1, 1}});
+                return Packs::BuildReskinPatches(r);
+            };
+            auto reset = [&] {
+                Platform::PowerOnCartridge(machine, cart, gameAssets);
+                cart->RunFrame();
+                Packs::ClearExpansion(machine.bus);
+            };
+            std::string error;
+            struct Pair {
+                size_t with = 0, without = 0, pixels = 0;
+            };
+            Pair p1, p3, p2;
+            if (const std::optional<Packs::Level> l = Packs::SmbVanillaLevelReached(machine.bus, Packs::Game::Smb1, 0, 0, "canvas")) {
+                const auto a = Editor::BuildSmbAreaCanvas(*cart, machine, Packs::Game::Smb1, l->smbAreas[0], 0, error, banked(Packs::Game::Smb1, 0, 0x100));
+                reset();
+                const auto b = Editor::BuildSmbAreaCanvas(*cart, machine, Packs::Game::Smb1, l->smbAreas[0], 0, error);
+                reset();
+                if (a && b) p1 = {magenta(*a), magenta(*b), a->rgba.size()};
+            }
+            if (const Randomizer::LevelEntry* e = [&]() -> const Randomizer::LevelEntry* {
+                    for (const Randomizer::LevelEntry& x : Randomizer::Levels(kSmb3.index)) {
+                        if (LevelName(kSmb3.index, x) == "1-1") return &x;
+                    }
+                    return nullptr;
+                }()) {
+                Packs::PanelContent content;
+                content.vanilla = e->id;
+                uint8_t tileset = 0;
+                uint32_t level = 0, sprites = 0;
+                Packs::VanillaPanels(machine.bus)(content, tileset, level, sprites, error);
+                if (const std::optional<Packs::Level> l = Packs::Smb3VanillaLevel(machine.bus, level, sprites, tileset, "canvas")) {
+                    reset();
+                    const auto a = Editor::BuildSmb3AreaCanvas(*cart, machine, l->smb3Areas[0], tileset, error,
+                                                               banked(Packs::Game::Smb3, static_cast<uint32_t>(tileset) << 16, 0x200));
+                    reset();
+                    const auto b = Editor::BuildSmb3AreaCanvas(*cart, machine, l->smb3Areas[0], tileset, error);
+                    reset();
+                    if (a && b) p3 = {magenta(a->picture), magenta(b->picture), a->picture.rgba.size()};
+                }
+            }
+            if (const std::optional<Packs::Level> l = Packs::Smb2VanillaLevel(machine.bus, 0, "canvas")) {
+                reset();
+                const auto a = Editor::BuildSmb2AreaCanvas(*cart, machine, *l, 0, error, banked(Packs::Game::Smb2u, 0, 0x200));
+                reset();
+                const auto b = Editor::BuildSmb2AreaCanvas(*cart, machine, *l, 0, error);
+                reset();
+                if (a && b) p2 = {magenta(a->picture), magenta(b->picture), a->picture.rgba.size()};
+            }
+            char what[400];
+            std::snprintf(what, sizeof what,
+                          "a pack area's canvas draws its reskin's banked cells from the page: SMB1 1-1 %zu of %zu pixels (%zu without), "
+                          "SMB3 1-1 %zu of %zu (%zu), SMB2 1-1 %zu of %zu (%zu)",
+                          p1.with, p1.pixels, p1.without, p3.with, p3.pixels, p3.without, p2.with, p2.pixels, p2.without);
+            check(p1.pixels > 0 && p1.with * 2 > p1.pixels && p1.without == 0 && p3.pixels > 0 && p3.with * 2 > p3.pixels &&
+                      p3.without == 0 && p2.pixels > 0 && p2.with * 2 > p2.pixels && p2.without == 0,
                   what);
         }
         if (e9Only) mapsOnly = startOnly = smb3Only = true; // (the rest skipped)
@@ -4272,6 +4361,13 @@ int main(int argc, char** argv) {
                 char what[120];
                 std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put over the level's tile $%03X", ex, w, h, tile);
                 scriptCheck(reskinEditor.Assign(ex, tile, w, h, frame), what);
+            } else if (op == "expect-tile-users") {
+                // expect-tile-users TILE M: BG tile TILE is drawn by metatile M (the view's tiles by use).
+                const int tile = number(), m = number();
+                const std::vector<uint16_t> users = reskinEditor.TileUsers(tile);
+                char what[120];
+                std::snprintf(what, sizeof what, "tile $%03X is drawn by metatile $%02X (%zu metatiles draw it)", tile, m, users.size());
+                scriptCheck(std::find(users.begin(), users.end(), static_cast<uint16_t>(m)) != users.end(), what);
             } else if (op == "reskin-cycle") {
                 // reskin-cycle CYCLE ROW COLUMN COLOUR: a palette cycle's colour (Packs::PaletteCycles).
                 const int cycle = number(), row = number(), column = number(), colour = number();

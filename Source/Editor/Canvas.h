@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Games/Common/Foreign.h"
+#include "Games/Common/LevelSource.h"
 #include "Packs/Pack.h"
 
 namespace Games::SMAS {
@@ -78,7 +79,7 @@ std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::M
 // scratch bytes in the bank: the caller powers on again and clears them
 // (Packs::ClearExpansion).
 std::optional<LevelCanvas> BuildSmbAreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, Packs::Game game,
-                                              const Packs::SmbArea& area, uint8_t world, std::string& error);
+                                              const Packs::SmbArea& area, uint8_t world, std::string& error, const Games::ReskinPatches& reskin = nullptr);
 
 // The map canvas (E2 step 1): an SMB3 world's map drawn whole, read-only.
 // Its picture is the map's nine rows (2-10, as the catalogue counts them:
@@ -135,9 +136,11 @@ struct Smb3Stage {
     std::array<uint8_t, 13> header{};  // the level's own
     std::vector<uint8_t> wram, vram, cgram;
     uint32_t chrBase = 0;              // words
+    Games::ReskinPatches reskin;       // the area's, as the game applied it (its banked cells drawn from its pages)
 };
+// `reskin`: the area's, applied as the game applies one (Options::areaReskin).
 std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint32_t level, uint32_t sprites,
-                                   uint8_t tileset, uint8_t world, std::string& error);
+                                   uint8_t tileset, uint8_t world, std::string& error, const Games::ReskinPatches& reskin = nullptr);
 // A layout as the loader leaves it, as a grid of metatiles (the page flag,
 // $7E4000, as +$100):
 //  - horizontal: `screens` screens side by side, each 16 columns of 27 rows
@@ -200,7 +203,7 @@ struct Smb3AreaCanvas {
     std::vector<Smb3Footprint> objects; // by Packs::Smb3AreaData::objects index
 };
 std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
-                                                  uint8_t tileset, std::string& error);
+                                                  uint8_t tileset, std::string& error, const Games::ReskinPatches& reskin = nullptr);
 
 // SMB2 sublevels (E8 step 3). The decoder leaves each sublevel in its own
 // buffer: screen s at DATA_11AAF0/11AAFB/11AB06[s] plus the sublevel's offset
@@ -233,7 +236,7 @@ bool Smb2CellOfAddress(const Smb2Layout& layout, uint32_t address, int& column, 
 // `layout` drawn with BG1's characters at `chrBase` (words) in `vram` and
 // `cgram`'s palettes, over the backdrop colour.
 LevelCanvas RenderSmb2Layout(const Smb2Layout& layout, const Soup::Bus& bus, const uint8_t* vram, const uint8_t* cgram,
-                             uint32_t chrBase);
+                             uint32_t chrBase, const Games::GfxPatchSet* reskin = nullptr);
 // One SMB2 sublevel as the game builds it from a pack level's own bytes: the
 // game started in 1-1, the level installed alone (Packs::Installed, its
 // rows of the area tables over its host's), and its sublevel `sublevel`
@@ -248,9 +251,13 @@ struct Smb2AreaCanvas {
     std::vector<uint8_t> vram, cgram;
     uint32_t chrBase = 0;
     std::vector<Smb3Footprint> entries; // by Packs::Smb2AreaData::entries index
+    Games::ReskinPatches reskin;        // the sublevel's (its banked cells drawn from its pages)
 };
+// `reskin`: the sublevel's, on the ROM's graphics layer while it loads (its
+// palette and Map16; the canvas's tiles are 1-1's load's) and its banked
+// cells drawn from its pages.
 std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Level& level,
-                                                  int sublevel, std::string& error);
+                                                  int sublevel, std::string& error, const Games::ReskinPatches& reskin = nullptr);
 
 // `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
 // layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from

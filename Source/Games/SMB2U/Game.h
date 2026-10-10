@@ -828,6 +828,9 @@ private:
         for (uint32_t k = 0; k < bytes && colour * 2 + k < 0x200; ++k) paletteSource_[colour * 2 + k] = rom ? rom + k : 0;
     }
     ReskinPatches reskin_;                      // the sublevel's pack reskin (E9), on the ROM's graphics layer
+public:
+    const ReskinPatches& DebugReskin() const { return reskin_; } // (the editor's canvas: its banked tiles)
+private:
     ReskinPatches reskinBanks_;                 // whose pages are installed as guest banks
     bool reskinTagsSent_ = false;
     const void* skinPagesFor_ = nullptr;        // the reskin whose sprite pages are installed,

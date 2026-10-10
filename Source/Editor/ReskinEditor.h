@@ -93,6 +93,10 @@ public:
     // bottom-left) as tilemap word `word`. SMB2's `m` is its tile, a flagged
     // tile's plus $100.
     bool SetMap16(uint16_t m, int q, uint16_t word);
+    // Tiles by use: the metatiles whose Map16 words (as the draft has them)
+    // draw BG tile `n`, by number; and the Map16 section shown on one.
+    std::vector<uint16_t> TileUsers(int n) const;
+    void ShowMetatile(int m) { map16_ = m; }
     // E9: tiles past VRAM. A page added (its number; 0 when the pack's 64
     // are taken); the ExGFX tiles from `exTile` (w x h) onto a page's tiles
     // from `tile` (the tilemap's or OAM's tile numbers, 16 to a sheet row);

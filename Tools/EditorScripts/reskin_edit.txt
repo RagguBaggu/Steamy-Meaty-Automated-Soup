@@ -8,6 +8,8 @@ reskin-open
 wait 4
 exgfx-load build/ew/exgfx/ground_lz2.bin 4
 expal-load build/ew/exgfx/ground.mw3
+# Tiles by use: the ground's top-left tile is drawn by the ground metatile.
+expect-tile-users 0x208 0x56
 # The ground (FG_Grassland's $208/$209/$218/$219): a 2x2 block of the file.
 reskin-assign 0 0x208 2 2
 expect-reskin-tile 0x208 0

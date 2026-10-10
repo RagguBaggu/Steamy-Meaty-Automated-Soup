@@ -1282,6 +1282,9 @@ private:
 
     // --- port state, not WRAM ---
     ReskinPatches reskin_; // the loaded area's (Options::areaReskin), or null
+public:
+    const ReskinPatches& DebugReskin() const { return reskin_; } // (the editor's canvas: its banked tiles)
+private:
     ReskinPatches reskinBanks_; // the reskin whose pages are the PPU's pack banks (E9)
     bool reskinTagsSent_ = false; // UpdateReskinTags: tags are set and must be cleared
     const void* reskinBoot_ = nullptr; // the reskin the boot graphics in VRAM are of (ReskinBootGraphics)

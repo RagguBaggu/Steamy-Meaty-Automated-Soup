@@ -88,6 +88,33 @@ void DrawTile(LevelCanvas& canvas, const Bg1& bg, int px, int py, uint16_t word)
     }
 }
 
+// A banked metatile's words (E9: a reskin's tiles past VRAM), over what VRAM
+// drew: each word whose page is set, from the page's own characters (and
+// colours, when it has them) on the backdrop, as the game's guest tags
+// draw it. `words` are the screen's order: top-left, top-right, bottom-left,
+// bottom-right.
+void DrawBanked(LevelCanvas& canvas, const Bg1& bg, const Games::GfxPatchSet* reskin, uint32_t key, int px, int py,
+                const std::array<uint16_t, 4>& words) {
+    if (!reskin || reskin->banked.empty()) return;
+    const auto it = reskin->banked.find(key);
+    if (it == reskin->banked.end()) return;
+    const int width = canvas.Width();
+    for (size_t k = 0; k < 4; ++k) {
+        const uint8_t page = it->second[k];
+        if (page == 0 || page > reskin->pages.size()) continue;
+        const Games::GfxPatchSet::Page& p = reskin->pages[page - 1];
+        const Bg1 pageBg{p.vram.data(), p.bgColors.empty() ? bg.cgram : p.bgColors.data(), bg.chrBase, bg.mapBase};
+        const int x0 = px + static_cast<int>(k & 1) * 8, y0 = py + static_cast<int>(k >> 1) * 8;
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                const size_t at = static_cast<size_t>(y0 + y) * static_cast<size_t>(width) + static_cast<size_t>(x0 + x);
+                if (at < canvas.rgba.size()) canvas.rgba[at] = Color(bg, 0);
+            }
+        }
+        DrawTile(canvas, pageBg, x0, y0, words[k]);
+    }
+}
+
 // The test start, run until `ready` says the level is in place.
 template <typename Ready>
 bool EnterLevel(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
@@ -117,6 +144,7 @@ std::optional<LevelCanvas> CollectSmb(GameT& game, Platform::Machine& machine, s
     // Build ahead, reading every column the ring holds that has not been read
     // yet: after a step's VBlank, BG1 holds what the step built.
     std::map<int, std::array<uint16_t, 2 * kSmbTileRows>> columns; // metatile column -> its two tile columns
+    std::map<int, std::array<uint8_t, 13>> metatiles;              // and its 13 metatiles ($0500, as the ring holds them)
     int endColumn = -1;
     for (int step = 0; step < kMaxScreens * 16; ++step) {
         const int next = game.DebugPipelineColumn();
@@ -127,6 +155,8 @@ std::optional<LevelCanvas> CollectSmb(GameT& game, Platform::Machine& machine, s
             if (columns.count(column)) continue;
             const int slot = (slotNext - back) & (kRingSlots - 1);
             std::array<uint16_t, 2 * kSmbTileRows>& tiles = columns[column];
+            std::array<uint8_t, 13>& cells = metatiles[column];
+            for (int row = 0; row < 13; ++row) cells[static_cast<size_t>(row)] = machine.bus.Wram()[0x0500 + ((column >> 4) & 1) * 0xD0 + (column & 15) + row * 0x10];
             for (int half = 0; half < 2; ++half) {
                 const int tileColumn = slot * 2 + half; // 0-63
                 for (int row = 0; row < kSmbTileRows; ++row) {
@@ -157,12 +187,20 @@ std::optional<LevelCanvas> CollectSmb(GameT& game, Platform::Machine& machine, s
     canvas.screens = lastColumn / 16 + 1;
     canvas.height = kSmbHeight;
     canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(*bg, 0));
+    const Games::GfxPatchSet* reskin = game.DebugReskin().get();
     for (const auto& [column, tiles] : columns) {
         if (column > lastColumn) continue;
         for (int half = 0; half < 2; ++half) {
             for (int row = 0; row < kSmbTileRows; ++row) {
                 DrawTile(canvas, *bg, column * 16 + half * 8, row * 8, tiles[static_cast<size_t>(half * kSmbTileRows + row)]);
             }
+        }
+        // A banked metatile's words, from its pages (metatile row r at tile rows 4 + 2r).
+        const std::array<uint8_t, 13>& cells = metatiles[column];
+        for (int row = 0; row < 13 && reskin; ++row) {
+            const size_t top = static_cast<size_t>(4 + 2 * row);
+            DrawBanked(canvas, *bg, reskin, cells[static_cast<size_t>(row)], column * 16, static_cast<int>(top) * 8,
+                       {tiles[top], tiles[kSmbTileRows + top], tiles[top + 1], tiles[kSmbTileRows + top + 1]});
         }
     }
     return canvas;
@@ -183,7 +221,8 @@ std::optional<LevelCanvas> BuildSmb(GameT& game, Games::SMAS::Cartridge& cart, P
 // pipe enters an area, its streams read from the scratch place.
 template <typename GameT>
 std::optional<LevelCanvas> BuildSmbArea(GameT& game, Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
-                                        const Packs::SmbArea& area, uint8_t world, bool hard, std::string& error) {
+                                        const Packs::SmbArea& area, uint8_t world, bool hard, std::string& error,
+                                        const Games::ReskinPatches& reskin) {
     auto inLevel = [&] { return game.GameMode() == 0x01 && game.CurrentState() == 0x03; };
     if (!EnterLevel(cart, machine, gameX2, Games::ForeignStart{}, inLevel)) {
         error = "the game did not start";
@@ -200,6 +239,7 @@ std::optional<LevelCanvas> BuildSmbArea(GameT& game, Games::SMAS::Cartridge& car
     options.levelSource = [key](const Games::SmbAreaQuery& q, Games::SmbAreaStreams& streams) {
         if ((q.area & 0x7F) == key) streams = {kScratchObjectsAt, kScratchSpritesAt};
     };
+    if (reskin) options.areaReskin = [reskin](const Games::SmbAreaQuery&) { return reskin; };
     game.SetOptions(options);
     game.DebugEnterArea(area.areaByte, world, 0, 0, hard);
     bool in = false;
@@ -268,7 +308,7 @@ Smb3Layout ReadSmb3Layout(const Soup::Bus& bus) {
 // Cells of `layout` drawn into `canvas` from its top-left, through `tileset`'s
 // Map16 table with `bg`'s characters and palettes.
 void DrawSmb3Cells(LevelCanvas& canvas, const Bg1& bg, const Soup::Bus& bus, uint8_t tileset, const Smb3Layout& layout, int column,
-                   int row, int columns, int rows) {
+                   int row, int columns, int rows, const Games::GfxPatchSet* reskin = nullptr) {
     auto rom16 = [&](uint32_t address) { return static_cast<uint16_t>(bus.Read8(address) | (bus.Read8(address + 1) << 8)); };
     const uint32_t map16 = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80 + tileset)) << 16) | rom16(kDATA_21CE5A + tileset * 2u);
     for (int y = 0; y < rows; ++y) {
@@ -280,6 +320,8 @@ void DrawSmb3Cells(LevelCanvas& canvas, const Bg1& bg, const Soup::Bus& bus, uin
             DrawTile(canvas, bg, x * 16, y * 16 + 8, rom16(tiles + 2));
             DrawTile(canvas, bg, x * 16 + 8, y * 16, rom16(tiles + 4));
             DrawTile(canvas, bg, x * 16 + 8, y * 16 + 8, rom16(tiles + 6));
+            DrawBanked(canvas, bg, reskin, static_cast<uint32_t>(tileset) << 16 | layout.At(c, r), x * 16, y * 16,
+                       {rom16(tiles), rom16(tiles + 4), rom16(tiles + 2), rom16(tiles + 6)});
         }
     }
 }
@@ -309,7 +351,7 @@ std::optional<LevelCanvas> BuildSmb3(Games::SMAS::Cartridge& cart, Platform::Mac
     canvas.vertical = layout.vertical;
     canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(*bg, 0));
     DrawSmb3Cells(canvas, *bg, machine.bus, machine.bus.Wram()[0x070A] /* Global_TilesetFromHeader */, layout, 0, 0, layout.Columns(),
-                  layout.Rows());
+                  layout.Rows(), cart.Smb3().DebugReskin().get());
     return canvas;
 }
 
@@ -331,7 +373,7 @@ std::optional<LevelCanvas> BuildSmb2(Games::SMAS::Cartridge& cart, Platform::Mac
     }
     const std::optional<Bg1> bg = ReadBg1(machine, error);
     if (!bg) return std::nullopt;
-    return RenderSmb2Layout(ReadSmb2Layout(machine.bus), machine.bus, bg->vram, bg->cgram, bg->chrBase);
+    return RenderSmb2Layout(ReadSmb2Layout(machine.bus), machine.bus, bg->vram, bg->cgram, bg->chrBase, cart.Smb2u().DebugReskin().get());
 }
 
 } // namespace
@@ -461,11 +503,12 @@ std::optional<MapCanvas> BuildMapCanvas(Games::SMAS::Cartridge& cart, Platform::
 }
 
 std::optional<LevelCanvas> BuildSmbAreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, Packs::Game game,
-                                              const Packs::SmbArea& area, uint8_t world, std::string& error) {
+                                              const Packs::SmbArea& area, uint8_t world, std::string& error,
+                                              const Games::ReskinPatches& reskin) {
     const bool lost = game == Packs::Game::Smbll;
     const bool hard = lost && world >= 9; // worlds A-D are hard mode's
-    return lost ? BuildSmbArea(cart.Smbll(), cart, machine, 0x04, area, world, hard, error)
-                : BuildSmbArea(cart.Smb1(), cart, machine, 0x02, area, world, hard, error);
+    return lost ? BuildSmbArea(cart.Smbll(), cart, machine, 0x04, area, world, hard, error, reskin)
+                : BuildSmbArea(cart.Smb1(), cart, machine, 0x02, area, world, hard, error, reskin);
 }
 
 std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t gameX2,
@@ -479,7 +522,7 @@ std::optional<LevelCanvas> BuildCanvas(Games::SMAS::Cartridge& cart, Platform::M
 }
 
 std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint32_t level, uint32_t sprites,
-                                   uint8_t tileset, uint8_t world, std::string& error) {
+                                   uint8_t tileset, uint8_t world, std::string& error, const Games::ReskinPatches& reskin) {
     // 1-1's test start, the level forced in where the map's pick would be.
     const std::optional<Games::ForeignRequest> request = Packs::ParsePlaySpec("smb3:1-1", error);
     if (!request) return std::nullopt;
@@ -494,6 +537,11 @@ std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machi
         return ran;
     }, [&] {
         if (!forced && cart.ActiveGameX2() == 8) {
+            if (reskin) {
+                Games::SMB3::Game::Options options;
+                options.areaReskin = [reskin](uint32_t) { return reskin; };
+                cart.Smb3().SetOptions(options);
+            }
             cart.Smb3().DebugForceLevel(level, sprites, tileset);
             forced = true;
         }
@@ -519,6 +567,7 @@ std::optional<Smb3Stage> StageSmb3(Games::SMAS::Cartridge& cart, Platform::Machi
     stage.vram.assign(bg->vram, bg->vram + 0x10000);
     stage.cgram.assign(bg->cgram, bg->cgram + 512);
     stage.chrBase = bg->chrBase;
+    stage.reskin = reskin;
     return stage;
 }
 
@@ -560,7 +609,7 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
     canvas.screens = std::max(1, (columns * 16 + LevelCanvas::kScreenWidth - 1) / LevelCanvas::kScreenWidth);
     canvas.height = rows * 16;
     canvas.rgba.assign(static_cast<size_t>(canvas.Width()) * static_cast<size_t>(canvas.height), Color(bg, 0));
-    DrawSmb3Cells(canvas, bg, bus, stage.tileset, layout, column, row, columns, rows);
+    DrawSmb3Cells(canvas, bg, bus, stage.tileset, layout, column, row, columns, rows, stage.reskin.get());
     return canvas;
 }
 
@@ -576,7 +625,7 @@ bool MapSmb3Scratch(Soup::Bus& bus, const Packs::Smb3Area& area, uint32_t& level
 }
 
 std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Smb3Area& area,
-                                                  uint8_t tileset, std::string& error) {
+                                                  uint8_t tileset, std::string& error, const Games::ReskinPatches& reskin) {
     const std::optional<Packs::Smb3AreaData> data = Packs::DecodeSmb3Area(area, tileset, error);
     if (!data) return std::nullopt;
     // A Toad house has no list: any list does for the load ($00, $FF).
@@ -588,7 +637,7 @@ std::optional<Smb3AreaCanvas> BuildSmb3AreaCanvas(Games::SMAS::Cartridge& cart, 
     }
     machine.bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
     machine.bus.MapROMRegion(kScratchSpritesAt, sprites.data(), sprites.size());
-    std::optional<Smb3Stage> stage = StageSmb3(cart, machine, kScratchObjectsAt, kScratchSpritesAt, tileset, 0, error);
+    std::optional<Smb3Stage> stage = StageSmb3(cart, machine, kScratchObjectsAt, kScratchSpritesAt, tileset, 0, error, reskin);
     if (!stage) return std::nullopt;
     // (StageSmb3's play may have left the bank as it found it; map it again.)
     machine.bus.MapROMRegion(kScratchObjectsAt, area.level.data(), area.level.size());
@@ -712,7 +761,7 @@ bool Smb2CellOfAddress(const Smb2Layout& layout, uint32_t address, int& column, 
 }
 
 LevelCanvas RenderSmb2Layout(const Smb2Layout& layout, const Soup::Bus& bus, const uint8_t* vram, const uint8_t* cgram,
-                             uint32_t chrBase) {
+                             uint32_t chrBase, const Games::GfxPatchSet* reskin) {
     const Bg1 bg{vram, cgram, chrBase, 0};
     LevelCanvas canvas;
     canvas.vertical = layout.vertical;
@@ -726,13 +775,15 @@ LevelCanvas RenderSmb2Layout(const Smb2Layout& layout, const Soup::Bus& bus, con
             DrawTile(canvas, bg, c * 16 + 8, r * 16, w[1]);
             DrawTile(canvas, bg, c * 16, r * 16 + 8, w[2]);
             DrawTile(canvas, bg, c * 16 + 8, r * 16 + 8, w[3]);
+            const size_t i = layout.Index(c, r);
+            DrawBanked(canvas, bg, reskin, (layout.flags[i] != 0 ? 0x100u : 0u) | layout.tiles[i], c * 16, r * 16, w);
         }
     }
     return canvas;
 }
 
 std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, Platform::Machine& machine, const Packs::Level& level,
-                                                  int sublevel, std::string& error) {
+                                                  int sublevel, std::string& error, const Games::ReskinPatches& reskin) {
     if (sublevel < 0 || static_cast<size_t>(sublevel) >= level.smb2Areas.size()) {
         error = "no such sublevel";
         return std::nullopt;
@@ -783,6 +834,7 @@ std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, 
     std::vector<Games::SMB2U::Game::LayoutWrite> writes;
     game.DebugLogObjectStream(&log);
     game.DebugLogLayoutWrites(&writes);
+    Games::ApplyAreaReskin(bus, reskin); // (the sublevel's, while it streams: its palette and Map16)
     game.DebugStreamLevel();
     game.DebugLogLayoutWrites(nullptr);
     game.DebugLogObjectStream(nullptr);
@@ -796,7 +848,9 @@ std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, 
     canvas.vram.assign(bg->vram, bg->vram + 0x10000);
     canvas.cgram.assign(bg->cgram, bg->cgram + 512);
     canvas.chrBase = bg->chrBase;
-    canvas.picture = RenderSmb2Layout(canvas.layout, bus, canvas.vram.data(), canvas.cgram.data(), canvas.chrBase);
+    canvas.reskin = reskin;
+    canvas.picture = RenderSmb2Layout(canvas.layout, bus, canvas.vram.data(), canvas.cgram.data(), canvas.chrBase, reskin.get());
+    Games::ApplyAreaReskin(bus, nullptr);
     // The sublevel's last pass: from the last time its first entry starts.
     const uint8_t first = data->entries.empty() ? uint8_t{4} : data->entries.front().offset;
     size_t pass = log.size();

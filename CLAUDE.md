@@ -1129,6 +1129,16 @@ here.
     form passed a misplaced tagger, and the SMB3 one found its tagger
     reaching into the status bar), `Tools/BgGuestSmoke`,
     `Tools/EditorScripts/reskin_pages.txt` and `smb2_reskin.txt`, PackCheck.
+  **The remap view's missing functions (2026-10-09)**, `docs/EDITOR_PLAN.md`
+  ("The remap view's missing functions"): it opens on pack levels, shows
+  any area of a level (captured in it), matches ExGFX colours to a row,
+  edits Layer 3 and sprite tiles and SMB1 / The Lost Levels' palette cycles
+  (now read from ROM: **re-import the ROM**), names the metatiles drawing a
+  tile, and every canvas draws banked tiles -- pack canvases apply their
+  area's reskin at all, which they never did. It found SMB1 / The Lost
+  Levels' boot-only uploads (FG globals, sprite globals, Layer 3) never
+  taking a reskin: `ReskinBootGraphics` copies them again when an area's
+  reskin changes.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

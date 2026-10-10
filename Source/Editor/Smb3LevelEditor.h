@@ -67,6 +67,10 @@ public:
     // The pack and its level (an index in Pack::levels; -1: none). A level
     // saved before E7 step 1 is trimmed to its streams' ends here.
     void Edit(Packs::Pack* pack, int level);
+    // The canvas drawn again (the pack changed under it: a reskin saved).
+    void Redraw() {
+        if (Level() >= 0) Rebuild();
+    }
     // Edit(nullptr, -1) and the undo history gone (the pack's levels moved).
     void Forget();
     int Level() const { return level_; }
