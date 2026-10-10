@@ -99,6 +99,7 @@ private:
         uint32_t level = 0;
         uint32_t sprites = 0;
         uint8_t tileset = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> areas; // every area's level and sprite list, placed
     };
     bool PlaceSmb(int index, const Level& level, std::string& error);
     // The level a query plays: the start's pack level, else the slot's

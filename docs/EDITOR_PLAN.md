@@ -4053,7 +4053,26 @@ What E5, E7 and E8 left over, taken in turn, a commit each:
    byte-identical after the round trip: an `$F5` added for a door stays).
    `Tools/EditorScripts/smb2_world.txt` moves a copy of 1-1 to world 6 and
    plays it.
-2. **"Play from here"** in any area (SMB3) and in SMB2.
+2. **"Play from here" in any SMB3 area, and in SMB2.** `ForeignStart`
+   gained `startArea`.
+   - SMB3: the right-click is offered in every area. The pack's level
+     source keeps every area's placed pointers
+     (`Installed::Smb3Level::areas`) and answers a test start's area
+     (`Smb3LevelQuery::area`), and `StartHere` places the player in it as
+     before.
+   - SMB2: a right-click in the SMB2 editor plays the sublevel shown from
+     the page clicked. After the preview the game is put in that sublevel
+     and page, checkpoint included (`StartForeignLevel`'s path, before the
+     first sublevel load), and the level's own start (entrance 0) drops
+     the player at X `$78` to the ground there: the page is chosen, the X
+     within it is the game's.
+   - `expect-start-area` checks where the game really began (SMB3 by its
+     area pointer at `$1EBB`, as test marks read it; SMB2 by `$0534` and
+     the player's page). `play_from_smb3.txt` plays a copy of 1-1 from its
+     second area and its first; `play_from_smb2.txt` from vertical
+     sublevel 1's page 1 and horizontal sublevel 2's page 1. The other
+     play-from checks (`test_marks.txt`, `--self-test --start-only`) and
+     RandomizerCheck pass.
 3. **A size by dragging an edge** (SMB1 / The Lost Levels and SMB3).
 4. **The palettes as pictures** (SMB1 / The Lost Levels and SMB2).
 5. **Game select past world 8 / D, and SMB2's past world 9.**

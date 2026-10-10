@@ -61,9 +61,16 @@ struct ForeignStart {
     //  - SMB3 puts the player at (startX, startY) with the camera $80 left of
     //    him, as a pipe exit places both, before the first screen is drawn; a
     //    vertical level starts as it always does.
+    //  - SMB3: in a pack level's area `startArea` (its index, Level::smb3Areas;
+    //    0: the one it starts in).
+    //  - SMB2: in sublevel `startArea`, on page startX >> 8 (the editor
+    //    counts a vertical sublevel's pages there too), the player placed as
+    //    a level's own start places him (entrance 0: dropped at X $78 to the
+    //    first empty cell above the ground).
     bool startHere = false;
     uint16_t startX = 0;
     uint16_t startY = 0;
+    uint8_t startArea = 0;
 };
 
 // A host's ask (R4 unit 4): its slot about to be played holds `gameX2`'s

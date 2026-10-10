@@ -1,0 +1,23 @@
+# SMASEditor --ui-script: "Play from here" in SMB2 (the editors' leftover 2):
+# a copy of 1-1 played from its vertical sublevel 1's page 1 and its
+# horizontal sublevel 2's page 1, the player put there by the level's own
+# start (entrance 0).
+#   SMASEditor --ui-tab smb2 --ui-pack build/ew/ui-pf2 --ui-script Tools/EditorScripts/play_from_smb2.txt
+copy-level
+wait 10
+smb2-sublevel 1
+wait 8
+play-from 20 300
+run-game 400
+expect-playing
+expect-start-area 1 1
+stop
+wait 4
+smb2-sublevel 2
+wait 8
+play-from 300 100
+run-game 400
+expect-playing
+expect-start-area 2 1
+stop
+wait 4

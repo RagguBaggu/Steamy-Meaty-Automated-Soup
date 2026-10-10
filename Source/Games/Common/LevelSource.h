@@ -103,6 +103,7 @@ struct Smb3LevelQuery {
     uint16_t panel = 0;
     uint8_t mapSprite = 0;
     int16_t packLevel = -1;
+    uint8_t area = 0; // a pack level's area to start in ("play from here" in a later one)
 };
 
 // The level's object data ($2B-$2D) and sprite list ($31-$33), 24-bit, and

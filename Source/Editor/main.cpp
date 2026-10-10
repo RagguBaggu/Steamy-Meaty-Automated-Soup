@@ -904,7 +904,7 @@ int main(int argc, char** argv) {
     // The SMB1 / The Lost Levels level editor (E5 step 2): an area drawn by
     // the game from its own bytes, the machine put back after. An edit clears
     // the level's test marks; a right-click plays it from there (E1 step 4).
-    std::function<void(int, const Spot&)> playPackLevel; // PlayPackLevel, below
+    std::function<void(int, const Spot&, int)> playPackLevel; // PlayPackLevel, below (the level, the spot, its area)
     // A pack area's reskin, by the name it gives (the canvases draw it).
     auto PackReskin = [&](const std::string& name) -> Games::ReskinPatches {
         const Packs::Reskin* r = pack && !name.empty() ? pack->FindReskin(name) : nullptr;
@@ -927,7 +927,7 @@ int main(int argc, char** argv) {
                                          marks.erase(PackLevelKey(levelEditor.Level()));
                                      },
                                      [&](int level, int x, int y) {
-                                         if (playPackLevel) playPackLevel(level, Spot{{x, y}});
+                                         if (playPackLevel) playPackLevel(level, Spot{{x, y}}, 0);
                                      },
                                      [&](ImDrawList* draw, ImVec2 origin, float scale, uint8_t areaByte) {
                                          const auto it = marks.find(PackLevelKey(levelEditor.Level()));
@@ -1001,8 +1001,8 @@ int main(int argc, char** argv) {
                                             mapEditor.MarkDirty();
                                             marks.erase(PackLevelKey(smb3Editor.Level()));
                                         },
-                                        [&](int level, int x, int y) {
-                                            if (playPackLevel) playPackLevel(level, Spot{{x, y}});
+                                        [&](int level, int area, int x, int y) {
+                                            if (playPackLevel) playPackLevel(level, Spot{{x, y}}, area);
                                         },
                                         [&](ImDrawList* draw, ImVec2 origin, float scale, int area) {
                                             const auto it = marks.find(PackLevelKey(smb3Editor.Level()));
@@ -1031,6 +1031,9 @@ int main(int argc, char** argv) {
                                         [&] {
                                             mapEditor.MarkDirty();
                                             marks.erase(PackLevelKey(smb2Editor.Level()));
+                                        },
+                                        [&](int level, int sublevel, int page) {
+                                            if (playPackLevel) playPackLevel(level, Spot{{page << 8, 0}}, sublevel);
                                         },
                                         &musicHost});
     std::function<void(Packs::Game, int)> playCampaign; // PlayCampaign, below
@@ -1555,7 +1558,7 @@ int main(int argc, char** argv) {
     // Play pack level `index` (E5 step 2): the pack laid onto the machine
     // before a fresh power-on, as a map's play does, then its test start --
     // the first slot it plays in, else its game's 1-1 (Packs::RequestForLevel).
-    auto PlayPackLevel = [&](int index, const Spot& from = std::nullopt) {
+    auto PlayPackLevel = [&](int index, const Spot& from = std::nullopt, int area = 0) {
         if (!cart || !pack || index < 0 || index >= static_cast<int>(pack->levels.size())) return;
         std::string error;
         Packs::ClearExpansion(machine.bus);
@@ -1577,6 +1580,8 @@ int main(int argc, char** argv) {
                                                                : kGames[0];
         ApplyToggles(game, request->start);
         StartFrom(*request, from);
+        request->start.startArea = static_cast<uint8_t>(std::clamp(area, 0, 255)); // (SMB3's area, SMB2's sublevel)
+        if (from && game.index == kSmb2.index) request->start.startX = static_cast<uint16_t>(from->first); // (the page << 8)
         cart->StartTestLevel(request->gameX2, request->start);
         playMap = -1;
         playingRequest = request;
@@ -4670,12 +4675,46 @@ int main(int argc, char** argv) {
             if (gameTab != kMapsTab && levelEditor.Level() >= 0) {
                 const auto& data = levelEditor.Data();
                 PlayPackLevel(levelEditor.Level(), Spot{{SnapStartX(data ? Packs::SmbStartScreens(*data) : std::vector<int>{0}, x), y}});
+            } else if (gameTab != kMapsTab && smb3Editor.Level() >= 0) {
+                PlayPackLevel(smb3Editor.Level(), Spot{{x, y}}, smb3Editor.Area()); // (in the area shown)
+            } else if (gameTab != kMapsTab && smb2Editor.Level() >= 0) {
+                // (the sublevel shown, the page clicked)
+                const int page = smb2Editor.Vertical() ? y / Editor::LevelCanvas::kVerticalScreenHeight : x / Editor::LevelCanvas::kScreenWidth;
+                PlayPackLevel(smb2Editor.Level(), Spot{{page << 8, 0}}, smb2Editor.Sublevel());
+                want = -1;
             } else if (gameTab != kMapsTab && selected < static_cast<int>(Randomizer::Levels(kGames[gameTab].index).size())) {
                 Play(kGames[gameTab], Randomizer::Levels(kGames[gameTab].index)[static_cast<size_t>(selected)],
                      Spot{{SnapStartX(canvasStartScreens, x), y}});
             }
             const int screen = playingRequest ? playingRequest->start.startX / Editor::LevelCanvas::kScreenWidth : -1;
             scriptCheck(playing && (want < 0 || screen == want), "play from (" + std::to_string(x) + ", " + std::to_string(y) + "): " + playingName);
+        } else if (op == "expect-start-area") {
+            // expect-start-area AREA [PAGE]: the pack level plays in its area
+            // AREA (SMB3: the level data pointer, $2B-$2D, is that area's as
+            // placed), or SMB2's sublevel AREA with the player on page PAGE.
+            int area = 0, page = -1;
+            line >> area >> page;
+            const uint8_t* wram = machine.bus.Wram();
+            std::string got = "not playing";
+            bool ok = false;
+            if (playing && playingRequest && playingRequest->gameX2 == 8 && playPack) {
+                Games::Smb3LevelQuery q;
+                q.packLevel = smb3Editor.Level() >= 0 ? static_cast<int16_t>(smb3Editor.Level()) : int16_t{-1};
+                q.area = static_cast<uint8_t>(area);
+                Games::Smb3LevelPointers want;
+                playPack->Smb3Source()(q, want);
+                const uint32_t now = wram[0x1EBB] | (wram[0x1EBC] << 8) | (static_cast<uint32_t>(wram[0x1EBD]) << 16); // (the area's pointer, as test marks read it)
+                char t[80];
+                std::snprintf(t, sizeof t, "the level at $%06X, area %d's at $%06X", now, area, want.level);
+                got = t;
+                ok = want.level != 0 && now == want.level;
+            } else if (playing && playingRequest && playingRequest->gameX2 == 6) {
+                const bool vertical = wram[0x00EB] == 0; // Level_IsHorizontalLevelFlag
+                const int playerPage = vertical ? wram[0x001E] : wram[0x0014];
+                got = "sublevel " + std::to_string(wram[0x0534]) + ", page " + std::to_string(playerPage);
+                ok = wram[0x0534] == area && (page < 0 || playerPage == page);
+            }
+            scriptCheck(ok, "the level plays in its area " + std::to_string(area) + (page >= 0 ? " on page " + std::to_string(page) : "") + " (" + got + ")");
         } else if (op == "kill") {
             // A death where the player is, once he is in control (DeathLink's).
             bool killed = false;

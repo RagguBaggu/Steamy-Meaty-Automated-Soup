@@ -419,7 +419,8 @@ bool Installed::PlaceSmb3(int index, const Level& level, std::string& error) {
         if (area.music.kind != MusicChoice::Kind::Original) smb3Music_[at[i]] = area.music;
         if (!area.reskin.empty()) smb3Reskin_[at[i]] = area.reskin;
     }
-    smb3Levels_[index] = {at[0], spritesAt[0], level.smb3Tileset};
+    smb3Levels_[index] = {at[0], spritesAt[0], level.smb3Tileset, {}};
+    for (size_t i = 0; i < n; ++i) smb3Levels_[index].areas.push_back({at[i], spritesAt[i]});
     return true;
 }
 
@@ -660,6 +661,11 @@ Games::Smb3LevelSource Installed::Smb3Source() const {
         p.level = it->second.level;
         p.sprites = it->second.sprites;
         p.tileset = it->second.tileset;
+        // ("Play from here" in a later area: that area's own pointers.)
+        if (q.packLevel >= 0 && q.area > 0 && q.area < it->second.areas.size()) {
+            p.level = it->second.areas[q.area].first;
+            p.sprites = it->second.areas[q.area].second;
+        }
         ++self->uses_;
     };
 }

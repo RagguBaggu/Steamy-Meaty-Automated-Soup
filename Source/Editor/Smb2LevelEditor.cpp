@@ -719,6 +719,18 @@ void Smb2LevelEditor::DrawCanvas(int zoom) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging_ = false;
         }
     }
+    // A right-click: "Play from here", the page clicked in the sublevel shown.
+    if (hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        playFromPage_ = std::max(0, vertical ? my / LevelCanvas::kVerticalScreenHeight : mx / LevelCanvas::kScreenWidth);
+        ImGui::OpenPopup("playfrom");
+    }
+    if (ImGui::BeginPopup("playfrom")) {
+        tooltip.clear();
+        char label[64];
+        std::snprintf(label, sizeof label, "Play from here (sublevel %d, page %d)", sublevel_, playFromPage_);
+        if (ImGui::MenuItem(label) && host_.playFrom) host_.playFrom(level_, sublevel_, playFromPage_);
+        ImGui::EndPopup();
+    }
     if (!tooltip.empty()) ImGui::SetTooltip("%s", tooltip.c_str());
     ImGui::EndChild();
 }

@@ -576,7 +576,7 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
         }
     }
     if (host_.overlay) host_.overlay(draw, origin, scale, area_);
-    // A right-click: "Play from here", in the area the level starts in.
+    // A right-click: "Play from here", in the area shown.
     if (hovering && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
         playFromX_ = std::max(0, mx);
         playFromY_ = (std::clamp(my, 0, height - 1) / 16 + 1) * 16;
@@ -587,11 +587,7 @@ void Smb3LevelEditor::DrawCanvas(int zoom) {
         char label[64];
         std::snprintf(label, sizeof label, "Play from here (screen %d)",
                       Vertical() ? (playFromY_ - 1) / LevelCanvas::kVerticalScreenHeight : playFromX_ / LevelCanvas::kScreenWidth);
-        if (area_ == 0) {
-            if (ImGui::MenuItem(label) && host_.playFrom) host_.playFrom(level_, playFromX_, playFromY_);
-        } else {
-            ImGui::MenuItem("Play from here: only in the area the level starts in", nullptr, false, false);
-        }
+        if (ImGui::MenuItem(label) && host_.playFrom) host_.playFrom(level_, area_, playFromX_, playFromY_);
         ImGui::EndPopup();
     }
     if (!tooltip.empty()) ImGui::SetTooltip("%s", tooltip.c_str());

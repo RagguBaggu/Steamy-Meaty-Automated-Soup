@@ -443,7 +443,8 @@ void Game::ApplyLevelSource() {
     const uint8_t column = static_cast<uint8_t>((R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
                                                 (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
     const Smb3LevelQuery query{world, static_cast<uint16_t>((world << 12) | (row << 8) | column),
-                               R8(Ram::Overworld_OWSprIDBeingEntered), foreign_ ? foreignStart_.packLevel : int16_t{-1}};
+                               R8(Ram::Overworld_OWSprIDBeingEntered), foreign_ ? foreignStart_.packLevel : int16_t{-1},
+                               static_cast<uint8_t>(foreign_ && foreignStart_.startHere ? foreignStart_.startArea : 0)};
     auto read24 = [this](uint32_t lo) {
         return static_cast<uint32_t>(R8(lo)) | (static_cast<uint32_t>(R8(lo + 1)) << 8) |
                (static_cast<uint32_t>(R8(lo + 2)) << 16);

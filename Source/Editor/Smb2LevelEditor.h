@@ -41,6 +41,10 @@ public:
         std::function<std::optional<Smb2AreaCanvas>(const Packs::Level& level, int sublevel, std::string& error)> build;
         // After every change: the pack is now unsaved.
         std::function<void()> edited;
+        // "Play from here" from the canvas's right-click: the level (its
+        // index) in its sublevel `sublevel`, on page `page` (the level's own
+        // start's entrance places the player there).
+        std::function<void(int level, int sublevel, int page)> playFrom;
         // The Music dropdown's (its pack is set by the caller each frame).
         MusicPickerHost* music = nullptr;
     };
@@ -148,6 +152,7 @@ private:
     std::vector<uint64_t> screens_;
     std::string note_;
     std::string worldNote_; // why the world did not change
+    int playFromPage_ = 0;  // the right-click's page, for its menu
     bool stale_ = true;
     std::map<int, std::vector<Packs::Level>> undo_, redo_;
     bool dragging_ = false;

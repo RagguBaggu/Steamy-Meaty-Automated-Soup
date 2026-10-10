@@ -123,6 +123,16 @@ void Game::ForeignEnterLevel() {
     ResetSublevelState_CODE_118896();
     LevelPreviewHoldAndExit_CODE_118921();
     W8(0x0547, 0xFF);
+    if (foreignStart_.startHere) {
+        // Not in the cartridge: the editor's "Play from here" (ForeignStart):
+        // the level begins in the sublevel and on the page asked for, with
+        // its own start's entrance (0), and its checkpoint there.
+        const uint8_t sublevel = foreignStart_.startArea, page = static_cast<uint8_t>(foreignStart_.startX >> 8);
+        W8(Ram::Level_CurrentSublevelOfLevel, sublevel);
+        W8(Ram::Player_CheckpointSublevel, sublevel);
+        W8(0x0535, page);
+        W8(Ram::Player_CheckpointScreen, page);
+    }
     LoadLevel_CODE_1181A8(); // the level; it never returns here
 }
 

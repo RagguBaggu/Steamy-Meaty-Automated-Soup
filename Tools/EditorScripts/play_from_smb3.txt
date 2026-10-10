@@ -1,0 +1,23 @@
+# SMASEditor --ui-script: "Play from here" in an SMB3 level's later area (the
+# editors' leftover 2): a copy of 1-1 played from its second area, then its
+# first, each checked by the area pointer the game holds ($1EBB, as the
+# test marks read it).
+#   SMASEditor --ui-tab smb3 --ui-pack build/ew/ui-pf3 --ui-script Tools/EditorScripts/play_from_smb3.txt
+copy-level
+wait 10
+level-area 1
+wait 8
+play-from 40 384
+run-game 400
+expect-playing
+expect-start-area 1
+stop
+wait 4
+level-area 0
+wait 8
+play
+run-game 400
+expect-playing
+expect-start-area 0
+stop
+wait 4
