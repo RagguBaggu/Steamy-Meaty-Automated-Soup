@@ -3943,3 +3943,30 @@ the one GuGFX took for sprites: tiles read from somewhere other than VRAM.
   the 17 levels of step 1: 17 of 17 identical. The whole-state gate
   (154/154), map-ab and panel-ab (77/77), RandomizerCheck and every UI
   script are unchanged.
+
+### The remap view's missing functions (2026-10-09)
+
+E6 and E9 left the remap view without several things. This round adds
+them, a step and a commit each:
+
+1. **Pack levels.** The toolbar of each pack-level editor (SMB1 / The
+   Lost Levels, SMB3, SMB2) has an "ExGFX" button. The target is the pack
+   level, its areas being its own (`SmbArea` / `Smb3Area` /
+   `Smb2Sublevel::reskin`). The capture host already entered a pack level
+   through the pack, with the draft in place of its areas' reskin.
+   `reskin-open` opens it when a pack level is selected.
+   `Tools/EditorScripts/reskin_pack_level.txt` reskins SMB1's pack copy of
+   1-1, checks its area names the reskin, and plays it. The view opens on
+   all four games' pack levels.
+2. **Colour matching.** "Match colours" (needs an ExGFX palette): Assign
+   and PageAssign put each pixel in the left sheet's row colour nearest its
+   own in the ExGFX row (`Packs::NearestColourMap`: BGR555, squared distance
+   per channel, index 0 kept). PackCheck `--exgfx` tests the map (a row to
+   itself, to itself reversed, near colours). `reskin_edit.txt` matches the
+   ExGFX row 3 onto 1-1's row 1, where 14 of 15 colour numbers move.
+3. **Any area:** an area picker in the view.
+4. **Layer 3 and sprite tiles** in the view.
+5. **SMB1's and The Lost Levels' palette cycles** read from ROM, and
+   editable.
+6. **The canvas draws banked tiles.**
+7. **Tiles by use.**

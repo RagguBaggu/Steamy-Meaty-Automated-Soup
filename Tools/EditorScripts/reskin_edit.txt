@@ -40,3 +40,15 @@ expect-playing
 expect-vram-tile 0x208 0
 stop
 wait 4
+# Colour matching: the ExGFX palette's row 3 onto the level's row 1 (its own
+# colours, not the file's), so the tile's colour numbers move.
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+expal-load build/ew/exgfx/ground.mw3
+reskin-match 1 3
+reskin-assign 2 0x20A
+expect-reskin-tile-matched 0x20A 2
+reskin-match off
+reskin-close
+wait 4

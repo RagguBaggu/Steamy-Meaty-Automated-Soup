@@ -1305,6 +1305,33 @@ int main(int argc, char** argv) {
         if (!reskinEditor.Open(&*pack, target, machine.bus, error)) status = "Can't reskin it: " + error;
     };
 
+    // And a pack level: its own areas, each given the reskin in the pack
+    // (Packs::SmbArea / Smb3Area / Smb2Sublevel::reskin), captured through
+    // the pack with the draft in place of theirs.
+    auto OpenPackReskin = [&](int index) {
+        if (!pack || index < 0 || index >= static_cast<int>(pack->levels.size())) return;
+        const Packs::Level& level = pack->levels[static_cast<size_t>(index)];
+        Editor::ReskinEditor::Target target;
+        target.game = level.game;
+        target.label = level.name;
+        target.packLevel = index;
+        char label[64];
+        for (size_t i = 0; i < level.smbAreas.size(); ++i) {
+            std::snprintf(label, sizeof label, "%s: area $%02X", i == 0 ? "Its start" : "Its area", level.smbAreas[i].areaByte);
+            target.areas.push_back({label, static_cast<uint32_t>(i)});
+        }
+        for (size_t i = 0; i < level.smb3Areas.size(); ++i) {
+            std::snprintf(label, sizeof label, i == 0 ? "Its start: area 1" : "Area %zu", i + 1);
+            target.areas.push_back({label, static_cast<uint32_t>(i)});
+        }
+        for (size_t i = 0; i < level.smb2Areas.size(); ++i) {
+            std::snprintf(label, sizeof label, i == 0 ? "Its start: sublevel 0" : "Sublevel %zu", i);
+            target.areas.push_back({label, static_cast<uint32_t>(i)});
+        }
+        std::string error;
+        if (!reskinEditor.Open(&*pack, target, machine.bus, error)) status = "Can't reskin it: " + error;
+    };
+
     // "Open in the port" (E1 step 5): SMASPort started by itself in a level
     // -- a pack's level through the pack's folder (saved first when it has
     // changes), a cartridge level as the cartridge has it.
@@ -4152,6 +4179,7 @@ int main(int argc, char** argv) {
                                                                                         : Randomizer::Levels(kGames[gameTab].index);
                 canvasBefore = canvas ? canvas->rgba : std::vector<uint32_t>();
                 if (selected < static_cast<int>(list.size())) OpenReskin(kGames[gameTab], list[static_cast<size_t>(selected)]);
+                if (selected >= kPackLevelBase) OpenPackReskin(selected - kPackLevelBase); // (a pack level's own areas)
                 scriptCheck(reskinEditor.IsOpen(), "the remap view opens on the selected level" + (status.empty() ? "" : " (" + status + ")"));
             } else if (op == "exgfx-load" || op == "expal-load") {
                 std::string path;
@@ -4170,6 +4198,33 @@ int main(int argc, char** argv) {
                 char what[120];
                 std::snprintf(what, sizeof what, "ExGFX tile %d (%dx%d) put over the level's tile $%03X", ex, w, h, tile);
                 scriptCheck(reskinEditor.Assign(ex, tile, w, h, frame), what);
+            } else if (op == "reskin-match") {
+                // reskin-match ROW EXROW: assigns matched to the sheet's row ROW from the ExGFX row EXROW; reskin-match off.
+                std::string first;
+                line >> first;
+                if (first == "off") {
+                    reskinEditor.SetMatch(false, 0, 0);
+                } else {
+                    const int row = static_cast<int>(std::strtol(first.c_str(), nullptr, 0)), ex = number();
+                    reskinEditor.SetMatch(true, row, ex);
+                    scriptCheck(reskinEditor.Matching(), "colour matching on, the level's row " + first + " from the ExGFX row " + std::to_string(ex));
+                }
+            } else if (op == "expect-reskin-tile-matched") {
+                // expect-reskin-tile-matched TILE EX: the level's tile is the generated ExGFX tile EX through the match map,
+                // and the map is not the identity (else the check would prove nothing).
+                const int tile = number(), ex = number();
+                const std::array<uint8_t, 16> map = reskinEditor.MatchMap();
+                int moved = 0;
+                for (int i = 1; i < 16; ++i) moved += map[static_cast<size_t>(i)] != i;
+                const std::vector<uint8_t> raw = SampleExGfx();
+                std::array<uint8_t, 64> px = Packs::DecodeTile(raw.data() + ex * 32, 4);
+                for (uint8_t& v : px) v = map[v & 15];
+                std::vector<uint8_t> want(32);
+                Packs::EncodeTile(px, 4, want.data());
+                char what[160];
+                std::snprintf(what, sizeof what, "the level's tile $%03X is the generated ExGFX tile %d matched (%d of 15 colours moved)", tile, ex,
+                              moved);
+                scriptCheck(moved > 0 && reskinEditor.TileBytes(tile, 0) == want, what);
             } else if (op == "reskin-row") {
                 const int row = number(), ex = number();
                 scriptCheck(reskinEditor.SetRow(row, ex), "row " + std::to_string(row) + "'s colours from the ExGFX palette's row " + std::to_string(ex));
@@ -4274,6 +4329,22 @@ int main(int argc, char** argv) {
                 const size_t have = pack ? pack->reskins.size() : 0, areas = pack ? pack->areaReskins.size() : 0;
                 scriptCheck(have == n && areas == m, "the pack has " + std::to_string(n) + " reskin(s) given to " + std::to_string(m) +
                                                          " area(s) (" + std::to_string(have) + ", " + std::to_string(areas) + ")");
+            } else if (op == "expect-level-reskin") {
+                // expect-level-reskin LEVEL AREA NAME: a pack level's area names the reskin.
+                const int level = number(), area = number();
+                std::string name;
+                line >> name;
+                std::replace(name.begin(), name.end(), '_', ' ');
+                std::string named = "(no such area)";
+                if (pack && level >= 0 && level < static_cast<int>(pack->levels.size())) {
+                    const Packs::Level& l = pack->levels[static_cast<size_t>(level)];
+                    const size_t a = static_cast<size_t>(area);
+                    if (a < l.smbAreas.size()) named = l.smbAreas[a].reskin;
+                    if (a < l.smb3Areas.size()) named = l.smb3Areas[a].reskin;
+                    if (a < l.smb2Areas.size()) named = l.smb2Areas[a].reskin;
+                }
+                scriptCheck(named == name, "pack level " + std::to_string(level) + "'s area " + std::to_string(area) + " names the reskin \"" +
+                                               name + "\" (\"" + named + "\")");
             } else if (op == "expect-vram-tile") {
                 // expect-vram-tile TILE EX: BG1's tile in VRAM now is the
                 // generated ExGFX tile (a reskin the game itself applied).
@@ -5380,6 +5451,8 @@ int main(int argc, char** argv) {
                 if (ImGui::SmallButton("Open in the port")) OpenInPort(spec, true);
                 PortTooltip(spec, true);
                 ImGui::SameLine();
+                if (ImGui::SmallButton("ExGFX")) OpenPackReskin(smb3Editor.Level());
+                ImGui::SameLine();
                 ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Delete: remove   Ctrl+S: save the pack   right-click: play from there");
                 smb3Editor.DrawCanvas(zoom);
             } else if (editingSmb2) {
@@ -5389,6 +5462,8 @@ int main(int argc, char** argv) {
                 if (ImGui::SmallButton("Open in the port")) OpenInPort(spec, true);
                 PortTooltip(spec, true);
                 ImGui::SameLine();
+                if (ImGui::SmallButton("ExGFX")) OpenPackReskin(smb2Editor.Level());
+                ImGui::SameLine();
                 ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Delete: remove   Ctrl+S: save the pack");
                 smb2Editor.DrawCanvas(zoom);
             } else if (editingLevel) {
@@ -5397,6 +5472,8 @@ int main(int argc, char** argv) {
                 const std::string spec = "level:" + pack->levels[static_cast<size_t>(levelEditor.Level())].name;
                 if (ImGui::SmallButton("Open in the port")) OpenInPort(spec, true);
                 PortTooltip(spec, true);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("ExGFX")) OpenPackReskin(levelEditor.Level());
                 ImGui::SameLine();
                 ImGui::TextDisabled("Ctrl+Z / Ctrl+Y: undo / redo   Delete: remove   Ctrl+S: save the pack   right-click: play from there");
                 levelEditor.DrawCanvas(zoom);

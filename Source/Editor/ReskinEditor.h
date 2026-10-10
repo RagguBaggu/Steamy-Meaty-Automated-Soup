@@ -73,6 +73,13 @@ public:
     // frame of an animated one, or `frame` alone. False when a tile there
     // is not the ROM's (nothing is changed then).
     bool Assign(int exTile, int tile, int w = 1, int h = 1, int frame = -1);
+    // Colour matching: while on (and an ExGFX palette is loaded), Assign and
+    // PageAssign put each pixel in the colour of the sheet's row (`row`: the
+    // level's row, or the page's) nearest its own in the ExGFX palette's row
+    // `exRow` -- the index map (Packs::NearestColourMap) as it stands now.
+    void SetMatch(bool on, int row, int exRow) { match_ = on, viewRow_ = row, exViewRow_ = exRow, dirty_ = exDirty_ = true; }
+    bool Matching() const { return match_ && exPalLoaded_; }
+    std::array<uint8_t, 16> MatchMap() const;
     // Row `row`'s colours 1-15 from the ExGFX palette's row `exRow`.
     bool SetRow(int row, int exRow);
     bool SetColour(int row, int index, uint16_t colour);
@@ -143,6 +150,7 @@ private:
     int viewRow_ = 1, exViewRow_ = 1, frame_ = 0, tiles_ = 0;
     int pickX_ = -1, pickY_ = -1, pickW_ = 1, pickH_ = 1; // the ExGFX selection, in tiles
     bool allFrames_ = true;
+    bool match_ = false;
     int rowTarget_ = 1, rowSource_ = 1;
     int map16_ = 0;
     int sheet_ = 0;  // the left sheet: 0 the level's tiles, N BG page N, -N sprite page N

@@ -423,6 +423,21 @@ void CheckExGfx() {
     Check(j && j->colours[0] == 0 && j->colours[1] == 0x7FFF, "a JASC palette");
     Check(Packs::Rgba(0x7FFF) == 0xFFFFFFFFu && Packs::Rgba(0x001F) == 0xFF0000FFu, "BGR555 to RGBA");
 
+    // Colour matching (the remap view's "match"): the same row maps to
+    // itself, a reordered row follows its colours, near colours go to the
+    // nearest, and index 0 stays transparent.
+    {
+        std::array<uint16_t, 16> row{}, reversed{}, near{};
+        for (int i = 1; i < 16; ++i) row[i] = static_cast<uint16_t>(i * 2 | (31 - i * 2) << 5 | (i % 4) * 8 << 10);
+        for (int i = 1; i < 16; ++i) reversed[i] = row[16 - i];
+        for (int i = 1; i < 16; ++i) near[i] = static_cast<uint16_t>(row[i] + 1); // red one step up
+        const std::array<uint8_t, 16> same = Packs::NearestColourMap(row, row), flip = Packs::NearestColourMap(row, reversed),
+                                      nearest = Packs::NearestColourMap(near, row);
+        bool ok = same[0] == 0 && flip[0] == 0;
+        for (int i = 1; i < 16; ++i) ok &= same[i] == i && flip[i] == 16 - i && nearest[i] == i;
+        Check(ok, "colour matching: a row to itself, to itself reversed, and near colours to the nearest");
+    }
+
     // Tiles: decoded and encoded back, 4bpp and 2bpp.
     bool same = true;
     for (int bpp : {4, 2}) {

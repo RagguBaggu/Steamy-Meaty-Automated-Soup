@@ -61,6 +61,11 @@ std::optional<ExPalette> LoadExPalette(const std::filesystem::path& path, std::s
 uint16_t SnesColour(uint8_t r, uint8_t g, uint8_t b);
 uint32_t Rgba(uint16_t snes); // 0xAABBGGRR, opaque
 
+// Colour matching: for each index 1-15 of an ExGFX row (`from`), the index
+// 1-15 of `to` whose colour is nearest (BGR555, squared distance per
+// channel; the lowest index on a tie). Index 0 -- transparent -- stays 0.
+std::array<uint8_t, 16> NearestColourMap(const std::array<uint16_t, 16>& from, const std::array<uint16_t, 16>& to);
+
 // One tile's pixels (8x8 colour indexes 0-15, row by row) from SNES planar
 // bytes, and back; a 2bpp tile reads as indexes 0-3.
 std::array<uint8_t, 64> DecodeTile(const uint8_t* bytes, int bpp);

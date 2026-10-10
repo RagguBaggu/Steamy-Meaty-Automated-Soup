@@ -184,12 +184,14 @@ bool ReskinEditor::Assign(int exTile, int tile, int w, int h, int frame) {
         }
     }
     Change();
+    const std::array<uint8_t, 16> map = MatchMap();
     for (int dy = 0; dy < h; ++dy) {
         for (int dx = 0; dx < w; ++dx) {
             const int e = exTile + dy * kSheetWide + dx, t = tile + dy * kSheetWide + dx;
-            // The ExGFX tile as 4bpp (a 2bpp file's indexes 0-3).
+            // The ExGFX tile as 4bpp (a 2bpp file's indexes 0-3), matched.
             std::vector<uint8_t> bytes(32);
-            const std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
+            std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
+            for (uint8_t& v : px) v = map[v & 15];
             Packs::EncodeTile(px, 4, bytes.data());
             const int frames = sources_->Frames(t);
             for (int f = frame < 0 ? 0 : frame; f < (frame < 0 ? frames : frame + 1); ++f) {
@@ -199,6 +201,18 @@ bool ReskinEditor::Assign(int exTile, int tile, int w, int h, int frame) {
     }
     dirty_ = true;
     return true;
+}
+
+std::array<uint8_t, 16> ReskinEditor::MatchMap() const {
+    std::array<uint8_t, 16> map{};
+    for (int i = 0; i < 16; ++i) map[static_cast<size_t>(i)] = static_cast<uint8_t>(i);
+    if (!Matching()) return map;
+    std::array<uint16_t, 16> from{}, to{};
+    for (int i = 0; i < 16; ++i) {
+        from[static_cast<size_t>(i)] = exPal_.colours[static_cast<size_t>(exViewRow_ * 16 + i)];
+        to[static_cast<size_t>(i)] = RowColour(viewRow_, i);
+    }
+    return Packs::NearestColourMap(from, to);
 }
 
 int ReskinEditor::AddPage(bool sprites) {
@@ -220,11 +234,22 @@ bool ReskinEditor::PageAssign(bool sprites, int page, int exTile, int tile, int 
         }
     }
     Change();
+    std::array<uint8_t, 16> map = MatchMap();
+    if (Matching()) {
+        // (to the page's colours, not the level's)
+        std::array<uint16_t, 16> from{}, to{};
+        for (int i = 0; i < 16; ++i) {
+            from[static_cast<size_t>(i)] = exPal_.colours[static_cast<size_t>(exViewRow_ * 16 + i)];
+            to[static_cast<size_t>(i)] = PageColour(sprites, page, viewRow_, i);
+        }
+        map = Packs::NearestColourMap(from, to);
+    }
     for (int dy = 0; dy < h; ++dy) {
         for (int dx = 0; dx < w; ++dx) {
             const int e = exTile + dy * kSheetWide + dx, t = tile + dy * kSheetWide + dx;
             std::vector<uint8_t> bytes(32);
-            const std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
+            std::array<uint8_t, 64> px = Packs::DecodeTile(ex_->tiles.data() + static_cast<size_t>(e) * ex_->TileBytes(), ex_->bpp);
+            for (uint8_t& v : px) v = map[v & 15];
             Packs::EncodeTile(px, 4, bytes.data());
             draft_->SetPageTile(sprites, page, t, bytes);
         }
@@ -625,6 +650,14 @@ void ReskinEditor::Draw(bool* open) {
     }
     ImGui::SetNextItemWidth(120);
     if (ImGui::SliderInt("Row##ex", &exViewRow_, 0, 15)) exDirty_ = true;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!exPalLoaded_);
+    ImGui::Checkbox("Match colours", &match_);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Put each pixel in the colour of the left sheet's row nearest its own in this row of the\n"
+                          "ExGFX palette, instead of keeping its colour number. (Needs a palette.)");
+    }
     ImGui::TextDisabled("Click a tile; shift-click another for a block.");
     ImGui::BeginChild("exgfx", ImVec2(kSheetWide * 8 * kScale + 20, 300), ImGuiChildFlags_Borders);
     if (exTexture_ && ex_) {

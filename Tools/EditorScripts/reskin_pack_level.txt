@@ -1,0 +1,26 @@
+# SMASEditor --ui-script: the remap view on a pack's own level -- the
+# "ExGFX" button of the level editor's toolbar. Run from the repo root, with
+# a pack of the cartridge's levels and the generated ExGFX:
+#   PackCheck --make-vanilla build/ew/vp6
+#   SMASEditor --make-exgfx build/ew/exgfx
+#   SMASEditor --ui-tab smb1 --ui-select 1000 --ui-pack build/ew/vp6 --ui-script Tools/EditorScripts/reskin_pack_level.txt
+# (pack level 0 is the copy of 1-1; the pack is not saved).
+wait 10
+reskin-open
+wait 4
+exgfx-load build/ew/exgfx/ground_lz2.bin 4
+reskin-assign 0 0x208 2 2
+expect-reskin-tile 0x219 17
+# Into the pack: the level's own areas name it (no cartridge area does).
+reskin-save Pack_Grass
+expect-pack-reskins 1 0
+expect-level-reskin 0 0 Pack_Grass
+reskin-close
+wait 6
+# F5: the pack level plays with it.
+play
+run-game 400
+expect-playing
+expect-vram-tile 0x208 0
+stop
+wait 4
