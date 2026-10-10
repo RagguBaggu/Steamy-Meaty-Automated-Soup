@@ -128,6 +128,25 @@ void Smb2LevelEditor::SetSublevel(int sublevel) {
     stale_ = true;
 }
 
+bool Smb2LevelEditor::SetWorld(uint8_t world) {
+    Packs::Level* level = Current();
+    if (!level) return false;
+    Packs::Level changed = *level;
+    std::string why;
+    if (!Packs::Smb2SetWorld(changed, world, why)) {
+        worldNote_ = "Not moved to world " + std::to_string(world + 1) + ": " + why;
+        return false;
+    }
+    Change();
+    *level = std::move(changed);
+    worldNote_.clear();
+    pickKind_ = PickKind::None;
+    pick_ = -1;
+    stale_ = true;
+    if (host_.edited) host_.edited();
+    return true;
+}
+
 Packs::Level* Smb2LevelEditor::Current() {
     if (!pack_ || level_ < 0 || level_ >= static_cast<int>(pack_->levels.size())) return nullptr;
     Packs::Level& level = pack_->levels[static_cast<size_t>(level_)];
@@ -848,8 +867,22 @@ void Smb2LevelEditor::DrawInspector() {
     ImGui::BeginDisabled(redo_[level_].empty());
     if (ImGui::SmallButton("Redo")) Redo();
     ImGui::EndDisabled();
-    ImGui::TextDisabled("Super Mario Bros. 2, world %d; plays as %s%s", level->smb2World + 1, LevelIdName(HostId()).c_str(),
-                        level->smb2Identity >= 0 ? "" : " (a new level)");
+    // Its world (its graphics, palettes, ground and object variants, and how
+    // its doors are written: Packs::Smb2SetWorld re-encodes them across 5/6).
+    {
+        int world = level->smb2World;
+        ImGui::SetNextItemWidth(110.0f);
+        if (ImGui::Combo("World", &world, "World 1\0World 2\0World 3\0World 4\0World 5\0World 6\0World 7\0") && world != level->smb2World) {
+            SetWorld(static_cast<uint8_t>(world));
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The world it counts as: its graphics, palettes and ground. In worlds 1-5 a door carries its\n"
+                              "destination; in 6-7 it takes its page's exit, so the doors are written again across 5/6.");
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("plays as %s%s", LevelIdName(HostId()).c_str(), level->smb2Identity >= 0 ? "" : " (a new level)");
+        if (!worldNote_.empty()) ImGui::TextWrapped("%s", worldNote_.c_str());
+    }
     {
         char current[48];
         std::snprintf(current, sizeof current, sublevel_ == 0 ? "sublevel 0 (the start)" : "sublevel %d", sublevel_);

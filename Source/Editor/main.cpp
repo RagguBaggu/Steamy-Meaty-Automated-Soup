@@ -4139,6 +4139,13 @@ int main(int argc, char** argv) {
                 smb2Editor.Undo();
             } else if (op == "level-redo") {
                 smb2Editor.Redo();
+            } else if (op == "smb2-world") {
+                // smb2-world N: the level moved to world N (1-7), its doors re-encoded across 5 / 6.
+                int world = 0;
+                line >> world;
+                const bool ok = smb2Editor.SetWorld(static_cast<uint8_t>(world - 1));
+                Packs::Level* after = pack && smb2Editor.Level() >= 0 ? &pack->levels[static_cast<size_t>(smb2Editor.Level())] : nullptr;
+                scriptCheck(ok && after && after->smb2World == world - 1, "the level moved to world " + std::to_string(world));
             } else if (op == "expect-sublevels") {
                 size_t n = 0;
                 line >> n;

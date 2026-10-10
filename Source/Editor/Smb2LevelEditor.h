@@ -54,6 +54,10 @@ public:
     }
     void Forget();
     int Level() const { return level_; }
+    // The level moved to world `world` (0-based; Packs::Smb2SetWorld, its
+    // doors re-encoded across worlds 5 / 6), as an edit. False (and the
+    // reason shown) when it cannot be.
+    bool SetWorld(uint8_t world);
 
     void DrawCanvas(int zoom);
     void DrawInspector();
@@ -143,6 +147,7 @@ private:
     std::optional<Smb2AreaCanvas> canvas_;
     std::vector<uint64_t> screens_;
     std::string note_;
+    std::string worldNote_; // why the world did not change
     bool stale_ = true;
     std::map<int, std::vector<Packs::Level>> undo_, redo_;
     bool dragging_ = false;

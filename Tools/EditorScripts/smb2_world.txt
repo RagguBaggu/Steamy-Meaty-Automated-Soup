@@ -1,0 +1,20 @@
+# SMASEditor --ui-script: an SMB2 level's world changed (the editor's E8
+# leftover) -- a copy of 1-1 moved to world 6, where its doors take their
+# pages' exits, played; then back to world 1. Run from the repo root:
+#   SMASEditor --ui-tab smb2 --ui-pack build/ew/ui-smb2-world --ui-script Tools/EditorScripts/smb2_world.txt
+copy-level
+wait 10
+expect-sublevels 6
+smb2-world 6
+wait 8
+play
+run-game 600
+expect-playing
+stop
+wait 4
+smb2-world 1
+wait 8
+level-undo
+wait 4
+level-undo
+wait 4

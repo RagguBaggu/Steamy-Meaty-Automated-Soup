@@ -126,6 +126,20 @@ size_t Smb2EntrySize(uint8_t world, uint8_t lead, uint8_t object);
 std::optional<Smb2AreaData> DecodeSmb2Area(const std::vector<uint8_t>& level, const std::vector<uint8_t>& enemies, uint8_t world,
                                            std::string& why);
 
+// A pack level's world changed (`smb2World`, 0-based), every sublevel's
+// doors re-encoded when the change crosses from worlds 1-5 to 6-7 or back:
+// a door carries its destination inline in worlds 1-5
+// (Smb2DoorCarriesDestination) and takes its page's $F5 exit in 6-7.
+//  - Out of 1-5: a door's destination becomes its page's $F5 (one added
+//    when the page has none).
+//  - Into 1-5: a door takes its page's $F5, else the level's own sublevel 0.
+//  - A new level's own host ID (Smb2NewLevelHost: $09 in 1-5, $10 after)
+//    moves with it, in every destination naming it.
+// False, with `why`, and the level unchanged: a page whose doors lead to
+// different places (worlds 6-7 give a page one exit), or a sublevel that
+// does not read.
+bool Smb2SetWorld(Level& level, uint8_t world, std::string& why);
+
 // The cartridge's: its 20 levels (the world a level counts as: level / 3,
 // levels $12-$13 world 7), each level's highest sublevel (DATA_11CF30), and
 // a sublevel's two streams' addresses (DATA_11D0AD / DATA_11D17F; the

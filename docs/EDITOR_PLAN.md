@@ -4035,3 +4035,27 @@ them, a step and a commit each:
    steps the Map16 section through them, and the section's metatile has
    its four tiles outlined on the sheet. `reskin_edit.txt`: tile `$208` is
    drawn by the ground, `$56`.
+
+### The editors' leftovers (2026-10-09)
+
+What E5, E7 and E8 left over, taken in turn, a commit each:
+
+1. **SMB2: a level's world is editable.** The SMB2 inspector's "World"
+   picker moves the level (`Smb2LevelEditor::SetWorld`, as an edit).
+   Across worlds 5 / 6 every sublevel's doors are re-encoded
+   (`Packs::Smb2SetWorld`): out of 1-5 a door's destination becomes its
+   page's `$F5` exit (one added where the page has none), into 1-5 a door
+   takes its page's `$F5` (else its level's sublevel 0) inline, and a new
+   level's own host ID ($09 / $10) moves with it. It refuses a page whose
+   doors lead to different places, since worlds 6-7 give a page one exit.
+   `Smb2AreaCheck --set-world`: all 20 cartridge levels moved across and
+   back, all 139 doors leading where they did both times (2 of the 20
+   byte-identical after the round trip: an `$F5` added for a door stays).
+   `Tools/EditorScripts/smb2_world.txt` moves a copy of 1-1 to world 6 and
+   plays it.
+2. **"Play from here"** in any area (SMB3) and in SMB2.
+3. **A size by dragging an edge** (SMB1 / The Lost Levels and SMB3).
+4. **The palettes as pictures** (SMB1 / The Lost Levels and SMB2).
+5. **Game select past world 8 / D, and SMB2's past world 9.**
+6. **The campaign editor's warning** for a world counting as 8 without an
+   8-4-like castle.

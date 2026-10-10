@@ -18,9 +18,15 @@
 //                   re-encoded (Smb2AreaData::Reposition), and a control.
 //                   E8 step 5: a pack's campaign played from game select.
 //   Smb2AreaCheck --campaign   all but the relocation A/B
+//   Smb2AreaCheck --set-world  a level's world changed (Packs::Smb2SetWorld,
+//                   the editor's leftover): every cartridge level copied and
+//                   moved across worlds 5 / 6 and back, its doors' places
+//                   kept (inline, or its page's $F5) and the round trip
+//                   byte-identical where it can be
 //                   SMB2_AB_DEBUG=1 lists every byte an A/B case differs in.
 // Run from the repo root (Assets/).
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -80,6 +86,61 @@ int main(int argc, char** argv) {
     m.bus.AllocateSRAM(0x2000);
     Platform::PowerOnCartridge(m, cart, assets);
     cart->RunFrame();
+
+    if (argc > 1 && std::string(argv[1]) == "--set-world") {
+        // Every door's destination in a level, as read in its world: by
+        // sublevel and the door's index among its doors.
+        auto doors = [](const Packs::Level& l, std::string& why) {
+            std::vector<std::vector<std::array<uint8_t, 2>>> out;
+            for (const Packs::Smb2Sublevel& a : l.smb2Areas) {
+                std::optional<Packs::Smb2AreaData> d = Packs::DecodeSmb2Area(a.level, a.enemies, l.smb2World, why);
+                std::vector<std::array<uint8_t, 2>> list;
+                std::map<int, std::array<uint8_t, 2>> exits;
+                for (const Packs::Smb2Entry& e : d ? d->entries : std::vector<Packs::Smb2Entry>()) {
+                    if (e.IsCommand() && e.Command() == 5) exits[e.Page()] = {e.b[1], e.b[2]};
+                }
+                for (const Packs::Smb2Entry& e : d ? d->entries : std::vector<Packs::Smb2Entry>()) {
+                    if (e.IsCommand() || !Packs::Smb2DoorCarriesDestination(0, e.Object())) continue;
+                    if (e.b.size() == 4) list.push_back({e.b[2], e.b[3]});
+                    else list.push_back(exits.count(e.Page()) ? exits[e.Page()] : std::array<uint8_t, 2>{0xFF, 0xFF});
+                }
+                out.push_back(list);
+            }
+            return out;
+        };
+        int moved = 0, refused = 0, kept = 0, back = 0, same = 0, levels = 0, doorCount = 0;
+        for (uint8_t level = 0; level < Packs::kSmb2Levels; ++level) {
+            std::optional<Packs::Level> l = Packs::Smb2VanillaLevel(m.bus, level, "w");
+            if (!l) continue;
+            ++levels;
+            std::string why;
+            const auto before = doors(*l, why);
+            for (const auto& list : before) doorCount += static_cast<int>(list.size());
+            const uint8_t home = l->smb2World, other = home <= 4 ? 5 : 0;
+            Packs::Level moved1 = *l;
+            if (!Packs::Smb2SetWorld(moved1, other, why)) {
+                ++refused;
+                std::printf("  refused: level %d (world %d -> %d): %s\n", level, home + 1, other + 1, why.c_str());
+                continue;
+            }
+            ++moved;
+            kept += doors(moved1, why) == before;
+            Packs::Level moved2 = moved1;
+            if (!Packs::Smb2SetWorld(moved2, home, why)) {
+                std::printf("  not back: level %d: %s\n", level, why.c_str());
+                continue;
+            }
+            back += doors(moved2, why) == before;
+            same += moved2.smb2Areas == l->smb2Areas;
+        }
+        std::printf("set-world: %d levels (%d doors); %d moved across worlds 5/6 (%d refused), %d with every door's destination kept, "
+                    "%d back with them kept, %d of those byte-identical\n",
+                    levels, doorCount, moved, refused, kept, back, same);
+        Check(levels == Packs::kSmb2Levels && moved + refused == levels && kept == moved && back == moved && doorCount > 0,
+              "a level's world changed keeps every door's destination, there and back");
+        std::printf("\nSMB2 AREA CHECK: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
+        return failures ? 1 : 0;
+    }
 
     // The round trip over the 115.
     int cases = 0, decoded = 0, levelSame = 0, enemySame = 0;

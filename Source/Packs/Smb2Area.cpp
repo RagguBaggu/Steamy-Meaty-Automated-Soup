@@ -1,5 +1,9 @@
 #include "Packs/Smb2Area.h"
 
+#include <array>
+
+#include <map>
+
 #include <algorithm>
 #include <cstdio>
 
@@ -271,6 +275,83 @@ std::optional<Smb2AreaData> DecodeSmb2Area(const std::vector<uint8_t>& level, co
         return std::nullopt;
     }
     return data;
+}
+
+bool Smb2SetWorld(Level& level, uint8_t world, std::string& why) {
+    const uint8_t from = level.smb2World;
+    if (world > 6) {
+        why = "SMB2 has seven worlds";
+        return false;
+    }
+    if (world == from) return true;
+    const bool newLevel = level.smb2Identity < 0;
+    const uint8_t oldHost = newLevel ? Smb2NewLevelHost(from) : static_cast<uint8_t>(level.smb2Identity);
+    const uint8_t newHost = newLevel ? Smb2NewLevelHost(world) : oldHost;
+    auto host = [&](uint8_t id) { return id == oldHost ? newHost : id; };
+    auto isDoor = [](const Smb2Entry& e) { return !e.IsCommand() && Smb2DoorCarriesDestination(0, e.Object()); };
+    std::vector<Smb2Sublevel> areas = level.smb2Areas;
+    for (size_t s = 0; s < areas.size(); ++s) {
+        std::optional<Smb2AreaData> d = DecodeSmb2Area(areas[s].level, areas[s].enemies, from, why);
+        if (!d) {
+            why = "sublevel " + std::to_string(s) + " does not read: " + why;
+            return false;
+        }
+        // Each page's exit ($F5), and its doors' inline destinations.
+        std::map<int, std::array<uint8_t, 2>> exits, doors;
+        for (const Smb2Entry& e : d->entries) {
+            if (e.IsCommand() && e.Command() == 5 && e.b.size() == 3) exits[e.Page()] = {e.b[1], e.b[2]};
+        }
+        for (const Smb2Entry& e : d->entries) {
+            if (!isDoor(e) || e.b.size() != 4) continue;
+            const std::array<uint8_t, 2> to{e.b[2], e.b[3]};
+            const auto exit = exits.find(e.Page());
+            const auto door = doors.find(e.Page());
+            if ((exit != exits.end() && exit->second != to) || (door != doors.end() && door->second != to)) {
+                if (Smb2DoorCarriesDestination(world, e.Object())) continue; // (still inline: no conflict)
+                why = "sublevel " + std::to_string(s) + "'s page " + std::to_string(e.Page()) +
+                      " has doors (or a door and an exit) leading to different places; a page has one exit in worlds 6-7";
+                return false;
+            }
+            doors[e.Page()] = to;
+        }
+        const bool inlineNow = from <= 4, inlineThen = world <= 4;
+        for (Smb2Entry& e : d->entries) {
+            if (e.IsCommand() && e.Command() == 5 && e.b.size() == 3) e.b[1] = host(e.b[1]);
+            if (!isDoor(e)) continue;
+            if (inlineNow && !inlineThen) {
+                e.b.resize(2); // (the page's $F5, below, takes its destination)
+            } else if (!inlineNow && inlineThen) {
+                const auto exit = exits.find(e.Page());
+                const std::array<uint8_t, 2> to = exit != exits.end() ? exit->second : std::array<uint8_t, 2>{oldHost, 0x00};
+                e.b.resize(2);
+                e.b.insert(e.b.end(), {to[0], to[1]});
+            }
+            if (e.b.size() == 4) e.b[2] = host(e.b[2]);
+        }
+        if (inlineNow && !inlineThen) {
+            // The doors' pages without an exit get one: their destination.
+            for (const auto& [page, to] : doors) {
+                if (exits.count(page)) continue;
+                Smb2Entry exit;
+                exit.b = {0xF5, host(to[0]), to[1]};
+                exit.at = page * kSmb2PageRows;
+                d->entries.insert(d->entries.begin() + static_cast<ptrdiff_t>(d->InsertionIndex(exit.at)), exit);
+            }
+        }
+        if (!d->Reposition(why)) {
+            why = "sublevel " + std::to_string(s) + ": " + why;
+            return false;
+        }
+        const std::vector<uint8_t> bytes = d->LevelBytes();
+        if (bytes.size() > 256) {
+            why = "sublevel " + std::to_string(s) + " would be past 256 bytes";
+            return false;
+        }
+        areas[s].level = bytes;
+    }
+    level.smb2Areas = std::move(areas);
+    level.smb2World = world;
+    return true;
 }
 
 uint8_t Smb2WorldOf(uint8_t level) {
