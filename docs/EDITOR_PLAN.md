@@ -4105,7 +4105,42 @@ What E5, E7 and E8 left over, taken in turn, a commit each:
      the cells its object pass wrote: 53 of 59.
    - `palette-pictures FILE MIN` builds them and writes them side by side
      (`Tools/EditorScripts/palette_pictures.txt`).
-5. **Game select past world 8 / D, and SMB2's past world 9.**
+5. **Game select past world 8 / D, and SMB2's past world 9** (the user's
+   choice, 2026-10-10: numbers where the shell's font has no letter).
+   - **The shell** (`Boot::Options::campaigns`, set by the app in Custom
+     mode from the pack's SMB1 / The Lost Levels / SMB2 campaigns): a file
+     in a campaign -- an Add campaign's once it reached the campaign's
+     worlds, a Replace campaign's always -- shows and picks its *place*
+     (1-based, an Add campaign's cartridge worlds first), read from its
+     Enhanced Save section. Its world is drawn as what the game itself
+     shows for it (`SmbCampaignWorld::shown`) where the shell's tall font
+     has that glyph (1-9, A-D), else as its place in two digits ("12-1"),
+     in four columns of the file's row (tens, units, dash, level; The Lost
+     Levels' window too). Left / Right step through every level of the
+     places up to the furthest saved (`GameSelectAdjustCampaign`), with no
+     hard-mode loop: a campaign keeps hard mode per world.
+   - **The pick** reaches the game through the file's section
+     (`EnhancedSave::kCampaignPickValid/World/Level`: a campaign world, or
+     `$FF` for an Add campaign's cartridge world), which each game's
+     `CampaignStart` takes and clears; the file's own bytes get a cartridge
+     world they can hold.
+   - **SMB2's preview** draws a campaign world's own label, since its font
+     has A-Z (`$8A`-`$A3`) as well as the digits (`CampaignShown::tile`,
+     `$80` + shown + 1, as SMB1's and The Lost Levels' status bars), and up
+     to seven squares, side by side when a world has five to seven levels
+     (four or fewer stay every other tile, as on the cartridge). The pause
+     menu's sprite digits have no letters, so it keeps its capped number.
+   - Checks: `RandomizerCheck --only campaignselect` (a twelve-world SMB1
+     Replace campaign saved at world 12: "12-1" in tiles, Left to 11 and to
+     10 drawn as its own A, Start plays world 10 and the pick is taken);
+     `Smb2AreaCheck --campaign` (a world labelled K of six levels: tile
+     `$94`, six squares side by side; the earlier campaign checks
+     unchanged).
+
+Left as it is: E7's 17 SMB3 objects outlined by the loader's write log but
+not cross-checked (taking one out stops its area loading as itself, so the
+removal comparison has nothing to compare). It is a check that cannot be
+made, not a function the editor lacks.
 6. **The campaign editor's warning** for a world whose clear is Peach's
    ending (SMB1's counting as 8; The Lost Levels' as 8 or D) but whose last
    level has no castle for her: no Peach-and-Toad sprite (`$35`) in any of

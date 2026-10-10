@@ -5,6 +5,8 @@
 #include <optional>
 #include <vector>
 
+#include "Games/Common/LevelSource.h"
+
 namespace Soup {
 class Bus;
 class PPU;
@@ -270,6 +272,14 @@ public:
         // buzzes a Start on a locked one.
         uint16_t archipelagoAccessKnown = 0;
         std::array<uint64_t, 16> archipelagoSlots{};
+        // A content pack's campaigns (Custom mode; docs/EDITOR_PLAN.md, the
+        // editors' leftovers): SMB1's, The Lost Levels' and SMB2's (game
+        // select's subgames 0-2). A file in one shows and picks its place in
+        // the campaign -- its worlds by what the game shows for them where
+        // the shell's font has it (1-9, A-D), else by their place as a
+        // number -- and its pick goes to the game through the file's
+        // Enhanced Save section (EnhancedSave::kCampaignPick*). Null: none.
+        std::array<Games::SmbCampaignPtr, 3> campaigns{};
     };
     void SetOptions(const Options& options) { options_ = options; }
 
@@ -409,6 +419,17 @@ private:
     Options options_; // SetOptions
     // Options::enhancedSave*: whether `subgame`'s file window offers a level.
     bool EnhancedLevelSelect(int subgame) const;
+    // A pack campaign's game select (Options::campaigns), not in the
+    // cartridge: a place is 1-based, an Add campaign's cartridge worlds
+    // first.
+    const Games::SmbCampaign* CampaignOf(int subgame) const;
+    int CampaignCartridgeWorlds(int subgame) const; // before the campaign's: Add's 8 / 13 / 7, Replace's 0
+    int CampaignPlaceLevels(int subgame, int place) const;
+    std::array<uint16_t, 2> CampaignPlaceTiles(int subgame, int place) const; // the tens and units tiles (top halves)
+    void GameSelectAdjustCampaign(int x);
+    void UpdateCampaignPlaceDisplay(int x);
+    void BufferCampaignPlaces(int subgame);
+    std::array<bool, 16> campaignFile_{}; // a chunk shown and picked by its campaign place
 
     // The save-mode switcher and the randomizer's requests (port state, see
     // the public half above).

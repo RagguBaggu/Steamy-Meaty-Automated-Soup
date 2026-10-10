@@ -313,15 +313,18 @@ void Game::WorldAndLifeStripes_CODE_118812(uint8_t x, uint8_t y) {
     if (const std::optional<CampaignShown> shown = CampaignDisplay()) {
         // Not in the cartridge: a pack campaign's place, its world's number
         // and as many squares as its levels (Campaign.cpp).
-        W8(world + 0x14, static_cast<uint8_t>((shown->world + 1) | 0x80));
+        W8(world + 0x14, shown->tile);
         shownInWorld = shown->inWorld;
         shownLevels = shown->levels;
     }
+    // (A campaign world of five to seven levels: its squares side by side,
+    // the seven tiles the stripe has; four or fewer every other, as ever.)
+    const uint8_t step = shownLevels > 4 ? 2 : 4;
     W8(world + 0x18, static_cast<uint8_t>(shownInWorld + 0x81));
     W8(world + 0x19, 0x0C);
     W8(Ram::Global_ScratchRAM00 + 0x03, shownLevels);
     uint8_t out = 0;
-    for (uint8_t i = 0; i < R8(Ram::Global_ScratchRAM00 + 0x03); ++i, out = static_cast<uint8_t>(out + 4)) {
+    for (uint8_t i = 0; i < R8(Ram::Global_ScratchRAM00 + 0x03); ++i, out = static_cast<uint8_t>(out + step)) {
         // CODE_118871: a filled square for the current level, empty ones
         // for the rest of the world's levels.
         W8(squares + 0x04 + out, i == shownInWorld ? 0xEC : 0xEB);

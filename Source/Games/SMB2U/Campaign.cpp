@@ -95,7 +95,13 @@ void Game::CampaignStart() {
     // records for it; any other pick is that world: the campaign's, or in
     // Add mode the cartridge's own.
     CampaignSlot slot;
-    if (R8(block + Ex::kCampaignValid) == 0x01 && saved.in && saved.world < campaign.worlds.size() &&
+    if (R8(block + Ex::kCampaignPickValid) == 0x01) {
+        // Game select's pick of a place (Boot::Options::campaigns): a
+        // campaign world, or ($FF) a cartridge world of an Add campaign.
+        W8(block + Ex::kCampaignPickValid, 0x00);
+        const uint8_t world = R8(block + Ex::kCampaignPickWorld);
+        if (world != 0xFF) slot = {true, false, world, R8(block + Ex::kCampaignPickLevel)};
+    } else if (R8(block + Ex::kCampaignValid) == 0x01 && saved.in && saved.world < campaign.worlds.size() &&
         RandoWorldOfLevel(CampaignShownSlot(saved)) == pickedWorld) {
         slot = saved;
     } else if (!campaign.add) {
@@ -206,8 +212,13 @@ std::optional<Game::CampaignShown> Game::CampaignDisplay() const {
     const size_t number = campaign_.world + 1u + (options_.campaign->add ? 7u : 0u);
     const size_t levels = campaign_.world < worlds.size() ? worlds[campaign_.world].levels.size() : 1;
     CampaignShown shown;
-    shown.world = static_cast<uint8_t>(number < 9 ? number - 1 : 8); // (the font's digits)
-    shown.levels = static_cast<uint8_t>(levels < 4 ? levels : 4);   // (the preview's squares: every other of seven tiles)
+    shown.world = static_cast<uint8_t>(number < 9 ? number - 1 : 8); // (the pause menu's sprite digits)
+    // The preview's font has 0-9 at $80 and A-Z at $8A: the world's own
+    // label, as SMB1's and The Lost Levels' status bars show theirs
+    // (SmbCampaignWorld::shown, 10 on as A on).
+    const uint8_t label = campaign_.world < worlds.size() ? static_cast<uint8_t>(worlds[campaign_.world].shown + 1) : 1;
+    shown.tile = static_cast<uint8_t>(0x80 + (label < 35 ? label : 35));
+    shown.levels = static_cast<uint8_t>(levels < 7 ? levels : 7); // (the preview's seven square tiles)
     shown.inWorld = static_cast<uint8_t>(campaign_.level < shown.levels ? campaign_.level : shown.levels - 1);
     return shown;
 }

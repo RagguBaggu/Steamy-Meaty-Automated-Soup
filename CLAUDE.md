@@ -1139,6 +1139,16 @@ here.
   Levels' boot-only uploads (FG globals, sprite globals, Layer 3) never
   taking a reskin: `ReskinBootGraphics` copies them again when an area's
   reskin changes.
+  **The editors' leftovers (2026-10-10)**, `docs/EDITOR_PLAN.md` ("The
+  editors' leftovers"): an SMB2 level's world is editable (its doors
+  re-encoded across worlds 5 / 6, `Packs::Smb2SetWorld`); "Play from here"
+  works in any SMB3 area and in SMB2 (`ForeignStart::startArea`); objects
+  resize by dragging an edge; the SMB1 / The Lost Levels and SMB2 palettes
+  show pictures; the campaign editor warns when Peach's ending has no
+  castle; and game select shows and picks a pack campaign's places past
+  8 / D (`Boot::Options::campaigns`, the pick through
+  `EnhancedSave::kCampaignPick*`), with SMB2's preview drawing its labels
+  and up to seven squares.
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

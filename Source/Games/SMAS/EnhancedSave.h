@@ -42,6 +42,14 @@ inline constexpr uint32_t kCampaignValid = 4;
 inline constexpr uint32_t kCampaignIn = 5;
 inline constexpr uint32_t kCampaignWorld = 6;
 inline constexpr uint32_t kCampaignLevel = 7;
+// And game select's pick of a place in it (the editors' leftover: worlds
+// past what the file's own bytes can hold): PickValid $01 when the shell
+// set it for the start it launched, PickWorld the campaign world (0-based;
+// $FF: a cartridge world of an Add campaign, which the file's own bytes
+// carry), PickLevel the level. The game takes it and clears PickValid.
+inline constexpr uint32_t kCampaignPickValid = 8;
+inline constexpr uint32_t kCampaignPickWorld = 9;
+inline constexpr uint32_t kCampaignPickLevel = 10;
 inline constexpr uint32_t kSmbllSection = 0x20;
 inline constexpr uint32_t kSmbllSectionSize = 0x10;
 // SMB2's: so far only a pack's campaign, at the same offsets (E8 step 5).

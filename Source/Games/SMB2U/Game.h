@@ -772,7 +772,8 @@ private:
     int16_t campaignPackLevel_ = -1;           // the place's pack level (content ID), or kCartridgeLevelOnly
     std::optional<uint8_t> campaignNextSlot_;  // a clear's next level, the campaign's (LevelCleared)
     struct CampaignShown {
-        uint8_t world = 0, inWorld = 0, levels = 1; // the preview's world number - 1, its squares
+        uint8_t world = 0, inWorld = 0, levels = 1; // the pause menu's world number - 1 (1-9), the preview's squares
+        uint8_t tile = 0x81;                        // the preview's world tile: the world's shown label (1-9, A-Z)
     };
     bool CampaignOn() const;
     int16_t QueryPackLevel() const;            // the pack level the preview asks for: a start's, or the campaign's

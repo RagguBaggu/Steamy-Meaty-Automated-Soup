@@ -41,6 +41,7 @@
 #include "Core/PPU.h"
 #include "Core/SpcSongProvider.h"
 #include "Games/Guest/Guest.h"
+#include "Games/SMAS/EnhancedSave.h"
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
 #include "Games/SMAS/SaveData.h"
@@ -1137,6 +1138,7 @@ struct Rig {
         // As UI::ApplyGameOptions: Archipelago mode's files always use Enhanced
         // Save, so game select offers SMB1's and SMB2's levels.
         shell.enhancedSaveSmb1 = shell.enhancedSaveSmb2 = save->Mode() == SaveMode::Archipelago;
+        shell.campaigns = campaigns; // (a pack's campaigns, as UI::ApplyGameOptions in Custom mode)
         cart->Shell().SetOptions(shell);
         // What UI::ActiveLevelMap hands SMB1: the running file's record, never
         // during an attract demo.
@@ -1170,6 +1172,7 @@ struct Rig {
         smb1.powerUpCap = Items(0).powerUpCap;
         smb1.starTime = Items(0).starTime;
         smb1.slotAccess = Access(0);
+        smb1.campaign = campaigns[0];
         cart->Smb1().SetOptions(smb1);
         Games::SMBLL::Game::Options smbll;
         smbll.pendingStar = pendingStar(1);
@@ -1381,6 +1384,7 @@ struct Rig {
     bool bonusWager = false;     // SMB2's Bonus Chance wagers (Archipelago mode: always)
     uint8_t smb3Drawbridges = 0; // Games::SMB3::Game::Options::drawbridges
     bool countedBox = false;     // the counted item box's toggle (Archipelago mode: always), as UI::CountedBoxOn
+    std::array<Games::SmbCampaignPtr, 3> campaigns{}; // a pack's SMB1 / The Lost Levels / SMB2 campaigns (game select and the games)
     Randomizer::ItemClassLookup itemClasses;
     std::vector<uint32_t> checks;
     int lastErased = -1;
@@ -2008,6 +2012,78 @@ bool WaitInLevel(Rig& r, int limit) {
 std::pair<int, int> ShownWorldLevel(Rig& r) {
     const uint8_t* vram = r.ppu.DebugVRAM();
     return {vram[0x5873 * 2], vram[0x5875 * 2]};
+}
+
+// The editors' leftover 5 (docs/EDITOR_PLAN.md): a pack campaign's places in
+// game select. An SMB1 Replace campaign of twelve worlds (each the
+// cartridge's 1-1; worlds 1-9 shown 1-9, world 10 shown A, 11 and 12 a
+// letter the shell's font has no glyph for), file A saved at world 12:
+// game select shows place 12 as "12-1" (two digits), Left reaches world 11's
+// last level ("11-1"), Left again world 10, drawn as its own "A"; Start
+// there starts the campaign in world 10 (Enhanced Save's pick).
+void CheckCampaignSelect() {
+    std::printf("\n-- game select: a pack campaign's places past world 8 --\n");
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_campaign_select"))) {
+        Check(false, "boot");
+        return;
+    }
+    auto campaign = std::make_shared<Games::SmbCampaign>();
+    for (int w = 0; w < 12; ++w) {
+        Games::SmbCampaignWorld world;
+        world.shown = static_cast<uint8_t>(w < 10 ? w : 26 + w); // 1-9, A; then past D (no shell glyph)
+        world.countsAs = static_cast<uint8_t>(w % 8);
+        world.levels = {Games::SmbCampaignLevel{-1, 0, 0}};
+        campaign->worlds.push_back(world);
+    }
+    r.campaigns[0] = campaign;
+    // File A: SMB1 started (its own world byte 8-1, the cap), and its
+    // campaign place world 12, level 1.
+    const uint32_t chunk = 0x700010; // file A, SMB1
+    r.bus.Write8(chunk, 0x07);
+    uint16_t sum = 0;
+    for (uint32_t i = 0; i < 7; ++i) sum = static_cast<uint16_t>(sum + r.bus.Read8(chunk + i));
+    r.bus.Write16(chunk + 7, static_cast<uint16_t>(0 - sum));
+    namespace Ex = Games::SMAS::EnhancedSave;
+    const uint32_t section = Ex::Block(0) + Ex::kSmb1Section;
+    r.bus.Write8(section + Ex::kCampaignValid, 0x01);
+    r.bus.Write8(section + Ex::kCampaignIn, 0x01);
+    r.bus.Write8(section + Ex::kCampaignWorld, 11);
+    r.bus.Write8(section + Ex::kCampaignLevel, 0);
+    r.ToGameSelect(0);
+    r.cart->Shell().RefreshSaveTables();
+    r.Tap(Input::kStart, 60); // SMB1's file window
+    auto tiles = [&] { // the file's four columns, top halves: tens, units, dash, level
+        const uint8_t* vram = r.ppu.DebugVRAM();
+        std::array<int, 4> t{};
+        for (int c = 0; c < 4; ++c) t[static_cast<size_t>(c)] = (vram[(0x7970 + c) * 2] | (vram[(0x7970 + c) * 2 + 1] << 8)) & 0x3FF;
+        return t;
+    };
+    const int w0 = r.cart->Shell().DebugSelectedWorld(0), l0 = r.cart->Shell().DebugSelectedLevel(0);
+    const std::array<int, 4> t0 = tiles();
+    r.Shot("campaign_select");
+    r.Tap(Input::kLeft, 12);
+    const int w1 = r.cart->Shell().DebugSelectedWorld(0);
+    const std::array<int, 4> t1 = tiles();
+    r.Tap(Input::kLeft, 12);
+    const int w2 = r.cart->Shell().DebugSelectedWorld(0);
+    const std::array<int, 4> t2 = tiles();
+    char what[300];
+    std::snprintf(what, sizeof what,
+                  "game select shows place %d-%d as tiles %03X %03X %03X %03X (want 12-1: 342 343 2FF 342); Left: %d as %03X %03X (11: 342 "
+                  "342); Left: %d as %03X %03X (10, its own A: 2FF 34B)",
+                  w0, l0, t0[0], t0[1], t0[2], t0[3], w1, t1[0], t1[1], w2, t2[0], t2[1]);
+    Check(w0 == 12 && l0 == 1 && t0 == std::array<int, 4>{0x342, 0x343, 0x2FF, 0x342} && w1 == 11 && t1[0] == 0x342 && t1[1] == 0x342 &&
+              w2 == 10 && t2[0] == 0x2FF && t2[1] == 0x34B,
+          what);
+    // Start: the campaign begins in world 10 (index 9).
+    r.Tap(Input::kStart, 10);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    const bool in = WaitInLevel(r, 1500);
+    const auto place = r.cart->Smb1().DebugCampaignPlace();
+    Check(in && place.in && place.world == 9 && place.level == 0 && r.bus.Read8(section + Ex::kCampaignPickValid) == 0x00,
+          "Start there: the campaign plays world 10 (" + std::string(in ? "in a level" : "NOT in a level") + ", place in " +
+              std::to_string(place.in) + ", world " + std::to_string(place.world + 1) + "), the pick taken");
 }
 
 void CheckSmb1LevelShuffle() {
@@ -13692,6 +13768,8 @@ int main(int argc, char** argv) {
             g_guestWho = who;
             CheckGuestPlayerSmb2Hands();
         }
+    } else if (g_only == "campaignselect") {
+        CheckCampaignSelect();
     } else if (g_only == "tints") {
         CheckItemClassTints();
     } else if (g_only == "toad") {

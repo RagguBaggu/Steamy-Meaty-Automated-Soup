@@ -43,8 +43,6 @@ void ApplyGameOptions(UIContext& ctx) {
             Games::SMAS::ArchipelagoAccessFor(ctx.saveData->Records(), shell);
         }
     }
-    cart->Shell().SetOptions(shell);
-
     // A content pack's levels (Source/Packs/) play in its own save set,
     // Custom mode, and in a level the Packs tab or --play started -- never
     // in the other modes' files, nor in the attract demos, whose canned
@@ -52,6 +50,12 @@ void ApplyGameOptions(UIContext& ctx) {
     const bool packPlays = ctx.pack && ctx.bus &&
                            (cart->Testing() || (ctx.saveData && ctx.saveData->Mode() == Games::SMAS::SaveMode::Custom &&
                                                 ctx.bus->Read8(0x701FF2) == 0));
+    if (packPlays) {
+        // Its campaigns' places in game select (the editors' leftovers).
+        shell.campaigns = {ctx.pack->SmbCampaign(Packs::Game::Smb1), ctx.pack->SmbCampaign(Packs::Game::Smbll),
+                           ctx.pack->SmbCampaign(Packs::Game::Smb2u)};
+    }
+    cart->Shell().SetOptions(shell);
 
     // Archipelago's item-class colours on the checks (Randomizer/CheckTints.h).
     const Randomizer::ItemClassLookup itemClasses = ItemClasses(ctx);

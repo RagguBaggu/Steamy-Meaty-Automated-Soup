@@ -1,5 +1,6 @@
 #include "Games/SMAS/Boot.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -1523,6 +1524,30 @@ void Boot::ReadGameSelectSaveTables() {
             selectedLevelTable_[chunk] = maxLevel;
         }
 
+        // Not in the cartridge: a pack campaign's file shows its place in the
+        // campaign (Options::campaigns) -- an Add campaign's once it has
+        // reached the campaign's worlds, a Replace campaign's always.
+        campaignFile_[chunk] = false;
+        if (const Games::SmbCampaign* campaign = CampaignOf(subgame); campaign && (worldByte & 0x80) == 0) {
+            namespace Ex = EnhancedSave;
+            const uint32_t section = Ex::Block(static_cast<uint8_t>(file)) +
+                                     (subgame == 0 ? Ex::kSmb1Section : subgame == 1 ? Ex::kSmbllSection : Ex::kSmb2Section);
+            const int before = CampaignCartridgeWorlds(subgame), count = static_cast<int>(campaign->worlds.size());
+            int place = 0, level = 1;
+            if (bus_.Read8(section + Ex::kCampaignValid) == 0x01 && bus_.Read8(section + Ex::kCampaignIn) != 0) {
+                place = before + 1 + std::min<int>(bus_.Read8(section + Ex::kCampaignWorld), count - 1);
+                level = bus_.Read8(section + Ex::kCampaignLevel) + 1;
+            } else if (!campaign->add) {
+                place = std::clamp<int>(world, 1, count); // (a file from before its first save in it)
+            }
+            if (place > 0) {
+                level = std::clamp(level, 1, CampaignPlaceLevels(subgame, place));
+                campaignFile_[chunk] = true;
+                maxWorldTable_[chunk] = selectedWorldTable_[chunk] = static_cast<uint8_t>(place);
+                maxLevelTable_[chunk] = selectedLevelTable_[chunk] = static_cast<uint8_t>(level);
+            }
+        }
+
         noWorld9Table_[chunk] = bus_.Read8(chunkOffset + 4);
         uint8_t hardModeSelected = bus_.Read8(chunkOffset + 5);
         hardModeWorldSelectedTable_[chunk] = hardModeSelected;
@@ -1830,6 +1855,8 @@ perFileEditingGate:
 
     if (ArchipelagoAccessKnown(x)) {
         GameSelectAdjustArchipelago(x); // not in the cartridge: the file's open slots
+    } else if (campaignFile_[x]) {
+        GameSelectAdjustCampaign(x); // not in the cartridge: a pack campaign's places
     } else if ((x & 3) == 1) {
         GameSelectAdjustWorldAndLevel(x); // Lost Levels: world+level cycling.
     } else if (EnhancedLevelSelect(x & 3) && maxLevelTable_[x] != 0xFF) {
@@ -2181,6 +2208,21 @@ void Boot::GameSelectConfirmFile(int x) {
 
     int file = x >> 2;
     int subgame = x & 3;
+    if (campaignFile_[x] && selectedWorldTable_[x] != 0xFF) {
+        // Not in the cartridge: a pack campaign's place, for the game's
+        // CampaignStart (EnhancedSave::kCampaignPick*), and the file's own
+        // bytes a cartridge world it can hold (a cartridge world's itself).
+        namespace Ex = EnhancedSave;
+        const uint32_t section = Ex::Block(static_cast<uint8_t>(file)) +
+                                 (subgame == 0 ? Ex::kSmb1Section : subgame == 1 ? Ex::kSmbllSection : Ex::kSmb2Section);
+        const int place = selectedWorldTable_[x], level = selectedLevelTable_[x], before = CampaignCartridgeWorlds(subgame);
+        bus_.Write8(section + Ex::kCampaignPickValid, 0x01);
+        bus_.Write8(section + Ex::kCampaignPickWorld, place <= before ? 0xFF : static_cast<uint8_t>(place - before - 1));
+        bus_.Write8(section + Ex::kCampaignPickLevel, static_cast<uint8_t>(level - 1));
+        const int lastWorld = subgame == 0 ? 7 : subgame == 1 ? 12 : 6, lastLevel = subgame == 2 ? 1 : 3;
+        bus_.Write8(0x700008, static_cast<uint8_t>(std::min(place - 1, lastWorld)));
+        bus_.Write8(0x700009, static_cast<uint8_t>(place <= before ? level - 1 : std::min(level - 1, lastLevel)));
+    }
     uint16_t relativeOffset = static_cast<uint16_t>(file * 0x120 + kSaveChunkOffsets[subgame]);
     bus_.Write8(0x700004, static_cast<uint8_t>(relativeOffset & 0xFF));        // SRAM_SMAS_Global_SaveFileIndexLo
     bus_.Write8(0x700005, static_cast<uint8_t>((relativeOffset >> 8) & 0xFF)); // SaveFileIndexHi
@@ -2530,6 +2572,7 @@ void Boot::BufferSaveFileDisplayInformation(int subgame) {
                 y = static_cast<uint16_t>(y + 0x54);
             }
         }
+        BufferCampaignPlaces(subgame); // not in the cartridge
         return;
     }
 
@@ -2553,6 +2596,124 @@ void Boot::BufferSaveFileDisplayInformation(int subgame) {
         put(static_cast<uint16_t>(0xC4 + x), levelTile);
         put(static_cast<uint16_t>(0xEE + x), static_cast<uint16_t>(levelTile | 0x0010));
     }
+    BufferCampaignPlaces(1); // not in the cartridge
+}
+
+// --- A pack campaign's game select (Options::campaigns) ---------------------------------
+// Not in the cartridge. The place is drawn in four columns of the file's
+// row, both halves: the tens (or blank), the units -- the world's own shown
+// character where the font has it (1-9, A-D), else its place as a number --
+// the dash, and the level. The Lost Levels' window puts its world a column
+// further left than the others', so its columns start at its world digit.
+
+const Games::SmbCampaign* Boot::CampaignOf(int subgame) const {
+    return subgame >= 0 && subgame < 3 && options_.campaigns[static_cast<size_t>(subgame)] &&
+                   !options_.campaigns[static_cast<size_t>(subgame)]->worlds.empty()
+               ? options_.campaigns[static_cast<size_t>(subgame)].get()
+               : nullptr;
+}
+
+int Boot::CampaignCartridgeWorlds(int subgame) const {
+    const Games::SmbCampaign* campaign = CampaignOf(subgame);
+    if (!campaign || !campaign->add) return 0;
+    return subgame == 0 ? 8 : subgame == 1 ? 13 : 7;
+}
+
+int Boot::CampaignPlaceLevels(int subgame, int place) const {
+    const Games::SmbCampaign* campaign = CampaignOf(subgame);
+    const int before = CampaignCartridgeWorlds(subgame);
+    if (!campaign) return 1;
+    if (place <= before) return subgame == 2 ? (place == 7 ? 2 : 3) : 4;
+    const size_t k = static_cast<size_t>(place - before - 1);
+    return k < campaign->worlds.size() ? std::max<int>(1, static_cast<int>(campaign->worlds[k].levels.size())) : 1;
+}
+
+std::array<uint16_t, 2> Boot::CampaignPlaceTiles(int subgame, int place) const {
+    constexpr uint16_t kBlank = 0x02FF;
+    auto digit = [](int n) { return static_cast<uint16_t>(0x0341 + n); }; // 0-9, then A-D at 10-13
+    const Games::SmbCampaign* campaign = CampaignOf(subgame);
+    const int before = CampaignCartridgeWorlds(subgame);
+    if (campaign && place > before) {
+        const size_t k = static_cast<size_t>(place - before - 1);
+        const int shown = k < campaign->worlds.size() ? campaign->worlds[k].shown + 1 : 0;
+        if (shown >= 1 && shown <= 13) return {kBlank, digit(shown)};
+    } else if (place <= 13) {
+        return {kBlank, digit(place)};
+    }
+    if (place < 10) return {kBlank, digit(place)};
+    return {digit((place / 10) % 10), digit(place % 10)};
+}
+
+void Boot::BufferCampaignPlaces(int subgame) {
+    auto put = [this](uint16_t offset, uint16_t value) {
+        fileSelectWindowBuffer_[offset] = static_cast<uint8_t>(value & 0xFF);
+        fileSelectWindowBuffer_[offset + 1] = static_cast<uint8_t>(value >> 8);
+    };
+    for (int file = 0; file < 4; ++file) {
+        const int x = file * 4 + subgame;
+        if (!campaignFile_[x] || selectedWorldTable_[x] == 0xFF) continue;
+        const uint16_t o = static_cast<uint16_t>(file * 0x54);
+        const std::array<uint16_t, 2> world = CampaignPlaceTiles(subgame, selectedWorldTable_[x]);
+        const uint16_t level = static_cast<uint16_t>(0x0341 + std::min<int>(selectedLevelTable_[x], 13));
+        const std::array<uint16_t, 4> top{world[0], world[1], 0x02FF, level};
+        const std::array<uint16_t, 4> bottom{static_cast<uint16_t>(world[0] == 0x02FF ? 0x0351 : world[0] | 0x0010),
+                                             static_cast<uint16_t>(world[1] | 0x0010), 0x02FE, static_cast<uint16_t>(level | 0x0010)};
+        for (int c = 0; c < 4; ++c) {
+            put(static_cast<uint16_t>(0xBE + o + c * 2), top[static_cast<size_t>(c)]);
+            put(static_cast<uint16_t>(0xE8 + o + c * 2), bottom[static_cast<size_t>(c)]);
+        }
+    }
+}
+
+void Boot::UpdateCampaignPlaceDisplay(int x) {
+    // The window's columns in VRAM: from the world digit's
+    // (UpdateStartingAreaDisplayWorld's DATA_00B29F), one column left of it
+    // but in The Lost Levels' window.
+    static constexpr uint16_t kSlotBaseAddr[4] = {0x7971, 0x797F, 0x7D70, 0x7961};
+    const int subgame = x & 3, file = x >> 2;
+    const uint16_t first = static_cast<uint16_t>(kSlotBaseAddr[subgame] + file * 64 - (subgame == 1 ? 0 : 1));
+    const std::array<uint16_t, 2> world = CampaignPlaceTiles(subgame, selectedWorldTable_[x]);
+    const uint16_t level = static_cast<uint16_t>(0x0341 + std::min<int>(selectedLevelTable_[x], 13));
+    const std::array<uint16_t, 4> top{world[0], world[1], 0x02FF, level};
+    for (int c = 0; c < 4; ++c) {
+        const uint16_t t = top[static_cast<size_t>(c)];
+        const uint16_t b = static_cast<uint16_t>(c == 2 ? 0x02FE : t == 0x02FF ? 0x0351 : t | 0x0010);
+        const uint8_t payload[4] = {static_cast<uint8_t>(t & 0xFF), static_cast<uint8_t>(t >> 8), static_cast<uint8_t>(b & 0xFF),
+                                    static_cast<uint8_t>(b >> 8)};
+        QueueStripeUpload(static_cast<uint16_t>(first + c), payload, sizeof(payload), /*wideIncrement=*/true);
+    }
+}
+
+void Boot::GameSelectAdjustCampaign(int x) {
+    // GameSelectAdjustWorldAndLevelEnhanced's cascade over the campaign's
+    // places: every level of the places before the furthest, the furthest up
+    // to its level. No hard-mode loop: a campaign keeps hard mode per world.
+    const uint16_t dpad = static_cast<uint16_t>((pressedP1_ | pressedP2_) & (Soup::Input::kLeft | Soup::Input::kRight | Soup::Input::kB));
+    if (dpad == 0) return;
+    const int subgame = x & 3;
+    if (maxWorldTable_[x] == 1 && maxLevelTable_[x] == 1) {
+        soundCh3_ = 0x2A; // Wrong: there is only the first
+        return;
+    }
+    soundCh3_ = 0x4C;
+    int world = selectedWorldTable_[x], level = selectedLevelTable_[x];
+    if (dpad & (Soup::Input::kB | Soup::Input::kRight)) {
+        const int limit = world == maxWorldTable_[x] ? maxLevelTable_[x] : CampaignPlaceLevels(subgame, world);
+        if (++level > limit) {
+            level = 1;
+            if (++world > maxWorldTable_[x]) world = 1;
+        }
+    } else if (--level == 0) {
+        if (--world == 0) {
+            world = maxWorldTable_[x];
+            level = maxLevelTable_[x];
+        } else {
+            level = CampaignPlaceLevels(subgame, world);
+        }
+    }
+    selectedWorldTable_[x] = static_cast<uint8_t>(world);
+    selectedLevelTable_[x] = static_cast<uint8_t>(level);
+    UpdateCampaignPlaceDisplay(x);
 }
 
 void Boot::BufferPlayerCountOnFile(int subgame) {

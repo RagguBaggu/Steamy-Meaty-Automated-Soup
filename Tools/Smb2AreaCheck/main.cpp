@@ -69,6 +69,13 @@ bool LevelFrame(Games::SMAS::Cartridge& cart, Platform::Machine& m, uint16_t pad
     return ran;
 }
 
+// File 1's SMB2 campaign place forgotten (its Enhanced Save section), so a
+// new campaign starts at its first level.
+void ClearSmb2Place(Soup::Bus& bus) {
+    const uint32_t block = Games::SMAS::EnhancedSave::Block(0) + Games::SMAS::EnhancedSave::kSmb2Section;
+    for (uint32_t i = 0; i < Games::SMAS::EnhancedSave::kSmb2SectionSize; ++i) bus.Write8(block + i, 0x00);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -540,6 +547,7 @@ int main(int argc, char** argv) {
         std::shared_ptr<const Packs::Installed> installed;
         bool campaignOn = true, ran = false;
         uint8_t digit = 0; // the preview's world tile, as last built (a stripe that is reused once it is drawn)
+        std::array<uint8_t, 7> squares{}; // and its seven square tiles
         auto inPlay = [&] { return cart->ActiveGameX2() == 6 && Games::PlayerInNormalPlay(6, m.bus.Wram(), ran); };
         auto frame = [&](uint16_t pad) {
             Games::SMB2U::Game::Options o;
@@ -550,7 +558,10 @@ int main(int argc, char** argv) {
             cart->Smb2u().SetOptions(o);
             ran = LevelFrame(*cart, m, pad);
             const uint8_t tile = m.bus.Read8(0x7E117A + 0x14); // LevelPreview_WorldNumberStripeImage: the world's tile
-            if (!inPlay() && tile >= 0x81 && tile <= 0x89) digit = tile;
+            if (!inPlay() && tile >= 0x81 && tile <= 0xA3) { // (1-9, A-Z)
+                digit = tile;
+                for (uint32_t i = 0; i < 7; ++i) squares[i] = m.bus.Read8(0x7E1168 + 4 + i * 2); // LevelPreview_ProgressSquaresStripeImage
+            }
         };
         // A new game on a fresh machine (SRAM kept), at the world and level
         // picked in game select: Start through the shell and SMB2's title, A
@@ -641,6 +652,30 @@ int main(int argc, char** argv) {
         const Seen resumed = seen(launch(0, 0));
         Check(resumed.play && resumed.place.world == 0 && resumed.place.level == 1 && resumed.level == 0x03,
               "campaign: a new game from the file's world resumes the saved place, its 1-2 (" + describe(resumed) + ")");
+        // The editors' leftover 5: a world labelled K of six levels -- the
+        // preview shows its own label (SMB2's font has A-Z at $8A, so K is
+        // $94) and six squares side by side, the first filled.
+        {
+            Packs::Campaign k;
+            k.game = Packs::Game::Smb2u;
+            std::vector<Packs::CampaignLevel> six;
+            for (int i = 0; i < 6; ++i) {
+                six.push_back({Packs::CampaignLevel::Kind::Cartridge, static_cast<uint8_t>(i / 3), static_cast<uint8_t>(i % 3), ""});
+            }
+            k.worlds.push_back({"K", 0, false, six});
+            const std::vector<Packs::Campaign> kept = pack.campaigns;
+            pack.campaigns = {k};
+            ClearSmb2Place(m.bus);
+            const Seen labelled = seen(launch(0, 0));
+            const std::array<uint8_t, 7> want{0xEC, 0xEB, 0xEB, 0xEB, 0xEB, 0xEB, 0xBF};
+            char row[64];
+            std::snprintf(row, sizeof row, "%02X %02X %02X %02X %02X %02X %02X", squares[0], squares[1], squares[2], squares[3], squares[4],
+                          squares[5], squares[6]);
+            Check(labelled.play && labelled.digit == 0x94 && squares == want,
+                  "campaign: world K of six levels shows as K on the preview, with six squares side by side (" + describe(labelled) +
+                      "; squares " + row + ")");
+            pack.campaigns = kept;
+        }
         campaignOn = false;
         const Seen control = seen(launch(0, 0));
         Check(control.play && !control.place.in && control.level == 0x00 && !control.layer,

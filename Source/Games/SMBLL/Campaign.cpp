@@ -163,7 +163,13 @@ void Game::CampaignStart() {
     const CampaignSlot saved{bus_.Read8(block + Ex::kCampaignIn) != 0, false, bus_.Read8(block + Ex::kCampaignWorld),
                              bus_.Read8(block + Ex::kCampaignLevel)};
     CampaignSlot slot;
-    if (bus_.Read8(block + Ex::kCampaignValid) == 0x01 && saved.in && CampaignPlace(saved)[0] == pickedWorld) {
+    if (bus_.Read8(block + Ex::kCampaignPickValid) == 0x01) {
+        // Game select's pick of a place (Boot::Options::campaigns): a
+        // campaign world, or ($FF) a cartridge world of an Add campaign.
+        bus_.Write8(block + Ex::kCampaignPickValid, 0x00);
+        const uint8_t world = bus_.Read8(block + Ex::kCampaignPickWorld);
+        if (world != 0xFF) slot = {true, false, world, bus_.Read8(block + Ex::kCampaignPickLevel)};
+    } else if (bus_.Read8(block + Ex::kCampaignValid) == 0x01 && saved.in && CampaignPlace(saved)[0] == pickedWorld) {
         slot = saved;
     } else if (!campaign.add) {
         slot = {true, false, pickedWorld, pickedLevel};
