@@ -4089,7 +4089,22 @@ What E5, E7 and E8 left over, taken in turn, a commit each:
      `expect-picked-length`. `resize_edges_smb1.txt` drags a brick row's
      width (5 to 8) and a pipe's height (3 to 5, undone);
      `resize_edges_smb3.txt` moves an object's nibble 2 to 4 and undoes it.
-4. **The palettes as pictures** (SMB1 / The Lost Levels and SMB2).
+4. **The palettes as pictures.** Hovering a palette entry in the SMB1 /
+   The Lost Levels and SMB2 editors shows the object as the game draws it
+   (as SMB3's palette always did), drawn once per kind of area and kept.
+   One area per object would mean loading an area each time, about a
+   second apiece, so the objects are laid out together in a few scratch
+   areas built by the game, and each picture is cut out of the canvas
+   (`Editor::CutPicture`, `PalettePicture`):
+   - SMB1 / The Lost Levels: a page apart from page 1, 28 to an area, with
+     the shown area's header and world; each cut by its box. Rows `$D` /
+     `$E` (page skips, area commands, terrain and scenery) have none:
+     33 of 47 entries.
+   - SMB2: two to a page (columns 2 and 9, row 10), 20 to a horizontal
+     sublevel of ten pages with the shown sublevel's header; each cut by
+     the cells its object pass wrote: 53 of 59.
+   - `palette-pictures FILE MIN` builds them and writes them side by side
+     (`Tools/EditorScripts/palette_pictures.txt`).
 5. **Game select past world 8 / D, and SMB2's past world 9.**
 6. **The campaign editor's warning** for a world counting as 8 without an
    8-4-like castle.

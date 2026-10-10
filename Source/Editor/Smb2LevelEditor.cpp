@@ -96,6 +96,7 @@ const std::vector<Smb2LevelEditor::HeaderField>& Smb2LevelEditor::HeaderFields()
 }
 
 Smb2LevelEditor::~Smb2LevelEditor() {
+    for (const auto& [b, t] : paletteTextures_) Platform::DestroyTexture(t);
     for (uint64_t t : screens_) Platform::DestroyTexture(t);
 }
 
@@ -821,6 +822,40 @@ void Smb2LevelEditor::DrawPickedFields() {
 }
 
 void Smb2LevelEditor::DrawPalette() {
+    // The objects' pictures, the game's own: each drawn in a sublevel like
+    // this one (its header, the level's world), once per such sublevel.
+    std::vector<uint8_t> objects;
+    for (int b = 0; b < 0x30; ++b) {
+        if (b != 0x0E && b != 0x2F) objects.push_back(static_cast<uint8_t>(b));
+    }
+    for (int type = 3; type <= 0xF; ++type) objects.push_back(static_cast<uint8_t>(type << 4 | 2));
+    if (const Packs::Level* level = Current(); level && host_.pictures && sublevel_ < static_cast<int>(level->smb2Areas.size())) {
+        const std::vector<uint8_t>& bytes = level->smb2Areas[static_cast<size_t>(sublevel_)].level;
+        char key[48];
+        std::snprintf(key, sizeof key, "%d:%02X%02X%02X%02X", level->smb2World, bytes.size() > 0 ? bytes[0] : 0, bytes.size() > 1 ? bytes[1] : 0,
+                      bytes.size() > 2 ? bytes[2] : 0, bytes.size() > 3 ? bytes[3] : 0);
+        if (paletteKey_ != key) {
+            paletteKey_ = key;
+            for (const auto& [b, t] : paletteTextures_) Platform::DestroyTexture(t);
+            paletteTextures_.clear();
+            paletteSizes_.clear();
+            const std::vector<PalettePicture> pictures = host_.pictures(*level, sublevel_, objects);
+            for (size_t i = 0; i < pictures.size() && i < objects.size(); ++i) {
+                if (pictures[i].rgba.empty()) continue;
+                paletteTextures_[objects[i]] = Platform::MakeTexture(pictures[i].rgba.data(), pictures[i].w, pictures[i].h);
+                paletteSizes_[objects[i]] = ImVec2(static_cast<float>(pictures[i].w), static_cast<float>(pictures[i].h));
+            }
+        }
+    }
+    auto picture = [&](uint8_t b) {
+        const auto it = paletteTextures_.find(b);
+        if (!ImGui::IsItemHovered() || it == paletteTextures_.end()) return;
+        const ImVec2 sz = paletteSizes_[b];
+        const float k = std::min(2.0f, 160.0f / std::max(sz.x, sz.y));
+        ImGui::BeginTooltip();
+        ImGui::Image(static_cast<ImTextureID>(it->second), ImVec2(sz.x * k, sz.y * k));
+        ImGui::EndTooltip();
+    };
     ImGui::TextDisabled("Click one, then a square on the canvas.");
     ImGui::BeginChild("smb2palette", ImVec2(0, 240.0f), ImGuiChildFlags_Borders);
     auto choose = [&](const std::string& name, std::optional<uint8_t>& slot, uint8_t value) {
@@ -838,6 +873,7 @@ void Smb2LevelEditor::DrawPalette() {
         if (b == 0x0E || b == 0x2F) continue; // (unused; past the one-tile table)
         ImGui::PushID(b);
         choose(Packs::Smb2ObjectName(static_cast<uint8_t>(b)), placingObject_, static_cast<uint8_t>(b));
+        picture(static_cast<uint8_t>(b));
         ImGui::PopID();
     }
     for (int type = 3; type <= 0xF; ++type) {
@@ -847,6 +883,7 @@ void Smb2LevelEditor::DrawPalette() {
         if (const size_t comma = name.rfind(','); comma != std::string::npos) name.resize(comma);
         ImGui::PushID(0x100 + type);
         choose(name, placingObject_, b);
+        picture(b);
         ImGui::PopID();
     }
     ImGui::SeparatorText("Commands");

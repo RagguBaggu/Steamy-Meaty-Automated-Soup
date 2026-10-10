@@ -1008,6 +1008,20 @@ std::optional<GfxSources> CaptureGfxSources(Games::SMAS::Cartridge& cart, Platfo
     return out;
 }
 
+PalettePicture CutPicture(const LevelCanvas& canvas, int x, int y, int w, int h) {
+    PalettePicture p;
+    const int width = canvas.Width();
+    x = std::max(0, x), y = std::max(0, y);
+    w = std::min(w, width - x), h = std::min(h, canvas.height - y);
+    if (w <= 0 || h <= 0) return p;
+    p.w = w, p.h = h;
+    p.rgba.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+    for (int row = 0; row < h; ++row) {
+        std::copy_n(canvas.rgba.begin() + static_cast<ptrdiff_t>(y + row) * width + x, w, p.rgba.begin() + static_cast<ptrdiff_t>(row) * w);
+    }
+    return p;
+}
+
 uint32_t Map16EntryAddress(const Soup::Bus& bus, uint8_t gameX2, uint8_t tileset, uint16_t m) {
     if (gameX2 == 2 || gameX2 == 4) {
         // CODE_03927E / CODE_0D8F34: a pointer per class (m >> 6), in bank

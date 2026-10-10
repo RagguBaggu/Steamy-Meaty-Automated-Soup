@@ -52,6 +52,7 @@ Identity IdentityOf(Packs::SmbSprite s) {
 } // namespace
 
 LevelEditor::~LevelEditor() {
+    for (uint64_t t : paletteTextures_) Platform::DestroyTexture(t);
     for (uint64_t t : screens_) Platform::DestroyTexture(t);
 }
 
@@ -689,9 +690,32 @@ void LevelEditor::DrawPalette(Packs::Game game) {
         }
     }
     ImGui::TextDisabled("Pick one, then click the canvas where it goes.");
+    const std::vector<Packs::SmbObjectKind> kinds = Packs::SmbObjectPalette(game);
+    // Its pictures, the game's own: every object drawn in an area like this
+    // one (its header, its world), once per such area (host's pictures).
+    Packs::Level* level = Current();
+    if (level && host_.pictures && area_ < static_cast<int>(level->smbAreas.size())) {
+        const Packs::SmbArea& area = level->smbAreas[static_cast<size_t>(area_)];
+        char key[64];
+        std::snprintf(key, sizeof key, "%d:%02X:%02X%02X:%d", static_cast<int>(game), area.areaByte & 0x7F,
+                      area.objects.size() > 0 ? area.objects[0] : 0, area.objects.size() > 1 ? area.objects[1] : 0, World());
+        if (paletteKey_ != key) {
+            paletteKey_ = key;
+            for (uint64_t t : paletteTextures_) Platform::DestroyTexture(t);
+            paletteTextures_.clear();
+            paletteSizes_.clear();
+            std::vector<Packs::SmbObject> objects;
+            for (const Packs::SmbObjectKind& k : kinds) objects.push_back(k.object);
+            for (const PalettePicture& p : host_.pictures(game, area, World(), objects)) {
+                paletteTextures_.push_back(p.rgba.empty() ? 0 : Platform::MakeTexture(p.rgba.data(), p.w, p.h));
+                paletteSizes_.emplace_back(static_cast<float>(p.w), static_cast<float>(p.h));
+            }
+        }
+    }
     std::string group;
     bool open = false;
-    for (const Packs::SmbObjectKind& kind : Packs::SmbObjectPalette(game)) {
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        const Packs::SmbObjectKind& kind = kinds[i];
         if (kind.group != group) {
             if (open) ImGui::TreePop();
             group = kind.group;
@@ -701,6 +725,14 @@ void LevelEditor::DrawPalette(Packs::Game game) {
             placingObject_ = kind.object;
             placingSprite_.reset();
             placingName_ = kind.name;
+        }
+        if (open && ImGui::IsItemHovered() && i < paletteTextures_.size() && paletteTextures_[i] != 0) {
+            // The picture: at most 160 pixels across, twice its size at most.
+            const ImVec2 sz = paletteSizes_[i];
+            const float k = std::min(2.0f, 160.0f / std::max(sz.x, sz.y));
+            ImGui::BeginTooltip();
+            ImGui::Image(static_cast<ImTextureID>(paletteTextures_[i]), ImVec2(sz.x * k, sz.y * k));
+            ImGui::EndTooltip();
         }
     }
     if (open) ImGui::TreePop();

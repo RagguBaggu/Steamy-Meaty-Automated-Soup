@@ -905,6 +905,50 @@ int main(int argc, char** argv) {
     // the game from its own bytes, the machine put back after. An edit clears
     // the level's test marks; a right-click plays it from there (E1 step 4).
     std::function<void(int, const Spot&, int)> playPackLevel; // PlayPackLevel, below (the level, the spot, its area)
+    // The SMB1 / The Lost Levels palette's pictures: the objects laid out a
+    // page apart (from page 1, 28 to an area) in areas with `area`'s header,
+    // drawn by the game (BuildSmbAreaCanvas) and each cut out by its box.
+    // Rows $D and $E -- page skips, area commands, terrain and scenery --
+    // have no picture.
+    auto SmbPalettePictures = [&](Packs::Game game, const Packs::SmbArea& area, uint8_t world, const std::vector<Packs::SmbObject>& objects) {
+        std::vector<Editor::PalettePicture> out(objects.size());
+        if (!cart || playing) return out;
+        std::string why;
+        const std::optional<Packs::SmbAreaData> base = Packs::DecodeSmbArea(area, why);
+        if (!base) return out;
+        std::vector<size_t> todo;
+        for (size_t i = 0; i < objects.size(); ++i) {
+            if (objects[i].Row() != 0x0D && objects[i].Row() != 0x0E) todo.push_back(i);
+        }
+        constexpr size_t kPerArea = 28;
+        for (size_t first = 0; first < todo.size(); first += kPerArea) {
+            Packs::SmbAreaData d = *base;
+            d.objects.clear();
+            d.sprites.clear();
+            std::vector<size_t> placed;
+            for (size_t k = first; k < todo.size() && k < first + kPerArea; ++k) {
+                Packs::SmbObject o = objects[todo[k]];
+                Packs::SmbPlace(o, (1 + static_cast<int>(k - first)) * 16 + 4, o.Row() == 0x0F ? o.b[1] >> 4 : o.Row());
+                d.objects.push_back(o);
+                placed.push_back(todo[k]);
+            }
+            d.Repage();
+            Packs::SmbArea a = area;
+            a.objects = d.ObjectBytes();
+            a.sprites = d.SpriteBytes();
+            std::string error;
+            const std::optional<Editor::LevelCanvas> canvas = Editor::BuildSmbAreaCanvas(*cart, machine, game, a, world, error);
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            Packs::ClearExpansion(machine.bus);
+            if (!canvas) continue;
+            for (size_t j = 0; j < placed.size() && j < d.objects.size(); ++j) {
+                const Editor::LevelEditor::Box b = Editor::LevelEditor::ObjectBox(game, d.objects[j]);
+                out[placed[j]] = Editor::CutPicture(*canvas, b.x - 8, b.y - 8, b.w + 16, b.h + 16);
+            }
+        }
+        return out;
+    };
     // A pack area's reskin, by the name it gives (the canvases draw it).
     auto PackReskin = [&](const std::string& name) -> Games::ReskinPatches {
         const Packs::Reskin* r = pack && !name.empty() ? pack->FindReskin(name) : nullptr;
@@ -932,6 +976,9 @@ int main(int argc, char** argv) {
                                      [&](ImDrawList* draw, ImVec2 origin, float scale, uint8_t areaByte) {
                                          const auto it = marks.find(PackLevelKey(levelEditor.Level()));
                                          if (it != marks.end()) Editor::DrawTestMarks(draw, origin, scale, it->second, areaByte & 0x7Fu);
+                                     },
+                                     [&](Packs::Game game, const Packs::SmbArea& area, uint8_t world, const std::vector<Packs::SmbObject>& objects) {
+                                         return SmbPalettePictures(game, area, world, objects);
                                      }});
     // The SMB1 / The Lost Levels campaign editor (E5 step 3).
     // The SMB3 level editor (E7): an area drawn by the game from its own
@@ -1008,6 +1055,59 @@ int main(int argc, char** argv) {
                                             const auto it = marks.find(PackLevelKey(smb3Editor.Level()));
                                             if (it != marks.end()) Editor::DrawTestMarks(draw, origin, scale, it->second, static_cast<uint32_t>(area));
                                         }});
+    // The SMB2 palette's pictures: the object bytes two to a page (columns 2
+    // and 9, row 10; 20 to a sublevel) in a horizontal sublevel of ten pages
+    // with `sublevel`'s header, drawn by the game (BuildSmb2AreaCanvas) and
+    // each cut out by the cells its object pass wrote.
+    auto Smb2PalettePictures = [&](const Packs::Level& level, int sublevel, const std::vector<uint8_t>& objects) {
+        std::vector<Editor::PalettePicture> out(objects.size());
+        if (!cart || playing || sublevel < 0 || sublevel >= static_cast<int>(level.smb2Areas.size())) return out;
+        const Packs::Smb2Sublevel& area = level.smb2Areas[static_cast<size_t>(sublevel)];
+        std::string why;
+        const std::optional<Packs::Smb2AreaData> base = Packs::DecodeSmb2Area(area.level, area.enemies, level.smb2World, why);
+        if (!base) return out;
+        const uint8_t host = level.smb2Identity >= 0 ? static_cast<uint8_t>(level.smb2Identity) : Packs::Smb2NewLevelHost(level.smb2World);
+        constexpr size_t kPerSublevel = 20;
+        for (size_t first = 0; first < objects.size(); first += kPerSublevel) {
+            Packs::Smb2AreaData d = *base;
+            d.header[0] = static_cast<uint8_t>(d.header[0] | 0x80);                  // horizontal
+            d.header[2] = static_cast<uint8_t>((d.header[2] & 0x0F) | (9 << 4));     // ten screens
+            d.entries.clear();
+            d.pages.assign(10, Packs::Smb2EnemyPage{});
+            std::vector<size_t> order;
+            for (size_t k = first; k < objects.size() && k < first + kPerSublevel; ++k) {
+                const int slot = static_cast<int>(k - first);
+                Packs::Smb2Entry e;
+                e.b = {static_cast<uint8_t>(slot % 2 ? 9 : 2), objects[k]};
+                if (Packs::Smb2DoorCarriesDestination(level.smb2World, objects[k])) e.b.insert(e.b.end(), {host, uint8_t{0x00}});
+                e.at = (slot / 2) * Packs::kSmb2PageRows + 10;
+                d.entries.push_back(e);
+                order.push_back(k);
+            }
+            if (!d.Reposition(why)) continue;
+            Packs::Level copy = level;
+            copy.smb2Areas[static_cast<size_t>(sublevel)].level = d.LevelBytes();
+            copy.smb2Areas[static_cast<size_t>(sublevel)].enemies = d.EnemyBytes();
+            copy.smb2Areas[static_cast<size_t>(sublevel)].enemyTail.clear();
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            std::string error;
+            const std::optional<Editor::Smb2AreaCanvas> canvas = Editor::BuildSmb2AreaCanvas(*cart, machine, copy, sublevel, error);
+            Platform::PowerOnCartridge(machine, cart, gameAssets);
+            cart->RunFrame();
+            Packs::ClearExpansion(machine.bus);
+            if (!canvas) continue;
+            size_t j = 0;
+            for (size_t i = 0; i < d.entries.size() && j < order.size(); ++i) {
+                if (d.entries[i].IsCommand()) continue;
+                const size_t k = order[j++];
+                if (i >= canvas->entries.size() || canvas->entries[i].Empty()) continue;
+                const Editor::Smb3Footprint& f = canvas->entries[i];
+                out[k] = Editor::CutPicture(canvas->picture, f.x0 * 16 - 8, f.y0 * 16 - 8, (f.x1 - f.x0 + 1) * 16 + 16, (f.y1 - f.y0 + 1) * 16 + 16);
+            }
+        }
+        return out;
+    };
     // The SMB2 level editor (E8 step 4): a sublevel drawn by the game from the
     // level's own bytes, the machine put back after.
     Editor::Smb2LevelEditor smb2Editor({[&](const Packs::Level& level, int sublevel,
@@ -1035,7 +1135,10 @@ int main(int argc, char** argv) {
                                         [&](int level, int sublevel, int page) {
                                             if (playPackLevel) playPackLevel(level, Spot{{page << 8, 0}}, sublevel);
                                         },
-                                        &musicHost});
+                                        &musicHost,
+                                        [&](const Packs::Level& level, int sublevel, const std::vector<uint8_t>& objects) {
+                                            return Smb2PalettePictures(level, sublevel, objects);
+                                        }});
     std::function<void(Packs::Game, int)> playCampaign; // PlayCampaign, below
     Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); },
                                            [&](Packs::Game game, int world) {
@@ -4656,6 +4759,54 @@ int main(int argc, char** argv) {
             int x = 0, row = 0;
             line >> x >> row;
             scriptCheck(levelEditor.MovePicked(x, row), "the picked entry moves to column " + std::to_string(x) + ", row " + std::to_string(row));
+        } else if (op == "palette-pictures") {
+            // palette-pictures FILE MIN: the shown level's palette pictures
+            // (the SMB1 / The Lost Levels editor's, else SMB2's), at least
+            // MIN of them drawn, written side by side to FILE (a .bmp).
+            std::string file;
+            size_t least = 0;
+            line >> file >> least;
+            std::vector<Editor::PalettePicture> pictures;
+            if (pack && levelEditor.Level() >= 0) {
+                const Packs::Level& l = pack->levels[static_cast<size_t>(levelEditor.Level())];
+                std::vector<Packs::SmbObject> objects;
+                for (const Packs::SmbObjectKind& k : Packs::SmbObjectPalette(l.game)) objects.push_back(k.object);
+                pictures = SmbPalettePictures(l.game, l.smbAreas[0], 0, objects);
+            } else if (pack && smb2Editor.Level() >= 0) {
+                std::vector<uint8_t> objects;
+                for (int b = 0; b < 0x30; ++b) {
+                    if (b != 0x0E && b != 0x2F) objects.push_back(static_cast<uint8_t>(b));
+                }
+                for (int type = 3; type <= 0xF; ++type) objects.push_back(static_cast<uint8_t>(type << 4 | 2));
+                pictures = Smb2PalettePictures(pack->levels[static_cast<size_t>(smb2Editor.Level())], smb2Editor.Sublevel(), objects);
+            }
+            size_t drawn = 0;
+            int width = 0, height = 0;
+            for (const Editor::PalettePicture& p : pictures) {
+                if (p.rgba.empty()) continue;
+                ++drawn;
+                width += p.w + 4;
+                height = std::max(height, p.h);
+            }
+            if (drawn > 0 && !file.empty()) {
+                // Side by side: a canvas of one "screen" as wide as all of them.
+                Editor::LevelCanvas sheet;
+                sheet.screens = (width + Editor::LevelCanvas::kScreenWidth - 1) / Editor::LevelCanvas::kScreenWidth;
+                sheet.height = height;
+                sheet.rgba.assign(static_cast<size_t>(sheet.Width()) * static_cast<size_t>(height), 0xFF202020u);
+                int x = 0;
+                for (const Editor::PalettePicture& p : pictures) {
+                    if (p.rgba.empty()) continue;
+                    for (int row = 0; row < p.h; ++row) {
+                        std::copy_n(p.rgba.begin() + static_cast<ptrdiff_t>(row) * p.w, p.w,
+                                    sheet.rgba.begin() + static_cast<ptrdiff_t>(row) * sheet.Width() + x);
+                    }
+                    x += p.w + 4;
+                }
+                WriteBmp(file, sheet);
+            }
+            scriptCheck(drawn >= least, std::to_string(drawn) + " of the palette's " + std::to_string(pictures.size()) + " entries have a picture (at least " +
+                                            std::to_string(least) + ")");
         } else if (op == "resize-picked-to") {
             // resize-picked-to X Y: the size handle let go at canvas pixel (X, Y).
             int x = 0, y = 0;

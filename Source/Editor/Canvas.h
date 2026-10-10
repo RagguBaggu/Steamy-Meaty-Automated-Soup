@@ -191,6 +191,15 @@ LevelCanvas RenderSmb3Cells(const Smb3Layout& layout, const Smb3Stage& stage, co
 // picture is one screen wide and its screens tall. Leaves the cartridge
 // mid-level and the bytes in the bank: the caller powers on and clears them
 // (Packs::ClearExpansion).
+// A palette entry's picture: an object as the game draws it, cut out of a
+// canvas (the level editors' palettes show it on hover).
+struct PalettePicture {
+    std::vector<uint32_t> rgba;
+    int w = 0, h = 0;
+};
+// The part (x, y, w, h) of `canvas`, kept inside it.
+PalettePicture CutPicture(const LevelCanvas& canvas, int x, int y, int w, int h);
+
 struct Smb3Footprint {
     std::vector<std::pair<int, int>> cells; // (column, row), each once
     int x0 = 0, y0 = 0, x1 = -1, y1 = -1;   // their box, in metatiles (x1 < x0: none)

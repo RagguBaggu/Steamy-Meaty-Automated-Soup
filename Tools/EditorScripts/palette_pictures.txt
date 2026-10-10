@@ -1,0 +1,9 @@
+# SMASEditor --ui-script: the palettes' pictures (the editors' leftover 4):
+# every object of the SMB1 / The Lost Levels palette, or of the SMB2 one, as
+# the game draws it in an area (sublevel) like the level's, cut out and
+# written side by side. Commands (SMB1's rows $D/$E) have none.
+#   PackCheck --make-vanilla build/ew/vp7
+#   SMASEditor --ui-tab smb1 --ui-select 1000 --ui-pack build/ew/vp7 --ui-script Tools/EditorScripts/palette_pictures.txt
+#   (SMB2: --ui-tab smb2 --ui-select 1 with a copy-level first; at least 50.)
+wait 8
+palette-pictures build/ew/palette_smb1.bmp 30

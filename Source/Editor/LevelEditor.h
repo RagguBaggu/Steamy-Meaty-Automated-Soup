@@ -44,6 +44,12 @@ public:
         // Editor/TestMarks.h): canvas pixel (0, 0) at `origin`, `scale`
         // screen pixels to one, the shown area's byte.
         std::function<void(ImDrawList* draw, ImVec2 origin, float scale, uint8_t areaByte)> overlay;
+        // The palette's pictures: each of `objects` as the game draws it in
+        // an area like `area` (its header, in `world`), one per entry (empty
+        // for one with nothing to show: a command).
+        std::function<std::vector<PalettePicture>(Packs::Game game, const Packs::SmbArea& area, uint8_t world,
+                                                  const std::vector<Packs::SmbObject>& objects)>
+            pictures;
     };
     explicit LevelEditor(Host host) : host_(std::move(host)) {}
     ~LevelEditor();
@@ -128,6 +134,11 @@ private:
     // for the click that places it.
     bool dragging_ = false;
     bool resizing_ = false; // a drag of the picked object's edge (its handle)
+    // The palette's pictures (host's pictures), for the area they were drawn
+    // for (game, area byte, header, world), and their textures.
+    std::string paletteKey_;
+    std::vector<uint64_t> paletteTextures_;
+    std::vector<ImVec2> paletteSizes_;
     ImVec2 dragFrom_{0, 0};
     std::optional<Packs::SmbObject> placingObject_;
     std::optional<Packs::SmbSprite> placingSprite_;

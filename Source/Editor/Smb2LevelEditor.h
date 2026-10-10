@@ -47,6 +47,10 @@ public:
         std::function<void(int level, int sublevel, int page)> playFrom;
         // The Music dropdown's (its pack is set by the caller each frame).
         MusicPickerHost* music = nullptr;
+        // The palette's pictures: each object byte of `objects` as the game
+        // draws it in a sublevel like `level`'s `sublevel` (its header, the
+        // level's world), one per byte.
+        std::function<std::vector<PalettePicture>(const Packs::Level& level, int sublevel, const std::vector<uint8_t>& objects)> pictures;
     };
     explicit Smb2LevelEditor(Host host) : host_(std::move(host)) {}
     ~Smb2LevelEditor();
@@ -153,6 +157,11 @@ private:
     std::string note_;
     std::string worldNote_; // why the world did not change
     int playFromPage_ = 0;  // the right-click's page, for its menu
+    // The palette's object pictures (host's pictures), by object byte, for
+    // the sublevel they were drawn for (its header, the world), and textures.
+    std::string paletteKey_;
+    std::map<uint8_t, uint64_t> paletteTextures_;
+    std::map<uint8_t, ImVec2> paletteSizes_;
     bool stale_ = true;
     std::map<int, std::vector<Packs::Level>> undo_, redo_;
     bool dragging_ = false;

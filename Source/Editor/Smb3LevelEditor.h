@@ -35,10 +35,7 @@ namespace Editor {
 
 // A palette picture: `w` x `h` pixels, row-major; empty when the object
 // draws nothing alone.
-struct Smb3Picture {
-    std::vector<uint32_t> rgba;
-    int w = 0, h = 0;
-};
+using Smb3Picture = PalettePicture;
 
 class Smb3LevelEditor {
 public:
