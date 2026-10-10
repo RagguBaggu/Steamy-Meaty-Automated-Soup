@@ -4106,5 +4106,12 @@ What E5, E7 and E8 left over, taken in turn, a commit each:
    - `palette-pictures FILE MIN` builds them and writes them side by side
      (`Tools/EditorScripts/palette_pictures.txt`).
 5. **Game select past world 8 / D, and SMB2's past world 9.**
-6. **The campaign editor's warning** for a world counting as 8 without an
-   8-4-like castle.
+6. **The campaign editor's warning** for a world whose clear is Peach's
+   ending (SMB1's counting as 8; The Lost Levels' as 8 or D) but whose last
+   level has no castle for her: no Peach-and-Toad sprite (`$35`) in any of
+   its areas (`Packs::CampaignPeachWithoutCastle`; a pack level's areas, or
+   the cartridge level's as `SmbVanillaLevelReached` reads them). Shown in
+   orange above the worlds, checked again when the campaign changes; the
+   editor reads the cartridge through `CampaignEditor::Host::rom`.
+   `campaign_edit.txt`: a world counting as 8 that ends with 8-4 has no
+   warning, one that ends with 1-2 has one, gone with the world.

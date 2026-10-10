@@ -24,6 +24,16 @@ campaign-add-world
 campaign-set-world Z 8 1
 campaign-add-level cart 8-4
 campaign-expect 2 [Z] 8-4
+# It ends with 8-4's castle, where Peach is: no warning. A third world
+# counting as 8 that ends with 1-2 has no castle for her: a warning, gone
+# with the world.
+campaign-expect-peach 0
+campaign-add-world
+campaign-set-world Y 8 0
+campaign-add-level cart 1-2
+campaign-expect-peach 1
+campaign-remove-world
+campaign-expect-peach 0
 # Undo and redo across a removal.
 campaign-world 0
 campaign-remove-level 0

@@ -14,6 +14,10 @@
 // added from the pack's levels and the cartridge's), and the worlds' own
 // order. Undo and redo cover every change. The pack itself (opening,
 // saving) is the caller's.
+namespace Soup {
+class Bus;
+}
+
 namespace Editor {
 
 class CampaignEditor {
@@ -23,6 +27,9 @@ public:
         // Play the campaign from world `world` (0-based), as a new game picked
         // there in game select starts it. Unset: no button.
         std::function<void(Packs::Game game, int world)> play;
+        // The cartridge's bytes (its levels read for the checks below); null:
+        // no checks.
+        const Soup::Bus* rom = nullptr;
     };
     explicit CampaignEditor(Host host) : host_(std::move(host)) {}
 
@@ -64,6 +71,10 @@ private:
     Packs::Pack* pack_ = nullptr;
     Packs::Game game_ = Packs::Game::Smb1;
     int world_ = 0, level_ = -1;
+    // The worlds whose Peach ending has no castle for her
+    // (Packs::CampaignPeachWithoutCastle), for the campaign as it was.
+    std::optional<Packs::Campaign> checked_;
+    std::vector<int> peachless_;
     // Each game's campaign as it was (nothing: none), before each change.
     std::vector<std::optional<Packs::Campaign>> undo_, redo_;
     // The pack and game that history is for (Edit(nullptr) between keeps it).

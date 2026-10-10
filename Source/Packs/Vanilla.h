@@ -93,4 +93,11 @@ size_t Smb3SpriteListLength(const Soup::Bus& bus, uint32_t address);
 // there, so the map opens what the world opens.
 std::optional<Map> Smb3VanillaMap(const Soup::Bus& bus, uint8_t world, const std::string& name);
 
+// The campaign's worlds whose end is Peach's (SMB1's counting as 8, The
+// Lost Levels' as 8 or D) and whose last level has no Peach-and-Toad sprite
+// ($35) in any of its areas: the ending walks to her in a room built like
+// 8-4's last one, so such a world's clear has no one to reach (the editors'
+// leftover: a warning in the campaign editor). World indexes; SMB2: none.
+std::vector<int> CampaignPeachWithoutCastle(const Soup::Bus& bus, const Pack& pack, const Campaign& campaign);
+
 } // namespace Packs

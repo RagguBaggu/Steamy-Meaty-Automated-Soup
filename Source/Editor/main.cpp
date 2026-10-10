@@ -1143,7 +1143,8 @@ int main(int argc, char** argv) {
     Editor::CampaignEditor campaignEditor({[&] { mapEditor.MarkDirty(); },
                                            [&](Packs::Game game, int world) {
                                                if (playCampaign) playCampaign(game, world);
-                                           }});
+                                           },
+                                           &machine.bus});
     // The selected cartridge level's areas, as Pack::areaMusic names them
     // (SMB1/SMBLL: the area byte; SMB3: its level data's address), with a
     // label each -- worked out once per selection.
@@ -4948,6 +4949,11 @@ int main(int argc, char** argv) {
                 ok = campaignEditor.RemoveWorld();
             } else if (op == "campaign-move-world") {
                 ok = campaignEditor.MoveWorld(std::atoi(a.c_str()));
+            } else if (op == "campaign-expect-peach") {
+                // campaign-expect-peach N: N worlds end with Peach's ending and no castle for her.
+                const Packs::Campaign* c = campaignEditor.Campaign();
+                const size_t n = c && pack ? Packs::CampaignPeachWithoutCastle(machine.bus, *pack, *c).size() : 0;
+                ok = static_cast<int>(n) == std::atoi(a.c_str());
             } else if (op == "campaign-set-world") {
                 // LABEL ("-": none), the world it counts as (1-based), hard 0/1
                 int countsAs = 1, hard = 0;

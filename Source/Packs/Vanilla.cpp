@@ -339,4 +339,36 @@ std::optional<Level> SmbTemplateLevel(const Soup::Bus& bus, Game game, const std
     return level;
 }
 
+std::vector<int> CampaignPeachWithoutCastle(const Soup::Bus& bus, const Pack& pack, const Campaign& campaign) {
+    std::vector<int> out;
+    if (campaign.game != Game::Smb1 && campaign.game != Game::Smbll) return out;
+    auto hasPeach = [&](const Level& level) {
+        for (const SmbArea& area : level.smbAreas) {
+            std::string why;
+            const std::optional<SmbAreaData> d = DecodeSmbArea(area, why);
+            if (!d) continue;
+            for (const SmbSprite& s : d->sprites) {
+                if (!s.IsAreaChange() && !s.IsPageJump() && s.Id() == 0x35) return true;
+            }
+        }
+        return false;
+    };
+    for (size_t w = 0; w < campaign.worlds.size(); ++w) {
+        const CampaignWorld& world = campaign.worlds[w];
+        const bool peach = world.countsAs == 7 || (campaign.game == Game::Smbll && world.countsAs == 12);
+        if (!peach || world.levels.empty()) continue;
+        const CampaignLevel& last = world.levels.back();
+        bool ok = false;
+        if (last.kind == CampaignLevel::Kind::Pack) {
+            const Level* level = pack.Find(last.name);
+            ok = level && hasPeach(*level);
+        } else {
+            const std::optional<Level> level = SmbVanillaLevelReached(bus, campaign.game, last.world, last.level, "last");
+            ok = level && hasPeach(*level);
+        }
+        if (!ok) out.push_back(static_cast<int>(w));
+    }
+    return out;
+}
+
 } // namespace Packs

@@ -246,6 +246,17 @@ void CampaignEditor::DrawOverview() {
         if (ImGui::Button("Start with one empty world")) Create(false);
         return;
     }
+    // The worlds a Peach ending would find no castle for.
+    if (host_.rom && (!checked_ || !(*checked_ == *c))) {
+        checked_ = *c;
+        peachless_ = Packs::CampaignPeachWithoutCastle(*host_.rom, *pack_, *c);
+    }
+    for (const int w : peachless_) {
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                           "World %d counts as %s, but its last level has no Peach (sprite $35): her ending walks to her in a castle\n"
+                           "room like 8-4's last one, so it would find no one. End the world with such a castle.",
+                           w + 1, c->game == Packs::Game::Smbll && c->worlds[static_cast<size_t>(w)].countsAs == 12 ? "D" : "8");
+    }
     ImGui::TextDisabled(c->mode == Packs::CampaignMode::Add
                             ? "Add: the cartridge's game, then these worlds after its last."
                             : "Replace: these worlds are the game; a new game starts in the first.");
