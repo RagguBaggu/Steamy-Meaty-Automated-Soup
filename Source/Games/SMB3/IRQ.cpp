@@ -62,6 +62,13 @@ void Game::HandleIRQ(Soup::Bus& bus) {
         W8(Reg::BGModeAndTileSizeSetting, R8(Ram::Global_SpecialLayerBGModeAndTileSizeSettingMirror));
         W8(Reg::MainScreenLayers, R8(0x020F));
     };
+    // Not in the cartridge (R6.5): while another game's character plays the
+    // level, the status bar is its proxy's, not his (his own gauge is drawn
+    // with him), so a level's status-bar split leaves the screen blanked from
+    // there down. The VBlank puts the display back each frame.
+    auto hideStatusBar = [this] {
+        if (guestPlayer_ != nullptr) W8(Reg::ScreenDisplayRegister, 0x80);
+    };
 
     switch (R8(Ram::Global_CurrentRasterEffect)) {
         case 0x80:
@@ -152,6 +159,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
                 W8(Reg::SubScreenWindowMask, 0x00);
                 W8(0x037C, 0x00);
                 incrementStatusBarCount();
+                hideStatusBar();
                 return;
             }
             const uint16_t half = static_cast<uint16_t>(R16(0x0210) >> 1);
@@ -177,6 +185,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
                 W8(Reg::SubScreenWindowMask, 0x00);
                 W8(0x037C, 0x00);
                 incrementStatusBarCount();
+                hideStatusBar();
                 return;
             }
             W8(0x037C, static_cast<uint8_t>(R8(0x037C) + 1));
@@ -206,6 +215,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
             WaitForHBlank();
             W8(Reg::ScreenDisplayRegister, R8(Ram::Global_ScreenDisplayRegisterMirror));
             incrementStatusBarCount();
+            hideStatusBar();
             return;
     }
 
@@ -222,6 +232,7 @@ void Game::HandleIRQ(Soup::Bus& bus) {
     W8(0x037C, 0x00);
     statusBarScroll();
     incrementStatusBarCount();
+    hideStatusBar();
 }
 
 } // namespace Games::SMB3

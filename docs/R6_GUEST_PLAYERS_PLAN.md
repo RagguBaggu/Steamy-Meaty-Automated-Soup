@@ -1295,8 +1295,13 @@ Levels' characters have no gauge (their power-up is their size).
   its proxy's, not his (`GuestPlayerHostHidesHearts`, after
   `DrawHealthCounter` and `CODE_13FB47`). The rest of that routine, the
   hurt flash and the POW's shake, still runs.
-- SMB3's own status bar, as a host, still shows the proxy's P-meter. It is
-  part of SMB3's status bar, which stays as it is.
+- **SMB3 as the host hides its whole status bar** while a guest plays (the
+  user's call, 2026-10-09): its P-meter, lives, coins, score, timer and
+  cards are the proxy's. Every in-level status-bar split in `SMB3/IRQ.cpp`
+  (the plain one and the parallax and airship ones; not the map's or the
+  bonus games') leaves the screen force-blanked from there down, and the
+  VBlank puts the display back each frame. The guest's own gauge is drawn
+  above it.
 
 Tests: `RandomizerCheck --only guestgauges`, also the end of `--only
 guestmatrix`:
@@ -1306,7 +1311,11 @@ guestmatrix`:
 - SMB3 Mario on SMB2's flattened 4-1 shows eight meter tiles with no arrow
   lit while standing; running fills all six, and the P lights (50 of 200
   frames);
-- SMB2's own hearts are hidden.
+- SMB2's own hearts are hidden;
+- SMB3's status bar rows have no lit pixel while Peach plays 1-1 (the play
+  area is drawn), and are drawn without a guest. This is rendered after a
+  frame: a render's split leaves the display blanked until the next VBlank.
 
-A/B: with the hearts, the meter or the hiding off, each of the three fails.
+A/B: with the hearts, the meter, SMB2's hiding or SMB3's off, each of the
+four fails.
 Rendered shots show all three.

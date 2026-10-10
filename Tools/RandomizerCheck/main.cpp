@@ -11663,6 +11663,35 @@ void CheckGuestPlayerGauges() {
             std::snprintf(what, sizeof what, "SMB2's Peach in SMB3's 1-1 shows her own hearts (%s), drawn from her bank (%d bytes of the full heart), and a hit empties one (%s)",
                           list(before).c_str(), ink, list(after).c_str());
             Check(before == std::vector<uint16_t>{0x82, 0x82} && ink > 8 && after == std::vector<uint16_t>{0x82, 0x80}, what);
+            // SMB3's status bar is its proxy's: blank while she plays, there
+            // without a guest. Lit pixels in its rows and in the play area.
+            // (A frame first: a render's split leaves the display blanked until
+            // the next frame's VBlank, as on the console.)
+            auto lit = [](Rig& rig, int& bar, int& play) {
+                rig.Frame(0);
+                std::vector<uint32_t> fb(256 * 224);
+                rig.ppu.RenderFrame(fb.data(), rig.bus, rig.hdma, rig.irq);
+                auto count = [&](int top, int bottom) {
+                    int n = 0;
+                    for (int y = top; y < bottom; ++y) {
+                        for (int x = 0; x < 256; ++x) n += (fb[static_cast<size_t>(y * 256 + x)] & 0xFFFFFF) != 0;
+                    }
+                    return n;
+                };
+                bar = count(200, 220);
+                play = count(40, 180);
+            };
+            int barGuest = 0, playGuest = 0, barNative = -1, playNative = 0;
+            lit(r, barGuest, playGuest);
+            Rig native;
+            if (native.Boot(FreshDir("smas_randomizer_check_gauge_native")) && EnterSmb3OneOne(native)) {
+                for (int f = 0; f < 60; ++f) native.Frame(0);
+                lit(native, barNative, playNative);
+            }
+            std::snprintf(what, sizeof what,
+                          "SMB3's status bar is hidden while she plays (%d lit pixels in its rows; the play area %d), and shown without a guest (%d)",
+                          barGuest, playGuest, barNative);
+            Check(barGuest == 0 && playGuest > 5000 && barNative > 1000, what);
         }
     }
     {

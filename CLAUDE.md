@@ -1368,7 +1368,8 @@ here.
   SMB2's and SMB3's ice and conveyors reach every other game's characters
   (`PlayerHostView::surfaceAt`, `--only guestsurfaces`); and each guest
   shows his own gauge -- SMB2's hearts, SMB3's P-meter (guest bank 55,
-  `Guest::kPlayerGaugeBank`) -- with SMB2's own hearts hidden as a host
+  `Guest::kPlayerGaugeBank`) -- with SMB2's own hearts and SMB3's whole
+  status bar (`SMB3/IRQ.cpp`, force-blanked below the split) hidden as hosts
   (`--only guestgauges`).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
