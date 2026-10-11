@@ -545,7 +545,11 @@ class SMASWorld(World):
             location = SMASLocation(self.player, location_name(game, loc), loc.id, region)
             if counts:
                 location.access_rule = lambda state, c=dict(counts): all(state.has(n, player, k) for n, k in c.items())
-            if loc.id in excluded:
+            # 6-3's beanstalk brick and the Tanooki suit behind it need a carried shell or a tail -- SMB3's own
+            # characters' both -- so where he may be another game's, nothing important goes there (the user,
+            # 2026-10-11).
+            beanstalk = key == "SMB3" and loc.id in SMB3_NEEDS.get("tail_if_enemy_shuffle", {})
+            if loc.id in excluded or (beanstalk and not self._own_character_sure(host, key)):
                 location.progress_type = LocationProgressType.EXCLUDED
             region.locations.append(location)
 
@@ -587,11 +591,16 @@ class SMASWorld(World):
     def _shell_sure(self, host: str, key: str) -> bool:
         """Whether a small player surely has a green Koopa's shell to send into a block (logic_big's SHELL_KICK
         and SHELL_GRAB; the user's review, 2026-10-11). The Koopa is sure with no enemy shuffle. The character
-        must be one who uses it -- kicked: SMB1's, The Lost Levels' or SMB3's; carried: SMB3's only -- and is
-        sure to be SMB3's own with no random character, where the level plays in its own game (the picker
-        always offers the level's own Mario), or with no Character Items (a detour plays as the level's own
-        game's character). A detour with them plays as whoever its host's intro picked, maybe SMB2's."""
-        if self.options.enemy_shuffle or self.options.random_character:
+        must be one who uses it -- kicked: SMB1's, The Lost Levels' or SMB3's; carried: SMB3's only -- and
+        _own_character_sure says when he is."""
+        return not self.options.enemy_shuffle and self._own_character_sure(host, key)
+
+    def _own_character_sure(self, host: str, key: str) -> bool:
+        """Whether a level of game `key`, playing in `host`'s slot, is surely played by its own game's Mario or
+        Luigi: with no random character, where the level plays in its own game (the picker always offers its
+        own Mario), or with no Character Items (a detour plays as the level's own game's character). A detour
+        with them plays as whoever its host's intro picked, maybe SMB2's."""
+        if self.options.random_character:
             return False
         return host == key or not self.options.character_items
 

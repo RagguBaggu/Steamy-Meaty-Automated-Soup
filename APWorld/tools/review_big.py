@@ -4,6 +4,12 @@ schematic, plus numbers.txt naming each. The reviewer answers by number;
 REJECT/ACCEPT in resolve_big.py take the IDs numbers.txt gives.
 
     py -3.13 APWorld/tools/review_big.py [OUT_DIR]      (default build/big-review)
+    py -3.13 APWorld/tools/review_big.py --area GAME AREA... [--out DIR]
+
+--area draws every location of the named schematics instead (say smb3 7-9_76
+7-9_170), numbered in windows of WINDOW columns, each box red where the logic
+already needs a big player and blue where it does not, into
+AREA_review.png and AREA_numbers.txt (default build/big-review).
 
 The cells are the schematics' (RandomizerCheck --smb1-/--smbll-/--smb3-schematics):
 grey solid (and SMB1's ground, which a big player's head would break too but never
@@ -30,6 +36,8 @@ SKY, WATER = (222, 235, 255), (185, 215, 240)
 COLOURS = {"#": (110, 110, 110), "b": (110, 110, 110), "B": (176, 98, 40), "?": (240, 192, 48), "f": (190, 232, 245),
            "m": (190, 232, 245), "/": (110, 110, 110)}
 RED = (220, 30, 30)
+BLUE = (30, 90, 220)
+WINDOW = 40            # --area: columns per panel
 
 
 def font(size, bold=False):
@@ -84,12 +92,14 @@ def clusters(cands):
     return out
 
 
-def panel(game, area, cands, title):
+def panel(game, area, cands, title, cols=None):
     data = bigreach.load(pathlib.Path(resolve_big.REPO / "build" / bigreach.GAMES[game]["dir"] / f"{area}.txt"))
     grid = data["grid"]
     rows, width = len(grid), len(grid[0])
     c0 = max(0, min(c["x"] for c in cands) - PAD_COLS)
     c1 = min(width - 1, max(c["x"] for c in cands) + PAD_COLS)
+    if cols:                                     # --area: exactly its window
+        c0, c1 = cols[0], min(width - 1, cols[1])
     if game == "smb3":
         r0 = max(0, min(c["y"] for c in cands) - PAD_ROWS_SMB3)
         r1 = min(rows - 1, max(c["y"] for c in cands) + PAD_ROWS_SMB3)
@@ -112,26 +122,81 @@ def panel(game, area, cands, title):
             draw_cell(d, left + (col - c0) * CELL, y, grid[row][col], background)
     for c in cands:                              # the candidates, numbered in their cells
         x0, y0 = left + (c["x"] - c0) * CELL, top + (c["y"] - r0) * CELL
-        d.rectangle([x0 - 1, y0 - 1, x0 + CELL, y0 + CELL], outline=RED, width=2)
+        colour = c.get("colour", RED)
+        d.rectangle([x0 - 1, y0 - 1, x0 + CELL, y0 + CELL], outline=colour, width=2)
         label = str(c["n"])
         tw = d.textlength(label, font=F_CELL)
-        d.rectangle([x0 + 1, y0 + 3, x0 + CELL - 2, y0 + CELL - 3], fill=RED)
+        d.rectangle([x0 + 1, y0 + 3, x0 + CELL - 2, y0 + CELL - 3], fill=colour)
         d.text((x0 + (CELL - tw) / 2, y0 + 3), label, fill=(255, 255, 255), font=F_CELL)
     y = top + (r1 - r0 + 1) * CELL + 8
     for c in cands:
-        tier = "" if c["tier"] == "big" else f"   [{c['tier']}: only once lifts, pipes and open sky count as reached]"
+        if "status" in c:
+            tier = f"   [{c['status']}]"
+        else:
+            tier = "" if c["tier"] == "big" else f"   [{c['tier']}: only once lifts, pipes and open sky count as reached]"
         d.text((8, y), f"#{c['n']}  {c['name']}{tier}", fill=(0, 0, 0), font=F_TEXT)
         y += 18
     return img
 
 
+def area_sheets(game, areas, out):
+    """--area: every location of each named schematic, numbered, coloured by the logic as it stands."""
+    global CELL
+    CELL = 24                                     # room for three-digit numbers
+    big, never, shells = resolve_big.resolve(game)
+    shell_ids = {i for table in shells.values() for i in table}
+    for area in areas:
+        data = bigreach.load(pathlib.Path(resolve_big.REPO / "build" / bigreach.GAMES[game]["dir"] / f"{area}.txt"))
+        locs = sorted(data["locs"], key=lambda l: (l["x"], l["y"]))
+        if not locs:
+            print(f"{area}: no locations")
+            continue
+        windows = {}
+        for loc in locs:
+            windows.setdefault(loc["x"] // WINDOW, []).append(loc)
+        n, lines, panels = 0, [], []
+        for key in sorted(windows):
+            group = []
+            for loc in windows[key]:
+                n += 1
+                status = ("big" if loc["id"] in big else "big unless a shell" if loc["id"] in shell_ids
+                          else "never" if loc["id"] in never else "small")
+                group.append({"id": loc["id"], "name": loc["name"], "x": loc["x"], "y": loc["y"], "n": n,
+                              "status": status, "colour": RED if status != "small" else BLUE})
+                lines.append(f"{n:3}  {loc['id']:>10}  {loc['name']}  [{status}]")
+            panels.append(panel(game, area, group, f"{GAME_TITLES[game]} -- schematic {area}, columns "
+                                                   f"{key * WINDOW}-{key * WINDOW + WINDOW - 1} "
+                                                   f"(red: needs big now, blue: small)",
+                                cols=(key * WINDOW, key * WINDOW + WINDOW - 1)))
+        width = max(p.width for p in panels)
+        sheet = Image.new("RGB", (width, sum(p.height for p in panels) + 12 * len(panels)), (255, 255, 255))
+        y = 0
+        for p in panels:
+            sheet.paste(p, (0, y))
+            y += p.height
+            ImageDraw.Draw(sheet).line([0, y + 5, width, y + 5], fill=(180, 180, 180), width=2)
+            y += 12
+        sheet.save(out / f"{area}_review.png")
+        (out / f"{area}_numbers.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"{out / (area + '_review.png')}: {n} locations, {len(panels)} panels")
+
+
 def main():
+    if "--area" in sys.argv:
+        args = sys.argv[sys.argv.index("--area") + 1:]
+        out = resolve_big.REPO / "build" / "big-review"
+        if "--out" in args:
+            out = pathlib.Path(args[args.index("--out") + 1])
+            args = args[:args.index("--out")]
+        out.mkdir(parents=True, exist_ok=True)
+        area_sheets(args[0], args[1:], out)
+        return
     out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else resolve_big.REPO / "build" / "big-review")
     out.mkdir(parents=True, exist_ok=True)
     n = 0
     lines = []
     for game, key in resolve_big.KEYS.items():
-        big, _ = resolve_big.resolve(game)
+        big, _, _ = resolve_big.resolve(game)
         by_area = {}
         for ident, (name, why, x, y) in sorted(big.items(), key=lambda kv: (kv[1][1], kv[1][3], kv[1][2])):
             area, tier = why.split(", ")[:2] if x >= 0 else ("(accepted)", "accepted")

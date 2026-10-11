@@ -865,6 +865,19 @@ fireball thaws, with a logic need.
   the first answer, was confirmed big the same day. `ACCEPT` and
   the shell lists may now name any location in an analysed area, not only an
   `unreached` one.
+- **6-3's beanstalk** (`tail_if_enemy_shuffle`: the vine brick and the
+  Tanooki suit's giant ? block behind it) keeps its rule: nothing, or the
+  tail with enemy shuffle on. The shell has to be picked up and kicked into
+  the brick in mid-air, so it and the tail are SMB3's own characters' alone.
+  Where the player may be another game's character
+  (`world._own_character_sure`: a random character, or a detour with
+  Character Items), the two are excluded: filler only, nothing important
+  (the user, 2026-10-11).
+- **7-9's coins are under review.** Most of its 108 locations need a big
+  player, by the user's account, though the model reaches nearly all of them
+  small. `review_big.py --area smb3 7-9_76` draws every location of an area,
+  numbered, red where the logic already needs big and blue where it does not
+  (`build/big-review/7-9_76_review.png`, `7-9_76_numbers.txt`).
 - **The review sheets:** `APWorld/tools/review_big.py` draws every candidate
   on its schematic, boxed and numbered (1-63 across the three games), one PNG
   per game in `build/big-review/`, with `numbers.txt` giving each number's ID;

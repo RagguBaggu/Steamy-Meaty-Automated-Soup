@@ -180,6 +180,11 @@ class TestEverything(SMASTestBase):
         names = {i.name for i in self.multiworld.itempool if i.player == self.player}
         self.assertNotIn("SMB3 World 1 Fortress Cleared", names)      # an event, never in the pool
 
+    def test_beanstalk_locations_are_not_excluded_with_smb3_playing_its_own_levels(self) -> None:
+        for name in NEEDS["tail_if_enemy_shuffle"].values():
+            location = self.multiworld.get_location(f"SMB3 {name}", self.player)
+            self.assertEqual(location.progress_type, LocationProgressType.DEFAULT, name)
+
     def test_beanstalk_brick_needs_nothing_with_enemies_unshuffled(self) -> None:
         # (World 6 needs flight anyway, for 6-5: the brick's own rule is checked alone.)
         ident = next(iter(NEEDS["tail_if_enemy_shuffle"]))
@@ -245,3 +250,9 @@ class TestRandomCharacterShells(SMASTestBase):
     def test_shell_blocks_need_a_big_player(self) -> None:
         for name in SHELL_GRAB["SMB3"].values():
             self.assertFalse(rule_with(self, f"SMB3 {name}", POWER, 0), name)
+
+    def test_beanstalk_locations_hold_nothing_important(self) -> None:
+        # (A random character may be another game's: no carried shell, no tail.)
+        for name in NEEDS["tail_if_enemy_shuffle"].values():
+            location = self.multiworld.get_location(f"SMB3 {name}", self.player)
+            self.assertEqual(location.progress_type, LocationProgressType.EXCLUDED, name)
