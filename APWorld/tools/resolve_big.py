@@ -10,8 +10,10 @@ It runs bigreach.py over each game's schematics and takes every "big" and
 "big-open" candidate. The logic stays conservative that way: a location that
 wrongly needs a mushroom only narrows where items may go, while one wrongly
 left free can hold an item nobody small can reach. REJECT clears a candidate a
-review found reachable small (say why); ACCEPT adds one the model could not
-see (an "unreached" one: a lift, a vine, a pipe inside the area). The "water"
+review found reachable small (say why); ACCEPT adds one a review found needs
+big though the model reaches it small or not at all (a lift, a vine, a pipe
+inside the area); SHELL_KICK/SHELL_GRAB are big unless a Koopa's shell is
+sure (world._shell_sure). review_big.py draws the sheets. The "water"
 tier -- a block in an SMB1 or Lost Levels water area, where no head hit bumps
 (CODE_03E360 / CODE_0DE2ED test the level type) -- becomes NEVER: not a
 location at all. --check exits 1 when logic_big.py is not what this would
@@ -41,7 +43,67 @@ ACCEPT: dict[str, dict[int, str]] = {"smb1": {
     1078985411: "1-2_40, review: the coins over the star brick's row",
     1078985350: "1-2_40, review: a coin walled in by bricks",
     1078985430: "1-2_40, review: a coin walled in by bricks",
-}, "smbll": {}, "smb3": {}}
+}, "smbll": {}, "smb3": {
+    # 7-9's coins (the user's review of build/big-review/7-9_76_review.png, 2026-10-11): these need a big
+    # player; the rest are reachable small (1-3 and 4-24 are slow and tricky without flight, but flight is not
+    # needed).
+    1130103393: "7-9_76, review #4",
+    1130103409: "7-9_76, review #5",
+    1130103425: "7-9_76, review #6",
+    1130103394: "7-9_76, review #7",
+    1130103410: "7-9_76, review #8",
+    1130103426: "7-9_76, review #9",
+    1130103395: "7-9_76, review #10",
+    1130103411: "7-9_76, review #11",
+    1130103427: "7-9_76, review #12",
+    1130103396: "7-9_76, review #13",
+    1130103412: "7-9_76, review #14",
+    1130103428: "7-9_76, review #15",
+    1130103397: "7-9_76, review #16",
+    1130103413: "7-9_76, review #17",
+    1130103429: "7-9_76, review #18",
+    1130103398: "7-9_76, review #19",
+    1130103414: "7-9_76, review #20",
+    1130103430: "7-9_76, review #21",
+    1130103399: "7-9_76, review #22",
+    1130103415: "7-9_76, review #23",
+    1130103431: "7-9_76, review #24",
+    1130103969: "7-9_76, review #26",
+    1130103970: "7-9_76, review #27",
+    1130103971: "7-9_76, review #28",
+    1130103972: "7-9_76, review #29",
+    1130103973: "7-9_76, review #30",
+    1130103974: "7-9_76, review #31",
+    1130103975: "7-9_76, review #32",
+    1130103976: "7-9_76, review #33",
+    1130103977: "7-9_76, review #34",
+    1130103978: "7-9_76, review #35",
+    1130103979: "7-9_76, review #36",
+    1131152556: "7-9_76, review #37",
+    1130103981: "7-9_76, review #38",
+    1130103982: "7-9_76, review #39",
+    1130103983: "7-9_76, review #40",
+    1130104400: "7-9_76, review #41",
+    1130104401: "7-9_76, review #42",
+    1130104402: "7-9_76, review #43",
+    1130104403: "7-9_76, review #44",
+    1130104404: "7-9_76, review #45",
+    1130104405: "7-9_76, review #46",
+    1130104406: "7-9_76, review #47",
+    1130104407: "7-9_76, review #48",
+    1130105570: "7-9_76, review #69",
+    1130105571: "7-9_76, review #70",
+    1130105572: "7-9_76, review #71",
+    1130105573: "7-9_76, review #72",
+    1130105574: "7-9_76, review #73",
+    1130105575: "7-9_76, review #74",
+    1130105577: "7-9_76, review #75",
+    1130105578: "7-9_76, review #76",
+    1130105579: "7-9_76, review #78",
+    1130105580: "7-9_76, review #80",
+    1130105581: "7-9_76, review #82",
+    1130105582: "7-9_76, review #84",
+}}
 # Blocks a big player bumps, or a small one with a green Koopa's shell sent into them from the side -- only
 # when that shell is sure to be there (no enemy shuffle) and so is the character who uses it (no random
 # character). The user's review, 2026-10-11. {game: {location ID: why}}.

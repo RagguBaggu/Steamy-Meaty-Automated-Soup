@@ -873,11 +873,14 @@ fireball thaws, with a logic need.
   (`world._own_character_sure`: a random character, or a detour with
   Character Items), the two are excluded: filler only, nothing important
   (the user, 2026-10-11).
-- **7-9's coins are under review.** Most of its 108 locations need a big
-  player, by the user's account, though the model reaches nearly all of them
-  small. `review_big.py --area smb3 7-9_76` draws every location of an area,
-  numbered, red where the logic already needs big and blue where it does not
-  (`build/big-review/7-9_76_review.png`, `7-9_76_numbers.txt`).
+- **7-9's coins, reviewed (2026-10-11).** The model reaches nearly all of its
+  108 locations small. `review_big.py --area smb3 7-9_76` drew every location
+  numbered: red where the logic needs big, blue where it does not
+  (`build/big-review/7-9_76_review.png`, `7-9_76_numbers.txt`). The user's
+  answer put 56 more in `ACCEPT`, which with the three candidates makes 59
+  big: #4-24, #26-48 (the hidden 1-up block among them), #57-59, #69-76, #78,
+  #80, #82 and #84. The other 49 are small. #1-24 are slow and tricky
+  without flight, but flight is not needed.
 - **The review sheets:** `APWorld/tools/review_big.py` draws every candidate
   on its schematic, boxed and numbered (1-63 across the three games), one PNG
   per game in `build/big-review/`, with `numbers.txt` giving each number's ID;
