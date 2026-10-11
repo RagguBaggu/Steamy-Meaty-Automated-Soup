@@ -4,7 +4,7 @@
 from BaseClasses import LocationProgressType
 
 from ..catalog import GAMES
-from ..logic_big import BIG, NEVER
+from ..logic_big import BIG, NEVER, SHELL_GRAB, SHELL_KICK
 from ..logic_smb3 import NEEDS
 from . import SMASTestBase
 
@@ -53,7 +53,7 @@ class TestLogicData(SMASTestBase):
         for need, listed in NEEDS.items():
             for ident, name in listed.items():
                 self.assertIn(ident, ids, f"{need}: {name}")
-        for table in (BIG, NEVER):
+        for table in (BIG, NEVER, SHELL_KICK, SHELL_GRAB):
             for key, listed in table.items():
                 ids = {loc.id for loc in GAMES[key].locations}
                 for ident, name in listed.items():
@@ -93,6 +93,16 @@ class TestEverything(SMASTestBase):
             for name in present:
                 self.assertFalse(rule_with(self, name, BIG_ITEM[key], 0), name)
                 self.assertTrue(rule_with(self, name, BIG_ITEM[key], 1), name)
+
+    def test_shell_blocks_need_nothing_with_enemies_and_characters_unshuffled(self) -> None:
+        # (The user's review: a green Koopa's shell reaches them small. 4-2's star block and 5-1's wood block
+        # were found reachable small, and are no longer big.)
+        names = [f"SMB3 {name}" for table in (SHELL_KICK, SHELL_GRAB) for name in table["SMB3"].values()]
+        names += ["SMB3 4-2 ? Block (star) (2010)", "SMB3 5-1 Wood Block (mushroom or flower) (382)"]
+        for name in names:
+            self.assertTrue(rule_with(self, name, POWER, 0), name)
+        self.assertTrue(self.world._shell_sure("SMB3", "SMB3"))
+        self.assertFalse(self.world._shell_sure("SMB1", "SMB3"))    # a detour, Character Items on: maybe SMB2's
 
     def test_frozen_coins_need_fire(self) -> None:
         for name in NEEDS["fire"].values():
@@ -196,6 +206,12 @@ class TestEnemyShuffleAndNormalTower(SMASTestBase):
         loc = next(l for l in GAMES["SMB3"].locations if l.id == ident)
         self.assertEqual(self.world._smb3_needs(loc, loc.in_level), ["tail"])
 
+    def test_shell_blocks_need_a_big_player(self) -> None:
+        for table in (SHELL_KICK, SHELL_GRAB):
+            for name in table["SMB3"].values():
+                self.assertFalse(rule_with(self, f"SMB3 {name}", POWER, 0), name)
+                self.assertTrue(rule_with(self, f"SMB3 {name}", POWER, 1), name)
+
     def test_tower_blocks_normal_need_the_p_wing(self) -> None:
         name = f"SMB3 {next(iter(NEEDS['tower_pwing'].values()))}"
         location = self.multiworld.get_location(name, self.player)
@@ -221,3 +237,11 @@ class TestDrawbridgeController(SMASTestBase):
         names = [i.name for i in self.multiworld.itempool if i.player == self.player]
         self.assertEqual(names.count(CONTROLLER), 1)
         self.assertEqual(self.world.fill_slot_data()["games"]["3"]["logic_enhancements"], 0x02)
+
+
+class TestRandomCharacterShells(SMASTestBase):
+    options = {"everything": True, "access": "worlds", "random_character": True}
+
+    def test_shell_blocks_need_a_big_player(self) -> None:
+        for name in SHELL_GRAB["SMB3"].values():
+            self.assertFalse(rule_with(self, f"SMB3 {name}", POWER, 0), name)

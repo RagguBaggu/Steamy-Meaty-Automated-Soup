@@ -840,8 +840,31 @@ fireball thaws, with a logic need.
   4 (1-2's three bricks sealed in by bricks, 4-2's ceiling brick), The Lost
   Levels 13, SMB3 46 (2-1's sealed chambers, 1-4's 1-up brick on bricks, 2-3's
   blocks resting on bricks, 3-7, 4-2, 5-1, 5-5, 7-9, World 7 Fortress 1 and
-  the World 8 Fortress). `REJECT`/`ACCEPT` are empty: **the user's review of
-  the list is still to come**. `--check` fails when `logic_big.py` is stale.
+  the World 8 Fortress). `--check` fails when `logic_big.py` is stale.
+- **The user's review (2026-10-11)** confirmed every candidate but these:
+  - **rejected** (reachable small): 4-2's disguised star ? block, which the
+    P-switch at row 21, column 69 frees by turning its brick into a coin; and
+    5-1's wood block, which is bumped from the side, not from below;
+  - **accepted** (big, which the model missed): 1-2's four coins over the star
+    brick's row (row 3, columns 41-44) and the two walled in by bricks (row 6,
+    columns 40 and 45);
+  - **big unless a Koopa's shell is sure** (`SHELL_KICK`/`SHELL_GRAB`): 3-7's
+    vine and coin bricks, kicked into by the green Koopa below (by SMB1's,
+    The Lost Levels' or SMB3's characters), and six of 2-3's ? blocks resting
+    on bricks. Two of those six were candidates; the four nearer the level's
+    start the model missed. A Koopa's shell is carried to them, which only
+    SMB3's characters can do; SMB1's and The Lost Levels' cannot grab. The
+    shell is sure (`world._shell_sure`) with no enemy shuffle and no random
+    character, where the level plays in its own game or with no Character
+    Items. A detour with Character Items plays as whoever the host's intro
+    picked, which may be SMB2's. In every sure case the character is SMB3's
+    own, so both tables share the rule.
+
+  `logic_big.py` now has SMB1 10 big (the 4, plus 1-2's six coins), The Lost
+  Levels 13, and SMB3 40 big and 8 shell. Number 26 (2-1's coin 3365) was in
+  neither of the review's lists, so it stays big until confirmed. `ACCEPT` and
+  the shell lists may now name any location in an analysed area, not only an
+  `unreached` one.
 - **The review sheets:** `APWorld/tools/review_big.py` draws every candidate
   on its schematic, boxed and numbered (1-63 across the three games), one PNG
   per game in `build/big-review/`, with `numbers.txt` giving each number's ID;

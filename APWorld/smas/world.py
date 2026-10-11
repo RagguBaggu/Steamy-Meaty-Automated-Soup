@@ -23,7 +23,10 @@ The logic is conservative, so a seed is never unbeatable:
     no power-up anywhere. SMB3's other needs -- flight, a tail, fire for a
     frozen coin, the P-Wing, two Starmen, and the few never reachable -- are
     listed in logic_smb3.py, by location; the blocks in The Lost Levels' water
-    areas, which no head hit bumps, are no locations (logic_big.NEVER);
+    areas, which no head hit bumps, are no locations (logic_big.NEVER); a few
+    SMB3 blocks a small player reaches with a green Koopa's shell need the
+    power-up only when that shell or the character to use it is not sure
+    (logic_big.SHELL_KICK / SHELL_GRAB, _shell_sure);
   - SMB3's maps are modelled (smb3_map.json, checked step by step against the
     port's map engine): each cell a region, each step an entrance -- a
     boulder needs the Hammer, a lock its fortress's clear, and leaving a level
@@ -45,7 +48,7 @@ from Options import OptionError
 from worlds.AutoWorld import World
 
 from .catalog import GAME_KEYS, GAME_NAMES, GAMES, SMB3_MAP, CatalogLocation, Game, Level
-from .logic_big import BIG, NEVER
+from .logic_big import BIG, NEVER, SHELL_GRAB, SHELL_KICK
 from .logic_smb3 import CLEARS as SMB3_CLEARS, LEVELS as SMB3_LEVELS, NEEDS as SMB3_NEEDS
 from .options import SMASOptions
 
@@ -523,7 +526,8 @@ class SMASWorld(World):
                 for need in needs:
                     for item, count in SMB3_NEED_ITEMS[need].items():
                         counts[item] = max(counts[item], count)
-            if loc.id in BIG.get(key, {}):
+            shell = loc.id in SHELL_KICK.get(key, {}) or loc.id in SHELL_GRAB.get(key, {})
+            if loc.id in BIG.get(key, {}) or (shell and not self._shell_sure(host, key)):
                 counts[BIG_ITEM[key]] = max(counts[BIG_ITEM[key]], 1)
             return counts
 
@@ -579,6 +583,17 @@ class SMASWorld(World):
                 if loc.kind == "level_clear":
                     needs += SMB3_CLEARS.get(lv.name, [])
         return needs
+
+    def _shell_sure(self, host: str, key: str) -> bool:
+        """Whether a small player surely has a green Koopa's shell to send into a block (logic_big's SHELL_KICK
+        and SHELL_GRAB; the user's review, 2026-10-11). The Koopa is sure with no enemy shuffle. The character
+        must be one who uses it -- kicked: SMB1's, The Lost Levels' or SMB3's; carried: SMB3's only -- and is
+        sure to be SMB3's own with no random character, where the level plays in its own game (the picker
+        always offers the level's own Mario), or with no Character Items (a detour plays as the level's own
+        game's character). A detour with them plays as whoever its host's intro picked, maybe SMB2's."""
+        if self.options.enemy_shuffle or self.options.random_character:
+            return False
+        return host == key or not self.options.character_items
 
     def _smb3_excluded(self) -> set[int]:
         """5-Tower's blocks the options leave to filler."""

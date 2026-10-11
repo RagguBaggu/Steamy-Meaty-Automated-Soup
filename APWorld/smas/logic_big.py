@@ -6,13 +6,21 @@ schematics; the review (REJECT/ACCEPT) is there. BIG needs the game's first Prog
 Power-Up; NEVER is no location. IDs are catalogue IDs (Source/Randomizer/Catalog.json); the
 tests check each exists. Each comment names the schematic and the tier. A big need is the
 unlock alone: the player carries Mario's power-up between levels, so no mushroom in the level
-is looked for."""
+is looked for. SHELL_KICK and SHELL_GRAB are big too, unless a Koopa's shell is sure to be there
+and the character to use it (kicked: SMB1's, The Lost Levels' or SMB3's; carried: SMB3's only);
+world.py says when."""
 
 BIG: dict[str, dict[int, str]] = {
     "SMB1": {
         1080034021: "1-2 Brick (star) (46,5)",  # 1-2_40, big
         1080034390: "1-2 Brick (power-up) (69,6)",  # 1-2_40, big
         1080034454: "1-2 Brick (multi-coin) (73,6)",  # 1-2_40, big
+        1078985350: "1-2 Coin (40,6)",  # 1-2_40, review: a coin walled in by bricks
+        1078985430: "1-2 Coin (45,6)",  # 1-2_40, review: a coin walled in by bricks
+        1078985363: "1-2 Coin (41,3)",  # 1-2_40, review: the coins over the star brick's row
+        1078985379: "1-2 Coin (42,3)",  # 1-2_40, review: the coins over the star brick's row
+        1078985395: "1-2 Coin (43,3)",  # 1-2_40, review: the coins over the star brick's row
+        1078985411: "1-2 Coin (44,3)",  # 1-2_40, review: the coins over the star brick's row
         1080099506: "4-2 Brick (multi-coin) (43,2)",  # 4-2_41, big
     },
     "SMBLL": {
@@ -61,13 +69,7 @@ BIG: dict[str, dict[int, str]] = {
         57280988: "2-1 Brick (1-up) (2524)",  # 2-1_10, big
         56232413: "2-1 Coin (2525)",  # 2-1_10, big
         56232414: "2-1 Coin (2526)",  # 2-1_10, big
-        57214837: "2-3 ? Block (mushroom or flower) (1909)",  # 2-3_9, big
-        57214838: "2-3 ? Block (coin) (1910)",  # 2-3_9, big
-        325585271: "3-7 Brick (vine) (2423)",  # 3-7_24, big
-        325585274: "3-7 Brick (coin) (2426)",  # 3-7_24, big
         325584024: "3-7 Brick (1-up) (1176)",  # 3-7_24, big
-        593692634: "4-2 ? Block (star) (2010)",  # 4-2_35, big
-        594018686: "5-1 Wood Block (mushroom or flower) (382)",  # 5-1_40, big
         594283331: "5-5 Brick (coin) (2883)",  # 5-5_44, big
         594283333: "5-5 Brick (mushroom or flower) (2885)",  # 5-5_44, big
         1130104819: "7-9 Coin (2035)",  # 7-9_76, big-open
@@ -92,5 +94,31 @@ NEVER: dict[str, dict[int, str]] = {
         23396807: "9-1 Bonus Area ? Block (coin) (28,7)",  # 9-1_05, a water area
     },
     "SMB3": {
+    },
+}
+
+SHELL_KICK: dict[str, dict[int, str]] = {
+    "SMB1": {
+    },
+    "SMBLL": {
+    },
+    "SMB3": {
+        325585271: "3-7 Brick (vine) (2423)",  # 3-7_24, review: the green Koopa below
+        325585274: "3-7 Brick (coin) (2426)",  # 3-7_24, review: the green Koopa below
+    },
+}
+
+SHELL_GRAB: dict[str, dict[int, str]] = {
+    "SMB1": {
+    },
+    "SMBLL": {
+    },
+    "SMB3": {
+        57213198: "2-3 ? Block (coin) (270)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
+        57213617: "2-3 ? Block (mushroom or flower) (689)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
+        57214023: "2-3 ? Block (coin) (1095)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
+        57214026: "2-3 ? Block (star) (1098)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
+        57214837: "2-3 ? Block (mushroom or flower) (1909)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
+        57214838: "2-3 ? Block (coin) (1910)",  # 2-3_9, review: a ? block over bricks, a Koopa's shell carried to it
     },
 }

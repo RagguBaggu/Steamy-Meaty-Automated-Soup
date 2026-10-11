@@ -258,7 +258,7 @@ def analyse(path, game):
         for size in ("small", "big"):
             runs[name, size] = area.run(seeds, size == "big")
     result = {"area": path.stem, "head": data["head"], "big": [], "big-open": [], "unreached": [], "water": [],
-              "fire": []}
+              "fire": [], "all": data["locs"]}   # (all: what a review may name, whatever its tier)
     for loc in data["locs"]:
         if loc["kind"] == "ice":
             result["fire"].append(loc)    # (fire is the second tier: a big player too)
