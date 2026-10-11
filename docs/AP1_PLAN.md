@@ -861,8 +861,8 @@ fireball thaws, with a logic need.
     own, so both tables share the rule.
 
   `logic_big.py` now has SMB1 10 big (the 4, plus 1-2's six coins), The Lost
-  Levels 13, and SMB3 40 big and 8 shell. Number 26 (2-1's coin 3365) was in
-  neither of the review's lists, so it stays big until confirmed. `ACCEPT` and
+  Levels 13, and SMB3 40 big and 8 shell. Number 26 (2-1's coin 3365), missed from
+  the first answer, was confirmed big the same day. `ACCEPT` and
   the shell lists may now name any location in an analysed area, not only an
   `unreached` one.
 - **The review sheets:** `APWorld/tools/review_big.py` draws every candidate
