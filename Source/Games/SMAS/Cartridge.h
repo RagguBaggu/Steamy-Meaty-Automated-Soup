@@ -104,6 +104,10 @@ public:
     void DebugLaunchFromGameSelect(uint8_t gameX2, uint8_t world, uint8_t level);
     // Debug: the guest enemies' Director (Games/Guest), for a harness.
     Guest::Director& DebugGuestDirector() { return guestDirector_; }
+    // Debug, for the Dev Tools: the guest player (R6) the running game's
+    // level shows, with his game and his number in it (Director::Identify);
+    // null when its own player plays.
+    Guest::PlayerEngine* DebugGuestPlayer(uint8_t& game, uint8_t& character);
 
     // --- Levels from other games (R4): the detour ----------------------
     // Not in the cartridge (docs/RANDOMIZER_PLAN.md §4.4). The running

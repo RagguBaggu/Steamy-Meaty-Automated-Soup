@@ -205,7 +205,16 @@ public:
     // A host shows one (drawn at Present with the guests) while its proxy
     // stands in for him, and hides it (nullptr) when it does not.
     PlayerEngine* PlayerFor(uint8_t game, uint8_t character = 0);
-    void ShowPlayer(PlayerEngine* player) { shownPlayer_ = player; }
+    // Which character an engine PlayerFor made plays (his game, his number),
+    // for the Dev Tools; false for any other pointer.
+    bool Identify(const PlayerEngine* player, uint8_t& game, uint8_t& character) const;
+    // `wrapsX`: the host's screen wraps around across (SMB2's vertical areas,
+    // whose sprites' X is one byte), so his sprites over one edge are drawn
+    // at the other too.
+    void ShowPlayer(PlayerEngine* player, bool wrapsX = false) {
+        shownPlayer_ = player;
+        playerWrapsX_ = wrapsX;
+    }
 
 private:
     Engine* EngineFor(uint8_t game);
@@ -227,6 +236,7 @@ private:
     std::unique_ptr<Engine> engines_[kGameCount];
     std::unique_ptr<PlayerEngine> players_[kGameCount][4]; // by game, then its character (0 Mario, 1 Luigi, 2 Toad, 3 Peach)
     PlayerEngine* shownPlayer_ = nullptr;
+    bool playerWrapsX_ = false;
     std::vector<Pending> pending_;
     bool presented_ = false;
 };

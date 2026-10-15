@@ -129,9 +129,18 @@ public:
     }
 
     void Place(int x, int y, bool facingRight, const Guest::PlayerHostView& view, PlaceStyle style) override {
+        const int oldTop = bandTop_;
         SetBand(view);
+        if (bandTop_ != oldTop) ShiftBand(bandTop_ - oldTop);
         // Deaths are the host's: none of his own is left running.
         W8(Ram::Level_Player_DeathState, 0x00);
+        // Nor his star's somersault: a host-owned state (a vine, a pipe, a
+        // door) ends it, as landing does in SMB3 (CODE_279091) -- his own game
+        // never climbs or enters a pipe mid-somersault (CODE_23DAF9 skips its
+        // special tiles while it lasts). Left set, the somersault's frames
+        // shifted him from side to side up a vine, and he fell from it still
+        // spinning.
+        W8(Ram::Level_Player_SomersaultJumpFlag, 0x00);
         const int movedY = y - bandTop_ - Y();
         SetX(x);
         SetY(y - bandTop_);
@@ -222,7 +231,10 @@ public:
     void Step(const Guest::PlayerHostView& view) override {
         const int oldTop = bandTop_;
         SetBand(view);
-        if (bandTop_ != oldTop) SetY(Y() - (bandTop_ - oldTop));
+        if (bandTop_ != oldTop) {
+            SetY(Y() - (bandTop_ - oldTop));
+            ShiftBand(bandTop_ - oldTop);
+        }
         SetCamera(view);
         FillTerrain(view);
         // A whole level underwater: every probe reads as water
@@ -281,20 +293,34 @@ public:
             ((R8(Ram::Level_Player_IsSwimmingFlag) | R8(Ram::Level_Player_InQuicksandFlag)) != 0 || R8(kInAir) == 0)) {
             W8(Ram::Level_Player_SomersaultJumpFlag, 0x00);
         }
-        // His fireballs and hammers: the throw and their flight, in the
-        // extended sprites' pass the level loop runs after the sprites.
-        // That pass ends one off the screen by $0216/$0217 (CODE_27B52E: from
-        // -$20 to $C0 below it), which is his own following camera -- a
-        // fireball on the ground ended as soon as he jumped well above it.
-        // For the pass, the host's screen: its top $20 up, so SMB3's $C0 is
-        // the host's $E0.
-        const uint8_t camera0216 = R8(0x0216), camera0217 = R8(0x0217);
-        const int hostScreen = hostCameraY_ - bandTop_ + 0x20;
-        W8(0x0216, static_cast<uint8_t>(hostScreen));
-        W8(0x0217, static_cast<uint8_t>(hostScreen >> 8));
-        Run(0x27B299);
+        // His fireballs and hammers (the throw, the flight, the burst), his
+        // skid dust and the rest of the extended sprites' pass the level loop
+        // runs after the sprites -- drawn against the host's own camera, in
+        // $0216/$0217 and $0543/$0542 both (the pass's routines draw against
+        // one or the other: the burst and the dust against $0216, a fireball
+        // in flight against $0543), so all of it is where the host shows it,
+        // and Draw takes the entries it wrote as such (passEntry_). Against
+        // his own following camera the burst and the dust were drawn as far
+        // off as he is from it. The pass's one cull that matters, a
+        // fireball's (CODE_27B52E: from $20 above to $C0 below), is against
+        // the host's screen $20 lower, so SMB3's $C0 is the host's $E0 --
+        // against his own camera a fireball on the ground ended as soon as he
+        // jumped well above it.
+        const int hostTop = hostCameraY_ - bandTop_;
+        std::array<uint8_t, 128> yBefore{};
+        for (uint32_t e = 0; e < 128; ++e) yBefore[e] = R8(OAMBuffer::Base + e * 4 + 1);
+        const uint8_t camera0216 = R8(0x0216), camera0217 = R8(0x0217), camera0543 = R8(0x0543), camera0542 = R8(0x0542);
+        W8(0x0216, static_cast<uint8_t>(hostTop));
+        W8(0x0217, static_cast<uint8_t>(hostTop >> 8));
+        W8(0x0543, static_cast<uint8_t>(hostTop));
+        W8(0x0542, static_cast<uint8_t>(hostTop >> 8));
+        Run(0x27B299, 0x00, hostTop + 0x20);
         W8(0x0216, camera0216);
         W8(0x0217, camera0217);
+        W8(0x0543, camera0543);
+        W8(0x0542, camera0542);
+        passCameraY_ = hostCameraY_;
+        for (uint32_t e = 0; e < 128; ++e) passEntry_[e] = R8(OAMBuffer::Base + e * 4 + 1) != yBefore[e];
         W8(Ram::Global_FrameCounter, static_cast<uint8_t>(R8(Ram::Global_FrameCounter) + 1));
         sound_.fill(0);
         TakeSounds();
@@ -305,6 +331,10 @@ public:
         SetX(x);
         if (stop) W8(Ram::Level_Player_XSpeed, 0x00);
     }
+
+    // Draw's offset is the host's camera against his band's; the band moves
+    // with his next Step.
+    void FollowCamera(const Guest::PlayerHostView& view) override { hostCameraY_ = view.cameraY; }
 
     void SetPowerUp(uint8_t powerUp) override {
         W8(Ram::Level_Player_CurrentPowerUp, powerUp);
@@ -331,6 +361,8 @@ public:
         s.freezesWorld = R8(0x9C) != 0 && R8(Ram::Level_Player_DeathState) == 0 && R8(0x0571) == 0;
         // SMB3 grabs with the run button held (Hold1 bit 6, after CODE_23DF67's
         // remap); not swimming, climbing, in the shoe, or as a frog.
+        s.canHold = R8(Ram::Level_Player_IsTanookiStatueTimer) == 0 && R8(Ram::Level_Player_InKuriboShoeFlag) == 0 &&
+                    R8(Ram::Level_Player_CurrentPowerUp) != kPowerUpFrog;
         s.wantsCarry = (R8(Ram::Global_ControllerHold1) & 0x40) != 0 && R8(Ram::Level_Player_IsSwimmingFlag) == 0 &&
                        R8(Ram::Level_Player_IsClimbingFlag) == 0 && R8(Ram::Level_Player_InKuriboShoeFlag) == 0 &&
                        R8(Ram::Level_Player_CurrentPowerUp) != kPowerUpFrog;
@@ -338,16 +370,19 @@ public:
         for (const auto& [x, y] : hits_.bumped) s.bumped.push_back({x & ~0x0F, (y & ~0x0F) + bandTop_});
         for (const auto& [x, y] : hits_.coins) s.coins.push_back({x & ~0x0F, (y & ~0x0F) + bandTop_});
         // Fireballs (state 1) and hammers (state 2) in flight: CODE_27B3A3
-        // throws a hammer with the hammer suit; 3 on is a burst.
+        // throws a hammer with the hammer suit; 3 on is a burst. SMB3 tests
+        // one against an enemy at the point (X+8, Y+$0E) (CODE_27B8B9): the
+        // box is the 8x8 around it, as SMB3's host gives its guest enemies
+        // (GuestHost.cpp) -- not the top-left tile of the two drawn.
         for (uint8_t i = 0; i < 2; ++i) {
             const uint8_t state = R8(Ram::Level_FireSpr_CurrentState + i);
             if (state != 0x01 && state != 0x02) continue;
             const bool hammer = state == 0x02;
             Guest::Attack a;
             a.kind = hammer ? Guest::Attack::Kind::Hammer : Guest::Attack::Kind::Fireball;
-            a.x = (R8(Ram::Level_FireSpr_XPosHi + i) << 8) | R8(Ram::Level_FireSpr_XPosLo + i);
-            a.y = static_cast<int16_t>((R8(Ram::Level_FireSpr_YPosHi + i) << 8) | R8(Ram::Level_FireSpr_YPosLo + i)) + bandTop_;
-            a.width = a.height = hammer ? 0x0C : 0x08;
+            a.x = ((R8(Ram::Level_FireSpr_XPosHi + i) << 8) | R8(Ram::Level_FireSpr_XPosLo + i)) + 0x04;
+            a.y = static_cast<int16_t>((R8(Ram::Level_FireSpr_YPosHi + i) << 8) | R8(Ram::Level_FireSpr_YPosLo + i)) + bandTop_ + 0x0A;
+            a.width = a.height = 0x08;
             a.id = i;
             s.attacks.push_back(a);
         }
@@ -381,13 +416,15 @@ public:
         UploadPose();
         ppu_.SetGuestBank(bank, vram_.data(), colors_.data(), true);
         // Guest OAM Y is his band Y less the camera; the host's screen is
-        // bandTop_ + ... less its own.
+        // bandTop_ + ... less its own. The extended sprites' pass drew
+        // against the host's camera at his step (passEntry_).
         const int offset = cameraY_ + bandTop_ - hostCameraY_;
+        const int passOffset = passCameraY_ - hostCameraY_;
         for (uint32_t e = 0; e < 128; ++e) {
             const uint32_t entry = OAMBuffer::Base + e * 4;
             const uint8_t oy = R8(entry + 1);
             if (oy == 0xF0) continue;
-            const int y = oy + offset;
+            const int y = oy + (passEntry_[e] ? passOffset : offset);
             if (y <= -32 || y >= 0xF0) continue;
             const uint8_t size = R8(0x0A20 + e);
             Soup::PPU::GuestObj o;
@@ -489,6 +526,27 @@ private:
         if (tileTop_ == 0xFF) tileTop_ = tileSolid_;
     }
 
+    // The band moved `d` pixels down with the host's camera: what of his is
+    // kept in band coordinates besides himself -- his fireballs and hammers,
+    // his skid dust -- keeps its place in the host's level. (Left alone, a
+    // fireball thrown just before SMB2's vertical camera moved jumped the
+    // whole move when his next step re-based the band, and in a level that
+    // scrolls vertically his fireballs went with the camera.)
+    void ShiftBand(int d) {
+        for (uint32_t i = 0; i < 2; ++i) {
+            if (R8(Ram::Level_FireSpr_CurrentState + i) == 0) continue;
+            const int y = static_cast<int16_t>((R8(Ram::Level_FireSpr_YPosHi + i) << 8) | R8(Ram::Level_FireSpr_YPosLo + i)) - d;
+            W8(Ram::Level_FireSpr_YPosLo + i, static_cast<uint8_t>(y));
+            W8(Ram::Level_FireSpr_YPosHi + i, static_cast<uint8_t>(y >> 8));
+        }
+        for (uint32_t i = 0; i < 2; ++i) { // CODE_27DDD1's two puffs: $7FC522 the timer, $7FC528/$7FC52A the Y
+            if (R8(0x7FC522 + i) == 0) continue;
+            const int y = static_cast<int16_t>((R8(0x7FC52A + i) << 8) | R8(0x7FC528 + i)) - d;
+            W8(0x7FC528 + i, static_cast<uint8_t>(y));
+            W8(0x7FC52A + i, static_cast<uint8_t>(y >> 8));
+        }
+    }
+
     void SetBand(const Guest::PlayerHostView& view) {
         bandTop_ = view.cameraY - kScreenTopRow * 16;
         hostCameraY_ = view.cameraY;
@@ -504,6 +562,7 @@ private:
         W8(0x0543, static_cast<uint8_t>(cameraY_));
         W8(0x0542, static_cast<uint8_t>(cameraY_ >> 8));
         W8(0x0216, static_cast<uint8_t>(cameraY_));
+        W8(0x0217, static_cast<uint8_t>(cameraY_ >> 8));
         W8(0x13, static_cast<uint8_t>(cameraY_ >> 8));
     }
 
@@ -516,6 +575,12 @@ private:
             // (screen & $0F), still held an earlier screen's terrain, which
             // his probes at X < 0 read -- a wall that lifted him and let
             // him sink through the floor at the screen's left edge).
+            // (Not even in a host whose level wraps around across, SMB2's
+            // vertical areas: a horizontal level has 15 screens, and the
+            // sixteenth entry of DATA_218200 is $4000, screen 0's tile flags.
+            // There the host keeps his X within 0-255 after each step, and
+            // his probes across the right edge read screen 1, the host's
+            // terrain wrapped.)
             const bool beforeStart = screen < 0;
             const uint32_t base = R16(kDATA_218200 + (static_cast<uint32_t>(screen) & 0x0F) * 2);
             for (int row = 0; row < kLevelRows; ++row) {
@@ -572,6 +637,7 @@ private:
     }
 
     void ParkOam() {
+        passEntry_.fill(false);
         for (uint32_t e = 0; e < 128; ++e) {
             W8(OAMBuffer::Base + e * 4, 0x00);
             W8(OAMBuffer::Base + e * 4 + 1, 0xF0);
@@ -601,9 +667,10 @@ private:
     static void IgnoreHostCall(void*, uint32_t) {}
     static void IgnoreWait(void*) {}
 
-    bool Run(uint32_t address, uint8_t x = 0x00) {
+    bool Run(uint32_t address, uint8_t x = 0x00, int cullCameraY = -1) {
         LevelEngine engine(*bus_);
         engine.guestPlayer = true;
+        engine.guestCullCameraY = cullCameraY;
         engine.guestPlayerHits = &hits_;
         engine.SetHostHook(&GuestPlayer::IgnoreHostCall, this);
         engine.SetWaitHook(&GuestPlayer::IgnoreWait, this);
@@ -619,6 +686,10 @@ private:
     std::vector<uint8_t> vram_, colors_;
     std::vector<uint8_t> gaugeVram_, gaugeColors_; // the P-meter's bank (kPlayerGaugeBank)
     int bandTop_ = -kScreenTopRow * 16, hostCameraY_ = 0, cameraY_ = 0, dx_ = 0;
+    // The OAM entries the extended sprites' pass wrote this step, drawn
+    // against the host's camera as it was then (Step).
+    std::array<bool, 128> passEntry_{};
+    int passCameraY_ = 0;
     uint8_t lastHi_ = 0, lastLo_ = 0;
     std::array<uint8_t, 3> sound_{};
     LevelEngine::GuestPlayerHits hits_;

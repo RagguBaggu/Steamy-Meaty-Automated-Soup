@@ -82,6 +82,16 @@ void Game::GuestPlayerEngineBand(const Guest::PlayerHostView& view) {
         const int y = ((playerYPosHi_ << 8) | playerYPosLo_) - (bandTop - gpeBandTop_);
         playerYPosHi_ = static_cast<uint8_t>(y >> 8);
         playerYPosLo_ = static_cast<uint8_t>(y);
+        // And his fireballs, in flight or bursting, keep theirs: left alone,
+        // one thrown just before SMB2's vertical camera moved jumped the whole
+        // move.
+        for (uint8_t i = 0; i < 2; ++i) {
+            if (fireballState_[i] == 0x00) continue;
+            const auto slot = static_cast<uint8_t>(kSlotFireSpr + i);
+            const int fy = ((SlotRead(kTblYPosHi, slot) << 8) | SlotRead(kTblYPosLo, slot)) - (bandTop - gpeBandTop_);
+            SlotWrite(kTblYPosHi, slot, static_cast<uint8_t>(fy >> 8));
+            SlotWrite(kTblYPosLo, slot, static_cast<uint8_t>(fy));
+        }
         gpeBandTop_ = bandTop;
     }
     gpeHostCameraY_ = view.cameraY;
@@ -389,6 +399,10 @@ void Game::GuestPlayerEnginePushX(int x, bool stop) {
     playerXPosLo_ = static_cast<uint8_t>(x);
     if (stop) playerXSpeed_ = 0x00;
 }
+
+// GuestPlayerEngineObjs' offset is the host's camera against the band's top;
+// the band moves with his next frame.
+void Game::GuestPlayerEngineFollowCamera(const Guest::PlayerHostView& view) { gpeHostCameraY_ = view.cameraY; }
 
 void Game::GuestPlayerEngineSetPowerUp(uint8_t powerUp) {
     guestPlayerEngine_ = true;

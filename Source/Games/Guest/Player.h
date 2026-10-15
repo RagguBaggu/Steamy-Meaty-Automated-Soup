@@ -75,6 +75,10 @@ struct PlayerState {
     // held and nothing stops him carrying (R6.x carry). For SMB2's
     // characters: he holds what he lifted.
     bool wantsCarry = false;
+    // His own game lets him hold something now -- SMB3's: not a Tanooki
+    // statue, not in the Kuribo's shoe, not a frog. A host's hands for him
+    // (SMB2U's lift, pull and carry) stay closed while it is false.
+    bool canHold = true;
     // His game's contact rules (R6.3): SMB2's characters stand on an enemy
     // from above instead of stomping it (`ridesEnemies`), lift the one they
     // stand on with their grab button (`wantsLift`, pressed this frame), and
@@ -137,6 +141,10 @@ public:
     // The host moved the proxy sideways (its screen edge): follow, and lose
     // the X speed if the host stopped it.
     virtual void PushX(int x, bool stop) = 0;
+    // The host's camera moved after his last Step or Place (SMB2's vertical
+    // camera, which moves with its player locked, 4 pixels a frame): he is
+    // drawn against the camera it is now, where he is in the world.
+    virtual void FollowCamera(const PlayerHostView& view) = 0;
     virtual void SetPowerUp(uint8_t powerUp) = 0;
     // R6.1, contact. The host decides that a touch hurts, stomps or collects;
     // he answers by his own game's rules. Hurt: his own damage (a power level

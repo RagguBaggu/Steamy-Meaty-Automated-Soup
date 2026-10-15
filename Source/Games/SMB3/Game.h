@@ -232,6 +232,8 @@ public:
     // passes), as SMB2U's is. The app's Dev Tools use it to know a level
     // frame ran (NoClip, the cheats); nothing in the game reads it.
     void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
+    // The guest player (R6) this level shows in its player's place, or null.
+    Guest::PlayerEngine* DebugGuestPlayer() const { return guestPlayer_; }
     // Debug: every level load's object-stream entries as the loader reaches
     // them (LevelLoader::SetDebugStreamLog), appended to `log`; null stops.
     void DebugLogObjectStream(std::vector<uint32_t>* log) { debugStreamLog_ = log; }

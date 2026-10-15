@@ -195,15 +195,30 @@ void DrawPlayer(UI::UIContext& ctx, UI::GameID game) {
     }
     ImGui::SameLine();
     ImGui::TextDisabled("$%04X, $%04X", pos.x & 0xFFFF, pos.y & 0xFFFF);
-    const std::vector<const char*> powerUps = tools.PowerUpNames();
+    // Another game's character playing this level as himself: the game's own
+    // player is his stand-in, so the power-up is his, in his own game's terms.
+    UI::GuestPlayerTools guest;
+    const bool guestPlays = guest.Find(ctx);
+    const std::vector<const char*> powerUps = guestPlays ? guest.PowerUpNames() : tools.PowerUpNames();
     if (!powerUps.empty()) {
-        int powerUp = tools.PowerUp(ctx);
+        int powerUp = guestPlays ? guest.PowerUp() : tools.PowerUp(ctx);
         ImGui::SetNextItemWidth(260.0f);
         if (ImGui::Combo("Power-up", &powerUp, powerUps.data(), static_cast<int>(powerUps.size()))) {
-            tools.SetPowerUp(ctx, powerUp);
+            if (guestPlays) {
+                guest.SetPowerUp(powerUp);
+            } else {
+                tools.SetPowerUp(ctx, powerUp);
+            }
+        }
+        if (guestPlays) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s, the guest player)", guest.Name());
+            UI::HelpMarker("Another game's character is playing this level as himself, so this is his power-up, "
+                           "set through his own game's code; his profile keeps it. For SMB2's characters it is "
+                           "their heart containers, and setting it fills them.");
         }
     }
-    if (tools.HasHealth()) {
+    if (tools.HasHealth() && !guestPlays) { // (with a guest, SMB2's hearts are his stand-in's)
         int hearts = tools.Health(ctx);
         const int max = std::max(1, tools.MaxHealth(ctx));
         ImGui::SetNextItemWidth(260.0f);

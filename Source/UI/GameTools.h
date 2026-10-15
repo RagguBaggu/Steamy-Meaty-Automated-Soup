@@ -5,6 +5,10 @@
 
 #include "UI/GameID.h"
 
+namespace Games::Guest {
+class PlayerEngine;
+}
+
 namespace UI {
 
 struct UIContext;
@@ -81,6 +85,25 @@ public:
 
 // The tools for a game, or nullptr for GameID::None.
 const GameTools* ToolsFor(GameID game);
+
+// Another game's character playing the running game's level as himself (a
+// guest player, docs/R6_GUEST_PLAYERS_PLAN.md): the host's own player is
+// only his stand-in, so the Player page's power-up is his -- in his own
+// game's terms, set through his own game's code. The host reports the change
+// to his profile as it reports a pickup.
+class GuestPlayerTools {
+public:
+    // The guest the running game shows, or false when its own player plays.
+    bool Find(UIContext& ctx);
+    const char* Name() const;
+    std::vector<const char*> PowerUpNames() const; // index = his game's number
+    int PowerUp() const;
+    void SetPowerUp(int level) const;
+
+private:
+    Games::Guest::PlayerEngine* engine_ = nullptr;
+    uint8_t game_ = 0, character_ = 0;
+};
 
 // Reads/writes a byte of WRAM through the bus. `address` is a WRAM offset
 // ($00000-$1FFFF).

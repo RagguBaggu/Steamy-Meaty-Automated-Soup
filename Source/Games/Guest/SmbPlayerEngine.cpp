@@ -50,6 +50,7 @@ public:
     }
     void Step(const PlayerHostView& view) override { game_->GuestPlayerEngineStep(view); }
     void PushX(int x, bool stop) override { game_->GuestPlayerEnginePushX(x, stop); }
+    void FollowCamera(const PlayerHostView& view) override { game_->GuestPlayerEngineFollowCamera(view); }
     void SetPowerUp(uint8_t powerUp) override { game_->GuestPlayerEngineSetPowerUp(powerUp); }
     bool Hurt() override { return game_->GuestPlayerEngineHurt(); }
     void Bounce() override { game_->GuestPlayerEngineBounce(); }

@@ -64,6 +64,13 @@ public:
     // the quicksand test (CODE_23DD23) runs whatever the tileset. False for
     // every engine the cartridge's own run makes.
     bool guestPlayer = false;
+    // And the fireball's flight cull (CODE_27B52E: from $20 above the camera
+    // to $C0 below it): a guest player's extended sprites' pass runs with
+    // the host's camera in $0216, so all it draws is in the host's screen,
+    // and culls his fireballs against that screen $20 lower -- SMB3's $C0
+    // being the host's $E0, all the lines it shows (GuestPlayer.cpp). Below
+    // 0, as for every engine the cartridge's own run makes: $0216.
+    int guestCullCameraY = -1;
     // And what his collision did to the host's level (R6.1): a bumped block
     // (CODE_23D61C, whose reward is the host's) and a touched coin
     // (CODE_23D4C9), each as the probe's $0C-$0F. Null but for a guest player.

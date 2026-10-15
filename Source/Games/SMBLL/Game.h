@@ -138,6 +138,8 @@ public:
     // Debug: as SMB1's -- power-up 0 small, 1 super, 2 fire, with the size
     // and the palette rebuilt the way CODE_0FDEFE's debug keys do it.
     void DebugSetPowerUp(uint8_t powerUp);
+    // The guest player (R6) this level shows in its player's place, or null.
+    Guest::PlayerEngine* DebugGuestPlayer() const { return guestPlayer_; }
 
     // The check catalogue's pickup scanner (Guest/SmbPickups.inc, used by
     // Tools/RandomizerCheck --scan-pickups): enter `area` as a pipe would,
@@ -335,6 +337,7 @@ public:
     void GuestPlayerEngineRide(int x, int y);
     void GuestPlayerEngineHitCeiling();
     void GuestPlayerEnginePushX(int x, bool stop);
+    void GuestPlayerEngineFollowCamera(const Guest::PlayerHostView& view);
     void GuestPlayerEngineSetPowerUp(uint8_t powerUp);
     Guest::PlayerState GuestPlayerEngineState();
     uint8_t GuestPlayerEnginePowerUp() const { return playerCurrentPowerUp_; }

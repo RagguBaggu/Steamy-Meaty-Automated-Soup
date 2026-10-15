@@ -7,7 +7,9 @@
 #include "Core/Bus.h"
 #include "Core/Input.h"
 #include "Games/Common/PlayerCheats.h"
+#include "Games/Guest/Player.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Randomizer/Characters.h"
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
 #include "UI/UIContext.h"
@@ -310,6 +312,36 @@ GameTools::Pos GameTools::NoClipStep(UIContext& ctx, Pos from, int dx, int dy) c
     return to;
 }
 
+bool GuestPlayerTools::Find(UIContext& ctx) {
+    Games::SMAS::Cartridge* cart = ctx.Cart();
+    engine_ = cart ? cart->DebugGuestPlayer(game_, character_) : nullptr;
+    return engine_ != nullptr;
+}
+
+const char* GuestPlayerTools::Name() const {
+    return Randomizer::CharacterName(Randomizer::CharacterAt(game_, character_));
+}
+
+std::vector<const char*> GuestPlayerTools::PowerUpNames() const {
+    switch (game_) {
+        case Games::Guest::kSmb3: return {"Small", "Super", "Fire", "Raccoon", "Frog", "Tanooki", "Hammer"}; // $BB
+        // SMB2's is his heart containers (Player_NumberOfHealthUpgrades);
+        // setting it fills them.
+        case Games::Guest::kSmb2u: return {"2 hearts", "3 hearts", "4 hearts"};
+        default: return {"Small", "Super", "Fire"}; // $0756
+    }
+}
+
+int GuestPlayerTools::PowerUp() const {
+    return engine_ ? std::min<int>(engine_->PowerUp(), static_cast<int>(PowerUpNames().size()) - 1) : 0;
+}
+
+void GuestPlayerTools::SetPowerUp(int level) const {
+    if (engine_) {
+        engine_->SetPowerUp(static_cast<uint8_t>(std::clamp(level, 0, static_cast<int>(PowerUpNames().size()) - 1)));
+    }
+}
+
 const GameTools* ToolsFor(GameID game) {
     switch (game) {
         case GameID::SMB1: return &kSmb1Tools;
@@ -378,7 +410,9 @@ void AfterGameFrame(UIContext& ctx) {
     if (active && CVarGetBool(CheatCVar(game, "Invincible"), false)) {
         tools->KeepInvulnerable(ctx);
     }
-    if (active && tools->HasHealth() && CVarGetBool(CheatCVar(game, "FullHealth"), false)) {
+    // (Not while a guest player plays: SMB2's hearts are then his stand-in's,
+    // rewritten from his own power-up every frame.)
+    if (active && tools->HasHealth() && CVarGetBool(CheatCVar(game, "FullHealth"), false) && !GuestPlayerTools().Find(ctx)) {
         const int max = tools->MaxHealth(ctx);
         if (tools->Health(ctx) < max) {
             tools->SetHealth(ctx, max);

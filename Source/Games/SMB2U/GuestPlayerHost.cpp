@@ -128,12 +128,14 @@ Guest::PlayerHostView Game::GuestPlayerView() const {
 bool Game::GuestPlayerHostFrame() {
     guestPlayer_ = GuestPlayerAcquire();
     guestPlayerStepped_ = false;
+    guestFreezesWorld_ = false;
+    guestHandsTied_ = false;
     if (guestPlayer_ == nullptr || R8(Ram::Player_CurrentState) != 0x00 || R8(Ram::Player_HideAndFreezePlayerFlag) != 0 ||
         R8(Ram::Player_PlayerLocked) != 0) {
         return false;
     }
     const Regs saved = cpu_;
-    const Guest::PlayerHostView view = GuestPlayerView();
+    Guest::PlayerHostView view = GuestPlayerView();
     // SMB2U put its player somewhere new while no player code ran (a vase's
     // room, subspace, the way back out): he starts from there.
     const int px = R8(Ram::Player_XPosLo) | (R8(Ram::Player_XPosHi) << 8);
@@ -141,8 +143,22 @@ bool Game::GuestPlayerHostFrame() {
     if (std::abs(px - guestPlayerX_) > 0x30 || std::abs(py - guestPlayerY_) > 0x30) {
         guestPlayer_->Place(px, py, R8(Ram::Player_FacingDirection) != 0, view);
     }
+    // On the magic carpet he stands, as SMB2U's player does (CODE_12829B
+    // skips its walk and its duck): the d-pad steers the carpet, which
+    // carries him (GuestPlayerRideStep). His step keeps his facing and a
+    // jump, which lets go of it.
+    const bool onCarpet = R8(Ram::Player_RidingMagicCarpetFlag) != 0;
+    const int carpetX = guestPlayer_->State().x;
+    // What SMB2U's hands hold, for his own carrying poses (SMB3's; SMB1's
+    // have none).
+    const bool carrying = R8(Ram::Player_CarryingSomethingFlag) != 0;
+    guestPlayer_->SetCarrying(carrying);
+    if (onCarpet) view.padHi = static_cast<uint8_t>(view.padHi & ~(Joy::DPadD >> 8));
     guestPlayer_->Step(view);
+    if (onCarpet) guestPlayer_->PushX(carpetX, true);
     Guest::PlayerState s = guestPlayer_->State();
+    guestFreezesWorld_ = s.freezesWorld;
+    guestHandsTied_ = !s.canHold;
     // The screen's edges (CheckIfPlayerIsTouchingTheScreenEdge): on-screen X
     // $08 to $E7 on a horizontal level.
     if (R8(Ram::Level_IsHorizontalLevelFlag) != 0) {
@@ -151,12 +167,24 @@ bool Game::GuestPlayerHostFrame() {
             guestPlayer_->PushX(view.cameraX + (sx < 0x08 ? 0x08 : 0xE7), true);
             s = guestPlayer_->State();
         }
+    } else if (s.x < 0 || s.x > 0xFF) {
+        // A vertical area wraps around across, as SMB2U's player's one-byte
+        // X does: off one side, in at the other.
+        guestPlayer_->PushX(s.x & 0xFF, false);
+        s = guestPlayer_->State();
     }
     GuestPlayerWriteProxy(s);
     // His hands: the run button as SMB2U's own frame folds it, and the throw
     // of what he carries (CODE_128272 runs it before the collision).
     GuestPlayerCombineButtons();
-    if (R8(Ram::Player_CarryingSomethingFlag) != 0) GuestPlayerThrow_CODE_128468();
+    if (guestHandsTied_) {
+        W8(Ram::Global_ControllerPress1, static_cast<uint8_t>(R8(Ram::Global_ControllerPress1) & ~0x40));
+        W8(Ram::Global_ControllerHold1, static_cast<uint8_t>(R8(Ram::Global_ControllerHold1) & ~0x40));
+    }
+    if (carrying) {
+        GuestPlayerThrow_CODE_128468();
+        if (R8(Ram::Player_CarryingSomethingFlag) == 0) guestPlayer_->KickPose(); // (his own game's throw, SMB3's kick)
+    }
     // SMB2U's own collision on the proxy, for its triggers -- and his hands.
     uint8_t saved2[std::size(kProbeRestored)];
     for (size_t i = 0; i < std::size(kProbeRestored); ++i) saved2[i] = R8(kProbeRestored[i]);
@@ -223,6 +251,14 @@ void Game::GuestPlayerWriteProxy(const Guest::PlayerState& s) {
     if (s.star) {
         if (R8(Ram::Player_StarPowerTimer) < 0x02) W8(Ram::Player_StarPowerTimer, 0x02);
     } else if (guestPlayerStar_) {
+        // His star ended, on his own game's clock. SMB2U brings the level's
+        // music back only as its timer steps down from 8 (CODE_14DF9F): if
+        // it has not got there yet, that is done here, as it would be --
+        // or the star music played on for good.
+        if (R8(Ram::Player_StarPowerTimer) >= 0x08 && R8(Ram::Level_WaitBeforeRestoringPreviousMusicTimer) == 0) {
+            W8(0x0547, R8(0x0546));
+            W8(Ram::Global_MusicCh1, R8(0x0546));
+        }
         W8(Ram::Player_StarPowerTimer, 0x00);
     }
     guestPlayerStar_ = s.star;
@@ -262,6 +298,7 @@ void Game::GuestPlayerHostPlace() {
     }
     style.behind = state == Def::PlayerState04_EnterVase || state == Def::PlayerState05_ExitVase ||
                    state == Def::PlayerState06_InHawkmouth;
+    guestPlayer_->SetCarrying(R8(Ram::Player_CarryingSomethingFlag) != 0);
     guestPlaceX_ = x;
     guestPlayerX_ = x;
     guestPlayerY_ = y;
@@ -271,6 +308,22 @@ void Game::GuestPlayerHostPlace() {
     // SMB2U's death: small again.
     if (state == Def::PlayerState07_Dead && guestPlayer_->PowerUp() != 0) guestPlayer_->SetPowerUp(0);
     cpu_ = saved;
+}
+
+// ProcessCarriedSprite: an SMB3 character holds what SMB2U's hands carry
+// where SMB3 holds a carried sprite (his engine's CarryPosition, CODE_279671:
+// in front of him by his facing, at his hands), not above the head of
+// SMB2U's 32-pixel player. SMB1's and The Lost Levels' characters carry
+// nothing in their own games, so theirs stays where SMB2U puts it.
+bool Game::GuestCarrySpot(int& x, int& y) const {
+    if (guestPlayer_ == nullptr || GuestPlayerWho() < 0 ||
+        Randomizer::CharacterGame(static_cast<Randomizer::Character>(GuestPlayerWho())) != Guest::kSmb3) {
+        return false;
+    }
+    const Guest::Cell at = guestPlayer_->CarryPosition();
+    x = at.x;
+    y = at.y;
+    return true;
 }
 
 // SMB2U_DamagePlayer: his own damage. A death is SMB2U's (the proxy at one
@@ -323,10 +376,12 @@ void Game::GuestPlayerHostAfterFrame() {
     if (guestPlayerStepped_ && R8(Ram::Player_CurrentState) == 0x00) {
         // Standing on a sprite: CODE_12E169 marks it ($20 in its collision
         // bits); SMB2U's own player code keeps its rider on top, and his
-        // does not, so this does.
+        // does not, so this does. The mark stays: the sprite's own routine
+        // reads it next frame, before its collision clears and remakes it
+        // (CheckForSpriteToSpriteCollision) -- the magic carpet steers only
+        // while it is set.
         for (uint8_t slot = 0; slot < 9; ++slot) {
             if ((R8(kCollisionBits + slot) & 0x20) == 0) continue;
-            W8(kCollisionBits + slot, static_cast<uint8_t>(R8(kCollisionBits + slot) & ~0x20));
             if (guestRideSlot_ != slot) {
                 guestRideSlot_ = slot;
                 guestRideX_ = R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8);
@@ -350,8 +405,13 @@ void Game::GuestPlayerHostAfterFrame() {
         guestPlayerReported_ = now;
         guestPlayerReports_.push_back({Randomizer::CharacterGame(character), Randomizer::CharacterIndex(character), now});
     }
+    // SMB2U's vertical camera moves after his step, and on through frames
+    // with its player locked and no step at all (CODE_14E754): he is drawn
+    // where he is against it, as SMB2U draws its own player (CODE_14E0A8),
+    // not left on the screen until the move ends.
+    guestPlayer_->FollowCamera(GuestPlayerView());
     const bool shown = R8(Ram::Player_HideAndFreezePlayerFlag) == 0;
-    guestDirector_->ShowPlayer(shown ? guestPlayer_ : nullptr);
+    guestDirector_->ShowPlayer(shown ? guestPlayer_ : nullptr, R8(Ram::Level_IsHorizontalLevelFlag) == 0);
     guestShown_ = shown;
     cpu_ = saved;
 }
@@ -369,15 +429,22 @@ void Game::GuestPlayerRideStep() {
     const int left = sx + static_cast<int8_t>(R8(kHitboxX + entry)), right = left + R8(kHitboxWidth + entry);
     const int top = static_cast<int16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)) +
                     static_cast<int8_t>(R8(kHitboxY + entry));
-    const int x = s.x + (sx - guestRideX_);
+    // The magic carpet he rides (Player_RidingMagicCarpetFlag) puts itself
+    // under him before it moves -- its X his less 8 -- and him $1A above its
+    // Y (MagicCarpet_Status01): he goes where it went, or its snap to him
+    // would carry him a second time.
+    const bool carpet = R8(Ram::NorSpr_SpriteID + slot) == Def::SpriteID_NorSpr41_MagicCarpet &&
+                        R8(Ram::Player_RidingMagicCarpetFlag) != 0;
+    const int sy = static_cast<int16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8));
+    const int x = carpet ? sx + 0x08 : s.x + (sx - guestRideX_);
     const int feet = s.y + 0x20;
     guestRideX_ = sx;
-    if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || s.ySpeed < 0 || x + 0x0E < left || x + 0x02 > right ||
-        feet < top - 0x08 || feet > top + 0x08) {
+    if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || s.ySpeed < 0 ||
+        (!carpet && (x + 0x0E < left || x + 0x02 > right || feet < top - 0x08 || feet > top + 0x08))) {
         guestRideSlot_ = -1;
         return;
     }
-    const int y = top - 0x20;
+    const int y = carpet ? sy - 0x1A : top - 0x20;
     W8(Ram::Player_XPosLo, static_cast<uint8_t>(x));
     W8(Ram::Player_XPosHi, static_cast<uint8_t>(x >> 8));
     W8(Ram::Player_YPosLo, static_cast<uint8_t>(y));
@@ -389,15 +456,16 @@ void Game::GuestPlayerRideStep() {
     guestPlayerY_ = y;
 }
 
-// His fireballs, hammers and tail against SMB2U's enemies (slots in their
-// normal status, by their boxes): knocked dead, as GuestEngine.cpp's host
-// attacks knock SMB2U's enemies (status 02, the hop they fall from).
+// His fireballs, hammers and tail against SMB2U's enemies, by their boxes:
+// hit as a thrown vegetable hits them (GuestCanHitSlot / GuestHitSlot) --
+// a boss takes its hits, and a log, a POW, a potion or a vegetable is
+// passed through.
 void Game::GuestPlayerAttacks() {
     const Guest::PlayerState s = guestPlayer_->State();
     for (const Guest::Attack& a : s.attacks) {
         bool used = false;
         for (uint8_t slot = 0; slot < 9 && !used; ++slot) {
-            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0) continue;
+            if (!GuestCanHitSlot(slot)) continue;
             const uint8_t entry = R8(kSlotHitboxEntry + slot);
             const int left = (R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8)) +
                              static_cast<int8_t>(R8(kHitboxX + entry));
@@ -407,8 +475,7 @@ void Game::GuestPlayerAttacks() {
                 a.y + a.height < top) {
                 continue;
             }
-            W8(Ram::NorSpr_CurrentStatus + slot, static_cast<uint8_t>(Def::NorSprStatus02_Dead));
-            W8(0x0047 + slot, 0xE0); // NorSpr's Y speed: the hop a dead sprite falls from
+            GuestHitSlot(slot);
             used = true;
         }
         if (used) guestPlayer_->AttackUsed(a.id);

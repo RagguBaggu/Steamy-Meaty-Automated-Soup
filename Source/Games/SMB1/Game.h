@@ -180,6 +180,8 @@ public:
     // power-up together, then the level palette rebuilt to match. For the
     // UI's Dev Tools; call between frames.
     void DebugSetPowerUp(uint8_t powerUp);
+    // The guest player (R6) this level shows in its player's place, or null.
+    Guest::PlayerEngine* DebugGuestPlayer() const { return guestPlayer_; }
 
     // Opt-in changes from the cartridge's behaviour (the app's Enhancements
     // menu). Every field defaults to the faithful behaviour, and the app
@@ -365,6 +367,7 @@ public:
     void GuestPlayerEngineRide(int x, int y);
     void GuestPlayerEngineHitCeiling();
     void GuestPlayerEnginePushX(int x, bool stop);
+    void GuestPlayerEngineFollowCamera(const Guest::PlayerHostView& view);
     void GuestPlayerEngineSetPowerUp(uint8_t powerUp);
     Guest::PlayerState GuestPlayerEngineState();
     uint8_t GuestPlayerEnginePowerUp() const { return playerCurrentPowerUp_; }

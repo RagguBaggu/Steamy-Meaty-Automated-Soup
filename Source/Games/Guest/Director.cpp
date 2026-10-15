@@ -30,6 +30,19 @@ PlayerEngine* Director::PlayerFor(uint8_t game, uint8_t character) {
     return player.get();
 }
 
+bool Director::Identify(const PlayerEngine* player, uint8_t& game, uint8_t& character) const {
+    for (uint8_t g = 0; g < kGameCount; ++g) {
+        for (uint8_t c = 0; c < 4; ++c) {
+            if (player != nullptr && players_[g][c].get() == player) {
+                game = g;
+                character = c;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 Engine* Director::EngineFor(uint8_t game) {
     if (game >= kGameCount || !Available(game)) {
         return nullptr;
@@ -98,6 +111,21 @@ void Director::Present() {
     std::vector<Soup::PPU::GuestObj> objs;
     if (shownPlayer_ != nullptr) {
         shownPlayer_->Draw(objs); // in front of the guest enemies
+        if (playerWrapsX_) {
+            const size_t drawn = objs.size();
+            for (size_t i = 0; i < drawn; ++i) {
+                Soup::PPU::GuestObj o = objs[i];
+                const int width = o.large ? 16 : 8;
+                if (o.x + width > 256) {
+                    o.x = static_cast<int16_t>(o.x - 256);
+                } else if (o.x < 0) {
+                    o.x = static_cast<int16_t>(o.x + 256);
+                } else {
+                    continue;
+                }
+                objs.push_back(o);
+            }
+        }
     }
     for (auto& engine : engines_) {
         if (engine && !engine->Empty()) {
@@ -125,6 +153,7 @@ void Director::Hide() {
 void Director::Clear() {
     pending_.clear();
     shownPlayer_ = nullptr;
+    playerWrapsX_ = false;
     for (auto& engine : engines_) {
         if (engine) {
             engine->Clear();

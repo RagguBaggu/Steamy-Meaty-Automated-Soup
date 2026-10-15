@@ -218,6 +218,13 @@ bool Game::GuestPlayerStep() {
     if (s.star) {
         if (R8(Ram::Level_Player_StarPowerTimer) < 0x02) W8(Ram::Level_Player_StarPowerTimer, 0x02);
     } else if (guestPlayerStar_) {
+        // His star ended, on his own game's clock. SMB3 brings the level's
+        // music back when its timer reads $20 (CODE_20E2A0, not during a
+        // P-switch): if it is still above, that is done here, as it would
+        // be -- or the star music played on for good.
+        if (R8(Ram::Level_Player_StarPowerTimer) > 0x20 && R8(Ram::Level_PSwitchTimer) == 0) {
+            W8(Ram::Global_MusicCh1, R8(0x1062));
+        }
         W8(Ram::Level_Player_StarPowerTimer, 0x00);
     }
     guestPlayerStar_ = s.star;

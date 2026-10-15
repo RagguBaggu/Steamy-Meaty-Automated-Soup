@@ -193,6 +193,10 @@ public:
         if (stop) W8(Ram::Player_XSpeed, 0x00);
     }
 
+    // Draw's offset is the host's camera against his window's; the window
+    // moves with his next Step.
+    void FollowCamera(const Guest::PlayerHostView& view) override { hostCameraY_ = view.cameraY; }
+
     // Water (R6.5): SMB2 has no swimming, so the host's water is swum as
     // SMB1's is -- the jump button strokes upward (2 px a frame), the fall is
     // a slow sink (1 px), a jump off the bottom is no more than a stroke --

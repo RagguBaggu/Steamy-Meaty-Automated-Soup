@@ -1270,7 +1270,11 @@ void LevelEngine::CODE_27B52E() {
     Lda(Ram::Level_FireSpr_YPosLo + x);
     Rep(0x20);
     Sec();
-    SbcM(0x0216);
+    if (guestCullCameraY >= 0) {
+        Sbc(static_cast<uint16_t>(guestCullCameraY)); // not in the cartridge: a guest player's cull (LevelEngine.h)
+    } else {
+        SbcM(0x0216);
+    }
     Sta(0xD8);
     Cmp(0x00C0);
     if (!C()) goto CODE_27B55E;

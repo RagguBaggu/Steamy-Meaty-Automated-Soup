@@ -23,6 +23,7 @@
 
 #include "Games/SMB2U/Game.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -833,6 +834,7 @@ private:
         if (Cmp(a, Def::PlayerState08_HasBeenHurt) == 0) goto CODE_12A887;
         a = static_cast<uint8_t>(R8(0xD8) & 0x04);
         if (a != 0) goto CODE_12A8B6;
+        if (game_.guestFreezesWorld_) goto CODE_12A8B6; // not in the cartridge: a guest player's own freeze (GuestPlayerHost.cpp)
         a = R8(Ram::NorSpr_StopWatchTimer);
         if (a != 0) {
             a = R8(Ram::NorSpr_SpriteID + x);
@@ -2147,7 +2149,22 @@ private:
                 }
             }
         }
-        // CODE_12E04C: Y is hit.
+        CODE_12E04C();
+        // CODE_12E091: the one that hit it takes a hit too, unless a
+        // vegetable (or anything from $32 on) or already dead.
+        a = R8(Ram::NorSpr_SpriteID - 1 + x);
+        if (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), !c) {
+            a = R8(Ram::NorSpr_CurrentStatus - 1 + x);
+            if (Cmp(a, Def::NorSprStatus02_Dead) != 0) CODE_12E332();
+        }
+        x = R8(0xEC); // CODE_12E0A0
+    }
+
+    // CODE_12E04C: Y is hit -- a hit point off ($0465) with the stun sound
+    // and $21 frames of flashing, or knocked out (falling, $5B bit 4) when
+    // none are left; nothing while it is flashing or $0453 holds. (X: the
+    // other, for CODE_12E352's Wart test.)
+    void CODE_12E04C() {
         a = static_cast<uint8_t>(R8(0x0453 + y) | R8(Ram::NorSpr_FlashingTimer + y));
         if (a == 0) {
             a = static_cast<uint8_t>(R8(Ram::NorSpr_PropertyBits046E + y) & 0x08);
@@ -2177,14 +2194,6 @@ private:
                 W8(Ram::NorSpr_XSpeed + y, a);
             }
         }
-        // CODE_12E091: the one that hit it takes a hit too, unless a
-        // vegetable (or anything from $32 on) or already dead.
-        a = R8(Ram::NorSpr_SpriteID - 1 + x);
-        if (Cmp(a, Def::SpriteID_NorSpr32_SmallVeggie), !c) {
-            a = R8(Ram::NorSpr_CurrentStatus - 1 + x);
-            if (Cmp(a, Def::NorSprStatus02_Dead) != 0) CODE_12E332();
-        }
-        x = R8(0xEC); // CODE_12E0A0
     }
 
     // CODE_12E0A3: the player touching a standard sprite.
@@ -2447,7 +2456,7 @@ private:
         // CODE_12E241
         CODE_12E37E();
         a = static_cast<uint8_t>(R8(0x0F) & 0x08);
-        if (a != 0) {
+        if (a != 0 && !game_.guestHandsTied_) { // not in the cartridge: a guest player who can hold nothing (GuestPlayerHost.cpp)
             a = R8(Ram::Player_CarryingSomethingFlag);
             if (a != 0) return;
             y = R8(Ram::NorSpr_CurrentSlotID);
@@ -2527,6 +2536,17 @@ public:
     // Enemy `id` into slot `slot` at (x, y), as CODE_129E7D and CODE_129EE3
     // put a list entry there, with no list entry behind it ($0441 = $FF, so
     // SubOffScreen_EraseSprite leaves $1B00 alone).
+    // Not in the cartridge: another game's attack hitting slot `slot`
+    // (Game::GuestCanHitSlot says which), as a thrown thing hits it
+    // (CODE_12E04C): a hit point off with the stun sound and flashing, or
+    // knocked out -- and the next frame CODE_12BB1C's kill sound, its death,
+    // a Pidgit's carpet.
+    void GuestHit(uint8_t slot) {
+        y = slot;
+        x = static_cast<uint8_t>(slot + 1); // (CODE_12E352 tests the hit one for Wart)
+        CODE_12E04C();
+    }
+
     void GuestSpawn(uint8_t slot, uint8_t id, uint16_t xPos, uint16_t yPos) {
         W8(Ram::NorSpr_CurrentSlotID, slot);
         x = slot;
@@ -5700,6 +5720,18 @@ private:
         c = saved; // PLP
         Adc(0x00);
         W8(Ram::NorSpr_YPosHi + x, a);
+        // Not in the cartridge: an SMB3 guest player holds it where SMB3
+        // holds a carried sprite (Game::GuestCarrySpot) -- in front of him,
+        // at his hands. While SMB2U's lift is still rising, it comes up from
+        // the ground there and stops at his hands, not over his head.
+        if (int gx = 0, gy = 0; game_.GuestCarrySpot(gx, gy)) {
+            const int lifted = static_cast<int16_t>(R8(Ram::NorSpr_YPosLo + x) | (R8(Ram::NorSpr_YPosHi + x) << 8));
+            const int toY = std::max(lifted, gy);
+            W8(Ram::NorSpr_XPosLo + x, static_cast<uint8_t>(gx));
+            W8(Ram::NorSpr_XPosHi + x, static_cast<uint8_t>(gx >> 8));
+            W8(Ram::NorSpr_YPosLo + x, static_cast<uint8_t>(toY));
+            W8(Ram::NorSpr_YPosHi + x, static_cast<uint8_t>(toY >> 8));
+        }
         y = R8(Ram::NorSpr_IsBeingCarriedFlag + x);
         if ((Cmp(y, 0x05), !c)) {
             a = R8(Ram::NorSpr_SpriteID + x);
@@ -5811,6 +5843,28 @@ void Game::Sprites_CODE_129B00() {
         std::snprintf(name, sizeof name, "sprite routine $%06X", routine);
         Stub(name, "M3 Unit 4b/5");
     }
+}
+
+// Not in the cartridge: another game's attack on slot `slot` -- a guest
+// player's fireball, hammer or tail, a guest enemy's kicked shell -- hits it
+// as a thrown thing would: only a sprite in its normal status, not carried,
+// thrown or knocked out, that takes part in sprite collisions ($046E bit 2
+// clear, OtherTakesPart), and below the vegetables -- CODE_12E091 and
+// CODE_12E28A spare $32 and up (the vegetables, shells, POW, logs, potions,
+// keys, mushroom blocks, Birdo's crystal and the items). Every enemy and boss
+// but Wart, whom only a vegetable in his open mouth hurts (CODE_12E266).
+bool Game::GuestCanHitSlot(uint8_t slot) const {
+    if (slot > Def::MaxNormalSpriteSlot || R8(Ram::NorSpr_CurrentStatus + slot) != Def::NorSprStatus01_Normal ||
+        R8(Ram::NorSpr_IsBeingCarriedFlag + slot) != 0 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0 ||
+        (R8(0x005B + slot) & 0x10) != 0 || (R8(Ram::NorSpr_PropertyBits046E + slot) & 0x04) != 0) {
+        return false;
+    }
+    const uint8_t id = R8(Ram::NorSpr_SpriteID + slot);
+    return id < Def::SpriteID_NorSpr32_SmallVeggie && id != Def::SpriteID_NorSpr2C_Wart;
+}
+
+void Game::GuestHitSlot(uint8_t slot) {
+    SpriteEngine(*this, bus_, &cpu_).GuestHit(slot);
 }
 
 void Game::GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y) {

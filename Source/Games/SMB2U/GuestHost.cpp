@@ -20,6 +20,8 @@
 
 #include "Games/SMB2U/Game.h"
 
+#include <utility>
+
 #include "Core/Bus.h"
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
@@ -50,8 +52,9 @@ void Game::SetGuestDirector(Guest::Director* director) {
 uint8_t Game::GuestLevelTile(int x, int y) const {
     // CODE_13F900 for a point: its cell through CODE_128B6D, then the tile
     // from the buffer screen CODE_1299E8 picks.
-    if (x < 0 || y < 0) return 0x00;
     const uint8_t horizontal = R8(Ram::Level_IsHorizontalLevelFlag) != 0 ? 1 : 0;
+    if (!horizontal) x &= 0xFF; // a vertical area wraps around across: X is one byte
+    if (x < 0 || y < 0) return 0x00;
     const uint8_t column = static_cast<uint8_t>((x & 0xF0) >> 4);
     const uint8_t xHi = horizontal ? static_cast<uint8_t>(x >> 8) : 0;
     // CODE_128B56: a page and pixel to a 240-line screen and row.
@@ -112,10 +115,10 @@ Guest::HostView Game::GuestHostView() const {
     const uint8_t state = R8(Ram::Player_CurrentState);
     p.present = state <= Def::PlayerState02_PickupSomething && R8(Ram::Player_HideAndFreezePlayerFlag) == 0 &&
                 R8(Ram::Player_PlayerLocked) == 0;
-    // The enemies a guest's shell can knock over: slots in their normal
-    // status, by their boxes.
+    // The enemies a guest's shell can knock over, by their boxes: the ones a
+    // thrown thing hits (GuestCanHitSlot), not a log, a POW or a potion.
     for (uint8_t slot = 0; slot < 9; ++slot) {
-        if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0) continue;
+        if (!GuestCanHitSlot(slot)) continue;
         const uint8_t e = R8(0x0489 + slot);
         Guest::HostEnemy enemy;
         enemy.x = (R8(Ram::NorSpr_XPosLo + slot) | (R8(Ram::NorSpr_XPosHi + slot) << 8)) + static_cast<int8_t>(R8(kHitboxX + e));
@@ -141,6 +144,7 @@ Guest::HostView Game::GuestHostView() const {
         v.attacks.push_back(a);
     }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
+    v.frozen = guestFreezesWorld_; // (a guest player's own freeze holds them too)
     return v;
 }
 
@@ -190,10 +194,9 @@ void Game::GuestFrame() {
         W8(Ram::NorSpr_EnemiesKilledCounter, static_cast<uint8_t>(R8(Ram::NorSpr_EnemiesKilledCounter) + 1));
     }
     for (int slot : events.enemiesHit) {
-        // Knocked dead, as a thrown thing leaves it: status 02, a hop.
-        if (R8(Ram::NorSpr_CurrentStatus + static_cast<uint32_t>(slot)) != 0x01) continue;
-        W8(Ram::NorSpr_CurrentStatus + static_cast<uint32_t>(slot), static_cast<uint8_t>(Def::NorSprStatus02_Dead));
-        W8(0x0047 + static_cast<uint32_t>(slot), 0xE0);
+        // Hit as a thrown thing hits it: a boss takes its hits.
+        if (!GuestCanHitSlot(static_cast<uint8_t>(slot))) continue;
+        GuestHitSlot(static_cast<uint8_t>(slot));
     }
     for (const Guest::Despawn& d : events.despawned) {
         if (d.offscreen && d.cookie >= 1) {
@@ -204,9 +207,16 @@ void Game::GuestFrame() {
     cpu_ = saved;
 }
 
+// With the OAM, each VBlank -- but only after a level frame: the pause menu,
+// the Bonus Chance, character select and the level preview run none, and
+// draw no level sprites (the pause menu hides them all, HideOam_CODE_14F9F0),
+// so none of the guests either. They stay where they are.
 void Game::GuestPresent() {
-    if (guestDirector_ != nullptr) {
+    if (guestDirector_ == nullptr) return;
+    if (std::exchange(guestLevelFrame_, false)) {
         guestDirector_->Present();
+    } else {
+        guestDirector_->Hide();
     }
 }
 

@@ -385,6 +385,8 @@ public:
     // Debug: called with false just before and true just after every level
     // frame routine (CODE_14DF1F/CODE_14DFCB) -- M3's frame check.
     void SetDebugFrameHook(std::function<void(bool after)> hook) { debugFrameHook_ = std::move(hook); }
+    // The guest player (R6) this level shows in its player's place, or null.
+    Guest::PlayerEngine* DebugGuestPlayer() const { return guestPlayer_; }
     // Debug: the level frame's shared registers (the frame check dumps them).
     const Regs& DebugRegs() const { return cpu_; }
     // Guest enemies (Games/Guest, GuestHost.cpp): the Director that runs
@@ -401,6 +403,10 @@ public:
     // writes into its RAM. The cartridge's own run never calls these.
     void GuestInitialize();
     void GuestSpawnSlot(uint8_t slot, uint8_t id, uint16_t x, uint16_t y); // Sprites.cpp
+    // Another game's attack on a slot: whether it hits, as a thrown thing
+    // would, and the hit itself (SpriteEngine::GuestHit).
+    bool GuestCanHitSlot(uint8_t slot) const;
+    void GuestHitSlot(uint8_t slot);
     void GuestRunSprites();                                                // Sprites.cpp: one sprite frame
     // After GuestRunSprites: the slot that drew each OAM entry ($FF: none).
     const std::array<uint8_t, 128>& GuestOamOwners() const { return guestOamOwner_; }
@@ -824,6 +830,7 @@ private:
     void HostPlayForeignLevel();                 // in place of the sublevel and its main loop
     bool tintLevelFrame_ = false;               // a level frame ran since the last UpdateCheckTints
     bool reskinLevelFrame_ = false;             // and since the last UpdateReskinTags
+    bool guestLevelFrame_ = false;              // and since the last GuestPresent (else the guests are hidden)
     std::array<uint32_t, 0x200> paletteSource_{}; // DebugPaletteSources
     void NotePaletteSource(uint32_t colour, uint32_t rom, uint32_t bytes) { // (rom 0: not the ROM's)
         for (uint32_t k = 0; k < bytes && colour * 2 + k < 0x200; ++k) paletteSource_[colour * 2 + k] = rom ? rom + k : 0;
@@ -903,6 +910,9 @@ private:
     int guestRideSlot_ = -1, guestRideX_ = 0;
     bool GuestPlayerCollision_CODE_128565(); // Player.cpp: the tile collision alone, on the proxy
     void GuestPlayerThrow_CODE_128468();     // Player.cpp: SMB2U's throw of what the proxy carries
+    // Where a guest player holds what the proxy carries, if his own game
+    // carries things (SMB3's characters), else false (GuestPlayerHost.cpp).
+    bool GuestCarrySpot(int& x, int& y) const;
     void GuestPlayerCombineButtons();        // Player.cpp: SMB2U_CombineButtonInputs (X with Y)
     template <typename Engine>
     void ReportPlucks(const Engine& engine); // Player.cpp: pulled grass, as checks
@@ -917,6 +927,17 @@ private:
     void SelectPickerCursor();       // and the picker's cursor
     bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false, guestPlayerAirborne_ = false,
          guestShown_ = false;
+    // His own game stops the world this frame (a power-up's grow or shrink,
+    // the flower's flash: PlayerState::freezesWorld): SMB2U's sprites hold
+    // still and are only drawn, as while its camera moves a row
+    // (NorSprStatus01_Normal), and so do the guest enemies.
+    bool guestFreezesWorld_ = false;
+    // His own game lets him hold nothing this frame (PlayerState::canHold:
+    // SMB3's Tanooki statue, the shoe, the frog): SMB2U's hands lift, pull
+    // and carry nothing for him -- the run button's press is masked, and a
+    // sprite touching him from below is not carried off
+    // (SpriteCollisionType01_HurtSpriteOnContact).
+    bool guestHandsTied_ = false;
     uint8_t guestPlayerReported_ = 0, guestPlayerHP_ = 0, guestPlayerUpgrades_ = 0, guestPlayerStarTimer_ = 0;
     int guestPlayerX_ = 0, guestPlayerY_ = 0, guestPlayerFeet_ = 0, guestPlaceX_ = 0;
     std::vector<Guest::PlayerReport> guestPlayerReports_;

@@ -1319,3 +1319,307 @@ guestmatrix`:
 A/B: with the hearts, the meter, SMB2's hiding or SMB3's off, each of the
 four fails.
 Rendered shots show all three.
+
+### 21.4 Play-testing: SMB3's Mario in SMB2 (2026-10-11)
+
+Four reports from the user, all fixed. Each has a check in `RandomizerCheck
+--only smb2playtest` (`CheckSmb2HostPlaytest`, also in `--only smb2host`
+and the default run).
+
+| Report | Cause | Fix |
+| --- | --- | --- |
+| In vertical areas he does not scroll down or up properly | Not the scroll itself: `CODE_14E2C9`'s verdict and `CODE_14E754`'s move run the same for him as for SMB2's player (a per-frame trace of 1-1's opening drop is identical). But the move lasts 36 frames, 4 pixels a frame, with the player locked, so he is neither stepped nor placed. Every guest engine draws against the host camera Y kept at its last step, so he stayed where he was on the screen while the level slid by, then jumped 144 pixels | `PlayerEngine::FollowCamera(view)`: the host's camera now, for drawing only (the band moves at the next step). SMB2's after-frame calls it every frame, for SMB3's, SMB1's / The Lost Levels' and SMB2's engines alike |
+| Skid puffs in the wrong places | SMB3 draws the dust (`CODE_27DDD1`, through `CODE_27B39A`) at the end of the extended sprites' pass. The guest runs that pass with `$0216` set to the host's screen (§19's fireball fix), but `Draw` converts from his own following camera, so the dust was off by his height on the screen less `$90` | At first `LevelEngine::guestSkipSkidDust` deferred the dust until after the pass; §21.8 replaced that with one rule for the whole pass. His `SetCamera` also writes `$0217`, the camera's high byte, which it never did |
+| He can grab Pidgit, but cannot use the carpet | The carpet steers only while its "stood on" bit is set (`$5B` bit `$20`, from `CODE_12E169`). A sprite's own routine runs before its collision, so it reads the bit the last frame's collision left. The host's after-frame cleared that bit on every slot, so the carpet never saw him. And had it, the generic ride ("carried by what the sprite moved") would have fed back: the carpet puts itself at his X less 8 before it moves | The bit stays; the collision clears and remakes it each frame (`CheckForSpriteToSpriteCollision`). On the carpet (`Player_RidingMagicCarpetFlag`) he goes to its X + 8 and its Y less `$1A`, as `MagicCarpet_Status01` places SMB2's player. He stands there as SMB2's player does (`CODE_12829B` skips its walk and duck): Down is kept from him, and his walk is undone after his step, keeping his facing and a jump, which lets go |
+| He is drawn over the pause menu, the Bonus Chance, character select and the level preview | SMB2's VBlank presents the guests every frame, and the shown player stays set from the last level frame | `guestLevelFrame_`, set by every level frame (horizontal, vertical, and the vase / subspace room), as `tintLevelFrame_` is; `GuestPresent` hides the guests (`Director::Hide`) after a VBlank with no level frame. The pause menu hides SMB2's own sprites the same way (`HideOam_CODE_14F9F0`) |
+
+Checks, each A/B-proven (with its fix off, each fails: 132 pixels of drift,
+the dust 64 pixels above his feet, the carpet never ridden, 265 frames drawn
+with no level frame):
+
+- 1-1's opening drop: his drawn top keeps its offset from the proxy's
+  on-screen Y through 68 moving frames (0 pixels of drift).
+- A skid on flattened 4-1: 24 frames with dust, every sprite within `$28`
+  pixels above his feet.
+- A magic carpet staged on flattened 4-1 (`GuestSpawnSlot(0, $41)`): ridden
+  80 frames without leaving it, steered right 52 pixels and up 27, and a jump
+  lets go.
+- The pause menu (open), then a death from it (L+R, Select) through the
+  preview and back in: no guest sprite on any frame without a level frame,
+  and his on every level frame.
+
+`--only guestmatrix`, `guestplayer`, `smb2host`, `smb2hands`, `guestgauges`,
+`guestwater`, `guestsurfaces`, `r64`, `lifts`, `smb2uguest` and `players` all
+pass. The faithful paths are untouched: the guest-only pass settings and the new
+flag's hide only act with a guest present.
+
+Not yet seen: a real Pidgit level played through with the carpet (the check
+stages the carpet), and the Bonus Chance and character select screens
+themselves. They are covered by the same rule as the pause menu and the
+preview.
+
+### 21.5 The Dev Tools edit a guest's power-up (2026-10-11)
+
+The Dev Tools' Player page set the running game's own power-up, which with
+a guest player is only his stand-in's: the next step rewrote it from him.
+Now, while a guest plays, its Power-up list is his (`UI::GuestPlayerTools`,
+`Source/UI/GameTools.h`): his own game's names (SMB1 and The Lost Levels:
+Small to Fire; SMB3: Small to Hammer; SMB2: 2 to 4 hearts, his heart
+containers, which setting fills), read from and written to his engine
+(`PlayerEngine::PowerUp`/`SetPowerUp`, so his own game's code applies it).
+The host reports the change to his profile on the next frame, as it reports
+a pickup. The game's own controls come back as soon as its own player plays.
+
+- `Cartridge::DebugGuestPlayer(game, character)` finds him: the running
+  game's `DebugGuestPlayer()` (its `guestPlayer_`), named by
+  `Director::Identify`.
+- SMB2's hearts slider and its full-health cheat step aside while a guest
+  plays: those hearts are his stand-in's.
+
+Check: `RandomizerCheck --only devtoolsguest` (`CheckDevToolsGuestPowerUp`,
+also with `--only smb2host` and the default run). In each host (SMB3 Mario
+in SMB1, SMB2 Peach in The Lost Levels, SMB3 Mario in SMB2, SMB1 Luigi in
+SMB3) the guest is named, a power-up set through his engine takes, and the
+profile report follows. With SMB1's own Mario there is no guest. The ImGui
+page itself was not driven headlessly.
+
+### 21.6 Play-testing: attacks and carrying in SMB2 (2026-10-11)
+
+Three more reports, all fixed. Each has a case in `RandomizerCheck --only
+smb2playtest`, and each case fails with its fix taken out.
+
+| Report | Cause | Fix |
+| --- | --- | --- |
+| SMB3 Mario's fireballs, tail and hammers kill what they should not: the waterfall logs, POW blocks, potions, vegetables (and SMB1's fireballs too) | `GuestPlayerAttacks` hit every slot in its normal status, and wrote "dead" (status 02) straight in. The guest enemies' kicked shells (`GuestHostView`'s enemy list) did the same | `Game::GuestCanHitSlot`, SMB2's own rule for a thrown thing: a sprite that takes part in sprite collisions (`$046E` bit 2 clear, `OtherTakesPart`), not carried, thrown or knocked out, and below `$32`. `CODE_12E091` and `CODE_12E28A` spare `$32` and up: the vegetables, shells, POW, logs, potions, keys, mushroom blocks, Birdo's crystal and the items. Wart is left alone too: only a vegetable in his open mouth hurts him (`CODE_12E266`). Used for both the guest player's attacks and the guest enemies' shells |
+| Birdo does not react to his attacks: her crystal died to the tail at once, and she took no visible hits until a last one knocked her off screen; no damage animation or sounds | The same direct "dead", with no hit points, flashing or sound. The crystal is `$44`, past the vegetables | The hit is SMB2's own, `CODE_12E04C` (split out of `SpriteCollisionType00_StandardCollision`, unchanged, and called as `SpriteEngine::GuestHit`): a hit point off with the stun sound and `$21` frames of flashing, or knocked out (`$5B` bit 4). On its next frame SMB2's `CODE_12BB1C` plays the kill sound, makes it dead and has a Pidgit drop its carpet; a boss goes on to SMB2's own defeat |
+| What he pulls from the ground should use SMB3's carry graphics, held where SMB3's Mario and Luigi hold things | §20 kept SMB2's place, over a 32-pixel player's head, and his own pose | For SMB3's characters, `ProcessCarriedSprite` puts the object at his engine's `CarryPosition` (SMB3's `CODE_279671`: in front of him by facing, at his hands), through `Game::GuestCarrySpot`. While SMB2's lift is still rising, it comes up from the ground in front of him and stops at his hands. The host calls `SetCarrying` every frame he holds something, so SMB3's carrying poses draw, and SMB2's throw gives him SMB3's kick (`KickPose`). SMB1's and The Lost Levels' characters carry nothing in their own games, so theirs stays where SMB2 puts it |
+
+Found while testing it: **SMB3's guest fireball box was misplaced in every
+host.** SMB3 tests a fireball against an enemy at the point `(X+8, Y+$0E)`
+(`CODE_27B8B9`), and SMB3's host already gives guest enemies the 8x8 around
+it. The guest-player engine reported the 8x8 at `(X, Y)`, the top-left tile
+of the two it draws, 10 pixels high. His fireballs missed whatever sat low,
+including Birdo standing on the floor. It now reports the same box as the
+host (hammers too).
+
+Checks (each A/B-proven with the old attack code back: the POW, log,
+mushroom block, key and crystal hit, no kill sound, no flash on Birdo):
+
+- SMB3's fire Mario and SMB1's: their fireballs pass through a POW, a falling
+  log, a potion, a vegetable, a mushroom block, a key and Birdo's crystal; a
+  Shy Guy is knocked out and dies with SMB2's kill sound (read from `$1DE4`,
+  what SMB2 last sent to port 0, since the request byte is cleared in the
+  same frame); Birdo goes from 2 hit points to 0 with the stun sound and 66
+  frames of flashing, and the first hit does not kill her.
+- SMB3 Mario, small and big, pulls a turnip: it rises in front of him without
+  going over his head, sits at SMB3's carry spot on every frame, switches
+  sides when he turns, shows his own carrying pose throughout, and his throw
+  shows his kick. SMB1 Mario keeps SMB2's place on every frame.
+
+### 21.7 The star music that never stopped (2026-10-11)
+
+Reported: in SMB2, as SMB3's Mario, a Starman near its end, a hit (Fire to
+Big), and the star music kept playing. The hit was right: his star had
+already ended, on his own game's clock. The music was the bug.
+
+A host keeps its own star timer topped up while his star lasts, and its
+enemies treat the stand-in as starred. When his star ends, SMB2's and SMB3's
+hosts simply zeroed that timer. But each game brings its level music back at
+one point of its own countdown: SMB2 as its timer steps down from 8
+(`CODE_14DF9F`), SMB3 when its timer reads `$20` (`CODE_20E2A0`). A host star
+longer than his skipped that point, and the star music played on for good.
+SMB2 gives longer stars with Archipelago's Starman setting
+(`options_.starTime`).
+
+SMB1's and The Lost Levels' host already did this right: it sets SMB1's timer
+to 4, where SMB1 ends the star music itself. SMB2's and SMB3's hosts now do
+what their own countdown would have done when his star ends before the host's
+music point:
+
+- SMB2: `$0546` into `$0547` and the music port, unless its
+  music-restore timer is running.
+- SMB3: `$1062` to the music port, unless a P-switch is on.
+
+They then end their own star.
+
+Checks in `--only smb2playtest`, both A/B-proven (without the fix the music
+never comes back):
+
+- SMB3 Mario takes SMB2's Starman with SMB2's timer lengthened. When his star
+  ends, SMB2 sends the level's music (`$1DE6`, port 2's last value) and its
+  star is over.
+- SMB1 Mario in SMB3 is given his star with SMB3's star music on and SMB3's
+  timer held above `$20`. When his ends, `$1206` (port 2's last music) is the
+  level's `$1062`.
+
+### 21.8 The fireball's burst two tiles too high (2026-10-12)
+
+Reported: when SMB3 Mario's fireballs hit an enemy or Birdo, the burst
+appears about two tiles above it.
+
+Same cause as the skid dust (§21.4), in more places. SMB3's extended sprites'
+pass draws some things against `$0216` (the fireball's burst, `CODE_27B95E`;
+the skid dust, `CODE_27DE58`; the splash, coins and brick pieces) and others
+against `$0543` (a fireball in flight, `CODE_27B52E`). The guest ran the pass
+with only `$0216` swapped to the host's screen (§19, for the fireball's
+cull), while `Draw` converted every entry from his own following camera. So
+whatever drew against `$0216` was off by `$20` plus the distance between his
+camera and the host's. The dust deferral fixed one routine of this kind; the
+burst was another.
+
+The fix is one rule for the whole pass:
+
+- It runs with the host's own camera in both `$0216`/`$0217` and
+  `$0543`/`$0542`, so everything it draws is in host-screen terms, whichever
+  variable a routine uses.
+- `Draw` takes the entries the pass wrote (`passEntry_`: their Y changed
+  during the pass) with the host camera's offset, as it was at his step. His
+  own frame's entries keep his camera's.
+- The one cull that needed the lower screen, a fireball's flight
+  (`CODE_27B52E`), takes it from `LevelEngine::guestCullCameraY`, a guest-only
+  value (below 0, as in every cartridge run, it reads `$0216`).
+- `guestSkipSkidDust` and the dust deferral are gone: the dust is drawn in the
+  pass like the rest.
+
+Check: `--only smb2playtest`'s SMB3 fireball against a Shy Guy now also
+requires the burst (`DATA_21C71D`'s tiles) to be drawn within 16 pixels of
+where the Shy Guy was hit; 7 burst frames, all there. A/B with the old pass
+(only `$0216` swapped, no pass entries): the burst fails with 28 sprites off,
+and the skid-dust check fails too (42 off), so one change covers both. Every
+guest suite passes (`guestmatrix`, `guestplayer`, `r64` with its fireball
+checks, the SMB2 and SMB3 hosts).
+
+### 21.9 A vine grabbed mid-somersault (2026-10-12)
+
+Reported: SMB3 Mario grabbing an SMB2 vine during a Starman's somersault
+shifts from side to side as he climbs, even after the star runs out, and
+falls off the vine still spinning until he lands.
+
+In SMB3 the somersault never meets a vine. Its special tiles are skipped while
+the somersault lasts (`CODE_23DAF9`), and the flag (`$054F`) is cleared only on
+landing, in water or in quicksand (`CODE_279091`, run for him by his step,
+§19). SMB2's own collision grabs the vine and carries him (`Place`, the
+climbing pose, every frame), so nothing cleared the flag. SMB3's drawing kept
+using the somersault's frames instead of the climbing animation, and after
+the vine he fell spinning.
+
+Fix: SMB3's `Place`, which every host calls when it carries him through a
+state of its own (a vine, a pipe, a door, the flagpole), ends the somersault,
+as landing does. It already ended his own death states there.
+
+Check (`--only smb2playtest`): big SMB3 Mario with a star makes a running jump
+into a staged vine. The somersault is on before the grab; while climbing (78
+frames) it is off and he is in his climbing pose; stepping off to the right,
+he falls without it. A/B: without the fix he spins on all 78 climbing frames
+and for 133 frames of the fall, as reported. (SMB3's climbing animation itself
+moves the sprite's left edge 8 pixels every 8 frames, with or without a star,
+so that is not a usable measure of the shift.)
+
+### 21.10 Fireballs across SMB2's vertical camera, and the power-up pause (2026-10-12)
+
+Two reports, both fixed, each with a check in `--only smb2playtest` that is
+A/B-proven.
+
+**A fireball thrown just before SMB2's camera moved vertically jumped up when
+the move ended.** A guest engine keeps a band of the host's level in its own
+coordinates, re-based to follow the host's camera at each step. SMB2's camera
+moves 144 pixels with its player locked, so the next step re-based the band
+by the whole move. The player's own Y was carried across (§16), but his
+fireballs, kept in the same band coordinates, were not: their place in the
+level jumped by the move. In an SMB3 level that scrolls vertically, the same
+gap made them drift with the camera.
+
+- SMB3's engine now has `ShiftBand`, called whenever the band moves (`Step`
+  and `Place`). It carries his fireballs and hammers and his skid dust.
+- SMB1's and The Lost Levels' engine (`GuestPlayerEngineBand`) carries its two
+  fireball slots.
+
+Check: fire Mario (SMB3's, and SMB1's) falls down 1-1's opening shaft
+throwing fireballs. Across 70 fireball-frames of camera movement, no fireball
+moves more than 4 pixels between frames. A/B: a 148-pixel jump (SMB3) and a
+147-pixel jump (SMB1).
+
+**SMB3 Mario's power-up and power-down animations did not pause SMB2.** His
+engine reports when his own game stops the world (`PlayerState::freezesWorld`:
+growing, shrinking, the flower's flash), and the SMB1 and SMB3 hosts already
+honour it. SMB2's host did not.
+
+- `Game::guestFreezesWorld_`, set from his step, sends SMB2's normal-status
+  sprites down the path its camera's row move uses: drawn, not run, no
+  collisions (`NorSprStatus01_Normal`, `CODE_12A8B6`).
+- The guest enemies' view gets `HostView::frozen` from it.
+
+Check: a Shy Guy walks beside small SMB3 Mario on flattened 4-1. It holds
+still for all 46 frames while he grows from a mushroom, and again while he
+shrinks from a hit, and walks on after each. A/B: it moves on 23 of the 46
+frames.
+
+### 21.11 SMB2's vertical areas wrap around across (2026-10-12)
+
+Reported: SMB3 Mario does not wrap horizontally in SMB2's vertical areas that
+allow it.
+
+SMB2's player X is one byte in a vertical area (`CODE_1287BC` and the
+movement only carry into `Player_XPosHi` on a horizontal level). Walking off
+one side brings him in at the other, and the area's 16 columns wrap with it.
+A guest's X is his own game's 16-bit position, so he walked out of the
+256-pixel area. He was drawn off the screen, stood on nothing there, and fell
+out of the area.
+
+Fix:
+
+- After his step in a vertical area, SMB2's host wraps his X into 0-255
+  (`PushX(x & $FF)`, keeping his speed).
+- SMB2's terrain lookup (`GuestLevelTile`) wraps X in a vertical area,
+  negatives included. Guest enemies there use it too.
+- While his sprites cross an edge, the Director draws them at the other edge
+  as well (`ShowPlayer(player, wrapsX)`), as SMB2's own one-byte sprite X does.
+  Every host's `ShowPlayer` call sets it, so it never outlives SMB2.
+
+**A wrong turn worth knowing:** the first version also let SMB3's band fill
+"screen −1" from the host's wrapped terrain. A horizontal SMB3 level has only
+15 screens, and `DATA_218200`'s sixteenth entry (the slot `screen & $0F`
+gives −1) is `$4000`, screen 0's tile-flag table. Filling it overwrote screen
+0's flags, and he fell through 1-1's first floor. It is not needed: the host
+re-wraps him each step, and his probes past the right edge read screen 1,
+which holds the host's wrapped terrain. The band comment says so now.
+
+Check (`--only smb2playtest`): from where SMB2's own Mario lands in 1-1's
+opening vertical area, both walk left for 400 frames. SMB2's Mario wraps
+twice and goes down the area's drops (Y 448 to 898). SMB3 Mario wraps twice
+down the same floors (448 to 896), his X never leaves 0-255 or the proxy's,
+and he is drawn where he is on every frame. A/B: without the wrap his X is out
+of range on 294 frames, he is drawn off the screen on 236, and he falls out of
+the area.
+
+### 21.12 A Tanooki statue holds nothing (2026-10-12)
+
+Reported: as a Tanooki statue in SMB2, SMB3 Mario or Luigi caught something
+liftable that came near, such as Mouser's bomb, and was drawn as Tanooki
+Mario holding it. A statue should never hold anything.
+
+The way in: SMB2 carries off a type-1 sprite (vegetables, shells, Mouser's
+bomb) that touches a player from below, with no button at all
+(`SpriteCollisionType01_HurtSpriteOnContact`). "From below" is any touch on a
+player who is not falling (`CODE_12E3F5`: Y speed 0 or rising). So a bomb
+landing on a standing statue's head was caught.
+
+Fix:
+
+- `PlayerState::canHold`: his own game lets him hold something now. SMB3's
+  is false as a Tanooki statue, in the Kuribo's shoe, or as a frog.
+- While it is false, SMB2's host keeps its hands closed for him
+  (`Game::guestHandsTied_`):
+  - the type-1 carry is skipped, and he is simply touched;
+  - the run button's press and hold are masked for the frame, so the Y-press
+    lifts and pulls (`CODE_12E169`, `CODE_1287CE`) do nothing either.
+
+Check (`--only smb2playtest`), A/B-proven for the bomb:
+
+- Mouser's bomb (lit as Mouser lights it) drops straight onto Tanooki
+  Mario's head. As a statue he does not carry it off; standing (the control)
+  he does. Without the fix the statue carries it off, as reported.
+- Y pressed again while the statue lasts pulls no grass, and Raccoon Mario's
+  same buttons pull it (the control). This half also passes without the fix:
+  SMB3 reports a statue as ducking, the stand-in ducks, and SMB2 never lifts
+  or pulls while ducking. It stays as a guard.

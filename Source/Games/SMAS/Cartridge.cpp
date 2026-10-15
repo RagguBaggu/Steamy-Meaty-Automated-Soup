@@ -98,6 +98,18 @@ void Cartridge::PowerOn() {
     boot_->Init();
 }
 
+Guest::PlayerEngine* Cartridge::DebugGuestPlayer(uint8_t& game, uint8_t& character) {
+    Guest::PlayerEngine* player = nullptr;
+    switch (ActiveGameX2()) {
+        case 0x02: player = smb1_ ? smb1_->DebugGuestPlayer() : nullptr; break;
+        case 0x04: player = smbll_ ? smbll_->DebugGuestPlayer() : nullptr; break;
+        case 0x06: player = smb2u_ ? smb2u_->DebugGuestPlayer() : nullptr; break;
+        case 0x08: player = smb3_ ? smb3_->DebugGuestPlayer() : nullptr; break;
+        default: break;
+    }
+    return guestDirector_.Identify(player, game, character) ? player : nullptr;
+}
+
 uint8_t Cartridge::ActiveGameX2() const {
     return bus_.Read8(kCurrentGameX2Address);
 }

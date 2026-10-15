@@ -1390,7 +1390,21 @@ here.
   shows his own gauge -- SMB2's hearts, SMB3's P-meter (guest bank 55,
   `Guest::kPlayerGaugeBank`) -- with SMB2's own hearts and SMB3's whole
   status bar (`SMB3/IRQ.cpp`, force-blanked below the split) hidden as hosts
-  (`--only guestgauges`).
+  (`--only guestgauges`). Play-testing SMB3's Mario in SMB2 (plan §21.4,
+  2026-10-11, `--only smb2playtest`) fixed four: a guest is drawn against a
+  host camera that moves without him (`PlayerEngine::FollowCamera`, for
+  SMB2's locked vertical moves), SMB3's skid dust is drawn under his own
+  camera (the extended sprites' pass draws against the host's camera, plan
+  §21.8), Pidgit's carpet carries him
+  (SMB2's "stood on" bit is no longer cleared), and SMB2 hides the guests
+  after a VBlank with no level frame (pause, preview, Bonus Chance).
+  The Dev Tools' Player page sets a guest's own power-up while he plays
+  (`UI::GuestPlayerTools`, `Cartridge::DebugGuestPlayer`, plan §21.5).
+  Guest attacks in SMB2 hit only what a thrown vegetable hits, the way it
+  hits (`Game::GuestCanHitSlot`, `CODE_12E04C`: bosses flash and keep their
+  hit points, SMB2's kill sound), and an SMB3 character holds what he lifts
+  at SMB3's carry spot in his own carry pose (`Game::GuestCarrySpot`; plan
+  §21.6).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.
