@@ -4150,3 +4150,64 @@ made, not a function the editor lacks.
    editor reads the cartridge through `CampaignEditor::Host::rom`.
    `campaign_edit.txt`: a world counting as 8 that ends with 8-4 has no
    warning, one that ends with 1-2 has one, gone with the world.
+
+### The map tile animation (2026-10-15)
+
+Two reports from using the map editor: its maps never animated, and some of
+World 8's tiles and the sky's (world 5's upper half) turned to garbage when
+they did, in the game.
+
+**What the game does** (`SMB3_OverworldTileAnimations`, `$29BD35`): the
+map's characters 0-127 (VRAM words `$2000-$27FF`) cycle through four
+frames, each `$1000` bytes uploaded in eight `$200`-byte pieces, every
+world with its own frame lengths (`DATA_21E8E9`). The normal look's frames
+are `$31A000` (the map load's own bytes) and `$378000`-`$37A000`; the sky's
+are `$39C000`-`$39F000`. World 8 stops the cycle on its last screen
+(`XPosHi == 3`).
+
+**Why those tiles garble:** the cartridge keeps tiles in that range only
+where they never move.
+- World 8's last screen draws characters `$50-$7F` (tiles `$61-$64`,
+  `$CA-$CD`, `$E1`) from frame 0, which the other frames overwrite with
+  other pictures.
+- The sky's clouds (`$57-$5D`, characters `$48-$4F`) are still in the
+  sky's frames, and frame 0 of the normal look has them too, but its
+  frames 1-3 have something else there.
+
+A pack map can place them where the cycle runs.
+
+**The fix:**
+- `Packs/MapTiles.h` classifies a map's tiles against where the cartridge's
+  nine maps show each one (look, and moving or still):
+  - a tile shown as somewhere in the cartridge is left alone;
+  - one shown right only if it keeps still has its moving characters put
+    in `Smb3MapOverlay::stillChars`;
+  - one its look cannot draw at all (most of the sky's ground under the
+    normal look, e.g. `$D3`) is reported.
+- The SMB3 VBlank (`Game::KeepPackMapCharsStill`, after `CODE_20F7CD`'s
+  queued upload, pack maps only) copies those characters' frame 0 back
+  over each animation upload.
+- A tile that would animate but shares a still character stops animating
+  ("stopped"), since frozen beats garbled.
+- The cartridge's nine maps, copied, keep nothing still, so the overlay
+  A/B is untouched.
+
+**The editor animates:**
+- `MapGraphics` carries the look's four frames and the preset's lengths.
+- `RenderMap(map, look, frame, still)` draws a frame as the game shows it:
+  still characters and Dark Land's last screen from frame 0.
+- The map editor keeps a picture per frame (the canvas and the tile picker)
+  and shows them in turn on the game's clock.
+- Its warnings name the tiles the map's look cannot draw and the ones that
+  stop animating.
+
+Checks:
+- `Smb3Probe --map-still`: World 1's map with the sixteen tiles along its
+  bottom row and `$D3` in a corner. The classifier keeps the sixteen still
+  and names `$D3`. Played, VRAM keeps the 37 still characters at frame 0
+  over 600 map frames, and without the mask (the control) they are garbled
+  on 493. The nine cartridge maps keep nothing still.
+- `SMASEditor --self-test --maps-only`: the editor's drawing of each frame
+  is the game's picture once the game has uploaded that frame, for that
+  map (198 frames) and world 5's (the sky, 258). Without the mask on the
+  editor's side, 144 of the 198 differ.

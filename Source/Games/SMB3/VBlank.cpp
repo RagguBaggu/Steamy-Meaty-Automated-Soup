@@ -658,6 +658,7 @@ void Game::UploadOamAndGraphics_CODE_20F651() {
             W8(Reg::DMAEnable, 0x01);
             W8(0x023E, 0x00);
             W8(0x023F, 0x00);
+            KeepPackMapCharsStill(vram, R16(0x02CA)); // (not in the cartridge: pack maps only)
         }
         // CODE_20F7EF: SEP #$10.
         bool animate = false;       // fall into CODE_20F850

@@ -731,6 +731,10 @@ private:
     bool MapDark(uint8_t screen, bool cartridge) const;
     // The pack map laid over the ROM, if one is (a node is the cartridge's).
     const Smb3MapOverlay* PackMapLaid() const;
+    // Not in the cartridge: after the VBlank's queued upload to VRAM word
+    // `vram` (`bytes` long), a pack map's still characters put back to frame
+    // 0 when the upload was the map's tile animation (Smb3MapOverlay::stillChars).
+    void KeepPackMapCharsStill(uint16_t vram, uint16_t bytes);
     // A pack's music (E4): for the area whose song is about to start, and
     // for the map being loaded (its own, or none -- a level's replacement
     // ends on the way back).

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Core/Bus.h"
+#include "Packs/MapTiles.h"
 
 namespace Packs {
 
@@ -162,6 +163,7 @@ std::optional<Games::Smb3MapOverlay> BuildMapOverlay(const Map& map, const Soup:
     out.screens = map.screens;
     out.features = map.style.features;
     out.darkScreens = map.style.darkScreens;
+    out.stillChars = ClassifyMapTiles(map, cartridge).stillChars;
     auto patch = [&](uint32_t address, std::vector<uint8_t> bytes) { out.rom.push_back({address, std::move(bytes)}); };
     auto pointTo = [&](uint32_t pointers, uint32_t index, uint32_t address) {
         patch(pointers + index * 2u, {static_cast<uint8_t>(address), static_cast<uint8_t>(address >> 8)});

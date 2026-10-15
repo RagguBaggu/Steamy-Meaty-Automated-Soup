@@ -311,6 +311,28 @@ bool Game::MapStyle(uint32_t feature, bool cartridge) const {
     return map ? (map->features & feature) != 0 : cartridge;
 }
 
+void Game::KeepPackMapCharsStill(uint16_t vram, uint16_t bytes) {
+    // The map tile animation writes characters 0-127 at VRAM words
+    // $2000-$27FF (CODE_29BD7F); a pack map may have tiles there the
+    // cartridge only shows still (World 8's last screen, the sky's clouds
+    // under the normal look), whose frame 0 is copied back over the upload.
+    constexpr uint16_t kFirstChar = 0x2000, kCharWords = 16, kChars = 128;
+    const Smb3MapOverlay* map = PackMapLaid();
+    if (!map || R8(Ram::Level_GraphicsAndPaletteSettingFromHeader) != 0) return;
+    if (vram < kFirstChar || vram >= kFirstChar + kChars * kCharWords) return;
+    const uint32_t x = (map->features & kFeatureSkyLook) != 0 ? 4u : 0u; // frame 0 of the map's look
+    const uint32_t still = (static_cast<uint32_t>(R8(kDATA_21E90D + x)) << 16) | (static_cast<uint32_t>(R8(kDATA_21E915 + x)) << 8) |
+                           R8(kDATA_21E91D + x);
+    const int first = (vram - kFirstChar) / kCharWords;
+    const int last = std::min<int>(kChars, first + bytes / (kCharWords * 2));
+    for (int c = first; c < last; ++c) {
+        if (((map->stillChars[static_cast<size_t>(c) >> 3] >> (c & 7)) & 1) == 0) continue;
+        uint8_t tile[kCharWords * 2];
+        for (uint32_t i = 0; i < sizeof tile; ++i) tile[i] = R8(still + static_cast<uint32_t>(c) * sizeof tile + i);
+        ppu_.WriteVramBytes((kFirstChar + static_cast<uint32_t>(c) * kCharWords) * 2u, tile, sizeof tile);
+    }
+}
+
 bool Game::MapDark(uint8_t screen, bool cartridge) const {
     const Smb3MapOverlay* map = PackMapLaid();
     return map ? screen < 8 && ((map->darkScreens >> screen) & 1) != 0 : cartridge;

@@ -1149,6 +1149,12 @@ here.
   8 / D (`Boot::Options::campaigns`, the pick through
   `EnhancedSave::kCampaignPick*`), with SMB2's preview drawing its labels
   and up to seven squares.
+  **The map tile animation (2026-10-15)**, `docs/EDITOR_PLAN.md`: the map
+  editor animates maps as the game does (a picture per frame), and a pack
+  map keeps still the characters of tiles the cartridge only shows still --
+  World 8's last screen, the sky's clouds under the normal look -- which the
+  animation garbled (`Packs/MapTiles.h`, `Smb3MapOverlay::stillChars`,
+  `Game::KeepPackMapCharsStill`; `Smb3Probe --map-still`).
 - `Source/Platform/main.cpp` — SDL3 + OpenGL3 + ImGui bootstrap. The
   game is the **window's own backdrop** (the main viewport's ImGui
   background draw list, scaled to the largest whole multiple of

@@ -334,6 +334,9 @@ struct Smb3MapOverlay {
     // (Smb3MapFeature), and the screens in darkness (a bit each).
     uint32_t features = 0;
     uint8_t darkScreens = 0;
+    // The map tile animation's characters (0-127, a bit each) this map keeps
+    // at frame 0 (Packs/MapTiles.h): tiles the cartridge only shows still.
+    std::array<uint8_t, 16> stillChars{};
 };
 
 // What a game keeps of a pack's maps between sessions (the pack's own save,

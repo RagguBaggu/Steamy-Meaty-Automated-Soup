@@ -15,6 +15,7 @@
 #include "Games/SMBLL/Game.h"
 #include "Packs/Graphics.h"
 #include "Packs/Library.h"
+#include "Packs/MapTiles.h"
 #include "Packs/PlaySpec.h"
 #include "Packs/Runtime.h"
 #include "Packs/Smb2Area.h"
@@ -38,6 +39,7 @@ constexpr uint32_t kScratchSpritesAt = 0x7DC000;
 constexpr uint32_t kDATA_218200 = 0x218200; // a horizontal level's layout per screen
 constexpr uint32_t kDATA_21CE5A = 0x21CE5A; // the Map16 tiles per tileset
 constexpr uint32_t kDATA_21CE80 = 0x21CE80; // and their banks
+constexpr uint32_t kDATA_21E8E9 = 0x21E8E9; // the map tile animation's frame lengths, four a world
 
 uint32_t Rgba(uint16_t bgr555) {
     const uint32_t r = (bgr555 & 0x1F) << 3, g = ((bgr555 >> 5) & 0x1F) << 3, b = ((bgr555 >> 10) & 0x1F) << 3;
@@ -397,9 +399,25 @@ bool EnterWorldMap(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uin
     return false;
 }
 
-// One metatile's four tiles at (px, py), from `look`.
-void DrawMetatile(LevelCanvas& canvas, const MapGraphics& look, int px, int py, uint32_t metatile) {
-    const Bg1 bg{look.vram.data(), look.cgram.data(), look.chrBase, 0};
+// `look`'s VRAM with characters 0-127 from animation frame `frame`, those
+// marked in `still` from frame 0 (`frame` -1: as captured).
+std::vector<uint8_t> MapFrameVram(const MapGraphics& look, int frame, const std::array<uint8_t, 16>* still) {
+    std::vector<uint8_t> vram = look.vram;
+    if (frame < 0 || look.frames[0].size() < Packs::kMapAnimatedChars * 32u) return vram;
+    const uint32_t chars = look.chrBase * 2u; // (byte address of character 0)
+    for (int c = 0; c < Packs::kMapAnimatedChars; ++c) {
+        const bool kept = still && (((*still)[static_cast<size_t>(c) >> 3] >> (c & 7)) & 1) != 0;
+        const std::vector<uint8_t>& from = look.frames[static_cast<size_t>(kept ? 0 : frame & 3)];
+        if (from.size() < Packs::kMapAnimatedChars * 32u) continue;
+        std::copy_n(from.begin() + c * 32, 32, vram.begin() + ((chars + static_cast<uint32_t>(c) * 32u) & 0xFFFFu));
+    }
+    return vram;
+}
+
+// One metatile's four tiles at (px, py), from `look` (`vram`: in place of its VRAM).
+void DrawMetatile(LevelCanvas& canvas, const MapGraphics& look, int px, int py, uint32_t metatile,
+                  const std::vector<uint8_t>* vram = nullptr) {
+    const Bg1 bg{vram ? vram->data() : look.vram.data(), look.cgram.data(), look.chrBase, 0};
     auto word = [&](uint32_t at) { return static_cast<uint16_t>(look.map16[at] | (look.map16[at + 1] << 8)); };
     const uint32_t tiles = (metatile & 0x1FF) * 8u;
     DrawTile(canvas, bg, px, py, word(tiles));
@@ -426,10 +444,18 @@ std::optional<MapGraphics> CaptureMapGraphics(Games::SMAS::Cartridge& cart, Plat
     const uint32_t table = (static_cast<uint32_t>(bus.Read8(kDATA_21CE80)) << 16) | bus.Read8(kDATA_21CE5A) |
                            (static_cast<uint32_t>(bus.Read8(kDATA_21CE5A + 1)) << 8);
     for (uint32_t i = 0; i < 512u * 8u; ++i) look.map16.push_back(bus.Read8(table + i));
+    // The tile animation's frames, of the look this world's map loads with
+    // (world 5's: the sky's), and the world's frame lengths.
+    for (int f = 0; f < 4; ++f) {
+        const uint32_t source = Packs::MapFrameSource(bus, world == 4, f);
+        for (uint32_t i = 0; i < Packs::kMapAnimatedChars * 32u; ++i) look.frames[static_cast<size_t>(f)].push_back(bus.Read8(source + i));
+        look.times[static_cast<size_t>(f)] = bus.Read8(kDATA_21E8E9 + world * 4u + static_cast<uint32_t>(f));
+    }
     return look;
 }
 
-LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look) {
+LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look, int frame, const std::array<uint8_t, 16>* still) {
+    const std::vector<uint8_t> moving = MapFrameVram(look, frame, still), stopped = MapFrameVram(look, frame < 0 ? -1 : 0, still);
     LevelCanvas canvas;
     canvas.screens = map.screens;
     canvas.height = MapCanvas::kRows * 16;
@@ -443,20 +469,22 @@ LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look) {
                                   static_cast<size_t>(column);
                 uint32_t metatile = at < map.layout.size() ? map.layout[at] : 0;
                 if (darkLand && screen == 0 && metatile < 3) metatile += 0x100;
-                DrawMetatile(canvas, look, screen * LevelCanvas::kScreenWidth + column * 16, row * 16, metatile);
+                DrawMetatile(canvas, look, screen * LevelCanvas::kScreenWidth + column * 16, row * 16, metatile,
+                             Packs::MapScreenAnimates(map, screen) ? &moving : &stopped);
             }
         }
     }
     return canvas;
 }
 
-LevelCanvas RenderMapTiles(const MapGraphics& look) {
+LevelCanvas RenderMapTiles(const MapGraphics& look, int frame) {
+    const std::vector<uint8_t> vram = MapFrameVram(look, frame, nullptr);
     LevelCanvas canvas;
     canvas.screens = 1;
     canvas.height = 256;
     canvas.rgba.assign(256u * 256u, Rgba(static_cast<uint16_t>(look.cgram[0] | (look.cgram[1] << 8))));
     for (uint32_t tile = 0; tile < 256; ++tile) {
-        DrawMetatile(canvas, look, static_cast<int>(tile % 16) * 16, static_cast<int>(tile / 16) * 16, tile);
+        DrawMetatile(canvas, look, static_cast<int>(tile % 16) * 16, static_cast<int>(tile / 16) * 16, tile, &vram);
     }
     return canvas;
 }

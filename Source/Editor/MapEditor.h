@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -11,6 +12,7 @@
 
 #include "Editor/Canvas.h"
 #include "Editor/MusicPicker.h"
+#include "Packs/MapTiles.h"
 #include "Packs/Pack.h"
 
 namespace Soup {
@@ -152,9 +154,16 @@ private:
     void AddPendingNode();
     int spriteSlot_ = 2;
     int lock_ = -1;
-    // The drawn map and the tile picker, and what they were drawn from.
-    std::vector<uint64_t> screens_;
-    uint64_t tiles_ = 0;
+    // The drawn map and the tile picker, and what they were drawn from: one
+    // picture per frame of the map tile animation (Packs/MapTiles.h), shown
+    // in turn for the preset's frame lengths, as the game shows them.
+    std::array<std::vector<uint64_t>, 4> screens_;
+    std::array<uint64_t, 4> tiles_{};
+    int frames_ = 1;                 // pictures drawn (1: the graphics have no animation)
+    std::array<uint8_t, 4> times_{}; // each one's length, DATA_21E8E9's (+ 1 game frames)
+    int Frame() const;               // the one showing now
+    void DestroyTextures();
+    Packs::MapTileReport tileReport_; // its tiles kept still, stopped, or not drawable in its look
     int screensHeight_ = 0;
     ImVec2 lastOrigin_{0, 0};
     float lastScale_ = 0.0f;

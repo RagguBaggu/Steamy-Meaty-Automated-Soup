@@ -98,9 +98,30 @@ void DrawScreenEdges(ImDrawList* draw, ImVec2 origin, float scale, int screens, 
     }
 }
 
-MapEditor::~MapEditor() {
-    for (uint64_t t : screens_) Platform::DestroyTexture(t);
-    if (tiles_) Platform::DestroyTexture(tiles_);
+MapEditor::~MapEditor() { DestroyTextures(); }
+
+void MapEditor::DestroyTextures() {
+    for (std::vector<uint64_t>& frame : screens_) {
+        for (uint64_t t : frame) Platform::DestroyTexture(t);
+        frame.clear();
+    }
+    for (uint64_t& t : tiles_) {
+        if (t) Platform::DestroyTexture(t);
+        t = 0;
+    }
+}
+
+int MapEditor::Frame() const {
+    // The game's clock (60.0988 Hz) through the four frame lengths.
+    int total = 0;
+    for (int f = 0; f < frames_; ++f) total += times_[static_cast<size_t>(f)] + 1;
+    if (frames_ <= 1 || total <= 0) return 0;
+    int t = static_cast<int>(std::fmod(ImGui::GetTime() * 60.0988, static_cast<double>(total)));
+    for (int f = 0; f < frames_; ++f) {
+        t -= times_[static_cast<size_t>(f)] + 1;
+        if (t < 0) return f;
+    }
+    return 0;
 }
 
 void MapEditor::Edit(Packs::Pack* pack, int map) {
@@ -270,14 +291,12 @@ const MapGraphics* MapEditor::Look(const Packs::Map& map) {
     if (!graphics || !palette) return nullptr;
     MapGraphics look = *graphics;
     look.cgram = palette->cgram; // the preset's map palette (Packs/MapOverlay.h gives the slot the same)
+    look.times = palette->times; // and its tile animation's timing
     return &composed_.emplace(key, std::move(look)).first->second;
 }
 
 void MapEditor::Rebuild() {
-    for (uint64_t t : screens_) Platform::DestroyTexture(t);
-    screens_.clear();
-    if (tiles_) Platform::DestroyTexture(tiles_);
-    tiles_ = 0;
+    DestroyTextures();
     stale_ = false;
     const Packs::Map* map = Current();
     const MapGraphics* look = map ? Look(*map) : nullptr;
@@ -285,18 +304,24 @@ void MapEditor::Rebuild() {
         stale_ = map != nullptr; // try again once the graphics are there
         return;
     }
-    const LevelCanvas picture = RenderMap(*map, *look);
-    std::vector<uint32_t> screen(static_cast<size_t>(LevelCanvas::kScreenWidth) * static_cast<size_t>(picture.height));
-    for (int s = 0; s < picture.screens; ++s) {
-        for (int y = 0; y < picture.height; ++y) {
-            std::copy_n(picture.rgba.begin() + static_cast<ptrdiff_t>(y) * picture.Width() + s * LevelCanvas::kScreenWidth,
-                        LevelCanvas::kScreenWidth, screen.begin() + static_cast<ptrdiff_t>(y) * LevelCanvas::kScreenWidth);
+    tileReport_ = host_.cartridge ? Packs::ClassifyMapTiles(*map, *host_.cartridge) : Packs::MapTileReport{};
+    const bool animated = !look->frames[0].empty();
+    frames_ = animated ? 4 : 1;
+    times_ = look->times;
+    for (int f = 0; f < frames_; ++f) {
+        const LevelCanvas picture = RenderMap(*map, *look, animated ? f : -1, &tileReport_.stillChars);
+        std::vector<uint32_t> screen(static_cast<size_t>(LevelCanvas::kScreenWidth) * static_cast<size_t>(picture.height));
+        for (int s = 0; s < picture.screens; ++s) {
+            for (int y = 0; y < picture.height; ++y) {
+                std::copy_n(picture.rgba.begin() + static_cast<ptrdiff_t>(y) * picture.Width() + s * LevelCanvas::kScreenWidth,
+                            LevelCanvas::kScreenWidth, screen.begin() + static_cast<ptrdiff_t>(y) * LevelCanvas::kScreenWidth);
+            }
+            screens_[static_cast<size_t>(f)].push_back(Platform::MakeTexture(screen.data(), LevelCanvas::kScreenWidth, picture.height));
         }
-        screens_.push_back(Platform::MakeTexture(screen.data(), LevelCanvas::kScreenWidth, picture.height));
+        screensHeight_ = picture.height;
+        const LevelCanvas tiles = RenderMapTiles(*look, animated ? f : -1);
+        tiles_[static_cast<size_t>(f)] = Platform::MakeTexture(tiles.rgba.data(), 256, 256);
     }
-    screensHeight_ = picture.height;
-    const LevelCanvas tiles = RenderMapTiles(*look);
-    tiles_ = Platform::MakeTexture(tiles.rgba.data(), 256, 256);
 }
 
 void MapEditor::SortPanels() {
@@ -414,7 +439,7 @@ void MapEditor::DrawCanvas(int zoom) {
         return;
     }
     if (stale_) Rebuild();
-    if (screens_.empty()) {
+    if (screens_[0].empty()) {
         ImGui::TextDisabled("Loading the map's graphics...");
         return;
     }
@@ -438,12 +463,13 @@ void MapEditor::DrawCanvas(int zoom) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     lastOrigin_ = origin;
     lastScale_ = scale;
-    for (size_t s = 0; s < screens_.size(); ++s) {
+    const std::vector<uint64_t>& shown = screens_[static_cast<size_t>(Frame())];
+    for (size_t s = 0; s < shown.size(); ++s) {
         if (s > 0) ImGui::SameLine(0.0f, 0.0f);
-        ImGui::Image(static_cast<ImTextureID>(screens_[s]), size);
+        ImGui::Image(static_cast<ImTextureID>(shown[s]), size);
     }
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    if (screenEdges_) DrawScreenEdges(draw, origin, scale, static_cast<int>(screens_.size()), screensHeight_);
+    if (screenEdges_) DrawScreenEdges(draw, origin, scale, static_cast<int>(shown.size()), screensHeight_);
     // Map pixels (x from the left edge, y from row 0) to the screen.
     auto at = [&](int x, int y) {
         return ImVec2(origin.x + static_cast<float>(x) * scale, origin.y + static_cast<float>(y - MapCanvas::kTopY) * scale);
@@ -653,10 +679,10 @@ void MapEditor::DrawInspector() {
         case Tool::Tiles: {
             ImGui::Text("Brush: tile $%02X%s", brush_, Enterable(brush_) ? " (a panel can stand on it)" : "");
             ImGui::TextDisabled("Left: paint. Right on the map: pick its tile up.");
-            if (tiles_) {
+            if (const uint64_t tiles = tiles_[static_cast<size_t>(Frame())]) {
                 const ImVec2 corner = ImGui::GetCursorScreenPos();
                 const float s = 1.25f;
-                ImGui::Image(static_cast<ImTextureID>(tiles_), ImVec2(256 * s, 256 * s));
+                ImGui::Image(static_cast<ImTextureID>(tiles), ImVec2(256 * s, 256 * s));
                 if (ImGui::IsItemHovered()) {
                     const int tx = static_cast<int>((ImGui::GetIO().MousePos.x - corner.x) / (16 * s));
                     const int ty = static_cast<int>((ImGui::GetIO().MousePos.y - corner.y) / (16 * s));
@@ -1238,6 +1264,24 @@ void MapEditor::DrawWarnings(const Packs::Map& map) {
             if (map.locks[i].number == map.locks[j].number) warnings.push_back("Two locks share a number.");
         }
         if (map.locks[i].cell.row > 9) warnings.push_back("A lock on row 10 cannot be opened.");
+    }
+    // The map tile animation (Packs/MapTiles.h), as Rebuild classified this map.
+    auto tileList = [](const std::vector<uint16_t>& tiles) {
+        std::string out;
+        for (uint16_t t : tiles) {
+            char hex[8];
+            std::snprintf(hex, sizeof hex, "%s$%02X", out.empty() ? "" : ", ", t & 0xFF);
+            out += hex;
+        }
+        return out;
+    };
+    if (&map == Current() && !tileReport_.wrong.empty()) {
+        warnings.push_back("Tile(s) " + tileList(tileReport_.wrong) + " cannot be drawn in this map's look: its graphics differ "
+                           "from the world they come from (the sky's need \"The sky's look\", and the sky's look changes others).");
+    }
+    if (&map == Current() && !tileReport_.stopped.empty()) {
+        warnings.push_back("Tile(s) " + tileList(tileReport_.stopped) + " stop animating here: they share graphics with " +
+                           tileList(tileReport_.still) + ", kept still so they are not garbled.");
     }
     for (const std::string& warning : warnings) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", warning.c_str());
     if (warnings.empty()) ImGui::TextDisabled("No problems found.");

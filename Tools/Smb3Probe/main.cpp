@@ -168,6 +168,7 @@
 #include "Games/SMB3/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
 #include "Packs/MapOverlay.h"
+#include "Packs/MapTiles.h"
 #include "Packs/Pack.h"
 #include "Packs/Runtime.h"
 #include "Packs/Smb3Area.h"
@@ -2677,6 +2678,102 @@ int RunMapStyles() {
     return failures ? 1 : 0;
 }
 
+// --map-still: a pack map's tiles the cartridge only shows still
+// (Packs/MapTiles.h). World 1's map with World 8's last-screen tiles and the
+// sky's clouds along its bottom row and one of the sky's ground tiles ($D3)
+// in a corner: the classifier keeps the sixteen still and names $D3 as one
+// the normal look cannot draw; played, VRAM keeps their characters at frame
+// 0 through the animation's cycles -- and, with the mask taken away (the
+// control), the animation garbles them. The cartridge's nine maps, copied,
+// keep nothing still (so the overlay A/B is unchanged).
+int RunMapStill() {
+    namespace Ram = Games::SMB3::Ram;
+    int failures = 0;
+    auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    const uint8_t placed[16] = {0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x61, 0x62, 0x63, 0x64, 0xCA, 0xCB, 0xCC, 0xCD, 0xE1};
+    constexpr uint8_t kSkyGround = 0xD3;
+    std::optional<Packs::Map> base;
+    std::vector<int> watched;  // the placed tiles' characters the normal look's frames change
+    std::vector<uint8_t> frame0; // and frame 0 of all 128
+    {
+        Rig scratch;
+        if (!scratch.Boot()) return 1;
+        for (uint8_t w = 0; w < 9; ++w) {
+            const std::optional<Packs::Map> copy = Packs::Smb3VanillaMap(scratch.bus, w, "copy");
+            if (!copy) return 1;
+            const Packs::MapTileReport r = Packs::ClassifyMapTiles(*copy, scratch.bus);
+            const bool none = std::all_of(r.stillChars.begin(), r.stillChars.end(), [](uint8_t b) { return b == 0; });
+            check(none && r.wrong.empty(), "world " + std::to_string(w + 1) + "'s map, copied: nothing kept still (" +
+                                               std::to_string(r.still.size()) + " still, " + std::to_string(r.wrong.size()) +
+                                               " the look cannot draw)");
+        }
+        base = Packs::Smb3VanillaMap(scratch.bus, 0, "World 1");
+        if (!base) return 1;
+        for (int i = 0; i < 16; ++i) base->layout[8 * 16 + static_cast<size_t>(i)] = placed[i];
+        base->layout[0] = kSkyGround;
+        const Packs::MapTileReport r = Packs::ClassifyMapTiles(*base, scratch.bus);
+        size_t kept = 0;
+        for (uint8_t m : placed) kept += std::count(r.still.begin(), r.still.end(), m);
+        check(kept == 16 && r.wrong == std::vector<uint16_t>{kSkyGround},
+              "the classifier keeps the 16 placed tiles still (" + std::to_string(kept) + ") and names $D3 alone as one the normal look "
+              "cannot draw (" + std::to_string(r.wrong.size()) + " named)");
+        const uint32_t source = Packs::MapFrameSource(scratch.bus, false, 0);
+        for (uint32_t i = 0; i < 128u * 32u; ++i) frame0.push_back(scratch.bus.Read8(source + i));
+        for (int c = 0; c < 128; ++c) {
+            if (r.Still(c)) watched.push_back(c);
+        }
+    }
+    // Played: frames whose VRAM has a watched character away from frame 0.
+    auto play = [&](bool keep) -> int {
+        Packs::Pack pack;
+        pack.id = "smb3probe-map-still";
+        pack.maps = {*base};
+        auto r = std::make_unique<Rig>();
+        r->relocate = false;
+        std::shared_ptr<const Packs::Installed> installed;
+        std::string error;
+        r->beforeCart = [&](Rig& rig) {
+            installed = Packs::Installed::Install(pack, rig.bus, error);
+            if (!installed) return;
+            auto maps = std::make_shared<std::vector<Games::Smb3MapOverlay>>(*installed->Smb3Maps());
+            if (!keep) {
+                for (Games::Smb3MapOverlay& m : *maps) m.stillChars = {};
+            }
+            rig.maps = maps;
+        };
+        if (!r->Boot() || !installed) {
+            std::fprintf(stderr, "install: %s\n", error.c_str());
+            return -1;
+        }
+        auto w8 = [&](uint32_t a) { return r->bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        r->bus.Write8(0x70000E, 0x00);
+        r->cart->DebugLaunchFromGameSelect(0x08, 0, 0x00);
+        for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r->Frame((f % 40) < 3 ? Soup::Input::kStart : 0, false);
+        for (int f = 0; f < 1500 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r->Frame(0, false);
+        if (w8(Ram::Overworld_CurrentProcess) != 0x0D) return -1;
+        int off = 0;
+        for (int f = 0; f < 600; ++f) {
+            r->Frame(0, false);
+            const uint8_t* vram = r->ppu.DebugVRAM();
+            bool differ = false;
+            for (int c : watched) {
+                differ = differ || std::memcmp(vram + (0x2000u + static_cast<uint32_t>(c) * 16u) * 2u, frame0.data() + c * 32, 32) != 0;
+            }
+            off += differ;
+        }
+        return off;
+    };
+    const int kept = play(true), control = play(false);
+    check(kept == 0, "played, the " + std::to_string(watched.size()) + " still characters stay at frame 0 over 600 map frames (" +
+                         std::to_string(kept) + " frames away)");
+    check(control > 0, "the control: without the mask the animation garbles them (" + std::to_string(control) + " of 600 frames away)");
+    std::printf("\nMAP-STILL: %s (%d failure%s)\n", failures ? "FAIL" : "PASS", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
 // --map-games: E2's done-when (docs/EDITOR_PLAN.md, step 6) -- a pack map
 // whose panels open all four games, played start to finish. World 1's map,
 // copied into a pack, with 1-1 left as SMB3's own, 1-2, 1-3 and 1-4 made
@@ -4578,7 +4675,7 @@ int main(int argc, char** argv) {
     std::string mapStartShot;
     std::string musicLevelPath; // --map-music's second file
     bool mapCartridgeStart = false;
-    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, MapE3, MapMusic, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
+    enum class Mode { Run, PanelAb, MapAb, MapStart, MapLinks, MapStyles, MapStill, MapGames, MapGameOver, MapWarp, MapWide, MapPipes, MapCampaign, MapHub, MapSprites, MapE3, MapMusic, Check, Demo3, Oracle, OracleTitle, OracleMap, OracleLevels, OracleBg, OracleSetup, OracleLoop, OracleReplay, Trace } mode = Mode::Run;
     std::string fromLevels, fromBg;
     std::string bgFrom;
     int onlyTileset = -1;
@@ -4657,6 +4754,7 @@ int main(int argc, char** argv) {
         else if (a == "--map-ab" && more) { mode = Mode::MapAb; frames = std::atoi(argv[++i]); }
         else if (a == "--map-links") mode = Mode::MapLinks;
         else if (a == "--map-styles") mode = Mode::MapStyles;
+        else if (a == "--map-still") mode = Mode::MapStill;
         else if (a == "--map-games") mode = Mode::MapGames;
         else if (a == "--map-hub") mode = Mode::MapHub;
         else if (a == "--map-sprites") mode = Mode::MapSprites;
@@ -4742,6 +4840,7 @@ int main(int argc, char** argv) {
     if (mode == Mode::MapStart) return RunMapStart(mapStartShot);
     if (mode == Mode::MapLinks) return RunMapLinks();
     if (mode == Mode::MapStyles) return RunMapStyles();
+    if (mode == Mode::MapStill) return RunMapStill();
     if (mode == Mode::MapGames) return RunMapGames();
     if (mode == Mode::MapWarp) return RunMapWarp(mapStartShot);
     if (mode == Mode::MapWide) return RunMapWide(mapStartShot);

@@ -3713,6 +3713,47 @@ int main(int argc, char** argv) {
             const bool back = !playing && !playPack && !machine.bus.RomPatched() && cart->ActiveGameX2() == 0;
             check(onIt && back, std::string("a pack map plays in the editor (") + (onIt ? "on it" : "NOT on it") +
                                     ") and Esc gives the machine back (" + (back ? "unpatched" : "NOT") + ")");
+
+            // The map tile animation (Packs/MapTiles.h): the editor's drawing
+            // of each of a map's four frames is the game's picture once the
+            // game has uploaded that frame -- for world 1's map with World 8's
+            // last-screen tiles and the sky's clouds along its bottom row
+            // (kept still), and for world 5's (the sky's look and frames).
+            for (const int world : {0, 4}) {
+                std::optional<Packs::Map> map = Packs::Smb3VanillaMap(machine.bus, static_cast<uint8_t>(world), "animated");
+                const std::optional<Editor::MapGraphics> look = CaptureLook(world);
+                if (!map || !look) {
+                    check(false, "world " + std::to_string(world + 1) + "'s map and graphics for the animation check");
+                    continue;
+                }
+                if (world == 0) {
+                    const uint8_t placed[16] = {0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x61, 0x62, 0x63, 0x64, 0xCA, 0xCB, 0xCC, 0xCD, 0xE1};
+                    std::copy(std::begin(placed), std::end(placed), map->layout.begin() + 8 * 16);
+                }
+                const Packs::MapTileReport report = Packs::ClassifyMapTiles(*map, machine.bus);
+                pack->maps = {*map};
+                PlayMap(0);
+                std::array<int, 4> seen{};
+                int compared = 0, wrong = 0;
+                for (int f = 0; f < 400 && playing; ++f) {
+                    const uint8_t index = wram[0x0243]; // Global_AnimatedFGTileAnimationFrameIndex: $FF once a frame's eight uploads are in
+                    GameFrame(false);
+                    if (index != 0xFF || wram[0x0243] != 0xFF) continue;
+                    const int frame = wram[0x0244] & 3; // the frame CODE_29BD35 uploaded
+                    Editor::MapGraphics game = *look;
+                    game.vram.assign(machine.ppu.DebugVRAM(), machine.ppu.DebugVRAM() + 0x10000);
+                    ++seen[static_cast<size_t>(frame)];
+                    ++compared;
+                    wrong += Editor::RenderMap(*map, game).rgba != Editor::RenderMap(*map, *look, frame, &report.stillChars).rgba;
+                }
+                StopPlaying();
+                const bool all = std::all_of(seen.begin(), seen.end(), [](int n) { return n > 0; });
+                check(all && wrong == 0 && compared > 0,
+                      "world " + std::to_string(world + 1) + "'s map" + (world == 0 ? " with still tiles" : "") +
+                          ": the editor's four animation frames are the game's (" + std::to_string(compared) + " frames compared, " +
+                          std::to_string(wrong) + " differ; frames seen " + std::to_string(seen[0]) + "/" + std::to_string(seen[1]) + "/" +
+                          std::to_string(seen[2]) + "/" + std::to_string(seen[3]) + ")");
+            }
             pack.reset();
         }
 

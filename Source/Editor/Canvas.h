@@ -118,6 +118,11 @@ struct MapGraphics {
     std::vector<uint8_t> vram, cgram;
     uint32_t chrBase = 0;          // words
     std::vector<uint8_t> map16;    // 512 metatiles x 8 bytes: top-left, bottom-left, top-right, bottom-right
+    // The tile animation (Packs/MapTiles.h): characters 0-127 in each of the
+    // look's four frames ($1000 bytes each), and the world's frame lengths
+    // (DATA_21E8E9: each shows for its value + 1 game frames).
+    std::array<std::vector<uint8_t>, 4> frames;
+    std::array<uint8_t, 4> times{};
 };
 std::optional<MapGraphics> CaptureMapGraphics(Games::SMAS::Cartridge& cart, Platform::Machine& machine, uint8_t world,
                                               std::string& error);
@@ -271,9 +276,14 @@ std::optional<Smb2AreaCanvas> BuildSmb2AreaCanvas(Games::SMAS::Cartridge& cart, 
 // `map`'s nine rows drawn with `look` (as BuildMapCanvas's picture), from its
 // layout: CODE_209D7A's columns, and Dark Land's tiles 0-2 on screen 0 from
 // the second page as CODE_29BE21 marks them.
-LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look);
+// `frame` (0-3) draws characters 0-127 from that animation frame, those in
+// `still` (Packs::MapTileReport::stillChars) and every one on a screen the
+// animation stops on (Dark Land's last) from frame 0, as the game shows
+// them; -1 draws VRAM as it was captured.
+LevelCanvas RenderMap(const Packs::Map& map, const MapGraphics& look, int frame = -1,
+                      const std::array<uint8_t, 16>* still = nullptr);
 // The 256 map tiles, 16 to a row (a 256 x 256 picture).
-LevelCanvas RenderMapTiles(const MapGraphics& look);
+LevelCanvas RenderMapTiles(const MapGraphics& look, int frame = -1);
 
 // Where a level's background bytes come from (docs/EDITOR_PLAN.md, E6 step
 // 4: the remap view patches the ROM bytes behind what is on screen).

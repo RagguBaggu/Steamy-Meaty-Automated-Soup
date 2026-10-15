@@ -91,6 +91,7 @@ add_library(smas_engine STATIC
     Source/Packs/PlaySpec.cpp
     Source/Packs/Library.cpp
     Source/Packs/MapOverlay.cpp
+    Source/Packs/MapTiles.cpp
     Source/Packs/MapProgress.cpp
     Source/Games/Guest/Director.cpp
     Source/Games/Guest/SmbEngine.cpp
