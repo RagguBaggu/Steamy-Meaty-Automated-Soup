@@ -178,8 +178,8 @@ void Game::RandoCharacterAtLevelStart() {
         const size_t guestSlot = static_cast<size_t>((currentWorld_ & 0x07) << 2) | (currentLevelNumberDisplay_ & 0x03);
         slotGuest_ = guestSlot < options_.slotGuests.size() ? options_.slotGuests[guestSlot] : int8_t{-1};
     }
-    if (!options_.characterProfiles || foreign_ && twoPlayerGameFlag_ == 0) {
-        return;
+    if (!options_.characterProfiles || foreign_ || twoPlayerGameFlag_ != 0) {
+        return; // (a two-player game's turns are its own: Luigi's turn must stay Luigi's)
     }
     uint8_t want = currentCharacter_ & 0x01;
     const size_t slot = static_cast<size_t>((currentWorld_ & 0x07) << 2) | (currentLevelNumberDisplay_ & 0x03);

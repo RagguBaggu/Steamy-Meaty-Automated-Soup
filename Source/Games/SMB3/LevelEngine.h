@@ -297,8 +297,10 @@ private:
     GuestReport* guestReport_ = nullptr;
     SpawnHook spawnHook_ = nullptr;
     void* spawnContext_ = nullptr;
+    // (Y is at the entry's X byte in CODE_299BB7 and at its Y byte in
+    // CODE_299E3F: the ID is one or two back.)
     bool SpawnHookCall(bool vertical) {
-        return spawnHook_ != nullptr && spawnHook_(spawnContext_, static_cast<uint16_t>(y - 1), vertical);
+        return spawnHook_ != nullptr && spawnHook_(spawnContext_, static_cast<uint16_t>(y - (vertical ? 2 : 1)), vertical);
     }
     ProxyHook proxyHook_ = nullptr;
     void* proxyContext_ = nullptr;
