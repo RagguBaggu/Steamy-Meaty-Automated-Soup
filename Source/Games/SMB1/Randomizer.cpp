@@ -34,6 +34,7 @@
 #include "Core/Bus.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Items.h"
+#include "Randomizer/Inventory.h"
 #include "Games/SMB1/Constants.h"
 #include "Games/SMB1/Game.h"
 
@@ -240,6 +241,65 @@ bool Game::KillForDeathLink() {
     HurtOrKillPlayer();
     ++deathLinkKills_;
     return true;
+}
+
+// --- The pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md) --------------------------
+
+bool Game::PauseMenuOpen() const {
+    // A level (OperMode 1, task 3) with the pause menu up and in its menu
+    // state ($0B75 1: CODE_05DEE8 reads the pad), not the ending's copy.
+    return gameMode_ == 0x01 && currentState_ == 0x03 && displayPauseMenuFlag_ != 0 && unknownRAM0B75_ == 0x01;
+}
+
+Randomizer::PausePlayer Game::PauseNativePlayer() const {
+    Randomizer::PausePlayer p;
+    p.game = 0;
+    p.character = static_cast<uint8_t>(currentCharacter_ & 0x01);
+    p.powerUp = playerCurrentPowerUp_ > 2 ? 0x02 : playerCurrentPowerUp_;
+    p.star = timers0788_[kTimerStarPower] != 0;
+    return p;
+}
+
+bool Game::ApplyPauseItem(uint16_t kind) {
+    // ApplyArchipelagoItem's clean point, the menu shut.
+    if (gameMode_ != 0x01 || currentState_ != 0x03 || playerCurrentState_ != 0x08 || displayPauseMenuFlag_ != 0) {
+        return false;
+    }
+    if (Randomizer::InventoryKindItem(kind) == Randomizer::kInventoryStarman) {
+        // As a Starman is touched (SpriteCollision.cpp), with Archipelago's
+        // time; a guest's too, as ForeignStarAtStart gives one (his own star,
+        // and this game's for its enemies' contact).
+        if (guestPlayer_ != nullptr) guestPlayer_->Give(Guest::Item::Star);
+        timers0788_[kTimerStarPower] = options_.starTime > 0 ? static_cast<uint8_t>(options_.starTime) : 0x23;
+        musicCh1_ = kLevelMusic_HaveStar;
+    } else if (guestPlayer_ != nullptr) {
+        // His own game's item, by his own game's code.
+        if (Randomizer::InventoryKindGame(kind) == 2) {
+            guestPlayer_->Give(Guest::Item::Mushroom); // SMB2's: a heart container, filled
+        } else {
+            guestPlayer_->SetPowerUp(static_cast<uint8_t>(Randomizer::PauseUsePowerUp(kind)));
+        }
+    } else if (playerCurrentPowerUp_ == 0x01) {
+        // A Flower on big: as one is touched (CollectPowerup) -- fire, its
+        // palette (CODE_049A88) and the flashing tail.
+        playerCurrentPowerUp_ = 0x02;
+        SetLevelPalette();
+        StartPlayerSizeChange(0x0C);
+    } else {
+        // Small: the grow (state $09), whose end (FinishSizeChange) loads the
+        // palette for $0756 -- big for a Mushroom, fire for a Flower.
+        playerCurrentPowerUp_ = static_cast<uint8_t>(Randomizer::PauseUsePowerUp(kind));
+        StartPlayerSizeChange(0x09);
+    }
+    return true;
+}
+
+void Game::PlayPauseSound(PauseSound sound) {
+    switch (sound) {
+        case PauseSound::Move: soundCh3_ = kPauseSoundCoin; break;
+        case PauseSound::Use: soundCh1_ = kPauseSoundGetPowerup; break;
+        case PauseSound::Refuse: soundCh3_ = kPauseSoundWrong; break;
+    }
 }
 
 } // namespace Games::SMB1

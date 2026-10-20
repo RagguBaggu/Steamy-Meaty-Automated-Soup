@@ -26,6 +26,7 @@
 #include "UI/CVar.h"
 #include "UI/GameOptions.h"
 #include "UI/Menu.h"
+#include "UI/PauseCarousel.h"
 #include "UI/UIContext.h"
 #include "UI/Widgets.h"
 
@@ -550,6 +551,7 @@ void ServiceShellRequests(UIContext& ctx) {
         return;
     }
     ServiceCharacterPicker(ctx); // AP2 2c, once a game frame
+    ServicePauseCarousel(ctx);   // and the pause item carousel (UI/PauseCarousel.h)
     Games::SMAS::Boot& shell = cart->Shell();
 
     // The frame's checks (Randomizer/Checks.h), into the running file. The

@@ -10,6 +10,7 @@
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
 #include "Games/Common/LevelSource.h"
+#include "Games/Common/PauseItems.h"
 #include "Randomizer/CheckTints.h"
 #include "Randomizer/Checks.h"
 #include "Games/Common/WramView.h"
@@ -310,6 +311,15 @@ public:
     // him, if he is in control in a level outside a coin heaven (where a fall
     // leaves the area and costs no life). False: not now, ask again.
     bool KillForDeathLink();
+    // Not in the cartridge: the pause item carousel (Games/Common/PauseItems.h,
+    // docs/PAUSE_CAROUSEL_PLAN.md). Whether a level's pause menu is taking
+    // input; the game's own player (his power-up and star); a use, done at
+    // the first clean frame after the pause -- to a guest player through his
+    // engine -- false until then; and the carousel's sounds.
+    bool PauseMenuOpen() const;
+    Randomizer::PausePlayer PauseNativePlayer() const;
+    bool ApplyPauseItem(uint16_t kind);
+    void PlayPauseSound(PauseSound sound);
     // The characters' power-ups to keep in their profiles since the last call
     // (Options::characterProfiles).
     std::vector<ForeignPlayer> TakeProfileReports() { return std::exchange(profileReports_, {}); }

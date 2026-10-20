@@ -31,6 +31,7 @@
 
 #include "Games/SMB2U/Game.h"
 
+#include <algorithm>
 #include <cstring>
 #include <initializer_list>
 #include <vector>
@@ -40,6 +41,7 @@
 #include "Games/SMB2U/Generated/Defs.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Items.h"
+#include "Randomizer/Inventory.h"
 
 namespace Games::SMB2U {
 
@@ -495,6 +497,64 @@ bool Game::KillForDeathLink() {
     KillPlayer_CODE_14E39F();
     ++deathLinkKills_;
     return true;
+}
+
+// --- The pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md) --------------------------
+
+bool Game::PauseMenuOpen() const {
+    return pauseMenuInput_; // CODE_118515's loop, where the menu reads the pad
+}
+
+Randomizer::PausePlayer Game::PauseNativePlayer() const {
+    Randomizer::PausePlayer p;
+    p.game = 2;
+    p.character = CharacterGfxSet(R8(Ram::Player_CharacterGFXSet) & 0x03);
+    p.powerUp = std::min<uint8_t>(R8(Ram::Player_NumberOfHealthUpgrades), 2);
+    p.star = R8(Ram::Player_StarPowerTimer) != 0;
+    return p;
+}
+
+bool Game::ApplyPauseItem(uint16_t kind) {
+    // A level frame with the menu shut and the player in his normal state.
+    if (!apLevelFrame_ || pauseMenuInput_ || R8(Ram::Player_CurrentState) != Def::PlayerState00_Normal) {
+        return false;
+    }
+    const uint8_t item = Randomizer::InventoryKindItem(kind);
+    if (Guest::PlayerEngine* guest = guestPlayer_) {
+        // His own game's item, by his own game's code (ForeignStarAtStart's way).
+        if (item == Randomizer::kInventoryStarman) {
+            guest->Give(Guest::Item::Star);
+        } else if (Randomizer::InventoryKindGame(kind) == 2) {
+            guest->Give(Guest::Item::Mushroom);
+        } else {
+            guest->SetPowerUp(static_cast<uint8_t>(Randomizer::PauseUsePowerUp(kind)));
+        }
+        return true;
+    }
+    if (item == Randomizer::kInventoryStarman) {
+        W8(Ram::Player_StarPowerTimer, options_.starTime > 0 ? static_cast<uint8_t>(options_.starTime) : 0x3F);
+        W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_HaveStar));
+        return true;
+    }
+    // The Mushroom, at once (the user, 2026-10-19): a heart container, filled
+    // (subspace's own: $04C4, then the HP for it, CODE_14E098's table), kept
+    // for the rest of the level as the counted box's are (boxHearts_, which
+    // LoadCheckpointHP adds to Archipelago's hearts after a death).
+    const uint8_t upgrades = R8(Ram::Player_NumberOfHealthUpgrades);
+    if (upgrades < 2) {
+        ++boxHearts_;
+        W8(Ram::Player_NumberOfHealthUpgrades, static_cast<uint8_t>(upgrades + 1));
+    }
+    W8(Ram::Player_CurrentHP, R8(0x11CBEE + R8(Ram::Player_NumberOfHealthUpgrades))); // DATA_11CBEE
+    return true;
+}
+
+void Game::PlayPauseSound(PauseSound sound) {
+    switch (sound) {
+        case PauseSound::Move: W8(Ram::Global_SoundCh3, kPauseSoundCoin); break;
+        case PauseSound::Use: W8(Ram::Global_SoundCh1, kPauseSoundGetPowerup); break;
+        case PauseSound::Refuse: W8(Ram::Global_SoundCh3, kPauseSoundWrong); break;
+    }
 }
 
 } // namespace Games::SMB2U

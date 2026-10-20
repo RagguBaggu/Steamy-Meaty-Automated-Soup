@@ -44,6 +44,8 @@
 #include "Games/SMAS/EnhancedSave.h"
 #include "Games/SMAS/ArchipelagoItems.h"
 #include "Games/SMAS/Cartridge.h"
+#include "Games/SMAS/PauseCarousel.h"
+#include "Games/Common/PlayerCheats.h"
 #include "Games/SMAS/SaveData.h"
 #include "Games/SMAS/SaveModeOverlay.h"
 #include "Games/SMB1/Constants.h"
@@ -63,6 +65,7 @@
 #include "Randomizer/Inventory.h"
 #include "Randomizer/ItemSprites.h"
 #include "Randomizer/Items.h"
+#include "Randomizer/PauseCarousel.h"
 #include "Randomizer/Record.h"
 #include "Randomizer/Rng.h"
 #include "Randomizer/Seeds.h"
@@ -14261,6 +14264,479 @@ void CheckDevToolsGuestPowerUp() {
     }
 }
 
+// The pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md): the app's half
+// (UI::ServicePauseCarousel) over a rig -- each frame the game's, then the
+// carousel's with that frame's new presses, on file 0.
+struct CarouselDriver {
+    Rig& r;
+    Randomizer::PauseCarousel carousel;
+    Games::SMAS::PauseCarouselView view;
+    uint16_t last = 0;
+    bool askSuits = true;
+    uint16_t asked = 0; // the last use handed back to ask first (the app's prompt opens on that frame)
+    bool invulnerable = false; // the Dev Tools' cheat each frame: no enemy takes a power-up between the steps
+
+    void Frame(uint16_t pad) {
+        r.Frame(pad);
+        if (invulnerable) Games::KeepInvulnerable(r.cart->ActiveGameX2(), r.bus.Wram());
+        view = Games::SMAS::ServicePauseCarousel(*r.cart, r.save->Records(), 0, carousel, static_cast<uint16_t>(pad & ~last), askSuits);
+        if (view.ask != 0) asked = view.ask;
+        last = pad;
+    }
+    void Press(uint16_t button) {
+        Frame(button);
+        Frame(0);
+    }
+    // Start, until the pause menu takes input.
+    bool Pause() {
+        for (int f = 0; f < 400 && !view.player; ++f) Frame((f % 30) < 2 ? Input::kStart : 0);
+        for (int f = 0; f < 4; ++f) Frame(0);
+        return view.player.has_value();
+    }
+    // Start, until the menu is shut; then until every use waiting is done.
+    bool Unpause() {
+        for (int f = 0; f < 400 && view.player; ++f) Frame((f % 30) < 2 ? Input::kStart : 0);
+        for (int f = 0; f < 300 && !carousel.Pending().empty(); ++f) Frame(0);
+        return !view.player && carousel.Pending().empty();
+    }
+    std::string Shown() const {
+        std::string out;
+        for (const auto& e : view.entries) {
+            char b[64];
+            std::snprintf(b, sizeof b, "%s%s x%d%s", out.empty() ? "" : ", ", Randomizer::InventoryKindName(e.kind).c_str(), e.count,
+                          e.verdict == Randomizer::PauseVerdict::Use      ? ""
+                          : e.verdict == Randomizer::PauseVerdict::Locked ? " (locked)"
+                                                                          : " (no gain)");
+            out += b;
+        }
+        return out.empty() ? "nothing" : out;
+    }
+    bool ShowsExactly(std::initializer_list<uint16_t> kinds) const {
+        if (view.entries.size() != kinds.size()) return false;
+        size_t i = 0;
+        for (uint16_t k : kinds) {
+            if (view.entries[i++].kind != k) return false;
+        }
+        return true;
+    }
+    // Moves the cursor onto `kind`.
+    bool Choose(uint16_t kind) {
+        for (size_t n = 0; n <= view.entries.size(); ++n) {
+            if (view.cursor >= 0 && view.entries[static_cast<size_t>(view.cursor)].kind == kind) return true;
+            Press(Input::kR);
+        }
+        return false;
+    }
+};
+
+bool EnterSmb1Archipelago(Rig& r, const char* dir) {
+    if (!r.Boot(FreshDir(dir))) return false;
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x00, 0x00);
+    for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    return WaitInLevel(r, 1500);
+}
+
+void CheckPauseCarousel() {
+    using Randomizer::InventoryKind;
+    using Randomizer::ItemKind;
+    using Randomizer::MakeItem;
+    using Randomizer::PauseVerdict;
+    using C = Randomizer::Character;
+    std::printf("\n-- the pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md) --\n");
+    char what[400];
+    const uint16_t s1Mushroom = InventoryKind(0, 0x01), s1Flower = InventoryKind(0, 0x02), s1Star = InventoryKind(0, 0x09);
+    const uint16_t llMushroom = InventoryKind(1, 0x01);
+    const uint16_t s2Mushroom = InventoryKind(2, 0x01), s2Star = InventoryKind(2, 0x09);
+    const uint16_t s3Mushroom = InventoryKind(3, 0x01), s3Flower = InventoryKind(3, 0x02), s3Leaf = InventoryKind(3, 0x03),
+                   s3Frog = InventoryKind(3, 0x04), s3Tanooki = InventoryKind(3, 0x05), s3PWing = InventoryKind(3, 0x08),
+                   s3Cloud = InventoryKind(3, 0x07);
+
+    // The rules alone.
+    {
+        auto judge = [](uint16_t kind, uint8_t game, uint8_t power, bool star, const Randomizer::GameItemOptions& caps) {
+            Randomizer::PausePlayer p;
+            p.game = game;
+            p.powerUp = power;
+            p.star = star;
+            return Randomizer::JudgePauseUse(kind, p, caps);
+        };
+        Randomizer::GameItemOptions fire;
+        fire.powerUpCap = 2;
+        fire.starTime = 0x23;
+        Randomizer::GameItemOptions big;
+        big.powerUpCap = 1;
+        big.starTime = 0;
+        Randomizer::GameItemOptions all3;
+        all3.powerUpCap = 3;
+        all3.suits = 0x02; // tanooki only
+        all3.starTime = 0xE0;
+        const bool smb = judge(s1Mushroom, 0, 0, false, fire) == PauseVerdict::Use && judge(s1Flower, 0, 0, false, fire) == PauseVerdict::Use &&
+                         judge(s1Mushroom, 0, 1, false, fire) == PauseVerdict::NoGain && judge(s1Flower, 0, 2, false, fire) == PauseVerdict::NoGain &&
+                         judge(s1Flower, 0, 1, false, big) == PauseVerdict::Locked && judge(s1Star, 0, 0, false, big) == PauseVerdict::Locked &&
+                         judge(s1Star, 0, 0, true, fire) == PauseVerdict::NoGain && judge(s1Star, 0, 2, false, fire) == PauseVerdict::Use;
+        const bool smb3 = judge(s3Leaf, 3, 2, false, all3) == PauseVerdict::Use && judge(s3Flower, 3, 3, false, all3) == PauseVerdict::NoGain &&
+                          judge(s3Leaf, 3, 4, false, all3) == PauseVerdict::Use && judge(s3Flower, 3, 5, false, all3) == PauseVerdict::Use &&
+                          judge(s3Mushroom, 3, 6, false, all3) == PauseVerdict::NoGain && judge(s3Tanooki, 3, 3, false, all3) == PauseVerdict::Use &&
+                          judge(s3Tanooki, 3, 5, false, all3) == PauseVerdict::NoGain && judge(s3Frog, 3, 0, false, all3) == PauseVerdict::Locked &&
+                          judge(s3Tanooki, 3, 4, false, all3) == PauseVerdict::Use && judge(s3Leaf, 3, 0, false, fire) == PauseVerdict::Locked;
+        const bool smb2 = judge(s2Mushroom, 2, 1, false, {}) == PauseVerdict::Use && judge(s2Mushroom, 2, 2, false, {}) == PauseVerdict::NoGain;
+        bool kinds = Randomizer::PauseKinds(3).size() == 7;
+        for (uint16_t k : Randomizer::PauseKinds(3)) kinds = kinds && k != s3PWing && k != s3Cloud && Randomizer::InventoryKindItem(k) <= 9;
+        kinds = kinds && Randomizer::PauseKinds(0).size() == 3 && Randomizer::PauseKinds(1).size() == 3 && Randomizer::PauseKinds(2).size() == 2;
+        Randomizer::PauseCarousel c;
+        c.Queue(2, s1Mushroom);
+        c.Queue(2, s1Flower);
+        const Randomizer::PausePlayer after = c.Projected(Randomizer::PausePlayer{});
+        Randomizer::PausePlayer raccoon, frog, smb1Small;
+        raccoon.game = frog.game = 3;
+        raccoon.powerUp = 3;
+        frog.powerUp = 4;
+        const bool warns = !Randomizer::PauseUseWarns(s3Frog, raccoon) && !Randomizer::PauseUseWarns(s3Leaf, raccoon) &&
+                           !Randomizer::PauseUseWarns(s3Tanooki, Randomizer::PausePlayer{3}) &&
+                           Randomizer::PauseUseWarns(s3Leaf, frog) && Randomizer::PauseUseWarns(s3Flower, frog) &&
+                           Randomizer::PauseUseWarns(s3Tanooki, frog) && !Randomizer::PauseUseWarns(s1Flower, smb1Small);
+        Check(smb && smb3 && smb2 && kinds && after.powerUp == 2 && warns,
+              "the rules: a weaker item or the same refused, a missing unlock refused, a suit raises anyone but himself in it, "
+              "a Flower or Leaf replaces a suit but a Mushroom does not, SMB3 shows its 7 power-ups and none of its map "
+              "items, a second use is judged after the first; only taking a suit off asks first (a suit put on from small, fire or "
+              "raccoon does not)");
+    }
+
+    // SMB1, its own Mario: SMB1's items only, a Mushroom then a Flower in one
+    // pause, the Flower refused once fire, a Starman; the palette the game's
+    // own pickups give.
+    std::array<uint8_t, 32> carouselPalette{};
+    {
+        Rig r;
+        const bool in = EnterSmb1Archipelago(r, "smas_randomizer_check_carousel_smb1");
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressiveStarman));
+        store.SetInventoryCount(0, s1Mushroom, 2);
+        store.SetInventoryCount(0, s1Flower, 2);
+        store.SetInventoryCount(0, s1Star, 1);
+        store.SetInventoryCount(0, llMushroom, 3); // The Lost Levels' and SMB3's: not SMB1's
+        store.SetInventoryCount(0, s3Flower, 3);
+        CarouselDriver d{r};
+        for (int f = 0; f < 30; ++f) d.Frame(0);
+        const bool closedNone = !d.view.player && d.view.entries.empty();
+        const bool paused = in && d.Pause();
+        r.Shot("carousel_smb1_paused");
+        const std::string shown = d.Shown();
+        const bool own = d.ShowsExactly({s1Mushroom, s1Flower, s1Star}) && d.view.player && !d.view.player->guest && d.view.player->game == 0;
+        d.Press(Input::kA); // the Mushroom
+        const bool mushroomNow = own && d.view.entries[0].count == 1 && d.view.entries[0].verdict == PauseVerdict::NoGain;
+        d.Choose(s1Flower);
+        d.Press(Input::kA); // and the Flower, judged on a big Mario
+        const bool flowerNow = d.view.entries.size() == 3 && d.view.entries[1].count == 1 && d.view.entries[1].verdict == PauseVerdict::NoGain;
+        const bool stillSmall = Wram(r, 0x0756) == 0 && store.InventoryCount(0, s1Mushroom) == 2; // nothing until the pause closes
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 300; ++f) d.Frame(0);
+        std::snprintf(what, sizeof what,
+                      "SMB1's Mario: none while playing (%s), paused (%s), SMB1's items only [%s], a Mushroom then a Flower in one "
+                      "pause, counted down only once used (%s/%s/%s), unpaused (%s): fire Mario ($0756 %u, $0754 %u), "
+                      "Mushrooms %u Flowers %u left, The Lost Levels' and SMB3's untouched (%u, %u)",
+                      closedNone ? "yes" : "no", paused ? "yes" : "no", shown.c_str(), mushroomNow ? "yes" : "no", flowerNow ? "yes" : "no",
+                      stillSmall ? "yes" : "no", unpaused ? "yes" : "no", Wram(r, 0x0756), Wram(r, 0x0754), store.InventoryCount(0, s1Mushroom),
+                      store.InventoryCount(0, s1Flower), store.InventoryCount(0, llMushroom), store.InventoryCount(0, s3Flower));
+        Check(closedNone && paused && own && mushroomNow && flowerNow && stillSmall && unpaused && Wram(r, 0x0756) == 2 &&
+                  Wram(r, 0x0754) == 0 && store.InventoryCount(0, s1Mushroom) == 1 && store.InventoryCount(0, s1Flower) == 1 &&
+                  store.InventoryCount(0, llMushroom) == 3 && store.InventoryCount(0, s3Flower) == 3,
+              what);
+        std::copy_n(r.ppu.DebugCGRAM() + 0x1E0, 32, carouselPalette.begin());
+        // Fire now: the Flower refused (nothing waits, the count kept); the Starman.
+        d.Pause();
+        d.Choose(s1Flower);
+        d.Press(Input::kA);
+        const bool refused = d.carousel.Pending().empty() && d.view.entries.size() == 3 && d.view.entries[1].count == 1;
+        d.Choose(s1Star);
+        d.Press(Input::kA);
+        d.Unpause();
+        std::snprintf(what, sizeof what, "SMB1, fire: a Flower refused, kept (%s); a Starman's star power ($07AF %02X), used up (%u)",
+                      refused ? "yes" : "no", Wram(r, 0x07AF), store.InventoryCount(0, s1Star));
+        Check(refused && Wram(r, 0x07AF) != 0 && store.InventoryCount(0, s1Star) == 0, what);
+    }
+    {
+        // The same fire Mario by SMB1's own pickups: a Mushroom, then a Flower.
+        Rig r;
+        const bool in = EnterSmb1Archipelago(r, "smas_randomizer_check_carousel_smb1_ref");
+        r.save->Records().AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        r.save->Records().AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        r.Frame(0); // (the caps reach SMB1's options)
+        r.cart->Smb1().DebugCollectPowerup(9, 0x00);
+        for (int f = 0; f < 120; ++f) r.Frame(0);
+        r.cart->Smb1().DebugCollectPowerup(9, 0x01);
+        for (int f = 0; f < 300; ++f) r.Frame(0); // (the flashing tail runs out at $C0, every other frame)
+        const bool same = std::equal(carouselPalette.begin(), carouselPalette.end(), r.ppu.DebugCGRAM() + 0x1E0);
+        if (!same) {
+            std::printf("  carousel:");
+            for (uint8_t b : carouselPalette) std::printf(" %02X", b);
+            std::printf("\n  pickups: ");
+            for (int b = 0; b < 32; ++b) std::printf(" %02X", r.ppu.DebugCGRAM()[0x1E0 + b]);
+            std::printf("\n  ref state %02X timer %02X power %02X size %02X mirror %02X\n", Wram(r, 0x000F), Wram(r, 0x0747), Wram(r, 0x0756),
+                        Wram(r, 0x0754), r.bus.Read8(0x7E11F4));
+        }
+        Check(in && Wram(r, 0x0756) == 2 && same, "SMB1: the carousel's fire Mario has the colours SMB1's own Flower gives (CGRAM $F0-$FF)");
+    }
+    {
+        // A use waiting when the game ends costs nothing: END from the menu.
+        Rig r;
+        const bool in = EnterSmb1Archipelago(r, "smas_randomizer_check_carousel_quit");
+        r.save->Records().AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        r.save->Records().SetInventoryCount(0, s1Mushroom, 1);
+        CarouselDriver d{r};
+        const bool paused = in && d.Pause();
+        d.Press(Input::kA);
+        const bool waits = d.carousel.Pending().size() == 1;
+        d.Press(Input::kDown);
+        d.Press(Input::kDown);
+        d.Press(Input::kStart); // END
+        for (int f = 0; f < 600 && r.cart->ActiveGameX2() != 0; ++f) d.Frame(0);
+        for (int f = 0; f < 5; ++f) d.Frame(0);
+        Check(paused && waits && r.cart->ActiveGameX2() == 0 && d.carousel.Pending().empty() &&
+                  r.save->Records().InventoryCount(0, s1Mushroom) == 1,
+              "SMB1: a Mushroom chosen, then END: back in the shell, nothing waits, the Mushroom kept");
+    }
+
+    // The Lost Levels, its own Mario (its own copy of SMB1's code): its own
+    // items, a Flower on small Mario through the grow, with fire's colours.
+    {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_carousel_smbll"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, MakeItem(1, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(1, ItemKind::ProgressivePowerUp));
+        store.SetInventoryCount(0, InventoryKind(1, 0x02), 1);
+        store.SetInventoryCount(0, s1Flower, 1);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x04, 0x00, 0x00);
+        for (int f = 0; f < 1500 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+        const bool in = WaitInLevel(r, 1500);
+        CarouselDriver d{r};
+        const bool paused = in && d.Pause();
+        r.Shot("carousel_smbll_paused");
+        const std::string shown = d.Shown();
+        const bool own = d.ShowsExactly({InventoryKind(1, 0x02)}) && d.view.player && d.view.player->game == 1;
+        d.Press(Input::kA);
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 300; ++f) d.Frame(0);
+        const std::vector<uint8_t>* palettes = r.assets.Find("SMBLL_PlayerPalettes");
+        const bool fireColours = palettes && palettes->size() >= 0x60 && std::equal(palettes->begin() + 0x40, palettes->begin() + 0x60, r.ppu.DebugCGRAM() + 0x1E0);
+        std::snprintf(what, sizeof what, "The Lost Levels' Mario: paused (%s), [%s], a Flower on small Mario (%s): $0756 %u, $0754 %u, fire Mario's colours (%s), SMB1's Flower kept (%u)",
+                      paused ? "yes" : "no", shown.c_str(), unpaused ? "yes" : "no", Wram(r, 0x0756), Wram(r, 0x0754), fireColours ? "yes" : "no",
+                      store.InventoryCount(0, s1Flower));
+        Check(paused && own && unpaused && Wram(r, 0x0756) == 2 && Wram(r, 0x0754) == 0 && fireColours && store.InventoryCount(0, s1Flower) == 1, what);
+    }
+
+    // SMB3's Mario as the guest in SMB1: SMB3's power-ups, by SMB3's code.
+    {
+        Rig r;
+        const bool entered = EnterAsSmb3(r, 0x02, C::Smb3Mario, 0, "smas_randomizer_check_carousel_guest_smb1");
+        Randomizer::Store& store = r.save->Records();
+        for (int t = 0; t < 3; ++t) store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.SetInventoryCount(0, s3Leaf, 1);
+        store.SetInventoryCount(0, s3PWing, 1);
+        store.SetInventoryCount(0, s1Flower, 2);
+        CarouselDriver d{r};
+        const bool paused = entered && d.Pause();
+        const std::string shown = d.Shown();
+        const bool his = d.view.player && d.view.player->guest && d.view.player->game == 3 && d.ShowsExactly({s3Leaf});
+        d.Press(Input::kA);
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 60; ++f) d.Frame(0);
+        uint8_t game = 0, character = 0;
+        Games::Guest::PlayerEngine* g = r.cart->DebugGuestPlayer(game, character);
+        std::snprintf(what, sizeof what,
+                      "SMB3's Mario in SMB1: paused (%s), his own game's items [%s], a Leaf (%s): raccoon (%u), used up (%u), SMB1's Flowers kept (%u)",
+                      paused ? "yes" : "no", shown.c_str(), unpaused ? "yes" : "no", g ? g->PowerUp() : 0xFF, store.InventoryCount(0, s3Leaf),
+                      store.InventoryCount(0, s1Flower));
+        Check(paused && his && unpaused && g && g->PowerUp() == 3 && store.InventoryCount(0, s3Leaf) == 0 && store.InventoryCount(0, s1Flower) == 2, what);
+    }
+
+    // SMB2's Peach as the guest in SMB1: SMB2's Mushroom, a heart.
+    {
+        Rig r;
+        const bool entered = EnterAsSmb3(r, 0x02, C::Smb2Peach, 0, "smas_randomizer_check_carousel_guest_smb2");
+        r.save->Records().SetInventoryCount(0, s2Mushroom, 1);
+        r.save->Records().SetInventoryCount(0, s1Mushroom, 1);
+        CarouselDriver d{r};
+        const bool paused = entered && d.Pause();
+        const std::string shown = d.Shown();
+        const bool hers = d.ShowsExactly({s2Mushroom}) && d.view.player && d.view.player->game == 2;
+        d.Press(Input::kA);
+        d.Unpause();
+        uint8_t game = 0, character = 0;
+        Games::Guest::PlayerEngine* g = r.cart->DebugGuestPlayer(game, character);
+        std::snprintf(what, sizeof what, "SMB2's Peach in SMB1: [%s], a Mushroom gives her a heart (%u extra), SMB1's Mushroom kept (%u)", shown.c_str(),
+                      g ? g->PowerUp() : 0xFF, r.save->Records().InventoryCount(0, s1Mushroom));
+        Check(paused && hers && g && g->PowerUp() == 1 && r.save->Records().InventoryCount(0, s2Mushroom) == 0 &&
+                  r.save->Records().InventoryCount(0, s1Mushroom) == 1,
+              what);
+    }
+
+    // SMB2, its own character: the Mushroom at once -- a container, filled.
+    {
+        namespace Ram = Games::SMB2U::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_carousel_smb2"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.save->Records().AddArchipelagoItem(0, MakeItem(2, ItemKind::ProgressiveStarman));
+        r.save->Records().SetInventoryCount(0, s2Mushroom, 1);
+        r.save->Records().SetInventoryCount(0, s2Star, 1);
+        r.save->Records().SetInventoryCount(0, s3Mushroom, 1);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        for (int f = 0; f < 300 && w8(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+        CarouselDriver d{r};
+        const uint8_t before = w8(Ram::Player_NumberOfHealthUpgrades);
+        const bool paused = d.Pause();
+        r.Shot("carousel_smb2_paused");
+        const std::string shown = d.Shown();
+        const bool own = d.ShowsExactly({s2Mushroom, s2Star});
+        d.Press(Input::kA);
+        d.Choose(s2Star);
+        d.Press(Input::kA);
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 10; ++f) d.Frame(0);
+        const uint8_t upgrades = w8(Ram::Player_NumberOfHealthUpgrades);
+        std::snprintf(what, sizeof what,
+                      "SMB2's own: paused (%s), [%s], a Mushroom and a Starman (%s): %u -> %u extra hearts, HP %02X (full: %02X), star %02X",
+                      paused ? "yes" : "no", shown.c_str(), unpaused ? "yes" : "no", before, upgrades, w8(Ram::Player_CurrentHP),
+                      r.bus.Read8(0x11CBEE + upgrades), w8(Ram::Player_StarPowerTimer));
+        Check(paused && own && unpaused && upgrades == before + 1 && w8(Ram::Player_CurrentHP) == r.bus.Read8(0x11CBEE + upgrades) &&
+                  w8(Ram::Player_StarPowerTimer) != 0 && r.save->Records().InventoryCount(0, s2Mushroom) == 0 &&
+                  r.save->Records().InventoryCount(0, s3Mushroom) == 1,
+              what);
+    }
+
+    // SMB3, its own Mario: its power-ups (not its map items, nor SMB1's),
+    // the Leaf by SMB3's own change, then the Tanooki Suit, which asks.
+    std::array<uint8_t, 256> smb3Palette{};
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_carousel_smb3"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        Randomizer::Store& store = r.save->Records();
+        for (int t = 0; t < 3; ++t) store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Randomizer::Smb3Suit::Tanooki)));
+        const bool in = EnterSmb3Panel(r, 0x2, 0x04); // 1-1
+        store.SetInventoryCount(0, s3Leaf, 1);
+        store.SetInventoryCount(0, s3Tanooki, 2);
+        store.SetInventoryCount(0, s3Frog, 1);
+        store.SetInventoryCount(0, s3Flower, 1);
+        store.SetInventoryCount(0, s3PWing, 1);
+        store.SetInventoryCount(0, s3Cloud, 1);
+        store.SetInventoryCount(0, s1Flower, 1);
+        CarouselDriver d{r};
+        d.invulnerable = true; // (1-1's Goombas reach him over the steps)
+        for (int f = 0; f < 60; ++f) d.Frame(0);
+        auto bb = [&]() { return r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp); };
+        const bool paused = in && d.Pause();
+        r.Shot("carousel_smb3_paused");
+        const std::string shown = d.Shown();
+        const bool own = d.ShowsExactly({s3Flower, s3Leaf, s3Frog, s3Tanooki}) && d.view.entries[2].verdict == PauseVerdict::Locked;
+        d.Choose(s3Leaf);
+        d.Press(Input::kA); // the Leaf: no prompt
+        const bool noAsk = d.view.ask == 0 && d.carousel.Pending().size() == 1;
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 90; ++f) d.Frame(0);
+        const uint8_t raccoon = bb();
+        std::copy_n(r.ppu.DebugCGRAM() + 0x100, 256, smb3Palette.begin());
+        std::snprintf(what, sizeof what,
+                      "SMB3's own Mario: paused (%s), its power-ups only [%s], a Leaf, unasked (%s), unpaused (%s): $BB %u, used up (%u), "
+                      "its map items and SMB1's Flower kept (%u %u %u)",
+                      paused ? "yes" : "no", shown.c_str(), noAsk ? "yes" : "no", unpaused ? "yes" : "no", raccoon, store.InventoryCount(0, s3Leaf),
+                      store.InventoryCount(0, s3PWing), store.InventoryCount(0, s3Cloud), store.InventoryCount(0, s1Flower));
+        Check(paused && own && noAsk && unpaused && raccoon == 3 && store.InventoryCount(0, s3Leaf) == 0 && store.InventoryCount(0, s3PWing) == 1 &&
+                  store.InventoryCount(0, s3Cloud) == 1 && store.InventoryCount(0, s1Flower) == 1,
+              what);
+        // The Tanooki Suit on raccoon Mario: nothing to lose, so no question.
+        auto useSuit = [&](uint16_t kind) {
+            d.Pause();
+            d.Choose(kind);
+            d.asked = 0;
+            d.Press(Input::kA);
+            const bool straight = d.asked == 0 && d.carousel.Pending().size() == 1;
+            d.Unpause();
+            for (int f = 0; f < 90; ++f) d.Frame(0);
+            return straight;
+        };
+        const bool tanookiStraight = useSuit(s3Tanooki);
+        std::snprintf(what, sizeof what, "SMB3: the Tanooki Suit on raccoon Mario does not ask (%s), makes him Tanooki ($BB %u), one used (%u left)",
+                      tanookiStraight ? "yes" : "no", bb(), store.InventoryCount(0, s3Tanooki));
+        Check(tanookiStraight && bb() == 5 && store.InventoryCount(0, s3Tanooki) == 1, what);
+        // A Fire Flower over the Tanooki Suit: allowed, and it asks first.
+        d.Pause();
+        const bool flowerUsable = d.Choose(s3Flower) && d.view.entries[static_cast<size_t>(d.view.cursor)].verdict == PauseVerdict::Use;
+        d.asked = 0;
+        d.Press(Input::kA);
+        const uint16_t askedFlower = d.asked;
+        const bool flowerWaitsNot = d.carousel.Pending().empty();
+        if (askedFlower != 0) Games::SMAS::UsePauseItem(*r.cart, d.carousel, askedFlower);
+        d.Unpause();
+        for (int f = 0; f < 90; ++f) d.Frame(0);
+        std::snprintf(what, sizeof what, "SMB3: a Fire Flower over the Tanooki Suit is allowed (%s), asks first (%s, nothing waiting: %s), then makes him fire ($BB %u), used up (%u)",
+                      flowerUsable ? "yes" : "no", askedFlower == s3Flower ? "yes" : "no", flowerWaitsNot ? "yes" : "no", bb(), store.InventoryCount(0, s3Flower));
+        Check(flowerUsable && askedFlower == s3Flower && flowerWaitsNot && bb() == 2 && store.InventoryCount(0, s3Flower) == 0, what);
+        // Fire to Tanooki again: no question either. Then, with the prompt
+        // turned off, the Frog Suit over the Tanooki Suit is used at once.
+        const bool fromFire = useSuit(s3Tanooki) && bb() == 5;
+        store.AddArchipelagoItem(0, MakeItem(3, ItemKind::Suit, static_cast<uint16_t>(Randomizer::Smb3Suit::Frog)));
+        d.askSuits = false;
+        const bool straight = useSuit(s3Frog);
+        Check(fromFire && straight && bb() == 4,
+              "SMB3: fire Mario to Tanooki without a question (" + std::string(fromFire ? "yes" : "no") +
+                  "); \"don't ask me again\": the Frog Suit over the Tanooki Suit used at once, $BB " + std::to_string(bb()));
+    }
+    {
+        // The same raccoon Mario by SMB3's own change ($0578), for the colours.
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_carousel_smb3_ref"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        for (int t = 0; t < 3; ++t) r.save->Records().AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+        const bool in = EnterSmb3Panel(r, 0x2, 0x04);
+        for (int f = 0; f < 60; ++f) r.Frame(0);
+        r.bus.Write8(0x7E0578, 0x04);
+        for (int f = 0; f < 120; ++f) r.Frame(0);
+        int differ = 0;
+        for (int b = 0; b < 256; ++b) differ += smb3Palette[static_cast<size_t>(b)] != r.ppu.DebugCGRAM()[0x100 + b];
+        Check(in && differ == 0, "SMB3: the carousel's raccoon Mario has the OBJ colours SMB3's own change gives (" + std::to_string(differ) +
+                                     " bytes differ)");
+    }
+
+    // SMB1's Mario as the guest in SMB3: SMB1's items, by SMB1's code.
+    {
+        Rig r;
+        const bool entered = EnterSmb3AsGuest(r, C::Smb1Mario, 0, "smas_randomizer_check_carousel_guest_smb3");
+        Randomizer::Store& store = r.save->Records();
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.AddArchipelagoItem(0, MakeItem(0, ItemKind::ProgressivePowerUp));
+        store.SetInventoryCount(0, s1Flower, 1);
+        store.SetInventoryCount(0, s3Leaf, 1);
+        CarouselDriver d{r};
+        for (int f = 0; f < 30; ++f) d.Frame(0);
+        const bool paused = entered && d.Pause();
+        const std::string shown = d.Shown();
+        const bool his = d.ShowsExactly({s1Flower}) && d.view.player && d.view.player->guest && d.view.player->game == 0;
+        d.Press(Input::kA);
+        const bool unpaused = d.Unpause();
+        for (int f = 0; f < 30; ++f) d.Frame(0);
+        uint8_t game = 0, character = 0;
+        Games::Guest::PlayerEngine* g = r.cart->DebugGuestPlayer(game, character);
+        std::snprintf(what, sizeof what, "SMB1's Mario in SMB3: paused (%s), [%s], a Flower (%s): fire (%u), SMB3's Leaf kept (%u)", paused ? "yes" : "no",
+                      shown.c_str(), unpaused ? "yes" : "no", g ? g->PowerUp() : 0xFF, store.InventoryCount(0, s3Leaf));
+        Check(paused && his && unpaused && g && g->PowerUp() == 2 && store.InventoryCount(0, s1Flower) == 0 && store.InventoryCount(0, s3Leaf) == 1,
+              what);
+    }
+}
+
 int main(int argc, char** argv) {
     if (std::getenv("SOUP_UNBUFFERED")) std::setvbuf(stdout, nullptr, _IONBF, 0); // (a crash's last line, debugging)
     for (int i = 1; i < argc; ++i) {
@@ -14427,6 +14903,8 @@ int main(int argc, char** argv) {
         CheckGuestPlayerSmb2Lifts();
     } else if (g_only == "smb2playtest") {
         CheckSmb2HostPlaytest();
+    } else if (g_only == "pausecarousel") {
+        CheckPauseCarousel();
     } else if (g_only == "devtoolsguest") {
         CheckDevToolsGuestPowerUp();
     } else if (g_only == "smb2host") {
@@ -14512,6 +14990,7 @@ int main(int argc, char** argv) {
         CheckSeedFixesCountedBox();
         CheckCountedBoxOff();
         CheckMultiGameChests();
+        CheckPauseCarousel();
         CheckItemSprites();
         CheckSmb3MapCurrent();
         CheckSmb3MapGraphs(-1);

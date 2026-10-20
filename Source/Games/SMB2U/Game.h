@@ -15,6 +15,7 @@
 #include "Games/SMB2U/RegisterMachine.h"
 #include "Games/Common/Foreign.h"
 #include "Games/Common/LevelSource.h"
+#include "Games/Common/PauseItems.h"
 #include "Core/PPU.h"
 #include "Randomizer/CheckTints.h"
 
@@ -280,6 +281,15 @@ public:
     // L+R+Select kills him, at a level frame the pause menu would allow and
     // outside a vase, the Hawkmouth or a screen exit. False: not now.
     bool KillForDeathLink();
+    // Not in the cartridge: the pause item carousel (Games/Common/PauseItems.h,
+    // docs/PAUSE_CAROUSEL_PLAN.md). Whether a level's pause menu is taking
+    // input; the game's own player (his power-up and star); a use, done at
+    // the first clean frame after the pause -- to a guest player through his
+    // engine -- false until then; and the carousel's sounds.
+    bool PauseMenuOpen() const;
+    Randomizer::PausePlayer PauseNativePlayer() const;
+    bool ApplyPauseItem(uint16_t kind);
+    void PlayPauseSound(PauseSound sound);
     // Not in the cartridge: subspace mushroom `which` (0 or 1) of the level
     // playing -- the content's, under the level shuffle -- was collected
     // (Sprites.cpp, the $3F mushroom's pickup). A check with
@@ -846,6 +856,7 @@ private:
     bool apLevelFrame_ = false;                 // a level frame ran this RunFrame (ApplyArchipelagoItem)
     bool pendingStarArmed_ = false;             // Options::pendingStar taken: star power once he can move
     uint8_t boxHearts_ = 0;                     // Options::pendingMushrooms taken: this level's extra containers
+    bool pauseMenuInput_ = false;               // the pause menu's CODE_118515 loop is running (PauseMenuOpen)
     std::vector<uint16_t> startEffectsUsed_;    // TakeStartEffectsUsed
     // The level shuffle (Randomizer.cpp): whether the level counters hold a
     // content level's, and the slot they stand in for. Armed once a game

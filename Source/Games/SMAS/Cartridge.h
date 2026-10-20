@@ -109,6 +109,17 @@ public:
     // null when its own player plays.
     Guest::PlayerEngine* DebugGuestPlayer(uint8_t& game, uint8_t& character);
 
+    // Not in the cartridge: the pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md,
+    // Games/Common/PauseItems.h). While the running game's level pause menu
+    // takes input: who it is for -- the guest player (his own game's terms)
+    // or the game's own player; none otherwise.
+    std::optional<Randomizer::PausePlayer> PauseCarouselPlayer();
+    // A use of inventory kind `kind`, at the running game's first clean frame
+    // after the pause; false until then (ask again each frame).
+    bool ApplyPauseItem(uint16_t kind);
+    // The carousel's sounds, on the running game's ports.
+    void PlayPauseSound(PauseSound sound);
+
     // --- Levels from other games (R4): the detour ----------------------
     // Not in the cartridge (docs/RANDOMIZER_PLAN.md §4.4). The running
     // game, the host, is frozen between frames: the whole machine is

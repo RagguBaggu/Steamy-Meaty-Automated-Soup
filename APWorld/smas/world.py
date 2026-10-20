@@ -275,10 +275,11 @@ class SMASWorld(World):
 
     def get_filler_item_name(self) -> str:
         """A game of the run, then one of its filler items (the catalogue's count-0 items), weighted: a 1-up 2,
-        a coin 3, ten coins 2, and SMB3's box items 3 between them (the user, 2026-10-01)."""
+        a coin 3, ten coins 2, and its box items 3 between them (the user, 2026-10-01) -- in every game, used from
+        its own pause menu (docs/PAUSE_CAROUSEL_PLAN.md) as well as SMB3's map box."""
         key = self.random.choice(self.run)
         names, weights = [], []
-        filler = [item for item in GAMES[key].items if item.count == 0 and self._filler_dealt(key, item)]
+        filler = [item for item in GAMES[key].items if item.count == 0]
         boxes = sum(1 for item in filler if item.kind == "inventory_item")
         for item in filler:
             if item.kind == "one_up":
@@ -292,13 +293,6 @@ class SMASWorld(World):
             names.append(item.name)
             weights.append(weight)
         return self.random.choices(names, weights)[0]
-
-    def _filler_dealt(self, key: str, item) -> bool:
-        """Another game's box item (the counted item box) only with SMB3 in the run: its box is the only view of
-        the inventory so far."""
-        if item.kind != "inventory_item" or key == "SMB3":
-            return True
-        return "SMB3" in self.run
 
     def _start_items(self) -> list[str]:
         """World 1 of every game in the run (docs/AP1_PLAN.md §10.4)."""

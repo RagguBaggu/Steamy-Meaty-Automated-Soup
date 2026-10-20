@@ -280,7 +280,7 @@ class TestFillerMix(SMASTestBase):
 
 
 class TestBoxItemsWithSmb3(SMASTestBase):
-    """Other games' box items (the counted item box) are filler only with SMB3 in the run."""
+    """Every game's box items (the counted item box) are filler with SMB3 in the run."""
     options = {"everything": True}
 
     def test_other_games_box_items_dealt(self) -> None:
@@ -291,12 +291,14 @@ class TestBoxItemsWithSmb3(SMASTestBase):
 
 
 class TestBoxItemsWithoutSmb3(SMASTestBase):
+    """And without it: each game's own pause menu uses them (docs/PAUSE_CAROUSEL_PLAN.md)."""
     options = {"games": ["SMB1", "Lost Levels"], "everything": True, "goal": "chosen_games", "goal_games": ["SMB1"]}
 
-    def test_no_box_items_without_smb3(self) -> None:
+    def test_box_items_without_smb3(self) -> None:
         names = {item.name for item in self.multiworld.itempool if item.player == self.player}
         for name in ("SMB1 Super Mushroom", "SMB1 Fire Flower", "SMB1 Starman", "Lost Levels Fire Flower"):
-            self.assertNotIn(name, names)
+            self.assertIn(name, names)
+        self.assertFalse(any(name.startswith(("SMB2 ", "SMB3 ")) for name in names), "only the run's games")
 
 
 class TestOneGame(SMASTestBase):

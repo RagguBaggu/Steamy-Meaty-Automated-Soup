@@ -110,6 +110,50 @@ Guest::PlayerEngine* Cartridge::DebugGuestPlayer(uint8_t& game, uint8_t& charact
     return guestDirector_.Identify(player, game, character) ? player : nullptr;
 }
 
+std::optional<Randomizer::PausePlayer> Cartridge::PauseCarouselPlayer() {
+    bool open = false;
+    Randomizer::PausePlayer native;
+    switch (ActiveGameX2()) {
+        case kGameX2SMB1: if (smb1_ && (open = smb1_->PauseMenuOpen())) native = smb1_->PauseNativePlayer(); break;
+        case kGameX2SMBLL: if (smbll_ && (open = smbll_->PauseMenuOpen())) native = smbll_->PauseNativePlayer(); break;
+        case kGameX2SMB2U: if (smb2u_ && (open = smb2u_->PauseMenuOpen())) native = smb2u_->PauseNativePlayer(); break;
+        case kGameX2SMB3: if (smb3_ && (open = smb3_->PauseMenuOpen())) native = smb3_->PauseNativePlayer(); break;
+        default: break;
+    }
+    if (!open) return std::nullopt;
+    uint8_t game = 0, character = 0;
+    if (const Guest::PlayerEngine* guest = DebugGuestPlayer(game, character)) {
+        Randomizer::PausePlayer p;
+        p.game = game;
+        p.character = character;
+        p.powerUp = guest->PowerUp();
+        p.star = guest->State().star;
+        p.guest = true;
+        return p;
+    }
+    return native;
+}
+
+bool Cartridge::ApplyPauseItem(uint16_t kind) {
+    switch (ActiveGameX2()) {
+        case kGameX2SMB1: return smb1_ && smb1_->ApplyPauseItem(kind);
+        case kGameX2SMBLL: return smbll_ && smbll_->ApplyPauseItem(kind);
+        case kGameX2SMB2U: return smb2u_ && smb2u_->ApplyPauseItem(kind);
+        case kGameX2SMB3: return smb3_ && smb3_->ApplyPauseItem(kind);
+        default: return false;
+    }
+}
+
+void Cartridge::PlayPauseSound(PauseSound sound) {
+    switch (ActiveGameX2()) {
+        case kGameX2SMB1: if (smb1_) smb1_->PlayPauseSound(sound); break;
+        case kGameX2SMBLL: if (smbll_) smbll_->PlayPauseSound(sound); break;
+        case kGameX2SMB2U: if (smb2u_) smb2u_->PlayPauseSound(sound); break;
+        case kGameX2SMB3: if (smb3_) smb3_->PlayPauseSound(sound); break;
+        default: break;
+    }
+}
+
 uint8_t Cartridge::ActiveGameX2() const {
     return bus_.Read8(kCurrentGameX2Address);
 }

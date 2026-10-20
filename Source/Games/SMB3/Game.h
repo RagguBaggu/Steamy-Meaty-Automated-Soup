@@ -16,6 +16,7 @@
 #include "Games/Guest/Player.h"
 #include "Games/Common/Foreign.h"
 #include "Games/Common/LevelSource.h"
+#include "Games/Common/PauseItems.h"
 #include "Games/SMB3/EnhancedSaveMap.h"
 #include "Randomizer/CheckTints.h"
 
@@ -436,6 +437,15 @@ public:
     // (CODE_27A547, which no star, shoe or statue stops) on its next frame
     // with him in control (DeathLinkCanKill); true once it has.
     bool KillForDeathLink();
+    // Not in the cartridge: the pause item carousel (Games/Common/PauseItems.h,
+    // docs/PAUSE_CAROUSEL_PLAN.md). Whether a level's pause menu is taking
+    // input; the game's own player (his power-up and star); a use, done at
+    // the first clean frame after the pause -- to a guest player through his
+    // engine -- false until then; and the carousel's sounds.
+    bool PauseMenuOpen() const;
+    Randomizer::PausePlayer PauseNativePlayer() const;
+    bool ApplyPauseItem(uint16_t kind);
+    void PlayPauseSound(PauseSound sound);
     // Archipelago's offer from the map's box (BoxOffer.h): pending until
     // answered. true: use the item up for the tier; false: keep it.
     const BoxOffer& PendingBoxOffer() const { return boxOffer_; }
@@ -952,7 +962,11 @@ private:
     bool levelFrame_ = false;       // the level loop reached the player's frame this RunFrame
     bool deathLinkPending_ = false; // KillForDeathLink asked; the loop kills at its next clean frame
     bool deathLinkApplied_ = false; // ... and has
+    uint16_t pauseItemPending_ = 0; // ApplyPauseItem asked (an inventory kind); the loop does it at its next clean frame
+    bool pauseItemApplied_ = false; // ... and has
+    bool PlayerUnderControl() const; // Randomizer.cpp: no death, exit, pause, freeze or animation under way
     bool DeathLinkCanKill();        // Randomizer.cpp
+    void DoPauseItem();             // Randomizer.cpp: the level loop's half of ApplyPauseItem
     void RestockBoxItems();         // Randomizer.cpp (Options::restock)
     void SyncCountedBox();          // Inventory.cpp (Options::countedBox)
     void UnpackCountedBox();        // Inventory.cpp: the box turned off, the counts back into 28 slots

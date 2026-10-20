@@ -1055,6 +1055,7 @@ Game::Next Game::LevelLoop_CODE_208CE5() {
             deathLinkApplied_ = true;
             ++deathLinkKills_;
         }
+        if (pauseItemPending_ != 0) DoPauseItem(); // not in the cartridge: the pause item carousel's use (Randomizer.cpp)
         GuestPlayerFrame(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
         RunLevelEngine(0x23BFA7, 0x00, 0x00, 0x00);
         GuestPlayerAfterFrame();

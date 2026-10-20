@@ -1516,6 +1516,15 @@ here.
   generator v12 into `Record::chestMap` (record layout 2). A seed fixes the
   box as the toggle stood when it was made (`Randomizer::kCountedBoxBit`,
   `UI::SeedCountedBox`): it is never switched mid-run. `--only countedbox`.
+  **The pause item carousel** (`docs/PAUSE_CAROUSEL_PLAN.md`, 2026-10-19,
+  Archipelago mode): under each game's level pause menu, the counted items
+  of the playing character's own game (a guest's are his game's; SMB3 shows
+  only its power-ups), L / R and A, a weaker item or one not unlocked
+  refused, taking off an SMB3 suit asking first. A use is applied by the game's own
+  pickup at its first clean frame after the pause and only then counted
+  down (`Randomizer/PauseCarousel.h`, `Games/SMAS/PauseCarousel.h`, each
+  game's `ApplyPauseItem`). The APWorld now deals every game's box items
+  in any run. `--only pausecarousel`.
 - `Source/Packs/` — content packs for the level/overworld editor (plan:
   `docs/EDITOR_PLAN.md`, E0 in progress since 2026-09-30). A pack is a
   folder (`pack.json` + `content.bin`) of levels in each game's own format.

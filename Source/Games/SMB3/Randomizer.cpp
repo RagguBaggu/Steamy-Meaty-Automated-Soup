@@ -41,6 +41,7 @@
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Items.h"
+#include "Randomizer/Inventory.h"
 
 namespace Games::SMB3 {
 
@@ -409,15 +410,18 @@ void Game::RandoRaiseWhiteHouse() {
 // airship boarding or wand grab, the world not stopped, not paused, and not a
 // Toad house or bonus room (tileset 7) or a spade game or duel ($0F up) --
 // the tests CODE_23C0E9's own controls and the pause menu make.
-bool Game::DeathLinkCanKill() {
-    const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+bool Game::PlayerUnderControl() const {
     return R8(Ram::Level_Player_DeathState) == 0 && R8(0x14) == 0 && R8(0x0713) == 0 && R8(0x0414) == 0 &&
            R8(0x0571) == 0 && R8(Ram::Level_Player_FreezePlayerTimer) == 0 &&
            R8(Ram::Level_Player_GoalWalkAnimationTimer) == 0 && R8(Ram::Level_Player_SizeChangeAnimationTimer) == 0 &&
            R8(Ram::Level_Player_SmokePuffAnimationTimer) == 0 && R8(Ram::Level_Player_BoardAirshipAnimationState) == 0 &&
            R8(0x07BE) < 0x03 && R8(0x9C) == 0 && R8(Ram::Level_Player_DisableControlsTimer) == 0 &&
-           R8(Ram::Level_PauseMenuStatus) == 0 && R8(0x037A) == 0 && tileset != 0x07 && tileset < 0x0F &&
-           guestPlayer_ == nullptr;
+           R8(Ram::Level_PauseMenuStatus) == 0 && R8(0x037A) == 0;
+}
+
+bool Game::DeathLinkCanKill() {
+    const uint8_t tileset = R8(Ram::Global_TilesetFromHeader);
+    return PlayerUnderControl() && tileset != 0x07 && tileset < 0x0F && guestPlayer_ == nullptr;
 }
 
 void Game::RestockBoxItems() {
@@ -936,6 +940,85 @@ void Game::RandoCharacterAtLevelEnd() {
     profileReports_.push_back({static_cast<uint8_t>(lookCharacter_), R8(0x0747 + player)});
     W8(0x0747 + player, playerPowerUpStash_);
     lookCharacter_ = -1;
+}
+
+// --- The pause item carousel (docs/PAUSE_CAROUSEL_PLAN.md) --------------------------
+
+bool Game::PauseMenuOpen() const {
+    // A level's pause menu (not the map's, which the carousel leaves alone,
+    // nor the world-select one) in its menu state: CODE_29EBF7's 2,
+    // CODE_29EC39, which reads the pad.
+    return !onMap_ && R8(Ram::Level_PauseMenuStatus) == 0x02 && R8(0x037A) != 0 &&
+           R8(Ram::WorldRollcall_OpenPauseMenuFlag) == 0;
+}
+
+Randomizer::PausePlayer Game::PauseNativePlayer() const {
+    Randomizer::PausePlayer p;
+    p.game = 3;
+    p.character = static_cast<uint8_t>(R8(Ram::Level_Player_CurrentCharacter) & 0x01);
+    p.powerUp = std::min<uint8_t>(R8(Ram::Level_Player_CurrentPowerUp), 0x06);
+    p.star = R8(Ram::Level_Player_StarPowerTimer) != 0;
+    return p;
+}
+
+bool Game::ApplyPauseItem(uint16_t kind) {
+    // As KillForDeathLink: asked here, done by the level loop on the fiber
+    // at its next clean frame (DoPauseItem), true on the call after.
+    if (std::exchange(pauseItemApplied_, false)) {
+        return true;
+    }
+    if (levelFrame_ && PlayerUnderControl()) {
+        pauseItemPending_ = kind;
+    }
+    return false;
+}
+
+void Game::DoPauseItem() {
+    const uint16_t kind = std::exchange(pauseItemPending_, 0);
+    if (kind == 0 || !PlayerUnderControl()) {
+        return;
+    }
+    const uint8_t item = Randomizer::InventoryKindItem(kind);
+    if (guestPlayer_ != nullptr) {
+        // His own game's item, by his own game's code.
+        if (item == Randomizer::kInventoryStarman) {
+            guestPlayer_->Give(Guest::Item::Star);
+        } else if (Randomizer::InventoryKindGame(kind) == 2) {
+            guestPlayer_->Give(Guest::Item::Mushroom);
+        } else {
+            guestPlayer_->SetPowerUp(static_cast<uint8_t>(Randomizer::PauseUsePowerUp(kind)));
+        }
+    } else if (item == Randomizer::kInventoryStarman) {
+        // As a Starman is touched (CODE_288D47), with Archipelago's time.
+        if (R8(Ram::Level_PSwitchTimer) == 0) W8(Ram::Global_MusicCh1, static_cast<uint8_t>(Def::LevelMusic_HaveStar));
+        W8(Ram::Level_Player_StarPowerTimer, options_.starTime >= 0 ? static_cast<uint8_t>(options_.starTime) : 0xE0);
+        W8(0x02C7, 0x00);
+        W8(0x02C6, 0x03);
+    } else {
+        // As a power-up is touched: $0578, the change CODE_23C261 makes next
+        // frame ($BB, $0747 and the palette, CODE_23C467), with the pickup's
+        // own show -- a Mushroom's grow on small Mario (CODE_288E98, the puff
+        // in the shoe), and for the rest the puff and its sound (CODE_288D72;
+        // the Leaf's CODE_289295 also ends a statue).
+        const uint8_t next = static_cast<uint8_t>(Randomizer::PauseUsePowerUp(kind));
+        W8(0x0578, static_cast<uint8_t>(next + 1));
+        if (next == 0x01 && R8(Ram::Level_Player_InKuriboShoeFlag) == 0) {
+            W8(Ram::Level_Player_SizeChangeAnimationTimer, 0x2F);
+        } else {
+            W8(Ram::Level_Player_SmokePuffAnimationTimer, 0x17);
+            W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_CarryItemToGoal));
+            W8(Ram::Level_Player_IsTanookiStatueTimer, 0x00);
+        }
+    }
+    pauseItemApplied_ = true;
+}
+
+void Game::PlayPauseSound(PauseSound sound) {
+    switch (sound) {
+        case PauseSound::Move: W8(Ram::Global_SoundCh3, kPauseSoundCoin); break;
+        case PauseSound::Use: W8(Ram::Global_SoundCh1, kPauseSoundGetPowerup); break;
+        case PauseSound::Refuse: W8(Ram::Global_SoundCh3, kPauseSoundWrong); break;
+    }
 }
 
 } // namespace Games::SMB3

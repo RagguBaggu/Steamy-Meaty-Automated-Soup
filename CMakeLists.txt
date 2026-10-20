@@ -60,6 +60,7 @@ add_library(smas_engine STATIC
     Source/Games/SMAS/SaveData.cpp
     Source/Games/SMAS/SaveModeOverlay.cpp
     Source/Games/SMAS/ArchipelagoItems.cpp
+    Source/Games/SMAS/PauseCarousel.cpp
     Source/Randomizer/Settings.cpp
     Source/Randomizer/Record.cpp
     Source/Randomizer/Generator.cpp
@@ -69,6 +70,7 @@ add_library(smas_engine STATIC
     Source/Randomizer/ArchipelagoRecords.cpp
     Source/Randomizer/Items.cpp
     Source/Randomizer/Inventory.cpp
+    Source/Randomizer/PauseCarousel.cpp
     Source/Games/SMB3/Inventory.cpp
     Source/Randomizer/Checks.cpp
     Source/Randomizer/CheckTints.cpp
@@ -351,6 +353,7 @@ add_executable(SMASPort
     Source/UI/Sections/Packs.cpp
     Source/UI/Archipelago.cpp
     Source/UI/ItemToasts.cpp
+    Source/UI/PauseCarousel.cpp
     Source/UI/ItemIcons.cpp
     Source/UI/Sections/DevTools.cpp
     Source/UI/Sections/DevWindows.cpp

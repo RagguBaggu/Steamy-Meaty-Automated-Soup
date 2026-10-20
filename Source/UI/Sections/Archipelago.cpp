@@ -20,6 +20,7 @@
 #include "UI/ItemToasts.h"
 #include "UI/CVar.h"
 #include "UI/Menu.h"
+#include "UI/PauseCarousel.h"
 #include "UI/SaveModes.h"
 #include "UI/UIContext.h"
 #include "UI/Widgets.h"
@@ -117,6 +118,12 @@ void DrawConnection(UI::UIContext& ctx) {
     if (ImGui::SmallButton("Preview a received item")) UI::PushSampleItemToasts();
     ImGui::SameLine();
     ImGui::TextDisabled("(the notice each item the multiworld sends you gets)");
+    // The pause item carousel's suit prompt (UI/PauseCarousel.h): its "don't
+    // ask me again" is undone here.
+    bool suitWarning = UI::CVarGetBool(UI::kCVarPauseSuitWarning, true);
+    if (ImGui::Checkbox("Ask before a pause-menu item takes off an SMB3 suit", &suitWarning)) {
+        UI::CVarSetBool(UI::kCVarPauseSuitWarning, suitWarning);
+    }
 
     // The server's messages and the connection's own.
     ImGui::Spacing();

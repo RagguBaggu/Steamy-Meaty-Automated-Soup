@@ -959,6 +959,7 @@ Game::PauseResult Game::PauseMenu_CODE_11848F() {
     W8(Ram::Level_UnknownPauseMenuTimer, 0x10);
     W8(0x0211, 0x00);
     W8(Ram::Level_PauseMenuOpenCloseFrameIndex, 0x04);
+    pauseMenuInput_ = true; // not in the cartridge: the pause item carousel (PauseMenuOpen)
     for (;;) { // CODE_118515
         WaitForVBlank_Global(FBlank::Keep);
         HandleLevelPauseMenuWindowingAndColorMath();
@@ -980,6 +981,7 @@ Game::PauseResult Game::PauseMenu_CODE_11848F() {
             Inc8(0x0211);
         }
     }
+    pauseMenuInput_ = false;
     W8(0x0231, 0x01); // CODE_11857E: close
     W8(0x0232, 0x00);
     do { // CODE_118586
