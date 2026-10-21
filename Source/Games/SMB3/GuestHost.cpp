@@ -41,6 +41,7 @@ constexpr uint32_t kDATA_21AAD0 = 0x21AAD0;  // the slope shapes per tile page (
 constexpr uint32_t kDATA_21AC0B = 0x21AC0B;  // the slope heights, 16 columns per shape
 constexpr uint32_t kDATA_21B016 = 0x21B016;  // the player's hitbox: small or ducking, big
 constexpr uint32_t kDATA_21B02D = 0x21B02D;  // the tail's X offset by facing
+constexpr uint32_t kDATA_21AFC3 = 0x21AFC3;  // a held sprite's X from him, by facing (CODE_279671)
 constexpr uint8_t kSoundContact = 0x02;      // Define_SMAS_Sound0060_Contact
 constexpr uint8_t kStompYSpeed = 0xC0;       // CODE_279A76
 constexpr uint32_t kCODE_23D83B = 0x23D83B;  // a kicked shell's block hit (CODE_2793E1's walls)
@@ -154,6 +155,8 @@ Guest::HostView Game::GuestHostView() const {
     p.width = R8(box + 1);
     p.y = levelCameraY + static_cast<uint8_t>(screenY + R8(box + 2));
     p.height = R8(box + 3);
+    // His 32-line frame stands on the ground (Y + $20); the box ends at $1E.
+    p.feet = (R8(Ram::Level_Player_YPosLo) | (R8(Ram::Level_Player_YPosHi) << 8)) + 0x20;
     p.big = big;
     p.ducking = ducking;
     p.facingRight = (R8(0xBD) & 0x40) != 0; // $40 on entering a level, facing right
@@ -162,6 +165,19 @@ Guest::HostView Game::GuestHostView() const {
     p.star = R8(Ram::Level_Player_StarPowerTimer) != 0;
     p.invulnerable = R8(Ram::Level_Player_HurtTimer) != 0 || R8(Ram::Level_Player_IsTanookiStatueTimer) != 0;
     p.present = R8(Ram::Level_Player_DeathState) == 0 && R8(0x0583) == 0 && R8(Ram::Level_Player_BehindLayer1Flag) == 0;
+    // SMB3's grab (a tester's report, 2026-10-19: he could not pick up other
+    // games' enemies): Y held ($40 of the held buttons, as SMB3 tests it),
+    // his hands free or holding a guest, not a frog, not in a shoe. What he
+    // holds is at CODE_279671's spot: in front of him by DATA_21AFC3 (by
+    // facing), $0D below his Y ($0F small).
+    const bool handsFree = guestCarrying_ || (R8(Ram::Level_Player_CarryingSomethingFlag) == 0 &&
+                                              R8(Ram::Level_Player_ShowCarryingAnimationFlag) == 0);
+    p.wantsCarry = (R8(Ram::Global_ControllerHold1) & 0x40) != 0 && handsFree && p.present &&
+                   R8(Ram::Level_Player_CurrentPowerUp) != 0x04 && R8(Ram::Level_Player_InKuriboShoeFlag) == 0;
+    const int marioX = R8(Ram::Level_Player_XPosLo) | (R8(Ram::Level_Player_XPosHi) << 8);
+    const int marioY = R8(Ram::Level_Player_YPosLo) | (R8(Ram::Level_Player_YPosHi) << 8);
+    p.carryX = marioX + static_cast<int8_t>(R8(kDATA_21AFC3 + (p.facingRight ? 0u : 1u)));
+    p.carryY = marioY + (big ? 0x0D : 0x0F);
     v.frozen = R8(0x9C) != 0;
     // The fireballs (CODE_27B8B9 tests the point (X+8, Y+$0E)) and, on its
     // swipe frames, the tail (CODE_27A5E1).
@@ -199,8 +215,24 @@ Guest::HostView Game::GuestHostView() const {
         e.id = slot;
         v.enemies.push_back(e);
     }
-    // A kicked shell: CODE_27A5BC's 16x16 box, its on-screen X at $07B4
-    // and Y at $07B3 ($FF: none this frame).
+    // A held (status 4) or kicked (5) sprite -- a shell, a stunned enemy --
+    // knocks over what it meets, as SMB3's own sprite-to-sprite pass has it
+    // do to SMB3's enemies: its 16x16 box. (A tester's report, 2026-10-19:
+    // SMB3's shells passed through the guests.)
+    for (uint8_t slot = 0; slot < 8; ++slot) {
+        const uint8_t status = R8(Ram::Level_NorSpr_CurrentStatus + slot);
+        if (status != 0x04 && status != 0x05) continue;
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Shell;
+        a.x = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+        a.y = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+        a.width = 0x10;
+        a.height = 0x10;
+        a.id = 0x100 + slot; // not used up
+        v.attacks.push_back(a);
+    }
+    // A block knocked sideways (sprite $1B, CODE_289112): CODE_27A5BC's
+    // 16x16 box, its on-screen X at $07B4 and Y at $07B3 ($FF: none).
     if (R8(0x07B3) != 0xFF) {
         Guest::Attack a;
         a.kind = Guest::Attack::Kind::Shell;
@@ -257,6 +289,12 @@ void Game::GuestFrame() {
     if (events.hurt) {
         RunLevelEngine(0x27A4C6, 0x00, 0x00, 0x00); // CODE_27A4C7
     }
+    // A guest in his hands: SMB3's carrying poses (the flag CODE_278FF4 copies
+    // into $06A5 next frame, as a held sprite of SMB3's own sets it), and
+    // its kick when he lets go.
+    guestCarrying_ = events.carrying;
+    if (events.carrying) W8(Ram::Level_Player_ShowCarryingAnimationFlag, 0x01);
+    if (events.letGo) W8(Ram::Level_Player_KickAnimationTimer, 0x0C);
     if (events.bounce) {
         W8(Ram::Level_Player_YSpeed, kStompYSpeed);
         W8(Ram::Global_SoundCh1, kSoundContact);

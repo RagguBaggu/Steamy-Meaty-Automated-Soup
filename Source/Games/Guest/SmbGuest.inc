@@ -145,6 +145,7 @@ void Game::GuestClear() {
     // Every sprite, popup, puff and hammer gone: the zero page and the
     // pages above it, then the level state again.
     std::fill(wram_, wram_ + 0x0800, uint8_t{0});
+    guestCarrySlot_ = -1; // (port state: nothing in the host player's hands)
     GuestInitialize();
 }
 
@@ -265,6 +266,8 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
     ComputeScreenPosition(0, 0);
     ComputeHitbox(0, 0);
 
+    GuestHeldShell(view, events);
+
     ResetSpriteOAM();
     for (uint8_t slot = 0; slot < kGuestSlots; ++slot) {
         unknownRAM009E_ = slot;
@@ -273,6 +276,8 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
         }
         DrawScoreSprite(slot);
     }
+    GuestHeldShellHits();
+    events.carrying = events.carrying || guestCarrySlot_ >= 0;
     ProcessContactSprites();
     ProcessCoinAndHammerSprites();
     if (view.slopeAt) {
@@ -291,7 +296,19 @@ void Game::GuestStep(const Guest::HostView& view, Guest::Events& events) {
                 continue;
             }
             const uint32_t box = kTblHitboxLeft + (slot + 1u) * 4u;
-            if (left > wram_[box + 2] || right < wram_[box] || top > wram_[box + 3] || bottom < wram_[box + 1]) {
+            if (attack.kind == Guest::Attack::Kind::Quake) {
+                // Not a box: standing on the host's ground (its box's bottom,
+                // world space, on a floor or a slope within 8 px: SMB1's
+                // enemy boxes stop short of their feet, a Goomba's by 4).
+                const int x = cameraX + (wram_[box] + wram_[box + 2]) / 2, feet = bandTop + wram_[box + 3];
+                bool grounded = false;
+                for (int y = feet; y <= feet + 8 && !grounded; ++y) {
+                    const Guest::Tile t = view.tileAt ? view.tileAt(x, y) : Guest::Tile::Empty;
+                    grounded = t == Guest::Tile::Solid || t == Guest::Tile::Top ||
+                               (view.slopeAt && Guest::SlopeFloor(view, x, y) >= 0 && Guest::SlopeFloor(view, x, y) <= y);
+                }
+                if (!grounded) continue;
+            } else if (left > wram_[box + 2] || right < wram_[box] || top > wram_[box + 3] || bottom < wram_[box + 1]) {
                 continue;
             }
             // A fireball kills as SMB1's own (the Buzzy Beetle is fireproof); a
@@ -431,10 +448,64 @@ void Game::GuestReportsShellHit(uint8_t slot) {
     guestEvents_->shellHits.push_back(p);
 }
 
+// The shell in the host player's hands (GuestPlayerGrabs): held at his carry
+// spot, its own motion stopped; kicked (SMB1's own kick, away from him) when
+// he lets go; dropped when it cannot be held (he is hurt or gone, or it woke
+// up and walked off).
+void Game::GuestHeldShell(const Guest::HostView& view, Guest::Events& events) {
+    if (guestCarrySlot_ < 0) return;
+    const auto slot = static_cast<uint8_t>(guestCarrySlot_);
+    const uint8_t status = SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot);
+    const bool stillShell = SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) != 0 && (status & 0xA0) == 0 &&
+                            (status & 0x07) >= 0x02;
+    const Guest::PlayerView& p = view.player;
+    if (!stillShell || !p.present || p.invulnerable) {
+        guestCarrySlot_ = -1;
+        return;
+    }
+    // (An SMB1 shell's Y is its 24-pixel Koopa's top, the shell drawn in the
+    // lower 16.)
+    const int y = 0x100 + (p.carryY - 0x08 - guestCameraY_);
+    SlotWrite(kRAM_NorSpr_XPosLo, slot, static_cast<uint8_t>(p.carryX));
+    SlotWrite(kRAM_NorSpr_XPosHi, slot, static_cast<uint8_t>(p.carryX >> 8));
+    SlotWrite(kRAM_NorSpr_YPosLo, slot, static_cast<uint8_t>(y));
+    SlotWrite(kRAM_NorSpr_YPosHi, slot, static_cast<uint8_t>(y >> 8));
+    SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+    SlotWrite(kRAM_NorSpr_YSpeed, slot, 0x00);
+    if (!p.wantsCarry) {
+        guestCarrySlot_ = -1;
+        KickShell(slot, status);
+        events.kick = true;
+        events.letGo = true;
+    }
+}
+
+// SMB3's held shell knocks over an enemy it touches, and goes itself (the
+// guest player's rule, GuestPlayerCarryHits).
+void Game::GuestHeldShellHits() {
+    if (guestCarrySlot_ < 0) return;
+    const auto shell = static_cast<uint8_t>(guestCarrySlot_);
+    const uint8_t* a = wram_ + kTblHitboxLeft + (shell + 1u) * 4u;
+    for (uint8_t slot = 0; slot < kGuestSlots - 1; ++slot) {
+        if (slot == shell || SlotRead(kRAM_NorSpr_SpriteSlotExistsFlag, slot) == 0 ||
+            (SlotRead(kRAM_NorSpr_SpriteStatusFlags, slot) & 0x20) != 0 ||
+            SlotRead(kRAM_NorSpr_SpriteID, slot) >= kSpriteID_PulleyGirderPlatform) {
+            continue;
+        }
+        const uint8_t* b = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;
+        if (a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1]) continue;
+        KillSprite(slot);
+        KillSprite(shell);
+        guestCarrySlot_ = -1;
+        return;
+    }
+}
+
 void Game::GuestHazards(std::vector<Guest::Attack>& out) const {
-    // Kicked shells: their hitboxes, band screen space.
+    // Kicked shells, and one in the host player's hands: their hitboxes,
+    // band screen space.
     for (uint8_t slot = 0; slot < kGuestSlots; ++slot) {
-        if (!GuestKickedShell(slot)) {
+        if (!GuestKickedShell(slot) && static_cast<int>(slot) != guestCarrySlot_) {
             continue;
         }
         const uint8_t* box = wram_ + kTblHitboxLeft + (slot + 1u) * 4u;

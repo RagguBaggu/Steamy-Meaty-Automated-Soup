@@ -2366,6 +2366,48 @@ bool EnterSmb1OneOne(Rig& r, const Randomizer::Record& rec, const fs::path& dir)
     return WaitInLevel(r, 1200);
 }
 
+// A tester's report (2026-10-19): SMB3's Bloopers could not swim up in SMB1's
+// and The Lost Levels' water levels. CODE_28E654 moves one up only while
+// $06B7 (in water) is set, from a water tile under it; the guest's level was
+// air. SMB1's 2-2 with an SMB3 Blooper under Mario: having sunk, it pulses up
+// at him.
+void CheckGuestBlooperSwims() {
+    std::printf("\n-- SMB3's Blooper as a guest in SMB1's water --\n");
+    // (No enemy shuffle: the Blooper is the only guest on screen.)
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, {}, 5);
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_guest_blooper"))) return;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x02, 0x01, 0x01); // 2-2
+    for (int f = 0; f < 1200 && Wram(r, 0x0770) == 0x00; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    const bool inLevel = WaitInLevel(r, 1200);
+    for (int f = 0; f < 60; ++f) {
+        r.bus.Write8(0x7E07AE, 0x08);
+        r.Frame(0);
+    }
+    const bool water = inLevel && Wram(r, 0x005C) == 0x00; // Level_CurrentLevelType: water
+    const int marioX = (Wram(r, 0x0078) << 8) | Wram(r, 0x0219);
+    const bool spawned = water && r.cart->Smb1().DebugSpawnGuest(3, 0x62, marioX + 0x50, 0x80);
+    int deepest = -1, rise = 0, frames = 0;
+    for (int f = 0; f < 300 && spawned; ++f) {
+        r.bus.Write8(0x7E07AE, 0x08); // (unhittable)
+        r.Frame(0);
+        int top = 9999;
+        for (const auto& o : r.ppu.GuestObjs()) top = std::min<int>(top, o.y);
+        if (top == 9999) continue;
+        ++frames;
+        // (It sinks first: SMB3's Blooper pulses up from where it has sunk to.)
+        deepest = std::max(deepest, top);
+        rise = std::max(rise, deepest - top);
+    }
+    char what[200];
+    std::snprintf(what, sizeof what, "SMB1's 2-2 (underwater: %s): an SMB3 Blooper spawned under Mario swims up at him (up %d px from its lowest, line %d; %d frames)",
+                  water ? "yes" : "no", rise, deepest, frames);
+    Check(spawned && frames > 100 && rise >= 24, what);
+}
+
 void CheckSmb3GuestsInSmb1() {
     std::printf("\n-- SMB3's enemies as guests in SMB1's 1-1 --\n");
     Randomizer::GameSettings all;
@@ -2511,6 +2553,50 @@ void CheckSmb2uGuestsInSmb1() {
                       rodeFrames, endX - startX, hurt ? "HURT" : "yes");
         Check(rodeFrames > 80 && endX != startX && !hurt, what);
     }
+}
+
+// A tester's report (2026-10-19): SMB1's and The Lost Levels' Mario did not
+// stand on SMB3's Para-Beetles (the Parabuzzy, $9F) but died to them. Dropped
+// onto one flying over 1-1, he rides it, unhurt.
+void CheckGuestParabuzzyRide() {
+    std::printf("\n-- SMB3's Para-Beetle as a guest in SMB1's 1-1: ridden --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    auto marioX = [](Rig& r) { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+    Rig r;
+    int rodeFrames = 0, groundY = 0, startX = 0, endX = 0;
+    bool hurt = false, spawned = false;
+    if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_parabuzzy_ride"))) {
+        for (int f = 0; f < 20; ++f) r.Frame(0);
+        groundY = Wram(r, 0x0237); // standing on 1-1's ground
+        const int x = marioX(r) + 72;
+        spawned = r.cart->Smb1().DebugSpawnGuest(3, 0x9F, x, 0x90); // flying over the ground
+        for (int f = 0; f < 4; ++f) r.Frame(0);
+        // Over it, falling.
+        int beetleX = x;
+        if (!r.ppu.GuestObjs().empty()) beetleX = ((Wram(r, 0x071A) << 8) | Wram(r, 0x071C)) + r.ppu.GuestObjs()[0].x;
+        r.bus.Write8(0x7E0078, static_cast<uint8_t>(beetleX >> 8));
+        r.bus.Write8(0x7E0219, static_cast<uint8_t>(beetleX));
+        r.bus.Write8(0x7E0237, 0x50);
+        r.bus.Write8(0x7E00A0, 0x02);
+        for (int f = 0; f < 150; ++f) {
+            r.Frame(0);
+            hurt = hurt || Wram(r, 0x000F) != 0x08;
+            const int y = Wram(r, 0x0237);
+            if (f == 60) {
+                startX = marioX(r);
+                r.Shot("parabuzzy_ride_in_smb1");
+            }
+            if (f >= 60 && y <= groundY - 24 && Wram(r, 0x00BB) == 1) ++rodeFrames;
+        }
+        endX = marioX(r);
+    }
+    char what[220];
+    std::snprintf(what, sizeof what,
+                  "Mario dropped onto it (spawned: %s) stands on it: %d of 90 frames well above the ground, carried %d px, unhurt (%s)",
+                  spawned ? "yes" : "no", rodeFrames, endX - startX, hurt ? "HURT" : "yes");
+    Check(spawned && rodeFrames > 80 && endX != startX && !hurt, what);
 }
 
 void CheckGuestAttacks() {
@@ -3657,6 +3743,403 @@ SlopeWalk WalkGuestOverSlopes(uint8_t guestGame, uint8_t guestId, int marioX, in
     return w;
 }
 
+// A tester's report (2026-10-19): big SMB3 Mario walked through SMB2's
+// enemies with his lower tile and was hurt only by his upper one. Stands him
+// still on 1-2's start, small or big, and walks an SMB2 Shy Guy into him.
+struct GuestTouch {
+    bool ok = false;
+    int hurtFrame = -1;   // the first frame he was hurt
+    int touchFrame = -1;  // the first frame the guest's drawing overlapped his box
+    int overlapFrames = 0;
+};
+GuestTouch TouchGuestOnFlat(uint8_t powerUp, uint8_t guestGame, uint8_t guestId, bool log) {
+    namespace Ram = Games::SMB3::Ram;
+    GuestTouch t;
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_guest_touch"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    if (!EnterSmb3Panel(h, 0x2, 0x08)) return t;
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto get = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | a); };
+    for (int f = 0; f < 90; ++f) {
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00); // 1-2's own
+        put(Ram::Level_Player_CurrentPowerUp, powerUp);
+        h.Frame(0);
+    }
+    Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+    const int feet = v.player.y + v.player.height;
+    if (!h.cart->Smb3().DebugSpawnGuest(guestGame, guestId, v.player.x + 72, feet - 16)) return t;
+    t.ok = true;
+    for (int f = 0; f < 240 && t.hurtFrame < 0; ++f) {
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00);
+        h.Frame(0);
+        v = h.cart->Smb3().DebugGuestHostView();
+        const auto& p = v.player;
+        int left = 9999, right = -9999, top = 9999, bottom = -9999;
+        for (const auto& o : h.ppu.GuestObjs()) {
+            const int size = o.large ? 16 : 8, ox = (o.x < -128 ? o.x + 512 : o.x) + v.cameraX, oy = o.y + v.cameraY;
+            left = std::min(left, ox), right = std::max(right, ox + size);
+            top = std::min(top, oy), bottom = std::max(bottom, oy + size);
+        }
+        const bool overlap = left < p.x + p.width && right > p.x && top < p.y + p.height && bottom > p.y;
+        if (overlap) {
+            ++t.overlapFrames;
+            if (t.touchFrame < 0) t.touchFrame = f;
+        }
+        const bool hurt = get(Ram::Level_Player_HurtTimer) != 0 || get(Ram::Level_Player_CurrentPowerUp) != powerUp ||
+                          get(Ram::Level_Player_DeathState) != 0;
+        if (log && (overlap || hurt)) {
+            std::printf("  [touch p%u] f%d mario box x %d-%d y %d-%d, guest drawn x %d-%d y %d-%d%s\n", powerUp, f, p.x,
+                        p.x + p.width, p.y, p.y + p.height, left, right, top, bottom, hurt ? "  HURT" : "");
+        }
+        if (hurt) t.hurtFrame = f;
+    }
+    return t;
+}
+
+// Tester's reports (2026-10-19): in SMB3's and SMB2's levels, kicked shells
+// passed through guests of another game, and SMB2's POW left them alone.
+// One guest on 1-2's flat start, Mario held back and unhittable; then a shell
+// rolled at it (or nothing, the control). Knocked over, a guest falls away:
+// its sprites leave the screen.
+enum class ShellSource { None, Smb3Own, Smb1Koopa, SmbllKoopa };
+struct ShellScene {
+    bool ok = false;
+    bool knocked = false; // a guest killed (the Director's count), the target, not the shell
+    int frames = 0;
+};
+ShellScene Smb3ShellScene(ShellSource source, uint8_t guestGame, uint8_t guestId, bool log) {
+    namespace Ram = Games::SMB3::Ram;
+    ShellScene s;
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_guest_shells"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    if (!EnterSmb3Panel(h, 0x2, 0x08)) return s;
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto hold = [&] {
+        for (uint32_t slot = 0; slot < 8; ++slot) {
+            if (source == ShellSource::Smb3Own && slot == 0) continue; // (the shell)
+            put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00); // 1-2's own
+        }
+        put(Ram::Level_Player_HurtTimer, 0x10);
+    };
+    for (int f = 0; f < 90; ++f) {
+        hold();
+        h.Frame(0);
+    }
+    Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+    const int feet = v.player.y + v.player.height + 2, guestX = v.player.x + 120;
+    if (!h.cart->Smb3().DebugSpawnGuest(guestGame, guestId, guestX, feet - 16)) return s;
+    for (int f = 0; f < 30; ++f) {
+        hold();
+        h.Frame(0);
+    }
+    if (source == ShellSource::Smb1Koopa || source == ShellSource::SmbllKoopa) {
+        // A guest's green Koopa just ahead: dropped onto, it is a shell, and a
+        // walk into it from the left kicks it right, at the guest.
+        const int koopaX = v.player.x + 40;
+        if (!h.cart->Smb3().DebugSpawnGuest(source == ShellSource::Smb1Koopa ? 0 : 1, 0x00, koopaX, feet - 16)) return s;
+        auto clearOwn = [&] {
+            for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00);
+        };
+        for (int f = 0; f < 4; ++f) {
+            clearOwn();
+            put(Ram::Level_Player_HurtTimer, 0x10);
+            h.Frame(0);
+        }
+        const int marioX = koopaX - 4, marioY = feet - 0x20 - 0x30;
+        put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(marioX));
+        put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(marioX >> 8));
+        put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(marioY));
+        put(Ram::Level_Player_YPosHi, static_cast<uint8_t>(marioY >> 8));
+        put(Ram::Level_Player_YSpeed, 0x30);
+        put(Ram::Level_Player_HurtTimer, 0x00);
+        for (int f = 0; f < 40; ++f) {
+            clearOwn();
+            h.Frame(0);
+        }
+        const int backX = koopaX - 0x18;
+        put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(backX));
+        put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(backX >> 8));
+        for (int f = 0; f < 20; ++f) {
+            clearOwn();
+            h.Frame(Input::kRight);
+        }
+    }
+    if (source == ShellSource::Smb3Own) {
+        // A green Koopa's shell, kicked (status 5), rolling right at it.
+        const int x = v.player.x + 40, y = feet - 16;
+        put(Ram::Level_NorSpr_SpriteID, 0x6C);
+        put(Ram::Level_NorSpr_XPosLo, static_cast<uint8_t>(x));
+        put(Ram::Level_NorSpr_XPosHi, static_cast<uint8_t>(x >> 8));
+        put(Ram::Level_NorSpr_YPosLo, static_cast<uint8_t>(y));
+        put(Ram::Level_NorSpr_YPosHi, static_cast<uint8_t>(y >> 8));
+        put(Ram::Level_NorSpr_XSpeed, 0x30);
+        put(Ram::Level_NorSpr_CurrentStatus, 0x05);
+    }
+    s.ok = !h.ppu.GuestObjs().empty();
+    const int killedBefore = h.cart->DebugGuestDirector().DebugKilled();
+    for (int f = 0; f < 150 && s.ok && !s.knocked; ++f) {
+        hold();
+        h.Frame(0);
+        ++s.frames;
+        v = h.cart->Smb3().DebugGuestHostView();
+        int top = 9999, minX = 9999;
+        for (const auto& o : h.ppu.GuestObjs()) {
+            top = std::min<int>(top, o.y);
+            minX = std::min<int>(minX, o.x);
+        }
+        if (log && (f % 10 == 0)) {
+            std::printf("  [shells] f%d guests %zu top %d x %d, shell st %02X x %d, $07B3 %02X\n", f, h.ppu.GuestObjs().size(), top,
+                        minX, h.bus.Read8(0x7E0000u | Ram::Level_NorSpr_CurrentStatus),
+                        h.bus.Read8(0x7E0000u | Ram::Level_NorSpr_XPosLo) | (h.bus.Read8(0x7E0000u | Ram::Level_NorSpr_XPosHi) << 8),
+                        h.bus.Read8(0x7E0000u | 0x07B3));
+        }
+        s.knocked = h.cart->DebugGuestDirector().DebugKilled() > killedBefore;
+    }
+    return s;
+}
+
+// SMB2's 4-1, flattened, the player held unhittable, two guests on the
+// ground ahead (an SMB1 Goomba and an SMB3 Goomba); a POW's shake (as its
+// landing sets Level_ShakeLayer1Timer) or none. Returns the guests killed.
+void FlattenSmb2(Rig& r, int feetRow, bool clearSprites); // (below)
+int Smb2PowScene(bool pow) {
+    namespace Ram = Games::SMB2U::Ram;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_guest_pow"))) return -1;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x03, 0x00); // 4-1
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 2; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    auto peek = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
+    for (int f = 0; f < 400 && peek(0x0099) != 0; ++f) r.Frame(0); // he falls onto the ground
+    const int feet = (peek(Ram::Player_YPosLo) | (peek(Ram::Player_YPosHi) << 8)) + 0x20;
+    const int feetRow = ((peek(Ram::Player_YPosLo) + 0x20) >> 4) & 0x0F;
+    auto hold = [&] {
+        FlattenSmb2(r, feetRow, true);
+        r.bus.Write8(0x7E0000u | Ram::Player_HurtTimer, 0x20);
+    };
+    for (int f = 0; f < 30; ++f) {
+        hold();
+        r.Frame(0);
+    }
+    const int x = peek(Ram::Player_XPosLo) | (peek(Ram::Player_XPosHi) << 8);
+    if (!r.cart->Smb2u().DebugSpawnGuest(0, 0x06, x + 0x60, feet - 0x10) ||
+        !r.cart->Smb2u().DebugSpawnGuest(3, 0x72, x + 0x90, feet - 0x10)) {
+        return -1;
+    }
+    for (int f = 0; f < 30; ++f) {
+        hold();
+        r.Frame(0);
+    }
+    if (r.ppu.GuestObjs().empty()) return -1;
+    const int before = r.cart->DebugGuestDirector().DebugKilled();
+    if (pow) r.bus.Write8(0x7E0000u | Ram::Level_ShakeLayer1Timer, 0x20);
+    for (int f = 0; f < 150; ++f) {
+        hold();
+        r.Frame(0);
+    }
+    return r.cart->DebugGuestDirector().DebugKilled() - before;
+}
+
+// A tester's report (2026-10-19): SMB3's Mario could not grab SMB1's or SMB2's
+// enemies in SMB3's levels. SMB3's side grab: Y held, he walks into a still
+// shell (stomped from a guest Koopa) or an SMB2 Shy Guy and holds it, walks
+// with it, and lets go: a shell is kicked (into an SMB2 Shy Guy further on), the
+// Shy Guy thrown.
+struct GrabScene {
+    bool ok = false;
+    int heldFrames = 0;     // frames he showed the carry pose with it at his hands
+    bool lifted = false;    // it left with him (its sprites' X followed his)
+    bool goneAhead = false; // let go: it moved off ahead of him
+    bool killed = false;    // a guest knocked over after the let-go (the kicked shell's target)
+};
+GrabScene Smb3GrabScene(uint8_t game, uint8_t id, bool shell, bool holdY, bool log) {
+    namespace Ram = Games::SMB3::Ram;
+    GrabScene g;
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_guest_grab"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    if (!EnterSmb3Panel(h, 0x2, 0x04)) return g; // 1-1: flat ground from the start
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto get = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | a); };
+    auto clearOwn = [&] {
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00);
+    };
+    auto marioX = [&] { return get(Ram::Level_Player_XPosLo) | (get(Ram::Level_Player_XPosHi) << 8); };
+    for (int f = 0; f < 90; ++f) {
+        clearOwn();
+        put(Ram::Level_Player_HurtTimer, 0x10);
+        h.Frame(0);
+    }
+    Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+    const int feet = v.player.y + v.player.height + 2;
+    const int thingX = v.player.x + 40;
+    if (!h.cart->Smb3().DebugSpawnGuest(game, id, thingX, feet - 16)) return g;
+    if (shell && !h.cart->Smb3().DebugSpawnGuest(2, 0x01, v.player.x + 170, feet - 16)) return g; // the kick's target
+    for (int f = 0; f < 4; ++f) {
+        clearOwn();
+        put(Ram::Level_Player_HurtTimer, 0x10);
+        h.Frame(0);
+    }
+    if (shell) {
+        // Dropped onto the Koopa: a shell.
+        const int marioY = feet - 0x20 - 0x30;
+        put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(thingX - 4));
+        put(Ram::Level_Player_XPosHi, static_cast<uint8_t>((thingX - 4) >> 8));
+        put(Ram::Level_Player_YPosLo, static_cast<uint8_t>(marioY));
+        put(Ram::Level_Player_YPosHi, static_cast<uint8_t>(marioY >> 8));
+        put(Ram::Level_Player_YSpeed, 0x30);
+        put(Ram::Level_Player_HurtTimer, 0x00);
+        for (int f = 0; f < 40; ++f) {
+            clearOwn();
+            h.Frame(0);
+        }
+    }
+    // Back to its left, then into it -- Y held or not.
+    const int backX = thingX - 0x1C;
+    put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(backX));
+    put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(backX >> 8));
+    put(Ram::Level_Player_HurtTimer, 0x00);
+    const uint16_t y = holdY ? Input::kY : 0;
+    for (int f = 0; f < 16; ++f) {
+        clearOwn();
+        h.Frame(static_cast<uint16_t>(Input::kRight | y));
+    }
+    g.ok = !h.ppu.GuestObjs().empty();
+    // Walking on with it (a held shell knocks over what it meets, as SMB3's
+    // does: the kills count from here).
+    const int killedBefore = h.cart->DebugGuestDirector().DebugKilled();
+    const int startX = marioX();
+    int thingStart = 9999;
+    for (const auto& o : h.ppu.GuestObjs()) thingStart = std::min<int>(thingStart, o.x);
+    for (int f = 0; f < 40; ++f) {
+        clearOwn();
+        h.Frame(static_cast<uint16_t>(Input::kRight | y));
+        v = h.cart->Smb3().DebugGuestHostView();
+        bool atHands = false;
+        for (const auto& o : h.ppu.GuestObjs()) {
+            const int ox = o.x + v.cameraX;
+            atHands = atHands || std::abs(ox - v.player.carryX) <= 12;
+        }
+        if (get(Ram::Level_Player_CarryingSomethingFlag) != 0 && atHands) ++g.heldFrames;
+        if (log && f % 8 == 0) {
+            std::printf("  [grab] f%d mario %d carry %d,%d flag %u objs %zu first x %d\n", f, marioX(), v.player.carryX, v.player.carryY,
+                        get(Ram::Level_Player_CarryingSomethingFlag), h.ppu.GuestObjs().size(),
+                        h.ppu.GuestObjs().empty() ? -1 : h.ppu.GuestObjs()[0].x + v.cameraX);
+        }
+    }
+    int thingNow = 9999;
+    for (const auto& o : h.ppu.GuestObjs()) thingNow = std::min<int>(thingNow, o.x);
+    g.lifted = marioX() - startX > 16 && thingNow - thingStart > 16;
+    // Let go (not blinking: a hurt player drops what he holds): it leaves
+    // ahead of him -- the thing he held, near his hands' height, and not the
+    // shell's target further on.
+    const int letGoX = marioX();
+    const int handsY = v.player.carryY - v.cameraY;
+    int heldX = 9999;
+    for (const auto& o : h.ppu.GuestObjs()) {
+        if (std::abs(o.x + v.cameraX - v.player.carryX) <= 16) heldX = std::min(heldX, o.x + v.cameraX);
+    }
+    for (int f = 0; f < 150; ++f) {
+        clearOwn();
+        h.Frame(0);
+        v = h.cart->Smb3().DebugGuestHostView();
+        for (const auto& o : h.ppu.GuestObjs()) {
+            const int ox = o.x + v.cameraX;
+            g.goneAhead = g.goneAhead || (heldX != 9999 && ox > heldX + 0x30 && ox > letGoX + 0x30 && std::abs(o.y - handsY) <= 0x30 &&
+                                          f < 40);
+        }
+        if (log && f % 6 == 0) {
+            std::printf("  [let go] f%d mario %d want %d objs %zu:", f, marioX(), v.player.wantsCarry ? 1 : 0, h.ppu.GuestObjs().size());
+            for (const auto& o : h.ppu.GuestObjs()) std::printf(" %d,%d", o.x + v.cameraX, o.y);
+            std::printf("\n");
+        }
+    }
+    g.killed = h.cart->DebugGuestDirector().DebugKilled() > killedBefore;
+    return g;
+}
+
+void CheckGuestGrabs() {
+    std::printf("\n-- SMB3's grab: other games' enemies in SMB3 Mario's hands --\n");
+    const bool log = std::getenv("SOUP_GUEST_GRAB") != nullptr;
+    struct Case {
+        uint8_t game, id;
+        bool shell;
+        const char* name;
+    };
+    const Case cases[] = {{0, 0x00, true, "an SMB1 green Koopa's shell"},
+                          {1, 0x00, true, "a Lost Levels green Koopa's shell"},
+                          {2, 0x01, false, "an SMB2 Shy Guy"}};
+    for (const Case& c : cases) {
+        const GrabScene held = Smb3GrabScene(c.game, c.id, c.shell, true, log);
+        char what[260];
+        std::snprintf(what, sizeof what,
+                      "SMB3's 1-1: Y held, he walks into %s and holds it (%d of 40 frames at his hands, carried along: %s), "
+                      "and lets go of it: off ahead of him (%s)%s",
+                      c.name, held.heldFrames, held.lifted ? "yes" : "no", held.goneAhead ? "yes" : "no",
+                      c.shell ? (held.killed ? ", the Shy Guy ahead knocked over" : ", the Shy Guy ahead NOT hit") : "");
+        Check(held.ok && held.heldFrames >= 36 && held.lifted && held.goneAhead && (!c.shell || held.killed), what);
+    }
+    const GrabScene none = Smb3GrabScene(2, 0x01, false, false, log);
+    char what[200];
+    std::snprintf(what, sizeof what, "SMB3's 1-1: without Y, walking into an SMB2 Shy Guy picks nothing up (%d frames held)", none.heldFrames);
+    Check(none.heldFrames == 0, what);
+}
+
+void CheckGuestShells() {
+    std::printf("\n-- Kicked shells and POWs against guests of another game --\n");
+    const bool log = std::getenv("SOUP_GUEST_SHELLS") != nullptr;
+    struct Target {
+        uint8_t game, id;
+        const char* name;
+    };
+    const Target targets[] = {{0, 0x06, "an SMB1 Goomba"}, {2, 0x01, "an SMB2 Shy Guy"}};
+    for (const Target& t : targets) {
+        const ShellScene none = Smb3ShellScene(ShellSource::None, t.game, t.id, log);
+        const ShellScene own = Smb3ShellScene(ShellSource::Smb3Own, t.game, t.id, log);
+        char what[240];
+        std::snprintf(what, sizeof what, "SMB3's 1-2: %s as a guest stays up with no shell (%s), and SMB3's own kicked shell knocks it over (%s, %d frames)",
+                      t.name, none.ok && !none.knocked ? "yes" : "no", own.knocked ? "yes" : "no", own.frames);
+        Check(none.ok && !none.knocked && own.ok && own.knocked, what);
+        for (const ShellSource source : {ShellSource::Smb1Koopa, ShellSource::SmbllKoopa}) {
+            const ShellScene guest = Smb3ShellScene(source, t.game, t.id, log);
+            std::snprintf(what, sizeof what, "SMB3's 1-2: %s as a guest, %s green Koopa's shell kicked at it knocks it over (%s, %d frames)",
+                          t.name, source == ShellSource::Smb1Koopa ? "an SMB1" : "a Lost Levels", guest.knocked ? "yes" : "no", guest.frames);
+            Check(guest.ok && guest.knocked, what);
+        }
+    }
+    const int calm = Smb2PowScene(false), shaken = Smb2PowScene(true);
+    char what[200];
+    std::snprintf(what, sizeof what, "SMB2's 4-1: an SMB1 and an SMB3 Goomba as guests on the ground -- none killed without a POW (%d), both by its shake (%d)",
+                  calm, shaken);
+    Check(calm == 0 && shaken == 2, what);
+}
+
+void CheckGuestTouchBySize() {
+    std::printf("\n-- SMB3 as host: a guest enemy walking into Mario hurts him, small or big --\n");
+    const bool log = std::getenv("SOUP_GUEST_TOUCH") != nullptr;
+    struct Walker {
+        uint8_t game, id;
+        const char* name;
+    };
+    const Walker walkers[] = {{2, 0x01, "an SMB2 Shy Guy"}, {0, 0x06, "an SMB1 Goomba"}, {1, 0x06, "a Lost Levels Goomba"}};
+    for (const Walker& w : walkers) {
+        for (const uint8_t powerUp : {uint8_t{0}, uint8_t{1}}) {
+            const GuestTouch t = TouchGuestOnFlat(powerUp, w.game, w.id, log);
+            char what[220];
+            std::snprintf(what, sizeof what,
+                          "%s Mario, %s walking into him on flat ground: hurt on frame %d (touching from %d, "
+                          "%d frames overlapping)",
+                          powerUp ? "big" : "small", w.name, t.hurtFrame, t.touchFrame, t.overlapFrames);
+            Check(t.ok && t.touchFrame >= 0 && t.hurtFrame >= 0 && t.hurtFrame <= t.touchFrame + 4, what); // (a box narrower than its picture)
+        }
+    }
+}
+
 void CheckSmbGuestOnSlopes() {
     std::printf("\n-- SMB3 as host: SMB1, Lost Levels and SMB2 enemies on 1-2's slopes --\n");
     struct Walker {
@@ -3698,6 +4181,20 @@ void CheckSmbGuestOnSlopes() {
         Check(down.ok && down.minX <= 100 && std::abs(down.lastFeet - 400) <= walker.slack - 1 && down.flips == 0 &&
                   down.worst <= walker.slack,
               what);
+    }
+    // A tester's report (2026-10-19): SMB2's Pokey, which SMB2 gives no
+    // gravity, stood in the air where SMB3's list put it. Spawned 48 px over
+    // the flat top, it falls onto it, then walks down the 22.5-degree side on
+    // the ground. (Not the 45-degree side: four tiles tall, it would touch
+    // the starred Mario parked there.)
+    {
+        const SlopeWalk pokey = WalkGuestOverSlopes(2, 0x1A, 0x10, 232, 352 - 0x30, 400, "smb2_pokey_falls_down_slope");
+        char what[240];
+        std::snprintf(what, sizeof what,
+                      "SMB2 Pokey dropped 48 px over the flat top falls onto it and walks down the 22.5-degree side: from x 232 "
+                      "to %d, its feet to %d, within %d px of the ground on all %d frames",
+                      pokey.minX, pokey.lastFeet, pokey.worst, pokey.frames);
+        Check(pokey.ok && pokey.minX <= 100 && std::abs(pokey.lastFeet - 400) <= 1 && pokey.worst <= 2, what);
     }
     // A red Koopa ($03) turns at a ledge -- SMB1's grid shows a slope as
     // open, so in guest mode a host slope under its feet is not one.
@@ -7625,19 +8122,32 @@ void CheckArchipelagoAccess() {
             if (!r.Boot(FreshDir("smas_randomizer_check_access_smb3"))) return;
             tied(r, {MakeItem(3, ItemKind::LevelUnlock, 0)}, 1, 3);
             const uint16_t panel = levels[which].id;
+            // (The cleared bits, as the map keeps them: a refusal clears nothing.)
+            auto clearedBits = [&] {
+                std::vector<uint8_t> bits(0x100);
+                for (uint32_t i = 0; i < bits.size(); ++i) bits[i] = r.bus.Read8(0x7E0000u | (Games::SMB3::Ram::Overworld_LevelsClearedBits + i));
+                return bits;
+            };
+            const std::vector<uint8_t> bitsBefore = clearedBits();
             const bool entered = EnterSmb3Panel(r, static_cast<uint8_t>((panel >> 8) & 0x0F), static_cast<uint8_t>(panel & 0xFF));
-            bool mapBack = false;
+            bool mapBack = false, clearShown = false;
             for (int f = 0; f < 400 && !mapBack && !entered; ++f) {
                 r.Frame(0);
-                mapBack = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess) == 0x0D;
+                const uint8_t process = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess);
+                clearShown = clearShown || process == 0x07 || process == 0x08; // a beaten level's panel flip
+                mapBack = process == 0x0D;
             }
+            for (int f = 0; f < 120 && mapBack; ++f) r.Frame(0);
+            const bool nothingCleared = !clearShown && clearedBits() == bitsBefore;
             if (which == 0) {
                 Check(entered, "SMB3, level unlocks: 1-1 open, its panel enters");
             } else {
                 const bool onPanel = r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_YPosLo) == ((panel >> 8) & 0x0F) << 4 &&
                                      r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_Mario_XPosLo) == static_cast<uint8_t>(panel << 4);
-                Check(!entered && mapBack && onPanel && r.cart->ActiveGameX2() == 0x08,
-                      "SMB3, level unlocks: 1-2 locked, its panel is refused and the map comes back, the player on it (entered " +
+                Check(!entered && mapBack && onPanel && r.cart->ActiveGameX2() == 0x08 && nothingCleared,
+                      "SMB3, level unlocks: 1-2 locked, its panel is refused and the map comes back, the player on it, nothing "
+                      "cleared (a tester's report, 2026-10-19: the panel flipped as beaten; " +
+                          std::string(nothingCleared ? "none" : clearShown ? "the flip shown" : "a bit set") + ") (entered " +
                           std::to_string(entered) + ", map " + std::to_string(mapBack) + ", process " +
                           std::to_string(r.bus.Read8(0x7E0000u | Games::SMB3::Ram::Overworld_CurrentProcess)) + ", panel " +
                           std::to_string(panel) + ")");
@@ -14615,6 +15125,42 @@ void CheckPauseCarousel() {
               what);
     }
 
+    // A tester's report (2026-10-19): a power-up on small Mario did nothing
+    // until the next level. It changes him in the level, by SMB3's own change,
+    // in each of World 1's levels.
+    for (const size_t level : {size_t{0}, size_t{1}, size_t{2}, size_t{3}, size_t{4}, size_t{6}, size_t{7}}) {
+        for (const uint16_t kind : {s3Mushroom, s3Leaf}) {
+            namespace Ram = Games::SMB3::Ram;
+            Rig r;
+            if (!r.Boot(FreshDir("smas_randomizer_check_carousel_smb3_small"))) return;
+            r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+            Randomizer::Store& store = r.save->Records();
+            for (int t = 0; t < 3; ++t) store.AddArchipelagoItem(0, MakeItem(3, ItemKind::ProgressivePowerUp));
+            const uint16_t panel = Randomizer::Levels(3)[level].id;
+            const bool in = EnterSmb3Panel(r, static_cast<uint8_t>((panel >> 8) & 0x0F), static_cast<uint8_t>(panel & 0xFF));
+            store.SetInventoryCount(0, kind, 2);
+            CarouselDriver d{r};
+            d.invulnerable = true;
+            for (int f = 0; f < 60; ++f) d.Frame(0);
+            auto bb = [&]() { return r.bus.Read8(0x7E0000u | Ram::Level_Player_CurrentPowerUp); };
+            const uint8_t before = bb(), want = kind == s3Mushroom ? 1 : 3;
+            const bool paused = in && d.Pause();
+            d.Choose(kind);
+            d.Press(Input::kA);
+            const bool unpaused = d.Unpause();
+            int changedAt = -1;
+            for (int f = 0; f < 120 && changedAt < 0; ++f) {
+                d.Frame(0);
+                if (bb() == want) changedAt = f;
+            }
+            std::snprintf(what, sizeof what,
+                          "SMB3 level %d: a %s on small Mario ($BB %u; paused %s, unpaused %s) changes him in the level, %d frames "
+                          "after the pause ($BB %u), one used (%u left)",
+                          static_cast<int>(level), kind == s3Mushroom ? "Mushroom" : "Leaf", before, paused ? "yes" : "no",
+                          unpaused ? "yes" : "no", changedAt, bb(), store.InventoryCount(0, kind));
+            Check(paused && unpaused && before == 0 && changedAt >= 0 && store.InventoryCount(0, kind) == 1, what);
+        }
+    }
     // SMB3, its own Mario: its power-ups (not its map items, nor SMB1's),
     // the Leaf by SMB3's own change, then the Tanooki Suit, which asks.
     std::array<uint8_t, 256> smb3Palette{};
@@ -14802,6 +15348,7 @@ int main(int argc, char** argv) {
         CheckSmb3Enemies();
         CheckSmb3TallPick();
         CheckSmbGuestOnSlopes();
+        CheckGuestTouchBySize();
     } else if (g_only == "gameselect") {
         CheckGameSelect();
     } else if (g_only == "mushrooms") {
@@ -14858,6 +15405,16 @@ int main(int argc, char** argv) {
         CheckSeedSlots();
     } else if (g_only == "guestsweep") {
         SweepGuestPlayerExits();
+    } else if (g_only == "guesttouch") {
+        CheckGuestTouchBySize();
+    } else if (g_only == "guestshells") {
+        CheckGuestShells();
+    } else if (g_only == "guestswim") {
+        CheckGuestBlooperSwims();
+    } else if (g_only == "parabuzzy") {
+        CheckGuestParabuzzyRide();
+    } else if (g_only == "guestgrab") {
+        CheckGuestGrabs();
     } else if (g_only == "guestplayer") {
         CheckGuestPlayer();
         CheckGuestPlayerContact();
@@ -15022,6 +15579,11 @@ int main(int argc, char** argv) {
         CheckSmb3WhiteHouseInDetour();
         CheckSmb3Reentry();
         CheckSmbGuestOnSlopes();
+        CheckGuestTouchBySize();
+        CheckGuestShells();
+        CheckGuestParabuzzyRide();
+        CheckGuestGrabs();
+        CheckGuestBlooperSwims();
         CheckPickupCatalogue();
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);

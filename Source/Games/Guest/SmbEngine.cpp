@@ -70,6 +70,7 @@ public:
 
     void Draw(std::vector<Soup::PPU::GuestObj>& out) override { game_->GuestDraw(out, bank_); }
     void Hazards(std::vector<Attack>& out) override { game_->GuestHazards(out); }
+    bool Holding() const override { return game_->GuestHolding(); }
 
     void Clear() override {
         game_->GuestClear();

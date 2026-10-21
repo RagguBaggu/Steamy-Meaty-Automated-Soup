@@ -1060,6 +1060,7 @@ private:
     // offset in the list -> (game + 1) << 8 | its ID; 0: none), the scene
     // it is stepped against, and the hooks.
     Guest::Director* guestDirector_ = nullptr;
+    bool guestCarrying_ = false; // a guest in Mario's hands (GuestHost.cpp: SMB3's grab of another game's enemy)
     std::array<uint16_t, 0x200> guestEntry_{};
     bool guestEntries_ = false;
     uint8_t GuestLevelTile(int x, int y) const;

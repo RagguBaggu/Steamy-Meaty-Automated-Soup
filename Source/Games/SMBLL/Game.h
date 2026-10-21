@@ -325,6 +325,9 @@ public:
     void GuestStep(const Guest::HostView& view, Guest::Events& events);
     void GuestDraw(std::vector<Soup::PPU::GuestObj>& out, uint8_t bank) const;
     void GuestHazards(std::vector<Guest::Attack>& out) const; // kicked shells, host world pixels
+    bool GuestHolding() const { return guestMode_ && guestCarrySlot_ >= 0; } // a shell in the host player's hands
+    void GuestHeldShell(const Guest::HostView& view, Guest::Events& events); // (SmbGuest.inc)
+    void GuestHeldShellHits();
     void GuestFollowSlopes(const Guest::HostView& view, int bandTop); // the host's slopes (HostView::slopeAt)
     bool GuestSlotLive(uint8_t slot) const;
     int GuestSlotX(uint8_t slot) const; // world X

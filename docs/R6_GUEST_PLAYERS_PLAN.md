@@ -1623,3 +1623,23 @@ Check (`--only smb2playtest`), A/B-proven for the bomb:
   same buttons pull it (the control). This half also passes without the fix:
   SMB3 reports a statue as ducking, the stand-in ducks, and SMB2 never lifts
   or pulls while ducking. It stays as a guard.
+
+### 21.13 Play-testing guest enemies in every host (2026-10-19)
+
+Reports from the user, all fixed but the carousel one (still open, seen once
+on an SMB3 airship). Each has a check; each check fails with its fix taken
+out.
+
+| Report | Cause | Fix | Check (`--only`) |
+| --- | --- | --- | --- |
+| SMB2's enemies in SMB3 pass through big Mario's lower half | SMB2's engine stood its player by box bottoms; SMB3's box ends 2 px above his feet, so SMB2's player was 3 px high and a side touch read as a landing (`CODE_12E37E`'s `$0427`): no hurt, no ride | `PlayerView::feet`, set by SMB3's host; SMB2's engine stands its player on it | `guesttouch` |
+| A refused (locked) SMB3 level counts as cleared | The refusal returned with map process 6, `CODE_2090EC`'s "cleared" (process 7 flips the panel, 8 sets the bit) | Process 1 (`CODE_238631`): straight back to the map's control | `apaccess` |
+| SMB2's Pokeys float in SMB3 levels | SMB2 gives a Pokey no gravity: its lists stand it on sand | `KeepPokeysOnFloor`: its body falls to the host's floor at 4 px a frame, climbs slopes, a pit takes it | `slopes` |
+| Kicked shells pass through other games' guests (SMB2's and SMB3's levels) | Each engine collided only its own game's sprites, and SMB3's host never reported its own shells (`$07B3` is sprite `$1B`'s box, a block knocked sideways) | The Director gives each engine the other engines' shells (last frame's) as attacks; SMB3's host reports its held and kicked sprites (status 4/5) | `guestshells` |
+| POW blocks leave guests alone in SMB2 | Nothing told the guests | `Attack::Kind::Quake` while `Level_ShakeLayer1Timer` runs: each engine knocks over its grounded guests | `guestshells` |
+| SMB1/Lost Levels Mario dies to SMB3 Para-Beetles | SMB3 put its stand-in on the beetle (`$0797,x`), but the host never heard: its Mario fell into it | SMB3's engine reports a ride (`rideTop`, `rideDX`) when its player was set on a sprite | `parabuzzy` |
+| SMB3 Mario cannot grab SMB1's or SMB2's enemies | No way for a host's player to hold a guest | `PlayerView::wantsCarry`/`carryX`/`carryY`, `Events::carrying`/`letGo`, `Engine::Holding`. SMB3's side grab (the user's choice): Y held, walk into a still SMB1 shell (kicked with SMB1's `KickShell`) or an SMB2 enemy (SMB2's carried flags; thrown with `CODE_1284BE`'s speeds for an enemy, `$01` = 2); one at a time, held things knock over what they touch | `guestgrab` |
+| SMB3 Bloopers cannot swim up in SMB1/Lost Levels water | `CODE_28E654` moves one up only with `$06B7` (in water), from a water tile; the guest's level was air. A water fill first failed: `DATA_218200` has 15 screens, its 16th entry is `DATA_21821E`'s first (screen 0's flag rows), and the fill's screen −1 wrote water there, sending all of screen 0 through the remap | An underwater host's empty cells are an SMB3 water tile, except in screen 15 | `guestswim` |
+
+Not changed, noted: in a host level longer than 15 screens, the ground
+written for screen 15 lands in screen 0's flag rows too.

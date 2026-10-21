@@ -57,6 +57,7 @@ constexpr uint32_t kDATA_209607 = 0x209642; // the Map16 floor attributes per ti
 constexpr uint8_t kGuestTileset = 0x01;     // the plains
 constexpr int kLevelRows = 27;              // a horizontal level, $1B0 lines
 constexpr uint32_t kDATA_21B0FB = 0x21B0FB; // a sprite ID's tile-detect set, high nibble
+constexpr uint32_t kDATA_21AD84 = 0x21AD84; // the water tiles' thresholds, per tile group ($0560) * 4 + page
 // The screen's top in the band: rows 13 on, so the 14-row screen ends at the
 // band's last row. It puts an SMB1 floor (screen $D0) at $1A0, a level's
 // lowest ground: a Bro standing there has Y $180, and the Bros read Y's low
@@ -181,16 +182,37 @@ public:
 
         // The host's attacks, through the tail's knock-over.
         for (const Guest::Attack& attack : view.attacks) {
+            const bool quake = attack.kind == Guest::Attack::Kind::Quake;
             const int screenX = attack.x - cameraX;
             const int screenY = attack.y - bandTop_ - levelCamera;
-            if (!ok || screenX < 0 || screenX > 0xFF || screenY < 0 || screenY > 0xFF) continue;
+            if (!ok || (!quake && (screenX < 0 || screenX > 0xFF || screenY < 0 || screenY > 0xFF))) continue;
             for (uint8_t slot = 0; slot < kSlots; ++slot) {
                 if (!live_[slot] || R8(Ram::Level_NorSpr_CurrentStatus + slot) < 0x02) continue;
                 const uint8_t before = R8(Ram::Level_NorSpr_CurrentStatus + slot);
-                W8(0x02, static_cast<uint8_t>(screenX));
-                W8(0x03, static_cast<uint8_t>(std::min(attack.width, 0xFF)));
-                W8(0x06, static_cast<uint8_t>(screenY));
-                W8(0x07, static_cast<uint8_t>(std::min(attack.height, 0xFF)));
+                if (quake) {
+                    // A POW's quake: each guest standing on the host's ground
+                    // (under its 16x16 box, on a floor or a slope within 2 px),
+                    // by its own box.
+                    const int sx = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+                    const int sy = (R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8)) + bandTop_;
+                    bool grounded = false;
+                    for (int y = sy + 0x10; y <= sy + 0x12 && !grounded; ++y) {
+                        const Guest::Tile t = view.tileAt ? view.tileAt(sx + 8, y) : Guest::Tile::Empty;
+                        grounded = t == Guest::Tile::Solid || t == Guest::Tile::Top ||
+                                   (view.slopeAt && Guest::SlopeFloor(view, sx + 8, y) >= 0 && Guest::SlopeFloor(view, sx + 8, y) <= y);
+                    }
+                    const int qx = sx - cameraX, qy = sy - bandTop_ - levelCamera;
+                    if (!grounded || qx < -0x10 || qx > 0xFF || qy < 0 || qy > 0xFF) continue;
+                    W8(0x02, static_cast<uint8_t>(std::max(qx, 0)));
+                    W8(0x03, 0x10);
+                    W8(0x06, static_cast<uint8_t>(qy));
+                    W8(0x07, 0x10);
+                } else {
+                    W8(0x02, static_cast<uint8_t>(screenX));
+                    W8(0x03, static_cast<uint8_t>(std::min(attack.width, 0xFF)));
+                    W8(0x06, static_cast<uint8_t>(screenY));
+                    W8(0x07, static_cast<uint8_t>(std::min(attack.height, 0xFF)));
+                }
                 ok = ok && Run(0x27A614, slot, &report);
                 if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != before) {
                     events.attacksUsed.push_back(attack.id);
@@ -204,6 +226,21 @@ public:
         }
 
         events.hurt = events.hurt || report.hurt || report.killed;
+        // Standing on a sprite that carries him (the Parabuzzy, $9F: $0797,x
+        // marks the player on it): SMB3 put its player on top -- his Y the
+        // sprite's less $1B, his Y speed 0, $A6 clear -- and moved him by
+        // $074D. That is the host's ride: his feet there, carried as far.
+        // (A tester's report, 2026-10-19: SMB1's Mario fell into Para-Beetles
+        // and was hurt.)
+        for (uint8_t slot = 0; slot < kSlots && !events.ride; ++slot) {
+            if (!live_[slot] || R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02 || R8(0x0797 + slot) == 0) continue;
+            const int newY = R8(Ram::Level_Player_YPosLo) | (R8(Ram::Level_Player_YPosHi) << 8);
+            if (newY == py || R8(0xA6) != 0 || R8(Ram::Level_Player_YSpeed) != 0) continue;
+            const int newX = R8(Ram::Level_Player_XPosLo) | (R8(Ram::Level_Player_XPosHi) << 8);
+            events.ride = true;
+            events.rideTop = newY + bandTop_ + 0x20;
+            events.rideDX = newX - px;
+        }
         if (R8(Ram::Level_Player_YSpeed) != ySpeed && (R8(Ram::Level_Player_YSpeed) & 0x80) != 0) {
             events.bounce = true;
         }
@@ -346,6 +383,18 @@ private:
             if (floorAt(page) >= first && floorAt(page) < wallAt(page) && floorAt(page) <= last) tileTop_ = floorAt(page);
         }
         if (tileTop_ == 0xFF) tileTop_ = tileSolid_;
+        // Water, for a host's underwater level: CODE_278D06's test -- below
+        // a page's floor, not $D7/$E0/$E1, and above DATA_21AD84's threshold
+        // for the tile group ($0560) and page. None: the host's water is air.
+        tileWater_ = tileEmpty_;
+        for (int page = 3; page >= 0 && tileWater_ == tileEmpty_; --page) {
+            const int threshold = R8(kDATA_21AD84 + R8(0x0560) * 4u + static_cast<uint32_t>(page));
+            for (int t = std::max(page * 0x40, threshold + 1); t < std::min(page * 0x40 + 0x40, int{floorAt(page)}); ++t) {
+                if (t == 0xD7 || t == 0xE0 || t == 0xE1) continue;
+                tileWater_ = static_cast<uint8_t>(t);
+                break;
+            }
+        }
     }
 
     void SetBand(const Guest::HostView& view) {
@@ -380,7 +429,15 @@ private:
                 const int worldY = bandTop_ + row * 16 + 8;
                 const uint32_t rowBase = base + (row >= 16 ? 0x100u : 0u) + ((static_cast<uint32_t>(row) * 16) & 0xF0);
                 for (int column = 0; column < 16; ++column) {
-                    uint8_t tile = tileEmpty_;
+                    // An underwater host -- SMB1's and The Lost Levels' water
+                    // levels -- is water wherever it is not ground: SMB3 swims
+                    // a sprite only in a water tile ($06B7, CODE_28E654). Not
+                    // in screen 15: SMB3's levels have 15 screens, and
+                    // DATA_218200's 16th entry is DATA_21821E's first, screen
+                    // 0's flag rows -- a water tile there sends every cell of
+                    // screen 0 through the tileset's remap (CODE_278EA9).
+                    const bool flagRows = (screen & 0x0F) == 0x0F;
+                    uint8_t tile = view.water && !flagRows ? tileWater_ : tileEmpty_;
                     if (view.tileAt && !beforeStart) {
                         switch (view.tileAt(screen * 256 + column * 16 + 8, worldY)) {
                             case Guest::Tile::Solid: tile = tileSolid_; break;
@@ -480,7 +537,7 @@ private:
     std::array<uint8_t, 0x200> oamBefore_{};
     int bandTop_ = 0, screenTop_ = 0, drawOffset_ = 0, cameraX_ = 0;
     bool bandSet_ = false;
-    uint8_t tileEmpty_ = 0, tileTop_ = 0, tileSolid_ = 0;
+    uint8_t tileEmpty_ = 0, tileTop_ = 0, tileSolid_ = 0, tileWater_ = 0;
 };
 
 } // namespace Games::SMB3

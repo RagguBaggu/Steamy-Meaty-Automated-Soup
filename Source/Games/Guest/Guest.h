@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Core/PPU.h"
@@ -63,6 +64,10 @@ enum class Surface : uint8_t { Plain, Ice, ConveyorLeft, ConveyorRight };
 struct PlayerView {
     // The player's hitbox, world pixels.
     int x = 0, y = 0, width = 16, height = 16;
+    // Where his feet stand (world Y: the top of the ground under him), when
+    // the hitbox does not end there -- SMB3's ends 2 pixels above them. A
+    // guest engine standing its own player on the host's ground uses it.
+    std::optional<int> feet;
     bool big = false;
     bool ducking = false;
     bool facingRight = true;
@@ -71,11 +76,20 @@ struct PlayerView {
     bool star = false;      // touching an enemy kills it
     bool invulnerable = false; // blinking after a hit, or anything else that ignores enemies
     bool present = true;    // false: dying, in a pipe, a cutscene -- guests leave the player alone
+    // SMB3's grab: his grab button is held and his hands are free (or hold a
+    // guest). A guest he touches that his game would let him carry -- a
+    // still shell, an SMB2 enemy -- he picks up instead of kicking it or
+    // being hurt; it is held at carryX/carryY (its 16x16's top-left, world)
+    // and kicked or thrown when he lets go. Only SMB3's host sets it.
+    bool wantsCarry = false;
+    int carryX = 0, carryY = 0;
 };
 
 // Something of the host player's that hurts enemies.
 struct Attack {
-    enum class Kind : uint8_t { Fireball, Hammer, Tail, Shell };
+    // Quake: a POW's (SMB2's Level_ShakeLayer1Timer) -- not a box: every
+    // guest standing on the host's ground is knocked over.
+    enum class Kind : uint8_t { Fireball, Hammer, Tail, Shell, Quake };
     Kind kind = Kind::Fireball;
     int x = 0, y = 0, width = 8, height = 8; // world pixels
     int id = 0;                              // the host's own handle, handed back in Events::attacksUsed
@@ -134,6 +148,10 @@ struct Events {
     bool ride = false;
     int rideTop = 0;
     int rideDX = 0;
+    // PlayerView::wantsCarry: a guest is in his hands (the host shows its
+    // carry pose); `letGo`, he let go of it this frame (its kick pose).
+    bool carrying = false;
+    bool letGo = false;
     // The guests' sound-effect requests for ports $2140, $2141 and $2143.
     // SMAS numbers its effects the same in all four games (Contact $02,
     // KickShell $03...), so a host plays them as its own -- on a channel
@@ -169,6 +187,9 @@ public:
     // This frame's kicked shells and the like, host world pixels: what
     // knocks over the host's own enemies.
     virtual void Hazards(std::vector<Attack>&) {}
+    // Whether a guest of this engine is in the host player's hands
+    // (PlayerView::wantsCarry).
+    virtual bool Holding() const { return false; }
 };
 
 // The guests of the level being played: every guest game's Engine, made on
@@ -199,6 +220,9 @@ public:
     void Hide();
     void Clear();
     bool Empty() const;
+    // For the checks: how many guests have gone other than off screen
+    // (knocked over, stomped, burnt) since the Director was made.
+    int DebugKilled() const { return debugKilled_; }
 
     // Guest players (Player.h, R6): the character's game's player engine,
     // made on first use and kept, like the enemy engines, for the session.
@@ -239,6 +263,13 @@ private:
     bool playerWrapsX_ = false;
     std::vector<Pending> pending_;
     bool presented_ = false;
+    // Each engine's kicked shells as it left them last frame: attacks on the
+    // other engines' guests this frame (they step in turn). Their ids are
+    // kHazardId on, which no host hands out; they are taken back out of
+    // Events::attacksUsed.
+    static constexpr int kHazardId = 0x40000000;
+    std::vector<Attack> hazards_[kGameCount];
+    int debugKilled_ = 0;
 };
 
 // The GuGFX banks guest games' graphics go in, above the ones a host's own

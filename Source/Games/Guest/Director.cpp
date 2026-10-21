@@ -90,12 +90,43 @@ void Director::Step(const HostView& view, Events& events) {
         pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
     }
     std::vector<Attack> hazards;
-    for (auto& engine : engines_) {
-        if (engine && !engine->Empty()) {
+    std::vector<Attack> current[kGameCount];
+    for (size_t g = 0; g < kGameCount; ++g) {
+        Engine* engine = engines_[g].get();
+        if (engine == nullptr || engine->Empty()) continue;
+        // One game's kicked shell knocks over another's guests, as the host's
+        // own shells do (a tester's report, 2026-10-19: in SMB2's and SMB3's
+        // levels they passed through each other). Its own game's are its
+        // engine's to collide.
+        bool others = false;
+        for (size_t o = 0; o < kGameCount && !others; ++o) others = o != g && !hazards_[o].empty();
+        // His hands hold one guest at a time: while another engine's is in
+        // them, this one's cannot be picked up.
+        bool handsFull = false;
+        for (size_t o = 0; o < kGameCount && !handsFull; ++o) handsFull = o != g && engines_[o] && engines_[o]->Holding();
+        if (others || (handsFull && view.player.wantsCarry)) {
+            HostView withShells = view;
+            if (handsFull) withShells.player.wantsCarry = false;
+            int id = kHazardId;
+            for (size_t o = 0; o < kGameCount; ++o) {
+                if (o == g) continue;
+                for (Attack a : hazards_[o]) {
+                    a.id = id++;
+                    withShells.attacks.push_back(a);
+                }
+            }
+            engine->Step(withShells, events);
+        } else {
             engine->Step(view, events);
-            engine->Hazards(hazards);
         }
+        engine->Hazards(current[g]);
+        hazards.insert(hazards.end(), current[g].begin(), current[g].end());
     }
+    for (size_t g = 0; g < kGameCount; ++g) hazards_[g] = std::move(current[g]);
+    for (const Despawn& d : events.despawned) debugKilled_ += d.offscreen ? 0 : 1;
+    events.attacksUsed.erase(std::remove_if(events.attacksUsed.begin(), events.attacksUsed.end(),
+                                            [](int id) { return id >= kHazardId; }),
+                             events.attacksUsed.end());
     // A guest's shell against the host's own enemies.
     for (const Attack& h : hazards) {
         for (const HostEnemy& e : view.enemies) {
@@ -152,6 +183,7 @@ void Director::Hide() {
 
 void Director::Clear() {
     pending_.clear();
+    for (auto& h : hazards_) h.clear();
     shownPlayer_ = nullptr;
     playerWrapsX_ = false;
     for (auto& engine : engines_) {

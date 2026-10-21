@@ -143,6 +143,18 @@ Guest::HostView Game::GuestHostView() const {
         a.id = 0x100 + slot; // not used up
         v.attacks.push_back(a);
     }
+    // A POW landed: while the screen shakes, CODE_12BAB4 knocks out every
+    // sprite standing on something -- the guests on the ground too.
+    if (R8(Ram::Level_ShakeLayer1Timer) != 0) {
+        Guest::Attack a;
+        a.kind = Guest::Attack::Kind::Quake;
+        a.x = v.cameraX;
+        a.y = v.cameraY;
+        a.width = 0x100;
+        a.height = v.screenHeight;
+        a.id = 0x200; // not used up
+        v.attacks.push_back(a);
+    }
     v.tileAt = [this](int x, int y) { return GuestTileAt(x, y); };
     v.frozen = guestFreezesWorld_; // (a guest player's own freeze holds them too)
     return v;

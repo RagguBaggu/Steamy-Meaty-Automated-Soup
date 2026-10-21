@@ -519,6 +519,14 @@ void Game::GuestPlayerThrownHits() {
 // PlayerSpriteContact, where SMB1 would kick a still shell: with his grab
 // button held he picks it up instead (SMB3's rule, the character's).
 bool Game::GuestPlayerGrabs(uint8_t slot) {
+    if (guestMode_) {
+        // As a guest enemy, in a host whose player grabs (SMB3's host): held
+        // instead of kicked (GuestHeldShell keeps it in his hands).
+        if (guestView_ == nullptr || !guestView_->player.wantsCarry || guestCarrySlot_ >= 0) return false;
+        guestCarrySlot_ = slot;
+        SlotWrite(kRAM_NorSpr_XSpeed, slot, 0x00);
+        return true;
+    }
     if (guestPlayer_ == nullptr || guestCarrySlot_ >= 0 || !GuestPlayerSteps() || !guestPlayer_->State().wantsCarry) {
         return false;
     }

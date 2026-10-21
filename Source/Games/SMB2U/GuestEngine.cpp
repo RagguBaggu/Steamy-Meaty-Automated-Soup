@@ -122,10 +122,15 @@ public:
         W8(Ram::Global_CameraYPosLo, static_cast<uint8_t>(cameraY));
         W8(Ram::Global_CameraYPosHi, static_cast<uint8_t>(cameraY >> 8));
 
-        // The player: box entry 0 is +2 wide $0B, +$0B tall $16.
+        // The player: box entry 0 is +2 wide $0B, +$0B tall $16, ending a
+        // pixel below his feet at Y + $20. On the host's feet when it gives
+        // them -- SMB3's box ends 2 pixels above his, and 3 pixels too high
+        // turned a touch from the side into a landing (CODE_12E37E's $0427):
+        // no hurt, and a ride the host never took up -- else box on box.
         const Guest::PlayerView& p = view.player;
         const int px = std::clamp(p.x + p.width / 2 - 7 - windowLeft_, 0, 0xFFFF);
-        const int py = std::clamp(p.y + p.height - 0x21 - windowTop_, -0x100, 0x2FF);
+        const int feetY = p.feet ? *p.feet - 0x20 : p.y + p.height - 0x21;
+        const int py = std::clamp(feetY - windowTop_, -0x100, 0x2FF);
         W8(Ram::Player_XPosLo, static_cast<uint8_t>(px));
         W8(Ram::Player_XPosHi, static_cast<uint8_t>(px >> 8));
         W8(Ram::Player_YPosLo, static_cast<uint8_t>(py));
@@ -163,12 +168,15 @@ public:
         std::array<int, kSlots> xBefore{};
         for (uint8_t slot = 0; slot < kSlots; ++slot) xBefore[slot] = SlotX(slot);
 
+        HoldEnemy(view, events, px, py);
         if (!view.frozen) {
             game_->GuestRunSprites();
             if (view.slopeAt) FollowSlopes(view);
             TurnPokeysAtWalls(view);
+            KeepPokeysOnFloor(view);
         }
         events.hurt = events.hurt || game_->TakeGuestHurt();
+        events.carrying = events.carrying || held_ >= 0;
 
         // Stood on: CODE_12E169's mark in the slot's collision bits starts a
         // ride. SMB2U keeps its rider a pixel into the sprite so the landing
@@ -197,8 +205,10 @@ public:
             }
         }
 
-        // The host's attacks: an enemy in the box is knocked dead.
+        // The host's attacks: an enemy in the box is knocked dead. (A quake
+        // is SMB2's own POW, which never hosts SMB2's guests.)
         for (const Guest::Attack& attack : view.attacks) {
+            if (attack.kind == Guest::Attack::Kind::Quake) continue;
             for (uint8_t slot = 0; slot < kSlots; ++slot) {
                 if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01) continue;
                 const uint8_t entry = R8(kSlotHitboxEntry + slot);
@@ -276,6 +286,28 @@ public:
         live_.fill(false);
         windowSet_ = false;
         ridingSlot_ = -1;
+        held_ = -1;
+    }
+
+    bool Holding() const override { return held_ >= 0; }
+
+    void Hazards(std::vector<Guest::Attack>& out) override {
+        // What SMB2 throws knocks over what it meets (CODE_12E04C's hit):
+        // an enemy on its way (its tossed timer running), and one in the
+        // host player's hands (SMB3's held shell's rule) -- for the other
+        // games' guests and the host's own enemies. Their boxes, world.
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01) continue;
+            if (R8(Ram::NorSpr_HasBeenTossedTimer + slot) == 0 && static_cast<int>(slot) != held_) continue;
+            const uint8_t entry = R8(kSlotHitboxEntry + slot);
+            Guest::Attack a;
+            a.kind = Guest::Attack::Kind::Shell;
+            a.x = SlotX(slot) + static_cast<int8_t>(R8(kHitboxX + entry)) + windowLeft_;
+            a.y = SlotY(slot) + static_cast<int8_t>(R8(kHitboxY + entry)) + windowTop_;
+            a.width = R8(kHitboxWidth + entry);
+            a.height = R8(kHitboxHeight + entry);
+            out.push_back(a);
+        }
     }
 
     bool Empty() const override {
@@ -289,6 +321,74 @@ private:
     int SlotY(uint8_t slot) const {
         return static_cast<int16_t>(static_cast<uint16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)));
     }
+    // SMB3's grab of an SMB2 enemy (PlayerView::wantsCarry; a tester's report,
+    // 2026-10-19), from the side as SMB3 grabs a shell -- one a thrown thing
+    // could hit (GuestCanHitSlot) that he touches with his feet below its
+    // top, so landing on one is still a ride. Held, it is SMB2's carried
+    // sprite (its flag, and the player's), at his carry spot; let go, it is
+    // thrown as SMB2's player throws (CODE_128506: DATA_119B84's Y speed,
+    // DATA_119B7C's X speed by facing, the tossed timer); hurt or gone, he
+    // drops it.
+    void HoldEnemy(const Guest::HostView& view, Guest::Events& events, int px, int py) {
+        const Guest::PlayerView& p = view.player;
+        if (held_ < 0 && p.wantsCarry && p.present && !p.invulnerable) {
+            for (uint8_t slot = 0; slot < kSlots && held_ < 0; ++slot) {
+                if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_IsBeingCarriedFlag + slot) != 0 ||
+                    R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0 || !game_->GuestCanHitSlot(slot)) {
+                    continue;
+                }
+                const uint8_t entry = R8(kSlotHitboxEntry + slot);
+                const int left = SlotX(slot) + static_cast<int8_t>(R8(kHitboxX + entry)) + windowLeft_;
+                const int top = SlotY(slot) + static_cast<int8_t>(R8(kHitboxY + entry)) + windowTop_;
+                const int right = left + R8(kHitboxWidth + entry), bottom = top + R8(kHitboxHeight + entry);
+                // (SMB2's own player box, entry 0 at the staged player -- what
+                // its collision would touch first and hurt him by -- and a
+                // pixel more.)
+                const int boxL = px + 2 + windowLeft_ - 1, boxT = py + 0x0B + windowTop_ - 1;
+                const int boxR = boxL + 0x0B + 2, boxB = boxT + 0x16 + 2;
+                if (boxL > right || boxR < left || boxT > bottom || boxB < top) continue;
+                if (p.y + p.height < top + 4) continue; // on top of it: a ride, not a grab
+                held_ = slot;
+            }
+        }
+        if (held_ < 0) return;
+        const auto slot = static_cast<uint8_t>(held_);
+        if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || !p.present || p.invulnerable) {
+            W8(Ram::NorSpr_IsBeingCarriedFlag + slot, 0x00);
+            held_ = -1;
+            return;
+        }
+        if (!p.wantsCarry) {
+            // CODE_1284BE's $01 for an enemy (lighter than a coin: bit 1) from
+            // a standing throw (bit 0 clear): Y speed $18, X speed $30 by
+            // facing, and the standing throw's nudge ahead (DATA_119B88).
+            const uint8_t facing = p.facingRight ? 0x01 : 0x00;
+            constexpr uint8_t kThrow = 0x02;
+            const int nudged = SlotX(slot) + static_cast<int8_t>(R8(0x119B88 + facing));
+            W8(Ram::NorSpr_XPosLo + slot, static_cast<uint8_t>(nudged));
+            W8(Ram::NorSpr_XPosHi + slot, static_cast<uint8_t>(nudged >> 8));
+            W8(Ram::NorSpr_YSpeed + slot, R8(0x119B84 + kThrow));
+            W8(Ram::NorSpr_XSpeed + slot, R8(0x119B7C + ((kThrow << 1) | facing)));
+            W8(Ram::NorSpr_HasBeenTossedTimer + slot, 0x01);
+            W8(Ram::NorSpr_IsBeingCarriedFlag + slot, 0x00);
+            W8(0x5B + slot, 0x00);
+            events.letGo = true;
+            held_ = -1;
+            return;
+        }
+        // In his hands: its 16x16 (its feet a cell down: taller ones higher).
+        const int x = p.carryX - windowLeft_, y = p.carryY + 0x10 - FeetOffset(slot) - windowTop_;
+        W8(Ram::NorSpr_XPosLo + slot, static_cast<uint8_t>(x));
+        W8(Ram::NorSpr_XPosHi + slot, static_cast<uint8_t>(x >> 8));
+        W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(y));
+        W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>(y >> 8));
+        W8(Ram::NorSpr_XSpeed + slot, 0x00);
+        W8(Ram::NorSpr_YSpeed + slot, 0x00);
+        W8(Ram::NorSpr_IsBeingCarriedFlag + slot, 0x01);
+        W8(Ram::Player_CarryingSomethingFlag, 0x01);
+        W8(Ram::Player_CarriedSpriteIndex, slot);
+    }
+
     // Where the slot's feet are below its Y: its floor probe ($10 for a Shy
     // Guy, $20 for Ostro, two tiles tall).
     // Not in SMB2U: a Pokey walking into a wall at any of its body's rows
@@ -308,6 +408,60 @@ private:
             if (!wall) continue;
             W8(Ram::NorSpr_XSpeed + slot, static_cast<uint8_t>(-xSpeed));
             W8(Ram::NorSpr_FacingDirection + slot, xSpeed > 0 ? 0x02 : 0x01);
+        }
+    }
+
+    // Not in SMB2U: a Pokey has no gravity (SMB2's lists stand it on sand
+    // and its sand has no edges), but another game's list puts an enemy in
+    // the air to fall, and its levels have ledges and slopes. Its body's
+    // bottom (head and segments, $10 each) falls to the host's floor under
+    // its middle -- $04 a frame, as SMB2's fall caps -- and climbs a slope
+    // it walks up; one that falls out of the bottom of the screen is gone.
+    void KeepPokeysOnFloor(const Guest::HostView& view) {
+        if (!view.tileAt) return;
+        constexpr int kFall = 4;
+        auto floorAt = [&](int x, int y) {
+            const int slope = view.slopeAt ? Guest::SlopeFloor(view, x, y) : -1;
+            if (slope >= 0) return slope;
+            const Guest::Tile t = view.tileAt(x, y);
+            return (t == Guest::Tile::Solid || t == Guest::Tile::Top) ? (y & ~0x0F) : -1;
+        };
+        const auto& owners = game_->GuestOamOwners();
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_SpriteID + slot) != Def::SpriteID_NorSpr1A_Pokey ||
+                R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0) {
+                continue;
+            }
+            const int y = SlotY(slot);
+            const int height = (R8(Ram::NorSpr1A_Pokey_NumberOfBodySegments + slot) + 1) * 0x10;
+            const int base = y + windowTop_ + height, x = SlotX(slot) + 8 + windowLeft_;
+            int newBase = base + kFall;
+            // Up a slope it walks into (its floor within a cell above), else
+            // down to the first floor within this frame's fall.
+            const int up = view.slopeAt ? Guest::SlopeFloor(view, x, base - 1) : -1;
+            if (up >= 0 && up < base && up >= base - 0x10) {
+                newBase = up;
+            } else {
+                for (int probe = base; probe <= base + kFall; ++probe) {
+                    const int f = floorAt(x, probe);
+                    if (f < 0) continue;
+                    newBase = std::max(base, std::min(f, base + kFall)); // (in a solid cell: stays put)
+                    break;
+                }
+            }
+            if (newBase == base) continue;
+            if (newBase - height > view.cameraY + view.screenHeight + 0x20) { // into a pit
+                W8(Ram::NorSpr_CurrentStatus + slot, 0x00);
+                continue;
+            }
+            const int delta = newBase - base;
+            W8(Ram::NorSpr_YPosLo + slot, static_cast<uint8_t>(y + delta));
+            W8(Ram::NorSpr_YPosHi + slot, static_cast<uint8_t>((y + delta) >> 8));
+            for (uint32_t e = 0; e < 128; ++e) {
+                if (owners[e] != slot) continue;
+                const uint32_t entryY = 0x0800 + e * 4 + 1;
+                if (R8(entryY) != 0xF0) W8(entryY, static_cast<uint8_t>(R8(entryY) + delta));
+            }
         }
     }
 
@@ -344,8 +498,9 @@ private:
         // feet (its floor probe, FeetOffset) are in or just above a slope's
         // cell stands on its floor: moved there, its fall stopped, and the
         // OAM entries it drew this frame moved with it.
+        // (Not Pokey, $1A: its probe is its head's; KeepPokeysOnFloor.)
         static constexpr uint8_t kWalkers[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-                                               0x09, 0x0D, 0x0E, 0x1A, 0x23, 0x24, 0x25, 0x29};
+                                               0x09, 0x0D, 0x0E, 0x23, 0x24, 0x25, 0x29};
         const auto& owners = game_->GuestOamOwners();
         for (uint8_t slot = 0; slot < kSlots; ++slot) {
             const uint8_t id = R8(Ram::NorSpr_SpriteID + slot);
@@ -430,6 +585,7 @@ private:
     int windowLeft_ = 0, windowTop_ = 0;
     bool windowSet_ = false;
     int ridingSlot_ = -1;
+    int held_ = -1; // the slot in the host player's hands (HoldEnemy)
 };
 
 } // namespace Games::SMB2U

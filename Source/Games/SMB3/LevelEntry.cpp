@@ -522,7 +522,10 @@ Game::Next Game::LevelFromMap_CODE_208691() {
         // Not in the cartridge: Archipelago's access -- a panel (or a warp
         // pipe's world) the file may not play yet: a buzz, and the map again.
         W8(Ram::Global_SoundCh3, 0x2A); // Sound0063_Wrong
-        W8(Ram::Overworld_CurrentProcess, 0x06); // as CODE_209164 leaves a return, with nothing cleared
+        // Process 1 (CODE_238631): straight back to the map's control ($0D).
+        // Not 6, CODE_2090EC's "cleared": its wait leads to process 7's panel
+        // flip and 8's cleared bit, so a refused level counted as beaten.
+        W8(Ram::Overworld_CurrentProcess, 0x01);
         return Next::Map_2080E5;
     }
     CheckEnterLevel(battle != 0); // not in the cartridge: the check catalogue (Randomizer.cpp)

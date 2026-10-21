@@ -1411,6 +1411,13 @@ here.
   hit points, SMB2's kill sound), and an SMB3 character holds what he lifts
   at SMB3's carry spot in his own carry pose (`Game::GuestCarrySpot`; plan
   §21.6).
+  Play-testing guest enemies in every host (plan §21.13, 2026-10-19) fixed
+  eight: SMB2's enemies touch SMB3's Mario where his feet are
+  (`PlayerView::feet`), shells reach other games' guests (the Director passes
+  each engine the others'), SMB2's POW is a quake (`Attack::Kind::Quake`), SMB3's
+  Para-Beetles carry other games' players, Pokeys fall, SMB3's Bloopers swim
+  in other games' water, a locked SMB3 panel no longer clears, and SMB3's
+  Mario grabs other games' shells and SMB2's enemies (`PlayerView::wantsCarry`).
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.
