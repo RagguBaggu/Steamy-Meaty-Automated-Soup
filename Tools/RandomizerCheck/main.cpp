@@ -8099,17 +8099,29 @@ void CheckArchipelagoAccess() {
                 // 1 (to play 1-3 again), and Right back to 2-1.
                 r.Tap(Input::kStart, 60);
                 const bool window = r.cart->Shell().FileWindowGame() == std::optional<int>(g.game);
+                // The level digit as drawn (a tester's report, 2026-10-20: SMB1's
+                // and SMB2's stayed 1 as the selection moved): file A's word
+                // at the game's digit (Boot's kLevelDigitAddr), tile level + $341.
+                auto drawnLevel = [&] {
+                    static constexpr uint16_t kLevelDigitAddr[3] = {0x7973, 0x7D62, 0x7D72};
+                    const uint32_t at = static_cast<uint32_t>(kLevelDigitAddr[g.game]) * 2;
+                    const uint8_t* vram = r.ppu.DebugVRAM();
+                    return static_cast<int>(vram[at] | (vram[at + 1] << 8)) - 0x0341;
+                };
                 r.Tap(Input::kLeft, 12);
                 r.Tap(Input::kLeft, 12);
                 const int lw = r.cart->Shell().DebugSelectedWorld(g.game), ll = r.cart->Shell().DebugSelectedLevel(g.game);
+                const int lDrawn = drawnLevel();
                 r.Tap(Input::kRight, 12);
                 r.Tap(Input::kRight, 12);
                 const int rw = r.cart->Shell().DebugSelectedWorld(g.game), rl = r.cart->Shell().DebugSelectedLevel(g.game);
+                const int rDrawn = drawnLevel();
                 const int last = g.game == 2 ? 3 : 4; // World 1's levels
-                Check(window && lw == 1 && ll == last - 1 && rw == 2 && rl == 1,
+                Check(window && lw == 1 && ll == last - 1 && rw == 2 && rl == 1 && lDrawn == ll && rDrawn == rl,
                       std::string(g.name) + ": in its window, two Lefts reach 1-" + std::to_string(last - 1) + " (" +
-                          std::to_string(lw) + "-" + std::to_string(ll) + "), two Rights 2-1 again (" + std::to_string(rw) +
-                          "-" + std::to_string(rl) + ")");
+                          std::to_string(lw) + "-" + std::to_string(ll) + ", drawn level " + std::to_string(lDrawn) +
+                          "), two Rights 2-1 again (" + std::to_string(rw) + "-" + std::to_string(rl) + ", drawn level " +
+                          std::to_string(rDrawn) + ")");
             }
         }
     }

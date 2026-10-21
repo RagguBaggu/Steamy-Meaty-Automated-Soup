@@ -1651,7 +1651,9 @@ void Boot::GameSelectAdjustArchipelago(int x) {
     const bool moved = selectedWorldTable_[x] != world || selectedLevelTable_[x] != level;
     soundCh3_ = moved ? 0x4C : 0x2A; // FinishAddTimerToScore, or Wrong: nothing else is open
     UpdateStartingAreaDisplayWorld();
-    if ((x & 3) != 3 && selectedLevelTable_[x] != 0xFF) UpdateStartingAreaDisplayLevel();
+    // (Its own window's digit: with no game named, the cartridge's routine
+    // draws The Lost Levels', and SMB1's and SMB2's stayed as they were.)
+    if ((x & 3) != 3 && selectedLevelTable_[x] != 0xFF) UpdateStartingAreaDisplayLevel(x & 3);
 }
 
 void Boot::GameMode02_GameSelectScreen() {
