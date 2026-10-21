@@ -1483,6 +1483,10 @@ here.
   each received item gets a notice over the game picture (`UI/ItemToasts`)
   with its own game's sprite, decoded from the imported ROM
   (`Randomizer/ItemSprites`, `RandomizerCheck --only itemsprites`).
+  With the levels shuffled, a popup names what a slot plays and its game
+  (`UI/LevelPeek`, CVar `gRandomizer.LevelPeek`): over the SMB3 map panel the
+  player stands on (`SMB3::Game::MapPanelUnderPlayer`) and over SMB1's, The Lost
+  Levels' and SMB2's game-select window (`--only levelpeek`, 2026-10-20).
   **SMB3's maps are modelled (same day):** `RandomizerCheck --smb3-map DIR`
   extracts each world's map graph from the port's map engine into
   `Source/Randomizer/Smb3Map.json` (cells, steps and their needs: boulders,

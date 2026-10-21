@@ -23,6 +23,7 @@
 #include "Games/SMAS/SaveData.h"
 #include "Randomizer/Catalog.h"
 #include "Randomizer/Characters.h"
+#include "UI/LevelPeek.h"
 #include "Randomizer/Checks.h"
 #include "Randomizer/Record.h"
 #include "UI/CVar.h"
@@ -514,10 +515,20 @@ void DrawSeeds(UI::UIContext& ctx) {
     DrawSeedList(ctx);
 }
 
+void DrawRandomizerDisplay(UI::UIContext&) {
+    UI::SectionHeader("Levels");
+    UI::CVarCheckbox("Show what a level slot holds", UI::kCVarLevelPeek, true,
+                     "With the levels shuffled: a popup over the SMB3 map panel Mario stands on, and over SMB1's, "
+                     "The Lost Levels' and SMB2's game select, naming the level that slot plays and its game.");
+}
+
 } // namespace
 
 UI_REGISTER(RegisterRandomizerSections) {
     UI::RegisterSection("Randomizer", "Seeds", 0)
         .Keywords("seed code random save mode level enemy character shuffle file slot generate multi")
         .Common(DrawSeeds);
+    UI::RegisterSection("Randomizer", "Display", 10)
+        .Keywords("level slot popup peek shuffle map file select what game")
+        .Common(DrawRandomizerDisplay);
 }

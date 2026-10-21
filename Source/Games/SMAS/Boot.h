@@ -309,6 +309,8 @@ public:
     // Which cartridge's file window is open and still (its four rows on
     // screen, none being chosen): its game, 0-3. nullopt otherwise.
     std::optional<int> FileWindowGame() const;
+    // The file the game-select cursor is on (0-3).
+    int SelectedFile() const { return currentlySelectedSaveFile_ & 3; }
     // Game select is up and settled (wiped in, no file chosen yet): the
     // mode label belongs on screen.
     bool GameSelectOverlayVisible() const;

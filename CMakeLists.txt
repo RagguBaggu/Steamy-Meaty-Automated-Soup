@@ -353,6 +353,7 @@ add_executable(SMASPort
     Source/UI/Sections/Packs.cpp
     Source/UI/Archipelago.cpp
     Source/UI/ItemToasts.cpp
+    Source/UI/LevelPeek.cpp
     Source/UI/PauseCarousel.cpp
     Source/UI/ItemIcons.cpp
     Source/UI/Sections/DevTools.cpp

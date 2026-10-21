@@ -469,6 +469,17 @@ public:
     bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
     // Debug: the scene this game hands its guests (GuestHost.cpp).
     Guest::HostView DebugGuestHostView() const { return GuestHostView(); }
+    // The randomizer's map popup (UI/LevelPeek.cpp): the level slot of the
+    // panel the player stands on, the content the file's level map puts
+    // there (Randomizer::Levels(3)'s index, or another game's ForeignContent),
+    // and where his map figure is on screen. nullopt off the map, moving, in
+    // the warp zone, or with no level map.
+    struct MapPanelPeek {
+        int slot = -1;
+        uint16_t content = 0;
+        int screenX = 0, screenY = 0;
+    };
+    std::optional<MapPanelPeek> MapPanelUnderPlayer() const;
     // Debug, for the pickup scanner: the level's tile at world (x, y), its
     // cell (tile memory address less $2000), and the loaded area's data.
     uint8_t DebugLevelTile(int x, int y) const { return GuestLevelTile(x, y); }

@@ -118,6 +118,30 @@ int Game::RandoPanelSlot(bool battle) const {
     return slot;
 }
 
+std::optional<Game::MapPanelPeek> Game::MapPanelUnderPlayer() const {
+    if (!onMap_ || options_.levelMap.empty() || R8(Ram::Overworld_CurrentProcess) != 0x0D) return std::nullopt;
+    const uint8_t world = R8(Ram::Global_CurrentWorld);
+    const uint8_t player = R8(Ram::Level_Player_CurrentCharacter);
+    if (world >= 0x08 || R8(Ram::Overworld_Mario_MovementTimer + player) != 0) return std::nullopt;
+    // The panel under him, as RandoPanelSlot reads it.
+    const uint8_t row = static_cast<uint8_t>(R8(Ram::Overworld_Mario_YPosLo + player) >> 4);
+    const uint8_t column = static_cast<uint8_t>((R8(Ram::Overworld_Mario_XPosHi + player) << 4) |
+                                                (R8(Ram::Overworld_Mario_XPosLo + player) >> 4));
+    const uint16_t id = static_cast<uint16_t>((world << 12) | (row << 8) | column);
+    const auto levels = Randomizer::Levels(3);
+    MapPanelPeek peek;
+    for (size_t i = 0; i < levels.size() && peek.slot < 0; ++i) {
+        if (levels[i].id == id) peek.slot = static_cast<int>(i);
+    }
+    if (peek.slot < 0 || static_cast<size_t>(peek.slot) >= options_.levelMap.size()) return std::nullopt;
+    peek.content = options_.levelMap[static_cast<size_t>(peek.slot)];
+    // His figure, as CODE_238D3x draws it: X less the map's camera, Y as is.
+    const int x = R8(Ram::Overworld_Mario_XPosLo + player) | (R8(Ram::Overworld_Mario_XPosHi + player) << 8);
+    peek.screenX = x - (R8(0x0210) | (R8(0x12) << 8));
+    peek.screenY = R8(Ram::Overworld_Mario_YPosLo + player);
+    return peek;
+}
+
 void Game::RandoPickLevel(bool battle) {
     const auto levels = Randomizer::Levels(3);
     const int slot = RandoSlotBeingEntered(battle);

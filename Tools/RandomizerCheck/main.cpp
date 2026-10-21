@@ -3399,6 +3399,57 @@ bool EnterSmb3Panel(Rig& r, uint8_t row, uint8_t column) {
     return r.smb3LevelFrames >= before + 2;
 }
 
+// The randomizer's level popup (UI/LevelPeek.cpp, the user's request
+// 2026-10-20): on SMB3's map, the panel the player stands on names its slot,
+// the content the file's level map puts there and where his figure is drawn;
+// nothing inside a level.
+void CheckLevelPeek() {
+    std::printf("\n-- the level popup: SMB3's map panel under the player --\n");
+    namespace Ram = Games::SMB3::Ram;
+    Randomizer::GameSettings s;
+    s.levels = Randomizer::LevelShuffle::AnyWorld;
+    const Randomizer::Record rec = Randomizer::Generate(3, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(s), 7);
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_level_peek"))) return;
+    r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+    r.save->Records().Put(0, rec);
+    auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x08, 0x00, 0x00);
+    for (int f = 0; f < 2400 && w8(0x0103) == 0; ++f) r.Frame((f % 40) < 3 ? Input::kStart : 0);
+    bool onMap = false;
+    for (int f = 0; f < 600 && !onMap; ++f) {
+        r.Frame(0);
+        onMap = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+    }
+    // On 1-1's panel (row 2, column 4), standing.
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosLo, 0x40);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_XPosHi, 0x00);
+    r.bus.Write8(0x7E0000u | Ram::Overworld_Mario_YPosLo, 0x20);
+    for (int f = 0; f < 10; ++f) r.Frame(0);
+    const auto peek = r.cart->Smb3().MapPanelUnderPlayer();
+    const auto levels = Randomizer::Levels(3);
+    int oneOne = -1;
+    for (size_t i = 0; i < levels.size() && oneOne < 0; ++i) {
+        if (levels[i].id == 0x0204) oneOne = static_cast<int>(i);
+    }
+    const int camera = w8(0x0210) | (w8(0x12) << 8);
+    char what[260];
+    std::snprintf(what, sizeof what,
+                  "on the map (%s), standing on 1-1's panel: its slot %d (1-1's: %d), content %04X (the file's: %04X), "
+                  "his figure at screen (%d, %d) (X $40 less the camera %d, Y $20)",
+                  onMap ? "yes" : "no", peek ? peek->slot : -1, oneOne, peek ? peek->content : 0,
+                  oneOne >= 0 && static_cast<size_t>(oneOne) < rec.levelMap.size() ? rec.levelMap[static_cast<size_t>(oneOne)] : 0,
+                  peek ? peek->screenX : -1, peek ? peek->screenY : -1, camera);
+    Check(onMap && peek && oneOne >= 0 && peek->slot == oneOne && peek->content == rec.levelMap[static_cast<size_t>(oneOne)] &&
+              peek->screenX == 0x40 - camera && peek->screenY == 0x20,
+          what);
+    // Into the level: no popup.
+    const int before = r.smb3LevelFrames;
+    for (int f = 0; f < 600 && r.smb3LevelFrames < before + 30; ++f) r.Frame(f < 4 ? Input::kA : 0);
+    Check(r.smb3LevelFrames >= before + 30 && !r.cart->Smb3().MapPanelUnderPlayer(), "inside the level: nothing to show");
+}
+
 void CheckCatalogue() {
     std::printf("\n-- the check catalogue (AP0) --\n");
     std::set<uint32_t> ids;
@@ -15423,6 +15474,8 @@ int main(int argc, char** argv) {
         CheckGuestShells();
     } else if (g_only == "guestswim") {
         CheckGuestBlooperSwims();
+    } else if (g_only == "levelpeek") {
+        CheckLevelPeek();
     } else if (g_only == "parabuzzy") {
         CheckGuestParabuzzyRide();
     } else if (g_only == "guestgrab") {
@@ -15596,6 +15649,7 @@ int main(int argc, char** argv) {
         CheckGuestParabuzzyRide();
         CheckGuestGrabs();
         CheckGuestBlooperSwims();
+        CheckLevelPeek();
         CheckPickupCatalogue();
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
