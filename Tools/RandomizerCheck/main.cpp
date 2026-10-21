@@ -11079,7 +11079,12 @@ void CheckGuestPlayerSmb3Contact() {
         }
         auto* g = GuestOf(r);
         for (int f = 0; f < 60; ++f) r.Frame(0);
-        const int cx = (g->State().x + 0x30) & ~0x0F, cy = 0x190;
+        // Ahead of him, the first cell that reads as written: some of 1-1's
+        // screen-0 cells are read through the tileset's remap (their flag
+        // rows, CODE_209FA5), where a $40 is no coin to SMB3 either.
+        const int cy = 0x190;
+        int cx = (g->State().x + 0x30) & ~0x0F;
+        while (cx < 0x200 && r.cart->Smb3().DebugLevelTile(cx, cy) != r.bus.Read8(tileAddr(r, cx, cy))) cx += 0x10;
         r.bus.Write8(tileAddr(r, cx, cy), 0x40);
         bool sound = false;
         for (int f = 0; f < 90 && g->State().x < cx + 0x10; ++f) {
@@ -14791,6 +14796,78 @@ void CheckSmb2HostPlaytest() {
 // Cartridge::DebugGuestPlayer): in each host, the running level names its
 // guest and who he is; setting his power-up through his own engine takes,
 // and the host reports it to his profile. With the game's own player, none.
+// Play-testing (2026-10-20): an SMB2 file playing as another game's
+// character ("always play as"), its slot 1-1 holding SMB3's 1-1. In the
+// detour he must stand where SMB3's player starts and be drawn there (The
+// Lost Levels' Mario was put far off to the right, unseen, with the
+// level's Hammer Bros throwing at him there).
+void CheckDetourGuestStart() {
+    std::printf("\n-- play-testing: a guest player in a detour, from SMB2 into SMB3 --\n");
+    namespace Ram3 = Games::SMB3::Ram;
+    using Randomizer::Character;
+    char what[300];
+    for (int run = 0; run < 4; ++run) {
+        const Character who = run % 2 == 0 ? Character::SmbllMario : Character::Smb1Mario;
+        const bool smb2First = run >= 2; // SMB2's own 1-1 played with him first, its slot 1-2 holding SMB3's
+
+        Randomizer::Record rec;
+        rec.game = 2;
+        rec.levelMap.resize(20);
+        for (uint16_t i = 0; i < 20; ++i) rec.levelMap[i] = i;
+        rec.levelMap[smb2First ? 1 : 0] = Randomizer::ForeignContent(3, LevelIndexById(3, 0x0204));
+        Randomizer::GameSettings as;
+        as.playAs = static_cast<uint8_t>(1 + static_cast<int>(who));
+        rec.settingsVersion = 2;
+        rec.settings = Randomizer::EncodeSettings(as);
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        if (!r.Boot(FreshDir("smas_randomizer_check_detour_guest"))) continue;
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, rec);
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        auto pad = [](int f) -> uint16_t { return (f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0; };
+        if (smb2First) {
+            const int before = r.smb2LevelFrames;
+            for (int f = 0; f < 4000 && r.smb2LevelFrames < before + 2; ++f) r.Frame(pad(f));
+            for (int f = 0; f < 400; ++f) r.Frame(Input::kRight | ((f % 30) < 15 ? Input::kA : 0));
+            r.bus.Write8(0x7E0000u | Games::SMB2U::Ram::Level_ExitLevelAction, 0x03);
+        }
+        for (int f = 0; f < 4000 && !r.cart->InDetour(); ++f) r.Frame(pad(f));
+        const bool asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+        int frames = 0, apart = 0, unseen = 0, worst = 0;
+        int gx = 0, px = 0, cx = 0;
+        if (asked) {
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 1200 && r.smb3LevelFrames < before + 10; ++f) r.Frame(0);
+            for (int f = 0; f < 120; ++f) {
+                r.Frame(f < 60 ? Input::kRight : 0);
+                uint8_t game = 0, character = 0;
+                Games::Guest::PlayerEngine* g = r.cart->DebugGuestPlayer(game, character);
+                if (g == nullptr) continue;
+                ++frames;
+                const Games::Guest::PlayerState s = g->State();
+                gx = s.x;
+                px = Wram(r, Ram3::Level_Player_XPosLo) | (Wram(r, Ram3::Level_Player_XPosHi) << 8);
+                cx = Wram(r, 0x0210) | (Wram(r, 0x12) << 8);
+                worst = std::max(worst, std::abs(gx - px));
+                apart += std::abs(gx - px) > 2;
+                std::vector<Soup::PPU::GuestObj> objs;
+                g->Draw(objs);
+                bool seen = false;
+                for (const auto& o : objs) seen = seen || (o.x > -16 && o.x < 256 && o.y < 0xE0);
+                unseen += !seen && f >= 20;
+            }
+            r.Shot("detour_guest_" + std::to_string(run));
+        }
+        std::snprintf(what, sizeof what,
+                      "%s from SMB2's slot %s into SMB3's 1-1: the guest on %d of 120 frames, %d off SMB3's player (worst %d px: him %d, "
+                      "SMB3's %d, camera %d), %d not drawn on screen",
+                      Randomizer::CharacterName(who), smb2First ? "1-2 (after 1-1)" : "1-1", frames, apart, worst, gx, px, cx, unseen);
+        Check(asked && frames >= 110 && apart == 0 && unseen == 0, what);
+    }
+}
+
 void CheckDevToolsGuestPowerUp() {
     using C = Randomizer::Character;
     std::printf("\n-- Dev Tools: a guest player's power-up, in every host --\n");
@@ -15476,6 +15553,8 @@ int main(int argc, char** argv) {
         CheckGuestBlooperSwims();
     } else if (g_only == "levelpeek") {
         CheckLevelPeek();
+    } else if (g_only == "detourguest") {
+        CheckDetourGuestStart();
     } else if (g_only == "parabuzzy") {
         CheckGuestParabuzzyRide();
     } else if (g_only == "guestgrab") {
@@ -15650,6 +15729,7 @@ int main(int argc, char** argv) {
         CheckGuestGrabs();
         CheckGuestBlooperSwims();
         CheckLevelPeek();
+        CheckDetourGuestStart();
         CheckPickupCatalogue();
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);

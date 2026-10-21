@@ -1129,6 +1129,7 @@ private:
     bool guestPlayerBegun_ = false, guestPlayerStepped_ = false, guestPlayerStar_ = false;
     uint8_t guestPlayerReported_ = 0, guestPadHi_ = 0, guestPadLo_ = 0, guestPlayerOamFirst_ = 0xFF;
     int guestPlayerX_ = 0, guestPlayerY_ = 0, guestPlayerFeet_ = 0, guestPlaceX_ = 0;
+    bool guestPlayerAtStart_ = false; // the level's first frame ($B9 still 0): he is put at SMB3's start
     std::array<uint8_t, 0x200> guestOamBefore_{};
     std::vector<Guest::PlayerReport> guestPlayerReports_;
     uint8_t debugForceTileset_ = 0;

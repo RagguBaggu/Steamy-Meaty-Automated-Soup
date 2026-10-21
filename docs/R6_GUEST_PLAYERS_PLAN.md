@@ -1643,3 +1643,29 @@ out.
 
 Not changed, noted: in a host level longer than 15 screens, the ground
 written for screen 15 lands in screen 0's flag rows too.
+
+### 21.14 A guest who starts an SMB3 level where he last was (2026-10-20)
+
+Reported: an SMB2 file playing as The Lost Levels' Mario, with a slot holding
+an SMB3 level. In the detour he was not seen, and the level's Hammer Bros
+threw at someone off the screen.
+
+Cause: SMB3's host put him where SMB3's player is only in a state SMB3 moves
+its player itself. A level's first frame is not one: `CODE_23C0CD` puts SMB3's
+player at the start, then he was stepped from wherever his engine last was,
+and SMB3's player was moved to match him. Usually that is nearby. After SMB2's
+1-1 it is SMB2's coordinates (Y about 800): he fell from far below the screen,
+and took SMB3's player with him. Every SMB3 host had the gap: even a fresh
+engine started 1-1 at its own default X ($59), not SMB3's start ($71).
+
+Fix: on the frame `$B9` is still 0 (`CODE_23C0CD`'s first-frame arm), he is
+placed at SMB3's start before his step (`guestPlayerAtStart_`). Check:
+`--only detourguest`, The Lost Levels' and SMB1's Mario from SMB2's slot 1-1
+and, after SMB2's 1-1 is played, slot 1-2. The second pair fails without the
+fix.
+
+The fix moved `guestplayer`'s SMB3 coin. It is placed $30 ahead of him, and
+from his true start ($18) that is a 1-1 screen-0 cell its flag rows send
+through the tileset's remap (`$03` reads as `$98`). A `$40` written there is
+no coin to SMB3 either, and he walked into it as a wall. The check now takes
+the first cell ahead that reads as written.

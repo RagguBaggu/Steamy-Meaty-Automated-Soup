@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 #include "Core/Bus.h"
 #include "Games/Guest/Player.h"
@@ -188,6 +189,8 @@ void Game::GuestPlayerFrame() {
     const uint8_t character = R8(Ram::Level_Player_CurrentCharacter) & 0x01;
     guestPadHi_ = R8(Ram::Global_ControllerHold1P1 + character);
     guestPadLo_ = R8(Ram::Global_ControllerHold2P1 + character);
+    // The level's first frame: CODE_23C0CD sets the start ($B9) from 0.
+    if (R8(0xB9) == 0) guestPlayerAtStart_ = true;
 }
 
 // ProxyPoint::Step: his frame, and the proxy set from it.
@@ -198,6 +201,16 @@ bool Game::GuestPlayerStep() {
     if (guestPlayer_ == nullptr || R8(Ram::Level_Player_GoalWalkAnimationTimer) != 0 ||
         R8(Ram::Level_Player_DisableControlsTimer) != 0) {
         return false;
+    }
+    // At the level's start he is where CODE_23C0CD has put SMB3's player.
+    // His engine still holds wherever he last was -- the last level's end, or
+    // another game's level before this detour, whose coordinates are its own
+    // (from SMB2's 1-1 he fell from far below the screen, unseen, and SMB3's
+    // player with him).
+    if (std::exchange(guestPlayerAtStart_, false)) {
+        const int x = R8(Ram::Level_Player_XPosLo) | (R8(Ram::Level_Player_XPosHi) << 8);
+        const int y = static_cast<int16_t>(R8(Ram::Level_Player_YPosLo) | (R8(Ram::Level_Player_YPosHi) << 8));
+        guestPlayer_->Place(x, y, (R8(kFacing) & 0x40) != 0, GuestPlayerView());
     }
     guestPlayer_->Step(GuestPlayerView());
     const Guest::PlayerState s = guestPlayer_->State();
@@ -596,6 +609,7 @@ void Game::GuestPlayerAfterFrame() {
             style.pose = Pose::Walk;
         }
         style.behind = R8(Ram::Level_Player_BehindLayer1Flag) != 0 || R8(0x0571) != 0;
+        guestPlayerAtStart_ = false; // (placed here instead)
         guestPlaceX_ = x;
         guestPlayerX_ = x;
         guestPlayerY_ = y;
