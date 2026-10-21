@@ -547,7 +547,9 @@ client, `apclientpp`.
   content, never gated. The pause menu's END still goes to the title.
 - **SMB3**: a panel that is not open -- its slot as the map position names it,
   before the shuffle -- buzzes and the map comes back with the player on it
-  (process 6, nothing cleared); so does a warp zone pipe to a locked world
+  (process 1, straight to the map's control: nothing cleared -- process 6,
+  used until 2026-10-19, is CODE_2090EC's "cleared" and flipped the panel;
+  R6 plan §21.13); so does a warp zone pipe to a locked world
   (the whistle's way into a world). The throne room goes on to the next open
   world, or back to game select when none is left.
 - Tests: `RandomizerCheck --only apaccess` (the three modes; game select
