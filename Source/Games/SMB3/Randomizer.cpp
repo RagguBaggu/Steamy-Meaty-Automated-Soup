@@ -302,7 +302,12 @@ void Game::CheckEnterLevel(bool battle) {
         return;
     }
     // A shuffled slot plays another panel's level: that panel is the check.
-    if (options_.levelMap.size() == levels.size()) {
+    // Not in a detour (another game's slot played here): the panel is the
+    // level it was given, which plays as itself (RandoPanelSlot). Run
+    // through SMB3's own map, the check was whatever SMB3's shuffle dealt
+    // that panel -- SMB2's 1-2 holding 4-6 reported another level's clear,
+    // and 4-6's never (a tester's report, 2026-10-22).
+    if (options_.levelMap.size() == levels.size() && !foreign_ && !rando_.inContent) {
         for (size_t i = 0; i < levels.size(); ++i) {
             if (levels[i].id == panel && options_.levelMap[i] < levels.size()) {
                 panel = levels[options_.levelMap[i]].id;

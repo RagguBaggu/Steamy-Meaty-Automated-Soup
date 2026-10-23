@@ -14794,6 +14794,57 @@ void CheckSmb2HostPlaytest() {
     g_guestWho = saved;
 }
 
+// Play-testing (2026-10-22): levels shuffled between games, SMB2's 1-2 slot
+// holding SMB3's 4-6 -- its clear never reached Archipelago. In the detour
+// SMB3 plays the level it is given, but its check went through SMB3's own
+// level map: whatever SMB3's shuffle dealt 4-6's panel was reported. Here
+// SMB2's slot 1-1 holds 4-6 and SMB3's own shuffle deals 1-1 into 4-6's slot.
+void CheckDetourSmb3ClearCheck() {
+    std::printf("\n-- play-testing: an SMB3 level played in another game's slot reports its own clear --\n");
+    const auto levels3 = Randomizer::Levels(3);
+    const uint16_t fourSix = static_cast<uint16_t>(LevelIndexById(3, 0x340C)), oneOne = static_cast<uint16_t>(LevelIndexById(3, 0x0204));
+    Randomizer::Record smb2;
+    smb2.game = 2;
+    smb2.levelMap.resize(20);
+    for (uint16_t i = 0; i < 20; ++i) smb2.levelMap[i] = i;
+    smb2.levelMap[0] = Randomizer::ForeignContent(3, fourSix);
+    Randomizer::Record smb3;
+    smb3.game = 3;
+    smb3.levelMap.resize(levels3.size());
+    for (uint16_t i = 0; i < levels3.size(); ++i) smb3.levelMap[i] = i;
+    smb3.levelMap[fourSix] = oneOne; // SMB3's own shuffle: 4-6's panel plays 1-1,
+    smb3.levelMap[oneOne] = fourSix; // and 1-1's plays 4-6
+    auto heap = std::make_unique<Rig>();
+    Rig& r = *heap;
+    bool asked = false, back = false;
+    if (r.Boot(FreshDir("smas_randomizer_check_detour_smb3_clear"))) {
+        r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+        r.save->Records().Put(0, smb2);
+        r.save->Records().Put(0, smb3);
+        r.reportChecks = true;
+        r.bus.Write8(0x70000E, 0x00);
+        r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+        auto pad = [](int f) -> uint16_t { return (f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0; };
+        for (int f = 0; f < 4000 && !r.cart->InDetour(); ++f) r.Frame(pad(f));
+        asked = r.cart->InDetour() && r.cart->ActiveGameX2() == 0x08;
+        if (asked) {
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 1200 && r.smb3LevelFrames < before + 30; ++f) r.Frame(0);
+            r.checks.clear();
+            r.bus.Write8(0x7E0713, 0x00); // cleared
+            r.bus.Write8(0x7E0014, 0x01);
+            for (int f = 0; f < 300 && r.cart->InDetour(); ++f) r.Frame(0);
+            back = !r.cart->InDetour();
+        }
+    }
+    const uint32_t want = Randomizer::Smb3LevelClearLocation(0x340C), wrong = Randomizer::Smb3LevelClearLocation(0x0204);
+    const bool got = std::find(r.checks.begin(), r.checks.end(), want) != r.checks.end();
+    const bool other = std::find(r.checks.begin(), r.checks.end(), wrong) != r.checks.end();
+    Check(asked && back && got && !other,
+          std::string("SMB2's slot 1-1 holding SMB3's 4-6, SMB3's own 4-6 panel dealt 1-1: the detour's clear is 4-6's (") +
+              (got ? "yes" : "no") + "), not 1-1's (" + (other ? "reported" : "no") + ")");
+}
+
 // The Dev Tools' power-up for a guest player (UI::GuestPlayerTools, over
 // Cartridge::DebugGuestPlayer): in each host, the running level names its
 // guest and who he is; setting his power-up through his own engine takes,
@@ -15748,6 +15799,7 @@ int main(int argc, char** argv) {
         CheckLevelPeek();
     } else if (g_only == "detourguest") {
         CheckDetourGuestStart();
+        CheckDetourSmb3ClearCheck();
     } else if (g_only == "guestfire") {
         CheckGuestFireAndPause();
         CheckSmb3GuestsTakeFireballs();
@@ -15927,6 +15979,7 @@ int main(int argc, char** argv) {
         CheckGuestBlooperSwims();
         CheckLevelPeek();
         CheckDetourGuestStart();
+        CheckDetourSmb3ClearCheck();
         CheckGuestFireAndPause();
         CheckSmb3GuestsTakeFireballs();
         CheckSmb2GuestHitsInSmb1();

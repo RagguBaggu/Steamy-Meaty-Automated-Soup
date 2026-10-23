@@ -79,6 +79,18 @@ randomizer) through the real generator into records. A/B: without the
 character re-deal, without the cross-game placement, without the P-Wing rule
 and without the secret-house rule, their checks fail.
 
+**An SMB3 level in another game's slot reported the wrong clear (fixed
+2026-10-22).** A tester's report: SMB2's 1-2 slot held SMB3's 4-6, and 4-6's
+clear never reached the server. In a detour SMB3 plays the level it is given
+(`RandoPanelSlot` is -1 when `foreign_`), but `CheckEnterLevel` still ran the
+panel through SMB3's own level map, so the check was whatever SMB3's shuffle
+had dealt 4-6's panel -- another level's location, and 4-6's never. It now
+skips that map in a detour, as the pick does. SMB1, The Lost Levels and SMB2
+report from the content's own coordinates and never had this.
+`RandomizerCheck --only detourguest` (`CheckDetourSmb3ClearCheck`: SMB2's 1-1
+holding 4-6, SMB3's own 4-6 panel dealt 1-1; without the fix 1-1's clear is
+reported).
+
 ## 2-3. Other games' enemies and characters: the decisions (the user, 2026-10-08)
 
 What the logic could not see decided the shape. The port deals each slot's
