@@ -24,8 +24,9 @@
 // Graphics: each enemy draws from a bank of one of its home worlds (the
 // world's two enemy sets with the global sets and sprite rows,
 // Game::GuestBankImage), one bank per world (Guest::kSmb2uBankFirst on);
-// the engine draws every slot in one pass, so an entry takes the bank of
-// the enemy it is drawn beside.
+// an OAM entry takes the bank of the slot that drew it (the slot brackets'
+// diff, Game::GuestOamOwners), else of the enemy it is drawn beside.
+// Sprites SMB2 spawns itself are adopted as guests (AdoptSpawned).
 
 #include <algorithm>
 #include <array>
@@ -166,16 +167,28 @@ public:
         W8(0x0400, R8(0x0400) == 0 ? 0x08 : static_cast<uint8_t>(R8(0x0400) - 1));
         W8(0x10, static_cast<uint8_t>(R8(0x10) + 1));
         std::array<int, kSlots> xBefore{};
-        for (uint8_t slot = 0; slot < kSlots; ++slot) xBefore[slot] = SlotX(slot);
+        std::array<uint8_t, kSlots> idBefore{};
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            xBefore[slot] = SlotX(slot);
+            idBefore[slot] = R8(Ram::NorSpr_SpriteID + slot);
+        }
 
         HoldEnemy(view, events, px, py);
         if (!view.frozen) {
             game_->GuestRunSprites();
+            AdoptSpawned(idBefore);
             if (view.slopeAt) FollowSlopes(view);
             TurnPokeysAtWalls(view);
             KeepPokeysOnFloor(view);
         }
-        events.hurt = events.hurt || game_->TakeGuestHurt();
+        // (After a rider lifted off an Ostro, liftGrace_: no hurt while the
+        // new Ostro runs out from beside him, HoldEnemy.)
+        const bool hurt = game_->TakeGuestHurt();
+        if (liftGrace_ > 0) {
+            --liftGrace_;
+        } else {
+            events.hurt = events.hurt || hurt;
+        }
         events.carrying = events.carrying || held_ >= 0;
 
         // Stood on: CODE_12E169's mark in the slot's collision bits starts a
@@ -234,7 +247,7 @@ public:
         if (R8(0x1DE3) != 0) events.sound[2] = R8(0x1DE3);
         for (uint32_t a = 0x1DE0; a <= 0x1DE3; ++a) W8(a, 0x00);
 
-        for (uint8_t slot = 0; slot < kSpawnSlots; ++slot) {
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
             if (!live_[slot]) continue;
             if (R8(Ram::NorSpr_CurrentStatus + slot) != 0) {
                 lastX_[slot] = SlotX(slot) + windowLeft_;
@@ -256,17 +269,24 @@ public:
             const uint8_t size = R8(0x0A20 + e);
             int x = R8(entry) | ((size & 0x01) != 0 ? 0x100 : 0);
             if (x >= 256) x -= 512;
-            // The enemy it is drawn beside gives it its bank.
+            // The slot that drew it gives it its bank (Game::GuestOamOwners);
+            // anything else, the enemy it is drawn beside. (By nearness
+            // alone, a tall Pokey's lower segments, or a falling one's, were
+            // past the reach and drew from the first bank: another world's
+            // graphics, Pidgit's -- a tester's report, 2026-10-22.)
+            const uint8_t owner = game_->GuestOamOwners()[e];
             int best = 0x60;
-            uint8_t bank = 0;
-            for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            uint8_t bank = owner < kSlots && R8(Ram::NorSpr_CurrentStatus + owner) != 0 ? slotBank_[owner] : 0;
+            uint8_t nearest = 0;
+            for (uint8_t slot = 0; slot < kSlots && bank == 0; ++slot) {
                 if (R8(Ram::NorSpr_CurrentStatus + slot) == 0 || slotBank_[slot] == 0) continue;
                 const int d = std::abs(x - (SlotX(slot) - cameraX)) + std::abs(y - (SlotY(slot) - cameraY));
                 if (d < best) {
                     best = d;
-                    bank = slotBank_[slot];
+                    nearest = slotBank_[slot];
                 }
             }
+            if (bank == 0) bank = nearest;
             if (bank == 0) bank = firstBank_;
             if (bank == 0) continue;
             Soup::PPU::GuestObj o;
@@ -290,6 +310,7 @@ public:
         windowSet_ = false;
         ridingSlot_ = -1;
         held_ = -1;
+        liftGrace_ = 0;
     }
 
     bool Holding() const override { return held_ >= 0; }
@@ -326,6 +347,49 @@ private:
     int SlotY(uint8_t slot) const {
         return static_cast<int16_t>(static_cast<uint16_t>(R8(Ram::NorSpr_YPosLo + slot) | (R8(Ram::NorSpr_YPosHi + slot) << 8)));
     }
+    // Sprites SMB2 spawned itself this frame (FindFreeNormalSpriteSlot, into
+    // any of the nine slots): the riderless Ostro left when its Shy Guy is
+    // lifted, a stomped Ostro's rider, a Pokey's lost segment, Birdo's eggs.
+    // They are guests too -- the bank of the guest that made them (the
+    // nearest), no list entry -- so they draw from their own world's
+    // graphics and play on after it is gone. Until 2026-10-22 they were not
+    // tracked: drawn from whatever bank was near, or the first; and once
+    // their maker went, the engine was empty and they froze, unseen.
+    // A lifted Ostro's rider: SMB2 turns its slot into the Shy Guy and puts
+    // a new Ostro in a free one, with its list index (Ostro_Status01); the
+    // Ostro is the list's enemy, so it takes the cookie.
+    void AdoptSpawned(const std::array<uint8_t, kSlots>& idBefore) {
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (live_[slot] || R8(Ram::NorSpr_CurrentStatus + slot) == 0) continue;
+            const int x = SlotX(slot), y = SlotY(slot);
+            uint8_t bank = 0;
+            int best = 0x7FFFFFFF;
+            for (uint8_t other = 0; other < kSlots; ++other) {
+                if (!live_[other] || slotBank_[other] == 0) continue;
+                const int d = std::abs(x - SlotX(other)) + std::abs(y - SlotY(other));
+                if (d < best) {
+                    best = d;
+                    bank = slotBank_[other];
+                }
+            }
+            slotBank_[slot] = bank != 0 ? bank : firstBank_;
+            cookies_[slot] = 0;
+            live_[slot] = true;
+            lastX_[slot] = x + windowLeft_;
+            if (R8(Ram::NorSpr_SpriteID + slot) != Def::SpriteID_NorSpr08_Ostro) continue;
+            for (uint8_t rider = 0; rider < kSlots; ++rider) {
+                if (rider == slot || !live_[rider] || idBefore[rider] != Def::SpriteID_NorSpr08_Ostro ||
+                    R8(Ram::NorSpr_SpriteID + rider) != Def::SpriteID_NorSpr01_RedShyGuy) {
+                    continue;
+                }
+                cookies_[slot] = cookies_[rider];
+                cookies_[rider] = 0;
+                slotBank_[slot] = slotBank_[rider];
+                break;
+            }
+        }
+    }
+
     // SMB3's grab of an SMB2 enemy (PlayerView::wantsCarry; a tester's report,
     // 2026-10-19), from the side as SMB3 grabs a shell -- one a thrown thing
     // could hit (GuestCanHitSlot) that he touches with his feet below its
@@ -354,6 +418,24 @@ private:
                 if (boxL > right || boxR < left || boxT > bottom || boxB < top) continue;
                 if (p.y + p.height < top + 4) continue; // on top of it: a ride, not a grab
                 held_ = slot;
+                if (R8(Ram::NorSpr_SpriteID + slot) == Def::SpriteID_NorSpr08_Ostro &&
+                    R8(Ram::NorSpr08_Ostro_NoShyGuyRiderFlag + slot) == 0) {
+                    // An Ostro with its rider: what is lifted is the Shy
+                    // Guy. Carried, the Ostro's own routine this frame makes
+                    // its slot the Shy Guy and runs a new riderless Ostro on
+                    // from its place at its speed (Ostro_Status01) -- so not
+                    // moved to his hands or stopped first, or the new one
+                    // stood where he was, still (a tester's report,
+                    // 2026-10-22). Held from the next frame. In SMB2 the
+                    // rider is lifted from on top, the Ostro running out from
+                    // under him; from the side it is against him, so it hurts
+                    // nobody while it runs clear: $20 frames.
+                    liftGrace_ = 0x20;
+                    W8(Ram::NorSpr_IsBeingCarriedFlag + slot, 0x01);
+                    W8(Ram::Player_CarryingSomethingFlag, 0x01);
+                    W8(Ram::Player_CarriedSpriteIndex, slot);
+                    return;
+                }
             }
         }
         if (held_ < 0) return;
@@ -584,13 +666,14 @@ private:
     uint8_t banksBuilt_ = 0;
     uint8_t firstBank_ = 0;
     std::array<uint8_t, kSlots> slotBank_{};
-    std::array<uint32_t, kSpawnSlots> cookies_{};
-    std::array<bool, kSpawnSlots> live_{};
-    std::array<int, kSpawnSlots> lastX_{};
+    std::array<uint32_t, kSlots> cookies_{}; // (every slot: SMB2 spawns into all nine, AdoptSpawned)
+    std::array<bool, kSlots> live_{};
+    std::array<int, kSlots> lastX_{};
     int windowLeft_ = 0, windowTop_ = 0;
     bool windowSet_ = false;
     int ridingSlot_ = -1;
     int held_ = -1; // the slot in the host player's hands (HoldEnemy)
+    int liftGrace_ = 0; // frames left in which the guests hurt nobody (HoldEnemy's Ostro lift)
 };
 
 } // namespace Games::SMB2U

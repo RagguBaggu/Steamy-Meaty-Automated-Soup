@@ -1695,3 +1695,15 @@ Staging traps found on the way: a guest knocked off past X 0 wraps to
 `$30` counts as killed; a guest spawned at the screen's edge waits in the
 Director until its spot is nearer; and in SMAS's SMB1 the enemy tables are
 `$0010+k` (there), `$001C+k` (ID), `$0029+k` (status), not the NES's.
+
+### 21.16 What SMB2 spawns itself: the lifted Ostro, a Pokey's graphics (2026-10-22)
+
+| Report | Cause | Fix | Check (`--only guestgrab`) |
+| --- | --- | --- | --- |
+| SMB3's Mario grabs the Shy Guy off an SMB2 Ostro: the Ostro stops, its graphics go wrong, and it vanishes once the Shy Guy is gone | In SMB2 an Ostro and its rider are one sprite: lifted, its slot becomes the Shy Guy and a new riderless Ostro starts in a free slot from its place at its speed (`Ostro_Status01`). The grab had moved the slot to his hands and stopped it first, so the new one stood there, still. It was never tracked: no bank of its own, and once the Shy Guy (the last tracked slot) went, the engine was empty and stopped | The grab of a ridden Ostro only marks it carried, so SMB2 converts it in place; `AdoptSpawned` tracks every sprite SMB2 spawns itself (any of the nine slots: the bank of the guest beside it, no list entry), the new Ostro taking the old one's list entry; and $20 frames after the lift no SMB2 guest hurts him (`liftGrace_`: in SMB2 the rider is lifted from on top, the Ostro running out from under him; from the side it is against him, and he died) | `CheckSmb2OstroRiderGrab` |
+| SMB2 Pokeys in SMB3's levels draw parts from another world's graphics (Pidgit's) when falling or losing segments | An OAM entry took the bank of the nearest guest within `$60`; a tall Pokey's lower segments, and its lost ones, took a nearer guest's bank or the engine's first | Each entry takes the bank of the slot that drew it (`Game::GuestOamOwners`), nearness only for the rest | `CheckSmb2PokeyBanks` |
+
+Both checks fail without the fixes (the Pokey drew two of its entries from a
+world-1 Shy Guy's bank). A staging note: an SMB2 Pidgit spawned as a guest
+stopped every SMB2 guest from appearing; Pidgits are not in the enemy shuffle
+(they carry a ridable carpet), so it was left alone.
