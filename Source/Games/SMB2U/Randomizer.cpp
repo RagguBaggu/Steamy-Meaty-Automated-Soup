@@ -48,6 +48,7 @@ namespace Games::SMB2U {
 namespace {
 constexpr uint32_t kDATA_11C9B4 = 0x11C9B4; // each world's first level, and one past the last
 constexpr size_t kLevelCount = 20;
+constexpr uint8_t kVaseBufferScreen = 0x0A; // LoadGenericVaseLevelData builds a vase there, in the first sublevel's region
 constexpr uint32_t kLevelInWorld = 0x0629;
 
 // GuGFX for the enemy shuffle. An enemy's tiles are in the enemy graphics
@@ -405,16 +406,21 @@ void Game::RandoForgetGuestBanks() {
 }
 
 // Archipelago's item-class colours (Randomizer/CheckTints.h) on the grass
-// of the sublevel being played, on a frame the level ran (not subspace, a
-// vase, the pause screen or a loading screen). BG1 is a 64x64 map at VRAM
+// of the sublevel being played, on a frame the level ran (not subspace, the
+// pause screen or a loading screen). BG1 is a 64x64 map at VRAM
 // $0000 (BG1SC $03) holding the level by BG1's own scroll: a cell's map
 // pixel is its level position less the camera plus Layer 1's position
 // (horizontal levels lay rows from the map's top, vertical ones columns
 // from its left). A patch is tinted while it is on screen and its cell
 // still holds the grass the scan found; pulling it empties the cell.
+// A generic vase is sublevel 4 (its grass scanned on screen 0), built into
+// the first sublevel's region at screen $0A and played as a horizontal area
+// (LoadGenericVaseLevelData): its cells are read, and placed, there.
 void Game::UpdateCheckTints() {
     const bool levelFrame = std::exchange(tintLevelFrame_, false);
-    if (options_.itemClasses && levelFrame && R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0) {
+    const uint8_t inside = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+    if (options_.itemClasses && levelFrame && inside != 0x02) {
+        const bool vase = inside == 0x01;
         const uint8_t level = R8(Ram::Level_CurrentLevel), sublevel = R8(Ram::Level_CurrentSublevelOfLevel);
         const bool horizontal = R8(Ram::Level_IsHorizontalLevelFlag) != 0;
         const int cameraX = R8(Ram::Global_CameraXPosHi) * 256 + R8(Ram::Global_CameraXPosLo);
@@ -424,7 +430,9 @@ void Game::UpdateCheckTints() {
         if (level < 20 && sublevel < 10) {
             for (const Randomizer::Pickup& pk :
                  Randomizer::PickupsInArea(2, static_cast<uint8_t>(level * 10 + sublevel), false)) {
-                const uint8_t screen = static_cast<uint8_t>(pk.position >> 8), cell = static_cast<uint8_t>(pk.position);
+                const uint8_t screen = vase ? kVaseBufferScreen : static_cast<uint8_t>(pk.position >> 8);
+                const uint8_t cell = static_cast<uint8_t>(pk.position);
+                const uint8_t region = vase ? 0x00 : sublevel;
                 const int column = cell & 0x0F, row = cell >> 4;
                 const int x = horizontal ? screen * 256 + column * 16 : column * 16;
                 const int y = horizontal ? row * 16 : screen * 240 + row * 16;
@@ -434,7 +442,7 @@ void Game::UpdateCheckTints() {
                 }
                 // The cell as CODE_1287F5 reads it (the scanner's rule).
                 const uint32_t address =
-                    0x7E0000u | static_cast<uint32_t>((((R8(0x11AB11 + sublevel) + R8(0x11AAFB + screen)) << 8) |
+                    0x7E0000u | static_cast<uint32_t>((((R8(0x11AB11 + region) + R8(0x11AAFB + screen)) << 8) |
                                                        R8(0x11AAF0 + screen)) + cell);
                 uint8_t tile = R8(address);
                 if (R8(address + 0x7000) != 0 && tile != 0x2A && tile != 0x2B) tile = R8(0x14CCBD + tile);

@@ -4462,6 +4462,44 @@ void CheckSmb3Reentry() {
     for (uint16_t i = 0; i < map.size(); ++i) map[i] = i;
     std::swap(map[LevelIndexById(3, 0x0A04)], map[LevelIndexById(3, 0x5420)]);
     Check(Smb3ReenterOneOne(true, 0x0A04, map), "6-9 in 1-5's slot, on the map's last row: cleared, A plays it again");
+    // The user's request (2026-10-22): a cleared fortress is rubble ($60;
+    // $E3 on the sky's page), not a panel, and could not be entered again.
+    Check(!Smb3ReenterOneOne(false, 0x0606), "the cartridge: A on World 1's cleared fortress (rubble) does nothing");
+    Check(Smb3ReenterOneOne(true, 0x0606), "Options::levelReentry: A on World 1's cleared fortress plays it again");
+    // And played again to its clear: back on the map, on its rubble.
+    {
+        namespace Ram = Games::SMB3::Ram;
+        Rig r;
+        bool first = false, second = false, back = false;
+        uint8_t tile = 0, fortressTileset = 0;
+        if (r.Boot(FreshDir("smas_randomizer_check_smb3_fortress_again"))) {
+            r.save->SwitchMode(r.bus, SaveMode::Randomizer);
+            r.levelReentry = true;
+            auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+            first = EnterSmb3Panel(r, 0x06, 0x06);
+            fortressTileset = w8(Ram::Global_TilesetFromHeader);
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            Smb3StageExit(r, true);
+            for (int f = 0; f < 600 && w8(Ram::Overworld_CurrentProcess) != 0x0D; ++f) r.Frame(0);
+            for (int f = 0; f < 120; ++f) r.Frame(0);
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 400 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0);
+            second = r.smb3LevelFrames >= before + 2 && w8(Ram::Global_TilesetFromHeader) == fortressTileset;
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            Smb3StageExit(r, true);
+            for (int f = 0; f < 600 && !back; ++f) {
+                r.Frame(0);
+                back = w8(Ram::Overworld_CurrentProcess) == 0x0D;
+            }
+            for (int f = 0; f < 120; ++f) r.Frame(0);
+            tile = w8(Ram::Global_CurrentlyProcessedMap16TileLo);
+        }
+        char what[200];
+        std::snprintf(what, sizeof what,
+                      "World 1's fortress cleared, entered again (%s, tileset $%02X) and cleared again: back on the map (%s), on its rubble (tile $%02X)",
+                      second ? "yes" : "no", fortressTileset, back ? "yes" : "no", tile);
+        Check(first && second && back && tile == 0x60, what);
+    }
 }
 
 
@@ -15123,6 +15161,338 @@ void CheckSmb2GuestHitsInSmb1() {
     }
 }
 
+// Play-testing (2026-10-22): SMB3's Mario grabs the Shy Guy off an SMB2
+// Ostro in SMB3's 1-2. SMB2 turns the Ostro's slot into the Shy Guy and runs
+// a new riderless Ostro on from its place (Ostro_Status01): that one stood
+// still, drew from the wrong graphics, and vanished once the Shy Guy was
+// gone -- the engine had never adopted it. Here: grabbed, held for 60
+// frames, thrown; the Ostro must keep running, draw from one bank, and still
+// be there 200 frames after the throw.
+void CheckSmb2OstroRiderGrab() {
+    std::printf("\n-- play-testing: SMB3's Mario lifts the Shy Guy off an SMB2 Ostro --\n");
+    namespace Ram = Games::SMB3::Ram;
+    char what[260];
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_ostro_grab"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    bool entered = EnterSmb3Panel(h, 0x2, 0x08); // 1-2: flat ground at the start
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto get = [&](uint32_t a) { return h.bus.Read8(0x7E0000u | a); };
+    auto clearOwn = [&] {
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00);
+    };
+    bool spawned = false, held = false;
+    int ostroMoved = 0, presentAfter = 0;
+    std::set<int> banks;
+    if (entered) {
+        for (int f = 0; f < 90; ++f) {
+            clearOwn();
+            put(Ram::Level_Player_HurtTimer, 0x10);
+            h.Frame(0);
+        }
+        Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+        const int feet = v.player.y + v.player.height + 2;
+        const int ostroX = v.player.x + 40;
+        spawned = h.cart->Smb3().DebugSpawnGuest(2, 0x08, ostroX, feet - 16);
+        for (int f = 0; f < 4; ++f) {
+            clearOwn();
+            put(Ram::Level_Player_HurtTimer, 0x10);
+            h.Frame(0);
+        }
+        // Into it from its left, Y held: a side grab.
+        const int backX = ostroX - 0x1C;
+        put(Ram::Level_Player_XPosLo, static_cast<uint8_t>(backX));
+        put(Ram::Level_Player_XPosHi, static_cast<uint8_t>(backX >> 8));
+        put(Ram::Level_Player_HurtTimer, 0x00);
+        for (int f = 0; f < 24 && !held; ++f) {
+            clearOwn();
+            h.Frame(static_cast<uint16_t>(Input::kRight | Input::kY));
+            held = get(Ram::Level_Player_CarryingSomethingFlag) != 0;
+        }
+        // Held, standing still: the Ostro is what is drawn away from his hands.
+        int lastX = -9999;
+        for (int f = 0; f < 60 && held; ++f) {
+            clearOwn();
+            put(Ram::Level_Player_HurtTimer, 0x10);
+            h.Frame(Input::kY);
+            v = h.cart->Smb3().DebugGuestHostView();
+            int ostro = 9999;
+            for (const auto& o : h.ppu.GuestObjs()) {
+                banks.insert(o.bank);
+                const int ox = o.x + v.cameraX;
+                if (std::abs(ox - v.player.carryX) > 24) ostro = std::min(ostro, ox);
+            }
+            if (ostro != 9999 && lastX != -9999) ostroMoved += std::abs(ostro - lastX);
+            if (ostro != 9999) lastX = ostro;
+        }
+        // Thrown; the Ostro runs on after the Shy Guy has gone.
+        for (int f = 0; f < 200; ++f) {
+            clearOwn();
+            put(Ram::Level_Player_HurtTimer, 0x10);
+            h.Frame(0);
+            for (const auto& o : h.ppu.GuestObjs()) banks.insert(o.bank);
+            presentAfter += !h.ppu.GuestObjs().empty();
+        }
+        h.Shot("ostro_after_grab");
+    }
+    std::snprintf(what, sizeof what,
+                  "an SMB2 Ostro in SMB3's 1-2, its Shy Guy lifted (%s): the Ostro runs on (%d px over 60 frames), draws from %zu bank(s), "
+                  "and is still drawn %d of 200 frames after the throw",
+                  held ? "yes" : "no", ostroMoved, banks.size(), presentAfter);
+    Check(entered && spawned && held && ostroMoved >= 16 && banks.size() == 1 && presentAfter >= 190, what);
+}
+
+// Play-testing (2026-10-22): an SMB2 Pokey in SMB3's levels drew parts of
+// itself from another world's graphics (Pidgit's) as it fell or lost
+// segments: an OAM entry took the bank of the nearest guest within $60, and
+// a tall Pokey's lower segments, or its lost ones (sprites SMB2 spawns
+// itself), took a nearer guest's bank or the engine's first -- world 1's,
+// whose set holds Pidgit. Here a Shy Guy spawns first (world 1's bank, one
+// 16x16 entry) and a Pokey (world 2's) drops in beside it while fire Mario
+// shoots at it: no frame may draw more than the Shy Guy's one entry from
+// world 1's bank.
+void CheckSmb2PokeyBanks() {
+    std::printf("\n-- play-testing: an SMB2 Pokey's graphics, falling and losing segments --\n");
+    namespace Ram = Games::SMB3::Ram;
+    char what[260];
+    Rig h;
+    h.Boot(FreshDir("smas_randomizer_check_pokey_banks"));
+    h.save->SwitchMode(h.bus, SaveMode::Randomizer);
+    h.save->Records().Put(0, Randomizer::Generate(3, Randomizer::kSettingsVersion, {}, 5));
+    const bool entered = EnterSmb3Panel(h, 0x2, 0x08); // 1-2: flat ground at the start
+    auto put = [&](uint32_t a, uint8_t value) { h.bus.Write8(0x7E0000u | a, value); };
+    auto hold = [&] {
+        for (uint32_t slot = 0; slot < 8; ++slot) put(Ram::Level_NorSpr_CurrentStatus + slot, 0x00); // 1-2's own
+        put(Ram::Level_Player_HurtTimer, 0x10);
+        put(Ram::Level_Player_CurrentPowerUp, 0x02); // fire
+    };
+    bool spawned = false;
+    int shyBank = -1, pokeyBank = -1, pokeyFrames = 0, wrong = 0, worst = 0;
+    if (entered) {
+        for (int f = 0; f < 90; ++f) {
+            hold();
+            h.Frame(0);
+        }
+        Games::Guest::HostView v = h.cart->Smb3().DebugGuestHostView();
+        const int feet = v.player.y + v.player.height + 2;
+        const int shyX = v.player.x + 0xA0, pokeyX = v.player.x + 0x50;
+        spawned = h.cart->Smb3().DebugSpawnGuest(2, 0x01, shyX, feet - 0x10) && // a Shy Guy: world 1's bank, the first
+                  h.cart->Smb3().DebugSpawnGuest(2, 0x1A, pokeyX, feet - 0x30);  // a Pokey, dropping in
+        for (int f = 0; f < 240; ++f) {
+            hold();
+            h.Frame((f % 24) < 2 ? Input::kY : 0); // facing right: fireballs at it
+            v = h.cart->Smb3().DebugGuestHostView();
+            if (f == 0) {
+                for (const auto& o : h.ppu.GuestObjs()) {
+                    const int ox = o.x + v.cameraX;
+                    if (std::abs(ox - shyX) < 0x10) shyBank = o.bank;
+                    if (std::abs(ox - pokeyX) < 0x10) pokeyBank = o.bank;
+                }
+            }
+            int fromShy = 0;
+            bool pokey = false;
+            for (const auto& o : h.ppu.GuestObjs()) {
+                fromShy += o.bank == shyBank;
+                pokey = pokey || o.bank == pokeyBank;
+                wrong += o.bank != shyBank && o.bank != pokeyBank;
+            }
+            pokeyFrames += pokey;
+            worst = std::max(worst, fromShy);
+            if (f == 60) h.Shot("pokey_banks");
+        }
+    }
+    std::snprintf(what, sizeof what,
+                  "an SMB2 Pokey (bank %d) dropped into SMB3's 1-2 beside a Shy Guy (bank %d), shot at: drawn on %d of 240 frames; "
+                  "at most %d entries a frame from the Shy Guy's bank (its own one), %d from neither",
+                  pokeyBank, shyBank, pokeyFrames, worst, wrong);
+    Check(entered && spawned && shyBank >= 0 && pokeyBank >= 0 && shyBank != pokeyBank && pokeyFrames > 30 && worst <= 1 && wrong == 0,
+          what);
+}
+
+// The SMB2 levels with a generic vase: a $6E vase top (CODE_12877B's warp
+// type 1) anywhere in their decoded sublevels, decoded as the pickup scan
+// decodes them (ScanSmb2uPickups).
+std::set<uint8_t> Smb2uGenericVaseLevels() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::set<uint8_t> out;
+    Rig r;
+    if (!r.Boot(FreshDir("smas_randomizer_check_smb2_vase_levels"))) return out;
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, 0x00, 0x00);
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 30; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    if (r.smb2LevelFrames < 30) return out;
+    std::vector<uint8_t> base;
+    for (uint32_t a = 0x7E0000; a <= 0x7FFFFF; ++a) base.push_back(r.bus.Read8(a));
+    for (uint8_t level = 0; level < 20; ++level) {
+        const uint8_t lastSublevel = r.bus.Read8(0x11CF30 + level);
+        for (uint8_t sub = 0; sub <= lastSublevel && out.count(level) == 0; ++sub) {
+            size_t k = 0;
+            for (uint32_t a = 0x7E0000; a <= 0x7FFFFF; ++a) r.bus.Write8(a, base[k++]);
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentLevel, level);
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentWorld, static_cast<uint8_t>(level < 18 ? level / 3 : 6));
+            r.bus.Write8(0x7E0000u | Ram::Level_CurrentSublevelOfLevel, sub);
+            r.cart->Smb2u().DebugDecodeLevel();
+            for (uint8_t screen = 0; screen < 10 && out.count(level) == 0; ++screen) {
+                for (int cell = 0; cell < 0xF0; ++cell) {
+                    if (r.bus.Read8(Smb2uCellAddress(r, sub, screen, static_cast<uint8_t>(cell))) == 0x6E) {
+                        out.insert(level);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// SMB2's level `level` (0-19) with its generic vase entered the game's own
+// way: the player set onto a $6E vase top of the level's first area and
+// Down held (CODE_12877B). False when that area has none (`noVase` set) or
+// the room never loaded.
+bool EnterSmb2Vase(Rig& r, const char* dir, uint8_t level, bool* noVase = nullptr) {
+    namespace Ram = Games::SMB2U::Ram;
+    if (noVase != nullptr) *noVase = false;
+    if (!r.Boot(FreshDir(dir))) return false;
+    r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+    r.bus.Write8(0x70000E, 0x00);
+    r.cart->DebugLaunchFromGameSelect(0x06, static_cast<uint8_t>(level < 18 ? level / 3 : 6), static_cast<uint8_t>(level < 18 ? level % 3 : level - 18));
+    for (int f = 0; f < 3000 && r.smb2LevelFrames < 60; ++f) r.Frame((f % 40) < 3 ? ((f / 40) % 2 ? Input::kA : Input::kStart) : 0);
+    if (r.smb2LevelFrames < 60) return false;
+    auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | a, v); };
+    auto get = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
+    for (int f = 0; f < 300 && get(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+    const uint8_t sub = get(Ram::Level_CurrentSublevelOfLevel);
+    const bool horizontal = get(Ram::Level_IsHorizontalLevelFlag) != 0;
+    int vaseX = -1, vaseY = -1;
+    for (uint8_t screen = 0; screen < 10 && vaseX < 0; ++screen) {
+        for (int cell = 0; cell < 0xF0; ++cell) {
+            if (r.bus.Read8(Smb2uCellAddress(r, sub, screen, static_cast<uint8_t>(cell))) != 0x6E) continue;
+            vaseX = horizontal ? screen * 256 + (cell & 0x0F) * 16 : (cell & 0x0F) * 16;
+            vaseY = horizontal ? (cell >> 4) * 16 : screen * 240 + (cell >> 4) * 16;
+            break;
+        }
+    }
+    if (vaseX < 0) {
+        if (noVase != nullptr) *noVase = true;
+        return false;
+    }
+    const int y = vaseY - 0x20;
+    put(Ram::Player_XPosLo, static_cast<uint8_t>(vaseX));
+    put(Ram::Player_XPosHi, static_cast<uint8_t>(vaseX >> 8));
+    put(Ram::Player_YPosLo, static_cast<uint8_t>(y));
+    put(Ram::Player_YPosHi, static_cast<uint8_t>(y >> 8));
+    put(Ram::Player_XSpeed, 0x00);
+    r.Frame(0);
+    for (int f = 0; f < 90 && get(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+    for (int f = 0; f < 200 && get(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x01; ++f) r.Frame(Input::kDown);
+    for (int f = 0; f < 90; ++f) r.Frame(0);
+    return get(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0x01 && get(Ram::Level_CurrentLevel) == level;
+}
+
+// A tester's report (2026-10-22): the 1-up grass in 1-2's first vase was not
+// tinted and never sent. SMB2 builds a level's generic vase (sublevel entry
+// 4) into the first sublevel's region at screen $0A and plays it as sublevel
+// 4; the scan has its grass as sublevel 4's, screen 0. The pull was never
+// recorded inside a vase, its screen would have been $0A, and the tints
+// skipped vases. Every level's vase: the grass in the room is the
+// catalogue's; then 1-2's 1-up grass, tinted and pulled.
+void CheckSmb2VaseGrass() {
+    namespace Ram = Games::SMB2U::Ram;
+    std::printf("\n-- play-testing: the grass in SMB2's generic vases --\n");
+    char what[260];
+    int levels = 0, matched = 0, grass = 0;
+    std::string differ, skipped;
+    // (Only levels with one: staged in a level without, SMB2 loads its
+    // sublevel entry 4 as a vase room, which is no room and can loop.)
+    const std::set<uint8_t> vaseLevels = Smb2uGenericVaseLevels();
+    for (uint8_t level : vaseLevels) {
+        Rig r;
+        bool elsewhere = false;
+        if (!EnterSmb2Vase(r, "smas_randomizer_check_smb2_vases", level, &elsewhere)) {
+            if (elsewhere) {
+                skipped += " " + std::to_string(level);
+            } else {
+                differ += " " + std::to_string(level) + ":no-room";
+            }
+            continue;
+        }
+        ++levels;
+        std::set<std::pair<uint8_t, uint8_t>> room, catalogue;
+        for (int cell = 0; cell < 0xF0; ++cell) {
+            const uint32_t address = Smb2uCellAddress(r, 0, 0x0A, static_cast<uint8_t>(cell));
+            uint8_t tile = r.bus.Read8(address);
+            if (r.bus.Read8(address + 0x7000) != 0 && tile != 0x2A && tile != 0x2B) tile = r.bus.Read8(0x14CCBD + tile);
+            if (tile >= kSmb2uFirstGrass && tile <= kSmb2uLastGrass) room.insert({static_cast<uint8_t>(cell), tile});
+        }
+        for (const auto& pk : Randomizer::PickupsInArea(2, static_cast<uint8_t>(level * 10 + 4), false)) {
+            if (pk.kind == Randomizer::CheckKind::Grass && (pk.position >> 8) == 0) {
+                catalogue.insert({static_cast<uint8_t>(pk.position), pk.tile});
+            }
+        }
+        grass += static_cast<int>(room.size());
+        if (room == catalogue) {
+            ++matched;
+        } else {
+            differ += " " + std::to_string(level) + ":" + std::to_string(room.size()) + "/" + std::to_string(catalogue.size());
+        }
+    }
+    std::string which;
+    for (uint8_t level : vaseLevels) which += " " + std::to_string(level);
+    std::snprintf(what, sizeof what,
+                  "SMB2's generic vases (levels%s): %d of %d rooms' grass is the catalogue's sublevel 4 (%d patches)%s%s", which.c_str(), matched,
+                  levels, grass, differ.empty() ? "" : "; differ (level:room/catalogue):", differ.c_str());
+    if (!skipped.empty()) std::printf("  (not in its first area, not entered:%s)\n", skipped.c_str());
+    Check(levels > 0 && differ.empty() && matched == levels && vaseLevels.count(1) != 0, what);
+
+    // 1-2's: its 1-up grass tinted, then pulled.
+    Rig r;
+    r.itemClasses = TestItemClass;
+    r.reportChecks = true;
+    const bool in = EnterSmb2Vase(r, "smas_randomizer_check_smb2_vase_12", 1);
+    auto get = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | a); };
+    auto put = [&](uint32_t a, uint8_t v) { r.bus.Write8(0x7E0000u | a, v); };
+    const Randomizer::Pickup* oneUp = nullptr;
+    for (const auto& pk : Randomizer::PickupsInArea(2, 14, false)) {
+        if (pk.kind == Randomizer::CheckKind::Grass && pk.tile == 0x4A) oneUp = &pk;
+    }
+    TintMeasure tints;
+    bool pulled = false;
+    if (in && oneUp != nullptr) {
+        const uint8_t cell = static_cast<uint8_t>(oneUp->position);
+        const int cameraX = get(Ram::Global_CameraXPosLo) | (get(Ram::Global_CameraXPosHi) << 8);
+        const int cameraY = get(Ram::Global_CameraYPosLo) | (get(Ram::Global_CameraYPosHi) << 8);
+        std::vector<TintCell> cells;
+        for (const auto& pk : Randomizer::PickupsInArea(2, 14, false)) {
+            const uint8_t c = static_cast<uint8_t>(pk.position);
+            const uint8_t t = r.bus.Read8(Smb2uCellAddress(r, 0, 0x0A, c));
+            cells.push_back({0x0A * 256 + (c & 0x0F) * 16, (c >> 4) * 16, pk.Id(), t == pk.tile});
+        }
+        tints = MeasureTints(r.ppu, cells, cameraX, cameraY, 224);
+        r.Shot("smb2_vase_tinted");
+        // Onto it, and Y: pulled.
+        const int x = 0x0A * 256 + (cell & 0x0F) * 16, y = (cell >> 4) * 16 - 32;
+        r.checks.clear();
+        put(Ram::Player_XPosLo, static_cast<uint8_t>(x));
+        put(Ram::Player_XPosHi, static_cast<uint8_t>(x >> 8));
+        put(Ram::Player_YPosLo, static_cast<uint8_t>(y));
+        put(Ram::Player_YPosHi, 0x00);
+        put(Ram::Player_XSpeed, 0x00);
+        r.Frame(0);
+        for (int f = 0; f < 90 && get(Ram::Player_InAirFlag) != 0; ++f) r.Frame(0);
+        for (int f = 0; f < 10 && !pulled; ++f) {
+            r.Frame(f == 0 ? Input::kY : 0);
+            pulled = std::find(r.checks.begin(), r.checks.end(), oneUp->Id()) != r.checks.end();
+        }
+    }
+    std::string got;
+    for (uint32_t id : r.checks) got += " [" + Randomizer::LocationName(id) + "]";
+    std::snprintf(what, sizeof what, "1-2's vase: its 1-up grass (%s) tinted (%s), and pulled, it is sent (%s)%s",
+                  oneUp ? Randomizer::LocationName(oneUp->Id()).c_str() : "none", tints.Text().c_str(), pulled ? "yes" : "no",
+                  pulled ? "" : (" -- got" + got).c_str());
+    Check(in && oneUp != nullptr && tints.Ok() && pulled, what);
+}
+
 void CheckDevToolsGuestPowerUp() {
     using C = Randomizer::Character;
     std::printf("\n-- Dev Tools: a guest player's power-up, in every host --\n");
@@ -15678,305 +16048,6 @@ void CheckPauseCarousel() {
     }
 }
 
-int main(int argc, char** argv) {
-    if (std::getenv("SOUP_UNBUFFERED")) std::setvbuf(stdout, nullptr, _IONBF, 0); // (a crash's last line, debugging)
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
-        if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
-        if (arg == "--scan-pickups") g_only = "scan-pickups";
-        if (arg == "--smb3-map" && i + 1 < argc) {
-            g_only = "smb3-map";
-            g_shotDir = argv[++i]; // (the graphs' directory)
-        }
-        if (arg == "--smb3-schematics" && i + 1 < argc) {
-            g_only = "smb3-schematics";
-            g_shotDir = argv[++i]; // (the schematics' directory)
-        }
-        if ((arg == "--smb1-schematics" || arg == "--smbll-schematics") && i + 1 < argc) {
-            g_only = arg.substr(2);
-            g_shotDir = argv[++i];
-        }
-    }
-    CheckSeeds();
-    CheckStore();
-    CheckLevelGenerator();
-    CheckEnemyShuffle();
-    CheckCharacters();
-    CheckGuGfxPpu();
-    const Blank blank = LoadBlank();
-    if (!blank.ok) {
-        Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
-    } else if (g_only == "scan-pickups") {
-        const PickupScan scan = ScanAllPickups();
-        std::ofstream{kPickupsIncPath, std::ios::binary} << PickupsInc(scan.pickups);
-        std::ofstream{kSmb3AreasIncPath, std::ios::binary} << Smb3AreasInc(scan.smb3Areas);
-        std::printf("wrote %s\n", kPickupsIncPath);
-    } else if (g_only == "smb3lock") {
-        CheckSmb3FortressLock();
-    } else if (g_only == "smb3mapcheck") {
-        CheckSmb3MapGraphs(std::getenv("SOUP_MAP_WORLD") ? std::atoi(std::getenv("SOUP_MAP_WORLD")) - 1 : -1);
-    } else if (g_only == "smb3-map") {
-        std::ofstream{kSmb3MapPath, std::ios::binary} << Smb3MapGraphs(g_shotDir);
-        std::printf("wrote %s\n", kSmb3MapPath);
-    } else if (g_only == "smb3map") {
-        CheckSmb3MapCurrent();
-    } else if (g_only == "drawbridges") {
-        CheckSmb3Drawbridges();
-    } else if (g_only == "smb3-schematics") {
-        WriteSmb3Schematics(g_shotDir);
-    } else if (g_only == "smb1-schematics" || g_only == "smbll-schematics") {
-        WriteSmbSchematics(g_only == "smb1-schematics" ? 0 : 1, g_shotDir);
-    } else if (g_only == "pickups") {
-        CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
-        CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
-        CheckSmb3PickupReports();
-        CheckSmb2uPickupReports();
-        CheckSmb2uMushroomReports();
-        CheckItemClassTints();
-        CheckPickupCatalogue();
-    } else if (g_only == "detour") {
-        CheckDetour();
-    } else if (g_only == "smb2uguest") {
-        CheckSmb2uGuest();
-    } else if (g_only == "smb3enemies") {
-        CheckSmb3Enemies();
-        CheckSmb3TallPick();
-        CheckSmbGuestOnSlopes();
-        CheckGuestTouchBySize();
-    } else if (g_only == "gameselect") {
-        CheckGameSelect();
-    } else if (g_only == "mushrooms") {
-        CheckSmb2uMushroomReports();
-    } else if (g_only == "whitedetour") {
-        CheckSmb3WhiteHouseInDetour();
-    } else if (g_only == "apfiles") {
-        CheckArchipelagoMultiworld();
-        CheckArchipelagoSlotData();
-        CheckArchipelagoOtherGames();
-        CheckApWorldFixtures();
-        CheckCharacterItems();
-        CheckArchipelagoGoal();
-        CheckArchipelagoItems();
-    } else if (g_only == "countedbox") {
-        CheckCountedBox();
-        CheckCountedBoxGuests();
-        CheckPendingStars();
-        CheckSeedFixesCountedBox();
-        CheckCountedBoxOff();
-        CheckMultiGameChests();
-    } else if (g_only == "apothergames") {
-        CheckArchipelagoOtherGames();
-    } else if (g_only == "apworld") {
-        CheckApWorldFixtures();
-    } else if (g_only == "characteritems") {
-        CheckCharacterItems();
-        CheckArchipelagoGoal();
-    } else if (g_only == "deathlink") {
-        CheckDeathLink();
-    } else if (g_only == "pwing") {
-        CheckPWingRestock();
-    } else if (g_only == "itemsprites") {
-        CheckItemSprites();
-    } else if (g_only == "apaccess") {
-        CheckArchipelagoAccess();
-    } else if (g_only == "apcaps") {
-        CheckArchipelagoCaps();
-        CheckArchipelagoItemsLand();
-        CheckSmb3BoxOffer();
-    } else if (g_only == "tall") {
-        CheckSmb3TallPick();
-    } else if (g_only == "smb2wager") {
-        CheckSmb2BonusWager();
-        CheckSmb2AreaBackground();
-    } else if (g_only == "smb3host") {
-        CheckSmb3Host();
-        CheckSaveInsideDetour();
-    } else if (g_only == "run") {
-        CheckRunGenerator();
-        CheckRunInPlay();
-        CheckSeedSlots();
-    } else if (g_only == "slots") {
-        CheckSeedSlots();
-    } else if (g_only == "guestsweep") {
-        SweepGuestPlayerExits();
-    } else if (g_only == "guesttouch") {
-        CheckGuestTouchBySize();
-    } else if (g_only == "guestshells") {
-        CheckGuestShells();
-    } else if (g_only == "guestswim") {
-        CheckGuestBlooperSwims();
-    } else if (g_only == "levelpeek") {
-        CheckLevelPeek();
-    } else if (g_only == "detourguest") {
-        CheckDetourGuestStart();
-        CheckDetourSmb3ClearCheck();
-    } else if (g_only == "guestfire") {
-        CheckGuestFireAndPause();
-        CheckSmb3GuestsTakeFireballs();
-        CheckSmb2GuestHitsInSmb1();
-    } else if (g_only == "parabuzzy") {
-        CheckGuestParabuzzyRide();
-    } else if (g_only == "guestgrab") {
-        CheckGuestGrabs();
-    } else if (g_only == "guestplayer") {
-        CheckGuestPlayer();
-        CheckGuestPlayerContact();
-        CheckGuestPlayerAttack(2, "fire Mario throws a fireball", "guest_player_fireball");
-        CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
-        CheckGuestPlayerTransitions();
-        CheckGuestPlayerHostMotions();
-        CheckGuestPlayerLeftovers();
-        CheckGuestPlayerLostLevels();
-        CheckGuestPlayerLuigi();
-        CheckGuestPlayerSmb();
-        CheckGuestPlayerSmbRuns();
-        g_guestWho = Randomizer::Character::Smb1Mario;
-        CheckGuestPlayerSmb3Host();
-        CheckGuestPlayerSmb3Contact();
-        CheckGuestPlayerSmb3Transitions();
-        g_guestWho = Randomizer::Character::Smb3Mario;
-        CheckGuestPlayerSmb2();
-        CheckGuestPlayerSmb2Contact();
-        CheckGuestPlayerSmb2InSmb3();
-        CheckGuestPlayerSmb2Lifts();
-        g_guestWho = Randomizer::Character::Smb1Mario;
-        CheckGuestPlayerSmb2Host();
-        CheckGuestPlayerSmb2HostContact();
-        CheckGuestPlayerSmb2HostTransitions();
-        g_guestWho = Randomizer::Character::Smb3Mario;
-        CheckGuestPlayerSmb2HostOthers();
-        CheckSmb2HostPlaytest();
-        CheckDevToolsGuestPowerUp();
-    } else if (g_only == "players") {
-        CheckDetourPlayers();
-        CheckHostCharacters();
-        CheckAlwaysPlayAs();
-        CheckEveryCast();
-    } else if (g_only == "guestmatrix") {
-        CheckGuestPlayerMatrix();
-    } else if (g_only == "r64") {
-        CheckR64Playtest();
-        // SMB2's quicksand, with SMB3's Mario (his own game's quicksand).
-        g_guestWho = Randomizer::Character::Smb3Mario;
-        CheckGuestPlayerSmb2HostTransitions();
-    } else if (g_only == "lifts") {
-        CheckGuestPlayerSmb2Lifts();
-    } else if (g_only == "smb2playtest") {
-        CheckSmb2HostPlaytest();
-    } else if (g_only == "pausecarousel") {
-        CheckPauseCarousel();
-    } else if (g_only == "devtoolsguest") {
-        CheckDevToolsGuestPowerUp();
-    } else if (g_only == "smb2host") {
-        g_guestWho = Randomizer::Character::Smb1Mario;
-        CheckGuestPlayerSmb2Host();
-        CheckGuestPlayerSmb2HostContact();
-        CheckGuestPlayerSmb2HostTransitions();
-        g_guestWho = Randomizer::Character::Smb3Mario;
-        CheckGuestPlayerSmb2HostOthers();
-        CheckSmb2HostPlaytest();
-        CheckDevToolsGuestPowerUp();
-    } else if (g_only == "guestsurfaces") {
-        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Peach,
-                               Randomizer::Character::Smb3Mario}) {
-            g_guestWho = who;
-            if (Randomizer::CharacterGame(who) != 3) CheckGuestPlayerSurfaces(true);
-            if (Randomizer::CharacterGame(who) != 2) CheckGuestPlayerSurfaces(false);
-        }
-    } else if (g_only == "guestgauges") {
-        CheckGuestPlayerGauges();
-    } else if (g_only == "guestwater") {
-        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Mario,
-                               Randomizer::Character::Smb2Peach}) {
-            g_guestWho = who;
-            CheckGuestPlayerSmb3Water();
-        }
-        g_guestWho = Randomizer::Character::Smb2Mario; // (SMB1's 2-2, and its water's top)
-        CheckGuestPlayerHostMotions();
-    } else if (g_only == "smb2hands") {
-        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::Smb1Luigi, Randomizer::Character::SmbllMario,
-                               Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb3Mario, Randomizer::Character::Smb3Luigi}) {
-            g_guestWho = who;
-            CheckGuestPlayerSmb2Hands();
-        }
-    } else if (g_only == "campaignselect") {
-        CheckCampaignSelect();
-    } else if (g_only == "tints") {
-        CheckItemClassTints();
-    } else if (g_only == "toad") {
-        CheckSmb3ToadHouse();
-        CheckSmb3ToadHouseMessage();
-    } else if (g_only == "save") {
-        CheckSaveModes(blank);
-        CheckFlatSaveMigration(blank);
-        CheckArchipelagoSlots(blank);
-        CheckSmb3Reentry();
-    } else if (g_only == "white") {
-        CheckSmb3SpecialHouses();
-        CheckSmb3WhiteHouseInDetour();
-    } else if (g_only == "slopes") {
-        CheckSmbGuestOnSlopes();
-    } else if (g_only == "shellbricks") {
-        CheckSmb3GuestShellBricks();
-        CheckSmb3RequiredEnemies();
-        CheckSmb3GuestShellsIn23();
-    } else if (g_only == "bros") {
-        CheckCatalogue();
-        CheckSmb3MapSprites();
-    } else {
-        CheckCatalogue();
-        CheckSaveModes(blank);
-        CheckFlatSaveMigration(blank);
-        CheckArchipelagoSlots(blank);
-        CheckGameSelect();
-        CheckArchipelagoMultiworld();
-        CheckArchipelagoSlotData();
-        CheckArchipelagoOtherGames();
-        CheckApWorldFixtures();
-        CheckCharacterItems();
-        CheckArchipelagoGoal();
-        CheckArchipelagoItems();
-        CheckArchipelagoCaps();
-        CheckArchipelagoItemsLand();
-        CheckSmb3BoxOffer();
-        CheckArchipelagoAccess();
-        CheckSmb2BonusWager();
-        CheckSmb2AreaBackground();
-        CheckDeathLink();
-        CheckPWingRestock();
-        CheckCountedBox();
-        CheckCountedBoxGuests();
-        CheckPendingStars();
-        CheckSeedFixesCountedBox();
-        CheckCountedBoxOff();
-        CheckMultiGameChests();
-        CheckPauseCarousel();
-        CheckItemSprites();
-        CheckSmb3MapCurrent();
-        CheckSmb3MapGraphs(-1);
-        CheckSmb3FortressLock();
-        CheckSmb3Drawbridges();
-        CheckSmb1LevelShuffle();
-        CheckSmb1EnemyShuffle();
-        CheckSmb1Guests();
-        CheckSmb3GuestsInSmb1();
-        CheckSmb2uGuestsInSmb1();
-        CheckGuestAttacks();
-        CheckGuestShellHitsHost();
-        CheckGuestBuzzy();
-        CheckSmbllLevelShuffle();
-        CheckSmb2uLevelShuffle();
-        CheckSmb2uEnemies();
-        CheckSmb2uGuests();
-        CheckSmb3LevelShuffle();
-        CheckSmb3Enemies();
-        CheckSmb3TallPick();
-        CheckSmb3Guests();
-        CheckSmb3GuestShellBricks();
-        CheckSmb3RequiredEnemies();
-        CheckSmb3GuestShellsIn23();
-        CheckSmb3ToadHouse();
 // Coin ships (docs/AP1_PLAN.md, "Coin ships"): in Archipelago mode the ship
 // comes again while a coin ship location of the seed is unchecked -- the
 // cartridge's $7E3971 lets it come once per file. Staged: 22 coins and a
@@ -16104,6 +16175,315 @@ void CheckSmb3WhiteHouseShuffled() {
     }
 }
 
+int main(int argc, char** argv) {
+    if (std::getenv("SOUP_UNBUFFERED")) std::setvbuf(stdout, nullptr, _IONBF, 0); // (a crash's last line, debugging)
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--shots" && i + 1 < argc) g_shotDir = argv[++i];
+        if (arg == "--only" && i + 1 < argc) g_only = argv[++i];
+        if (arg == "--scan-pickups") g_only = "scan-pickups";
+        if (arg == "--smb3-map" && i + 1 < argc) {
+            g_only = "smb3-map";
+            g_shotDir = argv[++i]; // (the graphs' directory)
+        }
+        if (arg == "--smb3-schematics" && i + 1 < argc) {
+            g_only = "smb3-schematics";
+            g_shotDir = argv[++i]; // (the schematics' directory)
+        }
+        if ((arg == "--smb1-schematics" || arg == "--smbll-schematics") && i + 1 < argc) {
+            g_only = arg.substr(2);
+            g_shotDir = argv[++i];
+        }
+    }
+    CheckSeeds();
+    CheckStore();
+    CheckLevelGenerator();
+    CheckEnemyShuffle();
+    CheckCharacters();
+    CheckGuGfxPpu();
+    const Blank blank = LoadBlank();
+    if (!blank.ok) {
+        Check(false, "load SMAS_PremadeSaveFileData (import the ROM first)");
+    } else if (g_only == "scan-pickups") {
+        const PickupScan scan = ScanAllPickups();
+        std::ofstream{kPickupsIncPath, std::ios::binary} << PickupsInc(scan.pickups);
+        std::ofstream{kSmb3AreasIncPath, std::ios::binary} << Smb3AreasInc(scan.smb3Areas);
+        std::printf("wrote %s\n", kPickupsIncPath);
+    } else if (g_only == "smb3lock") {
+        CheckSmb3FortressLock();
+    } else if (g_only == "smb3mapcheck") {
+        CheckSmb3MapGraphs(std::getenv("SOUP_MAP_WORLD") ? std::atoi(std::getenv("SOUP_MAP_WORLD")) - 1 : -1);
+    } else if (g_only == "smb3-map") {
+        std::ofstream{kSmb3MapPath, std::ios::binary} << Smb3MapGraphs(g_shotDir);
+        std::printf("wrote %s\n", kSmb3MapPath);
+    } else if (g_only == "smb3map") {
+        CheckSmb3MapCurrent();
+    } else if (g_only == "drawbridges") {
+        CheckSmb3Drawbridges();
+    } else if (g_only == "smb3-schematics") {
+        WriteSmb3Schematics(g_shotDir);
+    } else if (g_only == "smb1-schematics" || g_only == "smbll-schematics") {
+        WriteSmbSchematics(g_only == "smb1-schematics" ? 0 : 1, g_shotDir);
+    } else if (g_only == "pickups") {
+        CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
+        CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
+        CheckSmb3PickupReports();
+        CheckSmb2uPickupReports();
+        CheckSmb2VaseGrass();
+        CheckSmb2uMushroomReports();
+        CheckItemClassTints();
+        CheckPickupCatalogue();
+    } else if (g_only == "detour") {
+        CheckDetour();
+    } else if (g_only == "smb2uguest") {
+        CheckSmb2uGuest();
+    } else if (g_only == "smb3enemies") {
+        CheckSmb3Enemies();
+        CheckSmb3TallPick();
+        CheckSmbGuestOnSlopes();
+        CheckGuestTouchBySize();
+    } else if (g_only == "gameselect") {
+        CheckGameSelect();
+    } else if (g_only == "mushrooms") {
+        CheckSmb2uMushroomReports();
+    } else if (g_only == "whitedetour") {
+        CheckSmb3WhiteHouseInDetour();
+    } else if (g_only == "apfiles") {
+        CheckArchipelagoMultiworld();
+        CheckArchipelagoSlotData();
+        CheckArchipelagoOtherGames();
+        CheckApWorldFixtures();
+        CheckCharacterItems();
+        CheckArchipelagoGoal();
+        CheckArchipelagoItems();
+    } else if (g_only == "countedbox") {
+        CheckCountedBox();
+        CheckCountedBoxGuests();
+        CheckPendingStars();
+        CheckSeedFixesCountedBox();
+        CheckCountedBoxOff();
+        CheckMultiGameChests();
+    } else if (g_only == "apothergames") {
+        CheckArchipelagoOtherGames();
+    } else if (g_only == "apworld") {
+        CheckApWorldFixtures();
+    } else if (g_only == "characteritems") {
+        CheckCharacterItems();
+        CheckArchipelagoGoal();
+    } else if (g_only == "deathlink") {
+        CheckDeathLink();
+    } else if (g_only == "pwing") {
+        CheckPWingRestock();
+    } else if (g_only == "itemsprites") {
+        CheckItemSprites();
+    } else if (g_only == "apaccess") {
+        CheckArchipelagoAccess();
+    } else if (g_only == "apcaps") {
+        CheckArchipelagoCaps();
+        CheckArchipelagoItemsLand();
+        CheckSmb3BoxOffer();
+    } else if (g_only == "tall") {
+        CheckSmb3TallPick();
+    } else if (g_only == "smb2wager") {
+        CheckSmb2BonusWager();
+        CheckSmb2AreaBackground();
+    } else if (g_only == "smb3host") {
+        CheckSmb3Host();
+        CheckSaveInsideDetour();
+    } else if (g_only == "run") {
+        CheckRunGenerator();
+        CheckRunInPlay();
+        CheckSeedSlots();
+    } else if (g_only == "slots") {
+        CheckSeedSlots();
+    } else if (g_only == "guestsweep") {
+        SweepGuestPlayerExits();
+    } else if (g_only == "guesttouch") {
+        CheckGuestTouchBySize();
+    } else if (g_only == "guestshells") {
+        CheckGuestShells();
+    } else if (g_only == "guestswim") {
+        CheckGuestBlooperSwims();
+    } else if (g_only == "levelpeek") {
+        CheckLevelPeek();
+    } else if (g_only == "vasegrass") {
+        CheckSmb2VaseGrass();
+    } else if (g_only == "detourguest") {
+        CheckDetourGuestStart();
+        CheckDetourSmb3ClearCheck();
+    } else if (g_only == "guestfire") {
+        CheckGuestFireAndPause();
+        CheckSmb3GuestsTakeFireballs();
+        CheckSmb2GuestHitsInSmb1();
+    } else if (g_only == "parabuzzy") {
+        CheckGuestParabuzzyRide();
+    } else if (g_only == "guestgrab") {
+        CheckGuestGrabs();
+        CheckSmb2OstroRiderGrab();
+        CheckSmb2PokeyBanks();
+    } else if (g_only == "guestplayer") {
+        CheckGuestPlayer();
+        CheckGuestPlayerContact();
+        CheckGuestPlayerAttack(2, "fire Mario throws a fireball", "guest_player_fireball");
+        CheckGuestPlayerAttack(3, "raccoon Mario swipes his tail", "guest_player_tail");
+        CheckGuestPlayerTransitions();
+        CheckGuestPlayerHostMotions();
+        CheckGuestPlayerLeftovers();
+        CheckGuestPlayerLostLevels();
+        CheckGuestPlayerLuigi();
+        CheckGuestPlayerSmb();
+        CheckGuestPlayerSmbRuns();
+        g_guestWho = Randomizer::Character::Smb1Mario;
+        CheckGuestPlayerSmb3Host();
+        CheckGuestPlayerSmb3Contact();
+        CheckGuestPlayerSmb3Transitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
+        CheckGuestPlayerSmb2();
+        CheckGuestPlayerSmb2Contact();
+        CheckGuestPlayerSmb2InSmb3();
+        CheckGuestPlayerSmb2Lifts();
+        g_guestWho = Randomizer::Character::Smb1Mario;
+        CheckGuestPlayerSmb2Host();
+        CheckGuestPlayerSmb2HostContact();
+        CheckGuestPlayerSmb2HostTransitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
+        CheckGuestPlayerSmb2HostOthers();
+        CheckSmb2HostPlaytest();
+        CheckDevToolsGuestPowerUp();
+    } else if (g_only == "players") {
+        CheckDetourPlayers();
+        CheckHostCharacters();
+        CheckAlwaysPlayAs();
+        CheckEveryCast();
+    } else if (g_only == "guestmatrix") {
+        CheckGuestPlayerMatrix();
+    } else if (g_only == "r64") {
+        CheckR64Playtest();
+        // SMB2's quicksand, with SMB3's Mario (his own game's quicksand).
+        g_guestWho = Randomizer::Character::Smb3Mario;
+        CheckGuestPlayerSmb2HostTransitions();
+    } else if (g_only == "lifts") {
+        CheckGuestPlayerSmb2Lifts();
+    } else if (g_only == "smb2playtest") {
+        CheckSmb2HostPlaytest();
+    } else if (g_only == "whiteshuffled") {
+        CheckSmb3WhiteHouseShuffled();
+    } else if (g_only == "coinship") {
+        CheckSmb3CoinShipAgain();
+    } else if (g_only == "pausecarousel") {
+        CheckPauseCarousel();
+    } else if (g_only == "devtoolsguest") {
+        CheckDevToolsGuestPowerUp();
+    } else if (g_only == "smb2host") {
+        g_guestWho = Randomizer::Character::Smb1Mario;
+        CheckGuestPlayerSmb2Host();
+        CheckGuestPlayerSmb2HostContact();
+        CheckGuestPlayerSmb2HostTransitions();
+        g_guestWho = Randomizer::Character::Smb3Mario;
+        CheckGuestPlayerSmb2HostOthers();
+        CheckSmb2HostPlaytest();
+        CheckDevToolsGuestPowerUp();
+    } else if (g_only == "guestsurfaces") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Peach,
+                               Randomizer::Character::Smb3Mario}) {
+            g_guestWho = who;
+            if (Randomizer::CharacterGame(who) != 3) CheckGuestPlayerSurfaces(true);
+            if (Randomizer::CharacterGame(who) != 2) CheckGuestPlayerSurfaces(false);
+        }
+    } else if (g_only == "guestgauges") {
+        CheckGuestPlayerGauges();
+    } else if (g_only == "guestwater") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb2Mario,
+                               Randomizer::Character::Smb2Peach}) {
+            g_guestWho = who;
+            CheckGuestPlayerSmb3Water();
+        }
+        g_guestWho = Randomizer::Character::Smb2Mario; // (SMB1's 2-2, and its water's top)
+        CheckGuestPlayerHostMotions();
+    } else if (g_only == "smb2hands") {
+        for (const auto who : {Randomizer::Character::Smb1Mario, Randomizer::Character::Smb1Luigi, Randomizer::Character::SmbllMario,
+                               Randomizer::Character::SmbllLuigi, Randomizer::Character::Smb3Mario, Randomizer::Character::Smb3Luigi}) {
+            g_guestWho = who;
+            CheckGuestPlayerSmb2Hands();
+        }
+    } else if (g_only == "campaignselect") {
+        CheckCampaignSelect();
+    } else if (g_only == "tints") {
+        CheckItemClassTints();
+    } else if (g_only == "toad") {
+        CheckSmb3ToadHouse();
+        CheckSmb3ToadHouseMessage();
+    } else if (g_only == "save") {
+        CheckSaveModes(blank);
+        CheckFlatSaveMigration(blank);
+        CheckArchipelagoSlots(blank);
+        CheckSmb3Reentry();
+    } else if (g_only == "white") {
+        CheckSmb3SpecialHouses();
+        CheckSmb3WhiteHouseInDetour();
+        CheckSmb3WhiteHouseShuffled();
+    } else if (g_only == "slopes") {
+        CheckSmbGuestOnSlopes();
+    } else if (g_only == "shellbricks") {
+        CheckSmb3GuestShellBricks();
+        CheckSmb3RequiredEnemies();
+        CheckSmb3GuestShellsIn23();
+    } else if (g_only == "bros") {
+        CheckCatalogue();
+        CheckSmb3MapSprites();
+    } else {
+        CheckCatalogue();
+        CheckSaveModes(blank);
+        CheckFlatSaveMigration(blank);
+        CheckArchipelagoSlots(blank);
+        CheckGameSelect();
+        CheckArchipelagoMultiworld();
+        CheckArchipelagoSlotData();
+        CheckArchipelagoOtherGames();
+        CheckApWorldFixtures();
+        CheckCharacterItems();
+        CheckArchipelagoGoal();
+        CheckArchipelagoItems();
+        CheckArchipelagoCaps();
+        CheckArchipelagoItemsLand();
+        CheckSmb3BoxOffer();
+        CheckArchipelagoAccess();
+        CheckSmb2BonusWager();
+        CheckSmb2AreaBackground();
+        CheckDeathLink();
+        CheckPWingRestock();
+        CheckCountedBox();
+        CheckCountedBoxGuests();
+        CheckPendingStars();
+        CheckSeedFixesCountedBox();
+        CheckCountedBoxOff();
+        CheckMultiGameChests();
+        CheckPauseCarousel();
+        CheckItemSprites();
+        CheckSmb3MapCurrent();
+        CheckSmb3MapGraphs(-1);
+        CheckSmb3FortressLock();
+        CheckSmb3Drawbridges();
+        CheckSmb1LevelShuffle();
+        CheckSmb1EnemyShuffle();
+        CheckSmb1Guests();
+        CheckSmb3GuestsInSmb1();
+        CheckSmb2uGuestsInSmb1();
+        CheckGuestAttacks();
+        CheckGuestShellHitsHost();
+        CheckGuestBuzzy();
+        CheckSmbllLevelShuffle();
+        CheckSmb2uLevelShuffle();
+        CheckSmb2uEnemies();
+        CheckSmb2uGuests();
+        CheckSmb3LevelShuffle();
+        CheckSmb3Enemies();
+        CheckSmb3TallPick();
+        CheckSmb3Guests();
+        CheckSmb3GuestShellBricks();
+        CheckSmb3RequiredEnemies();
+        CheckSmb3GuestShellsIn23();
+        CheckSmb3ToadHouse();
         CheckSmb3ToadHouseMessage();
         CheckSmb3MapSprites();
         CheckSmb3SpecialHouses();
@@ -16114,6 +16494,8 @@ void CheckSmb3WhiteHouseShuffled() {
         CheckGuestShells();
         CheckGuestParabuzzyRide();
         CheckGuestGrabs();
+        CheckSmb2OstroRiderGrab();
+        CheckSmb2PokeyBanks();
         CheckGuestBlooperSwims();
         CheckLevelPeek();
         CheckDetourGuestStart();
@@ -16126,6 +16508,7 @@ void CheckSmb3WhiteHouseShuffled() {
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);
         CheckSmb3PickupReports();
         CheckSmb2uPickupReports();
+        CheckSmb2VaseGrass();
         CheckSmb2uMushroomReports();
         CheckItemClassTints();
         CheckDetour();
@@ -16162,8 +16545,3 @@ void CheckSmb3WhiteHouseShuffled() {
                 g_failures == 1 ? "" : "s");
     return g_failures ? 1 : 0;
 }
-    } else if (g_only == "whiteshuffled") {
-        CheckSmb3WhiteHouseShuffled();
-    } else if (g_only == "coinship") {
-        CheckSmb3CoinShipAgain();
-        CheckSmb3WhiteHouseShuffled();

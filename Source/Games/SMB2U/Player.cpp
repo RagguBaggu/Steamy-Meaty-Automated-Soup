@@ -36,6 +36,10 @@ namespace Games::SMB2U {
 
 namespace {
 
+// LoadGenericVaseLevelData's buffer screen: a generic vase is built there,
+// in the first sublevel's region (Game::ReportPlucks).
+constexpr uint8_t kVaseBufferScreen = 0x0A;
+
 // DATA_14CCBD: a flagged cell's tile as the probes see it (manifest
 // SMB2U_FlaggedTileTable, 256 bytes from $14CCBD: the table is $93 bytes
 // and a larger tile reads on into the code after it, as on the cartridge).
@@ -66,8 +70,8 @@ public:
 
     // Routines this unit reaches but does not translate (logged by Game).
     std::vector<const char*> stubs;
-    // Not in the cartridge: the grass cells pulled this frame, outside a
-    // vase or subspace, for the check catalogue (Game::ReportPlucks).
+    // Not in the cartridge: the grass cells pulled this frame, outside
+    // subspace, for the check catalogue (Game::ReportPlucks).
     struct Pluck {
         uint8_t screen, cell, tile;
     };
@@ -1207,9 +1211,10 @@ private:
         // Not in the cartridge: the cell ($E9 its buffer screen, $E7 its
         // row and column) and the grass tile, kept for the check catalogue
         // if the pull finds a free slot. In subspace ($E9 is the room's own
-        // screen) the grass is a copy of the level's, and is no check.
+        // screen) the grass is a copy of the level's, and is no check; a
+        // generic vase's is its own (Game::ReportPlucks).
         const Pluck pluck{R8(0xE9), R8(0xE7), R8(0x00)};
-        const bool inLevel = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0;
+        const bool inLevel = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) != 0x02;
         const uint8_t carrying = R8(Ram::Player_CarryingSomethingFlag);
         CODE_1286CF();
         if (inLevel && R8(Ram::Player_CarryingSomethingFlag) != carrying) plucks.push_back(pluck);
@@ -1973,13 +1978,24 @@ void Game::Player_CODE_128008() {
 // Not in the cartridge: a pulled patch of grass is a check (Randomizer/
 // Checks.h), keyed by the level and sublevel it is in and its cell -- pulled
 // by SMB2U's player or by a guest player's hands.
+//
+// Inside a generic vase SMB2 builds the level's vase (sublevel entry 4,
+// SublevelID_X_X_GenericVase) into the buffer's screen $0A and plays it as
+// sublevel 4 (LoadGenericVaseLevelData); the scan decodes that entry as a
+// sublevel of its own, on screen 0. So a patch pulled there is sublevel 4's,
+// screen 0 -- reported as screen $0A, it named no location, and 1-2's 1-up
+// grass in its first vase never went (a tester's report, 2026-10-22).
+// Subspace's grass is the level's own, mirrored: no check of its own.
 template <typename Engine>
 void Game::ReportPlucks(const Engine& engine) {
     if (!options_.reportChecks) return;
+    const uint8_t inside = R8(Ram::Player_InsideGenericVaseOrSubspaceFlag);
+    if (inside == 0x02) return;
     const uint8_t area = static_cast<uint8_t>(R8(Ram::Level_CurrentLevel) * 10 + R8(Ram::Level_CurrentSublevelOfLevel));
     for (const auto& p : engine.plucks) {
+        const uint8_t screen = inside == 0x01 && p.screen == kVaseBufferScreen ? 0x00 : p.screen;
         checks_.push_back(Randomizer::PickupLocation(2, Randomizer::CheckKind::Grass, area,
-                                                     static_cast<uint16_t>(p.screen << 8 | p.cell), false));
+                                                     static_cast<uint16_t>(screen << 8 | p.cell), false));
     }
 }
 

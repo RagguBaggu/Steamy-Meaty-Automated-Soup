@@ -1513,6 +1513,9 @@ bool Game::VaseOrSubspaceFrames_CODE_1186D4() {
         SubspaceFrame_CODE_14DEBC();
         GuestPlayerHostAfterFrame(); // not in the cartridge: a guest player (GuestPlayerHost.cpp)
         guestLevelFrame_ = true;
+        // Not in the cartridge: Archipelago's check colours, in a generic
+        // vase (its grass is sublevel 4's; subspace's is the level's copy).
+        if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0x01) tintLevelFrame_ = true;
         if (debugFrameHook_) debugFrameHook_(true);
         if (R8(Ram::Level_ExitLevelAction) != 0) return false; // JMP CODE_118B8D
         if (R8(Ram::Player_InsideGenericVaseOrSubspaceFlag) == 0) break; // CODE_1186E8

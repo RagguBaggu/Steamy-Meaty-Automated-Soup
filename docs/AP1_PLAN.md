@@ -436,6 +436,23 @@ client, `apclientpp`.
   eleven refusals), `ApClientCheck` (the mock now answers `LocationScouts`
   and confirms checks with `RoomUpdate`: 12/12).
 
+**SMB2's generic vases (fixed 2026-10-22).** A tester's report: the 1-up
+grass in 1-2's first vase was not tinted and never sent. SMB2 builds a level's
+generic vase -- its sublevel entry 4 -- into the first sublevel's region at
+buffer screen `$0A` and plays it as sublevel 4 (`LoadGenericVaseLevelData`,
+`SublevelID_X_X_GenericVase`); the scan decodes entry 4 as a sublevel of its
+own, so the catalogue has that grass as "Area 5", screen 0. A pull inside a
+vase was never recorded (only outside vases and subspace), would have been
+screen `$0A`, and the tints skipped vases. Now a pull in a generic vase is
+recorded and reported as sublevel 4's screen 0 (`Game::ReportPlucks`), and the
+vase's frames are tinted from the room's own cells (`UpdateCheckTints`).
+Subspace's grass, the level's copy, is still no check. `RandomizerCheck
+--only vasegrass`: every level with a `$6E` vase top whose first area has one
+(1-2, 2-1, 6-1) entered the game's way, its room's grass the catalogue's
+sublevel 4; and 1-2's 1-up grass tinted and, pulled, sent -- both failing
+without the fix. A vase entered from a level's start (no vase there) can loop
+in SMB2's loader: a staging trap, not a path the game takes.
+
 **AP1.2b is done (2026-09-29): the catalogue's additions.**
 
 - **SMB2's subspace Mushrooms are checks** (`CheckKind::Mushroom`,
