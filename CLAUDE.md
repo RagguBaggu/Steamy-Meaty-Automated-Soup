@@ -1540,6 +1540,11 @@ here.
   down (`Randomizer/PauseCarousel.h`, `Games/SMAS/PauseCarousel.h`, each
   game's `ApplyPauseItem`). The APWorld now deals every game's box items
   in any run. `--only pausecarousel`.
+  **Coin ships** (`docs/AP1_PLAN.md` "Coin ships", 2026-10-22): in Archipelago
+  mode SMB3's coin ship comes again while a coin ship location is unchecked
+  (`Options::coinShipAgain`; with every Hammer Bro beaten, on one's starting
+  square), and the APWorld puts its coins in the first of worlds 1/3/5/6 with
+  an SMB3 level, or excludes them. `--only coinship`.
 - `Source/Packs/` — content packs for the level/overworld editor (plan:
   `docs/EDITOR_PLAN.md`, E0 in progress since 2026-09-30). A pack is a
   folder (`pack.json` + `content.bin`) of levels in each game's own format.

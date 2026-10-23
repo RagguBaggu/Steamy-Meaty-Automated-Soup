@@ -330,6 +330,17 @@ std::vector<Pickup> Pickups(uint8_t game) {
     return out;
 }
 
+const std::vector<uint32_t>& Smb3CoinShipLocations() {
+    static const std::vector<uint32_t> ids = [] {
+        std::vector<uint32_t> out;
+        for (const Pickup& p : kPickups) {
+            if (p.game == 3 && p.level >= 0xF0 && p.level < 0xF8) out.push_back(p.Id());
+        }
+        return out;
+    }();
+    return ids;
+}
+
 const std::vector<Location>& Locations(uint8_t game) {
     static const std::array<std::vector<Location>, 4> all = {Build(0), Build(1), Build(2), Build(3)};
     static const std::vector<Location> none;

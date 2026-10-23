@@ -146,6 +146,9 @@ std::vector<Pickup> Pickups(uint8_t game);
 // world its coin ship, $F8 + world its fleeing airship.
 const std::vector<uint32_t>& Smb3AreaPointers();
 int Smb3AreaIndex(uint32_t levelData); // -1: not a scanned area
+// The coin ship's pickups (Pickup::level $F0-$F7): every world's ship is one
+// area ($26C7B3), so they are World 1's.
+const std::vector<uint32_t>& Smb3CoinShipLocations();
 // The level-clear location of the level a pickup is in -- 0 for SMB3's
 // world rooms (Pickup::level $E0 and up), which several panels lead to.
 uint32_t PickupLevelClear(const Pickup& pickup);

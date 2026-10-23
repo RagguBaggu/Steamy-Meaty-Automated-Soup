@@ -6,6 +6,8 @@
 #include "Games/SMAS/SaveData.h"
 #include "Packs/MapProgress.h"
 #include "Packs/Runtime.h"
+#include "Randomizer/Checks.h"
+#include "Randomizer/Record.h"
 #include "Randomizer/Settings.h"
 #include "UI/CVar.h"
 #include "UI/SaveModes.h"
@@ -200,6 +202,19 @@ void ApplyGameOptions(UIContext& ctx) {
     smb3.itemClasses = itemClasses;
     smb3.toadHouseAllChests = ArchipelagoActive(ctx); // every chest a check
     smb3.toadHouseApItems = ArchipelagoActive(ctx);   // and another world's item, shown as the AP icon
+    if (ArchipelagoActive(ctx)) {
+        // The coin ship again while any of its locations in the seed (scouted:
+        // it has an item class) is unchecked (docs/AP1_PLAN.md, "Coin ships").
+        if (const std::optional<int> file = RunningSaveFile(ctx)) {
+            const Randomizer::Store& store = ctx.saveData->Records();
+            for (uint32_t id : Randomizer::Smb3CoinShipLocations()) {
+                if (!store.IsChecked(*file, id) && store.LocationClass(*file, id) != Randomizer::ItemClass::None) {
+                    smb3.coinShipAgain = true;
+                    break;
+                }
+            }
+        }
+    }
     if (ArchipelagoActive(ctx)) {
         // The white Toad houses the file has earned (their checks), for the
         // map to raise wherever their levels were played.

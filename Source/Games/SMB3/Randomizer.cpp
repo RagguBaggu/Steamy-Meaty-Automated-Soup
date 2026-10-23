@@ -406,6 +406,20 @@ void Game::RandoRaiseWhiteHouse() {
         if ((panel >> 12) != world) {
             continue;
         }
+        // Not on the panel the player stands on: back from the level that
+        // just earned it, process 7 (CODE_29AF05) takes the map sprite under
+        // him for the one he fought and removes it -- and $7E3970, set here,
+        // would keep CODE_29B22C from raising it beside the panel as the
+        // cartridge does. Raise nothing then: the cartridge's own house comes
+        // at process 9, and on a map loaded with him on the panel this one
+        // waits for the next load, once he has moved on.
+        {
+            const uint8_t player = R8(Ram::Level_Player_CurrentCharacter) & 0x01;
+            const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + player);
+            const uint8_t xHi = R8(Ram::Overworld_Mario_XPosHi + player), xLo = R8(Ram::Overworld_Mario_XPosLo + player);
+            const uint16_t under = static_cast<uint16_t>((world << 12) | ((yPos >> 4) << 8) | static_cast<uint8_t>((xHi << 4) | (xLo >> 4)));
+            if (under == panel) return;
+        }
         uint8_t slot = 2;
         while (slot < 9 && R8(Ram::Overworld_OWSpr_SpriteID + slot) != 0) ++slot;
         if (slot >= 9) {

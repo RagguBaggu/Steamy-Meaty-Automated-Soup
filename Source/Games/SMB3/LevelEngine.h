@@ -198,6 +198,10 @@ public:
     // drawbridges): 1 none passable, 2 every one, whatever $07BC says. 0,
     // the default, is CODE_238ED1's own test.
     void SetDrawbridges(uint8_t mode) { drawbridges_ = mode; }
+    // Not in the cartridge: while `*again` holds, the coin ship may come
+    // again -- CODE_29B279's once-per-file $7E3971 is not asked
+    // (Game::Options::coinShipAgain, read live). Null: the cartridge's.
+    void SetCoinShipAgain(const bool* again) { coinShipAgain_ = again; }
     // Not in the cartridge: the active pack map's style (Games/Common/
     // MapStyle.h, docs/EDITOR_PLAN.md §3). Set, it answers the map engine's
     // `world == N` tests: StyleZ, after the CMP, sets Z to whether the map
@@ -285,6 +289,8 @@ private:
     ToadHouse* toadHouse_ = nullptr;
     const PowerUpRules* powerUpRules_ = nullptr; // SetPowerUpRules
     uint8_t drawbridges_ = 0;                    // SetDrawbridges
+    const bool* coinShipAgain_ = nullptr;        // SetCoinShipAgain
+    void CoinShipAtBeatenBro();                  // CODE_29B279's with no Bro left (LevelEngineMap29a.cpp)
     BoxOffer* boxOffer_ = nullptr;               // SetBoxOffer
     const BoxGuests* boxGuests_ = nullptr;       // SetBoxGuests
     // The chest item's main routine with ToadHouse::apItems (LevelEngineSprites28a.cpp).

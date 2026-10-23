@@ -73,6 +73,17 @@ for _need, _ids in SMB3_NEEDS.items():
 BIG_ITEM = {"SMB1": "SMB1 Progressive Power-Up", "SMBLL": "Lost Levels Progressive Power-Up",
             "SMB3": "SMB3 Progressive Power-Up"}
 
+# SMB3's coin ship (docs/AP1_PLAN.md, "Coin ships"): a plain Hammer Bro ($03) turns into it after a clear
+# with the coins (11, 22 ... 99) matching the score's second-to-last digit. Only worlds 1, 3, 5 and 6 start
+# one (CODE_29A700's tables), and the coins and score are only lined up in an SMB3 level, which a slot may
+# not play when levels come from other games. Every world's ship is one area: its pickups are "World 1".
+COIN_SHIP_WORLDS = (0, 2, 4, 5)
+
+
+def is_coin_ship(loc: CatalogLocation) -> bool:
+    return loc.in_world >= 0 and " Coin Ship " in loc.name
+
+
 GAME_NAME = "Super Mario All-Stars"
 
 
@@ -489,6 +500,8 @@ class SMASWorld(World):
             # Not a level slot: an SMB3 panel that stays put, a Toad house, a Hammer Bro, a world room.
             if loc.kind == "map_sprite":
                 world = loc.place >> 8
+            elif is_coin_ship(loc) and key == "SMB3":
+                world = coin_world if coin_world is not None else loc.in_world
             elif loc.in_world >= 0:
                 world = loc.in_world
             elif loc.kind in ("level_clear", "toad_house_chest", "white_toad_house"):
@@ -504,6 +517,7 @@ class SMASWorld(World):
             return region, [] if on_map(loc) else self._world_rule(key, world), clear or 0, key
 
         excluded = self._smb3_excluded() if key == "SMB3" else set()
+        coin_world = self._coin_ship_world() if key == "SMB3" else None
 
         def needs_of(loc: CatalogLocation, unlocks: list[str], clear: int, host: str) -> Counter | None:
             """What a location needs, as items; None when it cannot be reached where it plays: SMB3's P-Wing
@@ -543,7 +557,9 @@ class SMASWorld(World):
             # characters' both -- so where he may be another game's, nothing important goes there (the user,
             # 2026-10-11).
             beanstalk = key == "SMB3" and loc.id in SMB3_NEEDS.get("tail_if_enemy_shuffle", {})
-            if loc.id in excluded or (beanstalk and not self._own_character_sure(host, key)):
+            # The coin ship with no world to summon it in: nothing important on it (the user, 2026-10-22).
+            no_ship = key == "SMB3" and is_coin_ship(loc) and coin_world is None
+            if loc.id in excluded or no_ship or (beanstalk and not self._own_character_sure(host, key)):
                 location.progress_type = LocationProgressType.EXCLUDED
             region.locations.append(location)
 
@@ -597,6 +613,21 @@ class SMASWorld(World):
         if self.options.random_character:
             return False
         return host == key or not self.options.character_items
+
+    def _coin_ship_world(self) -> int | None:
+        """The world whose clears summon SMB3's coin ship: the first of the worlds with a plain Hammer Bro that
+        has a slot playing an SMB3 level, where the coins and score can be lined up. None: no such world -- the
+        ship's locations then hold nothing important (the user, 2026-10-22)."""
+        game = GAMES["SMB3"]
+        worlds = self.world_regions["SMB3"]
+        for world in COIN_SHIP_WORLDS:
+            if world not in worlds:
+                continue
+            for slot, entry in enumerate(self.level_maps["SMB3"]):
+                lv = game.levels[slot]
+                if lv.world == world and self.played(game, lv) and self.content("SMB3", entry)[0] == "SMB3":
+                    return world
+        return None
 
     def _smb3_excluded(self) -> set[int]:
         """5-Tower's blocks the options leave to filler."""

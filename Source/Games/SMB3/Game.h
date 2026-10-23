@@ -346,6 +346,11 @@ public:
         // received). Both the step (LevelEngine::SetDrawbridges) and the
         // bridges' graphics (the VBlank) follow it.
         uint8_t drawbridges = 0;
+        // Archipelago: a coin ship location of the seed is still unchecked
+        // (UI::ApplyGameOptions), so the coin ship may come again --
+        // CODE_29B279's once-per-file $7E3971 is not asked (docs/AP1_PLAN.md,
+        // "Coin ships").
+        bool coinShipAgain = false;
         // Archipelago's access (docs/AP1_PLAN.md §10.1): per level panel
         // (Randomizer::Levels(3)'s order) and per world, whether the file may
         // play it. Entering a panel that is not open, or a warp zone pipe to

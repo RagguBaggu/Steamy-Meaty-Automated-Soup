@@ -160,6 +160,7 @@ void Game::RunLevelEngine(uint32_t address, uint8_t a, uint8_t x, uint8_t y) {
         }, this);
     }
     engine.SetDrawbridges(options_.drawbridges); // not in the cartridge: Archipelago's drawbridge option
+    engine.SetCoinShipAgain(&options_.coinShipAgain); // and its coin ship, again while its checks remain
     LevelEngine::BoxGuests boxGuests; // not in the cartridge: the counted box's other games' items
     if (options_.countedBox) {
         boxGuests.first = 0x0E;

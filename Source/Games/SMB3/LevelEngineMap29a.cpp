@@ -1409,7 +1409,7 @@ CODE_29B278:
 // and $1F51 agree.
 void LevelEngine::CODE_29B279() {
     Lda(0x7E3971);
-    if (!Z()) goto CODE_29B2AE;
+    if (!Z() && !(coinShipAgain_ != nullptr && *coinShipAgain_)) goto CODE_29B2AE; // (not in the cartridge: Archipelago's again)
     Lda(0x1F48);
     CmpM(0x1F49);
     if (!Z()) goto CODE_29B2AE;
@@ -1423,6 +1423,7 @@ CODE_29B28E:
     Iny();
     Cpy(0x0E);
     if (!Z()) goto CODE_29B28E;
+    if (coinShipAgain_ != nullptr && *coinShipAgain_) CoinShipAtBeatenBro(); // not in the cartridge
     return;
 CODE_29B29B:
     LdaImm(0x0B);  // SpriteID_OWSpr0B_CoinShip
@@ -1434,6 +1435,33 @@ CODE_29B29B:
     Sta(Ram::Global_SoundCh3);
 CODE_29B2AE:
     return;
+}
+
+// Not in the cartridge: Archipelago's coin ship again (SetCoinShipAgain) with
+// no Hammer Bro left on the map to become it -- the furthest world's map comes
+// back from the file with its beaten Bros gone. The ship comes in the slot of
+// a Hammer Bro the world's own tables start (CODE_29A700's), if it is free, on
+// his starting square, as CODE_29B1DE places the N-Spade.
+void LevelEngine::CoinShipAtBeatenBro() {
+    constexpr uint32_t kInitialYPosLoPtrs = 0x21E3AD, kInitialXPosHiPtrs = 0x21E3BD, kInitialXPosLoPtrs = 0x21E3CD,
+                       kIDPtrs = 0x21E3DD;
+    const uint32_t x2 = static_cast<uint32_t>(R8(Ram::Global_CurrentWorld) << 1);
+    auto table = [&](uint32_t ptrs, uint32_t slot) {
+        return R8((0x210000u | static_cast<uint32_t>(R8(ptrs + x2) | (R8(ptrs + x2 + 1) << 8))) + slot);
+    };
+    for (uint32_t slot = 0; slot <= 8; ++slot) {
+        if (table(kIDPtrs, slot) != 0x03 || R8(Ram::Overworld_OWSpr_SpriteID + slot) != 0x00) continue;
+        W8(Ram::Overworld_OWSpr_InitialYPosLo + slot, table(kInitialYPosLoPtrs, slot));
+        W8(Ram::Overworld_OWSpr_YPosLo + slot, table(kInitialYPosLoPtrs, slot));
+        W8(Ram::Overworld_OWSpr_InitialXPosHi + slot, table(kInitialXPosHiPtrs, slot));
+        W8(Ram::Overworld_OWSpr_XPosHi + slot, table(kInitialXPosHiPtrs, slot));
+        W8(Ram::Overworld_OWSpr_InitialXPosLo + slot, table(kInitialXPosLoPtrs, slot));
+        W8(Ram::Overworld_OWSpr_XPosLo + slot, table(kInitialXPosLoPtrs, slot));
+        W8(Ram::Overworld_OWSpr_SpriteID + slot, 0x0B); // SpriteID_OWSpr0B_CoinShip
+        W8(0x7E3971, static_cast<uint8_t>(R8(0x7E3971) + 1));
+        W8(Ram::Global_SoundCh3, 0x15); // Sound0063_OverworldTileReveal
+        return;
+    }
 }
 
 // CODE_29B2AF ($29B2AF; line 82000): the (unused) airship fleet.

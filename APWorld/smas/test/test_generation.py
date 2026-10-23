@@ -343,3 +343,56 @@ class TestEverythingOverrides(SMASTestBase):
 
     def test_everything_overrides(self) -> None:
         self.assertEqual(self.world._location_kinds("SMB2U"), {"level_clear", "grass", "mushroom"})
+
+
+class TestCoinShip(SMASTestBase):
+    """SMB3's coin ship (docs/AP1_PLAN.md, "Coin ships"): its coins are summoned in the first of worlds 1, 3, 5
+    and 6 with a slot playing an SMB3 level; with none, they hold nothing important."""
+    options = {"games": ["SMB3"], "goal": "chosen_games", "goal_games": ["SMB3"], "smb3_coins": True}
+
+    def ship_locations(self):
+        return [loc for loc in self.multiworld.get_locations(self.player) if " Coin Ship " in loc.name]
+
+    def test_world_one_summons_it(self) -> None:
+        from BaseClasses import LocationProgressType
+        self.assertEqual(self.world._coin_ship_world(), 0)
+        ship = self.ship_locations()
+        self.assertTrue(ship)
+        for loc in ship:
+            self.assertIs(loc.parent_region, self.world.world_regions["SMB3"][0], loc.name)
+            self.assertNotEqual(loc.progress_type, LocationProgressType.EXCLUDED, loc.name)
+
+    def test_the_first_world_with_an_smb3_level(self) -> None:
+        from ..world import foreign_content
+        game = GAMES["SMB3"]
+        maps = self.world.level_maps["SMB3"]
+        saved = list(maps)
+        try:
+            other = foreign_content(GAMES["SMB1"].index, 0)
+            for slot, lv in enumerate(game.levels):
+                if lv.world == 0:
+                    maps[slot] = other
+            self.assertEqual(self.world._coin_ship_world(), 2, "world 1 without an SMB3 level: world 3")
+            for slot, lv in enumerate(game.levels):
+                if lv.world in (2, 4, 5):
+                    maps[slot] = other
+            self.assertIsNone(self.world._coin_ship_world(), "none of worlds 1, 3, 5 and 6 has one")
+        finally:
+            maps[:] = saved
+
+
+class TestCoinShipOtherGames(SMASTestBase):
+    """Levels from other games: the coin ship's coins are in the world that summons it, or excluded."""
+    options = {"games": ["SMB1", "SMB3"], "level_shuffle": "other_games", "goal": "chosen_games",
+               "goal_games": ["SMB3"], "smb3_coins": True}
+
+    def test_ship_follows_its_world(self) -> None:
+        from BaseClasses import LocationProgressType
+        world = self.world._coin_ship_world()
+        ship = [loc for loc in self.multiworld.get_locations(self.player) if " Coin Ship " in loc.name]
+        self.assertTrue(ship)
+        for loc in ship:
+            if world is None:
+                self.assertEqual(loc.progress_type, LocationProgressType.EXCLUDED, loc.name)
+            else:
+                self.assertIs(loc.parent_region, self.world.world_regions["SMB3"][world], loc.name)

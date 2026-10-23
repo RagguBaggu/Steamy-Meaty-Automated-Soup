@@ -928,6 +928,55 @@ fireball thaws, with a logic need.
   big, fire and never rules removed from the installed world, all four logic
   tests fail.
 
+### A white house raised under the player (2026-10-22)
+
+A tester cleared 4-2 on World 1's 1-6 panel with its 24 coins: the check was
+sent, but no house stood on the map. The app keeps the check a frame after
+the clear, so on the way back to the map `RandoRaiseWhiteHouse` already saw
+the house earned and raised it on the panel holding 4-2 -- the one the player
+stood on -- setting `$7E3970`. Process 7 (`CODE_29AF05`) then took the map
+sprite under him for the one he fought and removed it, and `$7E3970` kept
+`CODE_29B22C` from raising the cartridge's own house beside the panel. Every
+white house earned on a map in Archipelago mode met this. Now the raise does
+nothing while the player stands on the house's panel: the cartridge's own
+house comes at process 9, and a map loaded with him on the panel raises it at
+the next load. Check: `RandomizerCheck --only white` (`--only whiteshuffled`
+alone) -- 4-2 on 1-6's panel, first clear and a clear after one without the
+coins, the checks going into the file each frame as the app's do; both failed
+before the fix. (The earlier `--only white` cases never put the check into
+the file, so they took the cartridge's path.)
+
+### Coin ships (2026-10-22)
+
+The cartridge's rule (`CODE_29B279`, the map's process 9 after a level
+beaten -- any level of the map, a shuffled or another game's included): the
+coin counter's two digits (`$1F48`/`$1F49`) and the score's second-to-last
+digit (`$1F51`, the last of its six stored digits; a seventh, 0, is only
+drawn) all equal, so 11, 22 ... 99 coins; a plain Hammer Bro (map sprite
+`$03`) on the map to become the ship -- only worlds 1, 3, 5 and 6 start one
+(1, 2, 3 and 3: `CODE_29A700`'s tables); and `$7E3971` clear. `$7E3971` is
+cleared at every world's start and saved with the file, coming back only when
+the file resumes its furthest world, whose beaten Bros stay gone too. Every
+world's ship is one area (`$26C7B3`), so its 169 coin locations are "World 1
+Coin Ship".
+
+- **Again while its checks remain** (the user, 2026-10-22). In Archipelago
+  mode, while a coin ship location of the seed (scouted: it has an item class)
+  is unchecked, `$7E3971` is not asked (`Game::Options::coinShipAgain`, read
+  live by `LevelEngine::SetCoinShipAgain`). With no Hammer Bro left on the map,
+  the ship comes in the slot of a Bro the world's tables start, if free, on
+  his starting square (`LevelEngine::CoinShipAtBeatenBro`, placed as
+  `CODE_29B1DE` places the N-Spade). Check: `RandomizerCheck --only coinship`
+  -- the cartridge's own ship, its once per file, again with a location
+  unchecked and not once it is checked, and with World 1's Bro beaten; each
+  ship entered. A/B: the cases differ only in the rule.
+- **The logic** (the user, 2026-10-22). The ship's locations are in the first
+  of worlds 1, 3, 5 and 6 with a slot playing an SMB3 level (the coins and
+  score are only lined up there), needing that world's clears
+  (`SMASWorld._coin_ship_world`). With none -- possible only with levels from
+  other games -- they are excluded: filler only. Tests: `TestCoinShip`,
+  `TestCoinShipOtherGames`. The fixtures are unchanged.
+
 ## 11. Order of work
 
 | Step | What | Done when |

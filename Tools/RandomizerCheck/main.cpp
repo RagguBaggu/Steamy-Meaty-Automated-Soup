@@ -1259,6 +1259,17 @@ struct Rig {
         smb3.starSlow = Items(3).starSlow;
         smb3.restock = Items(3).restock;
         smb3.drawbridges = smb3Drawbridges;
+        // As UI::ApplyGameOptions: the coin ship again while a coin ship
+        // location of the seed (scouted) is unchecked.
+        if (save->Mode() == SaveMode::Archipelago && bus.Read8(0x701FF2) == 0) {
+            const int file = bus.Read8(0x70000E) & 3;
+            for (uint32_t id : Randomizer::Smb3CoinShipLocations()) {
+                if (!save->Records().IsChecked(file, id) && save->Records().LocationClass(file, id) != Randomizer::ItemClass::None) {
+                    smb3.coinShipAgain = true;
+                    break;
+                }
+            }
+        }
         // As UI::ApplyGameOptions: the counted item box and the file's inventory.
         smb3.countedBox = countedBox;
         if (save->Mode() == SaveMode::Archipelago) {
@@ -15966,6 +15977,133 @@ int main(int argc, char** argv) {
         CheckSmb3RequiredEnemies();
         CheckSmb3GuestShellsIn23();
         CheckSmb3ToadHouse();
+// Coin ships (docs/AP1_PLAN.md, "Coin ships"): in Archipelago mode the ship
+// comes again while a coin ship location of the seed is unchecked -- the
+// cartridge's $7E3971 lets it come once per file. Staged: 22 coins and a
+// score of 20 (its second-to-last digit 2), then 1-1 cleared; the map turns
+// World 1's Hammer Bro (slot 2) into the ship.
+void CheckSmb3CoinShipAgain() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: the coin ship comes again while its checks remain --\n");
+    const uint32_t shipCoin = Randomizer::Smb3CoinShipLocations().front();
+    struct Case {
+        const char* what;
+        uint8_t used;      // $7E3971 before the clear
+        int scouted;       // 0: no coin ship location in the seed, 1: one unchecked, 2: it checked
+        bool beaten;       // World 1's Hammer Bro already beaten (the furthest world's map, from the file)
+        bool expectShip;
+    };
+    const Case cases[] = {
+        {"never used, no ship locations (the cartridge's own)", 0, 0, false, true},
+        {"used before, no ship locations (the cartridge's once per file)", 1, 0, false, false},
+        {"used before, a ship location unchecked (again)", 1, 1, false, true},
+        {"used before, its ship location checked (once again)", 1, 2, false, false},
+        {"the Bro beaten, no ship locations (the cartridge's: nothing to become it)", 0, 0, true, false},
+        {"the Bro beaten, a ship location unchecked (on his starting square)", 1, 1, true, true},
+    };
+    for (const Case& c : cases) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_coin_ship"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        if (c.scouted > 0) r.save->Records().SetLocationClass(0, shipCoin, Randomizer::ItemClass::Filler);
+        if (c.scouted == 2) r.save->Records().MarkChecked(0, shipCoin);
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        const bool in = EnterSmb3Panel(r, 0x2, 0x04); // 1-1
+        const bool bro = w8(Ram::Overworld_OWSpr_SpriteID + 2) == 0x03;
+        r.bus.Write8(0x7E3971, c.used);
+        if (c.beaten) r.bus.Write8(0x7E0000u | (Ram::Overworld_OWSpr_SpriteID + 2), 0x00);
+        r.bus.Write8(0x7E0000u | Games::SMB3::IndividualPlayerData::CoinCount(0), 22);
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_CurrentScoreHi, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_CurrentScoreMid, 0x00);
+        r.bus.Write8(0x7E0000u | Ram::Level_Player_CurrentScoreLo, 0x02); // 20 points: the score is kept in tens
+        for (int f = 0; f < 10; ++f) r.Frame(0);
+        Smb3StageExit(r, true);
+        for (int f = 0; f < 240; ++f) r.Frame(0);
+        int shipSlot = -1;
+        for (uint32_t s2 = 0; s2 < 0x0E; ++s2) {
+            if (w8(Ram::Overworld_OWSpr_SpriteID + s2) == 0x0B) shipSlot = static_cast<int>(s2);
+        }
+        const bool ship = shipSlot >= 0;
+        // The ship plays: Mario put on it enters the coin ship.
+        const bool enters = ship && Smb3EnterMapSprite(r, static_cast<uint8_t>(shipSlot)) && w8(Ram::Overworld_OWSprIDBeingEntered) == 0x0B;
+        char what[300];
+        std::snprintf(what, sizeof what, "%s: in 1-1 (%s), World 1's Hammer Bro there (%s), coins %02X%02X score digit %02X, the ship %s",
+                      c.what, in ? "yes" : "no", bro ? "yes" : "no", r.bus.Read8(0x7E1F48), r.bus.Read8(0x7E1F49), r.bus.Read8(0x7E1F51),
+                      ship ? (enters ? "came, and Mario enters it" : "came, but Mario does not enter it") : "did not come");
+        Check(in && bro && ship == c.expectShip && (!ship || enters), what);
+    }
+}
+
+// A white house follows its level, not the map (docs/AP1_PLAN.md §10.2): 4-2
+// on World 1's 1-6 panel, cleared with its 24 coins -- the first time, and
+// again after a clear without them -- earns World 4's house with World 4
+// never entered, and the house stands on World 1's map after the clear (a
+// tester's report, 2026-10-22: the check was kept as it came, and the raise
+// put the house under the player on 1-6's panel, where process 7 removed it).
+// The checks go into the file each frame, as the app's do.
+void CheckSmb3WhiteHouseShuffled() {
+    namespace Ram = Games::SMB3::Ram;
+    std::printf("\n-- SMB3: a white house earned by its level in another world's slot (4-2 on 1-6's panel) --\n");
+    const auto levels = Randomizer::Levels(3);
+    auto indexOf = [&](uint16_t id) {
+        for (size_t i = 0; i < levels.size(); ++i) {
+            if (levels[i].id == id) return static_cast<uint16_t>(i);
+        }
+        return static_cast<uint16_t>(0xFFFF);
+    };
+    const uint16_t oneSix = indexOf(0x0A08), fourTwo = indexOf(0x341C);
+    Randomizer::Record rec = Gen(3, Randomizer::LevelShuffle::AnyWorld, 1);
+    for (uint16_t i = 0; i < levels.size(); ++i) rec.levelMap[i] = i;
+    rec.levelMap[oneSix] = fourTwo;
+    rec.levelMap[fourTwo] = oneSix;
+    const uint32_t house = Randomizer::Smb3WhiteHouseLocation(0x341C);
+    for (const bool clearedBefore : {false, true}) {
+        Rig r;
+        if (!r.Boot(FreshDir("smas_randomizer_check_smb3_white_shuffled"))) return;
+        r.save->SwitchMode(r.bus, SaveMode::Archipelago);
+        r.save->Records().Put(0, rec);
+        r.reportChecks = true;
+        r.levelReentry = true; // (Archipelago: RandomizedRun)
+        r.toadHouseAllChests = r.toadHouseApItems = true;
+        auto w8 = [&](uint32_t a) { return r.bus.Read8(0x7E0000u | (a & 0xFFFF)); };
+        auto keep = [&] { // as UI::ServiceShellRequests: the checks into the file
+            for (uint32_t id : r.checks) r.save->Records().MarkChecked(0, id);
+        };
+        bool in = EnterSmb3Panel(r, 0x0A, 0x08); // 1-6's panel, playing 4-2
+        if (clearedBefore) {
+            for (int f = 0; f < 30; ++f) r.Frame(0);
+            Smb3StageExit(r, true); // cleared once without the coins
+            for (int f = 0; f < 200; ++f) r.Frame(0);
+            keep();
+            const int before = r.smb3LevelFrames;
+            for (int f = 0; f < 400 && r.smb3LevelFrames < before + 2; ++f) r.Frame(f < 4 ? Input::kA : 0); // again
+            in = in && r.smb3LevelFrames >= before + 2;
+        }
+        for (int f = 0; f < 30; ++f) r.Frame(0);
+        const uint8_t armed = w8(0x7E3964), goal = w8(0x7E3965);
+        r.bus.Write8(0x7E3966, 0x18); // all 24 of 4-2's coins
+        r.checks.clear();
+        Smb3StageExit(r, true);
+        int slot = -1;
+        for (int f = 0; f < 300; ++f) {
+            r.Frame(0);
+            keep();
+            for (uint8_t s2 = 2; s2 < 9 && slot < 0; ++s2) {
+                if (w8(Ram::Overworld_OWSpr_SpriteID + s2) == 0x0A) slot = s2;
+            }
+        }
+        const bool earned = std::find(r.checks.begin(), r.checks.end(), house) != r.checks.end();
+        char what[400];
+        std::snprintf(what, sizeof what,
+                      "%s: entered (%s), controller $7E3964 %02X goal %u, World 4's white house check %s, the house %s on World 1's map "
+                      "(world %u, $7E3970 %02X)",
+                      clearedBefore ? "1-6's panel cleared before, 4-2 played again with its 24 coins" : "4-2 on 1-6's panel, cleared with its 24 coins",
+                      in ? "yes" : "no", armed, goal, earned ? "sent" : "NOT sent", slot >= 0 ? "raised" : "NOT raised",
+                      w8(Ram::Global_CurrentWorld) + 1, w8(0x7E3970));
+        Check(in && earned && slot >= 0, what);
+    }
+}
+
         CheckSmb3ToadHouseMessage();
         CheckSmb3MapSprites();
         CheckSmb3SpecialHouses();
@@ -16024,3 +16162,8 @@ int main(int argc, char** argv) {
                 g_failures == 1 ? "" : "s");
     return g_failures ? 1 : 0;
 }
+    } else if (g_only == "whiteshuffled") {
+        CheckSmb3WhiteHouseShuffled();
+    } else if (g_only == "coinship") {
+        CheckSmb3CoinShipAgain();
+        CheckSmb3WhiteHouseShuffled();
