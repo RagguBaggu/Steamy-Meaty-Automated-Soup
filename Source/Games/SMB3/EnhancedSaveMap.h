@@ -44,6 +44,7 @@ inline constexpr bool IsClearedPanel(uint8_t tile) {
 
 inline constexpr uint32_t kClearedRowBits = 0x21D788;   // DATA_21D788: a clear's bit, by layout row
 inline constexpr uint32_t kClearedFormTiles = 0x21D790; // DATA_21D790: 8 tiles with a cleared form (rubble, ...)
+inline constexpr uint32_t kClearedForms = 0x21D798;     // DATA_21D798: and the cleared form of each
 inline constexpr uint32_t kPanelTiles = 0x21D7A0;       // DATA_21D7A0: 5 tiles that become a cleared panel
 inline constexpr uint32_t kFirstSolidTiles = 0x29BE00;  // DATA_29BE00: the first solid tile, per tile page
 inline constexpr uint8_t kScreens = 4;                   // a player's $40 bytes: 4 screens of 16 columns
@@ -94,6 +95,23 @@ void ClearableCells(Read8 read8, uint8_t world, Out& out) {
             }
         }
     }
+}
+
+// A fortress's map tile: $67, and $EB on the sky's tile page (World 5's
+// second). A clear leaves rubble in its place, not a panel (the cleared
+// pass's DATA_21D790 -> DATA_21D798: $60, $E3), which the map walks over.
+inline constexpr bool IsFortressTile(uint8_t tile) {
+    return tile == 0x67 || tile == 0xEB;
+}
+
+// The tile the cleared pass leaves of `tile` (DATA_21D790 -> DATA_21D798),
+// or `tile` itself when it has no cleared form.
+template <typename Read8>
+uint8_t ClearedForm(Read8 read8, uint8_t tile) {
+    for (uint32_t i = 0; i < 8; ++i) {
+        if (read8(kClearedFormTiles + i) == tile) return read8(kClearedForms + i);
+    }
+    return tile;
 }
 
 } // namespace Games::SMB3::EnhancedSaveMap

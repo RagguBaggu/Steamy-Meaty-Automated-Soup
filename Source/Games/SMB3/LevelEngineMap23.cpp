@@ -1278,19 +1278,25 @@ CODE_238BB8:
     // CODE_29BF84 finds the level from the position alone, as for any
     // panel. CODE_238B89 sets its own registers, so these reads (which
     // leave A/X/Y and the flags alone) are all it needs.
+    // A cleared fortress is rubble, not a panel: it can be entered again too
+    // when the layout has a fortress there and the rubble is what its clear
+    // leaves (EnhancedSaveMap::ClearedForm) -- not the rubble of a rock.
     if (enhancedSaveReentry) {
         namespace Map = EnhancedSaveMap;
+        auto read8 = [this](uint32_t address) { return R8(address); };
         const uint8_t tile = R8(Ram::Global_CurrentlyProcessedMap16TileLo);
         const uint8_t who = R8(Ram::Level_Player_CurrentCharacter);
         const uint8_t yPos = R8(Ram::Overworld_Mario_YPosLo + who);
         // (The layout's nine rows are Y $20-$A0: 1-5's panel is on the last.)
-        if (Map::IsClearedPanel(tile) && yPos >= 0x20 && yPos <= 0xA0) {
-            auto read8 = [this](uint32_t address) { return R8(address); };
+        if (yPos >= 0x20 && yPos <= 0xA0) {
             const uint8_t original = Map::OriginalTile(read8, R8(Ram::Global_CurrentWorld),
                                                        R8(Ram::Overworld_Mario_XPosHi + who),
                                                        static_cast<uint8_t>((yPos - 0x20) >> 4),
                                                        static_cast<uint8_t>(R8(Ram::Overworld_Mario_XPosLo + who) >> 4));
-            if (original != tile && !Map::IsClearedPanel(original) && !Map::IsBonusPanel(original)) {
+            const bool level = Map::IsClearedPanel(tile) && original != tile && !Map::IsClearedPanel(original) &&
+                               !Map::IsBonusPanel(original);
+            const bool fortress = Map::IsFortressTile(original) && tile != original && tile == Map::ClearedForm(read8, original);
+            if (level || fortress) {
                 CODE_238B89();
                 return;
             }

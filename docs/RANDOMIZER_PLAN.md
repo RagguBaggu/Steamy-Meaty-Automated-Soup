@@ -1445,6 +1445,13 @@ grass in SMB2U.
   - A randomized run's SMB3 levels can always be entered again
     (`Game::Options::levelReentry`, on in Randomizer mode with a record and
     in Archipelago mode; Enhanced Save's re-entry without the rest of it).
+    Fortresses too (the user, 2026-10-22): a cleared fortress is not an M/L
+    panel but rubble (`$67` -> `$60`, `$EB` -> `$E3` on the sky's page, the
+    cleared pass's `DATA_21D790`/`DATA_21D798`), so `CODE_238BA7`'s re-entry
+    also takes the rubble where the world's layout has a fortress
+    (`EnhancedSaveMap::IsFortressTile`, `ClearedForm`) -- never a rock's.
+    `RandomizerCheck --only save` (World 1's fortress: refused on the
+    cartridge, entered again, cleared again back onto its rubble).
   - **Archipelago saves are per slot:** with a slot name set, Archipelago
     mode's files live in `Save/ap/<slot>/`
     (`SaveData::ArchipelagoSlotDirectory`: the name tidied, plus a hash of
