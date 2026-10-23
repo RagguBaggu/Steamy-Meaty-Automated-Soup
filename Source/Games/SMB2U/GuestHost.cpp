@@ -130,9 +130,12 @@ Guest::HostView Game::GuestHostView() const {
     }
     // Thrown things: a slot with its tossed timer running is a vegetable, a
     // shell or an enemy on its way, and hits what it meets (its box from
-    // the $1100 tables, entry $0489 + slot).
+    // the $1100 tables, entry $0489 + slot); so does a bomb's blast (status
+    // 04, which CODE_12E020 counts as thrown).
     for (uint8_t slot = 0; slot < 9; ++slot) {
-        if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01 || R8(Ram::NorSpr_HasBeenTossedTimer + slot) == 0) continue;
+        const uint8_t status = R8(Ram::NorSpr_CurrentStatus + slot);
+        const bool thrown = status == 0x01 && R8(Ram::NorSpr_HasBeenTossedTimer + slot) != 0;
+        if (!thrown && status != Def::NorSprStatus04_Explosion) continue;
         const uint8_t e = R8(0x0489 + slot);
         Guest::Attack a;
         a.kind = Guest::Attack::Kind::Shell;

@@ -23,8 +23,8 @@
 // CODE_27A4C7 (the hurt) and CODE_27A547 (the death) report to the host
 // instead (LevelEngine::SetGuestReport); a stomp is the player's Y speed
 // turned upward (CODE_279A76's $C0); points are what reached PointsToGive,
-// in tens; a kick is the kick sound. The host's attacks hit through
-// CODE_27A615, the tail's knock-over, with the attack's box.
+// in tens; a kick is the kick sound. The host's attacks hit as SMB3's own
+// of their kind (the attack loop below).
 //
 // Graphics: SMB3's enemies need their level's sprite graphics setting
 // (SpriteHomes.h). Each enemy draws from a bank of its own home setting:
@@ -58,6 +58,8 @@ constexpr uint8_t kGuestTileset = 0x01;     // the plains
 constexpr int kLevelRows = 27;              // a horizontal level, $1B0 lines
 constexpr uint32_t kDATA_21B0FB = 0x21B0FB; // a sprite ID's tile-detect set, high nibble
 constexpr uint32_t kDATA_21AD84 = 0x21AD84; // the water tiles' thresholds, per tile group ($0560) * 4 + page
+constexpr uint32_t kDATA_21AE78 = 0x21AE78; // a sprite ID's property bits ($80: a kicked shell passes it)
+constexpr uint32_t kDATA_21B033 = 0x21B033; // per status: nonzero, nothing hits it
 // The screen's top in the band: rows 13 on, so the 14-row screen ends at the
 // band's last row. It puts an SMB1 floor (screen $D0) at $1A0, a level's
 // lowest ground: a Bro standing there has Y $180, and the Bros read Y's low
@@ -180,21 +182,45 @@ public:
         bool ok = Run(0x278FC1, 0, &report) && Run(0x27BE7E, 0, &report) && Run(0x27B299, 0, &report) &&
                   Run(0x27DC9E, 0, &report);
 
-        // The host's attacks, through the tail's knock-over.
+        // The host's attacks, each as SMB3's own of its kind hits a sprite:
+        //  - a fireball or a hammer through SMB3's fireball (CODE_27B890,
+        //    FireballHits): the sprite's DATA_21AE78 bits decide -- passed
+        //    through, its fireball hit points, or knocked off for points;
+        //  - a kicked shell or a POW's quake as SMB3's kicked shell kills
+        //    (CODE_27945B, ShellKills), unless DATA_21AE78's $80;
+        //  - the tail through its knock-over (CODE_27A615), which turns a
+        //    Koopa over, as SMB3's tail does.
+        // (Everything went through the knock-over until 2026-10-20: a Koopa
+        // only ever turned over, and got up again.)
         for (const Guest::Attack& attack : view.attacks) {
-            const bool quake = attack.kind == Guest::Attack::Kind::Quake;
+            using Kind = Guest::Attack::Kind;
+            const bool quake = attack.kind == Kind::Quake;
             const int screenX = attack.x - cameraX;
             const int screenY = attack.y - bandTop_ - levelCamera;
             if (!ok || (!quake && (screenX < 0 || screenX > 0xFF || screenY < 0 || screenY > 0xFF))) continue;
+            if (attack.kind == Kind::Fireball || attack.kind == Kind::Hammer) {
+                bool burst = false;
+                ok = FireballHits(attack, &report, burst);
+                if (burst) events.attacksUsed.push_back(attack.id);
+                continue;
+            }
             for (uint8_t slot = 0; slot < kSlots; ++slot) {
-                if (!live_[slot] || R8(Ram::Level_NorSpr_CurrentStatus + slot) < 0x02) continue;
                 const uint8_t before = R8(Ram::Level_NorSpr_CurrentStatus + slot);
+                if (!live_[slot] || before < 0x02 || R8(kDATA_21B033 + before) != 0) continue;
+                const int sx = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+                const int sy = (R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8)) + bandTop_;
+                if (attack.kind == Kind::Tail) {
+                    W8(0x02, static_cast<uint8_t>(screenX));
+                    W8(0x03, static_cast<uint8_t>(std::min(attack.width, 0xFF)));
+                    W8(0x06, static_cast<uint8_t>(screenY));
+                    W8(0x07, static_cast<uint8_t>(std::min(attack.height, 0xFF)));
+                    ok = ok && Run(0x27A614, slot, &report);
+                    if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != before) events.attacksUsed.push_back(attack.id);
+                    continue;
+                }
                 if (quake) {
                     // A POW's quake: each guest standing on the host's ground
-                    // (under its 16x16 box, on a floor or a slope within 2 px),
-                    // by its own box.
-                    const int sx = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
-                    const int sy = (R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8)) + bandTop_;
+                    // (under its 16x16 box, on a floor or a slope within 2 px).
                     bool grounded = false;
                     for (int y = sy + 0x10; y <= sy + 0x12 && !grounded; ++y) {
                         const Guest::Tile t = view.tileAt ? view.tileAt(sx + 8, y) : Guest::Tile::Empty;
@@ -203,21 +229,13 @@ public:
                     }
                     const int qx = sx - cameraX, qy = sy - bandTop_ - levelCamera;
                     if (!grounded || qx < -0x10 || qx > 0xFF || qy < 0 || qy > 0xFF) continue;
-                    W8(0x02, static_cast<uint8_t>(std::max(qx, 0)));
-                    W8(0x03, 0x10);
-                    W8(0x06, static_cast<uint8_t>(qy));
-                    W8(0x07, 0x10);
-                } else {
-                    W8(0x02, static_cast<uint8_t>(screenX));
-                    W8(0x03, static_cast<uint8_t>(std::min(attack.width, 0xFF)));
-                    W8(0x06, static_cast<uint8_t>(screenY));
-                    W8(0x07, static_cast<uint8_t>(std::min(attack.height, 0xFF)));
+                } else if (attack.x > sx + 0x0F || attack.x + attack.width <= sx || attack.y > sy + 0x0F ||
+                           attack.y + attack.height <= sy) {
+                    continue;
                 }
-                ok = ok && Run(0x27A614, slot, &report);
-                if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != before) {
-                    events.attacksUsed.push_back(attack.id);
-                    if (attack.kind == Guest::Attack::Kind::Fireball) break;
-                }
+                if ((R8(kDATA_21AE78 + R8(Ram::Level_NorSpr_SpriteID + slot)) & 0x80) != 0) continue; // a shell passes it
+                ok = ok && ShellKills(slot, quake ? 0 : attack.x + attack.width / 2 < sx + 8 ? 1 : -1, &report);
+                events.attacksUsed.push_back(attack.id);
             }
         }
         if (!ok) {
@@ -506,17 +524,60 @@ private:
         }
     }
 
+    // SMB3's fireball against the five sprites (CODE_27B890), the host's
+    // fireball staged in fireball slot 0 (a hammer: state 2), which the
+    // guests' stand-in player never throws from (his power-up is never fire
+    // here). Its X speed is the side a knocked sprite goes (CODE_27B939):
+    // away from the fireball, by the first sprite its box meets. `burst`: it
+    // hit something and burst (CODE_27B6A8's state 3).
+    bool FireballHits(const Guest::Attack& attack, LevelEngine::GuestReport* report, bool& burst) {
+        const uint8_t state = attack.kind == Guest::Attack::Kind::Hammer ? 0x02 : 0x01;
+        const int x = std::max(attack.x, 0), y = std::max(attack.y - bandTop_, 0);
+        bool right = true;
+        for (uint8_t slot = 0; slot < kSlots; ++slot) {
+            if (!live_[slot] || R8(Ram::Level_NorSpr_CurrentStatus + slot) < 0x02) continue;
+            const int sx = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
+            const int sy = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
+            if (x > sx + 0x0F || x + attack.width <= sx || y > sy + 0x0F || y + attack.height <= sy) continue;
+            right = x + attack.width / 2 < sx + 8;
+            break;
+        }
+        W8(Ram::Level_FireSpr_XPosLo, static_cast<uint8_t>(x));
+        W8(Ram::Level_FireSpr_XPosHi, static_cast<uint8_t>(x >> 8));
+        W8(Ram::Level_FireSpr_YPosLo, static_cast<uint8_t>(y));
+        W8(Ram::Level_FireSpr_YPosHi, static_cast<uint8_t>(y >> 8));
+        W8(Ram::Level_FireSpr_XSpeed, right ? 0x30 : 0xD0);
+        W8(Ram::Level_FireSpr_YSpeed, 0x00);
+        W8(Ram::Level_FireSpr_CurrentState, state);
+        W8(0x9B, 0x00);
+        const bool ok = Run(0x27B890, 0x00, report);
+        burst = R8(Ram::Level_FireSpr_CurrentState) != state;
+        W8(Ram::Level_FireSpr_CurrentState, 0x00);
+        return ok;
+    }
+
+    // SMB3's kicked shell kills the sprite in `slot` (CODE_27945B, from the
+    // shell's side): the stomp sound, pushed the shell's way (`push` +1 right,
+    // -1 left; 0, a POW's quake, which has no side: it dies where it stood),
+    // CODE_279527 (status 6, the hop, the hit star) and a fireball's 100
+    // points (CODE_278A94's 5).
+    bool ShellKills(uint8_t slot, int push, LevelEngine::GuestReport* report) {
+        W8(Ram::Global_SoundCh1, static_cast<uint8_t>(Def::Define_SMAS_Sound0060_Stomp1));
+        W8(Ram::Level_NorSpr_XSpeed + slot, push > 0 ? 0x10 : push < 0 ? 0xF0 : 0x00);
+        return Run(0x279526, slot, report) && Run(0x278A94, slot, report, 0x05); // (CODE_279527 is at $279526)
+    }
+
     static void IgnoreHostCall(void*, uint32_t) {}
     static void IgnoreWait(void*) {}
 
-    bool Run(uint32_t address, uint8_t x, LevelEngine::GuestReport* report) {
+    bool Run(uint32_t address, uint8_t x, LevelEngine::GuestReport* report, uint8_t a = 0x00) {
         LevelEngine engine(*bus_);
         engine.SetSlotHook(&GuestEngine::SlotHook, this);
         engine.SetGuestReport(report);
         engine.SetHostHook(&GuestEngine::IgnoreHostCall, this);
         engine.SetWaitHook(&GuestEngine::IgnoreWait, this);
         try {
-            return engine.Run(address, 0x00, x, 0x00);
+            return engine.Run(address, a, x, 0x00);
         } catch (const LevelEngine::NotTranslated&) {
             return false;
         }

@@ -1418,6 +1418,10 @@ here.
   Para-Beetles carry other games' players, Pokeys fall, SMB3's Bloopers swim
   in other games' water, a locked SMB3 panel no longer clears, and SMB3's
   Mario grabs other games' shells and SMB2's enemies (`PlayerView::wantsCarry`).
+  Each kind of attack hits SMB3's enemies as SMB3's own of its kind (plan
+  §21.15): fireballs through `CODE_27B890`, shells and blasts as its kicked
+  shell kills; only the tail turns a Koopa over. SMB2's Bob-omb blasts reach
+  other games' guests and the host's own enemies.
   Archipelago mode keeps its saves per slot name (`Save/ap/<slot>/`) and
   always has Enhanced Save on; a randomized run's SMB3 levels can always be
   re-entered. See the plan's §9 AP0 entry.

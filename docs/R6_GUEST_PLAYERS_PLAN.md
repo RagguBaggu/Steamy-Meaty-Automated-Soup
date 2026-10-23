@@ -1669,3 +1669,29 @@ from his true start ($18) that is a 1-1 screen-0 cell its flag rows send
 through the tileset's remap (`$03` reads as `$98`). A `$40` written there is
 no coin to SMB3 either, and he walked into it as a wall. The check now takes
 the first cell ahead that reads as written.
+
+### 21.15 Fireballs, blasts and the pause, across the guests (2026-10-20)
+
+Reports from playing The Lost Levels' Mario (SMB1's Mario is the same
+engine) and from SMB1's levels with every game's enemies:
+
+| Report | Cause | Fix | Check (`--only guestfire`) |
+| --- | --- | --- | --- |
+| In SMB3's levels one press throws two fireballs | SMB3's player, standing in for him, holds his fire as power-up 2, and `CODE_27B299` threw SMB3's own (`CODE_27B3A3`) on the same press as his | No SMB3 throw while a guest plays (the proxy hook is set: `Game::RunLevelEngine` makes a fresh engine per call, so `proxyStepped_` is no use there) | `CheckGuestFireAndPause` |
+| He stays up while SMB3 is paused | The level loop hides SMB3's sprites while `$037A` is set, but the VBlank still presented the guests | SMB3's `GuestPresent` hides them then, as SMB1's host does for its pause menu | `CheckGuestFireAndPause` |
+| His fireballs leave SMB3's enemies standing (in SMB3's levels) | They went through the tail's knock-over (`CODE_27A615`), which did nothing to 1-1's Goomba. `guestplayer`'s check passed only because SMB3's own second fireball hit it | SMB3's own fireball contact, `CODE_27B890`, with his fireball staged in fireball slot 0 (free now that the proxy throws none): `DATA_21AE78` decides, as for SMB3's fireballs | `guestplayer` |
+| SMB3's Koopas, guests elsewhere, only turn over, whatever hits them, and get up again | Every host attack went through the same tail's knock-over, which turns a Koopa over (`CODE_27A69E`) | Each kind as SMB3's own: a fireball or a hammer through `CODE_27B890`; a kicked shell, a thrown thing, a blast and a POW as SMB3's kicked shell kills (`CODE_27945B`: `$80` of `DATA_21AE78` spares it; else the stomp sound, a push the shell's way (none for a POW, which has no side: in SMB2 it knocks things out where they stand), `CODE_279527` -- which is at `$279526` -- and 100 points); only the tail keeps the knock-over | `CheckSmb3GuestsTakeFireballs` |
+| SMB2's enemies die silently to SMB1's fireballs | SMB2's engine set a hit enemy dead itself | `Game::GuestHitSlot` (`CODE_12E04C`), as SMB2's host already did: a boss loses a hit point, anything else is knocked out and SMB2's next frame gives the kill sound | `CheckSmb2GuestHitsInSmb1` |
+| SMB2's Bob-ombs' blasts hurt nothing outside SMB2 | Its hazards were only thrown and held enemies; `CODE_12E020` counts a blast (status 04) as thrown | SMB2's engine's `Hazards` and SMB2's host's attacks include a blast's box, so the Director passes it to the other games' guests and the host's own enemies | `CheckSmb2GuestHitsInSmb1` |
+
+`guestshells`' POW scene now waits 400 frames, not 150: a killed SMB3 sprite hops and falls out of the band for some 260 before it is gone.
+
+Each check failed before its fix (the Goomba under SMB1's fireballs died
+either way: only the Koopas tell). For the checks the Director now counts
+kills per game (`Director::DebugKilled(game)`), and SMB1's and The Lost
+Levels' hosts keep the guests' sounds (`Game::DebugGuestSounds`).
+Staging traps found on the way: a guest knocked off past X 0 wraps to
+`$FFxx` and counts as gone off screen; one that walks off the left within
+`$30` counts as killed; a guest spawned at the screen's edge waits in the
+Director until its spot is nearer; and in SMAS's SMB1 the enemy tables are
+`$0010+k` (there), `$001C+k` (ID), `$0029+k` (status), not the NES's.

@@ -521,32 +521,31 @@ void Game::GuestPlayerRideStep() {
     guestPlayerY_ = y;
 }
 
-// His fireballs against SMB3's enemies (slots 0-4 in their normal status,
-// 16x16 at their position): CODE_27A615's knock-over with the enemy's own
-// box, as a guest's kicked shell does (GuestHost.cpp); a fireball that hits
-// bursts.
+// His fireballs against SMB3's enemies, as SMB3's own fireball hits them
+// (CODE_27B890): staged in fireball slot 0, which SMB3's player never throws
+// from while he plays (CODE_27B299), the sprite's DATA_21AE78 bits decide --
+// passed through, its fireball hit points, or knocked off for points -- and
+// it bursts on what it hits. Its X speed is the side a knocked sprite goes
+// (CODE_27B939): away from him. (It was the tail's knock-over until
+// 2026-10-20, which left 1-1's Goomba standing.)
 void Game::GuestPlayerAttacks() {
     const Guest::PlayerState s = guestPlayer_->State();
-    if (s.attacks.empty()) {
-        return;
-    }
-    const int levelCameraY = R8(0x0543) | (R8(0x0542) << 8);
-    const int cameraX = R8(0x0210) | (R8(0x12) << 8);
     for (const Guest::Attack& a : s.attacks) {
-        bool used = false;
-        for (uint8_t slot = 0; slot < 5 && !used; ++slot) {
-            if (R8(Ram::Level_NorSpr_CurrentStatus + slot) != 0x02 || slot == guestCarrySlot_ || slot == guestThrownSlot_) continue;
-            const int ex = R8(Ram::Level_NorSpr_XPosLo + slot) | (R8(Ram::Level_NorSpr_XPosHi + slot) << 8);
-            const int ey = R8(Ram::Level_NorSpr_YPosLo + slot) | (R8(Ram::Level_NorSpr_YPosHi + slot) << 8);
-            if (a.x > ex + 0x10 || a.x + a.width < ex || a.y > ey + 0x10 || a.y + a.height < ey) continue;
-            W8(0x02, static_cast<uint8_t>(ex - cameraX));
-            W8(0x03, 0x10);
-            W8(0x06, static_cast<uint8_t>(ey - levelCameraY));
-            W8(0x07, 0x10);
-            RunLevelEngine(0x27A614, 0x00, slot, 0x00);
-            used = true;
-        }
-        if (used) guestPlayer_->AttackUsed(a.id);
+        if (a.kind != Guest::Attack::Kind::Fireball && a.kind != Guest::Attack::Kind::Hammer) continue;
+        const uint8_t state = a.kind == Guest::Attack::Kind::Hammer ? 0x02 : 0x01;
+        const int x = std::max(a.x, 0), y = std::max(a.y, 0);
+        W8(Ram::Level_FireSpr_XPosLo, static_cast<uint8_t>(x));
+        W8(Ram::Level_FireSpr_XPosHi, static_cast<uint8_t>(x >> 8));
+        W8(Ram::Level_FireSpr_YPosLo, static_cast<uint8_t>(y));
+        W8(Ram::Level_FireSpr_YPosHi, static_cast<uint8_t>(y >> 8));
+        W8(Ram::Level_FireSpr_XSpeed, x + a.width / 2 >= s.x + 8 ? 0x30 : 0xD0);
+        W8(Ram::Level_FireSpr_YSpeed, 0x00);
+        W8(Ram::Level_FireSpr_CurrentState, state);
+        W8(0x9B, 0x00);
+        RunLevelEngine(0x27B890, 0x00, 0x00, 0x00);
+        const bool burst = R8(Ram::Level_FireSpr_CurrentState) != state;
+        W8(Ram::Level_FireSpr_CurrentState, 0x00);
+        if (burst) guestPlayer_->AttackUsed(a.id);
     }
 }
 

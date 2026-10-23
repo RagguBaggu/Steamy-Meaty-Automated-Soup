@@ -104,6 +104,7 @@ void Director::Step(const HostView& view, Events& events) {
         // them, this one's cannot be picked up.
         bool handsFull = false;
         for (size_t o = 0; o < kGameCount && !handsFull; ++o) handsFull = o != g && engines_[o] && engines_[o]->Holding();
+        const size_t despawnedBefore = events.despawned.size();
         if (others || (handsFull && view.player.wantsCarry)) {
             HostView withShells = view;
             if (handsFull) withShells.player.wantsCarry = false;
@@ -119,6 +120,7 @@ void Director::Step(const HostView& view, Events& events) {
         } else {
             engine->Step(view, events);
         }
+        for (size_t d = despawnedBefore; d < events.despawned.size(); ++d) debugKilledBy_[g] += events.despawned[d].offscreen ? 0 : 1;
         engine->Hazards(current[g]);
         hazards.insert(hazards.end(), current[g].begin(), current[g].end());
     }

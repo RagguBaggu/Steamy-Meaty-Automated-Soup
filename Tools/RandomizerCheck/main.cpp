@@ -3988,7 +3988,9 @@ int Smb2PowScene(bool pow) {
     if (r.ppu.GuestObjs().empty()) return -1;
     const int before = r.cart->DebugGuestDirector().DebugKilled();
     if (pow) r.bus.Write8(0x7E0000u | Ram::Level_ShakeLayer1Timer, 0x20);
-    for (int f = 0; f < 150; ++f) {
+    // (A killed SMB3 sprite hops and falls out of the band before it is gone:
+    // some 260 frames, since it dies as SMB3's kicked shell kills.)
+    for (int f = 0; f < 400; ++f) {
         hold();
         r.Frame(0);
     }
@@ -14868,6 +14870,197 @@ void CheckDetourGuestStart() {
     }
 }
 
+// Play-testing (2026-10-20): fiery Lost Levels Mario as a guest player throws
+// one fireball a press, as in his own game, in every host; and SMB3's pause
+// does not show him over its window.
+void CheckGuestFireAndPause() {
+    std::printf("\n-- play-testing: a guest's fireballs, and SMB3's pause --\n");
+    using Randomizer::Character;
+    char what[300];
+    struct Host {
+        const char* name;
+        int game; // 0 SMB1, 2 SMB2, 3 SMB3
+    };
+    for (const Host h : {Host{"SMB1", 0}, Host{"SMB2", 2}, Host{"SMB3", 3}}) {
+        for (uint16_t button : {Input::kY, Input::kX}) {
+            auto heap = std::make_unique<Rig>();
+            Rig& r = *heap;
+            bool in = false;
+            if (h.game == 0) in = EnterAsSmb3(r, 0x02, Character::SmbllMario, 2, "smas_randomizer_check_guest_fire");
+            if (h.game == 2) in = EnterSmb2AsGuest(r, Character::SmbllMario, 2, "smas_randomizer_check_guest_fire", 0, 0);
+            if (h.game == 3) in = EnterSmb3AsGuest(r, Character::SmbllMario, 2, "smas_randomizer_check_guest_fire");
+            Games::Guest::PlayerEngine* g =
+                in ? r.cart->DebugGuestDirector().PlayerFor(Randomizer::CharacterGame(Character::SmbllMario), 0) : nullptr;
+            int most = 0, throws = 0;
+            size_t last = 0;
+            std::string trace;
+            if (g != nullptr) {
+                for (int f = 0; f < 40; ++f) r.Frame(0);
+                for (int f = 0; f < 40; ++f) {
+                    r.Frame(f < 6 ? button : 0); // a press of six frames
+                    size_t n = g->State().attacks.size();
+                    if (h.game == 3) { // and SMB3's own, from its player standing in for him (CODE_27B3A3's two slots)
+                        for (uint32_t k = 0; k < 2; ++k) n += r.bus.Read8(0x7E0000u | (Games::SMB3::Ram::Level_FireSpr_CurrentState + k)) != 0;
+                    }
+                    most = std::max(most, static_cast<int>(n));
+                    throws += n > last;
+                    last = n;
+                    if (f < 12) trace += " " + std::to_string(n);
+                }
+            }
+            std::snprintf(what, sizeof what, "%s: fiery Lost Levels Mario, one press of %s: %d fireball(s) at once, %d throw(s) (in flight per frame:%s)",
+                          h.name, button == Input::kY ? "Y" : "X", most, throws, trace.c_str());
+            Check(g != nullptr && most == 1 && throws == 1, what);
+        }
+    }
+    // SMB3's pause, Start pressed in 1-1.
+    {
+        auto heap = std::make_unique<Rig>();
+        Rig& r = *heap;
+        const bool in = EnterSmb3AsGuest(r, Character::SmbllMario, 0, "smas_randomizer_check_guest_pause");
+        size_t before = 0, during = 0;
+        if (in) {
+            for (int f = 0; f < 60; ++f) r.Frame(0);
+            before = r.ppu.GuestObjs().size();
+            for (int f = 0; f < 40; ++f) r.Frame(f < 2 ? Input::kStart : 0);
+            during = r.ppu.GuestObjs().size();
+            r.Shot("guest_smb3_pause");
+        }
+        std::snprintf(what, sizeof what, "SMB3's pause with Lost Levels Mario as the guest: his sprites %zu before, %zu while paused", before, during);
+        Check(in && before > 0 && during == 0, what);
+    }
+}
+
+// Play-testing (2026-10-20): SMB3's enemies as guests in SMB1, hit by SMB1's
+// fireball, are killed as SMB3's own fireball kills them -- a Koopa only ever
+// turned over (the tail's knock-over) and got up again.
+void CheckSmb3GuestsTakeFireballs() {
+    std::printf("\n-- play-testing: SMB3's guests under SMB1's fireballs --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    constexpr int kCellY = 0xC0; // (1-1's first screen: the cell an enemy stands in)
+    auto marioX = [](Rig& r) { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+    char what[200];
+    for (const uint8_t id : {uint8_t{0x6C}, uint8_t{0x6D}, uint8_t{0x72}}) { // green and red Koopa, Goomba
+        Rig r;
+        bool spawned = false;
+        int killed = -1;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb3_guest_fire"))) {
+            r.bus.Write8(0x7E0754, 0x00); // big,
+            r.bus.Write8(0x7E0756, 0x02); // with fire
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int before = r.cart->DebugGuestDirector().DebugKilled();
+            spawned = r.cart->Smb1().DebugSpawnGuest(3, id, marioX(r) + 0x60, kCellY);
+            for (int f = 0; f < 240 && killed < 0; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                r.Frame((f % 20) < 2 ? Input::kY : 0);
+                if (r.cart->DebugGuestDirector().DebugKilled() > before) killed = f;
+            }
+        }
+        std::snprintf(what, sizeof what, "SMB3's $%02X in SMB1's 1-1, under fire Mario's fireballs: killed (frame %d)", id, killed);
+        Check(spawned && killed >= 0, what);
+    }
+}
+
+// Play-testing (2026-10-20): SMB2's enemies as guests in SMB1. A fireball's
+// kill has SMB2's kill sound (it was set dead silently), and a Bob-omb's
+// blast hits the other games' guests and SMB1's own enemies (it hit nothing
+// outside its own game).
+void CheckSmb2GuestHitsInSmb1() {
+    std::printf("\n-- play-testing: SMB2's guests in SMB1 -- a fireball's kill sound, a Bob-omb's blast --\n");
+    Randomizer::GameSettings all;
+    all.enemies = Randomizer::EnemyShuffle::AllGames;
+    const auto rec = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(all), 5);
+    constexpr int kCellY = 0xC0; // (1-1's first screen: the cell an enemy stands in)
+    constexpr uint8_t kShyGuy = 0x01, kBobOmb = 0x09, kSmb3Goomba = 0x72;
+    auto marioX = [](Rig& r) { return (Wram(r, 0x0078) << 8) | Wram(r, 0x0219); };
+    char what[220];
+    // A fireball at a Shy Guy.
+    {
+        Rig r;
+        bool spawned = false, heard = false;
+        int killed = -1;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb2_guest_fire"))) {
+            r.bus.Write8(0x7E0754, 0x00); // big,
+            r.bus.Write8(0x7E0756, 0x02); // with fire
+            for (int f = 0; f < 20; ++f) r.Frame(0);
+            const int before = r.cart->DebugGuestDirector().DebugKilled();
+            spawned = r.cart->Smb1().DebugSpawnGuest(2, kShyGuy, marioX(r) + 0x60, kCellY);
+            for (int f = 0; f < 240 && killed < 0; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                r.Frame((f % 20) < 2 ? Input::kY : 0);
+                if (r.cart->DebugGuestDirector().DebugKilled() > before) killed = f;
+            }
+            for (uint8_t s : r.cart->Smb1().DebugGuestSounds()) heard = heard || s == Games::SMB2U::Def::Define_SMAS_Sound0060_SMB2UKillEnemy;
+        }
+        std::snprintf(what, sizeof what, "SMB2's Shy Guy in SMB1's 1-1, under fire Mario's fireballs: killed (frame %d), with SMB2's kill sound (%s)",
+                      killed, heard ? "yes" : "no");
+        Check(spawned && killed >= 0 && heard, what);
+    }
+    // A Bob-omb beside an SMB3 Goomba: the blast takes the Goomba (SMB3's
+    // guests' count of kills).
+    {
+        Rig r;
+        bool spawned = false;
+        int killed = -1;
+        if (EnterSmb1OneOne(r, rec, FreshDir("smas_randomizer_check_smb2_bomb_guest"))) {
+            // Away from the level's left edge first: a guest knocked off past
+            // X 0 wraps to $FFxx, and is counted as gone off screen.
+            for (int f = 0; f < 120; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt: SMB1's hurt timer)
+                r.Frame(f < 90 ? Input::kRight : 0);
+            }
+            const int before = r.cart->DebugGuestDirector().DebugKilled(3);
+            const int x = marioX(r) + 0x80;
+            spawned = r.cart->Smb1().DebugSpawnGuest(2, kBobOmb, x, kCellY) && r.cart->Smb1().DebugSpawnGuest(3, kSmb3Goomba, x + 4, kCellY);
+            // (400 frames: the bomb goes off near 300; by 550 an unhurt Goomba
+            // has walked off the left of the screen, which counts too.)
+            for (int f = 0; f < 400 && killed < 0; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08); // (Mario cannot be hurt)
+                r.Frame(0);
+                if (r.cart->DebugGuestDirector().DebugKilled(3) > before) killed = f;
+            }
+        }
+        std::snprintf(what, sizeof what, "an SMB2 Bob-omb beside an SMB3 Goomba in SMB1's 1-1: its blast kills the Goomba (frame %d)", killed);
+        Check(spawned && killed >= 0, what);
+    }
+    // A Bob-omb beside 1-1's own first Goomba (SMB1's slot k: $0010+k there,
+    // $001C+k its ID, $0029+k its status, $20 = killed).
+    {
+        Rig r;
+        int slot = -1, state = 0;
+        // (No enemy shuffle: 1-1's own Goomba stays.)
+        const auto plain = Randomizer::Generate(0, Randomizer::kSettingsVersion, Randomizer::EncodeSettings(Randomizer::GameSettings{}), 5);
+        if (EnterSmb1OneOne(r, plain, FreshDir("smas_randomizer_check_smb2_bomb_home"))) {
+            for (int f = 0; f < 600 && slot < 0; ++f) {
+                r.bus.Write8(0x7E07AE, 0x08);
+                r.Frame(Input::kRight);
+                for (int k = 0; k < 5 && slot < 0; ++k) {
+                    if (Wram(r, 0x0010 + k) != 0 && Wram(r, 0x001C + k) == 0x06) slot = k; // a Goomba
+                }
+            }
+            if (slot >= 0) {
+                // Well on screen first (the Director holds a guest spawned
+                // at the edge until its spot is nearer).
+                for (int f = 0; f < 300 && Wram(r, 0x0010 + slot) != 0 && Smb1SlotX(r, slot) > marioX(r) + 0x70; ++f) {
+                    r.bus.Write8(0x7E07AE, 0x08);
+                    r.Frame(0);
+                }
+                r.cart->Smb1().DebugSpawnGuest(2, kBobOmb, Smb1SlotX(r, slot) + 4, kCellY);
+                for (int f = 0; f < 900 && (state & 0x20) == 0; ++f) {
+                    r.bus.Write8(0x7E07AE, 0x08);
+                    r.Frame(0);
+                    state = Wram(r, 0x0029 + slot);
+                    if (Wram(r, 0x0010 + slot) == 0) break; // (gone another way)
+                }
+            }
+        }
+        std::snprintf(what, sizeof what, "an SMB2 Bob-omb beside 1-1's own Goomba (slot %d): its blast kills it (state $%02X)", slot, state & 0xFF);
+        Check(slot >= 0 && (state & 0x20) != 0, what);
+    }
+}
+
 void CheckDevToolsGuestPowerUp() {
     using C = Randomizer::Character;
     std::printf("\n-- Dev Tools: a guest player's power-up, in every host --\n");
@@ -15555,6 +15748,10 @@ int main(int argc, char** argv) {
         CheckLevelPeek();
     } else if (g_only == "detourguest") {
         CheckDetourGuestStart();
+    } else if (g_only == "guestfire") {
+        CheckGuestFireAndPause();
+        CheckSmb3GuestsTakeFireballs();
+        CheckSmb2GuestHitsInSmb1();
     } else if (g_only == "parabuzzy") {
         CheckGuestParabuzzyRide();
     } else if (g_only == "guestgrab") {
@@ -15730,6 +15927,9 @@ int main(int argc, char** argv) {
         CheckGuestBlooperSwims();
         CheckLevelPeek();
         CheckDetourGuestStart();
+        CheckGuestFireAndPause();
+        CheckSmb3GuestsTakeFireballs();
+        CheckSmb2GuestHitsInSmb1();
         CheckPickupCatalogue();
         CheckSmbPickupReports(0, 0x02, &Games::SMAS::Cartridge::Smb1);
         CheckSmbPickupReports(1, 0x04, &Games::SMAS::Cartridge::Smbll);

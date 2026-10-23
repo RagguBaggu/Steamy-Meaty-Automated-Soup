@@ -205,12 +205,16 @@ public:
             }
         }
 
-        // The host's attacks: an enemy in the box is knocked dead. (A quake
-        // is SMB2's own POW, which never hosts SMB2's guests.)
+        // The host's attacks: an enemy in the box is hit as a thrown thing
+        // hits it (Game::GuestHitSlot, CODE_12E04C) -- a boss loses a hit
+        // point; anything else is knocked out, and SMB2's next frame gives
+        // it its kill sound and its death -- for 100 points. (A quake is
+        // SMB2's own POW, which never hosts SMB2's guests.) (Until
+        // 2026-10-20 it was set dead here: silent, and a boss died at once.)
         for (const Guest::Attack& attack : view.attacks) {
             if (attack.kind == Guest::Attack::Kind::Quake) continue;
             for (uint8_t slot = 0; slot < kSlots; ++slot) {
-                if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01) continue;
+                if (!game_->GuestCanHitSlot(slot)) continue;
                 const uint8_t entry = R8(kSlotHitboxEntry + slot);
                 const int left = SlotX(slot) + static_cast<int8_t>(R8(kHitboxX + entry)) + windowLeft_;
                 const int top = SlotY(slot) + static_cast<int8_t>(R8(kHitboxY + entry)) + windowTop_;
@@ -218,9 +222,8 @@ public:
                     attack.y > top + R8(kHitboxHeight + entry) || attack.y + attack.height < top) {
                     continue;
                 }
-                W8(Ram::NorSpr_CurrentStatus + slot, static_cast<uint8_t>(Def::NorSprStatus02_Dead));
-                W8(0x0047 + slot, 0xE0); // NorSpr's Y speed: the hop a dead sprite falls from
-                events.points += 100;
+                game_->GuestHitSlot(slot);
+                if ((R8(0x005B + slot) & 0x10) != 0) events.points += 100; // knocked out
                 events.attacksUsed.push_back(attack.id);
                 if (attack.kind == Guest::Attack::Kind::Fireball) break;
             }
@@ -294,11 +297,13 @@ public:
     void Hazards(std::vector<Guest::Attack>& out) override {
         // What SMB2 throws knocks over what it meets (CODE_12E04C's hit):
         // an enemy on its way (its tossed timer running), and one in the
-        // host player's hands (SMB3's held shell's rule) -- for the other
+        // host player's hands (SMB3's held shell's rule), and a bomb's blast
+        // (status 04, which CODE_12E020 counts as thrown) -- for the other
         // games' guests and the host's own enemies. Their boxes, world.
         for (uint8_t slot = 0; slot < kSlots; ++slot) {
-            if (R8(Ram::NorSpr_CurrentStatus + slot) != 0x01) continue;
-            if (R8(Ram::NorSpr_HasBeenTossedTimer + slot) == 0 && static_cast<int>(slot) != held_) continue;
+            const uint8_t status = R8(Ram::NorSpr_CurrentStatus + slot);
+            if (status != 0x01 && status != Def::NorSprStatus04_Explosion) continue;
+            if (status == 0x01 && R8(Ram::NorSpr_HasBeenTossedTimer + slot) == 0 && static_cast<int>(slot) != held_) continue;
             const uint8_t entry = R8(kSlotHitboxEntry + slot);
             Guest::Attack a;
             a.kind = Guest::Attack::Kind::Shell;

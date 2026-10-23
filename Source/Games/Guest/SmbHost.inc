@@ -140,6 +140,9 @@ void Game::GuestFrame() {
     if (soundCh1_ == 0) soundCh1_ = events.sound[0];
     if (soundCh2_ == 0) soundCh2_ = events.sound[1];
     if (soundCh3_ == 0) soundCh3_ = events.sound[2];
+    for (const uint8_t sound : events.sound) {
+        if (sound != 0) debugGuestSounds_.push_back(sound);
+    }
     if (events.hurt && playerCurrentState_ == 0x08 && timers0788_[kTimerHurt] == 0) {
         HurtOrKillPlayer();
     }

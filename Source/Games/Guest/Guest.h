@@ -22,6 +22,7 @@
 // randomizer's enemy shuffle with "enemies from all games" (Options set by
 // the app), so the faithful path never constructs an Engine.
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -223,6 +224,7 @@ public:
     // For the checks: how many guests have gone other than off screen
     // (knocked over, stomped, burnt) since the Director was made.
     int DebugKilled() const { return debugKilled_; }
+    int DebugKilled(uint8_t game) const { return game < kGameCount ? debugKilledBy_[game] : 0; } // (by that game's guests)
 
     // Guest players (Player.h, R6): the character's game's player engine,
     // made on first use and kept, like the enemy engines, for the session.
@@ -270,6 +272,7 @@ private:
     static constexpr int kHazardId = 0x40000000;
     std::vector<Attack> hazards_[kGameCount];
     int debugKilled_ = 0;
+    std::array<int, kGameCount> debugKilledBy_{};
 };
 
 // The GuGFX banks guest games' graphics go in, above the ones a host's own

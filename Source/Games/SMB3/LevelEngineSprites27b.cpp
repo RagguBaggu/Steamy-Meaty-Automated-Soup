@@ -936,6 +936,10 @@ CODE_27B2C5:
     if (!Z()) goto CODE_27B2DC;
     Bit(Ram::Global_ControllerPress1);
     if (!V()) goto CODE_27B2DC;
+    // Not in the cartridge: a guest player's proxy throws nothing -- he
+    // throws his own, and it holds his fire as power-up 2. (The hook is set
+    // only while he plays, Game::RunLevelEngine.)
+    if (proxyHook_ != nullptr) goto CODE_27B2DC;
     CODE_27B3A3();
 CODE_27B2DC:
     Lda(0x1A46);

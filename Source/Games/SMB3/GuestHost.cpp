@@ -381,9 +381,16 @@ bool Game::DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y) {
 }
 
 void Game::GuestPresent() {
-    if (guestDirector_ != nullptr) {
-        guestDirector_->Present();
+    if (guestDirector_ == nullptr) {
+        return;
     }
+    // The pause menu ($037A): the level loop hides all of SMB3's own
+    // sprites while it is up (CODE_208E19), so the guests too.
+    if (R8(0x037A) != 0) {
+        guestDirector_->Hide();
+        return;
+    }
+    guestDirector_->Present();
 }
 
 void Game::GuestForget() {

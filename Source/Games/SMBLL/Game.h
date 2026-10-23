@@ -366,6 +366,8 @@ public:
     // Debug: a guest `game`/`id` at world (x, y) -- the top-left of the cell
     // it stands in -- as if a list entry had named it.
     bool DebugSpawnGuest(uint8_t game, uint8_t id, int x, int y);
+    // For the checks: every sound the guests handed this host, in order.
+    const std::vector<uint8_t>& DebugGuestSounds() const { return debugGuestSounds_; }
     // Debug, for a harness: The Lost Levels' own sprite `id` in `slot` at world (x, y)
     // (Y high byte 1), as SpawnFromSpriteList fills a slot, then its init.
     void DebugSpawnSprite(uint8_t slot, uint8_t id, int x, int y);
@@ -1203,6 +1205,7 @@ private:
     void GuestPresent(); // with the OAM
     void GuestForget();  // a level is entered
     Guest::Events* guestEvents_ = nullptr;
+    std::vector<uint8_t> debugGuestSounds_; // DebugGuestSounds
     const Guest::HostView* guestView_ = nullptr; // GuestStep's scene, while it runs
     bool GuestSlopeUnderFoot(uint8_t slot) const; // SpriteHitWallOrLedge: a host slope is not a ledge
     bool GuestFloorBelow(uint8_t slot) const;     // the Hammer Bro's hop down: a floor to land on
